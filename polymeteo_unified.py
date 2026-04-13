@@ -1003,6 +1003,8 @@ bot_state = {
 _api_cache_lock = threading.Lock()
 _nearby_cache = {}         # {icao: {"ts": float, "data": list}}
 _tomorrow_odds_cache = {}  # {slug: {"ts": float, "data": dict}}
+_nearby_refresh_inflight = set()
+_odds_refresh_inflight = set()
 NEARBY_CACHE_TTL_SEC = 300
 TOMORROW_ODDS_CACHE_TTL_SEC = 180
 STALE_CACHE_MAX_AGE_SEC = 1800
@@ -3036,6 +3038,40 @@ def fetch_nearby_for_icao(icao):
             return cached["data"]
         return []
 
+def _start_background_nearby_refresh(icao):
+    with _api_cache_lock:
+        if icao in _nearby_refresh_inflight:
+            return
+        _nearby_refresh_inflight.add(icao)
+
+    def worker():
+        try:
+            fetch_nearby_for_icao(icao)
+        finally:
+            with _api_cache_lock:
+                _nearby_refresh_inflight.discard(icao)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+def get_nearby_for_card(icao):
+    """
+    Быстрый путь для Telegram-карточки: отдаём кэш сразу, сеть обновляем в фоне.
+    Так внешний AviationWeather не блокирует открытие города.
+    """
+    now_ts = time.time()
+    with _api_cache_lock:
+        cached = _nearby_cache.get(icao)
+        if cached and (now_ts - cached["ts"] <= STALE_CACHE_MAX_AGE_SEC):
+            data = cached["data"]
+            should_refresh = now_ts - cached["ts"] > NEARBY_CACHE_TTL_SEC
+        else:
+            data = []
+            should_refresh = True
+
+    if should_refresh:
+        _start_background_nearby_refresh(icao)
+    return data
+
 def build_nearby_report():
     """Telegram-отчёт о ближних станциях для всех городов."""
     lines = [
@@ -3149,6 +3185,32 @@ def fetch_all_live_odds():
     for icao in STATIONS:
         fetch_live_odds(icao)
         time.sleep(0.5)
+
+def maybe_refresh_odds_in_background(icao, max_age_sec=20 * 60):
+    """Не блокирует карточку: устаревшие котировки обновляются отдельным потоком."""
+    st = state[icao]
+    odds_updated_at = st.get("odds_updated_at")
+    has_odds = bool(st.get("live_odds"))
+    is_stale = (
+        not odds_updated_at
+        or (datetime.now(timezone.utc) - odds_updated_at).total_seconds() > max_age_sec
+    )
+    if has_odds and not is_stale:
+        return
+
+    with _api_cache_lock:
+        if icao in _odds_refresh_inflight:
+            return
+        _odds_refresh_inflight.add(icao)
+
+    def worker():
+        try:
+            fetch_live_odds(icao, force=True)
+        finally:
+            with _api_cache_lock:
+                _odds_refresh_inflight.discard(icao)
+
+    threading.Thread(target=worker, daemon=True).start()
 
 def fetch_pws(icao):
     """Тянет данные с частной PWS станции (Wunderground) если прописана в конфиге."""
@@ -4409,10 +4471,7 @@ def build_station_analysis(icao, detailed=False):
     # ════════════════════════════════════════
     # БЛОК КОНТЕКСТ
     # ════════════════════════════════════════
-    try:
-        nearby = fetch_nearby_for_icao(icao)
-    except Exception:
-        nearby = []
+    nearby = get_nearby_for_card(icao)
 
     context_consensus_info = compute_station_consensus(
         primary_temp=temp,
@@ -4554,17 +4613,7 @@ def build_station_analysis(icao, detailed=False):
 
     trade_forecast = fcst_val if fcst_val is not None else pred
     live_odds = get_odds(icao) or {}
-    odds_updated_at = st.get("odds_updated_at")
-    odds_stale = bool(
-        odds_updated_at
-        and (datetime.now(timezone.utc) - odds_updated_at).total_seconds() > 20 * 60
-    )
-    if not live_odds or odds_stale:
-        try:
-            fetch_live_odds(icao, force=True)
-            live_odds = get_odds(icao) or {}
-        except Exception:
-            live_odds = get_odds(icao) or {}
+    maybe_refresh_odds_in_background(icao)
     refresh_trade_snapshot(icao, source="station_card", nearby=nearby, forecast_override=trade_forecast)
     market_opportunity_info = st.get("last_market_opportunity_info")
     opportunity_lines = format_market_opportunity_lines(market_opportunity_info, detailed=detailed)
@@ -4851,10 +4900,7 @@ def build_tomorrow_analysis(icao):
         primary_temp, _ = get_temp(d_current)
         if st.get("wu_temp") is not None:
             primary_temp = float(st["wu_temp"])
-    try:
-        nearby = fetch_nearby_for_icao(icao)
-    except Exception:
-        nearby = []
+    nearby = get_nearby_for_card(icao)
     nowcast_tmr = compute_nowcast_risk(
         fh=fh,
         fd=fd,
@@ -5988,10 +6034,7 @@ def build_morning_forecast(icao):
         for r in risks:
             lines.append(f"  • {r}")
 
-    try:
-        nearby = fetch_nearby_for_icao(icao)
-    except Exception:
-        nearby = []
+    nearby = get_nearby_for_card(icao)
     context_lines = [
         f"  {line}"
         for line in build_decision_context_lines(
