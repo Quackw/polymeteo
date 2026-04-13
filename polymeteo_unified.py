@@ -3937,6 +3937,100 @@ def _pick_compact_expert_lines(exp, max_lines=3):
     return selected[:max_lines]
 
 
+def _build_compact_key_signal_lines(
+    *,
+    confidence,
+    airport_live_info=None,
+    consensus_info=None,
+    trajectory_info=None,
+    early_warning_info=None,
+    nowcast_info=None,
+    fallback_context_lines=None,
+):
+    """Сжимает технические сигналы в 3-4 практичные строки без повторов."""
+    airport_live_info = airport_live_info or {}
+    consensus_info = consensus_info or {}
+    trajectory_info = trajectory_info or {}
+    early_warning_info = early_warning_info or {}
+    nowcast_info = nowcast_info or {}
+    fallback_context_lines = fallback_context_lines or []
+
+    try:
+        quality = float(airport_live_info.get("quality_score"))
+    except Exception:
+        quality = None
+    consensus_status = consensus_info.get("status")
+    trajectory_risk = trajectory_info.get("risk")
+    nowcast_status = nowcast_info.get("status")
+    early_status = early_warning_info.get("status")
+
+    fragile = (
+        early_status in {"break_risk", "upstream_risk", "fragile", "stalling"}
+        or consensus_status in {"local_hotspot", "local_cool_bias", "mixed"}
+        or trajectory_risk in {"medium", "high"}
+        or nowcast_status in {"medium", "high"}
+        or (quality is not None and quality < 0.7)
+    )
+    strong = (
+        not fragile
+        and float(confidence or 0) >= 80
+        and consensus_status in {"confirmed", "soft_confirmed", None}
+        and nowcast_status in {"low", None}
+    )
+
+    if strong:
+        reliability = "🟢 Надёжность прогноза: высокая — airport-сценарий пока подтверждается."
+    elif fragile:
+        reasons = []
+        if consensus_status in {"local_hotspot", "local_cool_bias", "mixed"}:
+            reasons.append("аэропорт отличается от соседних станций")
+        if trajectory_risk in {"medium", "high"}:
+            reasons.append("темп к прогнозу ещё не подтверждён")
+        if nowcast_status in {"medium", "high"}:
+            reasons.append("есть краткосрочный риск смены погоды")
+        if early_status in {"break_risk", "upstream_risk", "stalling"}:
+            reasons.append(early_warning_info.get("summary") or "есть ранний риск")
+        reason = "; ".join(reasons[:2]) or "нужен ещё один airport update"
+        reliability = f"🟡 Надёжность прогноза: средняя — {reason}."
+    else:
+        reliability = "🟡 Надёжность прогноза: рабочая, но без большого запаса."
+
+    lines = [reliability]
+
+    airport_lines = airport_live_info.get("lines") or []
+    freshness_line = next((line for line in airport_lines if "Свежесть станции" in line), None)
+    trend_line = next((line for line in airport_lines if "Темп аэропорта" in line), None)
+    if freshness_line:
+        lines.append(freshness_line)
+
+    trajectory_line = trajectory_info.get("line")
+    if trajectory_line:
+        lines.append(trajectory_line)
+    elif trend_line:
+        lines.append(trend_line)
+
+    if strong:
+        verdict = "🎯 Вывод: прогноз можно использовать как основной сценарий."
+    elif fragile:
+        verdict = "🎯 Вывод: прогноз рабочий, но вход лучше подтверждать следующим airport update."
+    else:
+        verdict = "🎯 Вывод: сценарий нормальный, но около границы исхода нужен запас."
+    lines.append(verdict)
+
+    if len(lines) < 3:
+        lines.extend(str(line).strip() for line in fallback_context_lines[: 3 - len(lines)])
+
+    compact = []
+    seen = set()
+    for line in lines:
+        line = str(line).strip()
+        if not line or line in seen:
+            continue
+        seen.add(line)
+        compact.append(line)
+    return compact[:4]
+
+
 def build_station_analysis(icao, detailed=False):
     cfg  = STATIONS[icao]
     st   = state[icao]
@@ -4406,24 +4500,21 @@ def build_station_analysis(icao, detailed=False):
         )
     ]
 
-    if context_lines:
+    key_signal_lines = _build_compact_key_signal_lines(
+        confidence=conf,
+        airport_live_info=airport_live_info,
+        consensus_info=context_consensus_info,
+        trajectory_info=trajectory_info,
+        early_warning_info=early_warning_info,
+        nowcast_info=context_nowcast_info,
+        fallback_context_lines=context_lines,
+    )
+
+    if key_signal_lines:
         lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
         lines.append("🧭 <b>КЛЮЧЕВЫЕ СИГНАЛЫ</b>")
-        if early_warning_info:
-            lines.append(
-                f"  🚨 Ранний сигнал: {early_warning_info.get('title','сценарий стабилен')} — "
-                f"{early_warning_info.get('summary','')}"
-            )
-        upstream_status = (upstream_info or {}).get("status")
-        upstream_line = next(iter((upstream_info or {}).get("lines", [])[:1]), None)
-        if upstream_line and upstream_status not in ("unknown", "insufficient_data"):
-            lines.append(f"  {upstream_line}")
-        airport_lines = (airport_live_info or {}).get("lines", [])[:2]
-        for airport_line in airport_lines:
-            lines.append(f"  {airport_line}")
-        if trajectory_info.get("line"):
-            lines.append(f"  {trajectory_info['line']}")
-        lines.extend(context_lines[:2])
+        for key_signal_line in key_signal_lines:
+            lines.append(f"  {key_signal_line}")
 
     # ════════════════════════════════════════
     # ИТОГ / ПОДРОБНЫЙ ЭКСПЕРТ
