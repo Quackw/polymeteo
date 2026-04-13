@@ -5828,14 +5828,21 @@ def handle_command(chat_id, text):
                 lines.append(f"✅ {name}: T={_fmt_temp(st)}, METAR {age_s} назад, model={st['model_max_avg']}°C")
             else:
                 problems = []
+                station_pending = False
                 if not metar_ok:
                     problems.append(f"нет METAR ({st.get('metar_fail_count',0)} сбоев)")
                 if not model_ok:
-                    problems.append(f"нет модели ({st.get('model_fail_count',0)} сбоев)")
+                    if st.get("model_fail_count", 0) >= 2:
+                        problems.append(f"нет модели ({st.get('model_fail_count',0)} сбоев)")
+                    else:
+                        problems.append("модель ещё загружается")
+                        station_pending = True
                 if stale:
                     problems.append(f"METAR устарел {age}м")
-                lines.append(f"❌ {name}: {'; '.join(problems)}")
-                all_ok = False
+                mark = "⏳" if station_pending and metar_ok and not stale else "❌"
+                lines.append(f"{mark} {name}: {'; '.join(problems)}")
+                if mark == "❌":
+                    all_ok = False
         lines.append("")
         lines.append("✅ Всё OK" if all_ok else "🚨 Есть проблемы!")
         uptime = int((now_ts - bot_state.get("startup_ts", now_ts)) / 60)
@@ -6120,10 +6127,22 @@ def morning_briefing():
         time.sleep(60)
 
 def startup_verification():
-    """Через 3 минуты после запуска — проверяем все 7 станций, шлём сводку."""
+    """Проверяем старт после первичной загрузки, не пугая незавершёнными моделями."""
     time.sleep(180)
+    deadline = time.time() + 9 * 60
+    while time.time() < deadline:
+        missing_models = [
+            icao for icao in STATIONS
+            if state[icao].get("last_metar") is not None and state[icao].get("model_max_avg") is None
+        ]
+        missing_metar = [icao for icao in STATIONS if state[icao].get("last_metar") is None]
+        if not missing_models and not missing_metar:
+            break
+        time.sleep(30)
+
     lines = [f"🔍 <b>Проверка запуска</b>", ""]
     all_ok = True
+    pending = False
     for icao in STATIONS:
         st   = state[icao]
         name = STATIONS[icao]["name"]
@@ -6141,14 +6160,27 @@ def startup_verification():
             lines.append("")
         else:
             parts = []
+            station_pending = False
             if st["last_metar"] is None:
                 parts.append("нет METAR")
             if st["model_max_avg"] is None:
-                parts.append("нет модели")
-            lines.append(f"❌ <b>{name}</b>: {', '.join(parts)}")
+                if st.get("model_fail_count", 0) >= 2:
+                    parts.append(f"нет модели ({st.get('model_fail_count')} сбоев)")
+                else:
+                    parts.append("модель ещё загружается")
+                    station_pending = True
+                    pending = True
+            mark = "⏳" if station_pending and st["last_metar"] is not None else "❌"
+            lines.append(f"{mark} <b>{name}</b>: {', '.join(parts)}")
             lines.append("")
-            all_ok = False
-    lines.append("✅ Все данные получены" if all_ok else "🚨 Некоторые станции без данных!")
+            if mark == "❌":
+                all_ok = False
+    if all_ok and not pending:
+        lines.append("✅ Все данные получены")
+    elif pending:
+        lines.append("⏳ Часть моделей ещё догружается. Это не авария: бот уже работает по METAR/WU, модели подтянутся в фоне.")
+    else:
+        lines.append("🚨 Некоторые станции действительно без данных!")
     send_tg("\n".join(lines))
 
 def model_refresher():
