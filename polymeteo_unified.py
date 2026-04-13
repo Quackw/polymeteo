@@ -1671,6 +1671,8 @@ def _get_trading_context(icao):
     dm = st.get("day_max")
     d = st.get("last_metar") or {}
     cur_temp, _ = get_temp(d) if d else (None, None)
+    if st.get("wu_temp") is not None:
+        cur_temp = float(st["wu_temp"])
     model_avg = st.get("model_max_avg")
 
     now_utc = datetime.now(timezone.utc)
@@ -3725,7 +3727,7 @@ def station_one_liner(icao):
     st   = state[icao]
     d    = st["last_metar"]
     dm   = st["day_max"]
-    pred = st["model_max_avg"]
+    pred = st.get("last_display_forecast") or st.get("predicted_max") or st.get("model_max_avg")
 
     if not d:
         return f"{cfg['name']}: нет данных"
@@ -3765,6 +3767,8 @@ def build_full_summary():
         d    = st["last_metar"]
         if not d: continue
         temp, _ = get_temp(d)
+        if st.get("wu_temp") is not None:
+            temp = float(st["wu_temp"])
         dm   = st["day_max"]
         taf  = parse_taf(st["last_taf_raw"], icao) if st["last_taf_raw"] else {}
         spread = None
@@ -3774,6 +3778,8 @@ def build_full_summary():
             spread = d["temp_c"] - d["dewpoint_c"]
 
         pred, factors = predict_max(icao, temp, d["wind_dir"], d["wind_kt"], spread, d["phenomena"], taf.get("tx"), d.get("visibility_m"))
+        if st.get("last_display_forecast") is not None:
+            pred = st["last_display_forecast"]
 
         peak_str = f"   ⏱ {factors['hrs_left']:.1f}ч до пика" if not factors["past_peak"] else f"   ⏱ Пик прошёл {factors['hrs_passed']:.1f}ч назад"
         lines += [
@@ -4921,7 +4927,7 @@ def build_odds_all():
         if not d: continue
         temp, _ = get_temp(d)
         dm   = st["day_max"]
-        pred = st["model_max_avg"]
+        pred = st.get("last_display_forecast") or st.get("predicted_max") or st.get("model_max_avg")
         cur_out = get_outcome(dm if dm is not None else temp, icao)
         pr_out  = get_outcome(pred, icao) if pred is not None else "?"
 
@@ -6401,12 +6407,10 @@ def print_console():
             continue
         temp, precise = get_temp(d)
         dm   = st["day_max"]
-        ctx = _get_trading_context(icao)
-        model_max = None
-        if ctx:
+        model_max = st.get("last_display_forecast")
+        ctx = _get_trading_context(icao) if model_max is None else None
+        if model_max is None and ctx:
             model_max = ctx.get("best")
-        if model_max is None:
-            model_max = st.get("last_display_forecast")
         if model_max is None:
             model_max = st.get("predicted_max")
             if model_max is None:
