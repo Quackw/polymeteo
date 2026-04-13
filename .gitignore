@@ -1,0 +1,19 @@
+.env
+.DS_Store
+__pycache__/
+logs/
+runtime/
+data/*.json
+*.pyc
+bot.log
+bot_restart.log
+night_runner.log
+polymeteo.log
+monitor.log
+monitor_error.log
+forecast_history.json
+day_state.json
+nearby_stations_result.json
+*.rtf
+*.jpg
+Новая папка/
