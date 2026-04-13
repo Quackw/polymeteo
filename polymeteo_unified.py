@@ -2854,6 +2854,23 @@ def get_forecast_hour(icao, day=0):
 def get_daily_forecast(icao, day=0):
     return project_get_daily_forecast(state[icao].get("forecast_full"), day=day)
 
+def format_sunlight_line(fd):
+    if not fd:
+        return None
+    sunrise = fd.get("sunrise")
+    sunset = fd.get("sunset")
+    solar_peak = fd.get("solar_peak")
+    parts = []
+    if sunrise:
+        parts.append(f"🌅 рассвет {sunrise}")
+    if sunset:
+        parts.append(f"🌇 закат {sunset}")
+    if solar_peak:
+        parts.append(f"☀️ пик солнца {solar_peak}")
+    if not parts:
+        return None
+    return " | ".join(parts)
+
 
 def resolve_station_day_for_user(icao, user_day_shift=0, now_utc=None):
     """
@@ -4162,6 +4179,7 @@ def build_station_analysis(icao, detailed=False):
     # Прогноз (текущий час) из Open-Meteo
     fh = get_forecast_hour(icao, day=0)
     fd = get_daily_forecast(icao, day=0)
+    sunlight_line = format_sunlight_line(fd)
 
     # Дистанция до ближайшего порога .5
     thrs    = cfg["alert_thresholds"]
@@ -4226,6 +4244,8 @@ def build_station_analysis(icao, detailed=False):
         f"<b>{cfg['name']} ({icao})</b>",
         f"🕐 Твоё: <b>{user_time}</b> | Местное: <b>{lt}</b> ({offset_str}) | {close_str}",
     ]
+    if sunlight_line:
+        lines.append(f"☀️ {sunlight_line}")
 
     # ════════════════════════════════════════
     # БЛОК 1: СЕЙЧАС (факт)
@@ -4834,6 +4854,7 @@ def build_tomorrow_analysis(icao):
         load_full_forecast(icao)
         fh = get_forecast_hour(icao, day=target_day_index)
         fd = get_daily_forecast(icao, day=target_day_index)
+    sunlight_line = format_sunlight_line(fd)
 
     target_dt = day_ctx["station_target_date"]
     target_str = target_dt.strftime("%d.%m.%Y")
@@ -4922,6 +4943,8 @@ def build_tomorrow_analysis(icao):
     lines = [f"🔮 <b>{cfg['name']} — ЗАВТРА ({target_str})</b>"]
     if day_ctx.get("relation_note"):
         lines.append(f"🕐 По твоему времени это завтра, а по местному времени города — уже сегодня.")
+    if sunlight_line:
+        lines.append(f"☀️ {sunlight_line}")
 
     # ══ ПРОГНОЗ ТЕМПЕРАТУРЫ ══
     lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
