@@ -318,6 +318,25 @@ class WeatherMathTests(unittest.TestCase):
         self.assertEqual(audit["adjusted_forecast"], 16.0)
         self.assertLessEqual(audit["confidence"], 60)
 
+    def test_forecast_safety_does_not_cap_overnight_max_far_before_peak(self):
+        audit = audit_forecast_safety(
+            icao="RJTT",
+            current_temp=16.0,
+            day_max=17.0,
+            forecast=22.6,
+            model_ref=22.8,
+            model_range=(21.0, 23.0),
+            hours_to_peak=10.5,
+            past_peak=False,
+            confidence=75,
+            factors={"temp_trend_rate": None},
+            metar_age_min=12,
+            day_max_local_hour=1.0,
+        )
+        self.assertEqual(audit["status"], "caution")
+        self.assertEqual(audit["adjusted_forecast"], 22.6)
+        self.assertLessEqual(audit["confidence"], 72)
+
     def test_forecast_safety_caps_when_saved_max_time_is_unknown(self):
         audit = audit_forecast_safety(
             icao="EFHK",

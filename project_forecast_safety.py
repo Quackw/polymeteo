@@ -79,16 +79,27 @@ def audit_forecast_safety(
         and current_temp <= day_max - 1.0
         and adjusted > day_max + 0.4
     ):
-        _add_issue(
-            issues,
-            2,
-            (
-                f"суточный MAX был ночью около {day_max_local_hour:.0f}:00; "
-                "для нового дневного пробоя нужен свежий рост"
-            ),
-            60,
-        )
-        adjusted = min(adjusted, day_max)
+        if hours_to_peak is not None and hours_to_peak > 3.0:
+            _add_issue(
+                issues,
+                1,
+                (
+                    f"ночной MAX был около {day_max_local_hour:.0f}:00; "
+                    "до дневного пика ещё далеко, поэтому не считаем его потолком дня"
+                ),
+                72,
+            )
+        else:
+            _add_issue(
+                issues,
+                2,
+                (
+                    f"суточный MAX был ночью около {day_max_local_hour:.0f}:00; "
+                    "для нового дневного пробоя нужен свежий рост"
+                ),
+                60,
+            )
+            adjusted = min(adjusted, day_max)
 
     if (
         day_max_time_unknown
@@ -117,7 +128,23 @@ def audit_forecast_safety(
     ):
         strong_rebound = temp_trend_rate is not None and temp_trend_rate >= 0.6
         clear_rebound = bool(factors.get("clear_morning_label")) and current_temp >= day_max - 2.0
-        if not (strong_rebound or clear_rebound):
+        early_day_rebuild = (
+            day_max_local_hour is not None
+            and day_max_local_hour < 8.0
+            and hours_to_peak is not None
+            and hours_to_peak > 3.0
+        )
+        if early_day_rebuild:
+            _add_issue(
+                issues,
+                1,
+                (
+                    f"аэропорт ниже ночного MAX на {day_max - current_temp:.1f}°C, "
+                    "но до дневного пика ещё достаточно времени"
+                ),
+                72,
+            )
+        elif not (strong_rebound or clear_rebound):
             _add_issue(
                 issues,
                 2,

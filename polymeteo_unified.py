@@ -1739,15 +1739,21 @@ def get_forecast_decision(icao, allow_fallback=True):
     if not allow_fallback:
         return None
 
+    fallback_values = []
+    fallback_source = None
     for field in ("last_display_forecast", "predicted_max", "model_max_avg", "day_max"):
         value = _round_forecast_value(st.get(field))
-        if value is None:
-            continue
+        if value is not None:
+            fallback_values.append(value)
+            if fallback_source is None:
+                fallback_source = field
+    if fallback_values:
+        value = max(fallback_values)
         return {
             "final_max": value,
             "confidence": st.get("confidence"),
-            "source": f"fallback:{field}",
-            "locked": field == "day_max",
+            "source": f"fallback:{fallback_source}",
+            "locked": fallback_source == "day_max",
             "raw_forecast": _round_forecast_value(st.get("predicted_max")),
             "model_ref": _round_forecast_value(st.get("model_max_avg")),
             "safety_status": (st.get("last_safety_audit") or {}).get("status"),
@@ -1762,6 +1768,12 @@ def get_forecast_value(icao, allow_fallback=True):
     if not decision:
         return None
     return decision.get("final_max")
+
+def invalidate_forecast_decision(icao):
+    st = state[icao]
+    st["forecast_decision"] = None
+    st["last_display_forecast"] = None
+    st["predicted_max"] = None
 
 def _get_trading_context(icao):
     cfg = STATIONS[icao]
@@ -2213,11 +2225,14 @@ _TAF_PHENOM = [
 ]
 
 def parse_taf(raw, icao):
-    parsed = project_parse_taf(raw, today_utc_day=datetime.now(timezone.utc).day)
+    cfg = STATIONS.get(icao, {})
+    local_now = datetime.now(timezone.utc) + timedelta(hours=cfg.get("utc_offset", 0))
+    target_day = local_now.day
+    parsed = project_parse_taf(raw, today_utc_day=target_day)
     m = re.search(r'TX(-?\d+)/(\d{2})(\d{2})Z', raw or "")
     if m and "tx" not in parsed:
         tx_day = int(m.group(2))
-        print(f"  [TAF] TX={m.group(1)}°C пропущен — день {tx_day} != сегодня {datetime.now(timezone.utc).day}")
+        print(f"  [TAF] TX={m.group(1)}°C пропущен — день {tx_day} != локальный день {target_day}")
     return parsed
 
 def parse_taf_precip_probability(raw):
@@ -2716,6 +2731,7 @@ def _load_model_once(icao):
         state[icao]["prev_model_avg"]  = new_avg
         state[icao]["model_max_avg"]   = new_avg
         state[icao]["model_max_range"] = (round(min(vals), 1), round(max(vals), 1))
+        invalidate_forecast_decision(icao)
         print(f"  📊 {icao} модели: {model_maxes} → avg={new_avg}°C")
     else:
         state[icao]["model_max_avg"]   = None
@@ -2767,6 +2783,7 @@ def load_full_forecast(icao):
         return
     try:
         state[icao]["forecast_full"] = json.loads(raw)
+        invalidate_forecast_decision(icao)
         print(f"  🌤 {icao} полный прогноз загружен")
     except Exception as e:
         print(f"  [forecast {icao}] {e}")
