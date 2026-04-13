@@ -4,6 +4,7 @@ __pycache__/
 logs/
 runtime/
 data/*.json
+data/backtest_snapshots/
 *.pyc
 bot.log
 bot_restart.log

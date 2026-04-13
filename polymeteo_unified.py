@@ -119,6 +119,7 @@ from project_trading import (
 # THREADING
 # ─────────────────────────────────────────────────────────
 _stats_log_lock = threading.Lock()
+_backtest_snapshot_lock = threading.Lock()
 
 # ─────────────────────────────────────────────────────────
 # НАСТРОЙКИ
@@ -128,6 +129,7 @@ POLL_INTERVAL      = 60     # секунд между опросами
 SUMMARY_INTERVAL   = 14400  # 4 часа — авто-сводка (6 раз в день)
 MORNING_BRIEF_UTC  = 7      # 07:00 UTC = 10:00 мск
 ODDS_REFRESH_MIN   = 15     # обновление котировок каждые N минут
+BACKTEST_SNAPSHOT_INTERVAL_SEC = 15 * 60
 USER_UTC_OFFSET    = 3      # твой часовой пояс (UTC+3 = Москва)
 
 # ─────────────────────────────────────────────────────────
@@ -814,6 +816,7 @@ METEO_MODELS = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless"]
 STATS_FILE     = data_file("forecast_history.json")
 DAY_STATE_FILE = data_file("day_state.json")
 CHAT_STATE_FILE = data_file("telegram_chat_ids.json")
+BACKTEST_SNAPSHOT_DIR = data_file("backtest_snapshots")
 
 _chat_state_lock = threading.Lock()
 
@@ -904,6 +907,120 @@ def load_stats_log():
     except Exception as e:
         print(f"⚠️  Ошибка при загрузке истории: {e}")
         return {}
+
+def _safe_round(value, digits=3):
+    try:
+        if value is None:
+            return None
+        return round(float(value), digits)
+    except Exception:
+        return None
+
+def _json_safe(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, set):
+        return sorted(value)
+    if isinstance(value, tuple):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    return value
+
+def build_backtest_snapshot_row(icao, now_utc=None):
+    now_utc = now_utc or datetime.now(timezone.utc)
+    cfg = STATIONS[icao]
+    st = state[icao]
+    d = st.get("last_metar") or {}
+    local_now = now_utc + timedelta(hours=cfg["utc_offset"])
+    forecast_decision = get_forecast_decision(icao)
+    final_max = (forecast_decision or {}).get("final_max")
+    current_temp, _ = get_temp(d) if d else (None, None)
+    if st.get("wu_temp") is not None:
+        current_temp = float(st["wu_temp"])
+    current_outcome_ref = st.get("day_max") if st.get("day_max") is not None else current_temp
+    odds = st.get("live_odds") or {}
+    predicted_outcome = get_outcome(final_max, icao) if final_max is not None else None
+    predicted_key = predicted_outcome.replace("°C", "") if predicted_outcome else None
+    snapshot = st.get("last_signal_snapshot") or {}
+    best_snapshot = st.get("best_signal_snapshot") or {}
+
+    return {
+        "schema_version": 1,
+        "timestamp_utc": now_utc.isoformat(timespec="seconds"),
+        "local_date": local_now.strftime("%Y-%m-%d"),
+        "local_time": local_now.strftime("%H:%M"),
+        "icao": icao,
+        "city": cfg.get("name"),
+        "station_tz": cfg.get("tz"),
+        "metar": {
+            "temp": _safe_round(current_temp, 1),
+            "raw_temp": _safe_round(d.get("temp_c_precise") if d.get("temp_c_precise") is not None else d.get("temp_c"), 1),
+            "age_min": st.get("metar_age_min"),
+            "time_utc": st.get("metar_time_utc") or d.get("time_utc"),
+            "source": d.get("source"),
+            "wind_dir": d.get("wind_dir"),
+            "wind_kt": d.get("wind_kt"),
+            "phenomena": list(d.get("phenomena") or []),
+            "sky": list(d.get("sky") or []),
+            "dewpoint": _safe_round(d.get("dewpoint_c_precise") if d.get("dewpoint_c_precise") is not None else d.get("dewpoint_c"), 1),
+        },
+        "observed": {
+            "day_max": _safe_round(st.get("day_max"), 1),
+            "day_max_time_local": st.get("day_max_time_local"),
+            "current_outcome": get_outcome(current_outcome_ref, icao) if current_outcome_ref is not None else None,
+        },
+        "forecast": {
+            "final_max": _safe_round(final_max, 1),
+            "outcome": predicted_outcome,
+            "confidence": (forecast_decision or {}).get("confidence") or st.get("confidence"),
+            "source": (forecast_decision or {}).get("source"),
+            "locked": bool((forecast_decision or {}).get("locked")),
+            "raw_forecast": _safe_round((forecast_decision or {}).get("raw_forecast"), 1),
+            "model_ref": _safe_round((forecast_decision or {}).get("model_ref"), 1),
+            "safety_status": (forecast_decision or {}).get("safety_status"),
+            "safety_priority": (forecast_decision or {}).get("safety_priority"),
+        },
+        "models": {
+            "avg": _safe_round(st.get("model_max_avg"), 1),
+            "range": list(st.get("model_max_range") or []),
+            "maxes": {k: _safe_round(v, 1) for k, v in (st.get("model_maxes") or {}).items()},
+        },
+        "market": {
+            "odds": {str(k): _safe_round(v, 4) for k, v in odds.items()},
+            "odds_updated_at": st.get("odds_updated_at").isoformat(timespec="seconds") if st.get("odds_updated_at") else None,
+            "predicted_contract": predicted_key,
+            "predicted_contract_price": _safe_round(odds.get(predicted_key), 4) if predicted_key else None,
+            "polymarket_url": st.get("polymarket_url"),
+        },
+        "signals": {
+            "decision": (st.get("last_decision_info") or {}).get("decision"),
+            "decision_reason": (st.get("last_decision_info") or {}).get("reason"),
+            "decision_score": _safe_round((st.get("last_decision_info") or {}).get("score"), 3),
+            "edge_pct": _safe_round((st.get("last_edge_info") or {}).get("edge_pct"), 4),
+            "contract_label": (st.get("last_edge_info") or {}).get("contract_label"),
+            "anomaly_rarity": (st.get("last_anomaly_info") or {}).get("rarity"),
+            "consensus_status": (st.get("last_consensus_info") or {}).get("status"),
+            "consensus_score": _safe_round((st.get("last_consensus_info") or {}).get("score"), 3),
+            "nowcast_status": (st.get("last_nowcast_info") or {}).get("status"),
+            "boundary_risk_status": (st.get("last_boundary_risk_info") or {}).get("status"),
+            "last_signal": snapshot,
+            "best_signal": best_snapshot,
+        },
+    }
+
+def write_backtest_snapshot(now_utc=None):
+    now_utc = now_utc or datetime.now(timezone.utc)
+    BACKTEST_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    path = BACKTEST_SNAPSHOT_DIR / f"{now_utc.strftime('%Y-%m-%d')}.jsonl"
+    rows = [build_backtest_snapshot_row(icao, now_utc=now_utc) for icao in STATIONS]
+    with _backtest_snapshot_lock:
+        with open(path, "a", encoding="utf-8") as f:
+            for row in rows:
+                f.write(json.dumps(_json_safe(row), ensure_ascii=False, separators=(",", ":")) + "\n")
+    return path, len(rows)
 
 # ─────────────────────────────────────────────────────────
 # СОСТОЯНИЕ
@@ -6257,6 +6374,17 @@ def satellite_refresher():
         print("  🛰 Обновляю спутниковую радиацию...")
         load_all_satellite_radiation()
 
+def backtest_snapshot_logger():
+    """Каждые 15 минут сохраняет intraday-снимки для будущего бэктеста."""
+    time.sleep(120)
+    while True:
+        try:
+            path, rows = write_backtest_snapshot()
+            print(f"  🧾 Backtest snapshot: {rows} rows → {path.name}")
+        except Exception as e:
+            print(f"  [backtest snapshot] {e}")
+        time.sleep(BACKTEST_SNAPSHOT_INTERVAL_SEC)
+
 def compute_systematic_bias(icao):
     """
     Вычисляет систематическую ошибку прогнозов за последние 10 дней.
@@ -7152,6 +7280,7 @@ def main():
     threading.Thread(target=startup_verification, daemon=True).start()  # STARTUP CHECK
     threading.Thread(target=utc_offset_updater,   daemon=True).start()  # DST UPDATER (PASS 10)
     threading.Thread(target=edge_scanner,         daemon=True).start()  # EDGE ALERTS (1-10¢)
+    threading.Thread(target=backtest_snapshot_logger, daemon=True).start()  # BACKTEST DATASET
     scan_cheap_no_markets()  # disabled for now
 
     send_reply_keyboard()   # постоянное меню внизу чата
