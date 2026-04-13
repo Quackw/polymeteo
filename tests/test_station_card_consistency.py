@@ -156,6 +156,9 @@ class StationCardConsistencyTests(unittest.TestCase):
             with self.subTest(icao=icao):
                 text = pm.build_station_analysis(icao)
                 final_forecast = pm.state[icao]["last_display_forecast"]
+                forecast_decision = pm.state[icao]["forecast_decision"]
+                self.assertIsNotNone(forecast_decision)
+                self.assertEqual(forecast_decision["final_max"], final_forecast)
                 self.assertIn(f"🎯 <b>Базовый прогноз дня: {final_forecast:.1f}°C", text)
                 self.assertIn("Проверка прогноза", text)
                 self.assertNotIn("🧭 <b>Принятие решения</b>", text)
@@ -166,6 +169,23 @@ class StationCardConsistencyTests(unittest.TestCase):
                 self.assertNotIn("🧠 <b>ПОДРОБНЫЙ РАЗБОР</b>", text)
                 self.assertIsNotNone(pm.state[icao]["last_signal_snapshot"])
                 self.assertEqual(pm.state[icao]["last_signal_snapshot"]["predicted_max"], final_forecast)
+
+    def test_one_liner_uses_forecast_decision_over_raw_model(self):
+        pm.set_forecast_decision(
+            "EGLC",
+            15.2,
+            confidence=82,
+            source="test",
+            raw_forecast=20.0,
+            model_ref=20.0,
+        )
+        pm.state["EGLC"]["model_max_avg"] = 20.0
+        pm.state["EGLC"]["predicted_max"] = 20.0
+
+        text = pm.station_one_liner("EGLC")
+
+        self.assertIn("прогноз: 15°C", text)
+        self.assertNotIn("прогноз: 20°C", text)
 
     def test_detailed_station_card_uses_detailed_expert_block(self):
         text = pm.build_station_analysis("RJTT", detailed=True)

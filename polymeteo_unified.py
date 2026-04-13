@@ -927,6 +927,8 @@ state = {icao: {
     "model_max_avg":    None,   # взвешенное среднее (ECMWF 60% / GFS 20% / ICON 20%)
     "model_max_range":  None,   # (min, max) по моделям
     "predicted_max":    None,
+    "last_display_forecast": None, # финальный прогноз, показанный пользователю
+    "forecast_decision": None, # единый объект финального прогноза для всех блоков
     # Статистика точности моделей
     "stats_log":        [],    # ВРЕМЕННО ПУСТО - заполняется в реальном времени
     # Котировки Polymarket (обновляются каждые 15 мин)
@@ -1664,6 +1666,101 @@ def estimate_boundary_layer_m(hours_since_sunrise, lat, cloud_cover_pct):
 def compute_confidence(model_spread, factors, metar_age_min, has_metar):
     return compute_forecast_confidence(model_spread, factors, metar_age_min, has_metar)
 
+def _round_forecast_value(value):
+    if value is None:
+        return None
+    try:
+        return round(float(value), 1)
+    except Exception:
+        return None
+
+def set_forecast_decision(
+    icao,
+    final_max,
+    confidence=None,
+    source=None,
+    locked=False,
+    factors=None,
+    safety_audit=None,
+    raw_forecast=None,
+    model_ref=None,
+    weather_risks=None,
+):
+    """Сохраняет единый финальный прогноз, который должны использовать все блоки."""
+    st = state[icao]
+    final_value = _round_forecast_value(final_max)
+    if final_value is None:
+        return None
+
+    safety_audit = safety_audit or st.get("last_safety_audit") or {}
+    if confidence is None:
+        confidence = st.get("confidence")
+    if confidence is None and safety_audit.get("confidence") is not None:
+        confidence = safety_audit.get("confidence")
+
+    confidence_value = None
+    if confidence is not None:
+        try:
+            confidence_value = float(confidence)
+        except Exception:
+            confidence_value = None
+
+    decision = {
+        "final_max": final_value,
+        "confidence": confidence_value,
+        "source": source or "unknown",
+        "locked": bool(locked),
+        "raw_forecast": _round_forecast_value(raw_forecast),
+        "model_ref": _round_forecast_value(model_ref),
+        "safety_status": safety_audit.get("status"),
+        "safety_priority": int(safety_audit.get("max_priority") or 0),
+        "weather_risks": weather_risks or [],
+        "updated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+    st["forecast_decision"] = decision
+    st["last_display_forecast"] = final_value
+    if confidence_value is not None:
+        st["confidence"] = confidence_value
+    if factors is not None:
+        st["last_factors"] = factors
+    if safety_audit:
+        st["last_safety_audit"] = safety_audit
+    return decision
+
+def get_forecast_decision(icao, allow_fallback=True):
+    """Возвращает единый прогноз или безопасный fallback для старых путей кода."""
+    st = state.get(icao, {})
+    decision = st.get("forecast_decision")
+    if decision and decision.get("final_max") is not None:
+        return decision
+    if not allow_fallback:
+        return None
+
+    for field in ("last_display_forecast", "predicted_max", "model_max_avg", "day_max"):
+        value = _round_forecast_value(st.get(field))
+        if value is None:
+            continue
+        return {
+            "final_max": value,
+            "confidence": st.get("confidence"),
+            "source": f"fallback:{field}",
+            "locked": field == "day_max",
+            "raw_forecast": _round_forecast_value(st.get("predicted_max")),
+            "model_ref": _round_forecast_value(st.get("model_max_avg")),
+            "safety_status": (st.get("last_safety_audit") or {}).get("status"),
+            "safety_priority": int((st.get("last_safety_audit") or {}).get("max_priority") or 0),
+            "weather_risks": [],
+            "updated_at_utc": None,
+        }
+    return None
+
+def get_forecast_value(icao, allow_fallback=True):
+    decision = get_forecast_decision(icao, allow_fallback=allow_fallback)
+    if not decision:
+        return None
+    return decision.get("final_max")
+
 def _get_trading_context(icao):
     cfg = STATIONS[icao]
     st = state[icao]
@@ -1681,9 +1778,10 @@ def _get_trading_context(icao):
     hours_to_peak = max(0.0, peak_h - (local_now.hour + local_now.minute / 60.0))
     past_peak = local_now.hour >= peak_h + 1
 
-    factors = {}
-    predicted = st.get("last_display_forecast") or st.get("predicted_max")
-    if d and cur_temp is not None:
+    factors = st.get("last_factors", {}) or {}
+    decision = get_forecast_decision(icao)
+    predicted = decision.get("final_max") if decision else st.get("predicted_max")
+    if d and cur_temp is not None and st.get("forecast_decision") is None:
         try:
             if d.get("dewpoint_c_precise") is not None and d.get("temp_c_precise") is not None:
                 spread = round(d["temp_c_precise"] - d["dewpoint_c_precise"], 1)
@@ -1722,8 +1820,25 @@ def _get_trading_context(icao):
             if safety_audit.get("adjusted_forecast") is not None:
                 predicted = safety_audit["adjusted_forecast"]
             st["last_safety_audit"] = safety_audit
+            if st.get("forecast_decision") is None and predicted is not None:
+                set_forecast_decision(
+                    icao,
+                    predicted,
+                    confidence=safety_audit.get("confidence") or st.get("confidence"),
+                    source="trading_context",
+                    locked=bool(factors.get("peak_locked", False)),
+                    factors=factors,
+                    safety_audit=safety_audit,
+                    raw_forecast=predicted,
+                    model_ref=model_avg,
+                )
+                decision = get_forecast_decision(icao)
         except Exception as e:
             print(f"  ⚠️ trading context fallback {icao}: {e}")
+
+    if factors:
+        hours_to_peak = float(factors.get("hrs_left", hours_to_peak))
+        past_peak = bool(factors.get("past_peak", past_peak))
 
     if past_peak and dm is not None:
         best = dm
@@ -1749,6 +1864,8 @@ def _get_trading_context(icao):
     model_range = st.get("model_max_range")
     model_spread = (model_range[1] - model_range[0]) if model_range else None
     confidence = st.get("confidence")
+    if decision and decision.get("confidence") is not None:
+        confidence = decision.get("confidence")
     if confidence is None:
         confidence = 70 if locked else 62
     safety_audit = st.get("last_safety_audit") or {}
@@ -1856,12 +1973,11 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
     d = st.get("last_metar")
     predicted = forecast_override
     if predicted is None:
-        predicted = st.get("last_display_forecast")
-    if predicted is None:
-        predicted = st.get("predicted_max")
-    if predicted is None:
-        predicted = st.get("model_max_avg")
-    confidence = st.get("confidence")
+        predicted = get_forecast_value(icao)
+    decision = get_forecast_decision(icao)
+    confidence = (decision or {}).get("confidence")
+    if confidence is None:
+        confidence = st.get("confidence")
     if not d or predicted is None or confidence is None:
         return None
 
@@ -3727,7 +3843,7 @@ def station_one_liner(icao):
     st   = state[icao]
     d    = st["last_metar"]
     dm   = st["day_max"]
-    pred = st.get("last_display_forecast") or st.get("predicted_max") or st.get("model_max_avg")
+    pred = get_forecast_value(icao)
 
     if not d:
         return f"{cfg['name']}: нет данных"
@@ -3778,8 +3894,20 @@ def build_full_summary():
             spread = d["temp_c"] - d["dewpoint_c"]
 
         pred, factors = predict_max(icao, temp, d["wind_dir"], d["wind_kt"], spread, d["phenomena"], taf.get("tx"), d.get("visibility_m"))
-        if st.get("last_display_forecast") is not None:
-            pred = st["last_display_forecast"]
+        forecast_decision = get_forecast_decision(icao)
+        if forecast_decision and forecast_decision.get("final_max") is not None:
+            pred = forecast_decision["final_max"]
+        elif pred is not None:
+            set_forecast_decision(
+                icao,
+                pred,
+                confidence=st.get("confidence"),
+                source="full_summary_predict",
+                locked=bool(factors.get("peak_locked", False)),
+                factors=factors,
+                raw_forecast=pred,
+                model_ref=st.get("model_max_avg"),
+            )
 
         peak_str = f"   ⏱ {factors['hrs_left']:.1f}ч до пика" if not factors["past_peak"] else f"   ⏱ Пик прошёл {factors['hrs_passed']:.1f}ч назад"
         lines += [
@@ -4073,9 +4201,19 @@ def build_station_analysis(icao, detailed=False):
     if safety_audit.get("adjusted_forecast") is not None:
         fcst_val = safety_audit["adjusted_forecast"]
     conf = safety_audit.get("confidence", conf)
-    st["last_safety_audit"] = safety_audit
-    st["confidence"] = conf
-    st["last_display_forecast"] = round(float(fcst_val), 1)
+    forecast_decision = set_forecast_decision(
+        icao,
+        fcst_val,
+        confidence=conf,
+        source=method,
+        locked=bool(past_peak_flag or factors.get("peak_locked", False) or method == "ACTUAL_MAX"),
+        factors=factors,
+        safety_audit=safety_audit,
+        raw_forecast=pred,
+        model_ref=outlier_info.get("reliable_forecast"),
+    )
+    fcst_val = (forecast_decision or {}).get("final_max", fcst_val)
+    conf = (forecast_decision or {}).get("confidence", conf)
 
     conf_e   = "🟢" if conf >= 85 else "🟡" if conf >= 70 else "🔴"
     outcome  = get_outcome(fcst_val, icao) if fcst_val is not None else "?"
@@ -4820,8 +4958,11 @@ def build_polymarket_opportunities(compact: bool = True):
     try:
         for icao in STATIONS:
             st = state.get(icao, {})
-            predicted = st.get("model_max_avg") or st.get("last_display_forecast") or st.get("day_max")
-            confidence = st.get("confidence")
+            forecast_decision = get_forecast_decision(icao)
+            predicted = (forecast_decision or {}).get("final_max")
+            confidence = (forecast_decision or {}).get("confidence")
+            if confidence is None:
+                confidence = st.get("confidence")
             live_odds = st.get("live_odds") or {}
 
             if not live_odds:
@@ -4927,7 +5068,7 @@ def build_odds_all():
         if not d: continue
         temp, _ = get_temp(d)
         dm   = st["day_max"]
-        pred = st.get("last_display_forecast") or st.get("predicted_max") or st.get("model_max_avg")
+        pred = get_forecast_value(icao)
         cur_out = get_outcome(dm if dm is not None else temp, icao)
         pr_out  = get_outcome(pred, icao) if pred is not None else "?"
 
@@ -5639,7 +5780,7 @@ def build_morning_forecast(icao):
         temp = float(wu_t)
 
     dm       = st["day_max"]
-    pred     = st.get("predicted_max")
+    pred     = get_forecast_value(icao)
     if pred is None:
         pred = st.get("model_max_avg")
     fh       = get_forecast_hour(icao, day=0)
@@ -5703,7 +5844,7 @@ def build_morning_forecast(icao):
         lines.append(f"  {' | '.join(forecasts_str)}")
 
     # Финальный прогноз с учётом штрафов
-    final_pred = fcst_val if fcst_val is not None else pred
+    final_pred = pred
     penalties  = []
     if fog_penalty < 0 and fog_morning:
         penalties.append(f"туман {fog_penalty:.1f}°C")
@@ -5780,7 +5921,7 @@ def build_morning_forecast(icao):
                 factors=state[icao].get("last_factors", {}),
                 external_obs=st.get("last_wu_obs"),
                 station_obs={
-                    "temp": primary_temp,
+                    "temp": temp,
                     "sky": (st.get("last_metar") or {}).get("sky"),
                     "phenomena": (st.get("last_metar") or {}).get("phenomena"),
                     "wind_dir": (st.get("last_metar") or {}).get("wind_dir"),
@@ -5974,7 +6115,7 @@ def midnight_resetter():
                 # ЛОГИРУЕМ статистику дня перед сбросом
                 day_max = state[icao]["day_max"]
                 # BUG 2 FIX: используем `is not None` вместо `or` (0.0 не считается False)
-                predicted = state[icao].get("predicted_max")
+                predicted = get_forecast_value(icao)
                 if predicted is None:
                     predicted = state[icao].get("model_max_avg")
 
@@ -6365,6 +6506,23 @@ def poll_station(icao):
                 d.get("visibility_m"),
             )
             state[icao]["last_factors"] = fresh_factors
+            alert_forecast = max(
+                v for v in [
+                    get_forecast_value(icao),
+                    pred_adj,
+                    temp,
+                ] if v is not None
+            )
+            set_forecast_decision(
+                icao,
+                alert_forecast,
+                confidence=st.get("confidence"),
+                source="new_day_max_alert",
+                locked=bool(fresh_factors.get("peak_locked", False)),
+                factors=fresh_factors,
+                raw_forecast=pred_adj,
+                model_ref=st.get("model_max_avg"),
+            )
             refresh_trade_snapshot(icao, source="new_day_max_alert")
 
             model_avg = st.get("model_max_avg")
@@ -6407,14 +6565,10 @@ def print_console():
             continue
         temp, precise = get_temp(d)
         dm   = st["day_max"]
-        model_max = st.get("last_display_forecast")
+        model_max = get_forecast_value(icao)
         ctx = _get_trading_context(icao) if model_max is None else None
         if model_max is None and ctx:
             model_max = ctx.get("best")
-        if model_max is None:
-            model_max = st.get("predicted_max")
-            if model_max is None:
-                model_max = st["model_max_avg"]
         ph   = weather_human(d["phenomena"], d["sky"], d["cavok"])
         out  = get_outcome(dm if dm is not None else temp, icao)
         pr   = get_outcome(model_max, icao) if model_max is not None else "?"
