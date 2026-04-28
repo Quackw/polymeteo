@@ -1,0 +1,11 @@
+{
+  "probe": {
+    "error": "HTTPError 401: Unauthorized",
+    "latency_ms": 289.1,
+    "ok": false,
+    "raw_preview": "{\n    \"error\": \"Authorization field missing\"\n}",
+    "status_code": 401,
+    "url": "https://api.dataplatform.knmi.nl/open-data/v1/datasets"
+  },
+  "source": "KNMI Data Platform"
+}

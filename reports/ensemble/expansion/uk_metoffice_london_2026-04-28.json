@@ -1,0 +1,11 @@
+{
+  "probe": {
+    "error": "HTTPError 401: Unauthorized",
+    "latency_ms": 265.7,
+    "ok": false,
+    "raw_preview": "{\"code\":\"900902\",\"message\":\"Missing Credentials\",\"description\":\"Invalid Credentials. Make sure your API invocation call has a header: 'null : Bearer ACCESS_TOKEN' or 'null : Basic ACCESS_TOKEN' or 'apikey: API_KEY'\"}",
+    "status_code": 401,
+    "url": "https://data.hub.api.metoffice.gov.uk/sitespecific/v0/point/daily"
+  },
+  "source": "UK Met Office DataHub"
+}
