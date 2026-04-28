@@ -5,6 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUNTIME_DIR="${POLYMETEO_RUNTIME_DIR:-$SCRIPT_DIR/runtime}"
 PID_FILE="$RUNTIME_DIR/polymeteo.pid"
 HEALTHCHECK_FILE="$RUNTIME_DIR/polymeteo_healthcheck.txt"
+MINUTE_STATE_FILE="$RUNTIME_DIR/polymeteo_minute_state.json"
+TRADE_SIGNAL_FILE="$RUNTIME_DIR/polytrade_signals.json"
+PREVIEW_GATE_FILE="$SCRIPT_DIR/reports/analysis/preview_gate_log.csv"
 
 find_bot_pids() {
     ps aux 2>/dev/null | awk '/[Pp]ython/ && /polymeteo_unified\.py/ {print $2}'
@@ -150,12 +153,157 @@ if [ -n "$HEALTH_PID" ] && [ "$HEARTBEAT_OWNER_RUNNING" = false ]; then
     echo "Warning: heartbeat belongs to a process that is no longer running"
 fi
 
+DETAILED_STATUS=0
+set +e
+python3 - "$MINUTE_STATE_FILE" "$TRADE_SIGNAL_FILE" "$PREVIEW_GATE_FILE" <<'PY'
+import csv
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def load_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except Exception as exc:
+        return {"_load_error": str(exc)}
+
+
+def parse_dt(value):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def age_seconds_from_iso(value):
+    dt = parse_dt(value)
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return max(0, int((datetime.now(timezone.utc) - dt.astimezone(timezone.utc)).total_seconds()))
+
+
+def max_status(current, candidate):
+    return max(current, candidate)
+
+
+minute_path = Path(sys.argv[1])
+trade_path = Path(sys.argv[2])
+preview_path = Path(sys.argv[3])
+status = 0
+
+minute = load_json(minute_path)
+if not minute:
+    print("Minute runtime JSON: CRITICAL missing")
+    status = max_status(status, 2)
+elif minute.get("_load_error"):
+    print(f"Minute runtime JSON: CRITICAL parse_error={minute['_load_error']}")
+    status = max_status(status, 2)
+else:
+    overall = minute.get("overall_status") or "unknown"
+    print(f"Minute runtime JSON: {overall}")
+    if overall in {"down", "alert", "critical"}:
+        status = max_status(status, 2)
+    elif overall not in {"healthy", "ok"}:
+        status = max_status(status, 1)
+
+    sources = minute.get("sources") or {}
+    telegram = sources.get("telegram_listener") or {}
+    tg_health = telegram.get("health_state") or "unknown"
+    tg_status = telegram.get("status") or "unknown"
+    tg_age = telegram.get("age_seconds")
+    print(f"Telegram listener: {tg_status}/{tg_health} age={tg_age if tg_age is not None else '?'}s")
+    if tg_health == "down" or tg_status in {"failed", "down"}:
+        status = max_status(status, 2)
+    elif tg_health != "healthy" or (isinstance(tg_age, (int, float)) and tg_age > 300):
+        status = max_status(status, 1)
+
+    metar = sources.get("metar_pipeline") or {}
+    metar_health = metar.get("health_state") or "unknown"
+    metar_status = metar.get("status") or "unknown"
+    metar_age = metar.get("age_seconds")
+    metar_mode = metar.get("current_mode") or "unknown"
+    print(f"METAR source: {metar_status}/{metar_health} mode={metar_mode} age={metar_age if metar_age is not None else '?'}s")
+    if metar_health == "down" or metar_status in {"failed", "down"}:
+        status = max_status(status, 2)
+    elif metar_health != "healthy" or metar_status != "fresh" or (isinstance(metar_age, (int, float)) and metar_age > 3600):
+        status = max_status(status, 1)
+
+trade = load_json(trade_path)
+if not trade:
+    print("Trading snapshot: DEGRADED missing")
+    status = max_status(status, 1)
+elif trade.get("_load_error"):
+    print(f"Trading snapshot: CRITICAL parse_error={trade['_load_error']}")
+    status = max_status(status, 2)
+else:
+    generated = trade.get("generated_at_utc") or trade.get("generated_at")
+    trade_age = age_seconds_from_iso(generated)
+    city_count = trade.get("city_count")
+    print(f"Trading snapshot: cities={city_count if city_count is not None else '?'} age={trade_age if trade_age is not None else '?'}s")
+    if not city_count:
+        status = max_status(status, 2)
+    elif trade_age is None:
+        status = max_status(status, 1)
+    elif trade_age > 3600:
+        status = max_status(status, 2)
+    elif trade_age > 1200:
+        status = max_status(status, 1)
+
+if not preview_path.exists():
+    print("Preview gate: DEGRADED missing")
+    status = max_status(status, 1)
+else:
+    try:
+        preview_age = max(0, int(datetime.now(timezone.utc).timestamp() - preview_path.stat().st_mtime))
+        with preview_path.open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        verdicts = {}
+        for row in rows:
+            verdict = row.get("preview_verdict") or "unknown"
+            verdicts[verdict] = verdicts.get(verdict, 0) + 1
+        verdict_text = ", ".join(f"{key}={value}" for key, value in sorted(verdicts.items())) or "empty"
+        print(f"Preview gate: rows={len(rows)} age={preview_age}s verdicts={verdict_text}")
+        if preview_age > 3600:
+            status = max_status(status, 2)
+        elif preview_age > 1800 or not rows:
+            status = max_status(status, 1)
+    except Exception as exc:
+        print(f"Preview gate: CRITICAL parse_error={exc}")
+        status = max_status(status, 2)
+
+if status == 0:
+    print("Detailed health: OK")
+elif status == 1:
+    print("Detailed health: DEGRADED")
+else:
+    print("Detailed health: CRITICAL")
+sys.exit(status)
+PY
+DETAILED_STATUS=$?
+set -e
+
+FINAL_EXIT=0
 if [ "$PROCESS_COUNT" -gt 1 ]; then
     echo "Duplicate processes detected: ${ALL_PIDS//$'\n'/, }"
-    exit 1
+    FINAL_EXIT=2
 fi
 
-if [ "$PROCESS_OK" = true ] && [ "$HEALTH_OK" = true ]; then
-    exit 0
+if [ "$PROCESS_OK" = false ]; then
+    FINAL_EXIT=2
+elif [ "$HEALTH_OK" = false ] && [ "$FINAL_EXIT" -lt 1 ]; then
+    FINAL_EXIT=1
 fi
-exit 1
+
+if [ "$DETAILED_STATUS" -gt "$FINAL_EXIT" ]; then
+    FINAL_EXIT="$DETAILED_STATUS"
+fi
+
+exit "$FINAL_EXIT"
