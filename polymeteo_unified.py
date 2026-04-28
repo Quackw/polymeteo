@@ -167,6 +167,7 @@ from project_explanations import (
 from project_tomorrow_narrative import build_tomorrow_narrative
 from project_paris_tmin_telegram import build_paris_tmin_telegram_card
 from project_station_consensus import compute_station_consensus
+from project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history
 from bot_route_maps import (
     COMMAND_TO_ICAO,
     REPLY_BTN,
@@ -2098,6 +2099,7 @@ state = {icao: {
     "last_edge_info":     None,
     "last_anomaly_info":  None,
     "last_consensus_info": None,
+    "last_parallel_consensus_info": None,
     "last_nowcast_info":  None,
     "last_boundary_risk_info": None,
     "last_regime_info":   None,
@@ -4008,6 +4010,22 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
         airport_live_info=airport_live_info,
         upstream_info=upstream_info,
     )
+    parallel_consensus_info = build_parallel_consensus(
+        station=icao,
+        primary_max=predicted,
+        primary_confidence=confidence,
+        model_maxes=st.get("model_maxes") or {},
+        model_avg=st.get("model_max_avg"),
+        model_range=st.get("model_max_range"),
+        taf_tx=(st.get("last_taf_info") or {}).get("tx"),
+        factors=factors,
+        nowcast_info=nowcast_info,
+        day_state_info=day_state_info,
+        source_reliability_info=source_reliability_ctx,
+        station_bias_c=st.get("systematic_bias"),
+        current_temp=temp,
+        day_max=st.get("day_max"),
+    )
     decision_info = compute_trade_decision(
         edge_info=edge_info,
         confidence=confidence,
@@ -4066,6 +4084,7 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
     st["last_decision_info"] = decision_info
     st["last_anomaly_info"] = anomaly_info
     st["last_consensus_info"] = consensus_info
+    st["last_parallel_consensus_info"] = parallel_consensus_info
     st["last_nowcast_info"] = nowcast_info
     st["last_boundary_risk_info"] = boundary_risk_info
     st["last_regime_info"] = regime_info
@@ -4083,6 +4102,39 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
         temperature_contract=st.get("last_temperature_contract") or {},
         append_history=False,
     )
+    try:
+        truth_max_for_consensus_eval = None
+        if truth_contract.get("canonical_status") == "settlement_finalized":
+            truth_max_for_consensus_eval = truth_contract.get("canonical_max_c")
+        append_parallel_consensus_history(
+            {
+                "station": icao,
+                "local_date": local_now.strftime("%Y-%m-%d"),
+                "forecast_timestamp_utc": now_utc.isoformat(timespec="seconds"),
+                "source": source,
+                "primary_predicted_max": round(float(predicted), 1),
+                "primary_confidence": int(round(float(confidence))),
+                "consensus_predicted_max": parallel_consensus_info.get("consensus_max"),
+                "consensus_confidence": parallel_consensus_info.get("consensus_confidence"),
+                "consensus_spread": parallel_consensus_info.get("consensus_spread"),
+                "consensus_regime": parallel_consensus_info.get("consensus_regime"),
+                "consensus_quality_flag": parallel_consensus_info.get("consensus_quality_flag"),
+                "alignment_with_primary": parallel_consensus_info.get("alignment_with_primary"),
+                "delta_vs_primary": parallel_consensus_info.get("delta_vs_primary"),
+                "reason_codes": parallel_consensus_info.get("reason_codes") or [],
+                "supporting_models": parallel_consensus_info.get("supporting_models") or {},
+                "truth_max": truth_max_for_consensus_eval,
+                "temperature_truth_status": truth_contract.get("truth_status"),
+                "temperature_truth_canonical_status": truth_contract.get("canonical_status"),
+                "closeout_mode": bool(ctx.get("closeout_mode") or factors.get("past_peak") or factors.get("peak_locked")),
+                "past_peak": bool(ctx.get("past_peak") or factors.get("past_peak")),
+                "source_quality_grade": source_qc_info.get("source_quality_grade"),
+                "source_reliability_score": source_reliability_info.get("reliability_score"),
+            }
+        )
+    except Exception:
+        # Shadow consensus logging must never break the live forecast path.
+        pass
     closeout_seen = bool(
         (st.get("last_temperature_contract") or {}).get("closeout_mode")
         or ctx.get("closeout_mode")
@@ -4112,6 +4164,14 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
         "market_opportunities": market_opportunity_info.get("items", [])[:3],
         "anomaly_rarity": (anomaly_info or {}).get("rarity"),
         "consensus_status": (consensus_info or {}).get("status"),
+        "parallel_consensus_max": parallel_consensus_info.get("consensus_max"),
+        "parallel_consensus_confidence": parallel_consensus_info.get("consensus_confidence"),
+        "parallel_consensus_spread": parallel_consensus_info.get("consensus_spread"),
+        "parallel_consensus_quality_flag": parallel_consensus_info.get("consensus_quality_flag"),
+        "parallel_consensus_alignment": parallel_consensus_info.get("alignment_with_primary"),
+        "parallel_consensus_delta_vs_primary": parallel_consensus_info.get("delta_vs_primary"),
+        "parallel_consensus_regime": parallel_consensus_info.get("consensus_regime"),
+        "parallel_consensus_reason_codes": list(parallel_consensus_info.get("reason_codes") or []),
         "nowcast_status": (nowcast_info or {}).get("status"),
         "boundary_risk_status": (boundary_risk_info or {}).get("status"),
         "day_state": (day_state_info or {}).get("state"),

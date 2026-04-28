@@ -88,6 +88,7 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
         model_avg=station_state.get("model_max_avg"),
         model_range=station_state.get("model_max_range"),
     )
+    parallel_consensus = station_state.get("last_parallel_consensus_info") or {}
     range_hint = build_range_hint(
         proxy_max_c=station_state.get("day_max"),
         forecast_max_c=station_state.get("last_display_forecast") or station_state.get("predicted_max") or station_state.get("model_max_avg"),
@@ -183,6 +184,14 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
         "model_divergence": model_summary.get("model_divergence"),
         "model_confidence_hint": model_summary.get("model_confidence_hint"),
         "model_summary_line": model_summary.get("summary_line"),
+        "parallel_consensus_max_c": _safe_float(parallel_consensus.get("consensus_max")),
+        "parallel_consensus_confidence": _safe_float(parallel_consensus.get("consensus_confidence")),
+        "parallel_consensus_spread_c": _safe_float(parallel_consensus.get("consensus_spread")),
+        "parallel_consensus_regime": parallel_consensus.get("consensus_regime"),
+        "parallel_consensus_quality_flag": parallel_consensus.get("consensus_quality_flag"),
+        "parallel_consensus_alignment": parallel_consensus.get("alignment_with_primary"),
+        "parallel_consensus_delta_vs_primary_c": _safe_float(parallel_consensus.get("delta_vs_primary")),
+        "parallel_consensus_reason_codes": list(parallel_consensus.get("reason_codes") or []),
         "range_state": range_hint.get("range_state"),
         "range_hint": range_hint.get("range_hint"),
         "range_execution_hint": range_hint.get("execution_hint"),
