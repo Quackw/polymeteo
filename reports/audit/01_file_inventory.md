@@ -1,0 +1,549 @@
+# 01 File Inventory
+
+- Generated UTC: `2026-04-28T09:42:23.856628+00:00`
+- Tracked files: `457`
+- Ignored local/runtime entries visible: `39`
+
+## Directory Map
+
+- `analysis/`: `1` tracked files, `69` bytes, purposes={'other': 1}, runtime_like=0
+- `config/`: `3` tracked files, `16386` bytes, purposes={'config': 3}, runtime_like=0
+- `docs/`: `14` tracked files, `45017` bytes, purposes={'docs': 14}, runtime_like=0
+- `models/`: `6` tracked files, `47224` bytes, purposes={'config': 5, 'model_metadata': 1}, runtime_like=0
+- `monitoring/`: `1` tracked files, `479` bytes, purposes={'docs': 1}, runtime_like=1
+- `ops/`: `14` tracked files, `14631` bytes, purposes={'docs': 2, 'ops': 12}, runtime_like=0
+- `root/`: `189` tracked files, `3678918` bytes, purposes={'other': 3, 'docs': 18, 'code': 158, 'ops': 6, 'config': 3, 'data': 1}, runtime_like=1
+- `scripts/`: `93` tracked files, `1788482` bytes, purposes={'code': 93}, runtime_like=0
+- `tests/`: `136` tracked files, `887590` bytes, purposes={'test': 136}, runtime_like=0
+
+## `analysis/`
+
+- `analysis/requirements-ltac.txt` — 69 bytes — other
+
+## `config/`
+
+- `config/ltac_data_contracts.yaml` — 15428 bytes — config
+- `config/ltac_dns_resolver.json` — 462 bytes — config
+- `config/ltac_dns_resolver_test_unreachable.json` — 496 bytes — config
+
+## `docs/`
+
+- `docs/AUDIT_2026-04-09.md` — 1641 bytes — docs
+- `docs/GITHUB_MAIN_SYNC_RUNTIME_HYGIENE_TZ.md` — 1157 bytes — docs
+- `docs/INTRADAY_MARKET_CASES.md` — 3003 bytes — docs
+- `docs/LOCAL_PROJECT_STRUCTURE.md` — 2190 bytes — docs
+- `docs/LOCAL_PROJECT_STRUCTURE_TZ.md` — 2034 bytes — docs
+- `docs/POLYMETEO_DEPLOYMENT_WORKFLOW.md` — 11419 bytes — docs
+- `docs/POLYTRADE_BOT_PLAN_2026-04-11.md` — 958 bytes — docs
+- `docs/PROJECT_HOUSEKEEPING_TZ.md` — 1627 bytes — docs
+- `docs/PROJECT_STRUCTURE_MAP.md` — 2436 bytes — docs
+- `docs/ROOT_MODULE_MIGRATION_PLAN.md` — 1816 bytes — docs
+- `docs/WEATHER_DECISION_ROADMAP_2026-04-09.md` — 5474 bytes — docs
+- `docs/weather_market_backtest.md` — 3859 bytes — docs
+- `docs/weather_market_model_join.md` — 3223 bytes — docs
+- `docs/weather_market_research.md` — 4180 bytes — docs
+
+## `models/metadata/`
+
+- `models/metadata/feature_schema.json` — 12734 bytes — config
+- `models/metadata/intraday_rolling_schema.json` — 2049 bytes — config
+- `models/metadata/ltac_canonical_input_map.csv` — 5045 bytes — model_metadata
+- `models/metadata/ltac_canonical_input_map.json` — 7381 bytes — config
+- `models/metadata/ltac_data_contracts.json` — 15428 bytes — config
+- `models/metadata/model_14_meta.json` — 4587 bytes — config
+
+## `monitoring/`
+
+- `monitoring/README.md` — 479 bytes — docs runtime-like
+
+## `ops/`
+
+- `ops/ltac/systemd/README.md` — 1304 bytes — docs
+- `ops/ltac/systemd/ltac-closeout.service` — 610 bytes — ops
+- `ops/ltac/systemd/ltac-closeout.timer` — 197 bytes — ops
+- `ops/ltac/systemd/ltac-healthcheck.service` — 399 bytes — ops
+- `ops/ltac/systemd/ltac-healthcheck.timer` — 177 bytes — ops
+- `ops/ltac/systemd/ltac-nowcast.service` — 456 bytes — ops
+- `ops/ltac/systemd/ltac-nowcast.timer` — 369 bytes — ops
+- `ops/polymeteo/systemd/README.md` — 8112 bytes — docs
+- `ops/polymeteo/systemd/common.env.example` — 169 bytes — ops
+- `ops/polymeteo/systemd/polymeteo-bot.service` — 357 bytes — ops
+- `ops/polymeteo/systemd/polymeteo-prod.service` — 772 bytes — ops
+- `ops/polymeteo/systemd/polymeteo-staging.service` — 793 bytes — ops
+- `ops/polymeteo/systemd/prod.env.example` — 446 bytes — ops
+- `ops/polymeteo/systemd/staging.env.example` — 470 bytes — ops
+
+## `scripts/`
+
+- `scripts/build_backtest_operations.py` — 642 bytes — code
+- `scripts/build_backtest_runtime_guard.py` — 512 bytes — code
+- `scripts/build_city_promotion_engine.py` — 538 bytes — code
+- `scripts/build_ecmwf_ai_benchmark.py` — 656 bytes — code
+- `scripts/build_ecmwf_ai_deepening.py` — 640 bytes — code
+- `scripts/build_final_card_cleanup.py` — 19237 bytes — code
+- `scripts/build_final_card_flow_audit.py` — 9932 bytes — code
+- `scripts/build_global_card_audit.py` — 27364 bytes — code
+- `scripts/build_green_cities_night_sweep.py` — 601 bytes — code
+- `scripts/build_historical_hint_audit.py` — 1991 bytes — code
+- `scripts/build_llbg_autonomous_watch.py` — 700 bytes — code
+- `scripts/build_llbg_bucket_calibration.py` — 751 bytes — code
+- `scripts/build_llbg_consensus_benchmark.py` — 750 bytes — code
+- `scripts/build_llbg_hourly_archive.py` — 1328 bytes — code
+- `scripts/build_llbg_nightly_quality_pack.py` — 745 bytes — code
+- `scripts/build_llbg_source_reliability.py` — 778 bytes — code
+- `scripts/build_llbg_timing_audit.py` — 695 bytes — code
+- `scripts/build_london_archive_readiness.py` — 21713 bytes — code
+- `scripts/build_london_bucket_settlement.py` — 31134 bytes — code
+- `scripts/build_london_operational_watch.py` — 13561 bytes — code
+- `scripts/build_london_truth_path_root_cause.py` — 29866 bytes — code
+- `scripts/build_market_edge_study.py` — 418 bytes — code
+- `scripts/build_market_repricing_reports.py` — 450 bytes — code
+- `scripts/build_moscow_archive_readiness.py` — 38794 bytes — code
+- `scripts/build_moscow_live_archive_status.py` — 7006 bytes — code
+- `scripts/build_moscow_shadow_role_decision.py` — 30663 bytes — code
+- `scripts/build_nightly_decision_pipeline.py` — 415 bytes — code
+- `scripts/build_operator_console_product.py` — 643 bytes — code
+- `scripts/build_operator_dashboard.py` — 535 bytes — code
+- `scripts/build_peak_timing_rca.py` — 22953 bytes — code
+- `scripts/build_reasoning_confidence_audit.py` — 20820 bytes — code
+- `scripts/build_settlement_intelligence.py` — 564 bytes — code
+- `scripts/build_shadow_action_guardrails.py` — 638 bytes — code
+- `scripts/build_signal_quality_audit.py` — 409 bytes — code
+- `scripts/build_signal_stability_audit.py` — 21803 bytes — code
+- `scripts/build_source_freshness_reports.py` — 24598 bytes — code
+- `scripts/build_support_layer_shadow_review.py` — 12964 bytes — code
+- `scripts/build_threshold_positioning_policy.py` — 521 bytes — code
+- `scripts/build_trading_console.py` — 538 bytes — code
+- `scripts/build_wu_resolution_audit.py` — 1468 bytes — code
+- `scripts/fetch_ecmwf_ai_shadow_cache.py` — 14682 bytes — code
+- `scripts/fetch_ltfm_iem_slow.py` — 4942 bytes — code
+- `scripts/local_project_structure_audit.py` — 9547 bytes — code
+- `scripts/ltac_contract_layer.py` — 45617 bytes — code
+- `scripts/ltac_dns_layer.py` — 9139 bytes — code
+- `scripts/ltac_forecast_cycle.py` — 7460 bytes — code
+- `scripts/ltac_forecast_quality_upgrade.py` — 37467 bytes — code
+- `scripts/ltac_live_contract_monitor.py` — 11021 bytes — code
+- `scripts/ltac_live_ingest.py` — 51686 bytes — code
+- `scripts/ltac_materialize_contract_inputs.py` — 5263 bytes — code
+- `scripts/ltac_model_inference.py` — 9926 bytes — code
+- `scripts/ltac_operational_closeout.py` — 8162 bytes — code
+- `scripts/ltac_operational_nowcast.py` — 41503 bytes — code
+- `scripts/ltac_operational_validation.py` — 18584 bytes — code
+- `scripts/ltac_operational_verification.py` — 7545 bytes — code
+- `scripts/ltac_postnoon_rolling.py` — 53561 bytes — code
+- `scripts/ltac_publish_expected_outputs.py` — 72473 bytes — code
+- `scripts/ltac_quality_improvement_pass.py` — 46110 bytes — code
+- `scripts/ltac_quality_layers.py` — 31861 bytes — code
+- `scripts/ltac_review_draft_builder.py` — 26048 bytes — code
+- `scripts/ltac_run_with_venv.sh` — 522 bytes — code
+- `scripts/ltac_runtime_paths.py` — 5702 bytes — code
+- `scripts/ltac_scheduler_healthcheck.py` — 6943 bytes — code
+- `scripts/ltac_signal_enrichment_study.py` — 47870 bytes — code
+- `scripts/ltac_tmax_analysis.py` — 65351 bytes — code
+- `scripts/ltac_today_nowcast.py` — 60781 bytes — code
+- `scripts/polymeteo_backtest_post_analysis.py` — 62006 bytes — code
+- `scripts/polymeteo_bias_decomposition.py` — 6901 bytes — code
+- `scripts/polymeteo_city_confidence_analysis.py` — 19668 bytes — code
+- `scripts/polymeteo_city_decision_grade.py` — 33997 bytes — code
+- `scripts/polymeteo_city_error_typology.py` — 16347 bytes — code
+- `scripts/polymeteo_city_quality_analysis.py` — 34560 bytes — code
+- `scripts/polymeteo_city_quality_decision_grade.py` — 25029 bytes — code
+- `scripts/polymeteo_city_rollout_priority.py` — 11579 bytes — code
+- `scripts/polymeteo_decision_quality_dashboard.py` — 8996 bytes — code
+- `scripts/polymeteo_discrepancy_resolution_audit.py` — 41389 bytes — code
+- `scripts/polymeteo_floor_policy_only_replay.py` — 23062 bytes — code
+- `scripts/polymeteo_hard_negative_analysis.py` — 6896 bytes — code
+- `scripts/polymeteo_hardened_floor_policy_resolution.py` — 50444 bytes — code
+- `scripts/polymeteo_minute_runtime_check.py` — 1601 bytes — code
+- `scripts/polymeteo_run_foreground.sh` — 500 bytes — code
+- `scripts/polymeteo_source_action_plan.py` — 27785 bytes — code
+- `scripts/polymeteo_source_live_pipeline_debug.py` — 21688 bytes — code
+- `scripts/polymeteo_source_reliability_diagnostics.py` — 22844 bytes — code
+- `scripts/polymeteo_source_upgrade_package.py` — 123132 bytes — code
+- `scripts/polymeteo_stability_over_time.py` — 9471 bytes — code
+- `scripts/polymeteo_temperature_calibration_analysis.py` — 37173 bytes — code
+- `scripts/polymeteo_temperature_calibration_backtest.py` — 50142 bytes — code
+- `scripts/polymeteo_temperature_shadow_forensics.py` — 17435 bytes — code
+- `scripts/polymeteo_temperature_shadow_replay.py` — 15408 bytes — code
+- `scripts/polymeteo_temperature_targeted_backtest.py` — 52093 bytes — code
+- `scripts/project_structure_guard.py` — 8364 bytes — code
+- `scripts/root_module_domain_audit.py` — 9872 bytes — code
+
+## `tests/`
+
+- `tests/test_active_trading_watchlist.py` — 14405 bytes — test
+- `tests/test_ankara_manual_pilot_policy.py` — 2856 bytes — test
+- `tests/test_ankara_pilot_log.py` — 3654 bytes — test
+- `tests/test_ankara_recent_archive_repair.py` — 886 bytes — test
+- `tests/test_ankara_settlement_refresh.py` — 3288 bytes — test
+- `tests/test_backtest_operations.py` — 7249 bytes — test
+- `tests/test_backtest_runtime_guard.py` — 7468 bytes — test
+- `tests/test_backtest_verification.py` — 3458 bytes — test
+- `tests/test_bot_characterization.py` — 12243 bytes — test
+- `tests/test_card_flow_rollout.py` — 5569 bytes — test
+- `tests/test_city_confidence_analysis.py` — 3322 bytes — test
+- `tests/test_city_decision_grade.py` — 3875 bytes — test
+- `tests/test_city_error_typology.py` — 4647 bytes — test
+- `tests/test_city_promotion_engine.py` — 6589 bytes — test
+- `tests/test_city_quality_analysis.py` — 3977 bytes — test
+- `tests/test_city_reply_context.py` — 2956 bytes — test
+- `tests/test_city_reply_detailed_presenter.py` — 13273 bytes — test
+- `tests/test_city_reply_payload.py` — 6966 bytes — test
+- `tests/test_city_reply_presenter.py` — 22673 bytes — test
+- `tests/test_city_reply_semantic_adapter.py` — 2194 bytes — test
+- `tests/test_city_rollout_priority.py` — 3253 bytes — test
+- `tests/test_cloud_timing.py` — 2997 bytes — test
+- `tests/test_confidence_calibration.py` — 2754 bytes — test
+- `tests/test_confidence_calibration_v3.py` — 2377 bytes — test
+- `tests/test_decision_lab.py` — 4709 bytes — test
+- `tests/test_decision_quality_dashboard.py` — 2001 bytes — test
+- `tests/test_discrepancy_resolution_audit.py` — 4205 bytes — test
+- `tests/test_ecmwf_ai_benchmark.py` — 5853 bytes — test
+- `tests/test_ecmwf_ai_deepening.py` — 6742 bytes — test
+- `tests/test_evidence_reports.py` — 5722 bytes — test
+- `tests/test_external_vendor_probe.py` — 3223 bytes — test
+- `tests/test_fix_next_cities.py` — 4883 bytes — test
+- `tests/test_floor_policy_only_replay.py` — 5085 bytes — test
+- `tests/test_green_cities_night_sweep.py` — 2700 bytes — test
+- `tests/test_hardened_floor_policy_resolution.py` — 3300 bytes — test
+- `tests/test_historical_hint.py` — 6235 bytes — test
+- `tests/test_hot_market_alerts.py` — 9740 bytes — test
+- `tests/test_istanbul_free_ensemble_sources.py` — 1844 bytes — test
+- `tests/test_istanbul_model_calibration.py` — 4822 bytes — test
+- `tests/test_llbg_autonomous_watch.py` — 2890 bytes — test
+- `tests/test_llbg_bucket_calibration.py` — 6018 bytes — test
+- `tests/test_llbg_consensus_benchmark.py` — 9082 bytes — test
+- `tests/test_llbg_hourly_archive.py` — 5398 bytes — test
+- `tests/test_llbg_nightly_quality_pack.py` — 2943 bytes — test
+- `tests/test_llbg_source_reliability.py` — 2824 bytes — test
+- `tests/test_llbg_timing_audit.py` — 2319 bytes — test
+- `tests/test_local_project_structure.py` — 2290 bytes — test
+- `tests/test_london_archive_readiness.py` — 2830 bytes — test
+- `tests/test_london_bucket_settlement.py` — 2421 bytes — test
+- `tests/test_london_dual_temperature_ensemble.py` — 3784 bytes — test
+- `tests/test_london_eglc_readiness_blueprint.py` — 1962 bytes — test
+- `tests/test_london_evidence_autorun.py` — 4416 bytes — test
+- `tests/test_london_operational_watch.py` — 1962 bytes — test
+- `tests/test_london_settlement_evidence_factory.py` — 6195 bytes — test
+- `tests/test_london_truth_path_root_cause.py` — 2058 bytes — test
+- `tests/test_ltac_operational_readiness.py` — 8498 bytes — test
+- `tests/test_ltac_provider.py` — 12795 bytes — test
+- `tests/test_ltac_recent_sources.py` — 10706 bytes — test
+- `tests/test_market_edge_study.py` — 1594 bytes — test
+- `tests/test_market_evidence_factory.py` — 7477 bytes — test
+- `tests/test_market_repricing.py` — 2033 bytes — test
+- `tests/test_minute_runtime_health.py` — 59844 bytes — test
+- `tests/test_model_blending_lab.py` — 2825 bytes — test
+- `tests/test_model_blending_walkforward.py` — 4709 bytes — test
+- `tests/test_model_signal_layer.py` — 4162 bytes — test
+- `tests/test_monitoring.py` — 9517 bytes — test
+- `tests/test_moscow_live_archive.py` — 3407 bytes — test
+- `tests/test_network_readiness_completion.py` — 10821 bytes — test
+- `tests/test_network_readiness_repair_v3.py` — 9164 bytes — test
+- `tests/test_night_evidence_autopilot.py` — 4553 bytes — test
+- `tests/test_night_low_temperature.py` — 6200 bytes — test
+- `tests/test_night_paris_quality_pack.py` — 4550 bytes — test
+- `tests/test_nightly_decision.py` — 2410 bytes — test
+- `tests/test_nightly_system_audit.py` — 9539 bytes — test
+- `tests/test_nothing_happens_report.py` — 2773 bytes — test
+- `tests/test_operational_maturity.py` — 6029 bytes — test
+- `tests/test_operator_console_product.py` — 8056 bytes — test
+- `tests/test_operator_dashboard.py` — 5162 bytes — test
+- `tests/test_paris_dual_readiness.py` — 6908 bytes — test
+- `tests/test_paris_tmin_evidence_refresh.py` — 3049 bytes — test
+- `tests/test_paris_tmin_forecast_calibration.py` — 3411 bytes — test
+- `tests/test_paris_tmin_market.py` — 5232 bytes — test
+- `tests/test_paris_tmin_market_intelligence.py` — 3915 bytes — test
+- `tests/test_paris_tmin_menu_routing.py` — 348 bytes — test
+- `tests/test_paris_tmin_settlement_verification.py` — 3809 bytes — test
+- `tests/test_paris_tmin_telegram.py` — 10101 bytes — test
+- `tests/test_polymarket_client.py` — 2702 bytes — test
+- `tests/test_polymarket_monitor.py` — 1030 bytes — test
+- `tests/test_polymeteo_backtest_post_analysis.py` — 8186 bytes — test
+- `tests/test_product_control_layer.py` — 7921 bytes — test
+- `tests/test_project_config_env_override.py` — 1412 bytes — test
+- `tests/test_project_paths_overrides.py` — 1631 bytes — test
+- `tests/test_project_runtime.py` — 590 bytes — test
+- `tests/test_project_structure_guard.py` — 1694 bytes — test
+- `tests/test_range_hint_layer.py` — 5022 bytes — test
+- `tests/test_resolution_guard.py` — 3400 bytes — test
+- `tests/test_root_module_domain_audit.py` — 1177 bytes — test
+- `tests/test_runtime_health.py` — 50733 bytes — test
+- `tests/test_runtime_preview_gate.py` — 14279 bytes — test
+- `tests/test_scene_markers.py` — 2426 bytes — test
+- `tests/test_settlement_intelligence.py` — 6937 bytes — test
+- `tests/test_settlement_passports.py` — 3580 bytes — test
+- `tests/test_shadow_action_guardrails.py` — 8646 bytes — test
+- `tests/test_shadow_challenger.py` — 1823 bytes — test
+- `tests/test_signal_quality.py` — 1831 bytes — test
+- `tests/test_source_action_plan.py` — 1277 bytes — test
+- `tests/test_source_backtest.py` — 4362 bytes — test
+- `tests/test_source_candidates.py` — 898 bytes — test
+- `tests/test_source_daily_digest.py` — 7753 bytes — test
+- `tests/test_source_health.py` — 2370 bytes — test
+- `tests/test_source_live_pipeline_debug.py` — 1314 bytes — test
+- `tests/test_source_monitor.py` — 2600 bytes — test
+- `tests/test_source_pilot_eval.py` — 594 bytes — test
+- `tests/test_source_qc.py` — 7484 bytes — test
+- `tests/test_source_reliability.py` — 6099 bytes — test
+- `tests/test_source_reliability_diagnostics.py` — 2087 bytes — test
+- `tests/test_source_speci_auto_pilot.py` — 2033 bytes — test
+- `tests/test_source_stratification.py` — 3091 bytes — test
+- `tests/test_source_verification.py` — 12733 bytes — test
+- `tests/test_station_card_consistency.py` — 21189 bytes — test
+- `tests/test_system_source_reliability_hardening.py` — 7760 bytes — test
+- `tests/test_telegram_weather_card.py` — 32860 bytes — test
+- `tests/test_temperature_calibration_analysis.py` — 4574 bytes — test
+- `tests/test_temperature_calibration_backtest.py` — 7889 bytes — test
+- `tests/test_temperature_shadow_forensics.py` — 3006 bytes — test
+- `tests/test_temperature_shadow_replay.py` — 4013 bytes — test
+- `tests/test_temperature_truth.py` — 11184 bytes — test
+- `tests/test_threshold_policy.py` — 6077 bytes — test
+- `tests/test_tomorrow_narrative_card.py` — 3750 bytes — test
+- `tests/test_trade_feed.py` — 7821 bytes — test
+- `tests/test_trading.py` — 12989 bytes — test
+- `tests/test_trading_console.py` — 9399 bytes — test
+- `tests/test_weather_math.py` — 56345 bytes — test
+- `tests/test_weather_nuance_pack.py` — 4769 bytes — test
+- `tests/test_weather_parsing.py` — 812 bytes — test
+- `tests/test_wu_history_confirm.py` — 6456 bytes — test
+
+## Root Files
+
+- `.env.example` — 491 bytes — other
+- `.gitignore` — 948 bytes — other
+- `ARCH_TAGS.md` — 731 bytes — docs
+- `BOT_OVERVIEW.md` — 4194 bytes — docs
+- `CLAUDE.md` — 3719 bytes — docs
+- `CONTOURS.md` — 1120 bytes — docs
+- `LEGACY_AND_RESEARCH.md` — 949 bytes — docs
+- `OPERATIONS.md` — 2591 bytes — docs
+- `POLYMARKET_GUIDE.md` — 8277 bytes — docs
+- `README.md` — 1958 bytes — docs
+- `TELEGRAM_OUTPUT.md` — 894 bytes — docs
+- `TRADE_SURFACES.md` — 964 bytes — docs
+- `agent_control_plane.md` — 1039 bytes — docs
+- `analyze_bias.py` — 5196 bytes — code
+- `auto_restart.sh` — 113 bytes — ops
+- `backtest.py` — 9976 bytes — code
+- `backtest_results.json` — 2859 bytes — config runtime-like
+- `bot_minute_runtime.py` — 47401 bytes — code
+- `bot_route_maps.py` — 3768 bytes — code
+- `bot_runtime_helpers.py` — 2812 bytes — code
+- `bot_supervisor.sh` — 905 bytes — ops
+- `card_pipeline_diagram.md` — 532 bytes — docs
+- `card_renderers.py` — 24004 bytes — code
+- `check_health.sh` — 5513 bytes — ops
+- `city_reply_context.py` — 12803 bytes — code
+- `city_reply_detailed_presenter.py` — 14705 bytes — code
+- `city_reply_payload.py` — 6939 bytes — code
+- `city_reply_presenter.py` — 68018 bytes — code
+- `city_reply_semantic_adapter.py` — 4250 bytes — code
+- `com.polymeteo.monitor.plist` — 791 bytes — config
+- `contour_status_report.md` — 2352 bytes — docs
+- `decision_lab.py` — 13627 bytes — code
+- `edge_finder.py` — 10444 bytes — code
+- `integration_status_matrix.csv` — 2549 bytes — data
+- `integration_status_report.md` — 1521 bytes — docs
+- `ltac_canonical_surface.py` — 5253 bytes — code
+- `ltac_provider.py` — 12258 bytes — code
+- `ltac_status.py` — 3320 bytes — code
+- `market_provider.py` — 2231 bytes — code
+- `model_champion_config.md` — 1002 bytes — docs
+- `monitor_llbg.py` — 48476 bytes — code
+- `monitor_ltac.py` — 22963 bytes — code
+- `monitor_ltfm.py` — 24286 bytes — code
+- `monitoring_plan.md` — 1358 bytes — docs
+- `multi_monitor.py` — 9385 bytes — code
+- `nearby_stations.py` — 10279 bytes — code
+- `night_runner.py` — 6060 bytes — code
+- `nothing_happens_report.py` — 12465 bytes — code
+- `phase3_status_report.md` — 3212 bytes — docs
+- `polymarket_monitor.py` — 12458 bytes — code
+- `polymarket_scanner.py` — 10580 bytes — code
+- `polymarket_weather_probe.py` — 1732 bytes — code
+- `polymeteo_unified.py` — 460641 bytes — code
+- `polytrade_bot.py` — 7554 bytes — code
+- `project_active_trading_watchlist.py` — 36685 bytes — code
+- `project_airport_live.py` — 6483 bytes — code
+- `project_airport_truth.py` — 9767 bytes — code
+- `project_ankara_manual_pilot_policy.py` — 15448 bytes — code
+- `project_ankara_pilot_log.py` — 11716 bytes — code
+- `project_ankara_recent_archive_repair.py` — 7924 bytes — code
+- `project_ankara_settlement_refresh.py` — 15699 bytes — code
+- `project_anomalies.py` — 3617 bytes — code
+- `project_atmosphere_emoji.py` — 5749 bytes — code
+- `project_autonomous_hardening_guardrails_freeze.py` — 10095 bytes — code
+- `project_autonomous_system_cartography_audit.py` — 11280 bytes — code
+- `project_backtest_operations.py` — 25659 bytes — code
+- `project_backtest_runtime_guard.py` — 16137 bytes — code
+- `project_backtest_verification.py` — 6745 bytes — code
+- `project_card_clarity_audit.py` — 10162 bytes — code
+- `project_city_promotion_engine.py` — 24080 bytes — code
+- `project_cloud_timing.py` — 14851 bytes — code
+- `project_confidence.py` — 9527 bytes — code
+- `project_confidence_calibration.py` — 11971 bytes — code
+- `project_confidence_calibration_v3.py` — 5428 bytes — code
+- `project_config.py` — 1644 bytes — code
+- `project_data_pipeline_speed_audit.py` — 7382 bytes — code
+- `project_day_state.py` — 13312 bytes — code
+- `project_early_warning.py` — 6143 bytes — code
+- `project_ecmwf_ai_benchmark.py` — 29509 bytes — code
+- `project_ecmwf_ai_deepening.py` — 45168 bytes — code
+- `project_evidence_flywheel_audit_pack.py` — 10719 bytes — code
+- `project_evidence_reports.py` — 20990 bytes — code
+- `project_explanations.py` — 45473 bytes — code
+- `project_external_vendor_probe.py` — 12329 bytes — code
+- `project_fix_next_cities.py` — 19254 bytes — code
+- `project_forecast_data.py` — 4239 bytes — code
+- `project_forecast_engine.py` — 17328 bytes — code
+- `project_forecast_safety.py` — 10762 bytes — code
+- `project_green_cities_night_sweep.py` — 30608 bytes — code
+- `project_historical_hint.py` — 19968 bytes — code
+- `project_hot_market_alerts.py` — 28013 bytes — code
+- `project_istanbul_free_ensemble_sources.py` — 51920 bytes — code
+- `project_istanbul_model_calibration.py` — 19517 bytes — code
+- `project_llbg_autonomous_watch.py` — 30772 bytes — code
+- `project_llbg_bucket_calibration.py` — 28520 bytes — code
+- `project_llbg_consensus_benchmark.py` — 34460 bytes — code
+- `project_llbg_hourly_archive.py` — 30451 bytes — code
+- `project_llbg_nightly_quality_pack.py` — 28397 bytes — code
+- `project_llbg_source_reliability.py` — 34195 bytes — code
+- `project_llbg_timing_audit.py` — 31872 bytes — code
+- `project_london_dual_temperature_ensemble.py` — 35101 bytes — code
+- `project_london_eglc_readiness_blueprint.py` — 38993 bytes — code
+- `project_london_evidence_autorun.py` — 9878 bytes — code
+- `project_london_settlement_evidence_factory.py` — 40498 bytes — code
+- `project_market_edge_study.py` — 21859 bytes — code
+- `project_market_evidence_factory.py` — 29561 bytes — code
+- `project_market_repricing.py` — 36615 bytes — code
+- `project_model_blending_lab.py` — 16756 bytes — code
+- `project_model_blending_walkforward.py` — 16412 bytes — code
+- `project_model_signal.py` — 10800 bytes — code
+- `project_monitoring.py` — 19805 bytes — code
+- `project_moscow_live_archive.py` — 8720 bytes — code
+- `project_network_readiness_completion.py` — 55531 bytes — code
+- `project_network_readiness_repair_v3.py` — 45764 bytes — code
+- `project_night_evidence_autopilot.py` — 37453 bytes — code
+- `project_night_low_temperature.py` — 12368 bytes — code
+- `project_night_paris_quality_pack.py` — 17438 bytes — code
+- `project_nightly_decision.py` — 20769 bytes — code
+- `project_nightly_system_audit.py` — 35819 bytes — code
+- `project_nowcast.py` — 14538 bytes — code
+- `project_operational_maturity.py` — 51002 bytes — code
+- `project_operator_console_product.py` — 26330 bytes — code
+- `project_operator_dashboard.py` — 19239 bytes — code
+- `project_paris_dual_readiness.py` — 70729 bytes — code
+- `project_paris_tmin_evidence_refresh.py` — 14821 bytes — code
+- `project_paris_tmin_forecast_calibration.py` — 16420 bytes — code
+- `project_paris_tmin_market.py` — 60213 bytes — code
+- `project_paris_tmin_market_intelligence.py` — 27311 bytes — code
+- `project_paris_tmin_settlement_verification.py` — 11640 bytes — code
+- `project_paris_tmin_telegram.py` — 44039 bytes — code
+- `project_paths.py` — 1126 bytes — code
+- `project_performance.py` — 7494 bytes — code
+- `project_polymarket_client.py` — 6451 bytes — code
+- `project_post_analysis.py` — 9796 bytes — code
+- `project_product_control_layer.py` — 23139 bytes — code
+- `project_range_hint.py` — 10575 bytes — code
+- `project_regimes.py` — 8605 bytes — code
+- `project_resolution_guard.py` — 6374 bytes — code
+- `project_runtime.py` — 9975 bytes — code
+- `project_satellite.py` — 4926 bytes — code
+- `project_scene_markers.py` — 6145 bytes — code
+- `project_settlement_intelligence.py` — 20802 bytes — code
+- `project_settlement_passports.py` — 13616 bytes — code
+- `project_shadow_action_guardrails.py` — 33344 bytes — code
+- `project_shadow_challenger.py` — 11783 bytes — code
+- `project_signal_quality.py` — 27885 bytes — code
+- `project_source_backtest.py` — 9608 bytes — code
+- `project_source_candidates.py` — 7173 bytes — code
+- `project_source_daily_digest.py` — 31872 bytes — code
+- `project_source_health.py` — 3621 bytes — code
+- `project_source_monitor.py` — 12759 bytes — code
+- `project_source_pilot_eval.py` — 1171 bytes — code
+- `project_source_qc.py` — 39049 bytes — code
+- `project_source_reliability.py` — 20697 bytes — code
+- `project_source_runtime_preflight_diff.py` — 13676 bytes — code
+- `project_source_speci_auto_pilot.py` — 9753 bytes — code
+- `project_source_stratification.py` — 12408 bytes — code
+- `project_source_verification.py` — 22538 bytes — code
+- `project_station_consensus.py` — 6445 bytes — code
+- `project_support_layer_rollout.py` — 3706 bytes — code
+- `project_system_source_reliability_hardening.py` — 68617 bytes — code
+- `project_taf.py` — 8757 bytes — code
+- `project_temperature_trajectory.py` — 5053 bytes — code
+- `project_temperature_truth.py` — 42456 bytes — code
+- `project_threshold_policy.py` — 24376 bytes — code
+- `project_tomorrow_narrative.py` — 25425 bytes — code
+- `project_trade_feed.py` — 20402 bytes — code
+- `project_trading.py` — 24519 bytes — code
+- `project_trading_console.py` — 22357 bytes — code
+- `project_upstream_metar.py` — 6277 bytes — code
+- `project_weather.py` — 2355 bytes — code
+- `project_weather_nuance_pack.py` — 37134 bytes — code
+- `project_weather_scene_narrative.py` — 13263 bytes — code
+- `project_wu_history_confirm.py` — 22763 bytes — code
+- `pws_correlation_test.py` — 6721 bytes — code
+- `requirements.txt` — 14 bytes — other
+- `restart_bot.sh` — 143 bytes — ops
+- `run_bot.sh` — 1850 bytes — ops
+- `runtime_preview_gate.py` — 38561 bytes — code
+- `station_provider.py` — 4475 bytes — code
+- `stations_db.json` — 9930 bytes — config
+- `stations_db.py` — 18365 bytes — code
+- `stop_bot.sh` — 1684 bytes — ops
+- `telegram_weather_card.py` — 149411 bytes — code
+- `text_formatters.py` — 14571 bytes — code
+- `trading_strategy.md` — 17087 bytes — docs
+- `weather_market_backtest.py` — 15783 bytes — code
+- `weather_market_model_join.py` — 8648 bytes — code
+- `weather_market_research.py` — 8553 bytes — code
+
+## Ignored Runtime / Local Entries
+
+- `.DS_Store` — other
+- `.env` — other
+- `.pycache` — other
+- `.pycache_local` — other
+- `.pycache_tmp` — other
+- `.venv-ltac` — other
+- `.venv_ecmwf_ai` — other
+- `.venv_ltac` — other
+- `bot.log` — other
+- `bot_restart.log` — other
+- `data-passive` — other
+- `data` — other
+- `day_state.json` — config
+- `day_state.json.bak_20260426_1518_daymax_restore` — other
+- `day_state.json.bak_20260426_1525_daymax_restore_after_stop` — other
+- `day_state.json.bak_20260426_1530_daymax_restore_final` — other
+- `day_state.json.bak_20260426_1535_daymax_restore_pre_guarded_restart` — other
+- `day_state.json.bak_20260426_1540_daymax_floor_seed` — other
+- `external` — other
+- `forecast_history.json` — config
+- `local_artifacts` — other
+- `logs-passive` — other
+- `logs` — other
+- `models/.DS_Store` — other
+- `models/checkpoints` — other
+- `monitoring/live_status.csv` — data
+- `monitoring/live_status.json` — config
+- `monitoring/nightly_status.csv` — data
+- `monitoring/nightly_status.json` — config
+- `monitoring/summary.md` — docs
+- `nearby_stations_result.json` — config
+- `night_runner.log` — other
+- `ops/.DS_Store` — ops
+- `ops/ltac/.DS_Store` — ops
+- `polymeteo.log` — other
+- `reports` — other
+- `runtime-passive` — other
+- `runtime` — other
+- `trader` — other
+
+## Runtime Data In Tracked Code
+
+- WATCH: tracked files that look runtime-like:
+- `backtest_results.json` — config
+- `monitoring/README.md` — docs

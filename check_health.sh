@@ -7,7 +7,7 @@ PID_FILE="$RUNTIME_DIR/polymeteo.pid"
 HEALTHCHECK_FILE="$RUNTIME_DIR/polymeteo_healthcheck.txt"
 
 find_bot_pids() {
-    ps aux 2>/dev/null | grep '[p]olymeteo_unified.py' | grep -F "$SCRIPT_DIR/polymeteo_unified.py" | awk '{print $2}'
+    ps aux 2>/dev/null | awk '/[Pp]ython/ && /polymeteo_unified\.py/ {print $2}'
 }
 
 PROCESS_OK=false
