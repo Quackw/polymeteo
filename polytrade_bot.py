@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# ARCH_TAG: parked
+# ARCH_ROLE: separate trade-focused Telegram surface; not part of the canonical live weather workflow.
 
 import html
 import time

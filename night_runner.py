@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """
+ARCH_TAG: legacy
+ARCH_ROLE: legacy orchestration path that is not part of the canonical live or nightly contours.
+
 ╔══════════════════════════════════════════════════════════╗
 ║  POLYMETEO NIGHT RUNNER                                 ║
 ║  Запускает все инструменты по расписанию               ║

@@ -137,3 +137,54 @@ def compute_station_consensus(
         "nearest_neighbor_delta": nearest_neighbor_delta,
         "score": score,
     }
+
+
+def compute_reliability_aware_consensus_score(
+    consensus_info: Optional[Dict],
+    nearby: Optional[List[Dict]] = None,
+) -> Dict[str, object]:
+    info = dict(consensus_info or {})
+    nearby = nearby or []
+    status = str(info.get("status") or "insufficient_data")
+    score = float(info.get("score") or 0.5)
+    flags = []
+
+    neighbor_count = int(info.get("neighbor_count") or 0)
+    support_count = int(info.get("support_count") or 0)
+    weighted_spread = info.get("weighted_spread")
+    try:
+        weighted_spread = None if weighted_spread is None else float(weighted_spread)
+    except (TypeError, ValueError):
+        weighted_spread = None
+
+    if support_count < 2:
+        score -= 0.20
+        flags.append("sparse_support")
+    elif support_count < 4:
+        score -= 0.08
+
+    if neighbor_count and len(nearby) >= 3:
+        nearest = sorted(
+            [float(row.get("dist_km")) for row in nearby if row.get("dist_km") is not None]
+        )
+        if len(nearest) >= 3 and nearest[2] <= 15.0:
+            flags.append("clustered_nearby")
+            score -= 0.05
+
+    if weighted_spread is not None and weighted_spread >= 1.2:
+        flags.append("wide_consensus_spread")
+        score -= 0.10
+
+    if status in {"local_hotspot", "local_cool_bias"}:
+        flags.append("local_bias_detected")
+    elif status == "mixed":
+        flags.append("mixed_support")
+
+    adjusted = max(0.0, min(1.0, round(score, 3)))
+    return {
+        "status": status,
+        "score": adjusted,
+        "support_count": support_count,
+        "neighbor_count": neighbor_count,
+        "flags": flags,
+    }

@@ -1,0 +1,25 @@
+module_or_surface,tag,live_contour,nightly_contour,status,notes
+scripts/polymeteo_run_foreground.sh,live,yes,no,integrated,Canonical live launcher
+polymeteo_unified.py,live,yes,no,integrated,Canonical live runtime
+card_renderers.py,live,yes,no,integrated,Canonical bridge into Telegram renderer
+telegram_weather_card.py,live,yes,no,integrated,Single canonical user-facing renderer
+city_reply_context.py,parked,no,no,prepared_only,No longer used in canonical live path; helper/test-only legacy context
+city_reply_payload.py,live,yes,no,integrated,Legacy tomorrow/fallback payload schema still used in live runtime
+city_reply_presenter.py,parked,no,no,prepared_only,No longer called by canonical live path
+city_reply_semantic_adapter.py,parked,no,no,prepared_only,No longer called by canonical live path
+city_reply_detailed_presenter.py,parked,no,no,prepared_only,No longer called by canonical live path
+scripts/polymeteo_source_upgrade_package.py,nightly,no,yes,integrated,Canonical nightly orchestrator
+project_source_health.py,canonical-analysis,no,yes,integrated,Nightly source-health table now generated canonically
+scripts/build_source_freshness_reports.py,canonical-analysis,no,yes,integrated,Freshness matrix/policy now generated through nightly orchestrator
+project_market_repricing.py,canonical-analysis,no,yes,integrated,Nightly repricing outputs now generated canonically
+project_signal_quality.py,canonical-analysis,no,yes,integrated,Nightly signal-quality audit now generated canonically
+project_market_edge_study.py,canonical-analysis,no,yes,integrated,Nightly lead-lag study now generated canonically
+project_nightly_decision.py,canonical-analysis,no,yes,integrated,Nightly brief/status matrix now generated canonically
+project_threshold_policy.py,canonical-analysis,no,yes,integrated,Nightly policy outputs generated canonically
+project_shadow_action_guardrails.py,canonical-analysis,no,yes,integrated,Nightly guardrail outputs generated canonically
+runtime_preview_gate.py,live,yes,no,integrated,Runtime preview-only gate/logging with no live action
+project_trade_feed.py,live,yes,no,integrated,Canonical live export surface but not the main user-facing bot
+polytrade_bot.py,parked,no,no,prepared_only,Separate trade bot outside canonical workflow
+trader/bot/main.py,parked,no,no,prepared_only,Separate trading runtime outside canonical workflow
+polymarket_monitor.py,parked,partial,no,prepared_only,Fallback utility used behind /pm but not primary market surface
+night_runner.py,legacy,no,no,prepared_only,Legacy orchestration path

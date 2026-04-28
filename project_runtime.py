@@ -1,8 +1,11 @@
 import json
+import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from typing import Dict, Optional
+from urllib.parse import urlparse
 
 from project_config import (
     TELEGRAM_BOT_TOKEN,
@@ -14,6 +17,13 @@ from project_paths import log_file
 
 
 RUNTIME_LOG = log_file("runtime.log")
+_log_state_lock = threading.Lock()
+_network_state_lock = threading.Lock()
+_last_log_by_key = {}
+_network_health = {}
+LOG_THROTTLE_SEC = 300
+NETWORK_DEGRADED_CONSECUTIVE_FAILURES = 3
+NETWORK_DEGRADED_WINDOW_SEC = 900
 
 
 def log_event(source: str, message: str) -> None:
@@ -27,16 +37,94 @@ def log_event(source: str, message: str) -> None:
     print(f"  [{source}] {message}")
 
 
+def log_event_throttled(
+    source: str,
+    message: str,
+    throttle_key: Optional[str] = None,
+    window_sec: int = LOG_THROTTLE_SEC,
+) -> None:
+    key = throttle_key or f"{source}:{message}"
+    now_ts = time.time()
+    with _log_state_lock:
+        last_ts = _last_log_by_key.get(key, 0.0)
+        if now_ts - last_ts < window_sec:
+            return
+        _last_log_by_key[key] = now_ts
+    log_event(source, message)
+
+
+def _classify_endpoint(url: str) -> str:
+    host = (urlparse(url).netloc or "").lower()
+    if "api.telegram.org" in host:
+        return "telegram"
+    if "gamma-api.polymarket.com" in host or host.endswith("polymarket.com"):
+        return "polymarket"
+    if "aviationweather.gov" in host:
+        return "aviationweather"
+    if "open-meteo.com" in host:
+        return "open-meteo"
+    if "weather.com" in host:
+        return "weather-com"
+    if "noaa.gov" in host or "weather.gov" in host or "tgftp.nws.noaa.gov" in host:
+        return "noaa"
+    return host or "unknown"
+
+
+def record_network_success(endpoint: str) -> None:
+    now_ts = time.time()
+    with _network_state_lock:
+        item = _network_health.setdefault(endpoint, {})
+        item["last_success_ts"] = now_ts
+        item["consecutive_failures"] = 0
+        item["last_ok_iso"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def record_network_failure(endpoint: str, error_text: str) -> None:
+    now_ts = time.time()
+    with _network_state_lock:
+        item = _network_health.setdefault(endpoint, {})
+        item["last_failure_ts"] = now_ts
+        item["last_error"] = error_text
+        item["last_error_iso"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        item["consecutive_failures"] = int(item.get("consecutive_failures") or 0) + 1
+
+
+def get_network_health_snapshot() -> Dict[str, Dict]:
+    with _network_state_lock:
+        snapshot = {endpoint: dict(info) for endpoint, info in _network_health.items()}
+
+    now_ts = time.time()
+    degraded = []
+    for endpoint, info in snapshot.items():
+        consecutive_failures = int(info.get("consecutive_failures") or 0)
+        last_failure_ts = info.get("last_failure_ts")
+        if (
+            consecutive_failures >= NETWORK_DEGRADED_CONSECUTIVE_FAILURES
+            and last_failure_ts
+            and now_ts - float(last_failure_ts) <= NETWORK_DEGRADED_WINDOW_SEC
+        ):
+            degraded.append(endpoint)
+
+    return {
+        "checked_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "degraded": sorted(degraded),
+        "ok": sorted(endpoint for endpoint in snapshot.keys() if endpoint not in degraded),
+        "endpoints": snapshot,
+    }
+
+
 def fetch_text(
     url: str,
     timeout: int = 15,
     user_agent: str = "Polymeteo/1.0",
     accept: Optional[str] = None,
+    extra_headers: Optional[Dict[str, str]] = None,
     retries: int = 0,
     retry_delay: int = 0,
     source: str = "HTTP",
     strip: bool = False,
 ) -> Optional[str]:
+    endpoint = _classify_endpoint(url)
     headers = {"User-Agent": user_agent}
     if accept:
         headers["Accept"] = accept
@@ -53,6 +141,8 @@ def fetch_text(
                 "Referer": "https://polymarket.com/",
             }
         )
+    if extra_headers:
+        headers.update({str(k): str(v) for k, v in extra_headers.items() if k and v is not None})
 
     req = urllib.request.Request(url, headers=headers)
     last_err = None
@@ -60,6 +150,7 @@ def fetch_text(
     for attempt in range(retries + 1):
         try:
             text = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", errors="replace")
+            record_network_success(endpoint)
             return text.strip() if strip else text
         except Exception as exc:
             last_err = exc
@@ -68,7 +159,12 @@ def fetch_text(
                 time.sleep(retry_delay)
 
     if last_err:
-        log_event(source, f"fetch failed for {url[:90]}: {last_err}")
+        record_network_failure(endpoint, str(last_err))
+        log_event_throttled(
+            source,
+            f"fetch failed for {url[:90]}: {last_err}",
+            throttle_key=f"{source}:{endpoint}:fetch_failed",
+        )
     return None
 
 
@@ -79,6 +175,7 @@ def telegram_request(
     source: str = "TG",
     suppress_conflict: bool = True,
 ) -> Dict:
+    endpoint = "telegram"
     try:
         data = json.dumps(params).encode()
         req = urllib.request.Request(
@@ -86,16 +183,29 @@ def telegram_request(
             data=data,
             headers={"Content-Type": "application/json"},
         )
-        return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+        payload = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+        if payload.get("ok"):
+            record_network_success(endpoint)
+        return payload
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="ignore")
+        record_network_failure(endpoint, f"HTTP {exc.code}")
         if not (suppress_conflict and exc.code == 409):
-            log_event(source, f"{method} HTTP {exc.code}: {body[:200]}")
+            log_event_throttled(
+                source,
+                f"{method} HTTP {exc.code}: {body[:200]}",
+                throttle_key=f"{source}:{endpoint}:{method}:http_{exc.code}",
+            )
         return {"ok": False}
     except Exception as exc:
         lowered = str(exc).lower()
+        record_network_failure(endpoint, str(exc))
         if "timed out" not in lowered and not (suppress_conflict and "409" in lowered):
-            log_event(source, f"{method} failed: {exc}")
+            log_event_throttled(
+                source,
+                f"{method} failed: {exc}",
+                throttle_key=f"{source}:{endpoint}:{method}:failed",
+            )
         return {"ok": False}
 
 
@@ -111,6 +221,7 @@ def telegram_request_with_token(
         log_event(source, f"{method} skipped: missing bot token")
         return {"ok": False}
 
+    endpoint = "telegram"
     try:
         data = json.dumps(params).encode()
         req = urllib.request.Request(
@@ -118,16 +229,29 @@ def telegram_request_with_token(
             data=data,
             headers={"Content-Type": "application/json"},
         )
-        return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+        payload = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+        if payload.get("ok"):
+            record_network_success(endpoint)
+        return payload
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="ignore")
+        record_network_failure(endpoint, f"HTTP {exc.code}")
         if not (suppress_conflict and exc.code == 409):
-            log_event(source, f"{method} HTTP {exc.code}: {body[:200]}")
+            log_event_throttled(
+                source,
+                f"{method} HTTP {exc.code}: {body[:200]}",
+                throttle_key=f"{source}:{endpoint}:{method}:http_{exc.code}",
+            )
         return {"ok": False}
     except Exception as exc:
         lowered = str(exc).lower()
+        record_network_failure(endpoint, str(exc))
         if "timed out" not in lowered and not (suppress_conflict and "409" in lowered):
-            log_event(source, f"{method} failed: {exc}")
+            log_event_throttled(
+                source,
+                f"{method} failed: {exc}",
+                throttle_key=f"{source}:{endpoint}:{method}:failed",
+            )
         return {"ok": False}
 
 

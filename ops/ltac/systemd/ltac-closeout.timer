@@ -1,0 +1,10 @@
+[Unit]
+Description=Run LTAC closeout after the local day is complete
+
+[Timer]
+OnCalendar=*-*-* 00:20:00 Europe/Istanbul
+Persistent=true
+Unit=ltac-closeout.service
+
+[Install]
+WantedBy=timers.target

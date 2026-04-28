@@ -1,0 +1,14 @@
+[Unit]
+Description=Run LTAC Tmax nowcast cycle at operational checkpoints
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 Europe/Istanbul
+OnCalendar=*-*-* 09:00:00 Europe/Istanbul
+OnCalendar=*-*-* 12:00:00 Europe/Istanbul
+OnCalendar=*-*-* 14:00:00 Europe/Istanbul
+OnCalendar=*-*-* 16:00:00 Europe/Istanbul
+Persistent=true
+Unit=ltac-nowcast.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=LTAC Tmax operational forecast cycle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/Users/mac/Documents/Погода
+Environment=PYTHONPYCACHEPREFIX=/tmp/ltac_pycache
+ExecStart=/Users/mac/Documents/Погода/scripts/ltac_run_with_venv.sh /Users/mac/Documents/Погода/scripts/ltac_forecast_cycle.py
+Restart=on-failure
+RestartSec=120
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

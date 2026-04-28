@@ -1,0 +1,111 @@
+from typing import Dict, Optional, Tuple
+
+
+REPLY_BTN = {
+    "🌍 все города": "all",
+    "🌍 all active cities": "all",
+    "💰 котировки": "odds",
+    "🇷🇺 moscow": "msk",
+    "🇮🇱 tel aviv": "tlv",
+    "🇹🇷 istanbul": "ist",
+    "🇬🇧 london": "lnd",
+    "🇨🇳 shanghai": "sgh",
+    "🇯🇵 tokyo": "tky",
+    "🇩🇪 munich": "muc",
+    "🇫🇷 paris": "par",
+    "🇵🇱 warsaw": "war",
+    "🇳🇱 amsterdam": "ams",
+    "🇪🇸 madrid": "mad",
+    "🇹🇷 ankara": "ank",
+    "🇫🇮 helsinki": "hel",
+    "📊 анализ": "menu",
+    "📊 статистика": "stats",
+    "📈 решения": "performance",
+    "🔮 завтра": "tomorrow",
+    "🌙 ночь париж": "parnight",
+    "🌙 paris night": "parnight",
+    "🔄 обновить": "menu",
+    "➖ скрыть меню": "hide_menu",
+}
+
+COMMAND_TO_ICAO = {
+    "msk": "UUWW", "moscow": "UUWW",
+    "tlv": "LLBG", "telaviv": "LLBG",
+    "ist": "LTFM", "istanbul": "LTFM",
+    "lnd": "EGLC", "london": "EGLC",
+    "sgh": "ZSPD", "shanghai": "ZSPD",
+    "tky": "RJTT", "tokyo": "RJTT",
+    "muc": "EDDM", "munich": "EDDM",
+    "par": "LFPG", "paris": "LFPG",
+    "war": "EPWA", "warsaw": "EPWA",
+    "ams": "EHAM", "amsterdam": "EHAM",
+    "mad": "LEMD", "madrid": "LEMD",
+    "ank": "LTAC", "ankara": "LTAC", "ltac": "LTAC",
+    "hel": "EFHK", "helsinki": "EFHK",
+}
+
+TOMORROW_ERROR_LABELS = {
+    "UUWW": "Moscow",
+    "LLBG": "Tel Aviv",
+    "LTFM": "Istanbul",
+    "EGLC": "London",
+    "ZSPD": "Shanghai",
+    "RJTT": "Tokyo",
+    "EDDM": "Munich",
+    "LFPG": "Paris",
+    "EPWA": "Warsaw",
+    "EHAM": "Amsterdam",
+    "LEMD": "Madrid",
+    "LTAC": "Ankara",
+    "EFHK": "Helsinki",
+}
+
+
+def build_city_callbacks(stations: Dict) -> Dict[str, str]:
+    return {cfg["cmd"]: icao for icao, cfg in stations.items()}
+
+
+def reply_button_action(text: str) -> Optional[str]:
+    return REPLY_BTN.get(text.strip().lower())
+
+
+def resolve_detailed_icao(token: str, stations: Dict, command_to_icao: Dict[str, str] = COMMAND_TO_ICAO) -> Optional[str]:
+    if not token.startswith(("details_", "detail_", "signals_")):
+        return None
+    _, _, city_key = token.partition("_")
+    city_callbacks = build_city_callbacks(stations)
+    return city_callbacks.get(city_key) or command_to_icao.get(city_key)
+
+
+def resolve_command_city_icao(cmd: str, clean_cmd: str, command_to_icao: Dict[str, str] = COMMAND_TO_ICAO) -> Optional[str]:
+    if cmd.startswith("/") and clean_cmd in command_to_icao:
+        return command_to_icao[clean_cmd]
+    return None
+
+
+def resolve_callback_city_icao(data: str, stations: Dict) -> Optional[str]:
+    return build_city_callbacks(stations).get(data)
+
+
+def resolve_callback_detailed_icao(data: str, stations: Dict, command_to_icao: Dict[str, str] = COMMAND_TO_ICAO) -> Optional[str]:
+    if not str(data).startswith(("details_", "detail_", "signals_")):
+        return None
+    _, _, city_key = str(data).partition("_")
+    city_callbacks = build_city_callbacks(stations)
+    return city_callbacks.get(city_key) or command_to_icao.get(city_key)
+
+
+def resolve_tomorrow_callback(data: str, stations: Dict, command_to_icao: Dict[str, str] = COMMAND_TO_ICAO) -> Optional[Tuple[str, str]]:
+    if not str(data).startswith("tomorrow_"):
+        return None
+    _, _, city_key = str(data).partition("_")
+    city_callbacks = build_city_callbacks(stations)
+    icao = city_callbacks.get(city_key) or command_to_icao.get(city_key)
+    if not icao:
+        return None
+    return icao, TOMORROW_ERROR_LABELS.get(icao, city_key)
+
+
+def polymarket_compact_mode(text: str) -> bool:
+    parts = text.strip().split()
+    return not (len(parts) > 1 and parts[1].lower() in ("full", "all", "detail", "detailed"))

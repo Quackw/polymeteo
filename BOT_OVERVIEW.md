@@ -7,8 +7,9 @@ It monitors Polymarket daily highest-temperature markets and compares live
 airport weather with model forecasts, local weather factors, and market prices.
 
 The bot is focused on airport resolution sources, because Polymarket weather
-markets resolve from airport/NOAA-style observations rather than city-center
-weather.
+markets resolve from airport-based station sources rather than city-center
+weather. Depending on the market, that may mean NOAA-style airport observations
+or a finalized Weather Underground daily-history page for the airport station.
 
 ## What It Does
 

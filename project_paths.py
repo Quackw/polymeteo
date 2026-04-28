@@ -1,16 +1,26 @@
+import os
 from pathlib import Path
 from typing import Optional
 
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
+
+
+def _resolve_dir(env_name: str, default: Path) -> Path:
+    override = os.getenv(env_name, "").strip()
+    path = Path(override).expanduser() if override else default
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+DATA_DIR = _resolve_dir("POLYMETEO_DATA_DIR", BASE_DIR / "data")
 DOCS_DIR = BASE_DIR / "docs"
-LOGS_DIR = BASE_DIR / "logs"
-RUNTIME_DIR = BASE_DIR / "runtime"
+LOGS_DIR = _resolve_dir("POLYMETEO_LOG_DIR", BASE_DIR / "logs")
+RUNTIME_DIR = _resolve_dir("POLYMETEO_RUNTIME_DIR", BASE_DIR / "runtime")
 
 
-for directory in (DATA_DIR, DOCS_DIR, LOGS_DIR, RUNTIME_DIR):
-    directory.mkdir(exist_ok=True)
+for directory in (DOCS_DIR,):
+    directory.mkdir(parents=True, exist_ok=True)
 
 
 def data_file(name: str, legacy_name: Optional[str] = None) -> Path:

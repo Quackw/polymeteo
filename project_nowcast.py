@@ -283,3 +283,73 @@ def compute_nowcast_risk(
         "temp_trend_rate": trend,
         "temp_acceleration": acceleration,
     }
+
+
+def score_nowcast_support(
+    *,
+    nowcast_info: Optional[Dict],
+    realized_rain_flag: bool,
+    realized_ts_flag: bool,
+) -> Dict[str, object]:
+    info = nowcast_info or {}
+    status = str(info.get("status") or "low")
+    signal = str(info.get("signal") or "")
+    expected_event = status in {"medium", "high"} or signal in {
+        "reversal",
+        "marine_turn",
+        "wind_shift_break",
+        "convective_break",
+    }
+    realized_event = bool(realized_rain_flag or realized_ts_flag)
+
+    if expected_event and realized_event:
+        return {
+            "hit_flag": True,
+            "false_alarm_flag": False,
+            "score": 1.0,
+            "state": "verified_hit",
+            "reason_code": signal or status or "event_hit",
+            "expected_event": expected_event,
+            "realized_event": realized_event,
+            "status_at_issue": status,
+            "signal_at_issue": signal or None,
+            "summary": "Nowcast заранее увидел реализовавшийся погодный риск.",
+        }
+    if expected_event and not realized_event:
+        return {
+            "hit_flag": False,
+            "false_alarm_flag": True,
+            "score": 0.0,
+            "state": "false_alarm",
+            "reason_code": signal or status or "false_alarm",
+            "expected_event": expected_event,
+            "realized_event": realized_event,
+            "status_at_issue": status,
+            "signal_at_issue": signal or None,
+            "summary": "Nowcast поднял риск, но событие не реализовалось.",
+        }
+    if not expected_event and realized_event:
+        return {
+            "hit_flag": False,
+            "false_alarm_flag": False,
+            "score": 0.0,
+            "state": "miss",
+            "reason_code": "missed_event",
+            "expected_event": expected_event,
+            "realized_event": realized_event,
+            "status_at_issue": status,
+            "signal_at_issue": signal or None,
+            "summary": "Nowcast пропустил реализовавшийся погодный риск.",
+        }
+    return {
+        "hit_flag": True,
+        "false_alarm_flag": False,
+        "score": 0.7,
+        "state": "quiet_day_supported",
+        "reason_code": signal or status or "quiet_day",
+        "expected_event": expected_event,
+        "realized_event": realized_event,
+        "status_at_issue": status,
+        "signal_at_issue": signal or None,
+        "summary": "Nowcast не поднимал лишний риск и день прошёл спокойно.",
+    }

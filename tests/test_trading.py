@@ -1,6 +1,9 @@
 import unittest
 
+from project_day_state import compute_day_state, compute_time_of_day_phase
 from project_trading import (
+    contract_anchor_temperature,
+    classify_contract_position,
     coerce_market_probability,
     compute_contract_edge,
     compute_late_day_boundary_risk,
@@ -10,6 +13,7 @@ from project_trading import (
     format_market_opportunity_lines,
     estimate_contract_yes_probability,
     parse_contract_key,
+    summarize_market_alignment,
 )
 
 
@@ -18,6 +22,16 @@ class TradingLogicTests(unittest.TestCase):
         self.assertEqual(parse_contract_key("≥24"), ("exceed", 24.0))
         self.assertEqual(parse_contract_key("≤18"), ("below", 18.0))
         self.assertEqual(parse_contract_key("21"), ("exact", 21.0))
+
+    def test_contract_anchor_temperature_uses_half_degree_for_tail_contracts(self):
+        self.assertEqual(contract_anchor_temperature("21"), 21.0)
+        self.assertEqual(contract_anchor_temperature("≥24"), 24.5)
+        self.assertEqual(contract_anchor_temperature("≤18"), 17.5)
+
+    def test_classify_contract_position_detects_upper_tail(self):
+        self.assertEqual(classify_contract_position("≥24", predicted_temp=22.4), "upper_tail")
+        self.assertEqual(classify_contract_position("21", predicted_temp=21.1), "core")
+        self.assertEqual(classify_contract_position("19", predicted_temp=21.0), "lower_tail")
 
     def test_coerce_market_probability_accepts_yes_price_and_decimal_odds(self):
         self.assertAlmostEqual(coerce_market_probability(0.42), 0.42)
@@ -45,6 +59,17 @@ class TradingLogicTests(unittest.TestCase):
         self.assertEqual(signal["action"], "BUY")
         self.assertEqual(signal["contract_label"], "≥24")
         self.assertGreater(signal["edge_pct"], 0.05)
+
+    def test_summarize_market_alignment_reports_market_below_us(self):
+        summary = summarize_market_alignment(
+            live_odds={"17": 0.55, "18": 0.25, "19": 0.10},
+            predicted_temp=18.8,
+            predicted_outcome="19",
+        )
+        self.assertIsNotNone(summary)
+        self.assertEqual(summary["favorite_label"], "17")
+        self.assertEqual(summary["relation"], "we_higher")
+        self.assertGreater(summary["diff_c"], 1.0)
 
     def test_compute_market_edge_signal_skips_exact_market_on_boundary(self):
         signal = compute_market_edge_signal(
@@ -178,6 +203,99 @@ class TradingLogicTests(unittest.TestCase):
         )
         self.assertEqual(decision["decision"], "WAIT")
         self.assertIn("пограничный", decision["reason"])
+
+    def test_compute_day_state_detects_accelerating_day(self):
+        state = compute_day_state(
+            current_temp=19.0,
+            predicted_max=22.0,
+            day_max=19.0,
+            hours_to_peak=2.5,
+            past_peak=False,
+            factors={"rain_penalty": 0.0, "cloud_penalty": 0.0, "sea_breeze_penalty": 0.0},
+            trajectory_info={"status": "on_track", "risk": "low", "trend_rate": 1.2, "required_rate": 1.1},
+            consensus_info={"status": "confirmed"},
+            nowcast_info={"status": "low"},
+        )
+        self.assertEqual(state["state"], "ACCELERATING")
+        self.assertEqual(state["trading_bias"], "support_upper_tail")
+
+    def test_compute_day_state_detects_pre_sunrise_day(self):
+        state = compute_day_state(
+            current_temp=16.0,
+            predicted_max=19.0,
+            day_max=16.0,
+            hours_to_peak=9.0,
+            past_peak=False,
+            local_hour=4.17,
+            sunrise_hour=5.32,
+            sunset_hour=18.38,
+            factors={"cloud_penalty": -0.9, "rain_penalty": 0.0, "sea_breeze_penalty": 0.0},
+            trajectory_info={"status": "behind", "risk": "medium", "trend_rate": 0.0, "required_rate": 0.35},
+            consensus_info={"status": "confirmed"},
+            nowcast_info={"status": "low"},
+        )
+        self.assertEqual(state["state"], "PRE_SUNRISE")
+        self.assertEqual(state["trading_bias"], "wait")
+
+    def test_compute_time_of_day_phase_uses_sunrise_and_peak(self):
+        phase = compute_time_of_day_phase(
+            local_hour=4.17,
+            sunrise_hour=5.32,
+            sunset_hour=18.38,
+            peak_local_hour=14.0,
+        )
+        self.assertEqual(phase["phase"], "night")
+
+        phase = compute_time_of_day_phase(
+            local_hour=12.4,
+            sunrise_hour=5.32,
+            sunset_hour=18.38,
+            peak_local_hour=13.5,
+        )
+        self.assertEqual(phase["phase"], "midday")
+
+    def test_compute_day_state_detects_peak_locked_day(self):
+        state = compute_day_state(
+            current_temp=21.8,
+            predicted_max=22.0,
+            day_max=21.8,
+            hours_to_peak=0.4,
+            past_peak=False,
+            factors={"peak_locked": True},
+            trajectory_info={"status": "already_near_target", "risk": "low"},
+            consensus_info={"status": "confirmed"},
+            nowcast_info={"status": "low"},
+        )
+        self.assertEqual(state["state"], "PEAK_LOCKED")
+        self.assertEqual(state["trading_bias"], "avoid_upper_tail")
+
+    def test_compute_trade_decision_blocks_upper_tail_when_day_is_peak_locked(self):
+        decision = compute_trade_decision(
+            edge_info={"edge_pct": 0.18, "boundary_margin": 0.9, "action": "BUY", "contract_label": "≥24"},
+            confidence=90,
+            predicted_temp=22.8,
+            anomaly_info={"rarity": "very_warm"},
+            consensus_info={"status": "confirmed", "score": 0.9},
+            nowcast_info={"status": "low"},
+            factors={"rain_penalty": 0.0, "ts_penalty": 0.0, "sea_breeze_penalty": 0.0, "peak_locked": True},
+            day_state_info={"state": "PEAK_LOCKED", "trading_bias": "avoid_upper_tail"},
+        )
+        self.assertEqual(decision["decision"], "NO_TRADE")
+        self.assertIn("верхний хвост", decision["reason"])
+
+    def test_compute_trade_decision_supports_upper_tail_when_day_accelerates(self):
+        decision = compute_trade_decision(
+            edge_info={"edge_pct": 0.09, "boundary_margin": 1.1, "action": "BUY", "contract_label": "≥24"},
+            confidence=78,
+            predicted_temp=23.1,
+            anomaly_info={"rarity": "normal"},
+            consensus_info={"status": "confirmed", "score": 0.82},
+            nowcast_info={"status": "low"},
+            factors={"rain_penalty": 0.0, "ts_penalty": 0.0, "sea_breeze_penalty": 0.0},
+            day_state_info={"state": "ACCELERATING", "trading_bias": "support_upper_tail"},
+        )
+        self.assertEqual(decision["decision"], "BUY")
+        self.assertEqual(decision["day_state"], "ACCELERATING")
 
 
 if __name__ == "__main__":

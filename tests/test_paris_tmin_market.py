@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from project_paris_tmin_market import (
+    AsosObservation,
+    build_paris_tmin_closeout_log_rows,
+    build_paris_tmin_nightly_log_rows,
+    build_tmin_archive,
+    classify_night_type,
+    cloud_cover_from_code,
+    in_market_night_window,
+    market_date_for_night_window,
+    normalize_tmin_market_label,
+    render_monitoring_loop_spec,
+    render_trading_rules_v1,
+    tmin_bucket,
+)
+
+
+def _obs(ts: str, temp_c: float, station: str = "LFPB") -> AsosObservation:
+    timestamp = datetime.strptime(ts, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+    return AsosObservation(
+        station=station,
+        timestamp_utc=timestamp,
+        timestamp_local=timestamp,
+        temperature_c=temp_c,
+        dew_point_c=temp_c - 2.0,
+        humidity_pct=75.0,
+        wind_dir_deg=20.0,
+        wind_speed_kt=4.0,
+        wind_speed_mps=2.06,
+        pressure_hpa=1012.0,
+        visibility_km=10.0,
+        cloud_code="SKC",
+        cloud_cover_pct=0.0,
+    )
+
+
+def test_market_window_starts_at_22utc_and_includes_06utc() -> None:
+    assert not in_market_night_window(datetime(2026, 4, 25, 21, 30, tzinfo=timezone.utc))
+    assert in_market_night_window(datetime(2026, 4, 25, 22, 0, tzinfo=timezone.utc))
+    assert in_market_night_window(datetime(2026, 4, 26, 5, 30, tzinfo=timezone.utc))
+    assert in_market_night_window(datetime(2026, 4, 26, 6, 0, tzinfo=timezone.utc))
+    assert not in_market_night_window(datetime(2026, 4, 26, 6, 30, tzinfo=timezone.utc))
+
+
+def test_market_date_maps_previous_evening_to_next_market_day() -> None:
+    assert market_date_for_night_window(datetime(2026, 4, 25, 22, 0, tzinfo=timezone.utc)) == "2026-04-26"
+    assert market_date_for_night_window(datetime(2026, 4, 26, 6, 0, tzinfo=timezone.utc)) == "2026-04-26"
+
+
+def test_actual_polymarket_bucket_dictionary() -> None:
+    assert tmin_bucket(2.0) == "≤2"
+    assert tmin_bucket(3.0) == "3"
+    assert tmin_bucket(6.0) == "6"
+    assert tmin_bucket(11.0) == "11"
+    assert tmin_bucket(12.0) == "≥12"
+
+
+def test_normalize_polymarket_labels() -> None:
+    assert normalize_tmin_market_label("2°C or below") == "≤2"
+    assert normalize_tmin_market_label("12°C or higher") == "≥12"
+    assert normalize_tmin_market_label("6°C") == "6"
+
+
+def test_cloud_codes_map_to_cover_percent() -> None:
+    assert cloud_cover_from_code("SKC") == 0.0
+    assert cloud_cover_from_code("FEW") == 20.0
+    assert cloud_cover_from_code("BKN") == 75.0
+    assert cloud_cover_from_code("OVC") == 100.0
+
+
+def test_missing_cloud_does_not_become_fake_breezy_night() -> None:
+    night_type = classify_night_type(
+        avg_cloud_cover_pct=None,
+        avg_wind_mps=1.7,
+        avg_humidity_pct=60.0,
+        avg_dewpoint_deficit_c=7.5,
+    )
+
+    assert night_type == "Cloud-Unknown Radiative-Leaning Night"
+
+
+def test_build_tmin_archive_uses_settlement_window_not_lead_context() -> None:
+    rows = build_tmin_archive(
+        [
+            _obs("2026-04-25 21:30", 1.0),
+            _obs("2026-04-25 22:00", 8.0),
+            _obs("2026-04-26 04:30", 6.0),
+            _obs("2026-04-26 06:00", 7.0),
+            _obs("2026-04-26 06:30", 5.0),
+        ]
+    )
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["market_date"] == "2026-04-26"
+    assert row["tmin_c"] == 6.0
+    assert row["tmin_bucket"] == "6"
+    assert row["night_window_utc"] == "2026-04-25T22:00Z->2026-04-26T06:00Z"
+
+
+def test_trading_rules_keep_paris_in_manual_pilot() -> None:
+    rules = render_trading_rules_v1()
+
+    assert "manual pilot only" in rules
+    assert "settlement station" in rules
+    assert "LFPB" in rules
+    assert "Do not chase" in rules
+
+
+def test_monitoring_loop_stays_shadow_operator_only() -> None:
+    spec = render_monitoring_loop_spec()
+
+    assert "shadow/operator only" in spec
+    assert "paris_tmin_nightly_log.csv" in spec
+    assert "paris_tmin_closeout_log.csv" in spec
+    assert "7-10 resolved markets" in spec
+
+
+def test_nightly_and_closeout_logs_do_not_auto_trade_after_observation() -> None:
+    rows = build_tmin_archive(
+        [
+            _obs("2026-04-25 22:00", 8.0),
+            _obs("2026-04-26 04:30", 6.0),
+            _obs("2026-04-26 06:00", 7.0),
+        ]
+    )
+    context = {
+        "target_date": "2026-04-26",
+        "base_row": rows[0],
+        "market_snapshot": {
+            "event_slug": "lowest-temperature-in-paris-on-april-26-2026",
+            "resolution_source": "https://www.wunderground.com/history/daily/fr/bonneuil-en-france/LFPB",
+            "market_rows": [{"bucket": "6", "yes_price": 0.94, "uma_resolution_status": "proposed"}],
+        },
+    }
+
+    nightly = build_paris_tmin_nightly_log_rows(rows, context, run_time_utc=datetime(2026, 4, 26, 7, 0, tzinfo=timezone.utc))
+    closeout = build_paris_tmin_closeout_log_rows(rows, context, run_time_utc=datetime(2026, 4, 26, 7, 0, tzinfo=timezone.utc))
+
+    assert nightly[0]["phase"] == "closeout_sanity_check"
+    assert nightly[0]["edge_action"] == "do_not_open_new_entry_after_live_tmin"
+    assert closeout[0]["observed_closeout_status"] == "lfpb_observed"
+    assert closeout[0]["wu_final_check"] == "pending_manual_or_next_resolved_market_check"
