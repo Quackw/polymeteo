@@ -1,9 +1,2093 @@
 {
   "city": "EGLC",
   "env_key": "METOFFICE_SITESPECIFIC_API_KEY",
-  "generated_at_utc": "2026-04-28T13:02:50Z",
-  "results": {},
+  "generated_at_utc": "2026-04-28T13:14:01Z",
+  "results": {
+    "daily": {
+      "latency_ms": 267.7,
+      "ok": true,
+      "payload": {
+        "features": [
+          {
+            "geometry": {
+              "coordinates": [
+                0.058,
+                51.5048,
+                5.0
+              ],
+              "type": "Point"
+            },
+            "properties": {
+              "modelRunDate": "2026-04-28T12:00Z",
+              "requestPointDistance": 188.0665,
+              "timeSeries": [
+                {
+                  "dayLowerBoundMaxFeelsLikeTemp": 18.21,
+                  "dayLowerBoundMaxTemp": 19.58,
+                  "dayMaxScreenTemperature": 21.0,
+                  "dayUpperBoundMaxFeelsLikeTemp": 19.8,
+                  "dayUpperBoundMaxTemp": 21.88,
+                  "midday10MWindDirection": 100,
+                  "midday10MWindGust": 2.97,
+                  "midday10MWindSpeed": 2.57,
+                  "middayMslp": 102400,
+                  "middayRelativeHumidity": 45.26,
+                  "middayVisibility": 21208,
+                  "midnight10MWindDirection": 14,
+                  "midnight10MWindGust": 8.93,
+                  "midnight10MWindSpeed": 4.63,
+                  "midnightMslp": 102370,
+                  "midnightRelativeHumidity": 81.57,
+                  "midnightVisibility": 13310,
+                  "nightLowerBoundMinFeelsLikeTemp": 5.4,
+                  "nightLowerBoundMinTemp": 8.19,
+                  "nightMinFeelsLikeTemp": 8.72,
+                  "nightMinScreenTemperature": 9.0,
+                  "nightProbabilityOfHail": 18,
+                  "nightProbabilityOfHeavyRain": 88,
+                  "nightProbabilityOfHeavySnow": 0,
+                  "nightProbabilityOfPrecipitation": 89,
+                  "nightProbabilityOfRain": 89,
+                  "nightProbabilityOfSferics": 9,
+                  "nightProbabilityOfSnow": 0,
+                  "nightSignificantWeatherCode": 7,
+                  "nightUpperBoundMinFeelsLikeTemp": 8.72,
+                  "nightUpperBoundMinTemp": 10.24,
+                  "time": "2026-04-27T00:00Z"
+                },
+                {
+                  "dayLowerBoundMaxFeelsLikeTemp": 12.19,
+                  "dayLowerBoundMaxTemp": 15.33,
+                  "dayMaxFeelsLikeTemp": 12.86,
+                  "dayMaxScreenTemperature": 16.56,
+                  "dayProbabilityOfHail": 0,
+                  "dayProbabilityOfHeavyRain": 16,
+                  "dayProbabilityOfHeavySnow": 0,
+                  "dayProbabilityOfPrecipitation": 31,
+                  "dayProbabilityOfRain": 31,
+                  "dayProbabilityOfSferics": 0,
+                  "dayProbabilityOfSnow": 0,
+                  "daySignificantWeatherCode": 3,
+                  "dayUpperBoundMaxFeelsLikeTemp": 14.21,
+                  "dayUpperBoundMaxTemp": 17.74,
+                  "maxUvIndex": 5,
+                  "midday10MWindDirection": 30,
+                  "midday10MWindGust": 9.02,
+                  "midday10MWindSpeed": 7.2,
+                  "middayMslp": 102419,
+                  "middayRelativeHumidity": 50.84,
+                  "middayVisibility": 21402,
+                  "midnight10MWindDirection": 40,
+                  "midnight10MWindGust": 10.65,
+                  "midnight10MWindSpeed": 4.87,
+                  "midnightMslp": 102419,
+                  "midnightRelativeHumidity": 67.77,
+                  "midnightVisibility": 25857,
+                  "nightLowerBoundMinFeelsLikeTemp": 4.86,
+                  "nightLowerBoundMinTemp": 7.72,
+                  "nightMinFeelsLikeTemp": 6.75,
+                  "nightMinScreenTemperature": 9.22,
+                  "nightProbabilityOfHail": 0,
+                  "nightProbabilityOfHeavyRain": 0,
+                  "nightProbabilityOfHeavySnow": 0,
+                  "nightProbabilityOfPrecipitation": 0,
+                  "nightProbabilityOfRain": 0,
+                  "nightProbabilityOfSferics": 0,
+                  "nightProbabilityOfSnow": 0,
+                  "nightSignificantWeatherCode": 0,
+                  "nightUpperBoundMinFeelsLikeTemp": 7.44,
+                  "nightUpperBoundMinTemp": 10.14,
+                  "time": "2026-04-28T00:00Z"
+                },
+                {
+                  "dayLowerBoundMaxFeelsLikeTemp": 10.72,
+                  "dayLowerBoundMaxTemp": 15.53,
+                  "dayMaxFeelsLikeTemp": 11.7,
+                  "dayMaxScreenTemperature": 16.44,
+                  "dayProbabilityOfHail": 0,
+                  "dayProbabilityOfHeavyRain": 0,
+                  "dayProbabilityOfHeavySnow": 0,
+                  "dayProbabilityOfPrecipitation": 3,
+                  "dayProbabilityOfRain": 3,
+                  "dayProbabilityOfSferics": 0,
+                  "dayProbabilityOfSnow": 0,
+                  "daySignificantWeatherCode": 1,
+                  "dayUpperBoundMaxFeelsLikeTemp": 12.49,
+                  "dayUpperBoundMaxTemp": 17.54,
+                  "maxUvIndex": 6,
+                  "midday10MWindDirection": 74,
+                  "midday10MWindGust": 15.95,
+                  "midday10MWindSpeed": 8.62,
+                  "middayMslp": 102419,
+                  "middayRelativeHumidity": 31.78,
+                  "middayVisibility": 30630,
+                  "midnight10MWindDirection": 79,
+                  "midnight10MWindGust": 11.57,
+                  "midnight10MWindSpeed": 5.31,
+                  "midnightMslp": 102392,
+                  "midnightRelativeHumidity": 55.31,
+                  "midnightVisibility": 28305,
+                  "nightLowerBoundMinFeelsLikeTemp": 7.01,
+                  "nightLowerBoundMinTemp": 9.56,
+                  "nightMinFeelsLikeTemp": 9.31,
+                  "nightMinScreenTemperature": 11.04,
+                  "nightProbabilityOfHail": 0,
+                  "nightProbabilityOfHeavyRain": 0,
+                  "nightProbabilityOfHeavySnow": 0,
+                  "nightProbabilityOfPrecipitation": 1,
+                  "nightProbabilityOfRain": 1,
+                  "nightProbabilityOfSferics": 0,
+                  "nightProbabilityOfSnow": 0,
+                  "nightSignificantWeatherCode": 0,
+                  "nightUpperBoundMinFeelsLikeTemp": 9.31,
+                  "nightUpperBoundMinTemp": 12.09,
+                  "time": "2026-04-29T00:00Z"
+                },
+                {
+                  "dayLowerBoundMaxFeelsLikeTemp": 13.42,
+                  "dayLowerBoundMaxTemp": 16.39,
+                  "dayMaxFeelsLikeTemp": 14.79,
+                  "dayMaxScreenTemperature": 18.76,
+                  "dayProbabilityOfHail": 0,
+                  "dayProbabilityOfHeavyRain": 0,
+                  "dayProbabilityOfHeavySnow": 0,
+                  "dayProbabilityOfPrecipitation": 0,
+                  "dayProbabilityOfRain": 0,
+                  "dayProbabilityOfSferics": 0,
+                  "dayProbabilityOfSnow": 0,
+                  "daySignificantWeatherCode": 1,
+                  "dayUpperBoundMaxFeelsLikeTemp": 18.27,
+                  "dayUpperBoundMaxTemp": 21.57,
+                  "maxUvIndex": 7,
+                  "midday10MWindDirection": 86,
+                  "midday10MWindGust": 12.05,
+                  "midday10MWindSpeed": 6.26,
+                  "middayMslp": 102278,
+                  "middayRelativeHumidity": 34.35,
+                  "middayVisibility": 30051,
+                  "midnight10MWindDirection": 104,
+                  "midnight10MWindGust": 5.97,
+                  "midnight10MWindSpeed": 3.14,
+                  "midnightMslp": 102090,
+                  "midnightRelativeHumidity": 49.86,
+                  "midnightVisibility": 33427,
+                  "nightLowerBoundMinFeelsLikeTemp": 8.37,
+                  "nightLowerBoundMinTemp": 9.39,
+                  "nightMinFeelsLikeTemp": 10.9,
+                  "nightMinScreenTemperature": 11.13,
+                  "nightProbabilityOfHail": 0,
+                  "nightProbabilityOfHeavyRain": 1,
+                  "nightProbabilityOfHeavySnow": 0,
+                  "nightProbabilityOfPrecipitation": 1,
+                  "nightProbabilityOfRain": 1,
+                  "nightProbabilityOfSferics": 0,
+                  "nightProbabilityOfSnow": 0,
+                  "nightSignificantWeatherCode": 0,
+                  "nightUpperBoundMinFeelsLikeTemp": 13.16,
+                  "nightUpperBoundMinTemp": 14.24,
+                  "time": "2026-04-30T00:00Z"
+                },
+                {
+                  "dayLowerBoundMaxFeelsLikeTemp": 18.06,
+                  "dayLowerBoundMaxTemp": 20.16,
+                  "dayMaxFeelsLikeTemp": 20.92,
+                  "dayMaxScreenTemperature": 23.21,
+                  "dayProbabilityOfHail": 0,
+                  "dayProbabilityOfHeavyRain": 2,
+                  "dayProbabilityOfHeavySnow": 0,
+                  "dayProbabilityOfPrecipitation": 4,
+                  "dayProbabilityOfRain": 4,
+                  "dayProbabilityOfSferics": 0,
+                  "dayProbabilityOfSnow": 0,
+                  "daySignificantWeatherCode": 1,
+                  "dayUpperBoundMaxFeelsLikeTemp": 23.02,
+                  "dayUpperBoundMaxTemp": 24.67,
+                  "maxUvIndex": 6,
+                  "midday10MWindDirection": 148,
+                  "midday10MWindGust": 7.88,
+                  "midday10MWindSpeed": 3.44,
+                  "middayMslp": 101954,
+                  "middayRelativeHumidity": 39.99,
+                  "middayVisibility": 36158,
+                  "midnight10MWindDirection": 205,
+                  "midnight10MWindGust": 5.04,
+                  "midnight10MWindSpeed": 2.69,
+                  "midnightMslp": 101782,
+                  "midnightRelativeHumidity": 67.28,
+                  "midnightVisibility": 29786,
+                  "nightLowerBoundMinFeelsLikeTemp": 8.87,
+                  "nightLowerBoundMinTemp": 10.08,
+                  "nightMinFeelsLikeTemp": 12.6,
+                  "nightMinScreenTemperature": 12.56,
+                  "nightProbabilityOfHail": 0,
+                  "nightProbabilityOfHeavyRain": 2,
+                  "nightProbabilityOfHeavySnow": 0,
+                  "nightProbabilityOfPrecipitation": 7,
+                  "nightProbabilityOfRain": 7,
+                  "nightProbabilityOfSferics": 1,
+                  "nightProbabilityOfSnow": 0,
+                  "nightSignificantWeatherCode": 7,
+                  "nightUpperBoundMinFeelsLikeTemp": 15.8,
+                  "nightUpperBoundMinTemp": 15.58,
+                  "time": "2026-05-01T00:00Z"
+                },
+                {
+                  "dayLowerBoundMaxFeelsLikeTemp": 14.94,
+                  "dayLowerBoundMaxTemp": 15.05,
+                  "dayMaxFeelsLikeTemp": 19.02,
+                  "dayMaxScreenTemperature": 20.85,
+                  "dayProbabilityOfHail": 2,
+                  "dayProbabilityOfHeavyRain": 9,
+                  "dayProbabilityOfHeavySnow": 0,
+                  "dayProbabilityOfPrecipitation": 15,
+                  "dayProbabilityOfRain": 15,
+                  "dayProbabilityOfSferics": 4,
+                  "dayProbabilityOfSnow": 0,
+                  "daySignificantWeatherCode": 7,
+                  "dayUpperBoundMaxFeelsLikeTemp": 23.34,
+                  "dayUpperBoundMaxTemp": 25.4,
+                  "maxUvIndex": 6,
+                  "midday10MWindDirection": 212,
+                  "midday10MWindGust": 7.08,
+                  "midday10MWindSpeed": 3.03,
+                  "middayMslp": 101555,
+                  "middayRelativeHumidity": 51.42,
+                  "middayVisibility": 33196,
+                  "midnight10MWindDirection": 299,
+                  "midnight10MWindGust": 5.08,
+                  "midnight10MWindSpeed": 2.73,
+                  "midnightMslp": 101265,
+                  "midnightRelativeHumidity": 79.81,
+                  "midnightVisibility": 18462,
+                  "nightLowerBoundMinFeelsLikeTemp": 5.96,
+                  "nightLowerBoundMinTemp": 8.57,
+                  "nightMinFeelsLikeTemp": 11.94,
+                  "nightMinScreenTemperature": 12.02,
+                  "nightProbabilityOfHail": 2,
+                  "nightProbabilityOfHeavyRain": 11,
+                  "nightProbabilityOfHeavySnow": 0,
+                  "nightProbabilityOfPrecipitation": 17,
+                  "nightProbabilityOfRain": 17,
+                  "nightProbabilityOfSferics": 2,
+                  "nightProbabilityOfSnow": 0,
+                  "nightSignificantWeatherCode": 7,
+                  "nightUpperBoundMinFeelsLikeTemp": 15.37,
+                  "nightUpperBoundMinTemp": 15.06,
+                  "time": "2026-05-02T00:00Z"
+                },
+                {
+                  "dayLowerBoundMaxFeelsLikeTemp": 8.01,
+                  "dayLowerBoundMaxTemp": 10.71,
+                  "dayMaxFeelsLikeTemp": 14.9,
+                  "dayMaxScreenTemperature": 17.32,
+                  "dayProbabilityOfHail": 1,
+                  "dayProbabilityOfHeavyRain": 26,
+                  "dayProbabilityOfHeavySnow": 0,
+                  "dayProbabilityOfPrecipitation": 47,
+                  "dayProbabilityOfRain": 47,
+                  "dayProbabilityOfSferics": 1,
+                  "dayProbabilityOfSnow": 0,
+                  "daySignificantWeatherCode": 7,
+                  "dayUpperBoundMaxFeelsLikeTemp": 21.51,
+                  "dayUpperBoundMaxTemp": 22.21,
+                  "maxUvIndex": 4,
+                  "midday10MWindDirection": 15,
+                  "midday10MWindGust": 8.7,
+                  "midday10MWindSpeed": 4.29,
+                  "middayMslp": 101149,
+                  "middayRelativeHumidity": 68.95,
+                  "middayVisibility": 19982,
+                  "midnight10MWindDirection": 353,
+                  "midnight10MWindGust": 5.82,
+                  "midnight10MWindSpeed": 3.17,
+                  "midnightMslp": 101195,
+                  "midnightRelativeHumidity": 84.49,
+                  "midnightVisibility": 20792,
+                  "nightLowerBoundMinFeelsLikeTemp": 4.0,
+                  "nightLowerBoundMinTemp": 6.15,
+                  "nightMinFeelsLikeTemp": 9.95,
+                  "nightMinScreenTemperature": 10.48,
+                  "nightProbabilityOfHail": 1,
+                  "nightProbabilityOfHeavyRain": 7,
+                  "nightProbabilityOfHeavySnow": 0,
+                  "nightProbabilityOfPrecipitation": 15,
+                  "nightProbabilityOfRain": 15,
+                  "nightProbabilityOfSferics": 1,
+                  "nightProbabilityOfSnow": 0,
+                  "nightSignificantWeatherCode": 7,
+                  "nightUpperBoundMinFeelsLikeTemp": 12.67,
+                  "nightUpperBoundMinTemp": 13.56,
+                  "time": "2026-05-03T00:00Z"
+                },
+                {
+                  "dayLowerBoundMaxFeelsLikeTemp": 9.33,
+                  "dayLowerBoundMaxTemp": 11.18,
+                  "dayMaxFeelsLikeTemp": 13.93,
+                  "dayMaxScreenTemperature": 16.74,
+                  "dayProbabilityOfHail": 0,
+                  "dayProbabilityOfHeavyRain": 5,
+                  "dayProbabilityOfHeavySnow": 0,
+                  "dayProbabilityOfPrecipitation": 14,
+                  "dayProbabilityOfRain": 13,
+                  "dayProbabilityOfSferics": 1,
+                  "dayProbabilityOfSnow": 0,
+                  "daySignificantWeatherCode": 7,
+                  "dayUpperBoundMaxFeelsLikeTemp": 20.96,
+                  "dayUpperBoundMaxTemp": 20.97,
+                  "maxUvIndex": 4,
+                  "midday10MWindDirection": 294,
+                  "midday10MWindGust": 8.7,
+                  "midday10MWindSpeed": 4.08,
+                  "middayMslp": 101265,
+                  "middayRelativeHumidity": 61.34,
+                  "middayVisibility": 28241,
+                  "midnight10MWindDirection": 15,
+                  "midnight10MWindGust": 5.36,
+                  "midnight10MWindSpeed": 2.95,
+                  "midnightMslp": 101392,
+                  "midnightRelativeHumidity": 79.55,
+                  "midnightVisibility": 25234,
+                  "nightLowerBoundMinFeelsLikeTemp": 3.39,
+                  "nightLowerBoundMinTemp": 5.74,
+                  "nightMinFeelsLikeTemp": 9.23,
+                  "nightMinScreenTemperature": 9.46,
+                  "nightProbabilityOfHail": 1,
+                  "nightProbabilityOfHeavyRain": 6,
+                  "nightProbabilityOfHeavySnow": 0,
+                  "nightProbabilityOfPrecipitation": 14,
+                  "nightProbabilityOfRain": 14,
+                  "nightProbabilityOfSferics": 1,
+                  "nightProbabilityOfSnow": 0,
+                  "nightSignificantWeatherCode": 7,
+                  "nightUpperBoundMinFeelsLikeTemp": 12.98,
+                  "nightUpperBoundMinTemp": 13.07,
+                  "time": "2026-05-04T00:00Z"
+                }
+              ]
+            },
+            "type": "Feature"
+          }
+        ],
+        "parameters": [
+          {
+            "dayLowerBoundMaxFeelsLikeTemp": {
+              "description": "Lower Bound on Day Maximum Feels Like Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayLowerBoundMaxTemp": {
+              "description": "Lower Bound on Day Maximum Screen Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayMaxFeelsLikeTemp": {
+              "description": "Day Maximum Feels Like Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayMaxScreenTemperature": {
+              "description": "Day Maximum Screen Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayProbabilityOfHail": {
+              "description": "Probability of Hail During The Day",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayProbabilityOfHeavyRain": {
+              "description": "Probability of Heavy Rain During The Day",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayProbabilityOfHeavySnow": {
+              "description": "Probability of Heavy Snow During The Day",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayProbabilityOfPrecipitation": {
+              "description": "Probability of Precipitation During The Day",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayProbabilityOfRain": {
+              "description": "Probability of Rain During The Day",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayProbabilityOfSferics": {
+              "description": "Probability of Sferics During The Day",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayProbabilityOfSnow": {
+              "description": "Probability of Snow During The Day",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "daySignificantWeatherCode": {
+              "description": "Day Significant Weather Code",
+              "type": "Parameter",
+              "unit": {
+                "label": "dimensionless",
+                "symbol": {
+                  "type": "1",
+                  "value": "https://datahub.metoffice.gov.uk/"
+                }
+              }
+            },
+            "dayUpperBoundMaxFeelsLikeTemp": {
+              "description": "Upper Bound on Day Maximum Feels Like Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "dayUpperBoundMaxTemp": {
+              "description": "Upper Bound on Day Maximum Screen Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "maxUvIndex": {
+              "description": "Day Maximum UV Index",
+              "type": "Parameter",
+              "unit": {
+                "label": "dimensionless",
+                "symbol": {
+                  "type": "1",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midday10MWindDirection": {
+              "description": "10m Wind Direction at Local Midday",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees",
+                "symbol": {
+                  "type": "deg",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midday10MWindGust": {
+              "description": "10m Wind Gust Speed at Local Midday",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres per second",
+                "symbol": {
+                  "type": "m/s",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midday10MWindSpeed": {
+              "description": "10m Wind Speed at Local Midday",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres per second",
+                "symbol": {
+                  "type": "m/s",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "middayMslp": {
+              "description": "Mean Sea Level Pressure at Local Midday",
+              "type": "Parameter",
+              "unit": {
+                "label": "pascals",
+                "symbol": {
+                  "type": "Pa",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "middayRelativeHumidity": {
+              "description": "Relative Humidity at Local Midday",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "middayVisibility": {
+              "description": "Visibility at Local Midday",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres",
+                "symbol": {
+                  "type": "m",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midnight10MWindDirection": {
+              "description": "10m Wind Direction at Local Midnight",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees",
+                "symbol": {
+                  "type": "deg",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midnight10MWindGust": {
+              "description": "10m Wind Gust Speed at Local Midnight",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres per second",
+                "symbol": {
+                  "type": "m/s",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midnight10MWindSpeed": {
+              "description": "10m Wind Speed at Local Midnight",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres per second",
+                "symbol": {
+                  "type": "m/s",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midnightMslp": {
+              "description": "Mean Sea Level Pressure at Local Midnight",
+              "type": "Parameter",
+              "unit": {
+                "label": "pascals",
+                "symbol": {
+                  "type": "Pa",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midnightRelativeHumidity": {
+              "description": "Relative Humidity at Local Midnight",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "midnightVisibility": {
+              "description": "Visibility at Local Midnight",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres",
+                "symbol": {
+                  "type": "m",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightLowerBoundMinFeelsLikeTemp": {
+              "description": "Lower Bound on Night Minimum Feels Like Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightLowerBoundMinTemp": {
+              "description": "Lower Bound on Night Minimum Screen Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightMinFeelsLikeTemp": {
+              "description": "Night Minimum Feels Like Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightMinScreenTemperature": {
+              "description": "Night Minimum Screen Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightProbabilityOfHail": {
+              "description": "Probability of Hail During The Night",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightProbabilityOfHeavyRain": {
+              "description": "Probability of Heavy Rain During The Night",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightProbabilityOfHeavySnow": {
+              "description": "Probability of Heavy Snow During The Night",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightProbabilityOfPrecipitation": {
+              "description": "Probability of Precipitation During The Night",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightProbabilityOfRain": {
+              "description": "Probability of Rain During The Night",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightProbabilityOfSferics": {
+              "description": "Probability of Sferics During The Night",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightProbabilityOfSnow": {
+              "description": "Probability of Snow During The Night",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightSignificantWeatherCode": {
+              "description": "Night Significant Weather Code",
+              "type": "Parameter",
+              "unit": {
+                "label": "dimensionless",
+                "symbol": {
+                  "type": "1",
+                  "value": "https://datahub.metoffice.gov.uk/"
+                }
+              }
+            },
+            "nightUpperBoundMinFeelsLikeTemp": {
+              "description": "Upper Bound on Night Minimum Feels Like Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "nightUpperBoundMinTemp": {
+              "description": "Upper Bound on Night Minimum Screen Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            }
+          }
+        ],
+        "type": "FeatureCollection"
+      },
+      "quota_status": "OK",
+      "quota_used_today_before_call": 3,
+      "status_code": 200,
+      "url": "https://data.hub.api.metoffice.gov.uk/sitespecific/v0/point/daily?latitude=51.5050&longitude=0.0553"
+    },
+    "hourly": {
+      "latency_ms": 315.4,
+      "ok": true,
+      "payload": {
+        "features": [
+          {
+            "geometry": {
+              "coordinates": [
+                0.058,
+                51.5048,
+                5.0
+              ],
+              "type": "Point"
+            },
+            "properties": {
+              "modelRunDate": "2026-04-28T12:00Z",
+              "requestPointDistance": 188.0665,
+              "timeSeries": [
+                {
+                  "feelsLikeTemperature": 10.89,
+                  "max10mWindGust": 9.1,
+                  "maxScreenAirTemp": 14.0,
+                  "minScreenAirTemp": 12.0,
+                  "mslp": 102420,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.0,
+                  "screenRelativeHumidity": 50.84,
+                  "screenTemperature": 14.0,
+                  "significantWeatherCode": 3,
+                  "time": "2026-04-28T12:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 5,
+                  "visibility": 21402,
+                  "windDirectionFrom10m": 30,
+                  "windGustSpeed10m": 9.02,
+                  "windSpeed10m": 7.2
+                },
+                {
+                  "feelsLikeTemperature": 11.88,
+                  "max10mWindGust": 11.16,
+                  "maxScreenAirTemp": 15.4,
+                  "minScreenAirTemp": 14.0,
+                  "mslp": 102382,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.55,
+                  "screenRelativeHumidity": 46.81,
+                  "screenTemperature": 15.4,
+                  "significantWeatherCode": 3,
+                  "time": "2026-04-28T13:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 5,
+                  "visibility": 24584,
+                  "windDirectionFrom10m": 48,
+                  "windGustSpeed10m": 11.16,
+                  "windSpeed10m": 7.62
+                },
+                {
+                  "feelsLikeTemperature": 12.55,
+                  "max10mWindGust": 11.49,
+                  "maxScreenAirTemp": 16.22,
+                  "minScreenAirTemp": 15.4,
+                  "mslp": 102360,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 2.12,
+                  "screenRelativeHumidity": 39.25,
+                  "screenTemperature": 16.21,
+                  "significantWeatherCode": 3,
+                  "time": "2026-04-28T14:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 4,
+                  "visibility": 26694,
+                  "windDirectionFrom10m": 50,
+                  "windGustSpeed10m": 11.44,
+                  "windSpeed10m": 7.02
+                },
+                {
+                  "feelsLikeTemperature": 12.86,
+                  "max10mWindGust": 11.91,
+                  "maxScreenAirTemp": 16.61,
+                  "minScreenAirTemp": 16.21,
+                  "mslp": 102330,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 1,
+                  "screenDewPointTemperature": 1.87,
+                  "screenRelativeHumidity": 37.07,
+                  "screenTemperature": 16.56,
+                  "significantWeatherCode": 3,
+                  "time": "2026-04-28T15:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 3,
+                  "visibility": 27048,
+                  "windDirectionFrom10m": 54,
+                  "windGustSpeed10m": 11.91,
+                  "windSpeed10m": 6.81
+                },
+                {
+                  "feelsLikeTemperature": 12.52,
+                  "max10mWindGust": 12.07,
+                  "maxScreenAirTemp": 16.56,
+                  "minScreenAirTemp": 16.14,
+                  "mslp": 102330,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 4,
+                  "screenDewPointTemperature": 1.21,
+                  "screenRelativeHumidity": 36.25,
+                  "screenTemperature": 16.16,
+                  "significantWeatherCode": 7,
+                  "time": "2026-04-28T16:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 2,
+                  "visibility": 28403,
+                  "windDirectionFrom10m": 58,
+                  "windGustSpeed10m": 12.07,
+                  "windSpeed10m": 6.78
+                },
+                {
+                  "feelsLikeTemperature": 12.08,
+                  "max10mWindGust": 11.86,
+                  "maxScreenAirTemp": 16.16,
+                  "minScreenAirTemp": 15.47,
+                  "mslp": 102320,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 1.29,
+                  "screenRelativeHumidity": 38.12,
+                  "screenTemperature": 15.48,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-28T17:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 2,
+                  "visibility": 27654,
+                  "windDirectionFrom10m": 53,
+                  "windGustSpeed10m": 11.72,
+                  "windSpeed10m": 6.62
+                },
+                {
+                  "feelsLikeTemperature": 11.26,
+                  "max10mWindGust": 12.09,
+                  "maxScreenAirTemp": 15.48,
+                  "minScreenAirTemp": 14.5,
+                  "mslp": 102340,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 1.2,
+                  "screenRelativeHumidity": 40.25,
+                  "screenTemperature": 14.52,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-28T18:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 1,
+                  "visibility": 27477,
+                  "windDirectionFrom10m": 46,
+                  "windGustSpeed10m": 12.09,
+                  "windSpeed10m": 6.72
+                },
+                {
+                  "feelsLikeTemperature": 10.07,
+                  "max10mWindGust": 11.99,
+                  "maxScreenAirTemp": 14.52,
+                  "minScreenAirTemp": 13.01,
+                  "mslp": 102374,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 1.33,
+                  "screenRelativeHumidity": 44.7,
+                  "screenTemperature": 13.04,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-28T19:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 1,
+                  "visibility": 27205,
+                  "windDirectionFrom10m": 38,
+                  "windGustSpeed10m": 11.99,
+                  "windSpeed10m": 6.47
+                },
+                {
+                  "feelsLikeTemperature": 8.83,
+                  "max10mWindGust": 11.8,
+                  "maxScreenAirTemp": 13.04,
+                  "minScreenAirTemp": 11.54,
+                  "mslp": 102410,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 2.0,
+                  "screenRelativeHumidity": 51.62,
+                  "screenTemperature": 11.56,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-28T20:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 26172,
+                  "windDirectionFrom10m": 36,
+                  "windGustSpeed10m": 11.54,
+                  "windSpeed10m": 6.06
+                },
+                {
+                  "feelsLikeTemperature": 7.94,
+                  "max10mWindGust": 11.57,
+                  "maxScreenAirTemp": 11.56,
+                  "minScreenAirTemp": 10.46,
+                  "mslp": 102440,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 2.33,
+                  "screenRelativeHumidity": 56.68,
+                  "screenTemperature": 10.47,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-28T21:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 25521,
+                  "windDirectionFrom10m": 38,
+                  "windGustSpeed10m": 10.83,
+                  "windSpeed10m": 5.41
+                },
+                {
+                  "feelsLikeTemperature": 7.48,
+                  "max10mWindGust": 10.75,
+                  "maxScreenAirTemp": 10.47,
+                  "minScreenAirTemp": 9.8,
+                  "mslp": 102444,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.02,
+                  "screenRelativeHumidity": 62.19,
+                  "screenTemperature": 9.83,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-28T22:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 25492,
+                  "windDirectionFrom10m": 40,
+                  "windGustSpeed10m": 10.19,
+                  "windSpeed10m": 4.71
+                },
+                {
+                  "feelsLikeTemperature": 7.06,
+                  "max10mWindGust": 10.16,
+                  "maxScreenAirTemp": 9.78,
+                  "minScreenAirTemp": 9.39,
+                  "mslp": 102440,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.19,
+                  "screenRelativeHumidity": 64.67,
+                  "screenTemperature": 9.41,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-28T23:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 25810,
+                  "windDirectionFrom10m": 40,
+                  "windGustSpeed10m": 9.9,
+                  "windSpeed10m": 4.55
+                },
+                {
+                  "feelsLikeTemperature": 6.75,
+                  "max10mWindGust": 10.82,
+                  "maxScreenAirTemp": 9.41,
+                  "minScreenAirTemp": 9.26,
+                  "mslp": 102416,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.71,
+                  "screenRelativeHumidity": 67.77,
+                  "screenTemperature": 9.26,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-29T00:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 25857,
+                  "windDirectionFrom10m": 40,
+                  "windGustSpeed10m": 10.65,
+                  "windSpeed10m": 4.87
+                },
+                {
+                  "feelsLikeTemperature": 6.83,
+                  "max10mWindGust": 11.25,
+                  "maxScreenAirTemp": 9.33,
+                  "minScreenAirTemp": 9.26,
+                  "mslp": 102394,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.26,
+                  "screenRelativeHumidity": 70.34,
+                  "screenTemperature": 9.32,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-29T01:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 25505,
+                  "windDirectionFrom10m": 41,
+                  "windGustSpeed10m": 10.92,
+                  "windSpeed10m": 4.83
+                },
+                {
+                  "feelsLikeTemperature": 7.01,
+                  "max10mWindGust": 11.6,
+                  "maxScreenAirTemp": 9.47,
+                  "minScreenAirTemp": 9.32,
+                  "mslp": 102364,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.37,
+                  "screenRelativeHumidity": 70.13,
+                  "screenTemperature": 9.46,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-29T02:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 24987,
+                  "windDirectionFrom10m": 46,
+                  "windGustSpeed10m": 11.21,
+                  "windSpeed10m": 4.88
+                },
+                {
+                  "feelsLikeTemperature": 7.24,
+                  "max10mWindGust": 11.66,
+                  "maxScreenAirTemp": 9.66,
+                  "minScreenAirTemp": 9.46,
+                  "mslp": 102350,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.45,
+                  "screenRelativeHumidity": 69.68,
+                  "screenTemperature": 9.65,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-29T03:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 24268,
+                  "windDirectionFrom10m": 54,
+                  "windGustSpeed10m": 10.93,
+                  "windSpeed10m": 4.74
+                },
+                {
+                  "feelsLikeTemperature": 7.49,
+                  "max10mWindGust": 10.89,
+                  "maxScreenAirTemp": 9.73,
+                  "minScreenAirTemp": 9.65,
+                  "mslp": 102363,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.09,
+                  "screenRelativeHumidity": 67.48,
+                  "screenTemperature": 9.72,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-29T04:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 23900,
+                  "windDirectionFrom10m": 59,
+                  "windGustSpeed10m": 10.27,
+                  "windSpeed10m": 4.48
+                },
+                {
+                  "feelsLikeTemperature": 7.61,
+                  "max10mWindGust": 10.47,
+                  "maxScreenAirTemp": 9.87,
+                  "minScreenAirTemp": 9.72,
+                  "mslp": 102383,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.65,
+                  "screenRelativeHumidity": 65.04,
+                  "screenTemperature": 9.85,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T05:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 1,
+                  "visibility": 23918,
+                  "windDirectionFrom10m": 60,
+                  "windGustSpeed10m": 10.36,
+                  "windSpeed10m": 4.51
+                },
+                {
+                  "feelsLikeTemperature": 8.02,
+                  "max10mWindGust": 10.86,
+                  "maxScreenAirTemp": 10.4,
+                  "minScreenAirTemp": 9.85,
+                  "mslp": 102407,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.7,
+                  "screenRelativeHumidity": 62.89,
+                  "screenTemperature": 10.38,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T06:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 1,
+                  "visibility": 23887,
+                  "windDirectionFrom10m": 61,
+                  "windGustSpeed10m": 10.75,
+                  "windSpeed10m": 4.93
+                },
+                {
+                  "feelsLikeTemperature": 8.8,
+                  "max10mWindGust": 12.72,
+                  "maxScreenAirTemp": 11.65,
+                  "minScreenAirTemp": 10.38,
+                  "mslp": 102420,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.42,
+                  "screenRelativeHumidity": 57.03,
+                  "screenTemperature": 11.62,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T07:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 2,
+                  "visibility": 25148,
+                  "windDirectionFrom10m": 64,
+                  "windGustSpeed10m": 12.72,
+                  "windSpeed10m": 6.43
+                },
+                {
+                  "feelsLikeTemperature": 9.7,
+                  "max10mWindGust": 15.26,
+                  "maxScreenAirTemp": 13.15,
+                  "minScreenAirTemp": 11.62,
+                  "mslp": 102430,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 1.96,
+                  "screenRelativeHumidity": 46.36,
+                  "screenTemperature": 13.15,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T08:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 3,
+                  "visibility": 27803,
+                  "windDirectionFrom10m": 70,
+                  "windGustSpeed10m": 15.01,
+                  "windSpeed10m": 7.91
+                },
+                {
+                  "feelsLikeTemperature": 10.4,
+                  "max10mWindGust": 15.91,
+                  "maxScreenAirTemp": 14.2,
+                  "minScreenAirTemp": 13.15,
+                  "mslp": 102453,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 1.22,
+                  "screenRelativeHumidity": 41.09,
+                  "screenTemperature": 14.19,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T09:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 4,
+                  "visibility": 28948,
+                  "windDirectionFrom10m": 73,
+                  "windGustSpeed10m": 15.73,
+                  "windSpeed10m": 8.36
+                },
+                {
+                  "feelsLikeTemperature": 10.85,
+                  "max10mWindGust": 16.03,
+                  "maxScreenAirTemp": 14.98,
+                  "minScreenAirTemp": 14.19,
+                  "mslp": 102453,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 0.58,
+                  "screenRelativeHumidity": 37.38,
+                  "screenTemperature": 14.95,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T10:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 5,
+                  "visibility": 29380,
+                  "windDirectionFrom10m": 73,
+                  "windGustSpeed10m": 15.9,
+                  "windSpeed10m": 8.53
+                },
+                {
+                  "feelsLikeTemperature": 11.36,
+                  "max10mWindGust": 16.06,
+                  "maxScreenAirTemp": 15.77,
+                  "minScreenAirTemp": 14.95,
+                  "mslp": 102440,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 0.24,
+                  "screenRelativeHumidity": 34.71,
+                  "screenTemperature": 15.76,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T11:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 6,
+                  "visibility": 30601,
+                  "windDirectionFrom10m": 73,
+                  "windGustSpeed10m": 16.06,
+                  "windSpeed10m": 8.69
+                },
+                {
+                  "feelsLikeTemperature": 11.7,
+                  "max10mWindGust": 15.95,
+                  "maxScreenAirTemp": 16.31,
+                  "minScreenAirTemp": 15.76,
+                  "mslp": 102420,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": -0.37,
+                  "screenRelativeHumidity": 31.78,
+                  "screenTemperature": 16.29,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T12:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 6,
+                  "visibility": 30630,
+                  "windDirectionFrom10m": 74,
+                  "windGustSpeed10m": 15.95,
+                  "windSpeed10m": 8.62
+                },
+                {
+                  "feelsLikeTemperature": 11.69,
+                  "max10mWindGust": 16.05,
+                  "maxScreenAirTemp": 16.34,
+                  "minScreenAirTemp": 16.29,
+                  "mslp": 102413,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 0.21,
+                  "screenRelativeHumidity": 33.27,
+                  "screenTemperature": 16.3,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T13:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 5,
+                  "visibility": 29505,
+                  "windDirectionFrom10m": 75,
+                  "windGustSpeed10m": 16.05,
+                  "windSpeed10m": 8.78
+                },
+                {
+                  "feelsLikeTemperature": 11.65,
+                  "max10mWindGust": 16.03,
+                  "maxScreenAirTemp": 16.3,
+                  "minScreenAirTemp": 16.17,
+                  "mslp": 102397,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 0.16,
+                  "screenRelativeHumidity": 33.42,
+                  "screenTemperature": 16.2,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T14:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 4,
+                  "visibility": 29199,
+                  "windDirectionFrom10m": 75,
+                  "windGustSpeed10m": 16.03,
+                  "windSpeed10m": 8.71
+                },
+                {
+                  "feelsLikeTemperature": 11.6,
+                  "max10mWindGust": 16.01,
+                  "maxScreenAirTemp": 16.2,
+                  "minScreenAirTemp": 16.08,
+                  "mslp": 102377,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": -0.03,
+                  "screenRelativeHumidity": 32.97,
+                  "screenTemperature": 16.1,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T15:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 3,
+                  "visibility": 29495,
+                  "windDirectionFrom10m": 74,
+                  "windGustSpeed10m": 16.01,
+                  "windSpeed10m": 8.63
+                },
+                {
+                  "feelsLikeTemperature": 11.57,
+                  "max10mWindGust": 15.82,
+                  "maxScreenAirTemp": 16.1,
+                  "minScreenAirTemp": 15.86,
+                  "mslp": 102370,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 0.09,
+                  "screenRelativeHumidity": 34.09,
+                  "screenTemperature": 15.88,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-29T16:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 2,
+                  "visibility": 29908,
+                  "windDirectionFrom10m": 73,
+                  "windGustSpeed10m": 15.53,
+                  "windSpeed10m": 8.32
+                },
+                {
+                  "feelsLikeTemperature": 11.41,
+                  "max10mWindGust": 15.47,
+                  "maxScreenAirTemp": 15.88,
+                  "minScreenAirTemp": 15.4,
+                  "mslp": 102350,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 3,
+                  "screenDewPointTemperature": 0.65,
+                  "screenRelativeHumidity": 36.7,
+                  "screenTemperature": 15.41,
+                  "significantWeatherCode": 7,
+                  "time": "2026-04-29T17:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 2,
+                  "visibility": 28827,
+                  "windDirectionFrom10m": 71,
+                  "windGustSpeed10m": 15.13,
+                  "windSpeed10m": 8.07
+                },
+                {
+                  "feelsLikeTemperature": 11.12,
+                  "max10mWindGust": 15.01,
+                  "maxScreenAirTemp": 15.41,
+                  "minScreenAirTemp": 14.63,
+                  "mslp": 102357,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 3,
+                  "screenDewPointTemperature": 1.64,
+                  "screenRelativeHumidity": 41.03,
+                  "screenTemperature": 14.64,
+                  "significantWeatherCode": 7,
+                  "time": "2026-04-29T18:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 1,
+                  "visibility": 28491,
+                  "windDirectionFrom10m": 68,
+                  "windGustSpeed10m": 14.27,
+                  "windSpeed10m": 7.46
+                },
+                {
+                  "feelsLikeTemperature": 10.48,
+                  "max10mWindGust": 14.39,
+                  "maxScreenAirTemp": 14.64,
+                  "minScreenAirTemp": 13.56,
+                  "mslp": 102373,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 3,
+                  "screenDewPointTemperature": 2.88,
+                  "screenRelativeHumidity": 47.84,
+                  "screenTemperature": 13.56,
+                  "significantWeatherCode": 7,
+                  "time": "2026-04-29T19:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 1,
+                  "visibility": 28032,
+                  "windDirectionFrom10m": 67,
+                  "windGustSpeed10m": 13.66,
+                  "windSpeed10m": 6.96
+                },
+                {
+                  "feelsLikeTemperature": 9.97,
+                  "max10mWindGust": 13.87,
+                  "maxScreenAirTemp": 13.56,
+                  "minScreenAirTemp": 12.72,
+                  "mslp": 102396,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 1,
+                  "screenDewPointTemperature": 3.74,
+                  "screenRelativeHumidity": 53.8,
+                  "screenTemperature": 12.73,
+                  "significantWeatherCode": 2,
+                  "time": "2026-04-29T20:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 26838,
+                  "windDirectionFrom10m": 69,
+                  "windGustSpeed10m": 12.84,
+                  "windSpeed10m": 6.32
+                },
+                {
+                  "feelsLikeTemperature": 9.61,
+                  "max10mWindGust": 12.97,
+                  "maxScreenAirTemp": 12.73,
+                  "minScreenAirTemp": 12.2,
+                  "mslp": 102398,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 1,
+                  "screenDewPointTemperature": 4.6,
+                  "screenRelativeHumidity": 59.09,
+                  "screenTemperature": 12.2,
+                  "significantWeatherCode": 2,
+                  "time": "2026-04-29T21:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 26346,
+                  "windDirectionFrom10m": 70,
+                  "windGustSpeed10m": 12.27,
+                  "windSpeed10m": 5.86
+                },
+                {
+                  "feelsLikeTemperature": 9.7,
+                  "max10mWindGust": 12.03,
+                  "maxScreenAirTemp": 12.2,
+                  "minScreenAirTemp": 12.04,
+                  "mslp": 102415,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.71,
+                  "screenRelativeHumidity": 60.29,
+                  "screenTemperature": 12.05,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-29T22:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 26469,
+                  "windDirectionFrom10m": 75,
+                  "windGustSpeed10m": 11.39,
+                  "windSpeed10m": 5.26
+                },
+                {
+                  "feelsLikeTemperature": 9.68,
+                  "max10mWindGust": 11.71,
+                  "maxScreenAirTemp": 12.09,
+                  "minScreenAirTemp": 12.05,
+                  "mslp": 102398,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.52,
+                  "screenRelativeHumidity": 59.54,
+                  "screenTemperature": 12.09,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-29T23:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 26577,
+                  "windDirectionFrom10m": 74,
+                  "windGustSpeed10m": 11.71,
+                  "windSpeed10m": 5.39
+                },
+                {
+                  "feelsLikeTemperature": 9.87,
+                  "max10mWindGust": 12.01,
+                  "maxScreenAirTemp": 12.25,
+                  "minScreenAirTemp": 12.09,
+                  "mslp": 102393,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.6,
+                  "screenRelativeHumidity": 55.31,
+                  "screenTemperature": 12.24,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-30T00:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 28305,
+                  "windDirectionFrom10m": 79,
+                  "windGustSpeed10m": 11.57,
+                  "windSpeed10m": 5.31
+                },
+                {
+                  "feelsLikeTemperature": 9.72,
+                  "max10mWindGust": 12.39,
+                  "maxScreenAirTemp": 12.24,
+                  "minScreenAirTemp": 12.0,
+                  "mslp": 102378,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.82,
+                  "screenRelativeHumidity": 56.96,
+                  "screenTemperature": 12.02,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-30T01:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 28462,
+                  "windDirectionFrom10m": 81,
+                  "windGustSpeed10m": 11.18,
+                  "windSpeed10m": 5.1
+                },
+                {
+                  "feelsLikeTemperature": 9.47,
+                  "max10mWindGust": 12.43,
+                  "maxScreenAirTemp": 12.02,
+                  "minScreenAirTemp": 11.72,
+                  "mslp": 102360,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.11,
+                  "screenRelativeHumidity": 59.2,
+                  "screenTemperature": 11.73,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-30T02:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 27722,
+                  "windDirectionFrom10m": 81,
+                  "windGustSpeed10m": 10.99,
+                  "windSpeed10m": 5.02
+                },
+                {
+                  "feelsLikeTemperature": 9.31,
+                  "max10mWindGust": 11.95,
+                  "maxScreenAirTemp": 11.73,
+                  "minScreenAirTemp": 11.46,
+                  "mslp": 102343,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 4.25,
+                  "screenRelativeHumidity": 60.69,
+                  "screenTemperature": 11.48,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-30T03:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 26565,
+                  "windDirectionFrom10m": 84,
+                  "windGustSpeed10m": 10.53,
+                  "windSpeed10m": 4.68
+                },
+                {
+                  "feelsLikeTemperature": 9.34,
+                  "max10mWindGust": 10.8,
+                  "maxScreenAirTemp": 11.48,
+                  "minScreenAirTemp": 11.3,
+                  "mslp": 102350,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.99,
+                  "screenRelativeHumidity": 60.27,
+                  "screenTemperature": 11.3,
+                  "significantWeatherCode": 0,
+                  "time": "2026-04-30T04:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 0,
+                  "visibility": 25611,
+                  "windDirectionFrom10m": 86,
+                  "windGustSpeed10m": 9.78,
+                  "windSpeed10m": 4.4
+                },
+                {
+                  "feelsLikeTemperature": 9.25,
+                  "max10mWindGust": 9.66,
+                  "maxScreenAirTemp": 11.3,
+                  "minScreenAirTemp": 11.19,
+                  "mslp": 102360,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.61,
+                  "screenRelativeHumidity": 59.18,
+                  "screenTemperature": 11.21,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-30T05:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 1,
+                  "visibility": 24378,
+                  "windDirectionFrom10m": 86,
+                  "windGustSpeed10m": 9.62,
+                  "windSpeed10m": 4.32
+                },
+                {
+                  "feelsLikeTemperature": 9.3,
+                  "max10mWindGust": 10.04,
+                  "maxScreenAirTemp": 11.43,
+                  "minScreenAirTemp": 11.21,
+                  "mslp": 102377,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 3.35,
+                  "screenRelativeHumidity": 57.41,
+                  "screenTemperature": 11.42,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-30T06:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 1,
+                  "visibility": 24437,
+                  "windDirectionFrom10m": 86,
+                  "windGustSpeed10m": 9.74,
+                  "windSpeed10m": 4.52
+                },
+                {
+                  "feelsLikeTemperature": 10.11,
+                  "max10mWindGust": 10.07,
+                  "maxScreenAirTemp": 12.41,
+                  "minScreenAirTemp": 11.42,
+                  "mslp": 102379,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 2.68,
+                  "screenRelativeHumidity": 51.66,
+                  "screenTemperature": 12.41,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-30T07:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 2,
+                  "visibility": 25300,
+                  "windDirectionFrom10m": 88,
+                  "windGustSpeed10m": 10.04,
+                  "windSpeed10m": 5.13
+                },
+                {
+                  "feelsLikeTemperature": 11.15,
+                  "max10mWindGust": 10.72,
+                  "maxScreenAirTemp": 13.7,
+                  "minScreenAirTemp": 12.41,
+                  "mslp": 102366,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 2.51,
+                  "screenRelativeHumidity": 46.67,
+                  "screenTemperature": 13.68,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-30T08:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 3,
+                  "visibility": 27107,
+                  "windDirectionFrom10m": 88,
+                  "windGustSpeed10m": 10.72,
+                  "windSpeed10m": 5.6
+                },
+                {
+                  "feelsLikeTemperature": 12.21,
+                  "max10mWindGust": 11.17,
+                  "maxScreenAirTemp": 15.01,
+                  "minScreenAirTemp": 13.68,
+                  "mslp": 102363,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 2.34,
+                  "screenRelativeHumidity": 42.44,
+                  "screenTemperature": 15.01,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-30T09:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 4,
+                  "visibility": 27572,
+                  "windDirectionFrom10m": 88,
+                  "windGustSpeed10m": 11.17,
+                  "windSpeed10m": 5.82
+                },
+                {
+                  "feelsLikeTemperature": 12.93,
+                  "max10mWindGust": 11.36,
+                  "maxScreenAirTemp": 16.04,
+                  "minScreenAirTemp": 15.01,
+                  "mslp": 102343,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 2.35,
+                  "screenRelativeHumidity": 39.92,
+                  "screenTemperature": 16.01,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-30T10:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 5,
+                  "visibility": 27966,
+                  "windDirectionFrom10m": 86,
+                  "windGustSpeed10m": 11.36,
+                  "windSpeed10m": 6.01
+                },
+                {
+                  "feelsLikeTemperature": 13.66,
+                  "max10mWindGust": 11.58,
+                  "maxScreenAirTemp": 17.04,
+                  "minScreenAirTemp": 16.01,
+                  "mslp": 102311,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 2.17,
+                  "screenRelativeHumidity": 37.13,
+                  "screenTemperature": 17.02,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-30T11:00Z",
+                  "totalPrecipAmount": 0,
+                  "totalSnowAmount": 0,
+                  "uvIndex": 6,
+                  "visibility": 29667,
+                  "windDirectionFrom10m": 86,
+                  "windGustSpeed10m": 11.58,
+                  "windSpeed10m": 6.12
+                },
+                {
+                  "feelsLikeTemperature": 14.24,
+                  "mslp": 102279,
+                  "precipitationRate": 0,
+                  "probOfPrecipitation": 0,
+                  "screenDewPointTemperature": 1.96,
+                  "screenRelativeHumidity": 34.35,
+                  "screenTemperature": 17.86,
+                  "significantWeatherCode": 1,
+                  "time": "2026-04-30T12:00Z",
+                  "uvIndex": 7,
+                  "visibility": 30051,
+                  "windDirectionFrom10m": 86,
+                  "windGustSpeed10m": 12.05,
+                  "windSpeed10m": 6.26
+                }
+              ]
+            },
+            "type": "Feature"
+          }
+        ],
+        "parameters": [
+          {
+            "feelsLikeTemperature": {
+              "description": "Feels Like Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "max10mWindGust": {
+              "description": "Maximum 10m Wind Gust Speed Over Previous Hour",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres per second",
+                "symbol": {
+                  "type": "m/s",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "maxScreenAirTemp": {
+              "description": "Maximum Screen Air Temperature Over Previous Hour",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "minScreenAirTemp": {
+              "description": "Minimum Screen Air Temperature Over Previous Hour",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "mslp": {
+              "description": "Mean Sea Level Pressure",
+              "type": "Parameter",
+              "unit": {
+                "label": "pascals",
+                "symbol": {
+                  "type": "Pa",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "precipitationRate": {
+              "description": "Precipitation Rate",
+              "type": "Parameter",
+              "unit": {
+                "label": "millimetres per hour",
+                "symbol": {
+                  "type": "mm/h",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "probOfPrecipitation": {
+              "description": "Probability of Precipitation",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "screenDewPointTemperature": {
+              "description": "Screen Dew Point Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "screenRelativeHumidity": {
+              "description": "Screen Relative Humidity",
+              "type": "Parameter",
+              "unit": {
+                "label": "percentage",
+                "symbol": {
+                  "type": "%",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "screenTemperature": {
+              "description": "Screen Air Temperature",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees Celsius",
+                "symbol": {
+                  "type": "Cel",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "significantWeatherCode": {
+              "description": "Significant Weather Code",
+              "type": "Parameter",
+              "unit": {
+                "label": "dimensionless",
+                "symbol": {
+                  "type": "1",
+                  "value": "https://datahub.metoffice.gov.uk/"
+                }
+              }
+            },
+            "totalPrecipAmount": {
+              "description": "Total Precipitation Amount Over Previous Hour",
+              "type": "Parameter",
+              "unit": {
+                "label": "millimetres",
+                "symbol": {
+                  "type": "mm",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "totalSnowAmount": {
+              "description": "Total Snow Amount Over Previous Hour",
+              "type": "Parameter",
+              "unit": {
+                "label": "millimetres",
+                "symbol": {
+                  "type": "mm",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "uvIndex": {
+              "description": "UV Index",
+              "type": "Parameter",
+              "unit": {
+                "label": "dimensionless",
+                "symbol": {
+                  "type": "1",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "visibility": {
+              "description": "Visibility",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres",
+                "symbol": {
+                  "type": "m",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "windDirectionFrom10m": {
+              "description": "10m Wind From Direction",
+              "type": "Parameter",
+              "unit": {
+                "label": "degrees",
+                "symbol": {
+                  "type": "deg",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "windGustSpeed10m": {
+              "description": "10m Wind Gust Speed",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres per second",
+                "symbol": {
+                  "type": "m/s",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            },
+            "windSpeed10m": {
+              "description": "10m Wind Speed",
+              "type": "Parameter",
+              "unit": {
+                "label": "metres per second",
+                "symbol": {
+                  "type": "m/s",
+                  "value": "http://www.opengis.net/def/uom/UCUM/"
+                }
+              }
+            }
+          }
+        ],
+        "type": "FeatureCollection"
+      },
+      "quota_status": "OK",
+      "quota_used_today_before_call": 2,
+      "status_code": 200,
+      "url": "https://data.hub.api.metoffice.gov.uk/sitespecific/v0/point/hourly?latitude=51.5050&longitude=0.0553"
+    }
+  },
   "secret_saved": false,
   "source": "UK Met Office SiteSpecific",
-  "status": "TOKEN_MISSING"
+  "status": "OK"
 }

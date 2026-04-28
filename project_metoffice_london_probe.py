@@ -157,6 +157,44 @@ def extract_temperature_values(results: Mapping[str, Any]) -> List[float]:
     return [value for value in values if -50.0 <= value <= 60.0]
 
 
+def metoffice_time_series(results: Mapping[str, Any], endpoint: str) -> List[Mapping[str, Any]]:
+    result = results.get(endpoint)
+    payload = result.get("payload") if isinstance(result, Mapping) else None
+    if not isinstance(payload, Mapping):
+        return []
+    features = payload.get("features")
+    if not isinstance(features, list) or not features:
+        return []
+    properties = features[0].get("properties") if isinstance(features[0], Mapping) else None
+    if not isinstance(properties, Mapping):
+        return []
+    series = properties.get("timeSeries")
+    if not isinstance(series, list):
+        return []
+    return [row for row in series if isinstance(row, Mapping)]
+
+
+def extract_metoffice_signal(results: Mapping[str, Any]) -> Dict[str, Optional[float]]:
+    daily_series = metoffice_time_series(results, "daily")
+    hourly_series = metoffice_time_series(results, "hourly")
+    daily_tmax = [safe_float(row.get("dayMaxScreenTemperature")) for row in daily_series]
+    daily_tmax = [value for value in daily_tmax if value is not None]
+    hourly_screen = [safe_float(row.get("screenTemperature")) for row in hourly_series]
+    hourly_screen = [value for value in hourly_screen if value is not None]
+    hourly_max_screen = [safe_float(row.get("maxScreenAirTemp")) for row in hourly_series]
+    hourly_max_screen = [value for value in hourly_max_screen if value is not None]
+    first_five = daily_tmax[:5]
+    return {
+        "daily_tmax_mean_5d": sum(first_five) / len(first_five) if first_five else None,
+        "daily_tmax_min": min(daily_tmax) if daily_tmax else None,
+        "daily_tmax_max": max(daily_tmax) if daily_tmax else None,
+        "daily_days": float(len(daily_tmax)),
+        "hourly_screen_max": max(hourly_screen) if hourly_screen else None,
+        "hourly_max_screen_air_temp": max(hourly_max_screen) if hourly_max_screen else None,
+        "hourly_points": float(len(hourly_screen)),
+    }
+
+
 def read_primary_baseline() -> Dict[str, Optional[float]]:
     path = OUT_DIR / "comparison_matrix_2026-04-28.csv"
     baseline = {"primary_mean_5d": None, "primary_spread_5d": None, "dwd_delta": None, "meteoblue_delta": None}
@@ -190,14 +228,19 @@ def safe_float(value: Any) -> Optional[float]:
         return None
 
 
-def render_stats(status: str, results: Mapping[str, Any], temps: List[float], baseline: Mapping[str, Optional[float]]) -> str:
-    if temps:
-        mean_temp = sum(temps) / len(temps)
-        min_temp = min(temps)
-        max_temp = max(temps)
-        delta = mean_temp - baseline["primary_mean_5d"] if baseline.get("primary_mean_5d") is not None else None
-    else:
-        mean_temp = min_temp = max_temp = delta = None
+def render_stats(
+    status: str,
+    results: Mapping[str, Any],
+    temps: List[float],
+    baseline: Mapping[str, Optional[float]],
+    signal: Mapping[str, Optional[float]],
+) -> str:
+    daily_tmax_mean = signal.get("daily_tmax_mean_5d")
+    delta = (
+        daily_tmax_mean - baseline["primary_mean_5d"]
+        if daily_tmax_mean is not None and baseline.get("primary_mean_5d") is not None
+        else None
+    )
 
     endpoint_rows = []
     for name, result in results.items():
@@ -209,12 +252,12 @@ def render_stats(status: str, results: Mapping[str, Any], temps: List[float], ba
 
     verdict = "TOKEN_MISSING"
     recommendation = "Add METOFFICE_SITESPECIFIC_API_KEY to local .env or automation env, then rerun probe."
-    if status == "OK" and temps:
+    if status == "OK" and daily_tmax_mean is not None:
         verdict = "USEFUL_CHECK"
         recommendation = "Use as London/EGLC provider-direct shadow forecast; compare against WU settlement and Open-Meteo before any gate uplift."
     elif status == "OK":
-        verdict = "NO_TEMPERATURE_PARSED"
-        recommendation = "Endpoint works, but parser needs schema mapping before this can produce edge metrics."
+        verdict = "NO_TMAX_PARSED"
+        recommendation = "Endpoint works, but parser did not find dayMaxScreenTemperature; update schema mapping before edge use."
     elif status != "TOKEN_MISSING":
         verdict = "ACCESS_FAILED"
         recommendation = "Keep Met Office disabled until endpoint/auth details are corrected."
@@ -231,7 +274,9 @@ def render_stats(status: str, results: Mapping[str, Any], temps: List[float], ba
             f"- Status: `{status}`",
             f"- Verdict: `{verdict}`",
             f"- Temperature values parsed: `{len(temps)}`",
-            f"- Parsed mean/min/max: `{fmt(mean_temp)} / {fmt(min_temp)} / {fmt(max_temp)}` C",
+            f"- Daily Tmax mean 5d: `{fmt(daily_tmax_mean)}` C",
+            f"- Daily Tmax min/max in response: `{fmt(signal.get('daily_tmax_min'))} / {fmt(signal.get('daily_tmax_max'))}` C",
+            f"- Hourly screen/maxScreenAirTemp max: `{fmt(signal.get('hourly_screen_max'))} / {fmt(signal.get('hourly_max_screen_air_temp'))}` C",
             f"- Primary mean/spread from comparison matrix: `{fmt(baseline.get('primary_mean_5d'))} / {fmt(baseline.get('primary_spread_5d'))}` C",
             f"- Delta vs primary mean: `{fmt(delta)}` C",
             f"- Quota ledger: `data/source_quota_ledger.jsonl`",
@@ -290,7 +335,8 @@ def main() -> None:
     raw_path = OUT_DIR / f"uk_metoffice_sitespecific_london_{RUN_DATE}.json"
     stats_path = OUT_DIR / f"uk_metoffice_sitespecific_stats_{RUN_DATE}.md"
     raw_path.write_text(json.dumps(raw, indent=2, sort_keys=True), encoding="utf-8")
-    stats_path.write_text(render_stats(str(raw["status"]), raw["results"], temps, baseline), encoding="utf-8")
+    signal = extract_metoffice_signal(raw["results"])
+    stats_path.write_text(render_stats(str(raw["status"]), raw["results"], temps, baseline, signal), encoding="utf-8")
     print(f"wrote {raw_path}")
     print(f"wrote {stats_path}")
 

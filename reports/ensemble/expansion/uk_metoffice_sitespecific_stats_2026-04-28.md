@@ -2,22 +2,26 @@
 
 - City: `EGLC` London City Airport shadow forecast
 - Coordinates: `51.5050, 0.0553`
-- Status: `TOKEN_MISSING`
-- Verdict: `TOKEN_MISSING`
-- Temperature values parsed: `0`
-- Parsed mean/min/max: `n/a / n/a / n/a` C
+- Status: `OK`
+- Verdict: `USEFUL_CHECK`
+- Temperature values parsed: `338`
+- Daily Tmax mean 5d: `19.19` C
+- Daily Tmax min/max in response: `16.44 / 23.21` C
+- Hourly screen/maxScreenAirTemp max: `17.86 / 17.04` C
 - Primary mean/spread from comparison matrix: `18.97 / 1.36` C
-- Delta vs primary mean: `n/a` C
+- Delta vs primary mean: `0.22` C
 - Quota ledger: `data/source_quota_ledger.jsonl`
 
 ## Endpoint Checks
 
 | Endpoint | Result | HTTP | Latency ms | Detail |
 | --- | --- | ---: | ---: | --- |
+| hourly | `OK` | 200 | 315.4 | n/a |
+| daily | `OK` | 200 | 267.7 | n/a |
 
 ## Recommendation
 
-Add METOFFICE_SITESPECIFIC_API_KEY to local .env or automation env, then rerun probe.
+Use as London/EGLC provider-direct shadow forecast; compare against WU settlement and Open-Meteo before any gate uplift.
 
 ## Guardrail
 
