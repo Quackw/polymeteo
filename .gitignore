@@ -12,6 +12,10 @@ logs/
 runtime/
 data/
 reports/
+monitoring/*.csv
+monitoring/*.json
+monitoring/summary.md
+!monitoring/README.md
 logs-passive/
 data-passive/
 runtime-passive/
