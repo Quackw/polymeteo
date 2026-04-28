@@ -52,3 +52,22 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 python3 scripts/project_structure_guard.py
 python3 scripts/local_project_structure_audit.py
 ```
+
+## Audit Status
+
+Последний полный аудит проекта: `reports/audit/09_final_summary.md`.
+
+Ремедиация P0/P1 начата и основные блокеры уже закрыты:
+
+- full unittest suite зелёный после фикса station card/trade snapshot consistency
+- py_compile cache issue исправлен через безопасный test-local compile cache
+- зависимости сведены в единый root `requirements.txt`
+- `.gitignore` расширен для runtime/data/log isolation
+- preview gate разобран в `reports/audit/10_preview_gate_analysis.md`
+
+## Known Issues
+
+- London остаётся gated для реальной торговли, пока WU/EGLC settlement mismatch не закрыт evidence factory.
+- Paris Tmin нельзя повышать до `trading-ready`, пока нет одновременно settlement `>=7/10` и CLOB `>=10` unique snapshots.
+- Preview gate безопасен, но строгий: текущие блоки остаются намеренными policy/evidence gates, а не runtime permission.
+- Root-level Python-модулей всё ещё много; переносить их нужно маленькими доменными пачками только после зелёных тестов.
