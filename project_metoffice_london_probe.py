@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from project_source_quota_guard import DEFAULT_LEDGER, quota_decision, record_source_call
+
 
 BASE = Path(".")
 OUT_DIR = BASE / "reports" / "ensemble" / "expansion"
@@ -28,6 +30,7 @@ LAT = 51.5050
 LON = 0.0553
 CITY = "EGLC"
 API_KEY_ENV = "METOFFICE_SITESPECIFIC_API_KEY"
+QUOTA_SOURCE = "metoffice_sitespecific"
 
 
 def load_local_env_file(base: Path = BASE) -> None:
@@ -102,6 +105,33 @@ def fetch_json(url: str, api_key: str) -> Dict[str, Any]:
 def endpoint_url(kind: str) -> str:
     query = urllib.parse.urlencode({"latitude": f"{LAT:.4f}", "longitude": f"{LON:.4f}"})
     return f"https://data.hub.api.metoffice.gov.uk/sitespecific/v0/point/{kind}?{query}"
+
+
+def guarded_fetch_json(kind: str, url: str, api_key: str) -> Dict[str, Any]:
+    decision = quota_decision(QUOTA_SOURCE, planned_calls=1)
+    if not decision.allowed:
+        return {
+            "ok": False,
+            "status_code": "n/a",
+            "latency_ms": 0,
+            "url": url,
+            "quota_status": decision.status,
+            "quota_used_today": decision.used_today,
+            "error": decision.reason,
+        }
+    result = fetch_json(url, api_key)
+    result["quota_status"] = decision.status
+    result["quota_used_today_before_call"] = decision.used_today
+    record_source_call(
+        source=QUOTA_SOURCE,
+        endpoint=kind,
+        city=CITY,
+        status_code=result.get("status_code", "n/a"),
+        ok=bool(result.get("ok")),
+        quota_status=decision.status,
+        path=DEFAULT_LEDGER,
+    )
+    return result
 
 
 def walk_values(value: Any, parent_key: str = "") -> Iterable[Tuple[str, float]]:
@@ -204,6 +234,7 @@ def render_stats(status: str, results: Mapping[str, Any], temps: List[float], ba
             f"- Parsed mean/min/max: `{fmt(mean_temp)} / {fmt(min_temp)} / {fmt(max_temp)}` C",
             f"- Primary mean/spread from comparison matrix: `{fmt(baseline.get('primary_mean_5d'))} / {fmt(baseline.get('primary_spread_5d'))}` C",
             f"- Delta vs primary mean: `{fmt(delta)}` C",
+            f"- Quota ledger: `data/source_quota_ledger.jsonl`",
             "",
             "## Endpoint Checks",
             "",
@@ -240,8 +271,8 @@ def main() -> None:
         temps: List[float] = []
     else:
         results = {
-            "hourly": fetch_json(endpoint_url("hourly"), api_key),
-            "daily": fetch_json(endpoint_url("daily"), api_key),
+            "hourly": guarded_fetch_json("hourly", endpoint_url("hourly"), api_key),
+            "daily": guarded_fetch_json("daily", endpoint_url("daily"), api_key),
         }
         status = "OK" if any(result.get("ok") for result in results.values()) else "DOWN"
         temps = extract_temperature_values(results)

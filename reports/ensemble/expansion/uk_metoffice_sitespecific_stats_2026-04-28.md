@@ -8,6 +8,7 @@
 - Parsed mean/min/max: `n/a / n/a / n/a` C
 - Primary mean/spread from comparison matrix: `18.97 / 1.36` C
 - Delta vs primary mean: `n/a` C
+- Quota ledger: `data/source_quota_ledger.jsonl`
 
 ## Endpoint Checks
 

@@ -83,6 +83,12 @@ Add a local quota guard before wider integration:
 - Default soft cap: 300 calls/day for SiteSpecific, leaving a 60-call safety buffer.
 - If daily count reaches 300, skip non-critical Met Office probes and mark source as `QUOTA_GUARDED`.
 
+Implementation status:
+
+- `project_source_quota_guard.py` implements the rolling ledger and soft-cap decision.
+- `project_metoffice_london_probe.py` uses the guard before SiteSpecific hourly/daily calls.
+- `tests/test_source_quota_guard.py` verifies under-cap, soft-cap, unknown-cap, and no-secret ledger behavior.
+
 ## Current Risk
 
 Low. The main unresolved item is not quota; it is that the key must be present in the local or automation environment before the probe can verify real API access.
