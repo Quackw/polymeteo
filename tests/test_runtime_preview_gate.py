@@ -1,8 +1,14 @@
+import csv
 import tempfile
 import unittest
 from pathlib import Path
 
-from runtime_preview_gate import render_preview_gate_stats, write_runtime_preview_gate_outputs
+from runtime_preview_gate import (
+    HISTORY_FIELDNAMES,
+    _append_preview_gate_history,
+    render_preview_gate_stats,
+    write_runtime_preview_gate_outputs,
+)
 
 
 class RuntimePreviewGateTests(unittest.TestCase):
@@ -98,6 +104,53 @@ class RuntimePreviewGateTests(unittest.TestCase):
             row = result["rows_by_icao"]["UUWW"]
             self.assertEqual(row["preview_verdict"], "block_preview")
             self.assertIn("policy rows are missing", row["blocking_reason"])
+
+    def test_preview_gate_history_migrates_old_schema(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            history_path = Path(tmpdir) / "preview_gate_history.csv"
+            old_fields = [
+                field
+                for field in HISTORY_FIELDNAMES
+                if field not in {"signal_confidence", "gate_confidence"}
+            ]
+            with history_path.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=old_fields)
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "cycle_at_utc": "2026-04-28T08:00:00Z",
+                        "icao": "EGLC",
+                        "city": "London",
+                        "preview_verdict": "block_preview",
+                        "state_fingerprint": "old",
+                    }
+                )
+
+            _append_preview_gate_history(
+                history_path=history_path,
+                rows=[
+                    {
+                        "icao": "EGLC",
+                        "city": "London",
+                        "confidence": 88,
+                        "signal_confidence": 88,
+                        "gate_confidence": 56,
+                        "preview_verdict": "block_preview",
+                        "state_fingerprint": "new",
+                    }
+                ],
+                cycle_at_utc="2026-04-28T09:00:00Z",
+            )
+
+            with history_path.open(encoding="utf-8", newline="") as handle:
+                reader = csv.reader(handle)
+                header = next(reader)
+            self.assertEqual(header, HISTORY_FIELDNAMES)
+
+            with history_path.open(encoding="utf-8", newline="") as handle:
+                migrated_rows = list(csv.DictReader(handle))
+            self.assertEqual(migrated_rows[-1]["signal_confidence"], "88")
+            self.assertEqual(migrated_rows[-1]["gate_confidence"], "56")
 
     def test_preview_gate_history_tracks_streaks_and_timeline_segments(self):
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -26,6 +26,8 @@ CURRENT_FIELDNAMES = [
     "contract_label",
     "edge_pct",
     "confidence",
+    "signal_confidence",
+    "gate_confidence",
     "confidence_threshold",
     "confidence_margin",
     "threshold_mode",
@@ -92,6 +94,8 @@ TIMELINE_FIELDNAMES = [
     "confidence",
     "confidence_threshold",
     "confidence_margin",
+    "signal_confidence",
+    "gate_confidence",
     "nightly_zone",
     "freshness_band",
     "market_window_band",
@@ -297,6 +301,8 @@ def _missing_policy_row(
         "contract_label": contract_label or "",
         "edge_pct": edge_pct,
         "confidence": confidence,
+        "signal_confidence": confidence,
+        "gate_confidence": "",
         "confidence_threshold": "",
         "confidence_margin": "",
         "threshold_mode": "shadow",
@@ -354,6 +360,7 @@ def evaluate_runtime_preview_rows(
         edge_pct = _safe_float((station_state.get("last_edge_info") or {}).get("edge_pct") or last_signal.get("edge_pct"))
         contract_label = (station_state.get("last_edge_info") or {}).get("contract_label") or last_signal.get("contract_label")
         confidence = _safe_float(last_signal.get("confidence") or station_state.get("confidence"))
+        signal_confidence = confidence
         city = str(cfg.get("name") or icao)
 
         positioning_row = positioning_rows.get(icao)
@@ -386,10 +393,11 @@ def evaluate_runtime_preview_rows(
         blocking_gates = evaluation.get("blocking_gates")
         blocking_reason = evaluation.get("blocking_reason")
         requested_mode = str(evaluation.get("requested_mode") or "shadow")
+        gate_confidence = _safe_float(evaluation.get("confidence"))
         confidence_threshold = _confidence_threshold_for_mode(requested_mode)
         confidence_margin = None
-        if confidence is not None and confidence_threshold is not None:
-            confidence_margin = round(confidence - confidence_threshold, 2)
+        if gate_confidence is not None and confidence_threshold is not None:
+            confidence_margin = round(gate_confidence - confidence_threshold, 2)
         if preview_verdict == "block_preview" and not blocking_reason:
             blocking_gates = blocking_gates or "shadow_only_policy"
             blocking_reason = "preview gate blocked: nightly policy keeps this city in shadow-only mode"
@@ -403,6 +411,8 @@ def evaluate_runtime_preview_rows(
             "contract_label": contract_label or "",
             "edge_pct": edge_pct,
             "confidence": confidence,
+            "signal_confidence": signal_confidence,
+            "gate_confidence": gate_confidence,
             "confidence_threshold": confidence_threshold,
             "confidence_margin": confidence_margin,
             "threshold_mode": requested_mode,
@@ -458,10 +468,18 @@ def _append_preview_gate_history(
     }
     history_path.parent.mkdir(parents=True, exist_ok=True)
     file_exists = history_path.exists()
-    with history_path.open("a", encoding="utf-8", newline="") as handle:
+    existing_header: List[str] = []
+    if file_exists:
+        with history_path.open("r", encoding="utf-8", newline="") as handle:
+            existing_header = next(csv.reader(handle), [])
+    schema_changed = file_exists and existing_header != HISTORY_FIELDNAMES
+    mode = "w" if schema_changed else "a"
+    with history_path.open(mode, encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=HISTORY_FIELDNAMES)
-        if not file_exists:
+        if not file_exists or schema_changed:
             writer.writeheader()
+            for existing_row in existing_rows:
+                writer.writerow({field: existing_row.get(field, "") for field in HISTORY_FIELDNAMES})
         for row in rows:
             icao = str(row.get("icao") or "")
             state_fingerprint = str(row.get("state_fingerprint") or _state_fingerprint(row))
@@ -517,6 +535,8 @@ def _build_preview_decision_timeline(
                     "contract_label": row.get("contract_label") or "",
                     "edge_pct": row.get("edge_pct"),
                     "confidence": row.get("confidence"),
+                    "signal_confidence": row.get("signal_confidence"),
+                    "gate_confidence": row.get("gate_confidence"),
                     "confidence_threshold": row.get("confidence_threshold"),
                     "confidence_margin": row.get("confidence_margin"),
                     "nightly_zone": row.get("nightly_zone") or "",
@@ -543,6 +563,8 @@ def _build_preview_decision_timeline(
                     "contract_label",
                     "edge_pct",
                     "confidence",
+                    "signal_confidence",
+                    "gate_confidence",
                     "confidence_threshold",
                     "confidence_margin",
                     "nightly_zone",
@@ -612,13 +634,15 @@ def render_policy_gate_report(
         "",
         "## Allowed preview candidates",
         _render_table(
-            ["ICAO", "Decision", "Zone", "Allowed", "Conf thr", "Edge", "Reason"],
+            ["ICAO", "Decision", "Zone", "Allowed", "Signal conf", "Gate conf", "Conf thr", "Edge", "Reason"],
             [
                 [
                     row.get("icao") or "",
                     row.get("decision") or "",
                     row.get("nightly_zone") or "",
                     row.get("allowed_mode") or "",
+                    row.get("signal_confidence") or "",
+                    row.get("gate_confidence") or "",
                     row.get("confidence_threshold") or "",
                     "" if row.get("edge_pct") in (None, "") else f"{float(row['edge_pct']):+.3f}",
                     row.get("decision_reason") or row.get("blocking_reason") or "",
@@ -629,13 +653,15 @@ def render_policy_gate_report(
         "",
         "## Needs review",
         _render_table(
-            ["ICAO", "Decision", "Requested", "Allowed", "Conf thr", "Blocking gates", "Reason"],
+            ["ICAO", "Decision", "Requested", "Allowed", "Signal conf", "Gate conf", "Conf thr", "Blocking gates", "Reason"],
             [
                 [
                     row.get("icao") or "",
                     row.get("decision") or "",
                     row.get("requested_mode") or "",
                     row.get("allowed_mode") or "",
+                    row.get("signal_confidence") or "",
+                    row.get("gate_confidence") or "",
                     row.get("confidence_threshold") or "",
                     row.get("blocking_gates") or "",
                     row.get("blocking_reason") or "",
@@ -646,11 +672,13 @@ def render_policy_gate_report(
         "",
         "## Blocked preview candidates",
         _render_table(
-            ["ICAO", "Decision", "Conf thr", "Blocking gates", "Reason"],
+            ["ICAO", "Decision", "Signal conf", "Gate conf", "Conf thr", "Blocking gates", "Reason"],
             [
                 [
                     row.get("icao") or "",
                     row.get("decision") or "",
+                    row.get("signal_confidence") or "",
+                    row.get("gate_confidence") or "",
                     row.get("confidence_threshold") or "",
                     row.get("blocking_gates") or "",
                     row.get("blocking_reason") or "",
@@ -696,7 +724,7 @@ def render_preview_decision_timeline_report(
         "",
         "## Current streaks",
         _render_table(
-            ["ICAO", "Verdict", "Cycles", "Since", "Decision", "Conf thr", "Gates"],
+            ["ICAO", "Verdict", "Cycles", "Since", "Decision", "Signal conf", "Gate conf", "Conf thr", "Gates"],
             [
                 [
                     row.get("icao") or "",
@@ -704,6 +732,8 @@ def render_preview_decision_timeline_report(
                     row.get("cycles_in_state") or 0,
                     row.get("segment_started_at_utc") or "",
                     row.get("decision") or "",
+                    row.get("signal_confidence") or "",
+                    row.get("gate_confidence") or "",
                     row.get("confidence_threshold") or "",
                     row.get("blocking_gates") or "",
                 ]
@@ -713,7 +743,7 @@ def render_preview_decision_timeline_report(
         "",
         "## Recent transitions",
         _render_table(
-            ["ICAO", "Started", "Last seen", "Cycles", "Verdict", "Decision", "Conf thr", "Reason"],
+            ["ICAO", "Started", "Last seen", "Cycles", "Verdict", "Decision", "Signal conf", "Gate conf", "Conf thr", "Reason"],
             [
                 [
                     row.get("icao") or "",
@@ -722,6 +752,8 @@ def render_preview_decision_timeline_report(
                     row.get("cycles_in_state") or 0,
                     row.get("preview_verdict") or "",
                     row.get("decision") or "",
+                    row.get("signal_confidence") or "",
+                    row.get("gate_confidence") or "",
                     row.get("confidence_threshold") or "",
                     row.get("blocking_reason") or row.get("decision_reason") or "",
                 ]
@@ -756,7 +788,9 @@ def render_preview_gate_stats(
             late_day_pressure_count += 1
         if pressure_class in {"market_structural", "promotion_or_evidence", "shadow_only_policy"}:
             structural_market_count += 1
-        confidence = _safe_float(row.get("confidence"))
+        confidence = _safe_float(row.get("gate_confidence"))
+        if confidence is None:
+            confidence = _safe_float(row.get("confidence"))
         threshold = _safe_float(row.get("confidence_threshold"))
         if confidence is not None and threshold is not None and confidence < threshold:
             threshold_miss_count += 1
