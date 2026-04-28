@@ -168,6 +168,8 @@ from project_tomorrow_narrative import build_tomorrow_narrative
 from project_paris_tmin_telegram import build_paris_tmin_telegram_card
 from project_station_consensus import compute_station_consensus
 from project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history
+from monitoring.alignment_metrics import AlignmentMonitor
+from trading.decision_interface import TradingDecisionEngine, write_trading_consensus_dashboard
 from bot_route_maps import (
     COMMAND_TO_ICAO,
     REPLY_BTN,
@@ -2100,6 +2102,9 @@ state = {icao: {
     "last_anomaly_info":  None,
     "last_consensus_info": None,
     "last_parallel_consensus_info": None,
+    "last_alignment_metrics_info": None,
+    "last_trading_decision_engine_state": None,
+    "last_consensus_summary": None,
     "last_nowcast_info":  None,
     "last_boundary_risk_info": None,
     "last_regime_info":   None,
@@ -4135,6 +4140,70 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
     except Exception:
         # Shadow consensus logging must never break the live forecast path.
         pass
+    consensus_summary = {
+        "consensus_max": parallel_consensus_info.get("consensus_max"),
+        "consensus_confidence": parallel_consensus_info.get("consensus_confidence"),
+        "consensus_spread": parallel_consensus_info.get("consensus_spread"),
+        "consensus_regime": parallel_consensus_info.get("consensus_regime"),
+        "agreement_with_primary": parallel_consensus_info.get("delta_vs_primary"),
+        "reason_codes": list(parallel_consensus_info.get("reason_codes") or []),
+    }
+    alignment_metrics_info = {
+        "missing_data": True,
+        "shadow_mode": True,
+        "agreement_bucket": "missing_data",
+    }
+    decision_engine_state = {
+        "state": "BREAKDOWN_STATE",
+        "forecast_source_candidate": "none",
+        "alignment_rate": None,
+        "forecast_delta_abs": None,
+        "confidence_delta_abs": None,
+        "divergence_detected": False,
+        "regime_mismatch": False,
+        "shadow_mode": True,
+        "reason_codes": ["alignment_engine_not_available"],
+        "rollout_gate_passed": False,
+    }
+    try:
+        alignment_monitor = AlignmentMonitor()
+        alignment_metrics = alignment_monitor.compute(
+            {
+                "forecast": predicted,
+                "confidence": confidence,
+                "regime": (regime_info or {}).get("regime") or (day_state_info or {}).get("state"),
+                "model_spread": ctx.get("model_spread"),
+                "quality_flag": safety_info.get("status"),
+            },
+            parallel_consensus_info,
+            station=icao,
+            local_date=local_now.strftime("%Y-%m-%d"),
+            timestamp_utc=now_utc.isoformat(timespec="seconds"),
+        )
+        alignment_monitor.log_hourly(alignment_metrics)
+        alignment_monitor.log_daily(alignment_metrics)
+        decision_engine = TradingDecisionEngine(alignment_monitor=alignment_monitor)
+        trading_decision = decision_engine.decide(
+            {
+                "metrics": alignment_metrics,
+                "station": icao,
+                "local_date": local_now.strftime("%Y-%m-%d"),
+                "reason_codes": parallel_consensus_info.get("reason_codes") or [],
+            }
+        )
+        decision_engine.log_decision(trading_decision, alignment_metrics)
+        write_trading_consensus_dashboard(
+            current_metrics=alignment_metrics,
+            current_decision=trading_decision,
+        )
+        alignment_metrics_info = alignment_metrics.to_dict()
+        decision_engine_state = trading_decision.to_snapshot()
+    except Exception as exc:
+        alignment_metrics_info["error"] = str(exc)
+        decision_engine_state["reason_codes"] = ["alignment_or_decision_engine_failed_safe"]
+    st["last_alignment_metrics_info"] = alignment_metrics_info
+    st["last_trading_decision_engine_state"] = decision_engine_state
+    st["last_consensus_summary"] = consensus_summary
     closeout_seen = bool(
         (st.get("last_temperature_contract") or {}).get("closeout_mode")
         or ctx.get("closeout_mode")
@@ -4172,6 +4241,9 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
         "parallel_consensus_delta_vs_primary": parallel_consensus_info.get("delta_vs_primary"),
         "parallel_consensus_regime": parallel_consensus_info.get("consensus_regime"),
         "parallel_consensus_reason_codes": list(parallel_consensus_info.get("reason_codes") or []),
+        "decision_engine_state": decision_engine_state,
+        "consensus_summary": consensus_summary,
+        "alignment_metrics": alignment_metrics_info,
         "nowcast_status": (nowcast_info or {}).get("status"),
         "boundary_risk_status": (boundary_risk_info or {}).get("status"),
         "day_state": (day_state_info or {}).get("state"),

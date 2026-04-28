@@ -89,6 +89,9 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
         model_range=station_state.get("model_max_range"),
     )
     parallel_consensus = station_state.get("last_parallel_consensus_info") or {}
+    decision_engine_state = station_state.get("last_trading_decision_engine_state") or {}
+    consensus_summary = station_state.get("last_consensus_summary") or {}
+    alignment_metrics = station_state.get("last_alignment_metrics_info") or {}
     range_hint = build_range_hint(
         proxy_max_c=station_state.get("day_max"),
         forecast_max_c=station_state.get("last_display_forecast") or station_state.get("predicted_max") or station_state.get("model_max_avg"),
@@ -192,6 +195,9 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
         "parallel_consensus_alignment": parallel_consensus.get("alignment_with_primary"),
         "parallel_consensus_delta_vs_primary_c": _safe_float(parallel_consensus.get("delta_vs_primary")),
         "parallel_consensus_reason_codes": list(parallel_consensus.get("reason_codes") or []),
+        "decision_engine_state": _json_safe(decision_engine_state),
+        "consensus_summary": _json_safe(consensus_summary),
+        "alignment_metrics": _json_safe(alignment_metrics),
         "range_state": range_hint.get("range_state"),
         "range_hint": range_hint.get("range_hint"),
         "range_execution_hint": range_hint.get("execution_hint"),
