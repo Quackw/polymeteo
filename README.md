@@ -21,6 +21,8 @@
 python3 -m pip install -r requirements.txt
 ```
 
+`requirements.txt` в корне — единственный install target для runtime, LTAC и ensemble/audit-скриптов. Файл `analysis/requirements-ltac.txt` оставлен только как совместимость/памятка и не должен использоваться отдельно.
+
 3. Запустить основной бот:
 
 ```bash

@@ -1,5 +1,2 @@
-pandas>=2.2
-numpy>=1.26
-scikit-learn>=1.5
-astral>=3.2
-requests>=2.31
+# LTAC dependencies are unified in the repository root requirements.txt.
+# Keep this file as a compatibility note only; do not use it as an install target.
