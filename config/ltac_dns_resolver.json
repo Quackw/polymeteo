@@ -1,0 +1,24 @@
+{
+  "resolvers": [
+    {
+      "name": "google_primary",
+      "ip": "8.8.8.8"
+    },
+    {
+      "name": "cloudflare_secondary",
+      "ip": "1.1.1.1"
+    },
+    {
+      "name": "quad9_tertiary",
+      "ip": "9.9.9.9"
+    }
+  ],
+  "cache_ttl_seconds": 21600,
+  "dig_timeout_seconds": 3,
+  "curl_timeout_seconds": 60,
+  "hosts": {
+    "IEM_TR__ASOS": "mesonet.agron.iastate.edu",
+    "METAR_API": "aviationweather.gov",
+    "NOAA_ISD": "www.ncei.noaa.gov"
+  }
+}

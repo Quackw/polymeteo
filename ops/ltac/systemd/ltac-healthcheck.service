@@ -1,0 +1,13 @@
+[Unit]
+Description=LTAC Tmax scheduler healthcheck
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/Users/mac/Documents/Погода
+Environment=PYTHONPYCACHEPREFIX=/tmp/ltac_pycache
+ExecStart=/Users/mac/Documents/Погода/scripts/ltac_run_with_venv.sh /Users/mac/Documents/Погода/scripts/ltac_scheduler_healthcheck.py
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

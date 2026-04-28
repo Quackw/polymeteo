@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from project_paris_dual_readiness import (
+    build_tmax_settlement_router,
+    build_tmax_source_aligned_daily_series,
+    build_tmax_source_aware_model_calibration,
+    build_tmax_daily_series,
+    build_tmax_settlement_verification,
+    classify_day_regime,
+    tmax_bucket,
+)
+from project_paris_tmin_market import AsosObservation
+
+
+def test_tmax_bucket_uses_market_edges_and_half_up_rounding() -> None:
+    buckets = ["≤15", "16", "17", "18", "19", "20", "≥21"]
+
+    assert tmax_bucket(14.6, buckets) == "≤15"
+    assert tmax_bucket(15.4, buckets) == "≤15"
+    assert tmax_bucket(16.5, buckets) == "17"
+    assert tmax_bucket(21.0, buckets) == "≥21"
+
+
+def test_day_regime_detects_clean_capped_and_windy_days() -> None:
+    assert (
+        classify_day_regime(
+            avg_cloud_cover_pct=10,
+            avg_wind_mps=1.5,
+            avg_humidity_pct=55,
+            avg_dewpoint_deficit_c=7,
+            hour_of_max_local=14,
+            tmax=22,
+            previous_tmax=18,
+        )
+        == "Clean Warming Day"
+    )
+    assert (
+        classify_day_regime(
+            avg_cloud_cover_pct=80,
+            avg_wind_mps=2,
+            avg_humidity_pct=70,
+            avg_dewpoint_deficit_c=4,
+            hour_of_max_local=14,
+            tmax=18,
+            previous_tmax=18,
+        )
+        == "Capped Day"
+    )
+    assert (
+        classify_day_regime(
+            avg_cloud_cover_pct=10,
+            avg_wind_mps=7,
+            avg_humidity_pct=50,
+            avg_dewpoint_deficit_c=8,
+            hour_of_max_local=14,
+            tmax=20,
+            previous_tmax=18,
+        )
+        == "Windy Mixed Day"
+    )
+
+
+def test_daily_tmax_series_keeps_lfpb_primary_and_lfpg_support() -> None:
+    lfpb = [_obs("LFPB", "2026-04-20 06:00", 12), _obs("LFPB", "2026-04-20 12:00", 18)]
+    lfpg = [_obs("LFPG", "2026-04-20 06:00", 13), _obs("LFPG", "2026-04-20 12:00", 19)]
+
+    rows = build_tmax_daily_series(lfpb, lfpg)
+
+    assert rows[0]["tmax_lfpb"] == "18.00"
+    assert rows[0]["tmax_lfpg"] == "19.00"
+    assert rows[0]["lfpg_lfpb_delta"] == "1.00"
+    assert rows[0]["low_coverage_flag"] == "true"
+
+
+def test_tmax_settlement_verification_follows_event_note_station_switch() -> None:
+    tmax_rows = [
+        {"date": "2026-04-15", "tmax_lfpb": "19.00", "tmax_lfpg": "22.00"},
+        {"date": "2026-04-19", "tmax_lfpb": "18.00", "tmax_lfpg": "17.00"},
+    ]
+    events = [
+        _event("2026-04-15", "LFPG", "22"),
+        _event("2026-04-19", "LFPB", "18"),
+    ]
+
+    rows = build_tmax_settlement_verification(tmax_rows, events)
+
+    assert rows[0]["settlement_station_from_notes"] == "LFPG"
+    assert rows[0]["match_lfpb"] == "no"
+    assert rows[0]["match_lfpg"] == "yes"
+    assert rows[0]["match_settlement_source"] == "yes"
+    assert rows[1]["settlement_station_from_notes"] == "LFPB"
+    assert rows[1]["match_lfpb"] == "yes"
+    assert rows[1]["match_settlement_source"] == "yes"
+
+
+def test_tmax_settlement_router_selects_actual_and_support_fields() -> None:
+    rows = build_tmax_settlement_router([_event("2026-04-15", "LFPG", "22"), _event("2026-04-19", "LFPB", "18")])
+
+    assert rows[0]["settlement_station"] == "LFPG"
+    assert rows[0]["actual_source_field"] == "tmax_lfpg"
+    assert rows[0]["support_source_field"] == "tmax_lfpb"
+    assert rows[1]["settlement_station"] == "LFPB"
+    assert rows[1]["actual_source_field"] == "tmax_lfpb"
+    assert rows[1]["support_source_field"] == "tmax_lfpg"
+
+
+def test_source_aligned_tmax_series_uses_router_station() -> None:
+    tmax_rows = [
+        {"date": "2026-04-15", "tmax_lfpb": "19.00", "tmax_lfpg": "22.00", "low_coverage_flag": "false"},
+        {"date": "2026-04-19", "tmax_lfpb": "18.00", "tmax_lfpg": "17.00", "low_coverage_flag": "false"},
+    ]
+    router = build_tmax_settlement_router([_event("2026-04-15", "LFPG", "22"), _event("2026-04-19", "LFPB", "18")])
+
+    rows = build_tmax_source_aligned_daily_series(tmax_rows, router)
+
+    assert rows[0]["settlement_station"] == "LFPG"
+    assert rows[0]["source_aligned_tmax"] == "22.00"
+    assert rows[0]["support_tmax"] == "19.00"
+    assert rows[0]["source_aligned_bucket"] == "22"
+    assert rows[1]["settlement_station"] == "LFPB"
+    assert rows[1]["source_aligned_tmax"] == "18.00"
+    assert rows[1]["support_tmax"] == "17.00"
+    assert rows[1]["source_aligned_bucket"] == "18"
+
+
+def test_source_aware_model_calibration_scores_against_routed_actual() -> None:
+    source_rows = [
+        {
+            "date": "2026-04-15",
+            "settlement_station": "LFPG",
+            "source_aligned_tmax": "22.00",
+            "support_tmax": "19.00",
+            "source_aligned_bucket": "22",
+            "source_aligned_status": "ready",
+            "market_event_closed": "True",
+        }
+    ]
+    payload = {
+        "hourly": {
+            "time": ["2026-04-15T06:00", "2026-04-15T12:00"],
+            "temperature_2m_previous_day1_gfs_seamless": [18.0, 21.0],
+            "temperature_2m_previous_day1_ecmwf_ifs025": [19.0, 23.0],
+        }
+    }
+
+    rows = build_tmax_source_aware_model_calibration(source_rows, payload)
+
+    assert rows[0]["actual_tmax_source_aligned"] == "22.00"
+    assert rows[0]["settlement_station"] == "LFPG"
+    assert rows[0]["gfs_tmax_forecast"] == "21.00"
+    assert rows[0]["error_gfs"] == "-1.00"
+    assert rows[0]["ecmwf_tmax_forecast"] == "23.00"
+    assert rows[0]["error_ecmwf"] == "1.00"
+
+
+def _obs(station: str, ts: str, temp_c: float) -> AsosObservation:
+    timestamp = datetime.strptime(ts, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+    return AsosObservation(
+        station=station,
+        timestamp_utc=timestamp,
+        timestamp_local=timestamp,
+        temperature_c=temp_c,
+        dew_point_c=temp_c - 3,
+        humidity_pct=60,
+        wind_dir_deg=180,
+        wind_speed_kt=4,
+        wind_speed_mps=2,
+        pressure_hpa=1012,
+        visibility_km=10,
+        cloud_code="SKC",
+        cloud_cover_pct=0,
+    )
+
+
+def _event(date_text: str, station: str, winning_bucket: str) -> dict:
+    location = "paris/LFPG" if station == "LFPG" else "bonneuil-en-france/LFPB"
+    station_name = "Charles de Gaulle Airport Station" if station == "LFPG" else "Paris-Le Bourget Airport Station"
+    return {
+        "eventDate": date_text,
+        "slug": f"highest-temperature-in-paris-on-{date_text}",
+        "closed": True,
+        "resolutionSource": f"https://www.wunderground.com/history/daily/fr/{location}",
+        "markets": [
+            {
+                "groupItemTitle": f"{winning_bucket}°C",
+                "outcomes": '["Yes", "No"]',
+                "outcomePrices": '["1", "0"]',
+                "resolutionSource": f"https://www.wunderground.com/history/daily/fr/{location}",
+                "description": f"Recorded at the {station_name}.",
+            }
+        ],
+    }

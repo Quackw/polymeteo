@@ -59,6 +59,17 @@ def build_temperature_trajectory(
             "required_rate": 0.0,
         }
 
+    if hours_to_peak is None:
+        trend_txt = "мало истории" if trend_rate is None else f"текущий темп {trend_rate:+.1f}°C/ч"
+        return {
+            "status": "hours_to_peak_unknown",
+            "line": f"📈 Траектория: до {predicted_max:.1f}°C ещё есть ход, но время до пика сейчас не подтверждено.",
+            "detail_line": f"📐 Нужно добрать +{remaining_gain:.1f}°C, но окно до пика пока неясно ({trend_txt}).",
+            "risk": "medium",
+            "trend_rate": trend_rate,
+            "required_rate": None,
+        }
+
     required_rate = remaining_gain / max(hours_to_peak, 0.25)
     trend_txt = "мало истории" if trend_rate is None else f"текущий темп {trend_rate:+.1f}°C/ч"
     detail_line = (
@@ -98,4 +109,3 @@ def build_temperature_trajectory(
         "trend_rate": trend_rate,
         "required_rate": required_rate,
     }
-

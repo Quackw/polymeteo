@@ -1,0 +1,981 @@
+from __future__ import annotations
+
+# ARCH_TAG: live
+# ARCH_ROLE: runtime preview-only policy gate for the canonical live contour.
+
+import csv
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from project_shadow_action_guardrails import (
+    evaluate_city_guardrails,
+    load_csv_rows,
+    load_json,
+)
+
+
+CURRENT_FIELDNAMES = [
+    "icao",
+    "city",
+    "signal_time_utc",
+    "signal_signature",
+    "decision",
+    "decision_reason",
+    "contract_label",
+    "edge_pct",
+    "confidence",
+    "confidence_threshold",
+    "confidence_margin",
+    "threshold_mode",
+    "preview_verdict",
+    "preview_status",
+    "requested_mode",
+    "allowed_mode",
+    "blocked",
+    "nightly_zone",
+    "action_candidate",
+    "ops_tag",
+    "evidence_state",
+    "latest_verification_quality",
+    "freshness_band",
+    "market_window_band",
+    "timing_status",
+    "peak_timing_error_h",
+    "preview_pressure_class",
+    "preview_subset_candidate",
+    "preview_subset_reason",
+    "blocking_gates",
+    "blocking_reason",
+    "preview_last_changed_at_utc",
+    "preview_last_seen_at_utc",
+    "preview_cycles_in_state",
+    "preview_transition_count",
+    "state_fingerprint",
+    "updated_at_utc",
+]
+
+HISTORY_FIELDNAMES = [
+    "cycle_at_utc",
+    *[
+        field
+        for field in CURRENT_FIELDNAMES
+        if field
+        not in {
+            "preview_last_changed_at_utc",
+            "preview_last_seen_at_utc",
+            "preview_cycles_in_state",
+            "preview_transition_count",
+            "updated_at_utc",
+        }
+    ],
+    "changed_since_previous",
+    "updated_at_utc",
+]
+
+TIMELINE_FIELDNAMES = [
+    "icao",
+    "city",
+    "segment_index",
+    "segment_started_at_utc",
+    "segment_last_seen_at_utc",
+    "cycles_in_state",
+    "preview_verdict",
+    "preview_status",
+    "requested_mode",
+    "allowed_mode",
+    "decision",
+    "decision_reason",
+    "contract_label",
+    "edge_pct",
+    "confidence",
+    "confidence_threshold",
+    "confidence_margin",
+    "nightly_zone",
+    "freshness_band",
+    "market_window_band",
+    "timing_status",
+    "preview_pressure_class",
+    "blocking_gates",
+    "blocking_reason",
+    "signal_time_utc",
+    "state_fingerprint",
+]
+
+
+def _iso_now_utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _safe_float(value) -> Optional[float]:
+    if value in (None, "", "?"):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _boolish(value) -> bool:
+    return str(value).strip().lower() in {"1", "true", "yes"}
+
+
+def _render_table(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
+    if not rows:
+        return "_no rows_"
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(["---"] * len(headers)) + " |",
+    ]
+    for row in rows:
+        lines.append("| " + " | ".join(str(item) for item in row) + " |")
+    return "\n".join(lines)
+
+
+def _map_preview_verdict(evaluation: Dict[str, object]) -> Tuple[str, str]:
+    requested_mode = str(evaluation.get("requested_mode") or "shadow")
+    allowed_mode = str(evaluation.get("allowed_mode") or "shadow")
+    blocked = bool(evaluation.get("blocked"))
+
+    if not blocked and allowed_mode in {"preview", "canary", "live"}:
+        return ("allow_preview", "preview_candidate")
+    if blocked and allowed_mode == "preview" and requested_mode in {"preview", "canary", "live"}:
+        return ("needs_review", "preview_candidate")
+    return ("block_preview", "blocked")
+
+
+def _state_fingerprint(row: Dict[str, object]) -> str:
+    parts = [
+        row.get("signal_signature"),
+        row.get("decision"),
+        row.get("contract_label"),
+        row.get("preview_verdict"),
+        row.get("preview_status"),
+        row.get("requested_mode"),
+        row.get("allowed_mode"),
+        row.get("nightly_zone"),
+        row.get("action_candidate"),
+        row.get("freshness_band"),
+        row.get("market_window_band"),
+        row.get("timing_status"),
+        row.get("preview_pressure_class"),
+        row.get("preview_subset_candidate"),
+        row.get("blocking_gates"),
+        row.get("blocking_reason"),
+    ]
+    return "|".join(str(part or "").strip() for part in parts)
+
+
+def _signal_signature(decision: str, contract_label: Optional[str]) -> str:
+    normalized_decision = str(decision or "").strip() or "signal"
+    normalized_contract = str(contract_label or "").strip()
+    return f"{normalized_decision}:{normalized_contract}" if normalized_contract else normalized_decision
+
+
+def _confidence_threshold_for_mode(mode: str) -> Optional[float]:
+    normalized = str(mode or "").strip().lower()
+    if normalized == "live":
+        return 90.0
+    if normalized == "canary":
+        return 80.0
+    if normalized == "preview":
+        return 68.0
+    if normalized == "shadow":
+        return 0.0
+    return None
+
+
+def _gate_set(row: Dict[str, object]) -> set[str]:
+    return {
+        item.strip()
+        for item in str(row.get("blocking_gates") or "").split(",")
+        if item.strip()
+    }
+
+
+def _is_startup_pressure(row: Dict[str, object]) -> bool:
+    blocking_reason = str(row.get("blocking_reason") or "")
+    return (
+        "runtime cycle not stable" in blocking_reason
+        or "METAR pipeline is not fresh" in blocking_reason
+    )
+
+
+def _preview_pressure_class(row: Dict[str, object]) -> str:
+    verdict = str(row.get("preview_verdict") or "")
+    if verdict == "allow_preview":
+        return "allow_ready"
+    if verdict == "needs_review":
+        return "manual_review"
+    if verdict != "block_preview":
+        return "unknown"
+
+    if _is_startup_pressure(row):
+        return "startup_transitional"
+
+    gates = _gate_set(row)
+    market_window_band = str(row.get("market_window_band") or "")
+    timing_status = str(row.get("timing_status") or "")
+    confidence_margin = _safe_float(row.get("confidence_margin"))
+
+    if "shadow_only_policy" in gates:
+        return "shadow_only_policy"
+    if "promotion_ceiling" in gates or "evidence_gate" in gates:
+        return "promotion_or_evidence"
+    if "regime_gate" in gates and market_window_band in {"closed", "tight"}:
+        return "late_day_regime_lock"
+    if "market_sanity_gate" in gates or "lead_lag_gate" in gates:
+        return "market_structural"
+    if "peak_timing_gate" in gates or timing_status in {"blind", "unstable"}:
+        return "timing_structural"
+    if confidence_margin is not None and confidence_margin < 0:
+        return "threshold_pressure"
+    return "other_block"
+
+
+def _preview_subset_candidate_reason(row: Dict[str, object]) -> str:
+    if str(row.get("preview_verdict") or "") == "allow_preview":
+        return "already passes preview gate"
+    if str(row.get("preview_verdict") or "") != "block_preview":
+        return ""
+    gates = _gate_set(row)
+    market_window_band = str(row.get("market_window_band") or "")
+    timing_status = str(row.get("timing_status") or "")
+    confidence_margin = _safe_float(row.get("confidence_margin"))
+    freshness_band = str(row.get("freshness_band") or "")
+    nightly_zone = str(row.get("nightly_zone") or "")
+    decision = str(row.get("decision") or "")
+
+    if freshness_band != "fresh":
+        return ""
+    if nightly_zone not in {"green", "amber"}:
+        return ""
+    if decision == "NO_TRADE":
+        return ""
+    if market_window_band not in {"open", "tight"}:
+        return ""
+    if timing_status in {"blind", "unstable"}:
+        return ""
+    if confidence_margin is not None and confidence_margin < 0:
+        return ""
+    if gates.intersection({"shadow_only_policy", "promotion_ceiling", "evidence_gate", "market_sanity_gate", "peak_timing_gate"}):
+        return ""
+    if not gates.intersection({"lead_lag_gate", "regime_gate"}):
+        return ""
+    if "regime_gate" in gates and market_window_band == "tight":
+        return "otherwise usable signal, but current window is already tightening into regime lock"
+    if "regime_gate" in gates and market_window_band == "open":
+        return "otherwise usable signal, but regime gate still blocks current window"
+    if "lead_lag_gate" in gates:
+        return "otherwise usable signal, but latest lead-lag evidence is not yet strong enough"
+    return ""
+
+
+def _history_sort_key(row: Dict[str, object]) -> str:
+    return str(row.get("cycle_at_utc") or row.get("updated_at_utc") or "")
+
+
+def _missing_policy_row(
+    *,
+    icao: str,
+    city: str,
+    decision: str,
+    decision_reason: str,
+    edge_pct: Optional[float],
+    contract_label: Optional[str],
+    confidence: Optional[float],
+    evaluated_at_utc: str,
+) -> Dict[str, object]:
+    row = {
+        "icao": icao,
+        "city": city,
+        "signal_time_utc": "",
+        "signal_signature": _signal_signature(decision, contract_label),
+        "decision": decision,
+        "decision_reason": decision_reason,
+        "contract_label": contract_label or "",
+        "edge_pct": edge_pct,
+        "confidence": confidence,
+        "confidence_threshold": "",
+        "confidence_margin": "",
+        "threshold_mode": "shadow",
+        "preview_verdict": "block_preview",
+        "preview_status": "blocked",
+        "requested_mode": "shadow",
+        "allowed_mode": "shadow",
+        "blocked": True,
+        "nightly_zone": "",
+        "action_candidate": "",
+        "ops_tag": "",
+        "evidence_state": "",
+        "latest_verification_quality": "",
+        "freshness_band": "",
+        "market_window_band": "",
+        "timing_status": "",
+        "peak_timing_error_h": "",
+        "blocking_gates": "policy_missing",
+        "blocking_reason": "preview gate blocked: nightly policy rows are missing for this city",
+        "updated_at_utc": evaluated_at_utc,
+    }
+    row["state_fingerprint"] = _state_fingerprint(row)
+    return row
+
+
+def evaluate_runtime_preview_rows(
+    *,
+    stations: Dict,
+    state: Dict,
+    repo_root: Path,
+    evaluated_at_utc: Optional[str] = None,
+) -> List[Dict[str, object]]:
+    report_dir = repo_root / "reports" / "analysis"
+    positioning_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "current_positioning_matrix.csv")}
+    city_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "city_status_matrix.csv")}
+    readiness_rows = load_csv_rows(report_dir / "confidence_activation_readiness.csv")
+    reliability_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "source_city_reliability.csv")}
+    runtime_snapshot = load_json(repo_root / "runtime" / "polymeteo_minute_state.json")
+    source_statuses = runtime_snapshot.get("sources") or {}
+    runtime_issues = runtime_snapshot.get("issues") or {}
+    evaluated_at_utc = evaluated_at_utc or _iso_now_utc()
+
+    rows: List[Dict[str, object]] = []
+    for icao, cfg in stations.items():
+        station_state = state.get(icao)
+        if not station_state:
+            continue
+        last_signal = station_state.get("last_signal_snapshot") or {}
+        last_decision = station_state.get("last_decision_info") or {}
+        decision = str(last_decision.get("decision") or last_signal.get("decision") or "").strip()
+        if not decision and not last_signal:
+            continue
+
+        decision_reason = str(last_decision.get("reason") or last_signal.get("decision_reason") or "").strip()
+        edge_pct = _safe_float((station_state.get("last_edge_info") or {}).get("edge_pct") or last_signal.get("edge_pct"))
+        contract_label = (station_state.get("last_edge_info") or {}).get("contract_label") or last_signal.get("contract_label")
+        confidence = _safe_float(last_signal.get("confidence") or station_state.get("confidence"))
+        city = str(cfg.get("name") or icao)
+
+        positioning_row = positioning_rows.get(icao)
+        city_row = city_rows.get(icao)
+        if not positioning_row or not city_row or not readiness_rows:
+            rows.append(
+                _missing_policy_row(
+                    icao=icao,
+                    city=city,
+                    decision=decision,
+                    decision_reason=decision_reason,
+                    edge_pct=edge_pct,
+                    contract_label=contract_label,
+                    confidence=confidence,
+                    evaluated_at_utc=evaluated_at_utc,
+                )
+            )
+            continue
+
+        reliability_row = reliability_rows.get(icao, {})
+        evaluation = evaluate_city_guardrails(
+            positioning_row=positioning_row,
+            city_row=city_row,
+            weak_sample=_boolish(reliability_row.get("weak_sample_flag")),
+            readiness_rows=readiness_rows,
+            source_statuses=source_statuses,
+            runtime_issues=runtime_issues,
+        )
+        preview_verdict, preview_status = _map_preview_verdict(evaluation)
+        blocking_gates = evaluation.get("blocking_gates")
+        blocking_reason = evaluation.get("blocking_reason")
+        requested_mode = str(evaluation.get("requested_mode") or "shadow")
+        confidence_threshold = _confidence_threshold_for_mode(requested_mode)
+        confidence_margin = None
+        if confidence is not None and confidence_threshold is not None:
+            confidence_margin = round(confidence - confidence_threshold, 2)
+        if preview_verdict == "block_preview" and not blocking_reason:
+            blocking_gates = blocking_gates or "shadow_only_policy"
+            blocking_reason = "preview gate blocked: nightly policy keeps this city in shadow-only mode"
+        row = {
+            "icao": icao,
+            "city": city,
+            "signal_time_utc": last_signal.get("timestamp_utc") or "",
+            "signal_signature": _signal_signature(decision, contract_label),
+            "decision": decision,
+            "decision_reason": decision_reason,
+            "contract_label": contract_label or "",
+            "edge_pct": edge_pct,
+            "confidence": confidence,
+            "confidence_threshold": confidence_threshold,
+            "confidence_margin": confidence_margin,
+            "threshold_mode": requested_mode,
+            "preview_verdict": preview_verdict,
+            "preview_status": preview_status,
+            "requested_mode": requested_mode,
+            "allowed_mode": evaluation.get("allowed_mode"),
+            "blocked": evaluation.get("blocked"),
+            "nightly_zone": evaluation.get("nightly_zone"),
+            "action_candidate": evaluation.get("action_candidate"),
+            "ops_tag": evaluation.get("ops_tag"),
+            "evidence_state": evaluation.get("evidence_state"),
+            "latest_verification_quality": evaluation.get("latest_verification_quality"),
+            "freshness_band": evaluation.get("freshness_band"),
+            "market_window_band": evaluation.get("market_window_band"),
+            "timing_status": evaluation.get("timing_status"),
+            "peak_timing_error_h": evaluation.get("peak_timing_error_h"),
+            "preview_pressure_class": "",
+            "preview_subset_candidate": "",
+            "preview_subset_reason": "",
+            "blocking_gates": blocking_gates,
+            "blocking_reason": blocking_reason,
+            "updated_at_utc": evaluated_at_utc,
+        }
+        row["preview_pressure_class"] = _preview_pressure_class(row)
+        subset_reason = _preview_subset_candidate_reason(row)
+        row["preview_subset_candidate"] = "true" if subset_reason else "false"
+        row["preview_subset_reason"] = subset_reason
+        row["state_fingerprint"] = _state_fingerprint(row)
+        rows.append(row)
+
+    rows.sort(
+        key=lambda row: (
+            {"allow_preview": 0, "needs_review": 1, "block_preview": 2}.get(str(row.get("preview_verdict") or ""), 9),
+            -abs(_safe_float(row.get("edge_pct")) or 0.0),
+            str(row.get("icao") or ""),
+        )
+    )
+    return rows
+
+
+def _append_preview_gate_history(
+    *,
+    history_path: Path,
+    rows: Sequence[Dict[str, object]],
+    cycle_at_utc: str,
+) -> List[Dict[str, object]]:
+    existing_rows = load_csv_rows(history_path)
+    last_fingerprint_by_icao = {
+        str(row.get("icao") or ""): str(row.get("state_fingerprint") or "")
+        for row in existing_rows
+        if row.get("icao")
+    }
+    history_path.parent.mkdir(parents=True, exist_ok=True)
+    file_exists = history_path.exists()
+    with history_path.open("a", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=HISTORY_FIELDNAMES)
+        if not file_exists:
+            writer.writeheader()
+        for row in rows:
+            icao = str(row.get("icao") or "")
+            state_fingerprint = str(row.get("state_fingerprint") or _state_fingerprint(row))
+            changed = state_fingerprint != last_fingerprint_by_icao.get(icao, "")
+            history_row = {
+                "cycle_at_utc": cycle_at_utc,
+                **{field: row.get(field, "") for field in HISTORY_FIELDNAMES if field not in {"cycle_at_utc", "changed_since_previous"}},
+                "state_fingerprint": state_fingerprint,
+                "changed_since_previous": "true" if changed else "false",
+            }
+            writer.writerow(history_row)
+            existing_rows.append(history_row)
+            last_fingerprint_by_icao[icao] = state_fingerprint
+    return existing_rows
+
+
+def _build_preview_decision_timeline(
+    history_rows: Sequence[Dict[str, object]],
+) -> Tuple[List[Dict[str, object]], Dict[str, Dict[str, object]]]:
+    grouped: Dict[str, List[Dict[str, object]]] = defaultdict(list)
+    for row in history_rows:
+        icao = str(row.get("icao") or "")
+        if not icao:
+            continue
+        grouped[icao].append(row)
+
+    timeline_rows: List[Dict[str, object]] = []
+    current_streaks: Dict[str, Dict[str, object]] = {}
+
+    for icao, rows in grouped.items():
+        rows = sorted(rows, key=_history_sort_key)
+        city_segments: List[Dict[str, object]] = []
+        current_segment: Optional[Dict[str, object]] = None
+
+        for row in rows:
+            state_fingerprint = str(row.get("state_fingerprint") or "")
+            cycle_at_utc = str(row.get("cycle_at_utc") or row.get("updated_at_utc") or "")
+            if current_segment is None or current_segment["state_fingerprint"] != state_fingerprint:
+                if current_segment is not None:
+                    city_segments.append(current_segment)
+                current_segment = {
+                    "icao": icao,
+                    "city": row.get("city") or "",
+                    "segment_started_at_utc": cycle_at_utc,
+                    "segment_last_seen_at_utc": cycle_at_utc,
+                    "cycles_in_state": 1,
+                    "preview_verdict": row.get("preview_verdict") or "",
+                    "preview_status": row.get("preview_status") or "",
+                    "requested_mode": row.get("requested_mode") or "",
+                    "allowed_mode": row.get("allowed_mode") or "",
+                    "decision": row.get("decision") or "",
+                    "decision_reason": row.get("decision_reason") or "",
+                    "contract_label": row.get("contract_label") or "",
+                    "edge_pct": row.get("edge_pct"),
+                    "confidence": row.get("confidence"),
+                    "confidence_threshold": row.get("confidence_threshold"),
+                    "confidence_margin": row.get("confidence_margin"),
+                    "nightly_zone": row.get("nightly_zone") or "",
+                    "freshness_band": row.get("freshness_band") or "",
+                    "market_window_band": row.get("market_window_band") or "",
+                    "timing_status": row.get("timing_status") or "",
+                    "preview_pressure_class": row.get("preview_pressure_class") or "",
+                    "blocking_gates": row.get("blocking_gates") or "",
+                    "blocking_reason": row.get("blocking_reason") or "",
+                    "signal_time_utc": row.get("signal_time_utc") or "",
+                    "state_fingerprint": state_fingerprint,
+                }
+            else:
+                current_segment["segment_last_seen_at_utc"] = cycle_at_utc
+                current_segment["cycles_in_state"] = int(current_segment["cycles_in_state"]) + 1
+                for key in (
+                    "city",
+                    "preview_verdict",
+                    "preview_status",
+                    "requested_mode",
+                    "allowed_mode",
+                    "decision",
+                    "decision_reason",
+                    "contract_label",
+                    "edge_pct",
+                    "confidence",
+                    "confidence_threshold",
+                    "confidence_margin",
+                    "nightly_zone",
+                    "freshness_band",
+                    "market_window_band",
+                    "timing_status",
+                    "preview_pressure_class",
+                    "blocking_gates",
+                    "blocking_reason",
+                    "signal_time_utc",
+                ):
+                    current_segment[key] = row.get(key) or current_segment.get(key) or ""
+
+        if current_segment is not None:
+            city_segments.append(current_segment)
+
+        for index, segment in enumerate(city_segments, start=1):
+            segment["segment_index"] = index
+            timeline_rows.append(segment)
+
+        if city_segments:
+            current_streak = dict(city_segments[-1])
+            current_streak["preview_transition_count"] = len(city_segments)
+            current_streaks[icao] = current_streak
+
+    timeline_rows.sort(
+        key=lambda row: (
+            str(row.get("icao") or ""),
+            str(row.get("segment_started_at_utc") or ""),
+            int(row.get("segment_index") or 0),
+        )
+    )
+    return timeline_rows, current_streaks
+
+
+def render_policy_gate_report(
+    rows: Sequence[Dict[str, object]],
+    current_streaks: Optional[Dict[str, Dict[str, object]]] = None,
+) -> str:
+    current_streaks = current_streaks or {}
+    verdict_counts = Counter(str(row.get("preview_verdict") or "") for row in rows)
+    blocked = [row for row in rows if str(row.get("preview_verdict") or "") == "block_preview"]
+    review = [row for row in rows if str(row.get("preview_verdict") or "") == "needs_review"]
+    allowed = [row for row in rows if str(row.get("preview_verdict") or "") == "allow_preview"]
+
+    streak_rows = []
+    for row in blocked[:10]:
+        streak = current_streaks.get(str(row.get("icao") or ""), {})
+        streak_rows.append(
+            [
+                row.get("icao") or "",
+                streak.get("cycles_in_state") or 1,
+                streak.get("segment_started_at_utc") or row.get("updated_at_utc") or "",
+                row.get("blocking_gates") or "",
+                row.get("blocking_reason") or "",
+            ]
+        )
+
+    lines = [
+        "# Policy Gate Report",
+        "",
+        "## Executive summary",
+        f"- Preview candidates allowed: **{verdict_counts.get('allow_preview', 0)}**.",
+        f"- Preview candidates needing review: **{verdict_counts.get('needs_review', 0)}**.",
+        f"- Preview candidates blocked: **{verdict_counts.get('block_preview', 0)}**.",
+        "- This gate is runtime-only and never sends live orders. It only tags and logs signals.",
+        "",
+        "## Allowed preview candidates",
+        _render_table(
+            ["ICAO", "Decision", "Zone", "Allowed", "Conf thr", "Edge", "Reason"],
+            [
+                [
+                    row.get("icao") or "",
+                    row.get("decision") or "",
+                    row.get("nightly_zone") or "",
+                    row.get("allowed_mode") or "",
+                    row.get("confidence_threshold") or "",
+                    "" if row.get("edge_pct") in (None, "") else f"{float(row['edge_pct']):+.3f}",
+                    row.get("decision_reason") or row.get("blocking_reason") or "",
+                ]
+                for row in allowed[:8]
+            ],
+        ),
+        "",
+        "## Needs review",
+        _render_table(
+            ["ICAO", "Decision", "Requested", "Allowed", "Conf thr", "Blocking gates", "Reason"],
+            [
+                [
+                    row.get("icao") or "",
+                    row.get("decision") or "",
+                    row.get("requested_mode") or "",
+                    row.get("allowed_mode") or "",
+                    row.get("confidence_threshold") or "",
+                    row.get("blocking_gates") or "",
+                    row.get("blocking_reason") or "",
+                ]
+                for row in review[:8]
+            ],
+        ),
+        "",
+        "## Blocked preview candidates",
+        _render_table(
+            ["ICAO", "Decision", "Conf thr", "Blocking gates", "Reason"],
+            [
+                [
+                    row.get("icao") or "",
+                    row.get("decision") or "",
+                    row.get("confidence_threshold") or "",
+                    row.get("blocking_gates") or "",
+                    row.get("blocking_reason") or "",
+                ]
+                for row in blocked[:10]
+            ],
+        ),
+        "",
+        "## Current blocked streaks",
+        _render_table(
+            ["ICAO", "Cycles", "Blocked since", "Gates", "Reason"],
+            streak_rows,
+        ),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_preview_decision_timeline_report(
+    timeline_rows: Sequence[Dict[str, object]],
+    current_streaks: Dict[str, Dict[str, object]],
+) -> str:
+    recent_rows = sorted(
+        timeline_rows,
+        key=lambda row: str(row.get("segment_last_seen_at_utc") or ""),
+        reverse=True,
+    )[:15]
+    current_rows = sorted(
+        current_streaks.values(),
+        key=lambda row: (
+            {"allow_preview": 0, "needs_review": 1, "block_preview": 2}.get(str(row.get("preview_verdict") or ""), 9),
+            -int(row.get("cycles_in_state") or 0),
+            str(row.get("icao") or ""),
+        ),
+    )
+
+    lines = [
+        "# Preview Decision Timeline",
+        "",
+        "## What this shows",
+        "- `preview_gate_history.csv` records every runtime evaluation cycle.",
+        "- `preview_decision_timeline.csv` compresses that history into state segments per city.",
+        "- This is still preview-only enforcement: no live action is triggered here.",
+        "",
+        "## Current streaks",
+        _render_table(
+            ["ICAO", "Verdict", "Cycles", "Since", "Decision", "Conf thr", "Gates"],
+            [
+                [
+                    row.get("icao") or "",
+                    row.get("preview_verdict") or "",
+                    row.get("cycles_in_state") or 0,
+                    row.get("segment_started_at_utc") or "",
+                    row.get("decision") or "",
+                    row.get("confidence_threshold") or "",
+                    row.get("blocking_gates") or "",
+                ]
+                for row in current_rows[:12]
+            ],
+        ),
+        "",
+        "## Recent transitions",
+        _render_table(
+            ["ICAO", "Started", "Last seen", "Cycles", "Verdict", "Decision", "Conf thr", "Reason"],
+            [
+                [
+                    row.get("icao") or "",
+                    row.get("segment_started_at_utc") or "",
+                    row.get("segment_last_seen_at_utc") or "",
+                    row.get("cycles_in_state") or 0,
+                    row.get("preview_verdict") or "",
+                    row.get("decision") or "",
+                    row.get("confidence_threshold") or "",
+                    row.get("blocking_reason") or row.get("decision_reason") or "",
+                ]
+                for row in recent_rows
+            ],
+        ),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_preview_gate_stats(
+    rows: Sequence[Dict[str, object]],
+    history_rows: Sequence[Dict[str, object]],
+    current_streaks: Optional[Dict[str, Dict[str, object]]] = None,
+) -> str:
+    current_streaks = current_streaks or {}
+    verdict_counts = Counter(str(row.get("preview_verdict") or "") for row in rows)
+    blocking_gate_counts = Counter()
+    pressure_class_counts = Counter(str(row.get("preview_pressure_class") or "") for row in rows)
+    threshold_miss_count = 0
+    startup_pressure_count = 0
+    late_day_pressure_count = 0
+    structural_market_count = 0
+    candidate_rows = [row for row in rows if _boolish(row.get("preview_subset_candidate"))]
+    for row in rows:
+        for gate in [item.strip() for item in str(row.get("blocking_gates") or "").split(",") if item.strip()]:
+            blocking_gate_counts[gate] += 1
+        pressure_class = str(row.get("preview_pressure_class") or "")
+        if pressure_class == "startup_transitional":
+            startup_pressure_count += 1
+        if pressure_class == "late_day_regime_lock":
+            late_day_pressure_count += 1
+        if pressure_class in {"market_structural", "promotion_or_evidence", "shadow_only_policy"}:
+            structural_market_count += 1
+        confidence = _safe_float(row.get("confidence"))
+        threshold = _safe_float(row.get("confidence_threshold"))
+        if confidence is not None and threshold is not None and confidence < threshold:
+            threshold_miss_count += 1
+
+    total = len(rows)
+    blocked = verdict_counts.get("block_preview", 0)
+    blocked_ratio = (blocked / total) if total else 0.0
+    persistent_blocked = sorted(
+        [
+            streak
+            for streak in current_streaks.values()
+            if str(streak.get("preview_verdict") or "") == "block_preview"
+            and int(streak.get("cycles_in_state") or 0) >= 5
+        ],
+        key=lambda row: (-int(row.get("cycles_in_state") or 0), str(row.get("icao") or "")),
+    )
+    structural_gates = {"lead_lag_gate", "market_sanity_gate", "regime_gate", "shadow_only_policy", "promotion_ceiling"}
+    persistent_structural_blocks = sum(
+        1
+        for streak in persistent_blocked
+        if structural_gates.intersection(
+            {item.strip() for item in str(streak.get("blocking_gates") or "").split(",") if item.strip()}
+        )
+    )
+
+    policy_read = "balanced"
+    if blocked and startup_pressure_count / max(blocked, 1) >= 0.6:
+        policy_read = "startup_hold"
+    elif total and blocked_ratio >= 0.8:
+        if persistent_blocked and persistent_structural_blocks / max(len(persistent_blocked), 1) >= 0.6:
+            policy_read = "structural_pressure"
+        else:
+            policy_read = "too_strict"
+    elif total and verdict_counts.get("allow_preview", 0) >= max(4, total // 2) and threshold_miss_count == 0:
+        policy_read = "possibly_too_soft"
+
+    lines = [
+        "# Preview Gate Stats",
+        "",
+        "## Snapshot",
+        f"- Total gated signals: **{total}**.",
+        f"- Allowed: **{verdict_counts.get('allow_preview', 0)}**.",
+        f"- Needs review: **{verdict_counts.get('needs_review', 0)}**.",
+        f"- Blocked: **{blocked}**.",
+        f"- History rows accumulated: **{len(history_rows)}**.",
+        f"- Confidence/threshold misses this cycle: **{threshold_miss_count}**.",
+        f"- Startup-pressure blocks this cycle: **{startup_pressure_count}**.",
+        f"- Late-day / regime locks this cycle: **{late_day_pressure_count}**.",
+        f"- Structural market / policy blocks this cycle: **{structural_market_count}**.",
+        f"- Persistent blocked cities (>=5 cycles): **{len(persistent_blocked)}**.",
+        f"- Preview-ready subset candidates this cycle: **{len(candidate_rows)}**.",
+        "",
+        "## Pressure classes",
+        _render_table(
+            ["Class", "Hits"],
+            [[label, hits] for label, hits in pressure_class_counts.most_common() if label],
+        ),
+        "",
+        "## Most common blocking rules",
+        _render_table(
+            ["Gate", "Hits"],
+            [[gate, hits] for gate, hits in blocking_gate_counts.most_common(8)],
+        ),
+        "",
+        "## Persistent blocked cities",
+        _render_table(
+            ["ICAO", "Cycles", "Gates", "Reason"],
+            [
+                [
+                    streak.get("icao") or "",
+                    streak.get("cycles_in_state") or 0,
+                    streak.get("blocking_gates") or "",
+                    streak.get("blocking_reason") or "",
+                ]
+                for streak in persistent_blocked[:8]
+            ],
+        ),
+        "",
+        "## Preview-ready subset candidates",
+        _render_table(
+            ["ICAO", "Zone", "Decision", "Window", "Timing", "Conf margin", "Reason"],
+            [
+                [
+                    row.get("icao") or "",
+                    row.get("nightly_zone") or "",
+                    row.get("decision") or "",
+                    row.get("market_window_band") or "",
+                    row.get("timing_status") or "",
+                    row.get("confidence_margin") or "",
+                    row.get("preview_subset_reason") or "",
+                ]
+                for row in candidate_rows[:8]
+            ],
+        ),
+        "",
+        "## Policy read",
+        f"- Current read: **{policy_read}**.",
+        "- `startup_hold` means the gate is mostly reacting to startup or recovery conditions, not to steady-state policy pressure.",
+        "- `structural_pressure` means most long blocked streaks come from lead-lag / market / regime limits, not from warmup noise.",
+        "- `too_strict` means almost every candidate dies at the first preview gate.",
+        "- `possibly_too_soft` means many candidates survive without threshold pressure.",
+        "",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_preview_subset_candidates_report(rows: Sequence[Dict[str, object]]) -> str:
+    candidates = [row for row in rows if _boolish(row.get("preview_subset_candidate"))]
+    lines = [
+        "# Preview Subset Candidates",
+        "",
+        "## What this means",
+        "- These are not live-action approvals.",
+        "- This shortlist only marks cities that look operationally closest to preview usability in the current cycle.",
+        "- Typical pattern: fresh data, usable confidence, no hard shadow-only policy, but blocked by lead-lag or late-day regime timing.",
+        "",
+        "## Current candidates",
+        _render_table(
+            ["ICAO", "City", "Zone", "Decision", "Window", "Timing", "Conf margin", "Reason"],
+            [
+                [
+                    row.get("icao") or "",
+                    row.get("city") or "",
+                    row.get("nightly_zone") or "",
+                    row.get("decision") or "",
+                    row.get("market_window_band") or "",
+                    row.get("timing_status") or "",
+                    row.get("confidence_margin") or "",
+                    row.get("preview_subset_reason") or "",
+                ]
+                for row in candidates
+            ],
+        ),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write_runtime_preview_gate_outputs(
+    *,
+    stations: Dict,
+    state: Dict,
+    repo_root: Optional[Path] = None,
+) -> Dict[str, object]:
+    repo_root = repo_root or Path(__file__).resolve().parent
+    report_dir = repo_root / "reports" / "analysis"
+    report_dir.mkdir(parents=True, exist_ok=True)
+
+    cycle_at_utc = _iso_now_utc()
+    rows = evaluate_runtime_preview_rows(
+        stations=stations,
+        state=state,
+        repo_root=repo_root,
+        evaluated_at_utc=cycle_at_utc,
+    )
+
+    history_path = report_dir / "preview_gate_history.csv"
+    history_rows = _append_preview_gate_history(
+        history_path=history_path,
+        rows=rows,
+        cycle_at_utc=cycle_at_utc,
+    )
+
+    timeline_rows, current_streaks = _build_preview_decision_timeline(history_rows)
+    timeline_path = report_dir / "preview_decision_timeline.csv"
+    with timeline_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=TIMELINE_FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(timeline_rows)
+
+    for row in rows:
+        streak = current_streaks.get(str(row.get("icao") or ""), {})
+        row["preview_last_changed_at_utc"] = streak.get("segment_started_at_utc") or cycle_at_utc
+        row["preview_last_seen_at_utc"] = streak.get("segment_last_seen_at_utc") or cycle_at_utc
+        row["preview_cycles_in_state"] = streak.get("cycles_in_state") or 1
+        row["preview_transition_count"] = streak.get("preview_transition_count") or 1
+
+    log_path = report_dir / "preview_gate_log.csv"
+    with log_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CURRENT_FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    report_path = report_dir / "policy_gate_report.md"
+    report_path.write_text(
+        render_policy_gate_report(rows, current_streaks),
+        encoding="utf-8",
+    )
+
+    timeline_report_path = report_dir / "preview_decision_timeline.md"
+    timeline_report_path.write_text(
+        render_preview_decision_timeline_report(timeline_rows, current_streaks),
+        encoding="utf-8",
+    )
+    stats_path = report_dir / "preview_gate_stats.md"
+    stats_path.write_text(
+        render_preview_gate_stats(rows, history_rows, current_streaks),
+        encoding="utf-8",
+    )
+    subset_candidates = [row for row in rows if _boolish(row.get("preview_subset_candidate"))]
+    subset_csv_path = report_dir / "preview_subset_candidates.csv"
+    with subset_csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CURRENT_FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(subset_candidates)
+    subset_report_path = report_dir / "preview_subset_candidates.md"
+    subset_report_path.write_text(
+        render_preview_subset_candidates_report(rows),
+        encoding="utf-8",
+    )
+
+    return {
+        "log_path": log_path,
+        "history_path": history_path,
+        "timeline_path": timeline_path,
+        "timeline_report_path": timeline_report_path,
+        "stats_path": stats_path,
+        "subset_csv_path": subset_csv_path,
+        "subset_report_path": subset_report_path,
+        "report_path": report_path,
+        "rows": rows,
+        "rows_by_icao": {str(row.get("icao") or ""): row for row in rows},
+    }

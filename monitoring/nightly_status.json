@@ -1,0 +1,16 @@
+{
+  "generated_at_utc": "2026-04-28T04:18:31Z",
+  "status": "ok",
+  "nightly_summary_status": "ok",
+  "module_total": 26,
+  "module_ok_count": 26,
+  "module_failed_count": 0,
+  "artifact_total": 224,
+  "artifact_present_count": 224,
+  "artifact_missing_count": 0,
+  "covered_city_count": 13,
+  "failed_blocks": [],
+  "reasons": [
+    "covered cities: 13"
+  ]
+}

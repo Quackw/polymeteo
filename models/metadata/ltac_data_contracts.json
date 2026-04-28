@@ -1,0 +1,641 @@
+{
+  "contract_version": "ltac_contracts_v1",
+  "station_id": "LTAC",
+  "timezone": "Europe/Istanbul",
+  "datasets": {
+    "noaa_isd_historical_raw": {
+      "required": true,
+      "refresh_expectation": "append or refresh by training year; static for archived years",
+      "failure_policy": "fail_for_training_if_missing_without_fallback",
+      "fields": [
+        {
+          "name": "DATE",
+          "type": "datetime",
+          "unit": null,
+          "timezone": "UTC",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "TMP",
+          "type": "encoded_string",
+          "unit": "0.1C or NOAA encoded",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "DEW",
+          "type": "encoded_string",
+          "unit": "0.1C or NOAA encoded",
+          "timezone": null,
+          "required": true,
+          "nullable": true
+        },
+        {
+          "name": "SLP",
+          "type": "encoded_string",
+          "unit": "0.1 hPa or NOAA encoded",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "MA1",
+          "type": "encoded_string",
+          "unit": "pressure tuple",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "WND",
+          "type": "encoded_string",
+          "unit": "direction/speed tuple",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "VIS",
+          "type": "encoded_string",
+          "unit": "meters",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "REPORT_TYPE",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        }
+      ],
+      "completeness_thresholds": {
+        "DATE": 1.0,
+        "TMP": 0.98,
+        "DEW": 0.95
+      },
+      "range_rules": {
+        "decoded_temperature_c": [
+          -35,
+          50
+        ],
+        "decoded_pressure_hpa": [
+          850,
+          1100
+        ],
+        "decoded_wind_speed_kt": [
+          0,
+          80
+        ]
+      }
+    },
+    "iem_metar_historical_raw": {
+      "required": true,
+      "refresh_expectation": "append or refresh by training year; static for archived years",
+      "failure_policy": "fail_for_training_if_missing_without_fallback",
+      "fields": [
+        {
+          "name": "valid",
+          "type": "datetime",
+          "unit": null,
+          "timezone": "UTC",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "tmpf",
+          "type": "float",
+          "unit": "degF",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "dwpf",
+          "type": "float",
+          "unit": "degF",
+          "timezone": null,
+          "required": true,
+          "nullable": true
+        },
+        {
+          "name": "drct",
+          "type": "float",
+          "unit": "deg",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "sknt",
+          "type": "float",
+          "unit": "kt",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "gust",
+          "type": "float",
+          "unit": "kt",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "alti",
+          "type": "float",
+          "unit": "inHg",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "mslp",
+          "type": "float",
+          "unit": "hPa",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "vsby",
+          "type": "float",
+          "unit": "miles",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "skyc1-4/skyl1-4",
+          "type": "string/float",
+          "unit": "cloud code / ft",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "wxcodes",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "metar",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        }
+      ],
+      "completeness_thresholds": {
+        "valid": 1.0,
+        "tmpf": 0.98,
+        "dwpf": 0.95,
+        "metar": 0.8
+      },
+      "range_rules": {
+        "tmpf": [
+          -31,
+          122
+        ],
+        "sknt": [
+          0,
+          80
+        ],
+        "gust": [
+          0,
+          80
+        ],
+        "vsby": [
+          0,
+          25
+        ]
+      }
+    },
+    "station_metadata_reference": {
+      "required": true,
+      "refresh_expectation": "static, refresh only on station metadata changes",
+      "failure_policy": "fail_if_station_identity_or_timezone_cannot_be_resolved",
+      "fields": [
+        {
+          "name": "station_id",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "iata",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "timezone",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "latitude",
+          "type": "float",
+          "unit": "deg",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "longitude",
+          "type": "float",
+          "unit": "deg",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "elevation_m",
+          "type": "float",
+          "unit": "m",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        }
+      ],
+      "range_rules": {
+        "latitude": [
+          39,
+          41
+        ],
+        "longitude": [
+          32,
+          34
+        ],
+        "elevation_m": [
+          800,
+          1200
+        ]
+      }
+    },
+    "observations_canonical": {
+      "required": true,
+      "refresh_expectation": "rebuild on raw ingest refresh",
+      "failure_policy": "fail_training_if_required_core_fields_missing_or_timezone_invalid",
+      "fields": [
+        {
+          "name": "timestamp_utc",
+          "type": "datetime",
+          "unit": null,
+          "timezone": "UTC",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "timestamp_local",
+          "type": "datetime",
+          "unit": null,
+          "timezone": "Europe/Istanbul",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "date_local",
+          "type": "date",
+          "unit": null,
+          "timezone": "Europe/Istanbul",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "air_temperature_c",
+          "type": "float",
+          "unit": "degC",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "dew_point_c",
+          "type": "float",
+          "unit": "degC",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "pressure_reference_hpa",
+          "type": "float",
+          "unit": "hPa",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "wind_speed_kt",
+          "type": "float",
+          "unit": "kt",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "wind_direction_deg",
+          "type": "float",
+          "unit": "deg",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "visibility_km",
+          "type": "float",
+          "unit": "km",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "cloud_fraction",
+          "type": "float",
+          "unit": "0-1",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "ceiling_ft",
+          "type": "float",
+          "unit": "ft",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "gust_kt",
+          "type": "float",
+          "unit": "kt",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "raw_metar",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        }
+      ],
+      "completeness_thresholds": {
+        "air_temperature_c": 0.99,
+        "dew_point_c": 0.95,
+        "pressure_reference_hpa": 0.95,
+        "wind_speed_kt": 0.9,
+        "visibility_km": 0.9,
+        "cloud_fraction": 0.5,
+        "ceiling_ft": 0.25,
+        "gust_kt": 0.3
+      },
+      "range_rules": {
+        "air_temperature_c": [
+          -35,
+          50
+        ],
+        "dew_point_c": [
+          -50,
+          35
+        ],
+        "pressure_reference_hpa": [
+          850,
+          1100
+        ],
+        "wind_speed_kt": [
+          0,
+          80
+        ],
+        "gust_kt": [
+          0,
+          80
+        ],
+        "visibility_km": [
+          0,
+          40
+        ],
+        "cloud_fraction": [
+          0,
+          1
+        ],
+        "ceiling_ft": [
+          0,
+          25000
+        ]
+      },
+      "fallback_policy": {
+        "cloud_fraction_or_ceiling_missing": "keep optional fields null and rely on weather code / visibility proxies",
+        "gust_unstable": "quarantine gust from checkpoint model inputs"
+      }
+    },
+    "daily_targets_and_features_canonical": {
+      "required": true,
+      "refresh_expectation": "rebuild after harmonized observations refresh",
+      "failure_policy": "fail_training_if_daily_target_or_required_checkpoint_fields_missing",
+      "fields": [
+        {
+          "name": "date_local",
+          "type": "date",
+          "unit": null,
+          "timezone": "Europe/Istanbul",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "tmax_c",
+          "type": "float",
+          "unit": "degC",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "tmax_time_local",
+          "type": "string",
+          "unit": "HH:MM",
+          "timezone": "Europe/Istanbul",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "tmin_c",
+          "type": "float",
+          "unit": "degC",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "h06_* / h09_* / h12_*",
+          "type": "feature_family",
+          "unit": "mixed",
+          "timezone": "Europe/Istanbul",
+          "required": true,
+          "nullable": true
+        },
+        {
+          "name": "prev_day_tmax_c / prev_day_tmin_c",
+          "type": "float",
+          "unit": "degC",
+          "timezone": null,
+          "required": true,
+          "nullable": true
+        },
+        {
+          "name": "morning_*",
+          "type": "feature_family",
+          "unit": "mixed",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        }
+      ],
+      "completeness_thresholds": {
+        "tmax_c": 0.99,
+        "h06_temp_c": 0.9,
+        "h09_temp_c": 0.95,
+        "h12_temp_c": 0.95
+      },
+      "range_rules": {
+        "tmax_c": [
+          -20,
+          50
+        ],
+        "tmin_c": [
+          -30,
+          35
+        ]
+      },
+      "anti_leakage_rule": "No checkpoint feature may use observations after the checkpoint local time."
+    },
+    "current_day_live_observations": {
+      "required": false,
+      "refresh_expectation": "refresh intraday as new observations arrive",
+      "failure_policy": "degrade_to_last_available_checkpoint_or_skip_live_nowcast",
+      "fields": [
+        {
+          "name": "timestamp_utc",
+          "type": "datetime",
+          "unit": null,
+          "timezone": "UTC",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "timestamp_local",
+          "type": "datetime",
+          "unit": null,
+          "timezone": "Europe/Istanbul",
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "air_temperature_c",
+          "type": "float",
+          "unit": "degC",
+          "timezone": null,
+          "required": true,
+          "nullable": false
+        },
+        {
+          "name": "dew_point_c",
+          "type": "float",
+          "unit": "degC",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "pressure_reference_hpa",
+          "type": "float",
+          "unit": "hPa",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "wind_speed_kt",
+          "type": "float",
+          "unit": "kt",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "visibility_km",
+          "type": "float",
+          "unit": "km",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "cloud_fraction",
+          "type": "float",
+          "unit": "0-1",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "ceiling_ft",
+          "type": "float",
+          "unit": "ft",
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        },
+        {
+          "name": "raw_metar",
+          "type": "string",
+          "unit": null,
+          "timezone": null,
+          "required": false,
+          "nullable": true
+        }
+      ],
+      "completeness_thresholds": {
+        "air_temperature_c": 0.95,
+        "timestamp_local": 1.0
+      },
+      "range_rules": {
+        "air_temperature_c": [
+          -35,
+          50
+        ],
+        "pressure_reference_hpa": [
+          850,
+          1100
+        ]
+      }
+    }
+  }
+}

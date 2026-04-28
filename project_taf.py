@@ -105,6 +105,8 @@ def parse_taf(raw, today_utc_day=None):
                 break
     r["ts_start_utc"] = ts_start_utc
 
+    r["_meta"] = build_taf_metadata(raw, parsed=r, target_day=today_utc_day)
+
     return r
 
 
@@ -116,3 +118,130 @@ def parse_taf_precip_probability(raw):
     if re.search(r'PROB30', raw):
         return 30
     return None
+
+
+def build_taf_metadata(raw, parsed=None, target_day=None):
+    parsed = parsed or {}
+    text = str(raw or "").strip()
+    present = bool(text)
+    normalized = re.sub(r"\n\s+", " ", text).strip() if present else ""
+    has_header = bool(re.search(r"\bTAF\b", normalized))
+    parse_ok = bool(present and has_header)
+
+    meta = {
+        "present": present,
+        "parse_ok": parse_ok,
+        "target_day": target_day,
+        "has_header": has_header,
+        "has_tx": parsed.get("tx") is not None,
+        "has_tn": parsed.get("tn") is not None,
+        "has_precip_window": parsed.get("precip_start_utc") is not None,
+        "has_ts_window": parsed.get("ts_start_utc") is not None,
+        "phenomena_count": len(parsed.get("phenomena") or []),
+    }
+
+    if present and not has_header:
+        meta["parse_warning"] = "taf_header_missing"
+    elif present and not parsed:
+        meta["parse_warning"] = "taf_parse_empty"
+    else:
+        meta["parse_warning"] = None
+
+    return meta
+
+
+def score_taf_support(
+    *,
+    taf_tx,
+    actual_daymax,
+    predicted_max=None,
+    taf_present=None,
+    taf_parse_ok=None,
+    taf_window_alignment_flag=None,
+    used_taf_tx=None,
+    threshold: float = 1.5,
+):
+    if taf_present is False:
+        return {
+            "flag": None,
+            "score": None,
+            "taf_tx_abs_error": None,
+            "delta_vs_prediction": None,
+            "state": "taf_missing",
+            "reason_code": "taf_missing",
+            "summary": "TAF не был доступен на момент оценки дня.",
+        }
+    if taf_present and taf_parse_ok is False:
+        return {
+            "flag": None,
+            "score": None,
+            "taf_tx_abs_error": None,
+            "delta_vs_prediction": None,
+            "state": "taf_parse_failed",
+            "reason_code": "taf_parse_failed",
+            "summary": "TAF был, но не дал пригодный parse/result для верификации.",
+        }
+    if taf_tx is None:
+        state = "taf_window_not_aligned" if taf_window_alignment_flag is False else "taf_tx_missing"
+        summary = (
+            "TAF был, но не дал рабочего TX/TN окна для целевого дня."
+            if taf_window_alignment_flag is False
+            else "TAF был, но в нём нет пригодного TX для проверки Tmax."
+        )
+        return {
+            "flag": None,
+            "score": None,
+            "taf_tx_abs_error": None,
+            "delta_vs_prediction": None,
+            "state": state,
+            "reason_code": state,
+            "summary": summary,
+        }
+    if actual_daymax is None:
+        return {
+            "flag": None,
+            "score": None,
+            "taf_tx_abs_error": None,
+            "delta_vs_prediction": None,
+            "state": "actual_daymax_missing",
+            "reason_code": "actual_daymax_missing",
+            "summary": "Фактический daymax не зафиксирован, поэтому TAF пока нечем проверить.",
+        }
+
+    actual = float(actual_daymax)
+    taf_tx_value = float(taf_tx)
+    abs_error = abs(taf_tx_value - actual)
+    if abs_error <= 0.8:
+        flag = True
+        score = 1.0
+        state = "supported"
+        summary = "TAF TX хорошо поддержал фактический Tmax."
+    elif abs_error <= threshold:
+        flag = True
+        score = 0.6
+        state = "soft_supported"
+        summary = "TAF TX был в рабочей зоне, но без запаса."
+    else:
+        flag = False
+        score = 0.0
+        state = "unsupported"
+        summary = "TAF TX не поддержал фактический Tmax."
+
+    if predicted_max is not None:
+        try:
+            delta_vs_prediction = float(predicted_max) - taf_tx_value
+        except (TypeError, ValueError):
+            delta_vs_prediction = None
+    else:
+        delta_vs_prediction = None
+
+    return {
+        "flag": flag,
+        "score": score,
+        "taf_tx_abs_error": round(abs_error, 1),
+        "delta_vs_prediction": None if delta_vs_prediction is None else round(delta_vs_prediction, 1),
+        "state": state,
+        "reason_code": state,
+        "used_taf_tx": bool(used_taf_tx),
+        "summary": summary,
+    }

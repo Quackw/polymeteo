@@ -35,6 +35,7 @@ from project_explanations import (
     build_compact_expert_signal,
     build_decision_screen_lines,
     build_decision_context_lines,
+    build_growth_focus_lines,
     build_simple_anomaly_lines,
     build_simple_station_consensus_lines,
     build_tomorrow_decision_context_lines,
@@ -47,6 +48,16 @@ class WeatherMathTests(unittest.TestCase):
         self.assertEqual(info["type"], "SPECI")
         self.assertEqual(info["risk"], "change")
         self.assertIn("внеплановое", info["line"])
+
+    def test_airport_observation_uses_human_fresh_wording(self):
+        info = summarize_airport_observation("METAR ZSPD 120330Z 18012KT 9999 FEW020 20/10 Q1012", 10, source="AviationWX")
+        self.assertEqual(info["risk"], "normal")
+        self.assertIn("свежее airport update", info["line"])
+
+    def test_airport_observation_uses_human_recent_wording(self):
+        info = summarize_airport_observation("METAR EGLC 120330Z 18012KT 9999 FEW020 20/10 Q1012", 25, source="AviationWX")
+        self.assertEqual(info["risk"], "normal")
+        self.assertIn("ещё рабочее", info["line"])
 
     def test_taf_airport_plan_extracts_target_day_weather(self):
         raw = (
@@ -103,6 +114,53 @@ class WeatherMathTests(unittest.TestCase):
         self.assertEqual(info["status"], "on_track")
         self.assertEqual(info["risk"], "low")
         self.assertIn("по плану", info["line"])
+
+    def test_temperature_trajectory_handles_unknown_hours_to_peak(self):
+        info = build_temperature_trajectory(
+            current_temp=11.0,
+            predicted_max=15.0,
+            day_max=11.0,
+            hours_to_peak=None,
+            past_peak=False,
+            temp_history=[("10:00", 10.6), ("10:30", 10.9), ("11:00", 11.0)],
+            satellite_info={"status": "neutral"},
+            nowcast_info={"status": "low"},
+        )
+        self.assertEqual(info["status"], "hours_to_peak_unknown")
+        self.assertEqual(info["risk"], "medium")
+        self.assertIn("не подтверждено", info["line"])
+
+    def test_growth_focus_lines_use_late_day_not_solar_wording_after_peak(self):
+        lines = build_growth_focus_lines(
+            current_temp=12.0,
+            predicted_max=16.0,
+            hours_to_peak=0.0,
+            past_peak=True,
+            factors={"peak_locked": True},
+            trajectory_info={},
+            consensus_info={},
+            nowcast_info={},
+            day_state_info={"state": "PEAK_LOCKED"},
+        )
+        joined = " ".join(lines).lower()
+        self.assertIn("после пика", joined)
+        self.assertNotIn("дальше всё решат солнце", joined)
+
+    def test_growth_focus_lines_use_pre_sunrise_wording_before_day_starts(self):
+        lines = build_growth_focus_lines(
+            current_temp=16.0,
+            predicted_max=19.0,
+            hours_to_peak=9.0,
+            past_peak=False,
+            factors={"cloud_penalty": -0.9},
+            trajectory_info={},
+            consensus_info={},
+            nowcast_info={},
+            day_state_info={"state": "PRE_SUNRISE"},
+        )
+        joined = " ".join(lines).lower()
+        self.assertIn("после рассвета", joined)
+        self.assertNotIn("главный стоп-фактор: облачность", joined)
 
     def test_satellite_heating_summarizes_clear_sky_efficiency(self):
         info = summarize_satellite_heating(
@@ -1017,6 +1075,7 @@ class WeatherMathTests(unittest.TestCase):
         fd = {"precip_prob": 10, "precip_sum": 0.0}
         factors, risks = build_tomorrow_key_factors(cfg, fh, fd, 24.0)
         self.assertTrue(any("ясно" in x for x in factors))
+        self.assertTrue(any("облаков почти нет" in x for x in factors))
         self.assertTrue(any("южный ветер" in x for x in factors))
 
         exp = build_tomorrow_expert_lines(

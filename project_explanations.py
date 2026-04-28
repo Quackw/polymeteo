@@ -292,16 +292,129 @@ def build_compact_expert_signal(
     return lines[:4]
 
 
+def build_growth_focus_lines(
+    current_temp,
+    predicted_max,
+    hours_to_peak,
+    past_peak,
+    factors,
+    trajectory_info=None,
+    consensus_info=None,
+    nowcast_info=None,
+    day_state_info=None,
+):
+    trajectory_info = trajectory_info or {}
+    consensus_info = consensus_info or {}
+    nowcast_info = nowcast_info or {}
+    day_state_info = day_state_info or {}
+    factors = factors or {}
+
+    lines = []
+    remaining = None
+    if current_temp is not None and predicted_max is not None:
+        remaining = max(0.0, float(predicted_max) - float(current_temp))
+
+    status = trajectory_info.get("status")
+    required_rate = trajectory_info.get("required_rate")
+    day_state = str(day_state_info.get("state") or "")
+    day_summary = day_state_info.get("summary")
+
+    if day_state == "PRE_SUNRISE":
+        if remaining is not None and hours_to_peak is not None:
+            lines.append(f"🌅 До активного прогрева ещё далеко: после рассвета дню ещё предстоит добрать около +{remaining:.1f}°C за ~{hours_to_peak:.1f}ч.")
+        else:
+            lines.append("🌅 Сейчас ещё ранний этап дня: основной дневной прогрев начнётся после рассвета.")
+    elif day_state == "PEAK_LOCKED":
+        lines.append("📉 День почти закрыт: пик уже был или максимум почти выбран.")
+    elif day_state == "ACCELERATING":
+        if remaining is not None and hours_to_peak is not None:
+            lines.append(f"📈 День ещё разгоняется: до цели осталось около +{remaining:.1f}°C за ~{hours_to_peak:.1f}ч.")
+        else:
+            lines.append("📈 День ещё разгоняется: темп роста пока поддерживает верхний сценарий.")
+    elif day_state == "BUILDING":
+        if remaining is not None and hours_to_peak is not None:
+            lines.append(f"🌤 День только формируется: до цели ещё около +{remaining:.1f}°C за ~{hours_to_peak:.1f}ч, поэтому сильный вывод пока рано делать.")
+        else:
+            lines.append("🌤 День только формируется: потенциал роста есть, но вывод пока ранний.")
+    elif day_state == "STALLING":
+        if remaining is not None and hours_to_peak is not None:
+            lines.append(f"🟡 День замедляется: без нового импульса добрать +{remaining:.1f}°C за ~{hours_to_peak:.1f}ч будет непросто.")
+        else:
+            lines.append("🟡 День замедляется: без нового подтверждения сильный добор сверху неочевиден.")
+    elif day_state == "UNSTABLE":
+        lines.append("⚠️ День нервный: один новый апдейт ещё может резко изменить сценарий.")
+    elif past_peak or factors.get("peak_locked"):
+        lines.append("📉 Рост почти закончился: пик, похоже, уже сформирован.")
+    elif remaining is not None and remaining <= 0.3:
+        lines.append("📉 Потенциал почти выбран: сильный добор сверху уже маловероятен.")
+    elif status == "on_track":
+        detail = f"нужно добрать около +{remaining:.1f}°C" if remaining is not None else "темп пока поддерживается"
+        if hours_to_peak is not None:
+            lines.append(f"📈 Темп ещё жив: {detail} за ~{hours_to_peak:.1f}ч.")
+        else:
+            lines.append(f"📈 Темп ещё жив: {detail}.")
+    elif status in {"fragile", "behind"}:
+        if remaining is not None and hours_to_peak is not None:
+            lines.append(f"🟡 Добор ещё возможен, но темп хрупкий: нужно +{remaining:.1f}°C за ~{hours_to_peak:.1f}ч.")
+        else:
+            lines.append("🟡 Добор ещё возможен, но текущий темп не выглядит уверенным.")
+    else:
+        lines.append("🟡 Темп дня пока нейтральный: без нового подтверждения сильный добор неочевиден.")
+
+    rain_pen = float(factors.get("rain_penalty") or 0.0)
+    cloud_pen = float(factors.get("cloud_penalty") or 0.0)
+    sea_pen = float(factors.get("sea_breeze_penalty") or 0.0)
+    wind_bonus = float(factors.get("wind_bonus") or 0.0)
+    if day_state == "PRE_SUNRISE":
+        lines.append("🌙 До рассвета главный сигнал дадут первые дневные обновления аэропорта и старт прогрева.")
+    elif rain_pen <= -0.5:
+        lines.append("🌧 Главный стоп-фактор: осадки уже мешают прогреву.")
+    elif sea_pen <= -0.8:
+        lines.append("🌊 Главный стоп-фактор: морской бриз сдерживает дальнейший рост.")
+    elif cloud_pen <= -0.8:
+        lines.append("☁️ Главный стоп-фактор: облачность режет прогрев.")
+    elif wind_bonus >= 0.5 and not (past_peak or factors.get("peak_locked") or day_state == "PEAK_LOCKED"):
+        lines.append("🔥 Фон в плюс: ветер помогает добирать температуру.")
+    else:
+        if past_peak or factors.get("peak_locked") or day_state == "PEAK_LOCKED":
+            lines.append("🌥 После пика дальше всё решат ветер, инерция прогрева и следующее airport update.")
+        else:
+            lines.append("☀️ Фон нейтральный: дальше всё решат солнце, ветер и следующий airport update.")
+
+    consensus_status = consensus_info.get("status")
+    if consensus_status in {"confirmed", "soft_confirmed"}:
+        confirm_line = "🛰 Соседи подтверждают сценарий."
+    elif consensus_status in {"local_hotspot", "local_cool_bias", "mixed"}:
+        confirm_line = "🛰 Соседи неидеальны: это делает сценарий менее надёжным."
+    else:
+        confirm_line = "🛰 По соседям сигнала мало: подтверждение умеренное."
+
+    nowcast_status = nowcast_info.get("status")
+    if nowcast_status == "high":
+        confirm_line += " Сейчас есть риск быстрой смены сценария."
+    elif nowcast_status == "medium":
+        confirm_line += " Есть краткосрочный риск, лучше следить за следующим обновлением."
+
+    lines.append(confirm_line)
+    if len(lines) < 3 and day_summary and day_state not in {"PRE_SUNRISE", "PEAK_LOCKED", "ACCELERATING", "STALLING", "UNSTABLE", "BUILDING"}:
+        lines.append(f"🧭 Состояние дня: {day_summary}.")
+    return lines[:3]
+
+
 def build_tomorrow_key_factors(cfg, fh, fd, tmax_ensemble):
     factors_list = []
     risks_list = []
 
     cloud = fh.get("cloud_cover")
     if cloud is not None:
-        if cloud < 25:
-            factors_list.append(f"☀️ ясно ({cloud:.0f}%)")
-        elif cloud > 75:
-            risks_list.append(f"☁️ облачно ({cloud:.0f}%) — нагрев слабый")
+        if cloud < 15:
+            factors_list.append(f"☀️ ясно: облаков почти нет ({cloud:.0f}%) — солнце не режется")
+        elif cloud < 40:
+            factors_list.append(f"⛅ небольшая облачность ({cloud:.0f}%) — прогреву почти не мешает")
+        elif cloud < 75:
+            risks_list.append(f"⛅ переменная облачность ({cloud:.0f}%) — верхушка дня может выйти мягче")
+        else:
+            risks_list.append(f"☁️ плотная облачность ({cloud:.0f}%) — нагрев заметно слабее")
 
     precip_prob = fd.get("precip_prob") or 0
     precip_sum = fd.get("precip_sum") or 0
@@ -331,6 +444,51 @@ def build_tomorrow_key_factors(cfg, fh, fd, tmax_ensemble):
             risks_list.append(f"💧 влажно (спред {sprd:.0f}°C) — нагрев медленный")
 
     return factors_list, risks_list
+
+
+def build_tomorrow_focus_lines(
+    tmax_ensemble,
+    today_max,
+    model_values,
+    factors_list=None,
+    risks_list=None,
+):
+    factors_list = factors_list or []
+    risks_list = risks_list or []
+    lines = []
+
+    if tmax_ensemble is not None and today_max is not None:
+        diff = float(tmax_ensemble) - float(today_max)
+        if diff >= 2.5:
+            lines.append(f"🌡 Базовый сценарий: завтра заметно теплее сегодня, примерно на {diff:.1f}°C.")
+        elif diff >= 0.8:
+            lines.append(f"🌡 Базовый сценарий: завтра немного теплее сегодня, примерно на {diff:.1f}°C.")
+        elif diff <= -2.5:
+            lines.append(f"🌡 Базовый сценарий: завтра заметно холоднее сегодня, примерно на {abs(diff):.1f}°C.")
+        elif diff <= -0.8:
+            lines.append(f"🌡 Базовый сценарий: завтра немного холоднее сегодня, примерно на {abs(diff):.1f}°C.")
+        else:
+            lines.append("🌡 Базовый сценарий: завтра близко к сегодняшнему дню.")
+
+    values = [v for v in (model_values or []) if v is not None]
+    if len(values) >= 2:
+        spread = max(values) - min(values)
+        if spread < 0.8:
+            lines.append("📡 Модели согласованы: базовый сценарий выглядит устойчивым.")
+        elif spread < 1.5:
+            lines.append("📡 Модели близки: сценарий рабочий, но без большого запаса.")
+        else:
+            lines.append("⚠️ Модели расходятся: завтрашний сценарий пока хрупкий.")
+
+    if factors_list:
+        lines.append(f"✅ Главный плюс: {factors_list[0]}.")
+    elif risks_list:
+        lines.append(f"⚠️ Главный риск: {risks_list[0]}.")
+
+    if risks_list and len(lines) < 3:
+        lines.append(f"⚠️ Главный риск: {risks_list[0]}.")
+
+    return lines[:3]
 
 
 def build_tomorrow_expert_lines(

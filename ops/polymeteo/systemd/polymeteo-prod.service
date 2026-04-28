@@ -1,0 +1,28 @@
+[Unit]
+Description=Polymeteo Telegram Weather Bot (production)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=polymeteo
+Group=polymeteo
+WorkingDirectory=/opt/polymeteo/prod/app
+EnvironmentFile=-/etc/polymeteo/common.env
+EnvironmentFile=/etc/polymeteo/prod.env
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=/usr/bin/mkdir -p /var/lib/polymeteo-prod/data /var/lib/polymeteo-prod/runtime /var/log/polymeteo-prod
+ExecStart=/opt/polymeteo/prod/app/scripts/polymeteo_run_foreground.sh
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/polymeteo-prod /var/log/polymeteo-prod
+
+[Install]
+WantedBy=multi-user.target

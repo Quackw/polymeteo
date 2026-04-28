@@ -18,7 +18,7 @@ Telegram-бот для торговли на Polymarket по температу�
 - Polymarket использует Weather Underground (wunderground.com) для резолюции
 - WU отдаёт **целые числа** (не десятые доли) — именно они идут в резолюцию
 - API: `api.weather.com/v1/location/EGLC:9:GB/observations/current.json`
-- API ключ: `e1f10a1e78da46f5b10a1e78da96f525`
+- API ключ берётся только из локального `.env` (`WU_API_KEY` / `WU_HISTORY_API_KEY`), реальные ключи не хранить в Git.
 - PWS станция рядом: `ILONDO288` (тот же ключ)
 
 ### Стамбул (LTFM)

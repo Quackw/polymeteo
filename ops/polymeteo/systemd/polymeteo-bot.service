@@ -1,0 +1,15 @@
+[Unit]
+Description=Polymeteo Telegram Weather Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/Users/mac/Documents/Погода
+ExecStart=/Users/mac/Documents/Погода/scripts/polymeteo_run_foreground.sh
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+{
+  "resolvers": [
+    {
+      "name": "test_unreachable_primary",
+      "ip": "203.0.113.1"
+    },
+    {
+      "name": "test_unreachable_secondary",
+      "ip": "198.51.100.2"
+    },
+    {
+      "name": "test_unreachable_tertiary",
+      "ip": "192.0.2.3"
+    }
+  ],
+  "cache_ttl_seconds": 1,
+  "dig_timeout_seconds": 1,
+  "curl_timeout_seconds": 20,
+  "hosts": {
+    "IEM_TR__ASOS": "mesonet.agron.iastate.edu",
+    "METAR_API": "aviationweather.gov",
+    "NOAA_ISD": "www.ncei.noaa.gov"
+  }
+}

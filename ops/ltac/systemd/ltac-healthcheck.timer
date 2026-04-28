@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic LTAC Tmax healthcheck
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=30min
+Persistent=true
+Unit=ltac-healthcheck.service
+
+[Install]
+WantedBy=timers.target

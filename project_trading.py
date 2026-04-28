@@ -7,6 +7,29 @@ from project_weather import clamp_probability, estimate_market_probability
 Number = Union[int, float]
 
 
+def classify_contract_position(
+    contract_key: Union[str, Number],
+    predicted_temp: Optional[Number] = None,
+) -> str:
+    parsed = parse_contract_key(contract_key)
+    if parsed is None or predicted_temp is None:
+        return "unknown"
+
+    operator, threshold = parsed
+    predicted_temp = float(predicted_temp)
+
+    if operator == "exceed":
+        return "upper_tail"
+    if operator == "below":
+        return "lower_tail"
+
+    if threshold >= predicted_temp + 0.35:
+        return "upper_tail"
+    if threshold <= predicted_temp - 0.35:
+        return "lower_tail"
+    return "core"
+
+
 def parse_contract_key(key: Union[str, Number]) -> Optional[Tuple[str, float]]:
     raw = str(key).strip().replace("°C", "")
     if not raw:
@@ -20,6 +43,19 @@ def parse_contract_key(key: Union[str, Number]) -> Optional[Tuple[str, float]]:
         return ("exact", float(raw))
     except (TypeError, ValueError):
         return None
+
+
+def contract_anchor_temperature(key: Union[str, Number]) -> Optional[float]:
+    parsed = parse_contract_key(key)
+    if parsed is None:
+        return None
+
+    operator, threshold = parsed
+    if operator == "exact":
+        return float(threshold)
+    if operator == "exceed":
+        return float(threshold) + 0.5
+    return float(threshold) - 0.5
 
 
 def coerce_market_probability(price_or_odds: Optional[Number]) -> Optional[float]:
@@ -37,6 +73,62 @@ def coerce_market_probability(price_or_odds: Optional[Number]) -> Optional[float
     # Gamma API обычно даёт YES-price в диапазоне 0..1, но поддержим и decimal odds.
     probability = value if value <= 1.0 else 1.0 / value
     return clamp_probability(probability)
+
+
+def summarize_market_alignment(
+    live_odds: Dict[Union[str, Number], Number],
+    predicted_temp: Optional[Number],
+    predicted_outcome: Optional[Union[str, Number]] = None,
+) -> Optional[Dict[str, Union[str, float]]]:
+    if not live_odds or predicted_temp is None:
+        return None
+
+    predicted_temp = float(predicted_temp)
+    favorite_label = None
+    favorite_prob = None
+    implied_weighted = 0.0
+    implied_total = 0.0
+
+    for key, raw_price in live_odds.items():
+        prob = coerce_market_probability(raw_price)
+        anchor = contract_anchor_temperature(key)
+        if prob is None or anchor is None:
+            continue
+        implied_weighted += prob * anchor
+        implied_total += prob
+        if favorite_prob is None or prob > favorite_prob:
+            favorite_label = str(key)
+            favorite_prob = float(prob)
+
+    if favorite_label is None or favorite_prob is None or implied_total <= 0:
+        return None
+
+    implied_temp = implied_weighted / implied_total
+    predicted_anchor = (
+        contract_anchor_temperature(predicted_outcome) if predicted_outcome is not None else predicted_temp
+    )
+    favorite_anchor = contract_anchor_temperature(favorite_label)
+    if predicted_anchor is None or favorite_anchor is None:
+        return None
+
+    diff_c = float(predicted_anchor) - float(favorite_anchor)
+    if abs(diff_c) < 0.25:
+        relation = "same"
+    elif diff_c > 0:
+        relation = "we_higher"
+    else:
+        relation = "market_higher"
+
+    return {
+        "favorite_label": favorite_label,
+        "favorite_prob": round(float(favorite_prob), 4),
+        "favorite_anchor_temp": round(float(favorite_anchor), 2),
+        "implied_temp": round(float(implied_temp), 2),
+        "predicted_anchor_temp": round(float(predicted_anchor), 2),
+        "predicted_temp": round(float(predicted_temp), 2),
+        "diff_c": round(float(diff_c), 2),
+        "relation": relation,
+    }
 
 
 def forecast_uncertainty_c(
@@ -384,11 +476,13 @@ def compute_contract_edge(
 def compute_trade_decision(
     edge_info: Optional[Dict],
     confidence: Optional[Number],
+    predicted_temp: Optional[Number] = None,
     anomaly_info: Optional[Dict] = None,
     consensus_info: Optional[Dict] = None,
     nowcast_info: Optional[Dict] = None,
     factors: Optional[Dict] = None,
     boundary_risk_info: Optional[Dict] = None,
+    day_state_info: Optional[Dict] = None,
 ) -> Dict[str, object]:
     confidence = float(confidence or 0.0)
     factors = factors or {}
@@ -410,6 +504,13 @@ def compute_trade_decision(
     nowcast_reasons = list((nowcast_info or {}).get("reasons") or [])
     external_nowcast_confirmed = any("внешн" in str(reason).lower() for reason in nowcast_reasons)
     boundary_risk_status = (boundary_risk_info or {}).get("status")
+    day_state = str((day_state_info or {}).get("state") or "")
+    trading_bias = str((day_state_info or {}).get("trading_bias") or "")
+    contract_position = classify_contract_position(
+        (edge_info or {}).get("contract_label") or (edge_info or {}).get("threshold") or "",
+        predicted_temp=predicted_temp,
+    )
+    upper_tail_buy = edge_info.get("action") == "BUY" and contract_position == "upper_tail"
 
     fragility = 0
     if confidence < 70:
@@ -434,6 +535,10 @@ def compute_trade_decision(
         fragility += 3
     elif boundary_risk_status == "medium":
         fragility += 2
+    if upper_tail_buy and trading_bias == "avoid_upper_tail":
+        fragility += 2
+    elif upper_tail_buy and trading_bias == "cancel_upper_tail":
+        fragility += 4
 
     support = 0
     if confidence >= 85:
@@ -450,6 +555,10 @@ def compute_trade_decision(
         support += 1
     if anomaly_rarity in ("very_warm", "very_cold"):
         support += 1
+    if upper_tail_buy and trading_bias == "support_upper_tail":
+        support += 2
+    elif upper_tail_buy and trading_bias == "wait":
+        support -= 1
 
     score = support - fragility
 
@@ -470,6 +579,22 @@ def compute_trade_decision(
         decision = "NO_TRADE"
         reason = "внешний nowcast подтверждает высокий риск поломки сценария"
         score = min(score, 0)
+    elif upper_tail_buy and day_state == "UNSTABLE":
+        decision = "NO_TRADE"
+        reason = (day_state_info or {}).get("summary") or "день нестабилен, верхний хвост слишком легко ломается"
+        score = min(score, 0)
+    elif upper_tail_buy and day_state == "PEAK_LOCKED":
+        decision = "NO_TRADE"
+        reason = "день уже почти закрыт, брать верхний хвост поздно"
+        score = min(score, 0)
+    elif upper_tail_buy and day_state == "STALLING" and decision == "BUY":
+        decision = "WAIT"
+        reason = "день замедляется, верхний хвост лучше подтвердить ещё одним апдейтом"
+        score = min(score, 1)
+    elif upper_tail_buy and day_state == "ACCELERATING" and decision == "WAIT" and edge >= 0.07 and confidence >= 72:
+        decision = "BUY"
+        reason = "день ещё разгоняется, верхний хвост пока остаётся живым"
+        score = max(score, 3)
     elif decision == "BUY" and boundary_risk_status == "high":
         decision = "WAIT"
         reason = (boundary_risk_info or {}).get("summary") or "поздний пограничный сценарий слишком хрупкий для агрессивного входа"
@@ -486,6 +611,8 @@ def compute_trade_decision(
         "label": decision.replace("_", " "),
         "reason": reason,
         "score": score,
+        "contract_position": contract_position,
+        "day_state": day_state or None,
     }
 
 

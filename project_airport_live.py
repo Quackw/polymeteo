@@ -3,6 +3,62 @@ from typing import Dict, List, Optional
 from project_forecast_engine import compute_recent_temp_trend
 
 
+def compute_observation_trust_score(
+    *,
+    metar_age_min: Optional[int],
+    consensus_info: Optional[Dict] = None,
+    wu_temp: Optional[float] = None,
+    metar_temp: Optional[float] = None,
+    metar_has_temp: bool = True,
+    metar_has_dewpoint: bool = True,
+    metar_has_wind: bool = True,
+) -> float:
+    consensus = consensus_info or {}
+    score = 1.0
+
+    if not metar_has_temp:
+        score -= 0.45
+    if not metar_has_dewpoint:
+        score -= 0.15
+    if not metar_has_wind:
+        score -= 0.10
+
+    if metar_age_min is None:
+        score -= 0.30
+    elif metar_age_min <= 10:
+        pass
+    elif metar_age_min <= 20:
+        score -= 0.12
+    elif metar_age_min <= 35:
+        score -= 0.28
+    else:
+        score -= 0.45
+
+    status = consensus.get("status")
+    if status == "confirmed":
+        pass
+    elif status == "soft_confirmed":
+        score -= 0.05
+    elif status == "mixed":
+        score -= 0.20
+    elif status in {"local_hotspot", "local_cool_bias"}:
+        score -= 0.30
+    elif status == "insufficient_data":
+        score -= 0.12
+
+    try:
+        if wu_temp is not None and metar_temp is not None:
+            delta = abs(float(wu_temp) - float(metar_temp))
+            if delta >= 2.0:
+                score -= 0.25
+            elif delta >= 1.0:
+                score -= 0.12
+    except (TypeError, ValueError):
+        score -= 0.05
+
+    return max(0.0, min(1.0, round(score, 3)))
+
+
 def summarize_airport_live_status(
     metar_age_min: Optional[int],
     temp_history: Optional[List],
@@ -12,22 +68,26 @@ def summarize_airport_live_status(
 ) -> Dict:
     trend_rate = compute_recent_temp_trend(temp_history or [], window_points=12)
 
+    quality_score = compute_observation_trust_score(
+        metar_age_min=metar_age_min,
+        consensus_info=consensus_info,
+        wu_temp=wu_temp,
+        metar_temp=metar_temp,
+        metar_has_temp=metar_temp is not None,
+    )
+
     if metar_age_min is None:
         freshness = "unknown"
         freshness_line = "📡 Свежесть станции: время последнего airport update не определено."
-        quality_score = 0.45
     elif metar_age_min <= 10:
         freshness = "live"
         freshness_line = f"📡 Свежесть станции: данные аэропорта свежие, {int(metar_age_min)} мин назад."
-        quality_score = 0.95
     elif metar_age_min <= 20:
         freshness = "recent"
         freshness_line = f"📡 Свежесть станции: данные ещё рабочие, {int(metar_age_min)} мин назад."
-        quality_score = 0.75
     else:
         freshness = "stale"
         freshness_line = f"📡 Свежесть станции: airport METAR уже старый, {int(metar_age_min)} мин без обновления."
-        quality_score = 0.35
 
     if trend_rate is None:
         trend_line = "📈 Темп аэропорта: пока мало live-истории, чтобы уверенно оценить разгон."
@@ -48,19 +108,14 @@ def summarize_airport_live_status(
         consensus_line = "🛰 Airport-check: соседние станции поддерживают аэропортовый сценарий."
     elif status == "soft_confirmed":
         consensus_line = "🛰 Airport-check: вокруг в целом похоже на тот же сценарий."
-        quality_score -= 0.05
     elif status == "local_hotspot":
         consensus_line = "🛰 Airport-check: аэропорт сейчас теплее окружения, возможен локальный перегрев станции."
-        quality_score -= 0.35
     elif status == "local_cool_bias":
         consensus_line = "🛰 Airport-check: аэропорт холоднее соседей, станция может недобирать относительно окружения."
-        quality_score -= 0.3
     elif status == "mixed":
         consensus_line = "🛰 Airport-check: соседние станции спорят между собой, сценарий вокруг аэропорта хрупкий."
-        quality_score -= 0.2
     else:
         consensus_line = "🛰 Airport-check: рядом мало данных, поэтому опираемся в основном на сам аэропорт."
-        quality_score -= 0.1
 
     resolution_line = None
     if wu_temp is not None and metar_temp is not None:
@@ -69,7 +124,6 @@ def summarize_airport_live_status(
             resolution_line = (
                 f"🎯 Резолюция: WU расходится с METAR на {delta:+.1f}°C — стоит внимательнее следить за следующим airport update."
             )
-            quality_score -= 0.15
         elif abs(delta) >= 0.4:
             resolution_line = (
                 f"🎯 Резолюция: WU близок к METAR ({delta:+.1f}°C), сильного конфликта нет."

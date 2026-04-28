@@ -159,14 +159,23 @@ class StationCardConsistencyTests(unittest.TestCase):
                 forecast_decision = pm.state[icao]["forecast_decision"]
                 self.assertIsNotNone(forecast_decision)
                 self.assertEqual(forecast_decision["final_max"], final_forecast)
-                self.assertIn(f"🎯 <b>Базовый прогноз дня: {final_forecast:.1f}°C", text)
-                self.assertIn("Проверка прогноза", text)
-                self.assertNotIn("🧭 <b>Принятие решения</b>", text)
-                self.assertNotIn("📊 Базовая оценка дня:", text)
-                self.assertNotIn("📡 Polymarket: сейчас <b>", text)
-                self.assertNotIn("в наветренном секторе мало METAR-данных", text)
-                self.assertIn("🧠 <b>ВЫВОД ДНЯ</b>", text)
+                self.assertIn(f"{final_forecast:.1f}°c", text.lower())
+                self.assertIn("Сейчас:", text)
+                self.assertIn("<b>Температура:</b>", text)
+                self.assertIn("<b>Максимум дня:</b>", text)
+                self.assertIn("<b>Почему:</b>", text)
+                self.assertIn("<b>Вывод</b>", text)
+                self.assertIn("<b>Аэропорт:</b>", text)
+                self.assertNotIn("<b>Диапазон:</b>", text)
+                self.assertNotIn("<b>Модели:</b>", text)
+                self.assertNotIn("<b>Что помогает прогреву</b>", text)
+                self.assertNotIn("<b>Что мешает прогреву</b>", text)
+                self.assertIn("<b>Вывод</b>", text)
+                self.assertNotIn("Airport source:", text)
+                self.assertNotIn("Проверка прогноза", text)
+                self.assertNotIn("💹 Рынок vs мы:", text)
                 self.assertNotIn("🧠 <b>ПОДРОБНЫЙ РАЗБОР</b>", text)
+                self.assertNotIn("💎 <b>РЫНОЧНЫЕ ВОЗМОЖНОСТИ</b>", text)
                 self.assertIsNotNone(pm.state[icao]["last_signal_snapshot"])
                 self.assertEqual(pm.state[icao]["last_signal_snapshot"]["predicted_max"], final_forecast)
 
@@ -187,10 +196,213 @@ class StationCardConsistencyTests(unittest.TestCase):
         self.assertIn("прогноз: 15°C", text)
         self.assertNotIn("прогноз: 20°C", text)
 
-    def test_detailed_station_card_uses_detailed_expert_block(self):
+    def test_one_liner_prefers_wu_temp_for_current_outcome(self):
+        pm.state["EGLC"]["day_max"] = None
+        pm.state["EGLC"]["wu_temp"] = 19.0
+        pm.state["EGLC"]["last_metar"]["temp_c"] = 17.0
+        pm.state["EGLC"]["last_metar"]["temp_c_precise"] = 17.0
+
+        text = pm.station_one_liner("EGLC")
+
+        self.assertIn("T=<b>19.0°C</b>", text)
+        self.assertIn("→ <b>≥17°C</b>", text)
+
+    def test_one_liner_prefers_market_reference_for_wu_settled_city(self):
+        pm.state["EGLC"]["day_max"] = 15.0
+        pm.state["EGLC"]["wu_temp"] = 11.0
+        pm.state["EGLC"]["last_wu_history_confirm"] = {
+            "source_confirmed_intraday": True,
+            "source_summary_max_c": 16.0,
+            "source_summary_bucket": 16,
+            "confirm_status": "current_day_summary_open",
+            "finalized": False,
+        }
+
+        text = pm.station_one_liner("EGLC")
+
+        self.assertIn("MAX=15.0°C", text)
+        self.assertIn("→ <b>16°C</b>", text)
+        self.assertNotIn("→ <b>15°C</b>", text)
+
+    def test_station_card_uses_wu_temp_as_primary_input_for_prediction(self):
+        captured = {}
+
+        def fake_predict_max(icao, temp, wind_dir, wind_kt, spread, phenomena, taf_tx, visibility_m):
+            captured["temp"] = temp
+            captured["spread"] = spread
+            return 21.0, {
+                "past_peak": False,
+                "hrs_left": 2.0,
+                "rain_penalty": 0.0,
+                "ts_penalty": 0.0,
+                "visibility_penalty": 0.0,
+                "peak_locked": False,
+                "peak_lock_reason": None,
+                "sea_breeze_penalty": 0.0,
+                "wind_label": "",
+                "precip_label": "",
+                "use_taf_tx": False,
+            }
+
+        self._patch("predict_max", fake_predict_max)
+        pm.state["EGLC"]["wu_temp"] = 19.0
+        pm.state["EGLC"]["last_metar"]["temp_c"] = 17.0
+        pm.state["EGLC"]["last_metar"]["temp_c_precise"] = 17.0
+
+        pm.build_station_analysis("EGLC")
+
+        self.assertEqual(captured["temp"], 19.0)
+        self.assertEqual(captured["spread"], 9.0)
+
+    def test_detailed_station_card_alias_uses_full_weather_card(self):
         text = pm.build_station_analysis("RJTT", detailed=True)
-        self.assertIn("🧠 <b>ПОДРОБНЫЙ РАЗБОР</b>", text)
-        self.assertNotIn("🧠 <b>ВЫВОД ДНЯ</b>", text)
+        self.assertIn("Сейчас:", text)
+        self.assertIn("<b>Температура:</b>", text)
+        self.assertIn("<b>Максимум дня:</b>", text)
+        self.assertIn("<b>Почему:</b>", text)
+        self.assertIn("<b>Аэропорт:</b>", text)
+        self.assertIn("<b>Вывод</b>", text)
+        self.assertIn("<b>Уверенность:</b>", text)
+        self.assertNotIn("<b>Что помогает прогреву</b>", text)
+
+    def test_shanghai_late_day_fact_first_contract_blocks_growth_wording(self):
+        self._patch(
+            "predict_max",
+            lambda icao, temp, wind_dir, wind_kt, spread, phenomena, taf_tx, visibility_m: (
+                22.0,
+                {
+                    "past_peak": True,
+                    "hrs_left": 0.4,
+                    "rain_penalty": 0.0,
+                    "ts_penalty": 0.0,
+                    "visibility_penalty": 0.0,
+                    "peak_locked": True,
+                    "peak_lock_reason": "cooling_after_peak",
+                    "sea_breeze_penalty": 0.0,
+                    "wind_label": "",
+                    "precip_label": "",
+                    "use_taf_tx": False,
+                },
+            ),
+        )
+        self._patch(
+            "local_time_str",
+            lambda icao: "20:46",
+        )
+        self._patch(
+            "get_daily_forecast",
+            lambda icao, day=0: {
+                "precip_prob": 0,
+                "precip_sum": 0,
+                "sunrise": "05:19",
+                "sunset": "18:23",
+            },
+        )
+        pm.state["ZSPD"]["day_max"] = 20.8
+        pm.state["ZSPD"]["day_state_date"] = pm.get_station_local_day("ZSPD")[0]
+        pm.state["ZSPD"]["metar_age_min"] = 41
+        pm.state["ZSPD"]["last_metar"]["temp_c"] = 18.0
+        pm.state["ZSPD"]["last_metar"]["temp_c_precise"] = 18.0
+
+        text = pm.build_station_analysis("ZSPD")
+        ctx = pm._get_trading_context("ZSPD")
+        contract = pm.state["ZSPD"]["last_temperature_contract"]
+
+        self.assertEqual(contract["display_tmax"], 20.8)
+        self.assertTrue(contract["past_peak"])
+        self.assertTrue(contract["peak_locked"])
+        self.assertTrue(contract["closeout_mode"])
+        self.assertIsNone(contract["hours_to_peak"])
+        self.assertIn("forecast_above_daymax_after_peak", contract["conflict_flags"])
+        self.assertTrue(
+            "день близок к закрытию" in text.lower()
+            or "день уже близок к закрытию" in text.lower()
+            or "день уже идёт к закрытию" in text.lower()
+            or "день уже закрывается" in text.lower()
+        )
+        self.assertNotIn("добираем ли ещё вверх", text.lower())
+        self.assertNotIn("перепишем максимум", text.lower())
+        self.assertEqual(ctx["display_tmax"], 20.8)
+        self.assertTrue(ctx["closeout_mode"])
+        self.assertIsNone(ctx["hours_to_peak"])
+
+    def test_normal_station_card_humanizes_partial_runtime_state(self):
+        pm.state["LTAC"]["runtime_status"] = "partial"
+        pm.state["LTAC"]["runtime_publish_status"] = "blocked"
+        pm.state["LTAC"]["runtime_last_error_stage"] = "publish"
+        pm.state["LTAC"]["runtime_last_error"] = "trade_snapshot_not_ready"
+
+        text = pm.build_station_analysis("LTAC")
+
+        self.assertIn("LTAC сейчас в режиме с ограничениями", text)
+        self.assertNotIn("trade_snapshot_not_ready", text)
+
+    def test_peak_locked_card_does_not_show_future_peak_or_extra_growth(self):
+        self._patch(
+            "predict_max",
+            lambda icao, temp, wind_dir, wind_kt, spread, phenomena, taf_tx, visibility_m: (
+                24.0,
+                {
+                    "past_peak": False,
+                    "hrs_left": 1.4,
+                    "rain_penalty": 0.0,
+                    "ts_penalty": 0.0,
+                    "visibility_penalty": 0.0,
+                    "peak_locked": True,
+                    "peak_lock_reason": "максимум почти выбран",
+                    "sea_breeze_penalty": 0.0,
+                    "wind_label": "",
+                    "precip_label": "",
+                    "use_taf_tx": False,
+                },
+            ),
+        )
+        pm.state["EGLC"]["day_max"] = 19.0
+
+        text = pm.build_station_analysis("EGLC").lower()
+
+        self.assertTrue(
+            "день близок к закрытию" in text
+            or "день уже близок к закрытию" in text
+            or "день уже идёт к закрытию" in text
+            or "день уже закрывается" in text
+        )
+        self.assertNotIn("пик около", text)
+        self.assertNotIn("добираем ли ещё", text)
+        self.assertNotIn("добор ещё возможен", text)
+
+    def test_trading_context_uses_daymax_when_peak_locked(self):
+        self._patch(
+            "predict_max",
+            lambda icao, temp, wind_dir, wind_kt, spread, phenomena, taf_tx, visibility_m: (
+                26.0,
+                {
+                    "past_peak": False,
+                    "hrs_left": 2.0,
+                    "rain_penalty": 0.0,
+                    "ts_penalty": 0.0,
+                    "visibility_penalty": 0.0,
+                    "peak_locked": True,
+                    "peak_lock_reason": "максимум почти выбран",
+                    "sea_breeze_penalty": 0.0,
+                    "wind_label": "",
+                    "precip_label": "",
+                    "use_taf_tx": False,
+                },
+            ),
+        )
+        pm.state["EGLC"]["day_max"] = 24.0
+        pm.state["EGLC"]["day_state_date"] = pm.get_station_local_day("EGLC")[0]
+        pm.state["EGLC"]["forecast_decision"] = None
+        pm.state["EGLC"]["predicted_max"] = 26.0
+        pm.state["EGLC"]["last_factors"]["past_peak"] = False
+        pm.state["EGLC"]["last_factors"]["peak_locked"] = True
+
+        ctx = pm._get_trading_context("EGLC")
+
+        self.assertIsNotNone(ctx)
+        self.assertEqual(ctx["best"], 24.0)
+        self.assertTrue(ctx["locked"])
 
     def test_tomorrow_card_uses_peak_hour_and_model_ensemble(self):
         calls = []
@@ -256,14 +468,26 @@ class StationCardConsistencyTests(unittest.TestCase):
             "ecmwf_ifs025": 24.0,
             "icon_seamless": 23.0,
         }
+        pm.state["RJTT"]["stats_log"] = [
+            {"date": "2026-04-11", "real_max": 21.0},
+        ]
 
         text = pm.build_tomorrow_analysis("RJTT")
 
         self.assertIn(("RJTT", 13, 0), calls)
-        self.assertIn("MAX: 23.0°C", text)
+        self.assertIn("База завтра: <b>23.0°C</b>", text)
         self.assertIn("ЗАВТРА (12.04.2026)", text)
         self.assertIn("По твоему времени это завтра", text)
-        self.assertIn("ясно", text)
+        self.assertIn("🔮 <b>СЦЕНА ЗАВТРА:</b>", text)
+        self.assertIn("<b>ОБРАЗ ЗАВТРА</b>", text)
+        self.assertIn("<b>ЧТО ДВИГАЕТ ДЕНЬ</b>", text)
+        self.assertIn("<b>СЦЕНАРИЙ TMAX</b>", text)
+        self.assertIn("<b>ГЛАВНЫЙ КОНФЛИКТ</b>", text)
+        self.assertIn("<b>МОДЕЛИ И РЫНОК</b>", text)
+        self.assertIn("Макс прошлого дня: <b>21.0°C</b> → завтра <b>23.0°C</b> (+2.0°C).", text)
+        self.assertIn("Облака: облака 10%", text)
+        self.assertIn("Ветер:", text)
+        self.assertIn("Влага/осадки:", text)
 
 
 if __name__ == "__main__":

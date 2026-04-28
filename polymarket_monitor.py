@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """
+ARCH_TAG: parked
+ARCH_ROLE: fallback Polymarket monitor utility; not the primary market path in the canonical live contour.
+
 Polymarket Weather Markets Monitor
 Сканирует погодные рынки на Polymarket, сравнивает с нашими прогнозами
 """

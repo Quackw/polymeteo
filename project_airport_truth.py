@@ -36,13 +36,13 @@ def summarize_airport_observation(raw_metar, metar_age_min, source=None):
         freshness = "время airport update не определено"
         status = "unknown"
     elif metar_age_min <= 10:
-        freshness = f"свежий airport update, {int(metar_age_min)} мин назад"
+        freshness = f"свежее airport update, {int(metar_age_min)} мин назад"
         status = "fresh"
     elif metar_age_min <= 25:
-        freshness = f"airport update ещё рабочий, {int(metar_age_min)} мин назад"
+        freshness = f"airport update ещё рабочее, {int(metar_age_min)} мин назад"
         status = "recent"
     else:
-        freshness = f"airport update стареет, {int(metar_age_min)} мин без новой сводки"
+        freshness = f"airport update уже не самое свежее, {int(metar_age_min)} мин без новой сводки"
         status = "stale"
 
     if report_type == "SPECI":

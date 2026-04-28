@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """
+ARCH_TAG: live
+ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Telegram delivery.
+
 ╔══════════════════════════════════════════════════════════════╗
 ║   POLYMETEO UNIFIED v4.0 — Единый монитор 13 контрактов    ║
 ║   Moscow (UUWW) · Tel Aviv (LLBG) · Istanbul (LTFM)         ║
@@ -32,7 +35,6 @@
   /mad       — Madrid (LEMD) статус + прогноз
   /ank       — Ankara (LTAC) статус + прогноз
   /hel       — Helsinki (EFHK) статус + прогноз
-  /details_tky — подробный разбор города (пример для Tokyo)
   /analysis  — полный разбор всех 13 ГОРОДОВ
   /odds      — котировки vs реальная T (все 13 ГОРОДОВ)
   /pm        — 🎯 Polymarket opportunities (top-3 by default, /pm full for more)
@@ -47,19 +49,60 @@
 """
 
 import urllib.request
+import copy
 import re
 import time
 import json
 import threading
 import math
 import os
+import sys
+import atexit
+import inspect
 import html as html_module
+import fcntl
+from collections import deque
 from datetime import datetime, timezone, timedelta
 
-from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, WU_API_KEY
+from project_config import (
+    CHECKWX_API_KEY,
+    TELEGRAM_BOT_TOKEN,
+    TELEGRAM_CHAT_ID,
+    TELEGRAM_LISTENER_ENABLED,
+    WU_API_KEY,
+)
 from project_paths import data_file, runtime_file
-from project_runtime import fetch_text, log_event, send_telegram, telegram_request
+from project_runtime import (
+    fetch_text,
+    get_network_health_snapshot,
+    log_event,
+    send_telegram,
+    telegram_request,
+)
 from project_trade_feed import export_trade_feed
+from project_resolution_guard import build_resolution_guard
+from project_historical_hint import build_historical_hint_summary
+from project_hot_market_alerts import (
+    build_hot_market_signal,
+    build_preconfirmation_alert_payload,
+    should_emit_preconfirmation_alert,
+)
+from project_model_signal import build_model_signal_summary
+from project_range_hint import build_range_hint
+from project_source_reliability import classify_odds_fetch_result, summarize_odds_run
+from project_support_layer_rollout import historical_hint_pm_enabled, pm_model_signal_enabled, pm_range_hint_enabled
+from project_temperature_truth import (
+    build_temperature_divergence_alert,
+    build_temperature_truth_contract,
+    build_temperature_truth_note,
+    should_emit_temperature_divergence_alert,
+    temperature_truth_outcome_label,
+)
+from project_wu_history_confirm import (
+    build_market_reference_display,
+    build_market_reference_point,
+    should_emit_wu_source_update_alert,
+)
 from project_weather import round_half_up, should_use_taf_tx
 from project_forecast_engine import (
     assess_peak_lock,
@@ -75,7 +118,11 @@ from project_forecast_engine import (
 )
 from project_forecast_safety import audit_forecast_safety, format_safety_lines
 from project_confidence import compute_forecast_confidence
-from project_taf import parse_taf as project_parse_taf, parse_taf_precip_probability as project_parse_taf_precip_probability
+from project_taf import (
+    build_taf_metadata,
+    parse_taf as project_parse_taf,
+    parse_taf_precip_probability as project_parse_taf_precip_probability,
+)
 from project_forecast_data import (
     get_daily_forecast as project_get_daily_forecast,
     get_forecast_at_local_hour as project_get_forecast_at_local_hour,
@@ -83,12 +130,23 @@ from project_forecast_data import (
 )
 from project_satellite import get_satellite_radiation_hour, summarize_satellite_heating
 from project_temperature_trajectory import build_temperature_trajectory
+from project_day_state import compute_day_state, compute_time_of_day_phase
 from project_anomalies import compute_temperature_anomaly
 from project_airport_live import summarize_airport_live_status
 from project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
 from project_early_warning import compute_early_warning
 from project_nowcast import compute_nowcast_risk
 from project_upstream_metar import analyze_upstream_metar
+from project_source_qc import (
+    build_source_qc_contract,
+    build_source_reliability_profile,
+    update_source_qc_history,
+    update_verification_counters,
+)
+from project_backtest_verification import append_source_verification_row
+from project_evidence_reports import append_closeout_audit_row
+from project_source_verification import build_closeout_truth_path_guard, build_runtime_source_verification_row
+from project_moscow_live_archive import append_moscow_live_archive_row
 from project_post_analysis import (
     explain_boundary_day,
     explain_forecast_day,
@@ -97,22 +155,91 @@ from project_post_analysis import (
 )
 from project_performance import summarize_network_performance, summarize_station_performance
 from project_explanations import (
+    build_growth_focus_lines,
     build_compact_expert_signal,
     build_decision_context_lines,
     build_tomorrow_decision_context_lines,
+    build_tomorrow_focus_lines,
     build_today_expert_lines,
     build_tomorrow_expert_lines,
     build_tomorrow_key_factors,
 )
+from project_tomorrow_narrative import build_tomorrow_narrative
+from project_paris_tmin_telegram import build_paris_tmin_telegram_card
 from project_station_consensus import compute_station_consensus
+from bot_route_maps import (
+    COMMAND_TO_ICAO,
+    REPLY_BTN,
+    polymarket_compact_mode,
+    reply_button_action,
+    resolve_callback_city_icao,
+    resolve_callback_detailed_icao,
+    resolve_command_city_icao,
+    resolve_detailed_icao,
+    resolve_tomorrow_callback,
+)
+from bot_runtime_helpers import (
+    build_performance_message,
+    build_status_message,
+    send_bulk_tomorrow_analysis,
+    send_tomorrow_callback_analysis,
+)
+from bot_minute_runtime import (
+    build_watchdog_incidents,
+    build_minute_runtime_snapshot,
+    emit_watchdog_incidents,
+    finish_cycle,
+    is_non_critical_source,
+    is_watchdog_warmup_reason,
+    log_runtime_issue,
+    mark_cycle_start,
+    mark_source_attempt,
+    mark_source_failure,
+    mark_source_partial,
+    mark_source_standby,
+    set_source_mode,
+    mark_source_success,
+    mark_station_attempt,
+    mark_station_issue,
+    mark_station_success,
+    read_minute_runtime_snapshot,
+    seed_startup_runtime_snapshot,
+    should_emit_runtime_alert,
+    sync_odds_source_from_trade_feed,
+    write_minute_runtime_snapshot,
+)
+from card_renderers import (
+    render_ltac_model_report,
+    render_performance_report,
+    render_station_payload_card,
+    render_station_snapshot_card,
+    render_status_report,
+    render_tomorrow_card,
+)
+from city_reply_payload import build_city_reply_payload
+from ltac_provider import read_ltac_model_snapshot
+from market_provider import build_market_scan_rows
+from station_provider import (
+    build_performance_snapshot,
+    build_runtime_status_snapshots,
+    build_station_lines_for_performance,
+    get_station_snapshot,
+)
+from text_formatters import (
+    format_conditions_line,
+    format_human_status_label,
+    format_models_line,
+    format_spread_line,
+    format_temperature_sources_line,
+)
 from project_regimes import compute_weather_regime
 from project_trading import (
     compute_contract_edge,
     compute_late_day_boundary_risk,
     compute_market_edge_signal,
     compute_temperature_market_opportunities,
-    format_market_opportunity_lines,
     compute_trade_decision,
+    summarize_market_alignment,
 )
 
 # ─────────────────────────────────────────────────────────
@@ -131,6 +258,8 @@ MORNING_BRIEF_UTC  = 7      # 07:00 UTC = 10:00 мск
 ODDS_REFRESH_MIN   = 15     # обновление котировок каждые N минут
 BACKTEST_SNAPSHOT_INTERVAL_SEC = 15 * 60
 USER_UTC_OFFSET    = 3      # твой часовой пояс (UTC+3 = Москва)
+PROCESS_LOCK_FILE  = runtime_file("polymeteo.lock")
+PROCESS_PID_FILE   = runtime_file("polymeteo.pid")
 
 # ─────────────────────────────────────────────────────────
 # КОНФИГУРАЦИЯ СТАНЦИЙ
@@ -204,7 +333,7 @@ STATIONS = {
         "cmd":        "lnd",
         "source":     "Weather Underground (EGLC)",
         "source_url": "https://www.wunderground.com/history/daily/gb/london/EGLC",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / EGLC",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / EGLC",
         "wu_location": "EGLC:9:GB",
         "wu_api_key":  WU_API_KEY,
         "lat": 51.5048, "lon": 0.0495,
@@ -228,7 +357,7 @@ STATIONS = {
         "cmd":        "sgh",
         "source":     "Weather Underground (ZSPD)",
         "source_url": "https://www.wunderground.com/history/daily/cn/shanghai/ZSPD",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / ZSPD",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / ZSPD",
         "wu_location": "ZSPD:9:CN",
         "wu_api_key":  WU_API_KEY,
         "lat": 31.14, "lon": 121.81,
@@ -250,7 +379,7 @@ STATIONS = {
         "cmd":        "tky",
         "source":     "Weather Underground (RJTT)",
         "source_url": "https://www.wunderground.com/history/daily/jp/tokyo/RJTT",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / RJTT",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / RJTT",
         "wu_location": "RJTT:9:JP",
         "wu_api_key":  WU_API_KEY,
         "lat": 35.5494, "lon": 139.7798,
@@ -273,7 +402,7 @@ STATIONS = {
         "cmd":        "muc",
         "source":     "Weather Underground (EDDM)",
         "source_url": "https://www.wunderground.com/history/daily/de/munich/EDDM",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / EDDM",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / EDDM",
         "wu_location": "EDDM:9:DE",
         "wu_api_key":  WU_API_KEY,
         "lat": 48.3667, "lon": 11.7833,
@@ -295,7 +424,7 @@ STATIONS = {
         "cmd":        "par",
         "source":     "Weather Underground (LFPG)",
         "source_url": "https://www.wunderground.com/history/daily/fr/paris/LFPG",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / LFPG",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / LFPG",
         "wu_location": "LFPG:9:FR",
         "wu_api_key":  WU_API_KEY,
         "lat": 48.87, "lon": 2.55,
@@ -317,7 +446,7 @@ STATIONS = {
         "cmd":        "war",
         "source":     "Weather Underground (EPWA)",
         "source_url": "https://www.wunderground.com/history/daily/pl/warsaw/EPWA",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / EPWA",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / EPWA",
         "wu_location": "EPWA:9:PL",
         "wu_api_key":  WU_API_KEY,
         "lat": 52.17, "lon": 21.01,
@@ -339,7 +468,7 @@ STATIONS = {
         "cmd":        "ams",
         "source":     "Weather Underground (EHAM)",
         "source_url": "https://www.wunderground.com/history/daily/nl/schiphol/EHAM",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / EHAM",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / EHAM",
         "wu_location": "EHAM:9:NL",
         "wu_api_key":  WU_API_KEY,
         "lat": 52.31, "lon": 4.76,
@@ -361,7 +490,7 @@ STATIONS = {
         "cmd":        "mad",
         "source":     "Weather Underground (LEMD)",
         "source_url": "https://www.wunderground.com/history/daily/es/madrid/LEMD",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / LEMD",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / LEMD",
         "wu_location": "LEMD:9:ES",
         "wu_api_key":  WU_API_KEY,
         "lat": 40.45, "lon": -3.70,
@@ -383,7 +512,7 @@ STATIONS = {
         "cmd":        "ank",
         "source":     "Weather Underground (LTAC)",
         "source_url": "https://www.wunderground.com/history/daily/tr/çubuk/LTAC",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / LTAC",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / LTAC",
         "wu_location": "LTAC:9:TR",
         "wu_api_key":  WU_API_KEY,
         "lat": 39.93, "lon": 32.99,
@@ -405,7 +534,7 @@ STATIONS = {
         "cmd":        "hel",
         "source":     "Weather Underground (EFHK)",
         "source_url": "https://www.wunderground.com/history/daily/fi/vantaa/EFHK",
-        "resolution_note": "✅ Источник резолюции: Weather Underground / EFHK",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / EFHK",
         "wu_location": "EFHK:9:FI",
         "wu_api_key":  WU_API_KEY,
         "lat": 60.32, "lon": 25.20,
@@ -423,6 +552,107 @@ STATIONS = {
         "uhi_correction":   0.5,         # средний город, умеренный UHI
     },
 }
+
+TELEGRAM_ACTIVE_ICAOS = (
+    "LLBG",  # Tel Aviv
+    "LTFM",  # Istanbul
+    "UUWW",  # Moscow
+    "LTAC",  # Ankara: visible in bot, but market alerts stay gated below.
+    "EGLC",  # London: visible in bot as guarded/watch, alerts stay gated below.
+)
+TELEGRAM_ACTIVE_ICAO_SET = frozenset(TELEGRAM_ACTIVE_ICAOS)
+UI_VISIBLE_ICAOS = TELEGRAM_ACTIVE_ICAOS
+TELEGRAM_ALERT_ICAOS = (
+    "LLBG",  # Tel Aviv
+    "LTFM",  # Istanbul
+    "UUWW",  # Moscow
+)
+TELEGRAM_ALERT_ICAO_SET = frozenset(TELEGRAM_ALERT_ICAOS)
+
+UI_CITY_LABELS = {
+    "UUWW": "🇷🇺 Moscow",
+    "LLBG": "🇮🇱 Tel Aviv",
+    "LTFM": "🇹🇷 Istanbul",
+    "EGLC": "🇬🇧 London",
+    "ZSPD": "🇨🇳 Shanghai",
+    "RJTT": "🇯🇵 Tokyo",
+    "EDDM": "🇩🇪 Munich",
+    "LFPG": "🇫🇷 Paris",
+    "EPWA": "🇵🇱 Warsaw",
+    "EHAM": "🇳🇱 Amsterdam",
+    "LEMD": "🇪🇸 Madrid",
+    "LTAC": "🇹🇷 Ankara",
+    "EFHK": "🇫🇮 Helsinki",
+}
+
+
+def iter_ui_icaos():
+    return [icao for icao in UI_VISIBLE_ICAOS if icao in STATIONS]
+
+
+def is_telegram_active_icao(icao):
+    return str(icao or "").upper() in TELEGRAM_ACTIVE_ICAO_SET
+
+
+def is_telegram_alert_icao(icao):
+    return str(icao or "").upper() in TELEGRAM_ALERT_ICAO_SET
+
+
+def build_telegram_city_pause_notice(icao):
+    cfg = STATIONS.get(icao, {"name": icao})
+    active_cities = ", ".join(UI_CITY_LABELS.get(code, STATIONS[code]["name"]) for code in iter_ui_icaos())
+    return (
+        f"⏸ <b>{cfg['name']}</b> временно убран из Telegram-режима.\n"
+        "Сбор данных и статистика по городу продолжаются в фоне.\n"
+        f"В Telegram сейчас работаем только с: <b>{active_cities}</b>."
+    )
+
+
+def send_city_tg(icao, msg, chat_id=None):
+    if not is_telegram_alert_icao(icao):
+        return False
+    send_tg(msg, chat_id=chat_id)
+    return True
+
+
+def build_reply_keyboard_rows():
+    rows = [[{"text": "🌍 All active cities"}]]
+    current_row = []
+    for icao in iter_ui_icaos():
+        current_row.append({"text": UI_CITY_LABELS.get(icao, STATIONS[icao]["name"])})
+        if len(current_row) == 2:
+            rows.append(current_row)
+            current_row = []
+    if current_row:
+        rows.append(current_row)
+    rows.extend(
+        [
+            [{"text": "📊 Анализ"}, {"text": "📊 Статистика"}, {"text": "📈 Решения"}],
+            [{"text": "🔮 Завтра"}, {"text": "🌙 Ночь Париж"}],
+            [{"text": "🔄 Обновить"}],
+            [{"text": "➖ Скрыть меню"}],
+        ]
+    )
+    return rows
+
+
+def build_inline_city_rows(prefix=""):
+    rows = []
+    current_row = []
+    for icao in iter_ui_icaos():
+        cfg = STATIONS[icao]
+        current_row.append(
+            {
+                "text": UI_CITY_LABELS.get(icao, cfg["name"]),
+                "callback_data": f"{prefix}{cfg['cmd']}",
+            }
+        )
+        if len(current_row) == 2:
+            rows.append(current_row)
+            current_row = []
+    if current_row:
+        rows.append(current_row)
+    return rows
 
 # ─────────────────────────────────────────────────────────
 # ДЕТЕКТОР ТУМАНА
@@ -815,6 +1045,8 @@ METEO_MODELS = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless"]
 
 STATS_FILE     = data_file("forecast_history.json")
 DAY_STATE_FILE = data_file("day_state.json")
+DAY_STATE_FLOOR_FILE = data_file("day_state_floor.json")
+DAY_STATE_REGRESSION_AUDIT_FILE = data_file("day_max_regression_audit.jsonl")
 CHAT_STATE_FILE = data_file("telegram_chat_ids.json")
 BACKTEST_SNAPSHOT_DIR = data_file("backtest_snapshots")
 
@@ -854,6 +1086,174 @@ def register_chat_id(chat_id):
         KNOWN_CHAT_IDS.add(chat_id)
         save_known_chat_ids(KNOWN_CHAT_IDS)
 
+_DAY_MAX_PRESERVE_FIELDS = (
+    "day_max",
+    "day_max_time_local",
+    "day_max_hour_local",
+    "day_max_time_unknown",
+    "peak_lock_first_local",
+    "peak_lock_first_hour_local",
+    "last_day_state_info",
+    "last_time_of_day_info",
+)
+
+def _float_or_none(value):
+    try:
+        if value is None:
+            return None
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+def _read_json_dict(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        print(f"  [json load {path}] {e}")
+        return {}
+
+def _best_saved_day_max_row(icao, local_date=None):
+    best = None
+    best_max = None
+    for saved_data in (_read_json_dict(DAY_STATE_FILE), _read_json_dict(DAY_STATE_FLOOR_FILE)):
+        saved = saved_data.get(icao)
+        if not isinstance(saved, dict):
+            continue
+        if local_date is not None and saved.get("date") != local_date:
+            continue
+        saved_max = _float_or_none(saved.get("day_max"))
+        if saved_max is None:
+            continue
+        if best_max is None or saved_max > best_max:
+            best = saved
+            best_max = saved_max
+    return best, best_max
+
+def _append_day_max_regression_audit(
+    icao,
+    *,
+    local_date,
+    saved_max,
+    candidate_max,
+    source,
+    saved_row=None,
+):
+    try:
+        row = {
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "event": "prevented_regression",
+            "icao": icao,
+            "date": local_date,
+            "saved_max": saved_max,
+            "candidate_max": candidate_max,
+            "source": source,
+            "saved_time_local": (saved_row or {}).get("day_max_time_local"),
+        }
+        with open(DAY_STATE_REGRESSION_AUDIT_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception as e:
+        print(f"  [day_max_regression_audit] {e}")
+
+def _update_day_max_floor_file(data):
+    floor = _read_json_dict(DAY_STATE_FLOOR_FILE)
+    changed = False
+    for icao, candidate in data.items():
+        if not isinstance(candidate, dict):
+            continue
+        candidate_date = candidate.get("date")
+        candidate_max = _float_or_none(candidate.get("day_max"))
+        if candidate_date is None or candidate_max is None:
+            continue
+
+        saved = floor.get(icao)
+        saved_max = _float_or_none(saved.get("day_max")) if isinstance(saved, dict) else None
+        same_day = isinstance(saved, dict) and saved.get("date") == candidate_date
+        if (not same_day) or saved_max is None or candidate_max > saved_max:
+            floor[icao] = {field: candidate.get(field) for field in _DAY_MAX_PRESERVE_FIELDS if field in candidate}
+            floor[icao]["date"] = candidate_date
+            changed = True
+
+    if changed:
+        with open(DAY_STATE_FLOOR_FILE, "w", encoding="utf-8") as f:
+            json.dump(floor, f, ensure_ascii=False)
+
+def _merge_saved_day_max_floor(data):
+    """Do not let a same-day restart overwrite a higher already observed max."""
+    for icao, candidate in list(data.items()):
+        if not isinstance(candidate, dict):
+            continue
+        saved, saved_max = _best_saved_day_max_row(icao, candidate.get("date"))
+        if not isinstance(saved, dict) or saved_max is None:
+            continue
+
+        candidate_max = _float_or_none(candidate.get("day_max"))
+        if candidate_max is not None and candidate_max >= saved_max:
+            continue
+
+        merged = dict(candidate)
+        for field in _DAY_MAX_PRESERVE_FIELDS:
+            if field in saved:
+                merged[field] = saved.get(field)
+        data[icao] = merged
+
+        _append_day_max_regression_audit(
+            icao,
+            local_date=candidate.get("date"),
+            saved_max=saved_max,
+            candidate_max=candidate_max,
+            source="save_day_state",
+            saved_row=saved,
+        )
+        candidate_label = "missing" if candidate_max is None else f"{candidate_max:.1f}"
+        print(
+            f"  🔒 {icao} day_state floor preserved: "
+            f"{saved_max:.1f}°C > {candidate_label}°C"
+        )
+    return data
+
+def _apply_saved_day_max_floor_to_state(icao, local_date=None):
+    """Lift in-memory day_max from disk if the same local day already saw more."""
+    saved, saved_max = _best_saved_day_max_row(icao, local_date)
+    if not isinstance(saved, dict):
+        return False
+
+    st = state.get(icao) or {}
+    target_date = local_date or st.get("day_state_date") or saved.get("date")
+    if saved.get("date") != target_date:
+        return False
+
+    current_max = _float_or_none(st.get("day_max"))
+    if saved_max is None:
+        return False
+    if current_max is not None and current_max >= saved_max:
+        return False
+
+    for field in _DAY_MAX_PRESERVE_FIELDS:
+        if field in saved:
+            st[field] = saved.get(field)
+    st["day_max"] = saved_max
+    st["day_state_date"] = target_date
+    saved_time = saved.get("day_max_time_local")
+    time_note = f" в {saved_time}" if saved_time else ""
+    current_label = "missing" if current_max is None else f"{current_max:.1f}"
+    _append_day_max_regression_audit(
+        icao,
+        local_date=target_date,
+        saved_max=saved_max,
+        candidate_max=current_max,
+        source="in_memory_state_floor",
+        saved_row=saved,
+    )
+    print(
+        f"  🔒 {icao} in-memory day_max floor restored: "
+        f"{saved_max:.1f}°C > {current_label}°C{time_note}"
+    )
+    return True
+
 def save_day_state():
     """Сохраняет текущий day_max каждого города с датой — переживает рестарт."""
     try:
@@ -861,14 +1261,29 @@ def save_day_state():
         for icao in STATIONS:
             dm   = state[icao].get("day_max")
             date = state[icao].get("day_state_date")
-            if dm is not None and date is not None:
+            if date is not None:
                 data[icao] = {
                     "day_max": dm,
                     "date": date,
                     "day_max_time_local": state[icao].get("day_max_time_local"),
                     "day_max_hour_local": state[icao].get("day_max_hour_local"),
+                    "peak_lock_first_local": state[icao].get("peak_lock_first_local"),
+                    "peak_lock_first_hour_local": state[icao].get("peak_lock_first_hour_local"),
                     "day_max_time_unknown": state[icao].get("day_max_time_unknown", False),
+                    "last_good_metar": state[icao].get("last_good_metar"),
+                    "last_good_metar_raw": state[icao].get("last_good_metar_raw"),
+                    "last_good_metar_source": state[icao].get("last_good_metar_source"),
+                    "last_good_metar_at": state[icao].get("last_good_metar_at"),
+                    "last_day_state_info": state[icao].get("last_day_state_info"),
+                    "last_time_of_day_info": state[icao].get("last_time_of_day_info"),
+                    "last_source_qc_info": state[icao].get("last_source_qc_info"),
+                    "last_source_reliability_info": state[icao].get("last_source_reliability_info"),
+                    "verification_counters": state[icao].get("verification_counters"),
+                    "last_verification_row_id": state[icao].get("last_verification_row_id"),
+                    "last_verification_date": state[icao].get("last_verification_date"),
                 }
+        data = _merge_saved_day_max_floor(data)
+        _update_day_max_floor_file(data)
         with open(DAY_STATE_FILE, 'w') as f:
             json.dump(data, f)
     except Exception as e:
@@ -929,6 +1344,305 @@ def _json_safe(value):
         return {str(k): _json_safe(v) for k, v in value.items()}
     return value
 
+
+def _get_wu_history_confirm(icao):
+    try:
+        station_state = state.get(icao) or {}
+    except Exception:
+        return None
+    return station_state.get("last_wu_history_confirm")
+
+
+def _current_market_reference_state(icao, *, current_temp=None, day_max=None):
+    cfg = STATIONS[icao]
+    st = state.get(icao) or {}
+    forecast_decision = get_forecast_decision(icao)
+    resolution_guard = build_resolution_guard(
+        cfg,
+        decision_source=(forecast_decision or {}).get("source"),
+        closeout_mode=bool((st.get("last_temperature_contract") or {}).get("closeout_mode")),
+        locked=bool((forecast_decision or {}).get("locked")),
+        history_confirm=_get_wu_history_confirm(icao),
+    )
+    market_reference = build_market_reference_point(
+        st,
+        resolution_mode=resolution_guard.get("resolution_mode"),
+    )
+    truth_contract = build_temperature_truth_contract(
+        cfg,
+        st,
+        resolution_guard=resolution_guard,
+        market_reference=market_reference,
+        current_temp=current_temp,
+    )
+    reference_temp = market_reference.get("market_reference_max_c")
+    if reference_temp is None:
+        reference_temp = day_max if day_max is not None else current_temp
+    return {
+        "resolution_guard": resolution_guard,
+        "market_reference": market_reference,
+        "truth_contract": truth_contract,
+        "reference_temp": reference_temp,
+        "reference_outcome": get_outcome(reference_temp, icao) if reference_temp is not None else None,
+    }
+
+
+def _market_reference_compact_note(market_reference_state, *, day_max=None):
+    market_reference = (market_reference_state or {}).get("market_reference") or {}
+    truth_contract = (market_reference_state or {}).get("truth_contract") or {}
+    truth_note = build_temperature_truth_note(truth_contract, proxy_max_c=day_max)
+    if not truth_note:
+        return ""
+    return f" | {truth_note['compact']}"
+
+
+def _build_hot_market_signal_from_station(icao, *, snapshot=None):
+    st = state.get(icao) or {}
+    cfg = STATIONS.get(icao) or {}
+    snapshot = snapshot or st.get("last_signal_snapshot") or {}
+    now_utc = datetime.now(timezone.utc)
+    local_now = now_utc + timedelta(hours=cfg.get("utc_offset", 0))
+    truth_contract = st.get("last_temperature_truth_contract") or {}
+    return build_hot_market_signal(
+        current_temp_c=st.get("wu_temp") or st.get("pws_temp") or snapshot.get("current_temp"),
+        day_max_c=st.get("day_max"),
+        forecast_max_c=st.get("last_display_forecast") or st.get("predicted_max") or snapshot.get("predicted_max") or st.get("model_max_avg"),
+        market_reference_max_c=snapshot.get("market_reference_max_c"),
+        next_level_c=snapshot.get("next_level_target_c") or (st.get("last_temperature_contract") or {}).get("next_level_target_c"),
+        boundary_margin=snapshot.get("boundary_margin") or (st.get("last_edge_info") or {}).get("boundary_margin"),
+        edge_pct=snapshot.get("edge_pct") or (st.get("last_edge_info") or {}).get("edge_pct"),
+        market_prob=(st.get("last_edge_info") or {}).get("market_prob"),
+        confidence=snapshot.get("confidence") or st.get("confidence"),
+        truth_status=truth_contract.get("truth_status"),
+        alert_status=truth_contract.get("alert_status"),
+        decision_ladder=truth_contract.get("decision_ladder"),
+        temperature_phase=snapshot.get("temperature_phase") or (st.get("last_temperature_contract") or {}).get("temperature_phase"),
+        hours_to_peak=snapshot.get("hours_to_peak"),
+        resolution_guard_blocked=snapshot.get("resolution_guard_blocked"),
+        resolution_guard_reason=snapshot.get("resolution_guard_reason"),
+        odds_status=st.get("odds_status"),
+        local_hour=local_now.hour + local_now.minute / 60.0,
+        temp_history=st.get("temp_history", []),
+    )
+
+
+def _emit_preconfirmation_alert_if_needed(icao, *, hot_signal=None):
+    st = state.get(icao) or {}
+    cfg = STATIONS.get(icao) or {"name": icao}
+    hot_signal = hot_signal or _build_hot_market_signal_from_station(icao)
+    st["last_hot_market_signal"] = hot_signal
+
+    previous_state = st.get("last_pre_alert_state")
+    previous_signature = st.get("last_pre_alert_signature")
+    last_alert_ts = st.get("last_pre_alert_ts") or 0.0
+
+    current_state = str(hot_signal.get("pre_alert_state") or "none")
+    current_signature = hot_signal.get("pre_alert_signature")
+    if should_emit_preconfirmation_alert(
+        previous_signature,
+        previous_state,
+        hot_signal,
+        last_alert_ts=last_alert_ts,
+    ):
+        payload = build_preconfirmation_alert_payload(
+            city=cfg["name"],
+            signal=hot_signal,
+        )
+        if payload:
+            send_city_tg(
+                icao,
+                "\n".join(
+                    [
+                        payload["title"],
+                        payload["line"],
+                        payload["detail"],
+                        payload["truth_note"],
+                    ]
+                ),
+            )
+            st["last_pre_alert_ts"] = time.time()
+
+    if current_state == "none":
+        st["last_pre_alert_state"] = "none"
+        st["last_pre_alert_signature"] = None
+        return
+
+    st["last_pre_alert_state"] = current_state
+    st["last_pre_alert_signature"] = current_signature
+
+
+def _ordered_station_poll_icaos():
+    ranked = []
+    for index, icao in enumerate(STATIONS):
+        hot_signal = _build_hot_market_signal_from_station(icao)
+        state[icao]["last_hot_market_signal"] = hot_signal
+        ranked.append(
+            (
+                -(int(hot_signal.get("priority_score") or 0)),
+                index,
+                icao,
+            )
+        )
+    ranked.sort()
+    return [icao for _, _, icao in ranked]
+
+
+def _run_hot_market_fast_pass(last_trade_feed_payload, cycle_started_at):
+    hot_rows = sorted(
+        [
+            row for row in list((last_trade_feed_payload or {}).get("cities") or [])
+            if row.get("icao") in STATIONS
+            and (
+                row.get("hot_market_tier") in {"hot", "warm"}
+                or row.get("hot_market_watch_window_active")
+            )
+        ],
+        key=lambda row: (
+            0 if is_telegram_active_icao(row.get("icao")) else 1,
+            -(int(row.get("hot_market_priority_score") or 0)),
+            0 if row.get("hot_market_tier") == "hot" else 1,
+            str(row.get("icao") or ""),
+        ),
+    )
+    if not hot_rows:
+        return False
+
+    max_extra_passes = 2
+    pass_count = 0
+    updated = False
+    hottest_interval = min(int(row.get("hot_market_poll_interval_sec") or POLL_INTERVAL) for row in hot_rows)
+
+    while pass_count < max_extra_passes:
+        remaining = (cycle_started_at + POLL_INTERVAL) - time.time()
+        if remaining <= hottest_interval:
+            break
+        time.sleep(max(5, min(hottest_interval, remaining - 5)))
+        for row in hot_rows[:5]:
+            icao = row.get("icao")
+            if icao not in STATIONS:
+                continue
+            st = state.get(icao) or {}
+            last_processed = st.get("runtime_last_processed_at")
+            if last_processed:
+                try:
+                    processed_dt = datetime.fromisoformat(str(last_processed))
+                    if processed_dt.tzinfo is None:
+                        processed_dt = processed_dt.replace(tzinfo=timezone.utc)
+                    if (datetime.now(timezone.utc) - processed_dt).total_seconds() < max(15, hottest_interval - 5):
+                        continue
+                except Exception:
+                    pass
+            should_fast_refresh_odds = bool(
+                row.get("hot_market_watch_window_active")
+                or row.get("hot_market_tier") == "hot"
+                or st.get("odds_status") in {"cached_context_only", "fetch_failed"}
+                or not st.get("live_odds")
+            )
+            if should_fast_refresh_odds:
+                try:
+                    last_checked = st.get("odds_last_checked_at")
+                    if last_checked is None:
+                        force_refresh = True
+                    else:
+                        if getattr(last_checked, "tzinfo", None) is None:
+                            last_checked = last_checked.replace(tzinfo=timezone.utc)
+                        force_refresh = (datetime.now(timezone.utc) - last_checked).total_seconds() >= max(
+                            10,
+                            int(row.get("hot_market_poll_interval_sec") or POLL_INTERVAL) - 5,
+                        )
+                    if force_refresh:
+                        fetch_live_odds(icao, force=True)
+                except Exception:
+                    pass
+            result = poll_station(icao) or {}
+            if result.get("status") in {"fresh", "partial"}:
+                updated = True
+        pass_count += 1
+    return updated
+
+
+def _process_wu_market_reference_updates():
+    for icao, cfg in STATIONS.items():
+        st = state.get(icao) or {}
+        confirm_entry = st.get("last_wu_history_confirm") or {}
+        previous_bucket = st.get("last_wu_source_signal_bucket")
+        previous_status = st.get("last_wu_source_signal_status")
+        previous_divergence_status = st.get("last_temperature_divergence_status")
+        previous_divergence_signature = st.get("last_temperature_divergence_signature")
+        market_reference = build_market_reference_point(
+            st,
+            resolution_mode="wu_daily_history_finalized" if cfg.get("wu_location") else None,
+        )
+        st["last_market_reference_info"] = market_reference
+
+        if not cfg.get("wu_location"):
+            continue
+
+        current_bucket = market_reference.get("market_reference_bucket")
+        current_status = confirm_entry.get("confirm_status")
+        current_max = market_reference.get("market_reference_max_c")
+        if current_bucket is not None:
+            st["last_wu_source_signal_bucket"] = current_bucket
+        if current_status:
+            st["last_wu_source_signal_status"] = current_status
+        if current_max is not None:
+            st["last_wu_source_signal_max_c"] = current_max
+
+        truth_contract = build_temperature_truth_contract(
+            cfg,
+            st,
+            market_reference=market_reference,
+            current_temp=st.get("wu_temp"),
+        )
+        divergence_alert = build_temperature_divergence_alert(
+            truth_contract,
+            proxy_max_c=st.get("day_max"),
+        )
+        if divergence_alert:
+            st["last_temperature_divergence_status"] = divergence_alert["divergence_status"]
+            st["last_temperature_divergence_signature"] = divergence_alert["signature"]
+            if should_emit_temperature_divergence_alert(
+                previous_divergence_signature,
+                previous_divergence_status,
+                divergence_alert,
+            ):
+                st["last_temperature_divergence_alert_ts"] = time.time()
+                detail = divergence_alert.get("detail") or ""
+                detail_block = f"{detail}\n" if detail else ""
+                send_city_tg(
+                    icao,
+                    f"⚠️ <b>{cfg['name']} | SOURCE DIVERGENCE</b>\n"
+                    f"{divergence_alert['headline']}\n"
+                    f"{detail_block}"
+                    f"{divergence_alert['status_line']}\n"
+                    "Это не hard MAX confirm и не финальный рыночный резолв."
+                )
+        else:
+            st["last_temperature_divergence_status"] = None
+            st["last_temperature_divergence_signature"] = None
+
+        if not should_emit_wu_source_update_alert(previous_bucket, previous_status, confirm_entry):
+            continue
+
+        proxy_day_max = st.get("day_max")
+        proxy_text = (
+            f"{float(proxy_day_max):.1f}°C → {get_outcome(float(proxy_day_max), icao)}"
+            if proxy_day_max is not None
+            else "нет proxy MAX"
+        )
+        market_text = (
+            f"{float(current_max):.1f}°C → {int(current_bucket)}°C"
+            if current_max is not None and current_bucket is not None
+            else "нет settlement-source max"
+        )
+        send_city_tg(
+            icao,
+            f"🧭 <b>{cfg['name']} | WU SOURCE UPDATE</b>\n"
+            f"WU daily summary теперь показывает: <b>{market_text}</b>\n"
+            f"Прокси MAX бота: <b>{proxy_text}</b>\n"
+            "Это market-aligned update с settlement source, но день ещё открыт — финальный резолв не подтверждён."
+        )
+
 def build_backtest_snapshot_row(icao, now_utc=None):
     now_utc = now_utc or datetime.now(timezone.utc)
     cfg = STATIONS[icao]
@@ -940,12 +1654,18 @@ def build_backtest_snapshot_row(icao, now_utc=None):
     current_temp, _ = get_temp(d) if d else (None, None)
     if st.get("wu_temp") is not None:
         current_temp = float(st["wu_temp"])
-    current_outcome_ref = st.get("day_max") if st.get("day_max") is not None else current_temp
+    market_reference_state = _current_market_reference_state(
+        icao,
+        current_temp=current_temp,
+        day_max=st.get("day_max"),
+    )
     odds = st.get("live_odds") or {}
     predicted_outcome = get_outcome(final_max, icao) if final_max is not None else None
     predicted_key = predicted_outcome.replace("°C", "") if predicted_outcome else None
     snapshot = st.get("last_signal_snapshot") or {}
     best_snapshot = st.get("best_signal_snapshot") or {}
+    resolution_guard = market_reference_state["resolution_guard"]
+    market_reference = market_reference_state["market_reference"]
 
     return {
         "schema_version": 1,
@@ -970,7 +1690,17 @@ def build_backtest_snapshot_row(icao, now_utc=None):
         "observed": {
             "day_max": _safe_round(st.get("day_max"), 1),
             "day_max_time_local": st.get("day_max_time_local"),
-            "current_outcome": get_outcome(current_outcome_ref, icao) if current_outcome_ref is not None else None,
+            "peak_lock_first_local": st.get("peak_lock_first_local"),
+            "current_outcome": market_reference_state["reference_outcome"],
+            "market_reference_max": _safe_round(market_reference.get("market_reference_max_c"), 1),
+            "market_reference_bucket": market_reference.get("market_reference_bucket"),
+            "market_reference_source": market_reference.get("market_reference_source"),
+            "market_reference_status": market_reference.get("market_reference_status"),
+            "temperature_truth_max": _safe_round(market_reference_state["truth_contract"].get("canonical_max_c"), 1),
+            "temperature_truth_status": market_reference_state["truth_contract"].get("canonical_status"),
+            "temperature_truth_contract_status": market_reference_state["truth_contract"].get("truth_status"),
+            "temperature_decision_ladder": market_reference_state["truth_contract"].get("decision_ladder"),
+            "temperature_source_divergence_status": market_reference_state["truth_contract"].get("source_divergence_status"),
         },
         "forecast": {
             "final_max": _safe_round(final_max, 1),
@@ -978,6 +1708,10 @@ def build_backtest_snapshot_row(icao, now_utc=None):
             "confidence": (forecast_decision or {}).get("confidence") or st.get("confidence"),
             "source": (forecast_decision or {}).get("source"),
             "locked": bool((forecast_decision or {}).get("locked")),
+            "resolution_mode": resolution_guard.get("resolution_mode"),
+            "resolution_status": resolution_guard.get("status"),
+            "resolution_guard_blocked": bool(resolution_guard.get("action_blocked")),
+            "resolution_guard_reason": resolution_guard.get("reason"),
             "raw_forecast": _safe_round((forecast_decision or {}).get("raw_forecast"), 1),
             "model_ref": _safe_round((forecast_decision or {}).get("model_ref"), 1),
             "safety_status": (forecast_decision or {}).get("safety_status"),
@@ -1006,9 +1740,13 @@ def build_backtest_snapshot_row(icao, now_utc=None):
             "consensus_score": _safe_round((st.get("last_consensus_info") or {}).get("score"), 3),
             "nowcast_status": (st.get("last_nowcast_info") or {}).get("status"),
             "boundary_risk_status": (st.get("last_boundary_risk_info") or {}).get("status"),
+            "day_state": (st.get("last_day_state_info") or {}).get("state"),
+            "day_state_bias": (st.get("last_day_state_info") or {}).get("trading_bias"),
             "last_signal": snapshot,
             "best_signal": best_snapshot,
         },
+        "source_qc": _json_safe(st.get("last_source_qc_info") or {}),
+        "source_reliability": _json_safe(st.get("last_source_reliability_info") or {}),
     }
 
 def write_backtest_snapshot(now_utc=None):
@@ -1022,6 +1760,260 @@ def write_backtest_snapshot(now_utc=None):
                 f.write(json.dumps(_json_safe(row), ensure_ascii=False, separators=(",", ":")) + "\n")
     return path, len(rows)
 
+
+def build_source_verification_row(icao, log_entry, now_utc=None):
+    return build_runtime_source_verification_row(
+        icao=icao,
+        cfg=STATIONS[icao],
+        state_row=state[icao],
+        log_entry=log_entry,
+        now_utc=now_utc,
+    )
+
+
+def _build_station_closeout_log_entry(icao, *, date_local, day_max, predicted):
+    st = state[icao]
+    date_text = str(date_local or "")
+    try:
+        day_dt = datetime.strptime(date_text, "%Y-%m-%d")
+        weekday = day_dt.weekday()
+        month = day_dt.month
+    except Exception:
+        weekday = None
+        month = None
+
+    error = None
+    if day_max is not None and predicted is not None:
+        try:
+            error = float(day_max) - float(predicted)
+        except (TypeError, ValueError):
+            error = None
+
+    log_entry = {
+        "date": date_text or None,
+        "weekday": weekday,
+        "month": month,
+        "actual_peak_local": st.get("day_max_time_local"),
+        "actual_peak_last_uptick_local": st.get("day_max_time_local"),
+        "actual_peak_closeout_local": st.get("peak_lock_first_local"),
+        "confidence": st.get("confidence"),
+        "model_range": list(st.get("model_max_range") or []),
+        "model_maxes": {k: round(v, 1) for k, v in st.get("model_maxes", {}).items()},
+        "cloud_cover": st.get("_last_cloud_cover"),
+        "humidity": st.get("_last_humidity"),
+        "used_taf_tx": st.get("_last_used_taf_tx", False),
+        "decision": (st.get("last_decision_info") or {}).get("decision"),
+        "decision_reason": (st.get("last_decision_info") or {}).get("reason"),
+        "decision_score": (st.get("last_decision_info") or {}).get("score"),
+        "edge_pct": ((st.get("last_edge_info") or {}).get("edge_pct")),
+        "contract_label": ((st.get("last_edge_info") or {}).get("contract_label")),
+        "boundary_margin": ((st.get("last_edge_info") or {}).get("boundary_margin")),
+        "anomaly": ((st.get("last_anomaly_info") or {}).get("anomaly")),
+        "percentile": ((st.get("last_anomaly_info") or {}).get("percentile")),
+        "anomaly_rarity": ((st.get("last_anomaly_info") or {}).get("rarity")),
+        "consensus_status": ((st.get("last_consensus_info") or {}).get("status")),
+        "consensus_score": ((st.get("last_consensus_info") or {}).get("score")),
+        "consensus_delta": ((st.get("last_consensus_info") or {}).get("delta_from_consensus")),
+        "nowcast_status": ((st.get("last_nowcast_info") or {}).get("status")),
+        "nowcast_score": ((st.get("last_nowcast_info") or {}).get("score")),
+        "boundary_risk_status": ((st.get("last_boundary_risk_info") or {}).get("status")),
+        "boundary_risk_score": ((st.get("last_boundary_risk_info") or {}).get("score")),
+        "boundary_risk_summary": ((st.get("last_boundary_risk_info") or {}).get("summary")),
+        "day_state": ((st.get("last_day_state_info") or {}).get("state")),
+        "day_state_bias": ((st.get("last_day_state_info") or {}).get("trading_bias")),
+        "last_signal_time_utc": ((st.get("last_signal_snapshot") or {}).get("timestamp_utc")),
+        "last_signal_source": ((st.get("last_signal_snapshot") or {}).get("source")),
+        "last_signal_decision": ((st.get("last_signal_snapshot") or {}).get("decision")),
+        "last_signal_reason": ((st.get("last_signal_snapshot") or {}).get("decision_reason")),
+        "last_signal_score": ((st.get("last_signal_snapshot") or {}).get("decision_score")),
+        "last_signal_edge_pct": ((st.get("last_signal_snapshot") or {}).get("edge_pct")),
+        "last_signal_contract": ((st.get("last_signal_snapshot") or {}).get("contract_label")),
+        "best_signal_time_utc": ((st.get("best_signal_snapshot") or {}).get("timestamp_utc")),
+        "best_signal_source": ((st.get("best_signal_snapshot") or {}).get("source")),
+        "best_signal_decision": ((st.get("best_signal_snapshot") or {}).get("decision")),
+        "best_signal_reason": ((st.get("best_signal_snapshot") or {}).get("decision_reason")),
+        "best_signal_score": ((st.get("best_signal_snapshot") or {}).get("decision_score")),
+        "best_signal_edge_pct": ((st.get("best_signal_snapshot") or {}).get("edge_pct")),
+        "best_signal_contract": ((st.get("best_signal_snapshot") or {}).get("contract_label")),
+        "decision_timeline": list((st.get("decision_timeline") or [])[-20:]),
+    }
+    if day_max is not None:
+        log_entry["real_max"] = round(float(day_max), 1)
+    if predicted is not None:
+        log_entry["predicted_max"] = round(float(predicted), 1)
+    if error is not None:
+        log_entry["error"] = round(error, 1)
+    taf_info = st.get("last_taf_info") or {}
+    if taf_info.get("tx") is not None:
+        log_entry["taf_tx"] = taf_info.get("tx")
+    return log_entry
+
+
+def _finalize_station_local_day(icao, *, date_local, now_utc=None, reason="rollover"):
+    st = state[icao]
+    now_utc = now_utc or datetime.now(timezone.utc)
+    target_date = str(date_local or "").strip()
+    if not target_date:
+        return None
+
+    source_qc = st.get("last_source_qc_info") or {}
+    if source_qc.get("taf_present") is False:
+        taf_state = "taf_missing"
+    elif source_qc.get("taf_parse_ok") is False:
+        taf_state = "taf_parse_failed"
+    elif source_qc.get("taf_window_alignment_flag") is False:
+        taf_state = "taf_unaligned"
+    elif source_qc:
+        taf_state = "taf_ready"
+    else:
+        taf_state = "taf_unknown"
+
+    audit_base = {
+        "timestamp_utc": now_utc.isoformat(timespec="seconds"),
+        "icao": icao,
+        "date_local": target_date,
+        "reason": reason,
+        "has_day_max": st.get("day_max") is not None,
+        "has_signal_snapshot": bool(st.get("last_signal_snapshot")),
+        "has_temperature_contract": bool(st.get("last_temperature_contract")),
+        "has_source_qc": bool(source_qc),
+        "temperature_phase": (st.get("last_temperature_contract") or {}).get("temperature_phase"),
+        "closeout_mode": bool((st.get("last_temperature_contract") or {}).get("closeout_mode")),
+        "consensus_status": ((st.get("last_consensus_info") or {}).get("status")),
+        "nowcast_state": ((st.get("last_nowcast_info") or {}).get("status")) or "missing",
+        "day_state": ((st.get("last_day_state_info") or {}).get("state")),
+        "taf_state": taf_state,
+        "taf_present": source_qc.get("taf_present"),
+        "taf_parse_ok": source_qc.get("taf_parse_ok"),
+        "taf_window_alignment_flag": source_qc.get("taf_window_alignment_flag"),
+        "taf_used_tx": st.get("_last_used_taf_tx", False),
+    }
+
+    if st.get("last_verification_date") == target_date:
+        append_closeout_audit_row(
+            {
+                **audit_base,
+                "audit_status": "skip_already_finalized",
+                "skip_reason": "verification_row_already_exists",
+                "verification_row_id": st.get("last_verification_row_id"),
+            }
+        )
+        return None
+
+    day_max = st.get("day_max")
+    predicted = get_forecast_value(icao)
+    if predicted is None:
+        predicted = st.get("model_max_avg")
+    audit_base["has_predicted"] = predicted is not None
+    try:
+        audit_base["day_max"] = None if day_max is None else round(float(day_max), 1)
+    except (TypeError, ValueError):
+        audit_base["day_max"] = None
+    try:
+        audit_base["predicted_max"] = None if predicted is None else round(float(predicted), 1)
+    except (TypeError, ValueError):
+        audit_base["predicted_max"] = None
+
+    has_closeout_payload = any(
+        value is not None
+        for value in (
+            day_max,
+            predicted,
+            st.get("last_signal_snapshot"),
+            st.get("last_temperature_contract"),
+            st.get("last_source_qc_info"),
+        )
+    )
+    if not has_closeout_payload:
+        append_closeout_audit_row(
+            {
+                **audit_base,
+                "audit_status": "skip_missing_payload",
+                "skip_reason": "no_closeout_payload",
+            }
+        )
+        print(f"  ℹ️ {icao} verification skip for {target_date}: нет payload ({reason})")
+        return None
+
+    closeout_guard = build_closeout_truth_path_guard(
+        day_max=day_max,
+        last_signal=st.get("last_signal_snapshot"),
+        truth_contract=st.get("last_temperature_truth_contract"),
+    )
+    audit_base.update(
+        {
+            "truth_path_guard_status": closeout_guard.get("status"),
+            "truth_path_guard_reference_max": closeout_guard.get("reference_max_c"),
+            "truth_path_guard_reference_delta": closeout_guard.get("reference_delta_c"),
+            "truth_path_guard_reference_field": closeout_guard.get("reference_field"),
+        }
+    )
+    if not closeout_guard.get("allowed", True):
+        append_closeout_audit_row(
+            {
+                **audit_base,
+                "audit_status": closeout_guard.get("status"),
+                "skip_reason": closeout_guard.get("reason"),
+            }
+        )
+        print(
+            f"  🛑 {icao} verification blocked for {target_date}: "
+            f"{closeout_guard.get('reason')} "
+            f"(day_max={day_max}, reference={closeout_guard.get('reference_max_c')}, "
+            f"delta={closeout_guard.get('reference_delta_c')})"
+        )
+        return None
+
+    log_entry = _build_station_closeout_log_entry(
+        icao,
+        date_local=target_date,
+        day_max=day_max,
+        predicted=predicted,
+    )
+    verification_row = build_source_verification_row(icao, log_entry, now_utc=now_utc)
+    verification_row["row_id"] = verification_row.get("row_id") or f"live:{target_date}:{icao}"
+    row_id = append_source_verification_row(verification_row)
+    verification_row["row_id"] = row_id
+    st["last_verification_row_id"] = row_id
+    st["last_verification_date"] = target_date
+    st["verification_counters"] = update_verification_counters(
+        st.get("verification_counters"),
+        verification_row,
+    )
+    append_closeout_audit_row(
+        {
+            **audit_base,
+            "audit_status": "finalized",
+            "skip_reason": None,
+            "verification_row_id": row_id,
+            "verification_quality_grade": verification_row.get("verification_quality_grade"),
+            "taf_support_state": verification_row.get("taf_support_state"),
+            "taf_support_flag": verification_row.get("taf_support_flag"),
+            "nowcast_support_state": verification_row.get("nowcast_support_state"),
+            "nowcast_hit_flag": verification_row.get("nowcast_hit_flag"),
+            "nowcast_false_alarm_flag": verification_row.get("nowcast_false_alarm_flag"),
+        }
+    )
+    st["stats_log"].append(log_entry)
+    st["last_source_reliability_info"] = build_source_reliability_profile(
+        stats_log=st.get("stats_log"),
+        source_qc_history=st.get("source_qc_history"),
+        verification_counters=st.get("verification_counters"),
+    )
+    if day_max is not None and predicted is not None:
+        error = float(day_max) - float(predicted)
+        print(
+            f"  📊 {icao} статистика за день ({target_date}): реально={day_max:.1f}°C, "
+            f"прогноз={predicted:.1f}°C, ошибка={error:+.1f}°C, clouds={log_entry.get('cloud_cover')}"
+        )
+    else:
+        print(
+            f"  📊 {icao} verification row ({target_date}) сохранён как partial "
+            f"(real={day_max}, forecast={predicted}, reason={reason})"
+        )
+    save_stats_log(state)
+    return verification_row
+
 # ─────────────────────────────────────────────────────────
 # СОСТОЯНИЕ
 # ─────────────────────────────────────────────────────────
@@ -1030,10 +2022,19 @@ state = {icao: {
     "day_max":          None,
     "day_max_time_local": None,
     "day_max_hour_local": None,
+    "peak_lock_first_local": None,
+    "peak_lock_first_hour_local": None,
     "day_max_time_unknown": False,
+    "day_state_date":   None,
     "last_metar_raw":   "",
     "last_metar":       None,
+    "last_good_metar_raw": "",
+    "last_good_metar":  None,
+    "last_good_metar_source": None,
+    "last_good_metar_at": None,
     "last_taf_raw":     "",
+    "last_taf_info":    None,
+    "taf_updated_at":   None,
     "metar_age_min":    None,   # возраст METAR в минутах
     "metar_time_utc":   None,   # время последнего METAR (строка HH:MM)
     "alerted":          set(),
@@ -1051,15 +2052,23 @@ state = {icao: {
     # Котировки Polymarket (обновляются каждые 15 мин)
     "live_odds":        {},
     "odds_updated_at":  None,
+    "odds_status":      "unknown",
+    "odds_context_status": None,
+    "odds_last_checked_at": None,
+    "odds_last_error":  None,
+    "odds_context_quotes": {},
+    "odds_context_updated_at": None,
     "polymarket_url":   "",   # актуальный URL (заполняется при первом fetch_live_odds)
     "pws_temp":         None, # температура с частной PWS станции
     "pws_time":         None, # время последнего обновления PWS
-    "wu_temp":          None, # температура WU (источник резолюции, целое число)
+    "wu_temp":          None, # live WU temp for the resolution station; not a finalized daily high
     "wu_time_utc":      None, # время последнего WU наблюдения
     "last_wu_obs":      None, # расширенный WU snapshot для external nowcast
     # Полный прогноз (влажность, UV, радиация, облачность, осадки)
     "forecast_full":    None,   # dict hourly+daily от Open-Meteo (forecast_days=2)
+    "forecast_loaded_at": None,
     "satellite_radiation": None, # dict от Open-Meteo Satellite Radiation API
+    "satellite_loaded_at": None,
     "last_satellite_info": None,
     # Исторические статистики (10 лет) для этой даты
     "hist_stats":       None,   # {"mean": X, "std": Y, "years": [...]}
@@ -1092,13 +2101,42 @@ state = {icao: {
     "last_nowcast_info":  None,
     "last_boundary_risk_info": None,
     "last_regime_info":   None,
+    "last_day_state_info": None,
+    "last_time_of_day_info": None,
+    "last_temperature_contract": None,
+    "last_source_qc_info": None,
+    "last_source_reliability_info": None,
+    "source_qc_history": [],
+    "verification_counters": {},
+    "last_verification_row_id": None,
+    "last_verification_date": None,
     "last_early_warning_info": None,
     "last_upstream_info": None,
     "last_airport_truth_info": None,
     "last_trajectory_info": None,
     "last_signal_snapshot": None,
     "best_signal_snapshot": None,
+    "last_temperature_divergence_status": None,
+    "last_temperature_divergence_signature": None,
+    "last_temperature_divergence_alert_ts": 0.0,
+    "last_pre_alert_state": None,
+    "last_pre_alert_signature": None,
+    "last_pre_alert_ts": 0.0,
+    "last_hot_market_signal": None,
     "decision_timeline": [],
+    "runtime_last_attempt_at": None,
+    "runtime_last_success_at": None,
+    "runtime_last_processed_at": None,
+    "runtime_last_published_at": None,
+    "runtime_status": "unknown",
+    "runtime_publish_status": "unknown",
+    "runtime_publish_eligible": False,
+    "model_cycle_updated_at": None,
+    "runtime_last_error": None,
+    "runtime_last_error_stage": None,
+    "runtime_last_detail": None,
+    "runtime_updated_sources": [],
+    "last_moscow_live_archive_status": None,
 } for icao in STATIONS}
 
 # ЗАГРУЖАЕМ ИСТОРИЮ ИЗ ФАЙЛА
@@ -1114,7 +2152,205 @@ bot_state = {
     "last_summary_ts":  0,
     "startup_ts":       0,      # устанавливается в main() (для вычисления uptime)
     "odds_api_cooldown_until": 0.0,
+    "recent_update_ids": deque(maxlen=500),
+    "recent_update_id_set": set(),
+    "recent_callback_ids": deque(maxlen=500),
+    "recent_callback_id_set": set(),
+    "recent_callback_actions": {},
+    "runtime_sources": {},
+    "runtime_cycle": {},
+    "runtime_alerts": {},
+    "last_successful_cycle_at": None,
 }
+
+_process_lock_handle = None
+
+
+def get_station_local_day(icao, now_utc=None):
+    cfg = STATIONS[icao]
+    if now_utc is None:
+        now_utc = datetime.now(timezone.utc)
+    dynamic_offset = get_current_utc_offset(cfg["tz"])
+    offset = dynamic_offset if dynamic_offset is not None else cfg["utc_offset"]
+    return (now_utc + timedelta(hours=offset)).strftime("%Y-%m-%d"), offset
+
+
+def reset_station_day_tracking(icao, local_today=None, persist=True):
+    st = state[icao]
+    if local_today is None:
+        local_today, _ = get_station_local_day(icao)
+
+    st["day_max"] = None
+    st["day_max_time_local"] = None
+    st["day_max_hour_local"] = None
+    st["peak_lock_first_local"] = None
+    st["peak_lock_first_hour_local"] = None
+    st["day_max_time_unknown"] = False
+    st["day_state_date"] = local_today
+    st["alerted"] = set()
+    st["_last_used_taf_tx"] = False
+    st["last_boundary_risk_info"] = None
+    st["last_day_state_info"] = None
+    st["last_time_of_day_info"] = None
+    st["last_temperature_contract"] = None
+    st["last_signal_snapshot"] = None
+    st["best_signal_snapshot"] = None
+    st["decision_timeline"] = []
+
+    if persist:
+        save_day_state()
+
+
+def ensure_station_day_state_current(icao, now_utc=None):
+    local_today, offset = get_station_local_day(icao, now_utc=now_utc)
+    st = state[icao]
+    saved_date = st.get("day_state_date")
+    if saved_date == local_today:
+        _apply_saved_day_max_floor_to_state(icao, local_today)
+        return False
+
+    old_max = st.get("day_max")
+    old_time = st.get("day_max_time_local")
+    if saved_date:
+        _finalize_station_local_day(
+            icao,
+            date_local=saved_date,
+            now_utc=now_utc,
+            reason="ensure_station_day_state_current",
+        )
+        bias = compute_systematic_bias(icao)
+        st["systematic_bias"] = bias
+        if abs(bias) > 0.1:
+            print(f"  🔧 {icao} систематический bias (EWMA): {bias:+.2f}°C (будет добавлен к прогнозам)")
+    reset_station_day_tracking(icao, local_today=local_today, persist=True)
+    old_max_str = f"{old_max:.1f}°C" if old_max is not None else "—"
+    old_time_str = f" в {old_time}" if old_time else ""
+    print(
+        f"  🔄 {icao} авто-сброс day_max: {saved_date or 'unknown'} → {local_today} "
+        f"(старый MAX {old_max_str}{old_time_str}, offset={offset:+.1f}h)"
+    )
+    return True
+
+
+def _append_moscow_live_archive_if_needed(icao):
+    if icao != "UUWW":
+        return None
+    try:
+        result = append_moscow_live_archive_row(cfg=STATIONS[icao], station_state=state[icao])
+        state[icao]["last_moscow_live_archive_status"] = result
+        return result
+    except Exception as exc:
+        state[icao]["last_moscow_live_archive_status"] = {
+            "status": "error",
+            "reason": str(exc),
+        }
+        print(f"  [Moscow live archive] {exc}")
+        return None
+
+
+def ensure_single_instance():
+    global _process_lock_handle
+    lock_path = str(PROCESS_LOCK_FILE)
+    pid_path = str(PROCESS_PID_FILE)
+
+    handle = open(lock_path, "w", encoding="utf-8")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        try:
+            existing_pid = PROCESS_PID_FILE.read_text(encoding="utf-8").strip()
+        except Exception:
+            existing_pid = "unknown"
+        print(f"  ⚠️ Бот уже запущен в другом процессе (PID: {existing_pid})")
+        handle.close()
+        raise SystemExit(1)
+
+    handle.seek(0)
+    handle.truncate()
+    handle.write(str(os.getpid()))
+    handle.flush()
+    _process_lock_handle = handle
+    try:
+        PROCESS_PID_FILE.write_text(str(os.getpid()), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def release_single_instance():
+    global _process_lock_handle
+    try:
+        PROCESS_PID_FILE.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+    if _process_lock_handle is None:
+        return
+
+    try:
+        fcntl.flock(_process_lock_handle.fileno(), fcntl.LOCK_UN)
+    except Exception:
+        pass
+    try:
+        _process_lock_handle.close()
+    except Exception:
+        pass
+    _process_lock_handle = None
+
+
+atexit.register(release_single_instance)
+
+
+def should_process_telegram_update(update_id):
+    try:
+        update_id = int(update_id)
+    except Exception:
+        return True
+
+    recent_ids = bot_state.setdefault("recent_update_ids", deque(maxlen=500))
+    recent_id_set = bot_state.setdefault("recent_update_id_set", set())
+    if update_id in recent_id_set:
+        return False
+
+    if len(recent_ids) == recent_ids.maxlen:
+        oldest = recent_ids[0]
+        recent_id_set.discard(oldest)
+
+    recent_ids.append(update_id)
+    recent_id_set.add(update_id)
+    return True
+
+
+def should_process_callback_event(callback_id, chat_id, data, cooldown_sec=2.5):
+    try:
+        callback_id_str = str(callback_id or "")
+    except Exception:
+        callback_id_str = ""
+
+    recent_ids = bot_state.setdefault("recent_callback_ids", deque(maxlen=500))
+    recent_id_set = bot_state.setdefault("recent_callback_id_set", set())
+    recent_actions = bot_state.setdefault("recent_callback_actions", {})
+    now_ts = time.time()
+
+    if callback_id_str:
+        if callback_id_str in recent_id_set:
+            return False
+        if len(recent_ids) == recent_ids.maxlen:
+            oldest = recent_ids[0]
+            recent_id_set.discard(oldest)
+        recent_ids.append(callback_id_str)
+        recent_id_set.add(callback_id_str)
+
+    action_key = f"{chat_id}:{data}"
+    last_ts = float(recent_actions.get(action_key, 0.0) or 0.0)
+    recent_actions[action_key] = now_ts
+
+    stale_keys = [key for key, ts in recent_actions.items() if now_ts - float(ts) > 30.0]
+    for key in stale_keys:
+        recent_actions.pop(key, None)
+
+    if now_ts - last_ts < cooldown_sec:
+        return False
+    return True
 
 # Кэши внешних API для ускорения карточек и снижения задержек UI.
 _api_cache_lock = threading.Lock()
@@ -1130,16 +2366,25 @@ STALE_CACHE_MAX_AGE_SEC = 1800
 # СЕТЕВЫЕ ФУНКЦИИ
 # ─────────────────────────────────────────────────────────
 
-def fetch(url, timeout=15, retries=2, retry_delay=2):
+def fetch(url, timeout=15, retries=2, retry_delay=2, extra_headers=None, source="UnifiedHTTP"):
     return fetch_text(
         url,
         timeout=timeout,
         user_agent="PolymeteoUnified/4.0",
         accept="application/json, text/plain, */*",
+        extra_headers=extra_headers,
         retries=retries,
         retry_delay=retry_delay,
-        source="UnifiedHTTP",
+        source=source,
     )
+
+
+def _is_network_endpoint_degraded(endpoint):
+    try:
+        snapshot = get_network_health_snapshot()
+        return str(endpoint) in set(snapshot.get("degraded") or [])
+    except Exception:
+        return False
 
 
 def _decode_polymarket_events(raw):
@@ -1238,16 +2483,41 @@ def send_tg(msg, chat_id=None):
 
 
 def send_station_analysis_card(icao, chat_id=None, detailed=False):
-    msg = build_station_analysis(icao, detailed=detailed)
-    if detailed:
-        send_tg(msg, chat_id)
+    if not is_telegram_active_icao(icao):
+        if chat_id is not None:
+            send_tg(build_telegram_city_pause_notice(icao), chat_id)
         return
+    msg = build_station_analysis(icao, detailed=detailed)
+    keyboard_rows = []
+    keyboard_rows.append([
+        {"text": "🌍 Меню", "callback_data": "menu"},
+        {"text": "⬇️ Показать меню", "callback_data": "show_reply_menu"},
+    ])
+    keyboard = {"inline_keyboard": keyboard_rows}
+    tg_api("sendMessage", {
+        "chat_id": chat_id or TELEGRAM_CHAT_ID,
+        "text": msg,
+        "parse_mode": "HTML",
+        "reply_markup": keyboard,
+    })
 
-    cfg = STATIONS[icao]
+
+def send_tomorrow_analysis_card(icao, chat_id=None):
+    if not is_telegram_active_icao(icao):
+        if chat_id is not None:
+            send_tg(build_telegram_city_pause_notice(icao), chat_id)
+        return
+    msg = build_tomorrow_analysis(icao)
     keyboard = {
-        "inline_keyboard": [[
-            {"text": "🔎 Подробный разбор", "callback_data": f"details_{cfg['cmd']}"},
-        ]]
+        "inline_keyboard": [
+            [
+                {"text": "🔙 К выбору городов", "callback_data": "tomorrow"},
+            ],
+            [
+                {"text": "🌍 Меню", "callback_data": "menu"},
+                {"text": "⬇️ Показать меню", "callback_data": "show_reply_menu"},
+            ],
+        ]
     }
     tg_api("sendMessage", {
         "chat_id": chat_id or TELEGRAM_CHAT_ID,
@@ -1265,19 +2535,8 @@ def send_reply_keyboard(chat_id=None):
         "chat_id": chat_id or TELEGRAM_CHAT_ID,
         "text": "⬇️ Меню с городами доступно внизу чата",
         "reply_markup": {
-            "keyboard": [
-                [{"text": "🌍 Все города"}],
-                [{"text": "🇷🇺 Moscow"},    {"text": "🇮🇱 Tel Aviv"}, {"text": "🇹🇷 Istanbul"}, {"text": "🇬🇧 London"}],
-                [{"text": "🇨🇳 Shanghai"},   {"text": "🇯🇵 Tokyo"}, {"text": "🇩🇪 Munich"}],
-                [{"text": "🇫🇷 Paris"},      {"text": "🇵🇱 Warsaw"}, {"text": "🇳🇱 Amsterdam"}],
-                [{"text": "🇪🇸 Madrid"},      {"text": "🇹🇷 Ankara"}, {"text": "🇫🇮 Helsinki"}],
-                [{"text": "📊 Анализ"},     {"text": "📊 Статистика"}, {"text": "📈 Решения"}],
-                [{"text": "🔮 Завтра"}],
-                [{"text": "🔄 Обновить"}],
-                [{"text": "➖ Скрыть меню"}],
-            ],
+            "keyboard": build_reply_keyboard_rows(),
             "resize_keyboard": True,
-            "is_persistent": False,
             "one_time_keyboard": False,
             "input_field_placeholder": "Выберите город или действие",
         }
@@ -1286,9 +2545,19 @@ def send_reply_keyboard(chat_id=None):
 def hide_reply_keyboard(chat_id=None):
     tg_api("sendMessage", {
         "chat_id": chat_id or TELEGRAM_CHAT_ID,
-        "text": "Меню скрыто. Вернуть его можно командой /menu.",
+        "text": "Меню скрыто. Вернуть его можно кнопкой ниже или командой /menu.",
         "reply_markup": {
             "remove_keyboard": True,
+        }
+    })
+    tg_api("sendMessage", {
+        "chat_id": chat_id or TELEGRAM_CHAT_ID,
+        "text": "⬇️ Если понадобится, меню можно вернуть в один тап.",
+        "reply_markup": {
+            "inline_keyboard": [[
+                {"text": "⬇️ Показать меню", "callback_data": "show_reply_menu"},
+                {"text": "🌍 Меню", "callback_data": "menu"},
+            ]]
         }
     })
 
@@ -1297,7 +2566,7 @@ def send_menu(chat_id=None):
     user_time = (now_utc + timedelta(hours=USER_UTC_OFFSET)).strftime("%H:%M")
     lines = [f"🌍 <b>PolymeteoX | {user_time}</b>", "━━━━━━━━━━━━━━━━━━━━━━━━"]
 
-    for icao in STATIONS:
+    for icao in iter_ui_icaos():
         cfg = STATIONS[icao]
         st  = state[icao]
         d   = st["last_metar"]
@@ -1313,10 +2582,13 @@ def send_menu(chat_id=None):
         if wu_t is not None:
             temp = float(wu_t)
         dm = st["day_max"]
+        market_reference_state = _current_market_reference_state(icao, current_temp=temp, day_max=dm)
+        truth_contract = market_reference_state["truth_contract"]
+        outcome_label = temperature_truth_outcome_label(truth_contract)
 
         # Риск .5
         thrs    = cfg["alert_thresholds"]
-        ref_t   = dm if dm is not None else temp
+        ref_t   = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
         nearest = min(thrs, key=lambda x: abs(ref_t - x))
         dist    = abs(ref_t - nearest)
         r_ref = round_half_up(ref_t)
@@ -1325,11 +2597,11 @@ def send_menu(chat_id=None):
         mgn = (bnd - ref_t) if frac_ref < 0.5 else (ref_t - bnd)
         flt = (r_ref + 1) if frac_ref < 0.5 else (r_ref - 1)
         if mgn < 0.3:
-            dist_str = f"🚨 Исход: {r_ref}°C | -{mgn:.1f}°C до смены на {flt}°C"
+            dist_str = f"🚨 {outcome_label}: {r_ref}°C | -{mgn:.1f}°C до смены на {flt}°C"
         elif mgn < 0.6:
-            dist_str = f"⚠️ Исход: {r_ref}°C | запас {mgn:.1f}°C"
+            dist_str = f"⚠️ {outcome_label}: {r_ref}°C | запас {mgn:.1f}°C"
         else:
-            dist_str = f"✅ Исход: {r_ref}°C | запас {mgn:.1f}°C"
+            dist_str = f"✅ {outcome_label}: {r_ref}°C | запас {mgn:.1f}°C"
 
         # До закрытия
         local_now = now_utc + timedelta(hours=cfg["utc_offset"])
@@ -1344,6 +2616,7 @@ def send_menu(chat_id=None):
             close_str = f"⏰ {h_cl}ч {m_cl:02d}м до закрытия"
 
         dm_str = f"MAX <b>{dm:.1f}°C</b>" if dm is not None else "MAX —"
+        dm_str += _market_reference_compact_note(market_reference_state, day_max=dm)
 
         # Два прогноза: модель
         model_avg = st.get("model_max_avg")
@@ -1357,38 +2630,22 @@ def send_menu(chat_id=None):
     keyboard = {
         "inline_keyboard": [
             [
-                {"text": "🌍 Все города",    "callback_data": "all"},
+                {"text": "🌍 All active cities",    "callback_data": "all"},
             ],
-            [
-                {"text": "🇷🇺 Moscow",        "callback_data": "msk"},
-                {"text": "🇮🇱 Tel Aviv",      "callback_data": "tlv"},
-                {"text": "🇹🇷 Istanbul",      "callback_data": "ist"},
-            ],
-            [
-                {"text": "🇬🇧 London",        "callback_data": "lnd"},
-                {"text": "🇨🇳 Shanghai",      "callback_data": "sgh"},
-            ],
-            [
-                {"text": "🇯🇵 Tokyo",         "callback_data": "tky"},
-                {"text": "🇩🇪 Munich",        "callback_data": "muc"},
-                {"text": "🇫🇷 Paris",         "callback_data": "par"},
-            ],
-            [
-                {"text": "🇵🇱 Warsaw",        "callback_data": "war"},
-                {"text": "🇳🇱 Amsterdam",     "callback_data": "ams"},
-            ],
-            [
-                {"text": "🇪🇸 Madrid",        "callback_data": "mad"},
-                {"text": "🇹🇷 Ankara",        "callback_data": "ank"},
-                {"text": "🇫🇮 Helsinki",      "callback_data": "hel"},
-            ],
+            *build_inline_city_rows(),
             [
                 {"text": "🔮 Завтра",        "callback_data": "tomorrow"},
+                {"text": "🌙 Ночь Париж",    "callback_data": "parnight"},
+            ],
+            [
                 {"text": "🎯 Polymarket",     "callback_data": "polymarket"},
             ],
             [
                 {"text": "📊 Статистика",     "callback_data": "stats"},
                 {"text": "📈 Решения",        "callback_data": "performance"},
+            ],
+            [
+                {"text": "⬇️ Показать меню",   "callback_data": "show_reply_menu"},
             ],
             [
                 {"text": "🔄 Обновить",        "callback_data": "menu"},
@@ -1782,8 +3039,49 @@ def estimate_boundary_layer_m(hours_since_sunrise, lat, cloud_cover_pct):
 
     return int(base * lat_factor * cloud_factor)
 
-def compute_confidence(model_spread, factors, metar_age_min, has_metar):
-    return compute_forecast_confidence(model_spread, factors, metar_age_min, has_metar)
+def compute_confidence(
+    model_spread,
+    factors,
+    metar_age_min,
+    has_metar,
+    source_qc=None,
+    source_reliability=None,
+    city_code=None,
+    regime=None,
+):
+    return compute_forecast_confidence(
+        model_spread,
+        factors,
+        metar_age_min,
+        has_metar,
+        source_qc=source_qc,
+        source_reliability=source_reliability,
+        city_code=city_code,
+        regime=regime,
+    )
+
+
+def compute_confidence_compat(
+    model_spread,
+    factors,
+    metar_age_min,
+    has_metar,
+    **kwargs,
+):
+    try:
+        signature = inspect.signature(compute_confidence)
+    except (TypeError, ValueError):
+        signature = None
+
+    if signature is None:
+        return compute_confidence(model_spread, factors, metar_age_min, has_metar, **kwargs)
+
+    parameters = signature.parameters
+    if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in parameters.values()):
+        return compute_confidence(model_spread, factors, metar_age_min, has_metar, **kwargs)
+
+    supported_kwargs = {key: value for key, value in kwargs.items() if key in parameters}
+    return compute_confidence(model_spread, factors, metar_age_min, has_metar, **supported_kwargs)
 
 def _round_forecast_value(value):
     if value is None:
@@ -1792,6 +3090,18 @@ def _round_forecast_value(value):
         return round(float(value), 1)
     except Exception:
         return None
+
+
+def _format_local_clock_hhmm(value):
+    if value is None:
+        return None
+    try:
+        total_minutes = int(round(float(value) * 60.0))
+    except Exception:
+        return None
+    hour = (total_minutes // 60) % 24
+    minute = total_minutes % 60
+    return f"{hour:02d}:{minute:02d}"
 
 def set_forecast_decision(
     icao,
@@ -1804,6 +3114,8 @@ def set_forecast_decision(
     raw_forecast=None,
     model_ref=None,
     weather_risks=None,
+    forecast_max=None,
+    display_tmax=None,
 ):
     """Сохраняет единый финальный прогноз, который должны использовать все блоки."""
     st = state[icao]
@@ -1826,6 +3138,8 @@ def set_forecast_decision(
 
     decision = {
         "final_max": final_value,
+        "forecast_max": _round_forecast_value(forecast_max if forecast_max is not None else final_value),
+        "display_tmax": _round_forecast_value(display_tmax if display_tmax is not None else final_value),
         "confidence": confidence_value,
         "source": source or "unknown",
         "locked": bool(locked),
@@ -1852,6 +3166,10 @@ def get_forecast_decision(icao, allow_fallback=True):
     st = state.get(icao, {})
     decision = st.get("forecast_decision")
     if decision and decision.get("final_max") is not None:
+        if decision.get("forecast_max") is None:
+            decision["forecast_max"] = decision.get("raw_forecast") or decision.get("final_max")
+        if decision.get("display_tmax") is None:
+            decision["display_tmax"] = decision.get("final_max")
         return decision
     if not allow_fallback:
         return None
@@ -1865,12 +3183,17 @@ def get_forecast_decision(icao, allow_fallback=True):
             if fallback_source is None:
                 fallback_source = field
     if fallback_values:
-        value = max(fallback_values)
+        factors = st.get("last_factors", {}) or {}
+        closeout_mode = bool(factors.get("past_peak") or factors.get("peak_locked"))
+        day_max_value = _round_forecast_value(st.get("day_max"))
+        value = day_max_value if closeout_mode and day_max_value is not None else max(fallback_values)
         return {
             "final_max": value,
+            "forecast_max": max(fallback_values),
+            "display_tmax": value,
             "confidence": st.get("confidence"),
-            "source": f"fallback:{fallback_source}",
-            "locked": fallback_source == "day_max",
+            "source": "fallback:closeout_daymax" if closeout_mode and day_max_value is not None else f"fallback:{fallback_source}",
+            "locked": closeout_mode or fallback_source == "day_max",
             "raw_forecast": _round_forecast_value(st.get("predicted_max")),
             "model_ref": _round_forecast_value(st.get("model_max_avg")),
             "safety_status": (st.get("last_safety_audit") or {}).get("status"),
@@ -1886,6 +3209,263 @@ def get_forecast_value(icao, allow_fallback=True):
         return None
     return decision.get("final_max")
 
+
+def _update_source_quality_state(
+    icao,
+    *,
+    nearby=None,
+    consensus_info=None,
+    nowcast_info=None,
+    day_state_info=None,
+    temperature_contract=None,
+    append_history=False,
+    cycle_utc=None,
+):
+    st = state[icao]
+    now_utc = datetime.now(timezone.utc)
+    dynamic_offset = get_current_utc_offset(STATIONS[icao]["tz"])
+    effective_offset = dynamic_offset if dynamic_offset is not None else STATIONS[icao]["utc_offset"]
+    local_hour = int((now_utc + timedelta(hours=effective_offset)).hour)
+    metar = st.get("last_metar") or {}
+    taf_raw = st.get("last_taf_raw") or ""
+    taf_parsed = st.get("last_taf_info")
+    if taf_raw and not taf_parsed:
+        taf_parsed = parse_taf(taf_raw, icao)
+    contract = build_source_qc_contract(
+        cycle_utc=cycle_utc or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        icao=icao,
+        state_row=st,
+        metar=metar,
+        taf_raw=taf_raw,
+        taf_parsed=taf_parsed,
+        nearby=nearby or [],
+        consensus_info=consensus_info or st.get("last_consensus_info") or {},
+        nowcast_info=nowcast_info or st.get("last_nowcast_info") or {},
+        day_state_info=day_state_info or st.get("last_day_state_info") or {},
+        temperature_contract=temperature_contract or st.get("last_temperature_contract") or {},
+        local_hour=local_hour,
+    )
+    st["last_source_qc_info"] = contract
+    if append_history:
+        st["source_qc_history"] = update_source_qc_history(st.get("source_qc_history"), contract)
+    reliability = build_source_reliability_profile(
+        stats_log=st.get("stats_log"),
+        source_qc_history=st.get("source_qc_history"),
+        verification_counters=st.get("verification_counters"),
+    )
+    st["last_source_reliability_info"] = reliability
+    return contract, reliability
+
+
+def _ensure_source_quality_state(
+    icao,
+    *,
+    nearby=None,
+    consensus_info=None,
+    nowcast_info=None,
+    day_state_info=None,
+    temperature_contract=None,
+):
+    st = state[icao]
+    if st.get("last_source_qc_info") and st.get("last_source_reliability_info"):
+        return st.get("last_source_qc_info"), st.get("last_source_reliability_info")
+    return _update_source_quality_state(
+        icao,
+        nearby=nearby,
+        consensus_info=consensus_info,
+        nowcast_info=nowcast_info,
+        day_state_info=day_state_info,
+        temperature_contract=temperature_contract,
+        append_history=False,
+    )
+
+
+def _build_temperature_display_contract(
+    *,
+    current_temp,
+    day_max,
+    forecast_max,
+    forecast_truth_max=None,
+    hours_to_peak,
+    past_peak,
+    peak_locked,
+    day_state_info=None,
+    metar_age_min=None,
+    taf_tx=None,
+    model_spread=None,
+    nowcast_info=None,
+    factors=None,
+    spread=None,
+    history_hint=None,
+    resolution_guard=None,
+):
+    day_state_info = day_state_info or {}
+    nowcast_info = nowcast_info or {}
+    factors = factors or {}
+    resolution_guard = resolution_guard or {}
+    candidate_forecast = _round_forecast_value(forecast_max)
+    raw_forecast = _round_forecast_value(forecast_truth_max if forecast_truth_max is not None else forecast_max)
+    observed_daymax = _round_forecast_value(day_max)
+    current_value = _round_forecast_value(current_temp)
+    raw_hours = None
+    if hours_to_peak is not None:
+        try:
+            raw_hours = max(0.0, float(hours_to_peak))
+        except Exception:
+            raw_hours = None
+
+    temperature_phase = str(day_state_info.get("temperature_phase") or "")
+    if not temperature_phase:
+        if past_peak:
+            temperature_phase = "past_peak"
+        elif peak_locked:
+            temperature_phase = "closing_day"
+        elif raw_hours is not None and raw_hours <= 1.0:
+            temperature_phase = "near_peak"
+        else:
+            temperature_phase = "before_peak"
+
+    closeout_mode = bool(temperature_phase in {"past_peak", "closing_day"} or day_state_info.get("closeout_mode"))
+    display_hours = None if closeout_mode else raw_hours
+    observed_reference = observed_daymax if observed_daymax is not None else current_value
+
+    if closeout_mode and observed_daymax is not None:
+        display_tmax = observed_daymax
+    elif candidate_forecast is not None:
+        display_tmax = candidate_forecast
+    elif raw_forecast is not None:
+        display_tmax = raw_forecast
+    else:
+        display_tmax = observed_reference
+
+    conflict_flags = []
+    if closeout_mode:
+        conflict_flags.append("closeout_mode")
+    if resolution_guard.get("status") == "provisional_fact_unconfirmed":
+        conflict_flags.append("resolution_finalization_pending")
+    if raw_forecast is None:
+        conflict_flags.append("forecast_fallback_mode")
+    if metar_age_min is not None and float(metar_age_min) >= 35:
+        conflict_flags.append("stale_metar")
+    if peak_locked and not past_peak:
+        conflict_flags.append("peak_locked_without_strict_past_peak")
+    if (
+        closeout_mode
+        and observed_daymax is not None
+        and raw_forecast is not None
+        and float(raw_forecast) > float(observed_daymax) + 0.3
+    ):
+        conflict_flags.append("forecast_above_daymax_after_peak")
+    if taf_tx is not None and raw_forecast is not None and abs(float(raw_forecast) - float(taf_tx)) >= 1.5:
+        conflict_flags.append("taf_conflict")
+    if str(nowcast_info.get("status") or "") in {"medium", "high"}:
+        conflict_flags.append("nowcast_conflict")
+    if model_spread is not None and float(model_spread) >= 2.5:
+        conflict_flags.append("model_spread_high")
+
+    primary_driver = None
+    secondary_driver = None
+    main_limiter = None
+    resolution_pending = resolution_guard.get("status") == "provisional_fact_unconfirmed"
+
+    if closeout_mode:
+        if resolution_pending:
+            primary_driver = "локальный пик уже наблюдался, но финальный максимум ещё не подтверждён"
+            if observed_daymax is not None:
+                secondary_driver = (
+                    f"внутри дня станция уже доходила до {float(observed_daymax):.1f}°C, "
+                    "но final daily high ещё может пересчитаться"
+                )
+            main_limiter = "финальный максимум дня ещё ждёт подтверждения daily history"
+        else:
+            primary_driver = "пик уже подтверждён фактом"
+            if observed_daymax is not None:
+                secondary_driver = f"текущий daymax {float(observed_daymax):.1f}°C держит базу дня"
+    else:
+        wind_bonus = float(factors.get("wind_bonus") or 0.0)
+        cloud_penalty = float(factors.get("cloud_penalty") or 0.0)
+        rain_penalty = float(factors.get("rain_penalty") or 0.0)
+        ts_penalty = float(factors.get("ts_penalty") or 0.0)
+        sea_breeze_penalty = float(factors.get("sea_breeze_penalty") or 0.0)
+
+        if spread is not None and float(spread) >= 12:
+            primary_driver = "сухой воздух оставляет место для прогрева"
+        elif wind_bonus >= 0.5:
+            primary_driver = "ветер сейчас помогает добору"
+        elif history_hint:
+            primary_driver = str(history_hint)
+
+        if float(factors.get("growth_bias") or 0.0) >= 0.5:
+            secondary_driver = "внутридневной темп пока поддерживает рост"
+        elif str(day_state_info.get("state") or "") == "ACCELERATING":
+            secondary_driver = "темп роста пока позволяет идти к верхнему сценарию"
+
+        if ts_penalty <= -1.0:
+            main_limiter = "гроза может быстро обрушить максимум"
+        elif rain_penalty <= -0.5:
+            main_limiter = "осадки могут быстро срезать Tmax"
+        elif cloud_penalty <= -0.8:
+            main_limiter = "облака режут прогрев"
+        elif spread is not None and float(spread) <= 4:
+            main_limiter = "влажный воздух тормозит прогрев"
+        elif sea_breeze_penalty <= -0.8:
+            main_limiter = "смена ветра может быстро охладить станцию"
+
+    forecast_conflict_reason = None
+    confidence_reason = None
+    if resolution_pending and observed_daymax is not None:
+        forecast_conflict_reason = (
+            "Даже после локального пика рынок резолвится по финализированному daily history, "
+            "поэтому этот максимум пока считаем только предварительным."
+        )
+        confidence_reason = (
+            f"Надёжность ограниченная: внутри дня станция уже доходила до {float(observed_daymax):.1f}°C, "
+            "но финальный WU daily high ещё не подтверждён."
+        )
+    elif "forecast_above_daymax_after_peak" in conflict_flags and observed_daymax is not None:
+        forecast_conflict_reason = (
+            f"После пика forecast всё ещё выше daymax на {float(raw_forecast) - float(observed_daymax):+.1f}°C, поэтому этот upside считаем шумом."
+        )
+        confidence_reason = (
+            f"Надёжность ниже: после пика forecast всё ещё выше факта, поэтому активный upside считаем шумом и держим базу по {float(observed_daymax):.1f}°C."
+        )
+    elif "stale_metar" in conflict_flags and metar_age_min is not None:
+        confidence_reason = f"Надёжность ниже: наблюдения уже старые, {int(float(metar_age_min))} мин без новой сводки."
+        if forecast_conflict_reason is None:
+            forecast_conflict_reason = "Текущая база может сдвинуться после нового METAR, потому что live-наблюдения уже стареют."
+    elif closeout_mode and observed_daymax is not None:
+        confidence_reason = f"Надёжность выше: пик уже подтверждён фактом, и база держится около {float(display_tmax):.1f}°C."
+    elif model_spread is not None and float(model_spread) >= 2.5:
+        confidence_reason = f"Надёжность ниже: модели спорят на {float(model_spread):.1f}°C."
+        forecast_conflict_reason = f"Ансамбль не даёт одной чистой вершины дня: разброс моделей {float(model_spread):.1f}°C."
+    elif "taf_conflict" in conflict_flags and taf_tx is not None and raw_forecast is not None:
+        forecast_conflict_reason = f"TAF держит {float(taf_tx):.1f}°C, а базовый forecast сейчас {float(raw_forecast):.1f}°C."
+    elif "nowcast_conflict" in conflict_flags:
+        forecast_conflict_reason = "Nowcast уже видит краткосрочный погодный риск, который может быстро сломать базу."
+    elif "forecast_fallback_mode" in conflict_flags:
+        forecast_conflict_reason = "База собрана из fallback-логики, поэтому запаса по уверенности здесь нет."
+
+    return {
+        "temperature_phase": temperature_phase,
+        "display_tmax": display_tmax,
+        "forecast_max": raw_forecast if raw_forecast is not None else display_tmax,
+        "daymax": observed_daymax,
+        "hours_to_peak": display_hours,
+        "past_peak": bool(past_peak),
+        "peak_locked": bool(peak_locked),
+        "closeout_mode": closeout_mode,
+        "conflict_flags": conflict_flags,
+        "confidence_reason": confidence_reason,
+        "primary_driver": primary_driver,
+        "secondary_driver": secondary_driver,
+        "main_limiter": main_limiter,
+        "forecast_conflict_reason": forecast_conflict_reason,
+        "remaining_gain": max(
+            0.0,
+            float((raw_forecast if raw_forecast is not None else display_tmax) or 0.0) - float((observed_reference if observed_reference is not None else 0.0) or 0.0),
+        ),
+    }
+
 def invalidate_forecast_decision(icao):
     st = state[icao]
     st["forecast_decision"] = None
@@ -1895,6 +3475,7 @@ def invalidate_forecast_decision(icao):
 def _get_trading_context(icao):
     cfg = STATIONS[icao]
     st = state[icao]
+    ensure_station_day_state_current(icao)
 
     dm = st.get("day_max")
     d = st.get("last_metar") or {}
@@ -1905,22 +3486,42 @@ def _get_trading_context(icao):
 
     now_utc = datetime.now(timezone.utc)
     local_now = now_utc + timedelta(hours=cfg["utc_offset"])
+    daily_forecast = get_daily_forecast(icao, day=0) or {}
     peak_h = cfg.get("peak_local", 14)
+    local_today, _ = get_station_local_day(icao, now_utc=now_utc)
     hours_to_peak = max(0.0, peak_h - (local_now.hour + local_now.minute / 60.0))
     past_peak = local_now.hour >= peak_h + 1
+    cached_contract = st.get("last_temperature_contract") or {}
+    if st.get("day_state_date") == local_today and cached_contract:
+        if cached_contract.get("past_peak") is not None:
+            past_peak = bool(cached_contract.get("past_peak"))
+        if cached_contract.get("hours_to_peak") is None:
+            hours_to_peak = None
+        elif hours_to_peak is None:
+            hours_to_peak = cached_contract.get("hours_to_peak")
+    sunrise_hour = _parse_clock_hour(daily_forecast.get("sunrise"))
+    sunset_hour = _parse_clock_hour(daily_forecast.get("sunset"))
+    model_range = st.get("model_max_range")
+    model_spread = (model_range[1] - model_range[0]) if model_range else None
+    if d.get("dewpoint_c_precise") is not None and cur_temp is not None:
+        spread = round(float(cur_temp) - float(d["dewpoint_c_precise"]), 1)
+    elif d.get("dewpoint_c") is not None and cur_temp is not None:
+        spread = round(float(cur_temp) - float(d["dewpoint_c"]), 1)
+    else:
+        spread = None
 
     factors = st.get("last_factors", {}) or {}
     decision = get_forecast_decision(icao)
-    predicted = decision.get("final_max") if decision else st.get("predicted_max")
+    predicted = None
+    if decision:
+        predicted = decision.get("forecast_max")
+        if predicted is None:
+            predicted = decision.get("final_max")
+    if predicted is None:
+        predicted = st.get("predicted_max")
+    taf = parse_taf(st.get("last_taf_raw", ""), icao) if st.get("last_taf_raw") else {}
     if d and cur_temp is not None and st.get("forecast_decision") is None:
         try:
-            if d.get("dewpoint_c_precise") is not None and d.get("temp_c_precise") is not None:
-                spread = round(d["temp_c_precise"] - d["dewpoint_c_precise"], 1)
-            elif d.get("temp_c") is not None and d.get("dewpoint_c") is not None:
-                spread = d["temp_c"] - d["dewpoint_c"]
-            else:
-                spread = None
-            taf = parse_taf(st.get("last_taf_raw", ""), icao) if st.get("last_taf_raw") else {}
             predicted, factors = predict_max(
                 icao,
                 cur_temp,
@@ -1970,30 +3571,123 @@ def _get_trading_context(icao):
     if factors:
         hours_to_peak = float(factors.get("hrs_left", hours_to_peak))
         past_peak = bool(factors.get("past_peak", past_peak))
-
-    if past_peak and dm is not None:
-        best = dm
-        locked = True
-    elif dm is not None and predicted is not None:
-        best = max(dm, predicted)
-        locked = bool(factors.get("peak_locked", False))
-    elif predicted is not None:
-        best = predicted
-        locked = bool(factors.get("peak_locked", False))
-    elif dm is not None and model_avg is not None:
-        best = max(dm, model_avg)
-        locked = False
-    elif model_avg is not None:
-        best = model_avg
-        locked = False
-    elif cur_temp is not None:
-        best = cur_temp + hours_to_peak * 0.25
-        locked = False
+    peak_locked = bool(factors.get("peak_locked", False))
+    if st.get("day_state_date") == local_today and cached_contract.get("peak_locked") is not None:
+        peak_locked = bool(cached_contract.get("peak_locked")) or peak_locked
+    nowcast_info = compute_nowcast_risk(
+        fh=get_forecast_hour(icao, day=0),
+        fd=daily_forecast,
+        pressure_history=st.get("pressure_history", []),
+        temp_history=st.get("temp_history", []),
+        factors=factors,
+        external_obs=st.get("last_wu_obs"),
+        station_obs={
+            "temp": cur_temp,
+            "sky": d.get("sky"),
+            "phenomena": d.get("phenomena"),
+            "wind_dir": d.get("wind_dir"),
+            "wind_kt": d.get("wind_kt"),
+        },
+        wind_history=st.get("wind_history", []),
+    )
+    time_of_day_info = compute_time_of_day_phase(
+        local_hour=local_now.hour + local_now.minute / 60.0,
+        sunrise_hour=sunrise_hour,
+        sunset_hour=sunset_hour,
+        peak_local_hour=cfg.get("peak_local", 14),
+    )
+    day_state_info = compute_day_state(
+        current_temp=cur_temp,
+        predicted_max=predicted,
+        day_max=dm,
+        hours_to_peak=hours_to_peak,
+        past_peak=past_peak,
+        local_hour=local_now.hour + local_now.minute / 60.0,
+        sunrise_hour=sunrise_hour,
+        sunset_hour=sunset_hour,
+        factors=factors,
+        trajectory_info=build_temperature_trajectory(
+            current_temp=cur_temp,
+            predicted_max=predicted,
+            day_max=dm,
+            hours_to_peak=hours_to_peak,
+            past_peak=past_peak,
+            temp_history=st.get("temp_history", []),
+            nowcast_info=nowcast_info,
+        ),
+        consensus_info={},
+        nowcast_info=nowcast_info,
+        time_of_day_phase=time_of_day_info.get("phase"),
+    )
+    reuse_cached_contract = (
+        st.get("day_state_date") == local_today
+        and bool(cached_contract)
+        and cached_contract.get("daymax") == _round_forecast_value(dm)
+        and cached_contract.get("forecast_max") == _round_forecast_value(predicted)
+    )
+    if reuse_cached_contract:
+        temperature_contract = dict(cached_contract)
+        temperature_contract["hours_to_peak"] = None if temperature_contract.get("closeout_mode") else hours_to_peak
     else:
-        return None
+        pre_resolution_guard = build_resolution_guard(
+            cfg,
+            decision_source=(decision or {}).get("source"),
+            closeout_mode=bool(day_state_info.get("closeout_mode") or past_peak or peak_locked),
+            locked=bool((decision or {}).get("locked") or peak_locked or past_peak),
+            history_confirm=st.get("last_wu_history_confirm"),
+        )
+        temperature_contract = _build_temperature_display_contract(
+            current_temp=cur_temp,
+            day_max=dm,
+            forecast_max=predicted,
+            hours_to_peak=hours_to_peak,
+            past_peak=past_peak,
+            peak_locked=peak_locked,
+            day_state_info=day_state_info,
+            metar_age_min=st.get("metar_age_min"),
+            taf_tx=taf.get("tx"),
+            model_spread=model_spread,
+            nowcast_info=nowcast_info,
+            factors=factors,
+            spread=spread,
+            resolution_guard=pre_resolution_guard,
+        )
+    st["last_temperature_contract"] = dict(temperature_contract)
+    source_qc_info, source_reliability_info = _ensure_source_quality_state(
+        icao,
+        nowcast_info=nowcast_info,
+        day_state_info=day_state_info,
+        temperature_contract=temperature_contract,
+    )
 
-    model_range = st.get("model_max_range")
-    model_spread = (model_range[1] - model_range[0]) if model_range else None
+    if st.get("forecast_decision") is None and temperature_contract.get("display_tmax") is not None:
+        set_forecast_decision(
+            icao,
+            temperature_contract["display_tmax"],
+            confidence=(st.get("last_safety_audit") or {}).get("confidence") or st.get("confidence"),
+            source="trading_context_contract",
+            locked=bool(temperature_contract.get("closeout_mode")),
+            factors=factors,
+            safety_audit=st.get("last_safety_audit") or {},
+            raw_forecast=predicted,
+            model_ref=model_avg,
+            forecast_max=temperature_contract.get("forecast_max"),
+            display_tmax=temperature_contract.get("display_tmax"),
+        )
+        decision = get_forecast_decision(icao)
+
+    best = temperature_contract.get("display_tmax")
+    locked = bool(temperature_contract.get("closeout_mode"))
+    if best is None:
+        if dm is not None and model_avg is not None:
+            best = max(dm, model_avg)
+        elif model_avg is not None:
+            best = model_avg
+        elif cur_temp is not None:
+            best = cur_temp + hours_to_peak * 0.25
+        else:
+            return None
+
     confidence = st.get("confidence")
     if decision and decision.get("confidence") is not None:
         confidence = decision.get("confidence")
@@ -2006,7 +3700,13 @@ def _get_trading_context(icao):
     return {
         "best": float(best),
         "locked": locked,
-        "hours_to_peak": hours_to_peak,
+        "hours_to_peak": temperature_contract.get("hours_to_peak"),
+        "peak_local": factors.get("peak_local"),
+        "peak_local_astro": factors.get("peak_local_astro"),
+        "thermal_lag_h": factors.get("thermal_lag_h"),
+        "peak_local_source": factors.get("peak_local_source"),
+        "issued_peak_local": _format_local_clock_hhmm(factors.get("peak_local")),
+        "issue_local_time": local_now.strftime("%H:%M"),
         "model_spread": model_spread,
         "confidence": confidence,
         "safety_status": safety_audit.get("status"),
@@ -2014,6 +3714,21 @@ def _get_trading_context(icao):
         "current_temp": cur_temp,
         "day_max": dm,
         "model_avg": model_avg,
+        "display_tmax": temperature_contract.get("display_tmax"),
+        "forecast_max": temperature_contract.get("forecast_max"),
+        "time_of_day_phase": time_of_day_info.get("phase"),
+        "temperature_phase": temperature_contract.get("temperature_phase"),
+        "past_peak": bool(temperature_contract.get("past_peak")),
+        "peak_locked": bool(temperature_contract.get("peak_locked")),
+        "closeout_mode": temperature_contract.get("closeout_mode"),
+        "conflict_flags": list(temperature_contract.get("conflict_flags") or []),
+        "confidence_reason": temperature_contract.get("confidence_reason"),
+        "primary_driver": temperature_contract.get("primary_driver"),
+        "secondary_driver": temperature_contract.get("secondary_driver"),
+        "main_limiter": temperature_contract.get("main_limiter"),
+        "forecast_conflict_reason": temperature_contract.get("forecast_conflict_reason"),
+        "source_qc_info": source_qc_info,
+        "source_reliability_info": source_reliability_info,
     }
 
 def compute_market_edge(icao, predicted, confidence):
@@ -2050,6 +3765,33 @@ def compute_market_edge(icao, predicted, confidence):
         pass
 
     return None
+
+
+def build_market_alignment_line(icao, predicted_max, predicted_outcome=None, odds=None):
+    odds = odds or get_odds(icao) or {}
+    info = summarize_market_alignment(
+        live_odds=odds,
+        predicted_temp=predicted_max,
+        predicted_outcome=predicted_outcome,
+    )
+    if not info:
+        return None
+
+    favorite_label = info["favorite_label"]
+    implied_temp = info["implied_temp"]
+    diff_c = abs(float(info["diff_c"]))
+
+    if info["relation"] == "same":
+        return f"💹 Рынок vs мы: совпадаем около <b>{favorite_label}°C</b> | средняя оценка рынка ~{implied_temp:.1f}°C"
+    if info["relation"] == "we_higher":
+        return (
+            f"💹 Рынок vs мы: рынок <b>{favorite_label}°C</b> | мы выше на <b>+{diff_c:.1f}°C</b> "
+            f"(средняя оценка рынка ~{implied_temp:.1f}°C)"
+        )
+    return (
+        f"💹 Рынок vs мы: рынок <b>{favorite_label}°C</b> | рынок выше нас на <b>+{diff_c:.1f}°C</b> "
+        f"(средняя оценка рынка ~{implied_temp:.1f}°C)"
+    )
 
 
 def _signal_snapshot_rank(snapshot):
@@ -2109,7 +3851,7 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
     confidence = (decision or {}).get("confidence")
     if confidence is None:
         confidence = st.get("confidence")
-    if not d or predicted is None or confidence is None:
+    if not d or predicted is None:
         return None
 
     temp, _ = get_temp(d)
@@ -2124,9 +3866,43 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
     factors = st.get("last_factors", {})
     pressure_history = st.get("pressure_history", [])
     nearby = nearby or []
+    now_utc = datetime.now(timezone.utc)
+    local_now = now_utc + timedelta(hours=STATIONS[icao]["utc_offset"])
+    sunrise_hour = _parse_clock_hour(fd.get("sunrise"))
+    sunset_hour = _parse_clock_hour(fd.get("sunset"))
 
-    edge_info = compute_market_edge(icao, predicted, confidence)
     ctx = _get_trading_context(icao) or {}
+    resolution_guard = build_resolution_guard(
+        STATIONS[icao],
+        decision_source=(decision or {}).get("source"),
+        closeout_mode=bool(ctx.get("closeout_mode")),
+        locked=bool(ctx.get("locked")),
+        history_confirm=st.get("last_wu_history_confirm"),
+    )
+    market_reference = build_market_reference_point(
+        st,
+        resolution_mode=resolution_guard.get("resolution_mode"),
+    )
+    truth_contract = build_temperature_truth_contract(
+        STATIONS[icao],
+        st,
+        resolution_guard=resolution_guard,
+        market_reference=market_reference,
+        current_temp=temp,
+    )
+    source_qc_ctx = ctx.get("source_qc_info") or st.get("last_source_qc_info") or {}
+    source_reliability_ctx = ctx.get("source_reliability_info") or st.get("last_source_reliability_info") or {}
+    confidence = compute_confidence_compat(
+        ctx.get("model_spread"),
+        factors,
+        st.get("metar_age_min"),
+        d is not None,
+        source_qc=source_qc_ctx,
+        source_reliability=source_reliability_ctx,
+        city_code=icao,
+        regime=(st.get("last_temperature_contract") or {}).get("temperature_phase"),
+    )
+    edge_info = compute_market_edge(icao, predicted, confidence)
     market_opportunity_info = compute_temperature_market_opportunities(
         live_odds=st.get("live_odds", {}),
         predicted_temp=predicted,
@@ -2194,6 +3970,35 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
         nowcast_info=nowcast_info,
         boundary_risk_info=boundary_risk_info,
     )
+    time_of_day_info = compute_time_of_day_phase(
+        local_hour=local_now.hour + local_now.minute / 60.0,
+        sunrise_hour=sunrise_hour,
+        sunset_hour=sunset_hour,
+        peak_local_hour=STATIONS[icao].get("peak_local", 14),
+    )
+    day_state_info = compute_day_state(
+        current_temp=temp,
+        predicted_max=predicted,
+        day_max=st.get("day_max"),
+        hours_to_peak=ctx.get("hours_to_peak"),
+        past_peak=bool(factors.get("past_peak")),
+        local_hour=local_now.hour + local_now.minute / 60.0,
+        sunrise_hour=sunrise_hour,
+        sunset_hour=sunset_hour,
+        factors=factors,
+        trajectory_info=build_temperature_trajectory(
+            current_temp=temp,
+            predicted_max=predicted,
+            day_max=st.get("day_max"),
+            hours_to_peak=ctx.get("hours_to_peak"),
+            past_peak=bool(factors.get("past_peak")),
+            temp_history=st.get("temp_history", []),
+            nowcast_info=nowcast_info,
+        ),
+        consensus_info=consensus_info,
+        nowcast_info=nowcast_info,
+        time_of_day_phase=time_of_day_info.get("phase"),
+    )
     early_warning_info = compute_early_warning(
         hours_to_peak=ctx.get("hours_to_peak"),
         past_peak=bool(factors.get("past_peak")),
@@ -2206,12 +4011,26 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
     decision_info = compute_trade_decision(
         edge_info=edge_info,
         confidence=confidence,
+        predicted_temp=predicted,
         anomaly_info=anomaly_info,
         consensus_info=consensus_info,
         nowcast_info=nowcast_info,
         factors=factors,
         boundary_risk_info=boundary_risk_info,
+        day_state_info=day_state_info,
     )
+    if truth_contract.get("decision_ladder") == "blocked_by_source_mismatch":
+        decision_info = {
+            "decision": "NO_TRADE",
+            "reason": "proxy и settlement source расходятся; MAX остаётся candidate-only",
+            "score": 0.0,
+        }
+    if resolution_guard.get("action_blocked"):
+        decision_info = {
+            "decision": "NO_TRADE",
+            "reason": resolution_guard.get("reason"),
+            "score": 0.0,
+        }
     safety_info = st.get("last_safety_audit") or {}
     if int(safety_info.get("max_priority") or 0) >= 3:
         decision_info = {
@@ -2219,6 +4038,28 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
             "reason": "страховочная проверка нашла красный флаг в прогнозе",
             "score": 0.0,
         }
+
+    hot_market_signal = build_hot_market_signal(
+        current_temp_c=temp,
+        day_max_c=st.get("day_max"),
+        forecast_max_c=predicted,
+        market_reference_max_c=market_reference.get("market_reference_max_c"),
+        next_level_c=(st.get("last_temperature_contract") or {}).get("next_level_target_c"),
+        boundary_margin=(edge_info or {}).get("boundary_margin"),
+        edge_pct=(edge_info or {}).get("edge_pct"),
+        market_prob=(edge_info or {}).get("market_prob"),
+        confidence=confidence,
+        truth_status=truth_contract.get("truth_status"),
+        alert_status=truth_contract.get("alert_status"),
+        decision_ladder=truth_contract.get("decision_ladder"),
+        temperature_phase=(st.get("last_temperature_contract") or {}).get("temperature_phase"),
+        hours_to_peak=ctx.get("hours_to_peak"),
+        resolution_guard_blocked=resolution_guard.get("action_blocked"),
+        resolution_guard_reason=resolution_guard.get("reason"),
+        odds_status=st.get("odds_status"),
+        local_hour=local_now.hour + local_now.minute / 60.0,
+        temp_history=st.get("temp_history", []),
+    )
 
     st["last_edge_info"] = edge_info
     st["last_market_opportunity_info"] = market_opportunity_info
@@ -2228,13 +4069,38 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
     st["last_nowcast_info"] = nowcast_info
     st["last_boundary_risk_info"] = boundary_risk_info
     st["last_regime_info"] = regime_info
+    st["last_day_state_info"] = day_state_info
     st["last_early_warning_info"] = early_warning_info
     st["last_upstream_info"] = upstream_info
+    st["last_temperature_truth_contract"] = truth_contract
+    st["last_hot_market_signal"] = hot_market_signal
+    source_qc_info, source_reliability_info = _update_source_quality_state(
+        icao,
+        nearby=nearby,
+        consensus_info=consensus_info,
+        nowcast_info=nowcast_info,
+        day_state_info=day_state_info,
+        temperature_contract=st.get("last_temperature_contract") or {},
+        append_history=False,
+    )
+    closeout_seen = bool(
+        (st.get("last_temperature_contract") or {}).get("closeout_mode")
+        or ctx.get("closeout_mode")
+        or factors.get("past_peak")
+        or factors.get("peak_locked")
+    )
+    if closeout_seen and st.get("peak_lock_first_local") is None:
+        st["peak_lock_first_local"] = local_now.strftime("%H:%M")
+        st["peak_lock_first_hour_local"] = local_now.hour + local_now.minute / 60.0
+        save_day_state()
 
     snapshot = {
-        "timestamp_utc": datetime.now(timezone.utc).strftime("%H:%M"),
+        "timestamp_utc": now_utc.strftime("%H:%M"),
+        "timestamp_iso_utc": now_utc.isoformat(timespec="seconds"),
         "source": source,
         "predicted_max": round(float(predicted), 1),
+        "display_tmax": _safe_round(ctx.get("display_tmax"), 1),
+        "forecast_max": _safe_round(ctx.get("forecast_max"), 1),
         "current_temp": round(float(temp), 1),
         "confidence": int(round(float(confidence))),
         "decision": decision_info.get("decision"),
@@ -2248,18 +4114,65 @@ def refresh_trade_snapshot(icao, source="runtime", nearby=None, forecast_overrid
         "consensus_status": (consensus_info or {}).get("status"),
         "nowcast_status": (nowcast_info or {}).get("status"),
         "boundary_risk_status": (boundary_risk_info or {}).get("status"),
+        "day_state": (day_state_info or {}).get("state"),
+        "day_state_bias": (day_state_info or {}).get("trading_bias"),
+        "issue_local_time": local_now.strftime("%H:%M"),
+        "hours_to_peak": ctx.get("hours_to_peak"),
+        "peak_local": ctx.get("peak_local"),
+        "peak_local_astro": ctx.get("peak_local_astro"),
+        "thermal_lag_h": ctx.get("thermal_lag_h"),
+        "peak_local_source": ctx.get("peak_local_source"),
+        "issued_peak_local": ctx.get("issued_peak_local"),
+        "past_peak": bool(ctx.get("past_peak")),
+        "closeout_mode": bool(ctx.get("closeout_mode")),
         "safety_status": safety_info.get("status"),
         "safety_priority": int(safety_info.get("max_priority") or 0),
+        "source_quality_summary": source_qc_info.get("quality_summary"),
+        "source_quality_grade": source_qc_info.get("source_quality_grade"),
+        "source_quality_reason": source_qc_info.get("source_quality_reason"),
+        "source_conflict_flags": list(source_qc_info.get("source_conflict_flags") or []),
+        "observation_trust_score": source_qc_info.get("observation_trust_score"),
+        "source_reliability_score": source_reliability_info.get("reliability_score"),
+        "resolution_mode": resolution_guard.get("resolution_mode"),
+        "resolution_status": resolution_guard.get("status"),
+        "resolution_guard_blocked": bool(resolution_guard.get("action_blocked")),
+        "resolution_guard_reason": resolution_guard.get("reason"),
+        "wu_history_target_local_date": (st.get("last_wu_history_confirm") or {}).get("target_local_date"),
+        "wu_history_confirm_status": (st.get("last_wu_history_confirm") or {}).get("confirm_status"),
+        "wu_history_finalized": bool((st.get("last_wu_history_confirm") or {}).get("finalized")),
+        "wu_history_summary_max_c": _safe_round((st.get("last_wu_history_confirm") or {}).get("source_summary_max_c"), 1),
+        "market_reference_max_c": _safe_round(market_reference.get("market_reference_max_c"), 1),
+        "market_reference_bucket": market_reference.get("market_reference_bucket"),
+        "market_reference_source": market_reference.get("market_reference_source"),
+        "market_reference_status": market_reference.get("market_reference_status"),
+        "temperature_truth_max_c": _safe_round(truth_contract.get("canonical_max_c"), 1),
+        "temperature_truth_bucket": truth_contract.get("canonical_bucket"),
+        "temperature_truth_source": truth_contract.get("canonical_source"),
+        "temperature_truth_status": truth_contract.get("canonical_status"),
+        "temperature_decision_ladder": truth_contract.get("decision_ladder"),
+        "temperature_alert_status": truth_contract.get("alert_status"),
+        "temperature_hard_max_alert_allowed": bool(truth_contract.get("hard_max_alert_allowed")),
+        "temperature_source_divergence_c": _safe_round(truth_contract.get("source_divergence_c"), 1),
+        "temperature_source_divergence_status": truth_contract.get("source_divergence_status"),
+        "temperature_truth_watchlist": bool(truth_contract.get("watchlist")),
+        "temperature_truth_reason": truth_contract.get("reason"),
+        "hot_market_tier": hot_market_signal.get("hot_market_tier"),
+        "hot_market_poll_interval_sec": hot_market_signal.get("poll_interval_sec"),
+        "hot_market_priority_score": hot_market_signal.get("priority_score"),
+        "hot_market_watch_window_active": hot_market_signal.get("watch_window_active"),
+        "hot_market_watch_window_reason": hot_market_signal.get("watch_window_reason"),
+        "hot_market_threshold_pressure_score": hot_market_signal.get("threshold_pressure_score"),
+        "hot_market_threshold_pressure_band": hot_market_signal.get("threshold_pressure_band"),
+        "hot_market_short_temp_rate_c_per_h": hot_market_signal.get("short_temp_rate_c_per_h"),
+        "hot_alert_state": hot_market_signal.get("routing_state"),
+        "pre_alert_state": hot_market_signal.get("pre_alert_state"),
+        "pre_alert_line": hot_market_signal.get("pre_alert_line"),
     }
 
     st["last_signal_snapshot"] = snapshot
     if _signal_snapshot_rank(snapshot) >= _signal_snapshot_rank(st.get("best_signal_snapshot")):
         st["best_signal_snapshot"] = snapshot
     _append_decision_timeline(icao, snapshot)
-    try:
-        export_trade_feed(STATIONS, state)
-    except Exception:
-        pass
 
     return snapshot
 
@@ -2467,8 +4380,10 @@ def fetch_avwx(icao):
     Примечание: LLBG/LTFM/LTAC не пишут decimal T в METAR (только US/Canada ASOS),
     поэтому температура всё равно целое число — но время/ветер/облачность точнее.
     """
+    if _is_network_endpoint_degraded("aviationweather"):
+        return None
     url = STATIONS[icao]["avwx_url"]
-    raw = fetch(url)
+    raw = fetch(url, timeout=3, retries=0, retry_delay=0, source="AviationWeather")
     if not raw:
         return None
     try:
@@ -2561,6 +4476,180 @@ def fetch_avwx(icao):
         print(f"  [AVWX {icao}] {e}")
         return None
 
+
+def fetch_aviationweather_metar(icao):
+    return fetch_avwx(icao)
+
+
+def fetch_noaa_metar(icao):
+    cfg = STATIONS.get(icao) or {}
+    metar_raw = fetch(cfg.get("metar_url"))
+    if not metar_raw:
+        return None
+    for line in str(metar_raw).split("\n"):
+        line = line.strip()
+        if not line.startswith(icao):
+            continue
+        parsed = parse_metar(line, icao)
+        if parsed is None:
+            return None
+        parsed["source"] = "NOAA txt"
+        parsed["_source_raw"] = line
+        return parsed
+    return None
+
+
+def fetch_checkwx_metar(icao):
+    api_key = str(CHECKWX_API_KEY or "").strip()
+    if not api_key:
+        return None
+
+    url = f"https://api.checkwx.com/metar/{icao}/decoded"
+    raw = fetch(
+        url,
+        timeout=15,
+        retries=1,
+        retry_delay=1,
+        extra_headers={"X-API-Key": api_key},
+        source="CheckWX",
+    )
+    if not raw:
+        return None
+
+    try:
+        data = json.loads(raw)
+        obs_list = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(obs_list, list) or not obs_list:
+            return None
+        obs = obs_list[0] or {}
+
+        raw_metar = (
+            obs.get("raw_text")
+            or obs.get("raw")
+            or obs.get("icao", "").strip()
+        )
+        if raw_metar:
+            parsed_raw = parse_metar(str(raw_metar), icao)
+        else:
+            parsed_raw = None
+
+        decoded = parsed_raw or {
+            "raw": str(raw_metar or ""),
+            "icao": icao,
+            "time_utc": None,
+            "obs_age_min": None,
+            "temp_c": None,
+            "temp_c_precise": None,
+            "dewpoint_c": None,
+            "dewpoint_c_precise": None,
+            "wind_dir": None,
+            "wind_kt": None,
+            "wind_gust": None,
+            "qnh_hpa": None,
+            "sky": [],
+            "phenomena": [],
+            "cavok": False,
+        }
+
+        temp_c = obs.get("temperature") or obs.get("temp") or {}
+        dewpoint_c = obs.get("dewpoint") or obs.get("dewp") or {}
+        wind = obs.get("wind") or {}
+        bar = obs.get("barometer") or {}
+        observed = obs.get("observed") or obs.get("observed_at") or obs.get("time") or ""
+
+        def _extract_nested(value):
+            if isinstance(value, dict):
+                for key in ("celsius", "meters_per_second", "hpa", "degrees", "value"):
+                    if value.get(key) is not None:
+                        return value.get(key)
+            return value
+
+        if decoded.get("temp_c_precise") is None:
+            value = _extract_nested(temp_c)
+            if value is not None:
+                decoded["temp_c_precise"] = float(value)
+                decoded["temp_c"] = round(decoded["temp_c_precise"])
+        if decoded.get("dewpoint_c_precise") is None:
+            value = _extract_nested(dewpoint_c)
+            if value is not None:
+                decoded["dewpoint_c_precise"] = float(value)
+                decoded["dewpoint_c"] = round(decoded["dewpoint_c_precise"])
+        if decoded.get("wind_dir") is None:
+            value = _extract_nested(wind.get("degrees"))
+            if value is not None:
+                decoded["wind_dir"] = str(int(float(value))).zfill(3)
+        if decoded.get("wind_kt") is None:
+            value = wind.get("speed_kts")
+            if value is None:
+                value = _extract_nested(wind.get("speed"))
+                if value is not None:
+                    value = float(value) * 1.94384
+            if value is not None:
+                decoded["wind_kt"] = int(round(float(value)))
+        if decoded.get("wind_gust") is None:
+            value = wind.get("gust_kts")
+            if value is not None:
+                decoded["wind_gust"] = int(round(float(value)))
+        if decoded.get("qnh_hpa") is None:
+            value = _extract_nested(bar)
+            if value is not None:
+                decoded["qnh_hpa"] = int(round(float(value)))
+        if observed and decoded.get("obs_age_min") is None:
+            try:
+                observed_dt = datetime.fromisoformat(str(observed).replace("Z", "+00:00"))
+                decoded["time_utc"] = f"{observed_dt.hour:02d}:{observed_dt.minute:02d}Z"
+                decoded["obs_age_min"] = max(0, int((datetime.now(timezone.utc) - observed_dt).total_seconds() / 60))
+            except Exception:
+                pass
+
+        decoded["source"] = "CheckWX"
+        return decoded
+    except Exception as e:
+        print(f"  [CheckWX {icao}] {e}")
+        return None
+
+
+def _minutes_since_iso(value):
+    if not value:
+        return None
+    try:
+        normalized = str(value).replace("Z", "+00:00")
+        dt = datetime.fromisoformat(normalized)
+        return max(0, int((datetime.now(timezone.utc) - dt).total_seconds() / 60))
+    except Exception:
+        return None
+
+
+def _remember_last_good_metar(icao, metar_payload, source_name):
+    if not metar_payload:
+        return
+    st = state[icao]
+    st["last_good_metar"] = copy.deepcopy(metar_payload)
+    st["last_good_metar_raw"] = (metar_payload.get("raw") or st.get("last_good_metar_raw") or "").strip()
+    st["last_good_metar_source"] = source_name
+    st["last_good_metar_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _get_cached_metar_fallback(icao):
+    st = state[icao]
+    cached = st.get("last_good_metar") or st.get("last_metar")
+    if not cached:
+        return None
+
+    payload = copy.deepcopy(cached)
+    cached_source = st.get("last_good_metar_source") or payload.get("source") or "cached"
+    cache_age_min = _minutes_since_iso(st.get("last_good_metar_at"))
+    original_age = payload.get("obs_age_min")
+
+    if cache_age_min is not None:
+        if original_age is None:
+            payload["obs_age_min"] = cache_age_min
+        else:
+            payload["obs_age_min"] = max(int(original_age), cache_age_min)
+
+    payload["source"] = f"{cached_source} / cache"
+    return payload
+
 # ─────────────────────────────────────────────────────────
 # ИНИЦИАЛИЗАЦИЯ ДНЕВНОГО МАКСИМУМА ПО ИСТОРИИ METAR
 # ─────────────────────────────────────────────────────────
@@ -2601,7 +4690,8 @@ def init_day_max(icao):
     hours_since = int((datetime.now(timezone.utc) - midnight_utc).total_seconds() / 3600) + 1
 
     url = f"https://aviationweather.gov/api/data/metar?ids={icao}&format=json&hours={hours_since}"
-    raw = fetch(url)
+    # Startup restore is best-effort only: it must not block bot launch.
+    raw = fetch(url, timeout=4, retries=0, retry_delay=0)
     if not raw:
         return
 
@@ -2649,6 +4739,17 @@ def init_day_max(icao):
         # Сверяемся с сохранённым day_state — WU или предыдущий рестарт мог видеть больше
         saved = _saved_day_state.get(icao)
         if saved and saved.get("date") == local_today:
+            state[icao]["last_good_metar"] = saved.get("last_good_metar") or state[icao].get("last_good_metar")
+            state[icao]["last_good_metar_raw"] = saved.get("last_good_metar_raw") or state[icao].get("last_good_metar_raw") or ""
+            state[icao]["last_good_metar_source"] = saved.get("last_good_metar_source") or state[icao].get("last_good_metar_source")
+            state[icao]["last_good_metar_at"] = saved.get("last_good_metar_at") or state[icao].get("last_good_metar_at")
+            state[icao]["last_source_qc_info"] = saved.get("last_source_qc_info")
+            state[icao]["last_source_reliability_info"] = saved.get("last_source_reliability_info")
+            state[icao]["verification_counters"] = saved.get("verification_counters") or state[icao].get("verification_counters") or {}
+            state[icao]["last_verification_row_id"] = saved.get("last_verification_row_id")
+            state[icao]["last_verification_date"] = saved.get("last_verification_date")
+            state[icao]["peak_lock_first_local"] = saved.get("peak_lock_first_local")
+            state[icao]["peak_lock_first_hour_local"] = saved.get("peak_lock_first_hour_local")
             saved_max = saved.get("day_max")
             if saved_max is not None:
                 current = state[icao].get("day_max") or 0
@@ -2657,6 +4758,10 @@ def init_day_max(icao):
                     state[icao]["day_max_time_local"] = saved.get("day_max_time_local")
                     state[icao]["day_max_hour_local"] = saved.get("day_max_hour_local")
                     state[icao]["day_max_time_unknown"] = saved.get("day_max_hour_local") is None
+                    state[icao]["peak_lock_first_local"] = saved.get("peak_lock_first_local")
+                    state[icao]["peak_lock_first_hour_local"] = saved.get("peak_lock_first_hour_local")
+                    state[icao]["last_day_state_info"] = saved.get("last_day_state_info")
+                    state[icao]["last_time_of_day_info"] = saved.get("last_time_of_day_info")
                     saved_time = saved.get("day_max_time_local")
                     time_note = f" в {saved_time}" if saved_time else ""
                     print(f"  📈 {icao} восстановлен пиковый MAX из day_state: {saved_max:.1f}°C{time_note}")
@@ -2675,6 +4780,7 @@ def init_all_day_maxes():
         offset = cfg["utc_offset"]
         local_today = (datetime.now(timezone.utc) + timedelta(hours=offset)).strftime("%Y-%m-%d")
         state[icao]["day_state_date"] = local_today
+        _apply_saved_day_max_floor_to_state(icao, local_today)
     save_day_state()  # сохраняем текущее состояние сразу после инициализации
 
 # ─────────────────────────────────────────────────────────
@@ -2838,7 +4944,8 @@ def _load_model_once(icao):
             diff = abs(new_avg - state[icao]["prev_model_avg"])
             if diff >= 1.5:
                 direction = "выше" if new_avg > state[icao]["prev_model_avg"] else "ниже"
-                send_tg(
+                send_city_tg(
+                    icao,
                     f"📊 <b>{STATIONS[icao]['name']} | МОДЕЛИ ОБНОВИЛИСЬ!</b>\n"
                     f"Было: {state[icao]['prev_model_avg']}°C\n"
                     f"Стало: <b>{new_avg}°C</b> ({direction} на {diff:.1f}°C)\n"
@@ -2848,6 +4955,7 @@ def _load_model_once(icao):
         state[icao]["prev_model_avg"]  = new_avg
         state[icao]["model_max_avg"]   = new_avg
         state[icao]["model_max_range"] = (round(min(vals), 1), round(max(vals), 1))
+        state[icao]["model_cycle_updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         invalidate_forecast_decision(icao)
         print(f"  📊 {icao} модели: {model_maxes} → avg={new_avg}°C")
     else:
@@ -2869,8 +4977,37 @@ def load_model(icao):
         state[icao]["model_fail_count"] = 0       # успех с первой попытки
 
 def load_all_models():
+    mark_source_attempt(bot_state, "models", detail="load_all_models")
+    success_cities = []
+    failed_cities = []
     for icao in STATIONS:
         load_model(icao)
+        if state[icao].get("model_max_avg") is not None:
+            success_cities.append(icao)
+        else:
+            failed_cities.append(icao)
+    if success_cities and failed_cities:
+        mark_source_partial(
+            bot_state,
+            "models",
+            success_cities=success_cities,
+            failed_cities=failed_cities,
+            detail=f"loaded={len(success_cities)} failed={len(failed_cities)}",
+        )
+    elif success_cities:
+        mark_source_success(
+            bot_state,
+            "models",
+            cities=success_cities,
+            detail=f"loaded={len(success_cities)}",
+        )
+    else:
+        mark_source_failure(
+            bot_state,
+            "models",
+            "no station model averages were loaded",
+            detail=f"failed={len(failed_cities)}",
+        )
 
 # ─────────────────────────────────────────────────────────
 # ПОЛНЫЙ ПРОГНОЗ (влажность, UV, радиация, облачность, осадки)
@@ -2900,14 +5037,44 @@ def load_full_forecast(icao):
         return
     try:
         state[icao]["forecast_full"] = json.loads(raw)
+        state[icao]["forecast_loaded_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         invalidate_forecast_decision(icao)
         print(f"  🌤 {icao} полный прогноз загружен")
     except Exception as e:
         print(f"  [forecast {icao}] {e}")
 
 def load_all_forecasts():
+    mark_source_attempt(bot_state, "forecast", detail="load_all_forecasts")
+    success_cities = []
+    failed_cities = []
     for icao in STATIONS:
         load_full_forecast(icao)
+        if state[icao].get("forecast_full") is not None:
+            success_cities.append(icao)
+        else:
+            failed_cities.append(icao)
+    if success_cities and failed_cities:
+        mark_source_partial(
+            bot_state,
+            "forecast",
+            success_cities=success_cities,
+            failed_cities=failed_cities,
+            detail=f"loaded={len(success_cities)} failed={len(failed_cities)}",
+        )
+    elif success_cities:
+        mark_source_success(
+            bot_state,
+            "forecast",
+            cities=success_cities,
+            detail=f"loaded={len(success_cities)}",
+        )
+    else:
+        mark_source_failure(
+            bot_state,
+            "forecast",
+            "forecast_full missing for all stations",
+            detail=f"failed={len(failed_cities)}",
+        )
 
 
 def load_satellite_radiation(icao):
@@ -2945,14 +5112,44 @@ def load_satellite_radiation(icao):
         parsed = json.loads(raw)
         if parsed.get("hourly"):
             state[icao]["satellite_radiation"] = parsed
+            state[icao]["satellite_loaded_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             print(f"  🛰 {icao} спутниковая радиация загружена")
     except Exception as e:
         print(f"  [satellite {icao}] {e}")
 
 
 def load_all_satellite_radiation():
+    mark_source_attempt(bot_state, "satellite", detail="load_all_satellite_radiation")
+    success_cities = []
+    failed_cities = []
     for icao in STATIONS:
         load_satellite_radiation(icao)
+        if state[icao].get("satellite_radiation") is not None:
+            success_cities.append(icao)
+        else:
+            failed_cities.append(icao)
+    if success_cities and failed_cities:
+        mark_source_partial(
+            bot_state,
+            "satellite",
+            success_cities=success_cities,
+            failed_cities=failed_cities,
+            detail=f"loaded={len(success_cities)} failed={len(failed_cities)}",
+        )
+    elif success_cities:
+        mark_source_success(
+            bot_state,
+            "satellite",
+            cities=success_cities,
+            detail=f"loaded={len(success_cities)}",
+        )
+    else:
+        mark_source_failure(
+            bot_state,
+            "satellite",
+            "satellite radiation missing for all stations",
+            detail=f"failed={len(failed_cities)}",
+        )
 
 
 def get_satellite_heating_info(icao, local_hour=None, day=0, fallback_fh=None):
@@ -2987,6 +5184,16 @@ def get_forecast_hour(icao, day=0):
 
 def get_daily_forecast(icao, day=0):
     return project_get_daily_forecast(state[icao].get("forecast_full"), day=day)
+
+
+def _parse_clock_hour(value, default=None):
+    if value in (None, ""):
+        return default
+    try:
+        hour_str, minute_str = str(value).split(":", 1)
+        return float(hour_str) + float(minute_str) / 60.0
+    except Exception:
+        return default
 
 def format_sunlight_line(fd):
     if not fd:
@@ -3132,6 +5339,10 @@ def fetch_nearby_for_icao(icao):
         cached = _nearby_cache.get(icao)
         if cached and (now_ts - cached["ts"] <= NEARBY_CACHE_TTL_SEC):
             return cached["data"]
+        cached_stale = cached and (now_ts - cached["ts"] <= STALE_CACHE_MAX_AGE_SEC)
+
+    if _is_network_endpoint_degraded("aviationweather"):
+        return cached["data"] if cached_stale else []
 
     cfg = STATIONS[icao]
     lat, lon = cfg["lat"], cfg["lon"]
@@ -3168,15 +5379,26 @@ def fetch_nearby_for_icao(icao):
             slon = obs.get("lon")
             elev = obs.get("elev")
             name = obs.get("name", "")
+            report_time = obs.get("reportTime")
             if t is None or slat is None or slon is None:
                 continue
             t       = float(t)
             dist_km = haversine_km(lat, lon, float(slat), float(slon))
             diff    = round(t - airport_t, 1) if airport_t is not None else None
+            obs_age_min = None
+            if report_time:
+                try:
+                    report_dt = datetime.fromisoformat(str(report_time).replace("Z", "+00:00"))
+                    if report_dt.tzinfo is None:
+                        report_dt = report_dt.replace(tzinfo=timezone.utc)
+                    obs_age_min = max(0, int((datetime.now(timezone.utc) - report_dt.astimezone(timezone.utc)).total_seconds() / 60))
+                except Exception:
+                    obs_age_min = None
             results.append({
                 "icao": sid, "name": name, "temp": t,
                 "lat": float(slat), "lon": float(slon),
                 "dist_km": dist_km, "diff": diff, "elev": elev,
+                "obs_age_min": obs_age_min,
                 "raw": obs.get("rawOb") or obs.get("raw") or "",
             })
         sorted_results = sorted(results, key=lambda x: x["dist_km"])
@@ -3280,17 +5502,31 @@ def fetch_live_odds(icao, force=False):
     """
     now_ts = time.time()
     if not force and now_ts < float(bot_state.get("odds_api_cooldown_until", 0.0)):
-        return
+        return {
+            "icao": icao,
+            "city_odds_state": "cooldown_skipped",
+            "source_bucket": "context_only" if state[icao].get("odds_context_quotes") else "inactive_market",
+            "reason": "odds API cooldown is still active",
+            "uses_cached_context": bool(state[icao].get("odds_context_quotes")),
+        }
 
     cfg = STATIONS[icao]
     if not cfg.get("polymarket_city"):
-        return
+        return {
+            "icao": icao,
+            "city_odds_state": "inactive_market",
+            "source_bucket": "inactive_market",
+            "reason": "city has no polymarket mapping",
+            "uses_cached_context": False,
+        }
+    state[icao]["odds_last_checked_at"] = datetime.now(timezone.utc)
 
     slugs_and_urls = get_polymarket_slug(icao)  # (slug_today, slug_tmrw, url_today, url_tmrw)
     slug_today, slug_tmrw, url_today, url_tmrw = slugs_and_urls
 
     events = []
     had_network_error = False
+    active_market_found = False
     active_url = url_today
     for slug in [slug_today, slug_tmrw]:
         slug_urls = [
@@ -3303,6 +5539,8 @@ def fetch_live_odds(icao, force=False):
                 had_network_error = True
                 continue
             parsed_events = _decode_polymarket_events(r)
+            if parsed_events:
+                active_market_found = bool(parsed_events[0].get("markets"))
             if parsed_events and parsed_events[0].get("markets"):
                 events = parsed_events
                 active_url = "https://polymarket.com/event/" + slug
@@ -3313,29 +5551,121 @@ def fetch_live_odds(icao, force=False):
     # Сохраняем актуальный URL для алертов
     state[icao]["polymarket_url"] = active_url
 
+    previous_odds = dict(state[icao].get("live_odds") or {})
+    existing_context_quotes = dict(state[icao].get("odds_context_quotes") or {})
+    previous_updated_at = state[icao].get("odds_updated_at")
+    if previous_odds:
+        state[icao]["odds_context_quotes"] = previous_odds
+        state[icao]["odds_context_updated_at"] = previous_updated_at
+
     if not events:
         # Если API лёг — даём ему «остыть», чтобы не плодить таймауты и лаги.
         if had_network_error:
             bot_state["odds_api_cooldown_until"] = now_ts + 120
-        print(f"  [odds {icao}] нет активного рынка на сегодня/завтра")
-        return
+        result = classify_odds_fetch_result(
+            had_network_error=had_network_error,
+            active_market_found=False,
+            extracted_quote_count=0,
+            had_cached_context=bool(previous_odds or existing_context_quotes),
+        )
+        state[icao]["live_odds"] = {}
+        state[icao]["odds_updated_at"] = None
+        state[icao]["odds_status"] = result["city_odds_state"]
+        state[icao]["odds_context_status"] = "last_known_context" if result["uses_cached_context"] else "none"
+        state[icao]["odds_last_error"] = result["reason"]
+        print(f"  [odds {icao}] {result['reason']}")
+        return {"icao": icao, **result}
     try:
         odds = _extract_polymarket_odds(events)
 
         if odds:
             state[icao]["live_odds"]       = odds
             state[icao]["odds_updated_at"] = datetime.now(timezone.utc)
+            state[icao]["odds_status"] = "live_quotes"
+            state[icao]["odds_context_status"] = "live"
+            state[icao]["odds_last_error"] = None
             print(f"  💰 {icao} котировки: {odds}")
+            return {
+                "icao": icao,
+                "city_odds_state": "live_quotes",
+                "source_bucket": "updated",
+                "reason": "live odds updated from Gamma API",
+                "uses_cached_context": False,
+            }
         else:
-            print(f"  [odds {icao}] нет данных от API")
+            result = classify_odds_fetch_result(
+                had_network_error=False,
+                active_market_found=active_market_found,
+                extracted_quote_count=0,
+                had_cached_context=bool(previous_odds or existing_context_quotes),
+            )
+            state[icao]["live_odds"] = {}
+            state[icao]["odds_updated_at"] = None
+            state[icao]["odds_status"] = result["city_odds_state"]
+            state[icao]["odds_context_status"] = "last_known_context" if result["uses_cached_context"] else "none"
+            state[icao]["odds_last_error"] = result["reason"]
+            print(f"  [odds {icao}] {result['reason']}")
+            return {"icao": icao, **result}
 
     except Exception as e:
+        result = classify_odds_fetch_result(
+            had_network_error=True,
+            active_market_found=active_market_found,
+            extracted_quote_count=0,
+            had_cached_context=bool(previous_odds or existing_context_quotes),
+        )
+        state[icao]["live_odds"] = {}
+        state[icao]["odds_updated_at"] = None
+        state[icao]["odds_status"] = result["city_odds_state"]
+        state[icao]["odds_context_status"] = "last_known_context" if result["uses_cached_context"] else "none"
+        state[icao]["odds_last_error"] = str(e)
         print(f"  [odds {icao}] {e}")
+        return {"icao": icao, **result}
 
 def fetch_all_live_odds():
+    mark_source_attempt(bot_state, "odds", detail="fetch_all_live_odds")
+    success_cities = []
+    failed_cities = []
+    city_results = []
     for icao in STATIONS:
-        fetch_live_odds(icao)
+        result = fetch_live_odds(icao)
+        if result:
+            city_results.append(result)
+        if state[icao].get("odds_status") == "live_quotes":
+            success_cities.append(icao)
+        elif state[icao].get("odds_status") in {"fetch_failed", "needs_verification"}:
+            failed_cities.append(icao)
         time.sleep(0.5)
+    summary = summarize_odds_run(city_results)
+    set_source_mode(bot_state, "odds", mode=summary["mode"], detail=summary["detail"])
+    if summary["status"] == "standby":
+        mark_source_standby(
+            bot_state,
+            "odds",
+            detail=summary["detail"],
+        )
+    elif summary["status"] == "partial":
+        mark_source_partial(
+            bot_state,
+            "odds",
+            success_cities=success_cities,
+            failed_cities=failed_cities,
+            detail=summary["detail"],
+        )
+    elif summary["status"] == "fresh":
+        mark_source_success(
+            bot_state,
+            "odds",
+            cities=success_cities,
+            detail=summary["detail"],
+        )
+    else:
+        mark_source_failure(
+            bot_state,
+            "odds",
+            "no usable live odds or context state were available",
+            detail=summary["detail"],
+        )
 
 def maybe_refresh_odds_in_background(icao, max_age_sec=20 * 60):
     """Не блокирует карточку: устаревшие котировки обновляются отдельным потоком."""
@@ -3386,12 +5716,41 @@ def fetch_pws(icao):
         print(f"  [PWS {icao}] {e}")
 
 def fetch_all_pws():
+    mark_source_attempt(bot_state, "pws", detail="fetch_all_pws")
+    success_cities = []
+    failed_cities = []
     for icao in STATIONS:
         if STATIONS[icao].get("pws_id"):
             fetch_pws(icao)
+            if state[icao].get("pws_temp") is not None:
+                success_cities.append(icao)
+            else:
+                failed_cities.append(icao)
+    if success_cities and failed_cities:
+        mark_source_partial(
+            bot_state,
+            "pws",
+            success_cities=success_cities,
+            failed_cities=failed_cities,
+            detail=f"updated={len(success_cities)} failed={len(failed_cities)}",
+        )
+    elif success_cities:
+        mark_source_success(
+            bot_state,
+            "pws",
+            cities=success_cities,
+            detail=f"updated={len(success_cities)}",
+        )
+    elif failed_cities:
+        mark_source_failure(
+            bot_state,
+            "pws",
+            "configured PWS stations did not update",
+            detail=f"failed={len(failed_cities)}",
+        )
 
 def fetch_wu_current(icao):
-    """Тянет текущую температуру с Weather Underground (источник резолюции Polymarket)."""
+    """Тянет текущую температуру с Weather Underground для станции резолюции, но не финализированный daily high."""
     cfg     = STATIONS[icao]
     loc     = cfg.get("wu_location")
     api_key = cfg.get("wu_api_key")
@@ -3406,7 +5765,7 @@ def fetch_wu_current(icao):
         m   = o["metric"]
         ts  = datetime.fromtimestamp(o["obs_time"], tz=timezone.utc).strftime("%H:%M")
         result = {
-            "temp":     int(m["temp"]),        # WU даёт целые числа — именно они идут в резолюцию
+            "temp":     int(m["temp"]),        # live WU current temp; это не финализированный максимум дня
             "temp_max": m.get("temp_max_24hour"),
             "dewpt":    m.get("dewpt"),
             "rh":       o.get("rh"),
@@ -3431,7 +5790,14 @@ def get_odds(icao):
 
 def odds_age_str(icao):
     """Строка с возрастом котировок."""
+    status = state[icao].get("odds_status")
     updated = state[icao].get("odds_updated_at")
+    context_updated = state[icao].get("odds_context_updated_at")
+    if status == "inactive_market":
+        return "сегодня активного рынка нет"
+    if status == "cached_context_only" and context_updated:
+        mins = int((datetime.now(timezone.utc) - context_updated).total_seconds() / 60)
+        return f"живых котировок нет, есть last-known context {mins} мин назад"
     if not updated:
         return "котировки не загружены"
     mins = int((datetime.now(timezone.utc) - updated).total_seconds() / 60)
@@ -3805,6 +6171,10 @@ def predict_max(icao, temp, wind_dir, wind_kt, spread, phenomena, taf_tx, visibi
         "clear_morning_label": clear_upside.get("label") if not use_taf_tx else None,
         "taf_tx": taf_tx, "use_taf_tx": use_taf_tx,
         "taf_rejected": taf_tx is not None and not use_taf_tx,
+        "peak_local": peak_local,
+        "peak_local_astro": peak_local_astro if "peak_local_astro" in locals() else None,
+        "thermal_lag_h": thermal_lag if "thermal_lag" in locals() else None,
+        "peak_local_source": "dynamic_astro_lag" if "peak_local_astro" in locals() else "static_fallback",
         # НОВЫЕ: инверсия и слой перемешивания
         "has_inversion": has_inversion,
         "inversion_penalty": inversion_penalty,
@@ -4002,8 +6372,9 @@ def get_outcome(temp, icao):
 def rounding_risk_str(ref_temp, thresholds):
     """
     Объясняет риск округления простым языком.
-    ref_temp — прогнозируемый MAX (может быть десятичным из METAR).
-    Источник резолюции (WU или NOAA) округляет до целого → именно целое идёт в Polymarket.
+    ref_temp — прогнозируемый MAX.
+    Polymarket weather markets резолвятся по целому значению bucket, даже если live source
+    внутри дня может выглядеть как предварительный прокси, а не финализированный дневной high.
 
     Возвращает строку вида:
       "🚨 14.7°C → Исход: 15°C  (до смены на 14°C: -0.2°C)"
@@ -4062,14 +6433,17 @@ def station_one_liner(icao):
         return f"{cfg['name']}: нет данных"
 
     temp, precise = get_temp(d)
+    if st.get("wu_temp") is not None:
+        temp = float(st["wu_temp"])
     ph   = weather_human(d["phenomena"], d["sky"], d["cavok"])
     wind = wind_human(d["wind_dir"], d["wind_kt"], d["wind_gust"])
-    out  = get_outcome(dm if dm is not None else temp, icao)
+    market_reference_state = _current_market_reference_state(icao, current_temp=temp, day_max=dm)
+    out  = market_reference_state["reference_outcome"]
     pr_out = get_outcome(pred, icao) if pred is not None else "?"
     age  = metar_age_str(icao)
 
     thrs    = cfg["alert_thresholds"]
-    ref_t   = dm if dm is not None else temp   # используем дневной MAX, не текущую T
+    ref_t   = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
     nearest = min(thrs, key=lambda x: abs(ref_t - x))
     dist    = abs(ref_t - nearest)
     dist_str = rounding_risk_str(ref_t, thrs)
@@ -4078,6 +6452,7 @@ def station_one_liner(icao):
     return (
         f"{cfg['name']} 🕐{lt} | T=<b>{temp:.1f}°C</b>{age}"
         + (f" MAX={dm:.1f}°C" if dm is not None else "")
+        + _market_reference_compact_note(market_reference_state, day_max=dm)
         + f" → <b>{out}</b> (прогноз: {pr_out})"
         + f"\n   {ph} | 💨 {wind} | {dist_str}"
     )
@@ -4088,51 +6463,56 @@ def build_full_summary():
         f"🌍 <b>POLYMETEO v4.0 | {now_str}</b>",
         "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
     ]
-    for icao in STATIONS:
-        lines.append("")
-        lines.append(station_one_liner(icao))
-        cfg  = STATIONS[icao]
-        st   = state[icao]
-        d    = st["last_metar"]
-        if not d: continue
-        temp, _ = get_temp(d)
-        if st.get("wu_temp") is not None:
-            temp = float(st["wu_temp"])
-        dm   = st["day_max"]
-        taf  = parse_taf(st["last_taf_raw"], icao) if st["last_taf_raw"] else {}
-        spread = None
-        if d.get("dewpoint_c_precise") is not None and d.get("temp_c_precise") is not None:
-            spread = round(d["temp_c_precise"] - d["dewpoint_c_precise"], 1)
-        elif d.get("temp_c") is not None and d.get("dewpoint_c") is not None:
-            spread = d["temp_c"] - d["dewpoint_c"]
+    for icao in iter_ui_icaos():
+        try:
+            lines.append("")
+            lines.append(station_one_liner(icao))
+            cfg  = STATIONS[icao]
+            st   = state[icao]
+            d    = st["last_metar"]
+            if not d:
+                continue
+            temp, _ = get_temp(d)
+            if st.get("wu_temp") is not None:
+                temp = float(st["wu_temp"])
+            taf  = parse_taf(st["last_taf_raw"], icao) if st["last_taf_raw"] else {}
+            spread = None
+            if d.get("dewpoint_c_precise") is not None and d.get("temp_c_precise") is not None:
+                spread = round(d["temp_c_precise"] - d["dewpoint_c_precise"], 1)
+            elif d.get("temp_c") is not None and d.get("dewpoint_c") is not None:
+                spread = d["temp_c"] - d["dewpoint_c"]
 
-        pred, factors = predict_max(icao, temp, d["wind_dir"], d["wind_kt"], spread, d["phenomena"], taf.get("tx"), d.get("visibility_m"))
-        forecast_decision = get_forecast_decision(icao)
-        if forecast_decision and forecast_decision.get("final_max") is not None:
-            pred = forecast_decision["final_max"]
-        elif pred is not None:
-            set_forecast_decision(
-                icao,
-                pred,
-                confidence=st.get("confidence"),
-                source="full_summary_predict",
-                locked=bool(factors.get("peak_locked", False)),
-                factors=factors,
-                raw_forecast=pred,
-                model_ref=st.get("model_max_avg"),
-            )
+            pred, factors = predict_max(icao, temp, d["wind_dir"], d["wind_kt"], spread, d["phenomena"], taf.get("tx"), d.get("visibility_m"))
+            forecast_decision = get_forecast_decision(icao)
+            if forecast_decision and forecast_decision.get("final_max") is not None:
+                pred = forecast_decision["final_max"]
+            elif pred is not None:
+                set_forecast_decision(
+                    icao,
+                    pred,
+                    confidence=st.get("confidence"),
+                    source="full_summary_predict",
+                    locked=bool(factors.get("peak_locked", False)),
+                    factors=factors,
+                    raw_forecast=pred,
+                    model_ref=st.get("model_max_avg"),
+                )
 
-        peak_str = f"   ⏱ {factors['hrs_left']:.1f}ч до пика" if not factors["past_peak"] else f"   ⏱ Пик прошёл {factors['hrs_passed']:.1f}ч назад"
-        lines += [
-            f"   💨 {wind_human(d['wind_dir'], d['wind_kt'], d['wind_gust'])}",
-            f"   {factors['wind_label']}",
-            peak_str,
-            f"   🎯 Прогноз MAX: <b>{pred:.1f}°C → {get_outcome(pred, icao)}</b>" if pred else "",
-            f"   📡 {cfg['source']}",
-        ]
-        if cfg.get("resolution_note"):
-            lines.append(f"   {cfg['resolution_note']}")
-        lines.append("──────────────────────────────")
+            peak_str = f"   ⏱ {factors['hrs_left']:.1f}ч до пика" if not factors["past_peak"] else f"   ⏱ Пик прошёл {factors['hrs_passed']:.1f}ч назад"
+            lines += [
+                f"   💨 {wind_human(d['wind_dir'], d['wind_kt'], d['wind_gust'])}",
+                f"   {factors['wind_label']}",
+                peak_str,
+                f"   🎯 Прогноз MAX: <b>{pred:.1f}°C → {get_outcome(pred, icao)}</b>" if pred is not None else "",
+                f"   📡 {cfg['source']}",
+            ]
+            if cfg.get("resolution_note"):
+                lines.append(f"   {cfg['resolution_note']}")
+            lines.append("──────────────────────────────")
+        except Exception as e:
+            log_event("Summary", f"build_full_summary skipped {icao}: {type(e).__name__}: {e}")
+            lines.append("   ⚠️ summary temporarily unavailable")
+            lines.append("──────────────────────────────")
 
     return "\n".join(l for l in lines if l != "   ")
 
@@ -4150,130 +6530,52 @@ def _pick_compact_expert_lines(exp, max_lines=3):
     return selected[:max_lines]
 
 
-def _build_compact_key_signal_lines(
-    *,
-    confidence,
-    airport_live_info=None,
-    consensus_info=None,
-    trajectory_info=None,
-    early_warning_info=None,
-    nowcast_info=None,
-    fallback_context_lines=None,
-):
-    """Сжимает технические сигналы в 3-4 практичные строки без повторов."""
-    airport_live_info = airport_live_info or {}
-    consensus_info = consensus_info or {}
-    trajectory_info = trajectory_info or {}
-    early_warning_info = early_warning_info or {}
-    nowcast_info = nowcast_info or {}
-    fallback_context_lines = fallback_context_lines or []
-
-    try:
-        quality = float(airport_live_info.get("quality_score"))
-    except Exception:
-        quality = None
-    consensus_status = consensus_info.get("status")
-    trajectory_risk = trajectory_info.get("risk")
-    nowcast_status = nowcast_info.get("status")
-    early_status = early_warning_info.get("status")
-
-    fragile = (
-        early_status in {"break_risk", "upstream_risk", "fragile", "stalling"}
-        or consensus_status in {"local_hotspot", "local_cool_bias", "mixed"}
-        or trajectory_risk in {"medium", "high"}
-        or nowcast_status in {"medium", "high"}
-        or (quality is not None and quality < 0.7)
-    )
-    strong = (
-        not fragile
-        and float(confidence or 0) >= 80
-        and consensus_status in {"confirmed", "soft_confirmed", None}
-        and nowcast_status in {"low", None}
-    )
-
-    if strong:
-        reliability = "🟢 Надёжность прогноза: высокая — airport-сценарий пока подтверждается."
-    elif fragile:
-        reasons = []
-        if consensus_status in {"local_hotspot", "local_cool_bias", "mixed"}:
-            reasons.append("аэропорт отличается от соседних станций")
-        if trajectory_risk in {"medium", "high"}:
-            reasons.append("темп к прогнозу ещё не подтверждён")
-        if nowcast_status in {"medium", "high"}:
-            reasons.append("есть краткосрочный риск смены погоды")
-        if early_status in {"break_risk", "upstream_risk", "stalling"}:
-            reasons.append(early_warning_info.get("summary") or "есть ранний риск")
-        reason = "; ".join(reasons[:2]) or "нужен ещё один airport update"
-        reliability = f"🟡 Надёжность прогноза: средняя — {reason}."
-    else:
-        reliability = "🟡 Надёжность прогноза: рабочая, но без большого запаса."
-
-    lines = [reliability]
-
-    airport_lines = airport_live_info.get("lines") or []
-    freshness_line = next((line for line in airport_lines if "Свежесть станции" in line), None)
-    trend_line = next((line for line in airport_lines if "Темп аэропорта" in line), None)
-    if freshness_line:
-        lines.append(freshness_line)
-
-    trajectory_line = trajectory_info.get("line")
-    if trajectory_line:
-        lines.append(trajectory_line)
-    elif trend_line:
-        lines.append(trend_line)
-
-    if strong:
-        verdict = "🎯 Вывод: прогноз можно использовать как основной сценарий."
-    elif fragile:
-        verdict = "🎯 Вывод: прогноз рабочий, но вход лучше подтверждать следующим airport update."
-    else:
-        verdict = "🎯 Вывод: сценарий нормальный, но около границы исхода нужен запас."
-    lines.append(verdict)
-
-    if len(lines) < 3:
-        lines.extend(str(line).strip() for line in fallback_context_lines[: 3 - len(lines)])
-
-    compact = []
-    seen = set()
-    for line in lines:
-        line = str(line).strip()
-        if not line or line in seen:
-            continue
-        seen.add(line)
-        compact.append(line)
-    return compact[:4]
-
-
 def build_station_analysis(icao, detailed=False):
-    cfg  = STATIONS[icao]
-    st   = state[icao]
-    d    = st["last_metar"]
-    dm   = st["day_max"]
+    snapshot = get_station_snapshot(STATIONS, state, icao)
+    cfg = snapshot["config"]
+    st = snapshot["state"]
+    d = snapshot["last_metar"]
+    dm = snapshot["day_max"]
     if not d:
         return f"⏳ {cfg['name']}: данные ещё загружаются"
 
     temp, precise = get_temp(d)
+    if st.get("wu_temp") is not None:
+        temp = float(st["wu_temp"])
     taf    = parse_taf(st["last_taf_raw"], icao) if st["last_taf_raw"] else {}
+    if taf:
+        st["last_taf_info"] = taf
 
-    # Точный spread если decimal данные доступны
-    if d.get("dewpoint_c_precise") is not None and d.get("temp_c_precise") is not None:
-        spread = round(d["temp_c_precise"] - d["dewpoint_c_precise"], 1)
+    # Точный spread: если используем WU как primary temp, считаем spread от него,
+    # но точку росы продолжаем брать из аэропортового METAR.
+    if d.get("dewpoint_c_precise") is not None:
+        spread = round(float(temp) - d["dewpoint_c_precise"], 1)
         td_str = f"{d['dewpoint_c_precise']:.1f}°C"
-    elif d.get("temp_c") is not None and d.get("dewpoint_c") is not None:
-        spread = d["temp_c"] - d["dewpoint_c"]
+    elif d.get("dewpoint_c") is not None:
+        spread = round(float(temp) - d["dewpoint_c"], 1)
         td_str = f"{d['dewpoint_c']}°C"
     else:
         spread = None
         td_str = "—"
 
     pred, factors = predict_max(icao, temp, d["wind_dir"], d["wind_kt"], spread, d["phenomena"], taf.get("tx"), d.get("visibility_m"))
+    raw_pred = pred
 
     # ── PASS 9: Вычисляем confidence и ensemble metrics ──
     model_range = state[icao].get("model_max_range")
     model_spread = (model_range[1] - model_range[0]) if model_range else None
     metar_age = state[icao].get("metar_age_min")
     has_metar = state[icao].get("last_metar") is not None
-    confidence = compute_confidence(model_spread, factors, metar_age, has_metar)
+    confidence = compute_confidence_compat(
+        model_spread,
+        factors,
+        metar_age,
+        has_metar,
+        source_qc=st.get("last_source_qc_info") or {},
+        source_reliability=st.get("last_source_reliability_info") or {},
+        city_code=icao,
+        regime=(st.get("last_temperature_contract") or {}).get("temperature_phase"),
+    )
     state[icao]["confidence"] = confidence  # Сохраняем для истории
 
     # Если пик прошёл и day_max известен — он и есть финальный прогноз
@@ -4315,20 +6617,21 @@ def build_station_analysis(icao, detailed=False):
     fd = get_daily_forecast(icao, day=0)
     sunlight_line = format_sunlight_line(fd)
 
-    # Дистанция до ближайшего порога .5
-    thrs    = cfg["alert_thresholds"]
-    ref_t   = dm if dm is not None else temp
-    nearest = min(thrs, key=lambda x: abs(ref_t - x))
-    dist    = abs(ref_t - nearest)
-    b, a    = int(nearest - 0.5), int(nearest + 0.5)
-    dist_str = rounding_risk_str(ref_t, thrs)
-
-    # Для EGLC — подменяем temp на WU если доступна
+    # Если есть WU station feed, используем её как live temp станции резолюции для текущего состояния карточки.
     wu_t    = st.get("wu_temp")
     wu_time = st.get("wu_time_utc")
     if wu_t is not None:
         temp    = float(wu_t)
-        src_mark = "🌐 Weather Underground (резолюция)"
+        src_mark = "🌐 Weather Underground live"
+
+    # Дистанция до ближайшего порога .5 по canonical truth path, а не по сырому proxy MAX.
+    market_reference_state = _current_market_reference_state(icao, current_temp=temp, day_max=dm)
+    thrs    = cfg["alert_thresholds"]
+    ref_t   = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
+    nearest = min(thrs, key=lambda x: abs(ref_t - x))
+    dist    = abs(ref_t - nearest)
+    b, a    = int(nearest - 0.5), int(nearest + 0.5)
+    dist_str = rounding_risk_str(ref_t, thrs)
 
     # Твое время и местное время города
     user_time = (datetime.now(timezone.utc) + timedelta(hours=USER_UTC_OFFSET)).strftime("%H:%M")
@@ -4354,6 +6657,8 @@ def build_station_analysis(icao, detailed=False):
     # ── Время до закрытия контракта ──
     now_utc = datetime.now(timezone.utc)
     local_now = now_utc + timedelta(hours=cfg["utc_offset"])
+    sunrise_hour = _parse_clock_hour(fd.get("sunrise"))
+    sunset_hour = _parse_clock_hour(fd.get("sunset"))
     local_date_str = local_now.strftime("%d.%m.%Y")
     midnight_local = local_now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
     remaining_secs = int((midnight_local - local_now).total_seconds())
@@ -4368,108 +6673,48 @@ def build_station_analysis(icao, detailed=False):
 
     hours_to_peak = factors.get("hrs_left", 999)
     past_peak_flag = factors.get("past_peak", False)
+    peak_locked_flag = bool(factors.get("peak_locked"))
+    display_hours_to_peak = None
+    if hours_to_peak is not None and float(hours_to_peak) < 999 and not past_peak_flag and not peak_locked_flag:
+        display_hours_to_peak = max(0.0, float(hours_to_peak))
+    peak_time_label = None
+    if display_hours_to_peak is not None:
+        try:
+            peak_time_label = (local_now + timedelta(hours=float(display_hours_to_peak))).strftime("%H:%M")
+        except Exception:
+            peak_time_label = None
     model_maxes = st.get("model_maxes", {})
     outlier_info = detect_outlier_models(model_maxes, icao)
 
     # ════════════════════════════════════════
-    # ЗАГОЛОВОК
+    # PRESENTATION BLOCKS
     # ════════════════════════════════════════
-    lines = [
-        f"<b>{cfg['name']} ({icao})</b>",
-        f"🕐 Твоё: <b>{user_time}</b> | Местное: <b>{lt}</b> ({offset_str}) | {close_str}",
-    ]
-    if sunlight_line:
-        lines.append(f"☀️ {sunlight_line}")
-
-    # ════════════════════════════════════════
-    # БЛОК 1: СЕЙЧАС (факт)
-    # ════════════════════════════════════════
-    lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-    lines.append(f"🔵 <b>СЕЙЧАС</b> ({d.get('time_utc') or '—'} UTC{age})")
-    if airport_truth_info.get("line"):
-        lines.append(f"  {airport_truth_info['line']}")
-
     metar_t_raw = d.get("temp_c_precise") or d.get("temp_c")
     wu_t    = st.get("wu_temp")
     wu_time = st.get("wu_time_utc")
-
-    # T: METAR + WU на одной строке
-    if wu_t is not None and metar_t_raw is not None:
-        diff = wu_t - float(metar_t_raw)
-        diff_str = f" Δ{diff:+.0f}" if abs(diff) >= 0.5 else ""
-        lines.append(f"  📡 METAR: <b>{float(metar_t_raw):.1f}°C</b> | 🎯 WU (Polymarket): <b>{wu_t}°C</b>{diff_str}")
+    temperature_sources_line = format_temperature_sources_line(metar_t_raw, wu_t)
+    if wu_t is not None:
         temp = float(wu_t)
-    elif metar_t_raw is not None:
-        lines.append(f"  📡 METAR: <b>{float(metar_t_raw):.1f}°C</b>")
-
-    # PWS если есть и расходится
-    pws_t = st.get("pws_temp")
-    if pws_t is not None and abs(pws_t - temp) >= 0.5:
-        pws_id = cfg.get("pws_id", "PWS")
-        lines.append(f"  📡 PWS {pws_id}: <b>{pws_t:.1f}°C</b> (Δ{pws_t-temp:+.1f}°C)")
-
-    # Метео — всё в компактном виде
     humidity = fh.get("humidity")
-    hum_str = f" | 💦 {humidity:.0f}%" if humidity is not None else ""
-    lines.append(f"  💨 {wind_str} | {ph_str}{hum_str}")
-    if spread is not None:
-        lines.append(f"  💧 Спред T–Td: <b>{spread:.1f}°C</b> (точка росы {td_str})")
-    if 6 <= local_now.hour <= 18 and satellite_info.get("line"):
-        lines.append(f"  🛰 {satellite_info['line']}")
 
-    # Предупреждения (только критичные)
-    if fh.get("precip") is not None and fh["precip"] > 0:
-        lines.append(f"  🌧 <b>Осадки сейчас: {fh['precip']:.1f} мм/ч</b>")
-    elif fd.get("precip_prob") is not None and fd["precip_prob"] >= 30:
-        sum_str = f", {fd['precip_sum']:.1f} мм" if fd.get("precip_sum") else ""
-        lines.append(f"  🌧 Осадки сегодня: вероятность <b>{fd['precip_prob']:.0f}%</b>{sum_str}")
-    if len(pressure_hist) >= 2:
-        p_change = pressure_hist[-1][1] - pressure_hist[0][1]
-        if abs(p_change) >= 1.5:
-            emoji = "📉" if p_change < 0 else "📈"
-            lines.append(f"  {emoji} Давление резко {'падает' if p_change < 0 else 'растёт'}: Δ{p_change:+.1f} hPa")
-    if t850 is not None:
-        has_inv, inv_penalty = detect_inversion(temp, t850)
-        if has_inv:
-            lines.append(f"  ⚠️ <b>ИНВЕРСИЯ</b> T850={t850:.1f}°C → потолок прогрева (-{abs(inv_penalty):.1f}°C)")
-
-    # Туман — самый важный утренний сигнал
+    pws_t = st.get("pws_temp")
     fog_type, fog_penalty, fog_desc, fog_morning = detect_fog(d, icao)
-    if fog_desc:
-        lines.append(f"  {fog_desc}")
-
-    # CAPE — конвективный риск
     cape_risk, cape_penalty, cape_desc = analyze_cape(fh.get("cape"), fh.get("lifted_index"))
-    if cape_risk and "ВЫСОКИЙ" in cape_risk:
-        lines.append(f"  ⚡ <b>CAPE {cape_risk}</b>: {cape_desc}")
-
-    # Тип облачности
     cloud_type, cloud_pen, cloud_desc = analyze_cloud_type(
         fh.get("cloud_low"), fh.get("cloud_mid"), fh.get("cloud_high"), fh.get("cloud_cover"))
-    if cloud_type and "Stratus" in cloud_type:
-        lines.append(f"  {cloud_desc}")
-
-    # Морской бриз
     now_local_h = (datetime.now(timezone.utc) + timedelta(hours=cfg["utc_offset"])).hour
     sb_risk, sb_penalty, sb_desc = analyze_sea_breeze(
         icao, temp, d.get("wind_dir"), d.get("wind_kt"), now_local_h, fh)
-    if sb_risk:
-        lines.append(f"  🌊 <b>Морской бриз {sb_risk}</b>: {sb_desc}")
-
-    # ════════════════════════════════════════
-    # БЛОК 2: ПРОГНОЗ СЕГОДНЯ
-    # ════════════════════════════════════════
-    lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
 
     forecast_choice = select_forecast_method(
-        hours_to_peak if not past_peak_flag else 999,
+        display_hours_to_peak if display_hours_to_peak is not None else 999,
         outlier_info.get("reliable_forecast"),
         pred,
         temp,
         icao,
         past_peak=past_peak_flag,
         day_max=dm,
-        peak_locked=factors.get("peak_locked", False),
+        peak_locked=peak_locked_flag,
         peak_lock_reason=factors.get("peak_lock_reason"),
     )
 
@@ -4499,7 +6744,7 @@ def build_station_analysis(icao, detailed=False):
         forecast=fcst_val,
         model_ref=outlier_info.get("reliable_forecast"),
         model_range=model_range,
-        hours_to_peak=hours_to_peak if not past_peak_flag else 0.0,
+        hours_to_peak=display_hours_to_peak if display_hours_to_peak is not None else 0.0,
         past_peak=past_peak_flag,
         confidence=conf,
         factors=factors,
@@ -4519,40 +6764,13 @@ def build_station_analysis(icao, detailed=False):
         locked=bool(past_peak_flag or factors.get("peak_locked", False) or method == "ACTUAL_MAX"),
         factors=factors,
         safety_audit=safety_audit,
-        raw_forecast=pred,
+        raw_forecast=raw_pred,
         model_ref=outlier_info.get("reliable_forecast"),
     )
     fcst_val = (forecast_decision or {}).get("final_max", fcst_val)
     conf = (forecast_decision or {}).get("confidence", conf)
 
-    conf_e   = "🟢" if conf >= 85 else "🟡" if conf >= 70 else "🔴"
     outcome  = get_outcome(fcst_val, icao) if fcst_val is not None else "?"
-
-    if method == "ACTUAL_MAX":
-        if past_peak_flag:
-            lines.append(f"📊 <b>ПРОГНОЗ СЕГОДНЯ ({local_date_str})</b> — пик прошел {factors.get('hrs_passed', 0):.1f}ч назад")
-        else:
-            lines.append(f"📊 <b>ПРОГНОЗ СЕГОДНЯ ({local_date_str})</b> — вероятно пик уже зафиксирован")
-        lines.append(f"  ✅ <b>Базовый прогноз дня: {fcst_val:.1f}°C → {outcome}</b>")
-        if factors.get("peak_lock_reason") and not past_peak_flag:
-            lines.append(f"  📉 {factors['peak_lock_reason']}")
-        # Предупреждение если модели ошиблись
-        if outlier_info["reliable_forecast"] is not None and fcst_val > outlier_info["reliable_forecast"] + 0.5:
-            lines.append(f"  ⚠️ Модели давали {outlier_info['reliable_forecast']:.1f}°C — реальность выше на {fcst_val - outlier_info['reliable_forecast']:.1f}°C")
-    elif method == "TREND_BASED":
-        t_str = f"{hours_to_peak*60:.0f} мин" if hours_to_peak <= 1 else f"{hours_to_peak:.1f}ч"
-        lines.append(f"📊 <b>ПРОГНОЗ СЕГОДНЯ ({local_date_str})</b> — до пика {t_str} (тренд)")
-        if fcst_val is not None:
-            lines.append(f"  🎯 <b>Базовый прогноз дня: {fcst_val:.1f}°C → {outcome}</b> {conf_e} {conf}%")
-        else:
-            lines.append(f"  ⚠️ Прогноз недоступен (данные загружаются)")
-    else:
-        t_str = f"{hours_to_peak:.1f}ч" if hours_to_peak < 999 else "—"
-        lines.append(f"📊 <b>ПРОГНОЗ СЕГОДНЯ ({local_date_str})</b> — до пика {t_str} (модели)")
-        if fcst_val is not None:
-            lines.append(f"  🎯 <b>Базовый прогноз дня: {fcst_val:.1f}°C → {outcome}</b> {conf_e} {conf}%")
-        else:
-            lines.append(f"  ⚠️ Прогноз недоступен (модели загружаются)")
 
     observed_ref = day_max_observed if day_max_observed is not None else temp
     aggressive_ceiling = fcst_val
@@ -4567,45 +6785,15 @@ def build_station_analysis(icao, detailed=False):
     base_upside = max(0.0, fcst_val - observed_ref) if fcst_val is not None else 0.0
     aggressive_upside = max(0.0, aggressive_ceiling - observed_ref)
 
-    lines.append("  📈 <b>Потенциал до конца дня</b>")
-    if past_peak_flag or factors.get("peak_locked"):
-        lines.append("  • День уже близок к финальному максимуму — сильный добор сверху маловероятен.")
-    else:
-        if base_upside < 0.3:
-            lines.append("  • Базовый сценарий: день уже почти выбрал свой максимум.")
-        else:
-            lines.append(f"  • Базовый сценарий: реально ещё добрать <b>+{base_upside:.1f}°C</b> (до ~{fcst_val:.1f}°C).")
-
-        if aggressive_upside >= base_upside + 0.7:
-            lines.append(f"  • Верхний риск-сценарий: до <b>{aggressive_ceiling:.1f}°C</b> при более сильном прогреве. Это не основной прогноз дня.")
-
     # Модели — компактно одной строкой
-    model_parts = []
+    model_parts = {}
     for key, name in [("gfs_seamless","GFS"), ("ecmwf_ifs025","ECMWF"),
                       ("icon_seamless","ICON"), ("jma_msm","JMA"), ("cma_grapes_global","CMA")]:
         val = model_maxes.get(key)
         if val is None:
             continue
         flag = "🚩" if key in outlier_info.get("outliers", {}) else ""
-        model_parts.append(f"{name} {val:.1f}{flag}")
-    if model_parts:
-        lines.append(f"  📡 Модели: {' | '.join(model_parts)}")
-
-    # Факторы влияющие на прогноз (только критичные)
-    if factors['rain_penalty'] < -0.5:
-        lines.append(f"  🌧 {factors.get('precip_label','Осадки').capitalize()} -{abs(factors['rain_penalty']):.1f}°C к прогнозу")
-    if factors.get('ts_label'):
-        lines.append(f"  ⛈ Гроза в TAF -{abs(factors['ts_penalty']):.1f}°C")
-    vis_pen = factors.get('visibility_penalty', 0)
-    if vis_pen < -0.5:
-        lines.append(f"  🌫 Туман -{abs(vis_pen):.1f}°C")
-
-    # TAF TX сверка
-    if taf.get("tx") is not None:
-        base_for_taf = fcst_val if fcst_val is not None else pred
-        diff_taf = base_for_taf - taf["tx"]
-        taf_mark = "✅" if abs(diff_taf) <= 1 else f"⚠️ расходимся на {abs(diff_taf):.1f}°C"
-        lines.append(f"  📋 TAF TX={taf['tx']}°C {taf_mark}")
+        model_parts[f"{name}{flag}"] = val
     peak_hour_utc = (cfg.get("peak_local", 14) - cfg.get("utc_offset", 0)) % 24
     taf_timeline_lines = build_taf_timeline(
         st.get("last_taf_raw"),
@@ -4614,13 +6802,13 @@ def build_station_analysis(icao, detailed=False):
         label="сегодня",
         max_lines=2 if detailed else 1,
     )
-    for taf_line in taf_timeline_lines[:2 if detailed else 1]:
-        if "явных опасных изменений" not in taf_line:
-            lines.append(f"  {taf_line}")
-
-    safety_lines = format_safety_lines(safety_audit, detailed=detailed)
-    for safety_line in safety_lines:
-        lines.append(f"  {safety_line}")
+    live_odds = get_odds(icao) or {}
+    market_alignment_line = build_market_alignment_line(
+        icao,
+        fcst_val,
+        predicted_outcome=outcome,
+        odds=live_odds,
+    )
 
     # ════════════════════════════════════════
     # БЛОК КОНТЕКСТ
@@ -4668,7 +6856,7 @@ def build_station_analysis(icao, detailed=False):
         current_temp=temp,
         predicted_max=fcst_val,
         day_max=day_max_observed,
-        hours_to_peak=hours_to_peak if not past_peak_flag else 0.0,
+        hours_to_peak=display_hours_to_peak if display_hours_to_peak is not None else 0.0,
         past_peak=past_peak_flag,
         temp_history=st.get("temp_history", []),
         satellite_info=satellite_info,
@@ -4686,6 +6874,115 @@ def build_station_analysis(icao, detailed=False):
         nowcast_info=context_nowcast_info,
         boundary_risk_info=st.get("last_boundary_risk_info") or {},
     )
+    time_of_day_info = compute_time_of_day_phase(
+        local_hour=local_now.hour + local_now.minute / 60.0,
+        sunrise_hour=sunrise_hour,
+        sunset_hour=sunset_hour,
+        peak_local_hour=cfg.get("peak_local", 14),
+    )
+    day_state_info = compute_day_state(
+        current_temp=temp,
+        predicted_max=fcst_val,
+        day_max=day_max_observed,
+        hours_to_peak=display_hours_to_peak if display_hours_to_peak is not None else 0.0,
+        past_peak=past_peak_flag,
+        local_hour=local_now.hour + local_now.minute / 60.0,
+        sunrise_hour=sunrise_hour,
+        sunset_hour=sunset_hour,
+        factors=factors,
+        trajectory_info=trajectory_info,
+        consensus_info=context_consensus_info,
+        nowcast_info=context_nowcast_info,
+        time_of_day_phase=time_of_day_info.get("phase"),
+    )
+    st["last_day_state_info"] = day_state_info
+    st["last_time_of_day_info"] = time_of_day_info
+    ltac_history_hint = None
+    if icao == "LTAC":
+        try:
+            ltac_history_hint = next(
+                (
+                    str(line).strip()
+                    for line in (
+                        explain_forecast_day((st.get("stats_log") or [])[-1])
+                        if st.get("stats_log")
+                        else []
+                    )
+                    if line
+                ),
+                None,
+            )
+        except Exception:
+            ltac_history_hint = None
+    station_resolution_guard = build_resolution_guard(
+        cfg,
+        decision_source=(forecast_decision or {}).get("source"),
+        closeout_mode=bool(day_state_info.get("closeout_mode") or past_peak_flag or peak_locked_flag),
+        locked=bool((forecast_decision or {}).get("locked") or past_peak_flag or peak_locked_flag),
+        history_confirm=st.get("last_wu_history_confirm"),
+    )
+    temperature_contract = _build_temperature_display_contract(
+        resolution_guard=station_resolution_guard,
+        current_temp=temp,
+        day_max=day_max_observed,
+        forecast_max=fcst_val,
+        forecast_truth_max=raw_pred,
+        hours_to_peak=display_hours_to_peak if display_hours_to_peak is not None else hours_to_peak,
+        past_peak=past_peak_flag,
+        peak_locked=peak_locked_flag,
+        day_state_info=day_state_info,
+        metar_age_min=st.get("metar_age_min"),
+        taf_tx=taf.get("tx"),
+        model_spread=model_spread,
+        nowcast_info=context_nowcast_info,
+        factors=factors,
+        spread=spread,
+        history_hint=ltac_history_hint,
+    )
+    st["last_temperature_contract"] = dict(temperature_contract)
+    source_qc_info, source_reliability_info = _update_source_quality_state(
+        icao,
+        nearby=nearby,
+        consensus_info=context_consensus_info,
+        nowcast_info=context_nowcast_info,
+        day_state_info=day_state_info,
+        temperature_contract=temperature_contract,
+        append_history=False,
+    )
+    conf = compute_confidence_compat(
+        model_spread,
+        factors,
+        metar_age,
+        has_metar,
+        source_qc=source_qc_info,
+        source_reliability=source_reliability_info,
+        city_code=icao,
+        regime=temperature_contract.get("temperature_phase"),
+    )
+    state[icao]["confidence"] = conf
+    display_hours_to_peak = temperature_contract.get("hours_to_peak")
+    if display_hours_to_peak is not None:
+        try:
+            peak_time_label = (local_now + timedelta(hours=float(display_hours_to_peak))).strftime("%H:%M")
+        except Exception:
+            peak_time_label = None
+    else:
+        peak_time_label = None
+    forecast_decision = set_forecast_decision(
+        icao,
+        temperature_contract["display_tmax"],
+        confidence=conf,
+        source="CLOSEOUT_DAYMAX" if temperature_contract["closeout_mode"] and day_max_observed is not None else method,
+        locked=bool(temperature_contract["closeout_mode"] or method == "ACTUAL_MAX"),
+        factors=factors,
+        safety_audit=safety_audit,
+        raw_forecast=raw_pred,
+        model_ref=outlier_info.get("reliable_forecast"),
+        forecast_max=temperature_contract["forecast_max"],
+        display_tmax=temperature_contract["display_tmax"],
+    )
+    fcst_val = (forecast_decision or {}).get("final_max", fcst_val)
+    conf = (forecast_decision or {}).get("confidence", conf)
     early_warning_info = compute_early_warning(
         hours_to_peak=hours_to_peak if not past_peak_flag else 0.0,
         past_peak=past_peak_flag,
@@ -4696,137 +6993,146 @@ def build_station_analysis(icao, detailed=False):
         upstream_info=upstream_info,
     )
 
-    context_lines = [
-        f"  {line}"
-        for line in build_decision_context_lines(
-            predicted_max=fcst_val,
-            hist_stats=st.get("hist_stats"),
-            primary_temp=temp,
-            nearby=nearby,
-            wu_temp=st.get("wu_temp"),
-            pws_temp=st.get("pws_temp"),
-            confidence=conf,
-            hours_to_peak=hours_to_peak if not past_peak_flag else None,
-            factors=factors,
-            nowcast_info=context_nowcast_info,
-            regime_info=context_regime_info,
-        )
-    ]
-
-    key_signal_lines = _build_compact_key_signal_lines(
-        confidence=conf,
-        airport_live_info=airport_live_info,
-        consensus_info=context_consensus_info,
-        trajectory_info=trajectory_info,
-        early_warning_info=early_warning_info,
-        nowcast_info=context_nowcast_info,
-        fallback_context_lines=context_lines,
-    )
-
-    if key_signal_lines:
-        lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-        lines.append("🧭 <b>КЛЮЧЕВЫЕ СИГНАЛЫ</b>")
-        for key_signal_line in key_signal_lines:
-            lines.append(f"  {key_signal_line}")
-
-    # ════════════════════════════════════════
-    # ИТОГ / ПОДРОБНЫЙ ЭКСПЕРТ
-    # ════════════════════════════════════════
-    lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-    lines.append("🧠 <b>ПОДРОБНЫЙ РАЗБОР</b>" if detailed else "🧠 <b>ВЫВОД ДНЯ</b>")
-
-    exp = build_today_expert_lines(
-        icao=icao,
-        temp=temp,
-        d=d,
-        fh=fh,
-        spread=spread,
-        factors=factors,
-        st=st,
-        fcst_val=fcst_val,
-        method=method,
-        hours_to_peak=hours_to_peak,
-        model_ref=outlier_info.get("reliable_forecast"),
-        model_range=model_range,
-        day_max_observed=day_max_observed,
-        get_outcome=get_outcome,
-        analyze_cape=analyze_cape,
-        analyze_cloud_type=analyze_cloud_type,
-        analyze_soil_moisture=analyze_soil_moisture,
-        analyze_sea_breeze=analyze_sea_breeze,
-        now_local_h=now_local_h,
-    )
-
-    visible_exp = exp if detailed else _pick_compact_expert_lines(exp, max_lines=3)
-    for line in visible_exp:
-        lines.append(f"  {line}")
-    if detailed and satellite_info.get("expert_line"):
-        lines.append(f"  🛰 {satellite_info['expert_line']}")
-    if detailed and trajectory_info.get("detail_line"):
-        lines.append(f"  {trajectory_info['detail_line']}")
-
     trade_forecast = fcst_val if fcst_val is not None else pred
-    live_odds = get_odds(icao) or {}
     maybe_refresh_odds_in_background(icao)
     refresh_trade_snapshot(icao, source="station_card", nearby=nearby, forecast_override=trade_forecast)
-    market_opportunity_info = st.get("last_market_opportunity_info")
-    opportunity_lines = format_market_opportunity_lines(market_opportunity_info, detailed=detailed)
-    if opportunity_lines:
-        lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-        lines.append("💎 <b>РЫНОЧНЫЕ ВОЗМОЖНОСТИ</b>")
-        for opportunity_line in opportunity_lines:
-            lines.append(f"  {opportunity_line}")
-
-    if detailed:
-        best_signal_snapshot = st.get("best_signal_snapshot")
-        if best_signal_snapshot and best_signal_snapshot.get("decision") in ("BUY", "WAIT", "REDUCE"):
-            signal_parts = [best_signal_snapshot["decision"]]
-            if best_signal_snapshot.get("contract_label"):
-                signal_parts.append(best_signal_snapshot["contract_label"])
-            if best_signal_snapshot.get("timestamp_utc"):
-                signal_parts.append(f"{best_signal_snapshot['timestamp_utc']} UTC")
-            if best_signal_snapshot.get("edge_pct") is not None:
-                signal_parts.append(f"edge {int(round(float(best_signal_snapshot['edge_pct']) * 100)):+d}%")
-            lines.append(f"  🧠 Лучший сигнал дня: <b>{' | '.join(signal_parts)}</b>")
-            if best_signal_snapshot.get("decision_reason"):
-                lines.append(f"     {best_signal_snapshot['decision_reason']}")
-
-        timeline = st.get("decision_timeline") or []
-        if len(timeline) >= 2:
-            short_timeline = []
-            for entry in timeline[-3:]:
-                point = f"{entry.get('timestamp_utc') or '--'} {entry.get('decision') or '?'}"
-                if entry.get("contract_label"):
-                    point += f" {entry['contract_label']}"
-                short_timeline.append(point)
-            if short_timeline:
-                lines.append(f"  🕘 Последние смены мнения: <b>{'  →  '.join(short_timeline)}</b>")
-
-        # ════════════════════════════════════════
-        # ВЧЕРА (точность прогноза)
-        # ════════════════════════════════════════
-        stats_log = st.get("stats_log", [])
-        if stats_log:
-            last_stat = stats_log[-1]
-            pred_max = last_stat.get("predicted_max")
-            real_max = last_stat.get("real_max")
-            error    = last_stat.get("error")
-            if pred_max is not None and real_max is not None:
-                acc_e = "✅" if abs(error) <= 0.5 else "⚠️" if abs(error) <= 1.5 else "❌"
-                error_str = f"{error:+.1f}°C"
-                lines.append(f"\n━━━━━━━━━━━━━━━━━━━━━━━━")
-                lines.append(f"📊 Вчера: прогноз <b>{pred_max:.1f}</b> → факт <b>{real_max:.1f}°C</b> (ошибка {error_str}) {acc_e}")
-                for expl in explain_forecast_day(last_stat)[:2]:
-                    lines.append(f"  {expl}")
-        else:
-            lines.append(f"\n━━━━━━━━━━━━━━━━━━━━━━━━")
-            lines.append("📊 Вчера: ⏳ данные накапливаются")
-
-    if cfg.get("resolution_note"):
-        lines.append(f"\n{cfg['resolution_note']}")
-
-    lines.append(f"🔗 {cfg['source_url']}")
-    return "\n".join(l for l in lines if l is not None)
+    temp_trend_1h = compute_recent_temp_trend(st.get("temp_history", []), window_points=12)
+    temp_trend_3h = compute_recent_temp_trend(st.get("temp_history", []), window_points=36)
+    pressure_change_3h = None
+    if len(pressure_hist) >= 2:
+        try:
+            pressure_change_3h = float(pressure_hist[-1][1]) - float(pressure_hist[0][1])
+        except Exception:
+            pressure_change_3h = None
+    anomaly_info = compute_temperature_anomaly(
+        temperature_contract["display_tmax"],
+        st.get("hist_stats"),
+    )
+    next_level_target = None
+    observed_for_level = day_max_observed if day_max_observed is not None else temp
+    if observed_for_level is not None:
+        try:
+            next_level_target = float(math.floor(float(observed_for_level)) + 1)
+        except Exception:
+            next_level_target = None
+    market_reference = build_market_reference_point(
+        st,
+        resolution_mode=station_resolution_guard.get("resolution_mode"),
+    )
+    truth_contract = build_temperature_truth_contract(
+        cfg,
+        st,
+        resolution_guard=station_resolution_guard,
+        market_reference=market_reference,
+        current_temp=temp,
+    )
+    weather_snapshot = {
+        "city_name": cfg["name"],
+        "icao": icao,
+        "user_time": user_time,
+        "local_time": lt,
+        "utc_offset": offset,
+        "close_str": close_str,
+        "minutes_to_close": remaining_secs // 60,
+        "hours_to_close": remaining_secs / 3600.0,
+        "observation_time_utc": st.get("metar_time_utc") or d.get("time_utc"),
+        "observation_age_min": st.get("metar_age_min"),
+        "sunrise": fd.get("sunrise"),
+        "sunset": fd.get("sunset"),
+        "solar_peak": fd.get("solar_peak"),
+        "temperature_c": temp,
+        "temperature_trend_1h_c_per_h": temp_trend_1h,
+        "temperature_trend_3h_c_per_h": temp_trend_3h,
+        "day_max_c": day_max_observed,
+        "forecast_max_c": temperature_contract["display_tmax"],
+        "model_max_avg": st.get("model_max_avg"),
+        "model_max_range": list(st.get("model_max_range") or []) if st.get("model_max_range") else None,
+        "model_maxes": {
+            key: round(value, 1)
+            for key, value in (st.get("model_maxes") or {}).items()
+            if value is not None
+        },
+        "pressure_hpa": d.get("qnh_hpa"),
+        "pressure_change_hpa_3h": pressure_change_3h,
+        "wind_dir_deg": d.get("wind_dir"),
+        "wind_dir_text": wind_str.split(",")[0] if wind_str else None,
+        "wind_kt": d.get("wind_kt"),
+        "wind_gust_kt": d.get("wind_gust"),
+        "humidity_pct": humidity,
+        "dew_point_c": d.get("dewpoint_c_precise") if d.get("dewpoint_c_precise") is not None else d.get("dewpoint_c"),
+        "dewpoint_gap_c": spread,
+        "sky_codes": list(d.get("sky") or []),
+        "cloud_cover_pct": fh.get("cloud_cover"),
+        "cloud_low_pct": fh.get("cloud_low"),
+        "cloud_mid_pct": fh.get("cloud_mid"),
+        "cloud_high_pct": fh.get("cloud_high"),
+        "cloud_base_ft": None,
+        "visibility_m": d.get("visibility_m"),
+        "precip_now_mm_h": fh.get("precip"),
+        "precip_prob_pct": fd.get("precip_prob"),
+        "precip_sum_mm": fd.get("precip_sum"),
+        "phenomena": list(d.get("phenomena") or []),
+        "sun_status": satellite_info.get("status"),
+        "sun_efficiency": satellite_info.get("efficiency"),
+        "sun_shortwave_wm2": satellite_info.get("shortwave"),
+        "uv_index": uv_now,
+        "temperature_phase": temperature_contract["temperature_phase"],
+        "time_of_day_phase": time_of_day_info.get("phase"),
+        "confidence": conf,
+        "confidence_reason": temperature_contract.get("confidence_reason"),
+        "primary_driver": temperature_contract.get("primary_driver"),
+        "secondary_driver": temperature_contract.get("secondary_driver"),
+        "main_limiter": temperature_contract.get("main_limiter"),
+        "forecast_conflict_reason": temperature_contract.get("forecast_conflict_reason"),
+        "hours_to_peak": display_hours_to_peak,
+        "peak_time_label": peak_time_label,
+        "past_peak": past_peak_flag,
+        "peak_locked": peak_locked_flag,
+        "closeout_mode": temperature_contract["closeout_mode"],
+        "base_upside_c": base_upside,
+        "next_level_target_c": next_level_target,
+        "airport_quality_score": airport_live_info.get("quality_score"),
+        "airport_truth_line": airport_truth_info.get("line"),
+        "airport_consensus_status": context_consensus_info.get("status"),
+        "airport_consensus_summary": context_consensus_info.get("summary"),
+        "source_conflict_flags": list(source_qc_info.get("source_conflict_flags") or []),
+        "metar_age_min": st.get("metar_age_min"),
+        "sea_breeze_risk": sb_risk,
+        "sea_breeze_desc": sb_desc,
+        "trajectory_status": trajectory_info.get("status"),
+        "trajectory_line": trajectory_info.get("line"),
+        "nowcast_status": context_nowcast_info.get("status"),
+        "nowcast_signal": context_nowcast_info.get("signal"),
+        "anomaly_c": anomaly_info.get("anomaly") if anomaly_info else None,
+        "anomaly_rarity": anomaly_info.get("rarity") if anomaly_info else None,
+        "market_reference_max_c": market_reference.get("market_reference_max_c"),
+        "market_reference_bucket": market_reference.get("market_reference_bucket"),
+        "market_reference_source": market_reference.get("market_reference_source"),
+        "market_reference_status": market_reference.get("market_reference_status"),
+        "market_reference_finalized": market_reference.get("market_reference_finalized"),
+        "temperature_truth_max_c": truth_contract.get("canonical_max_c"),
+        "temperature_truth_bucket": truth_contract.get("canonical_bucket"),
+        "temperature_truth_source": truth_contract.get("canonical_source"),
+        "temperature_truth_status": truth_contract.get("canonical_status"),
+        "temperature_truth_contract_status": truth_contract.get("truth_status"),
+        "temperature_decision_ladder": truth_contract.get("decision_ladder"),
+        "temperature_alert_status": truth_contract.get("alert_status"),
+        "temperature_hard_max_alert_allowed": truth_contract.get("hard_max_alert_allowed"),
+        "temperature_source_divergence_c": truth_contract.get("source_divergence_c"),
+        "temperature_source_divergence_status": truth_contract.get("source_divergence_status"),
+        "temperature_truth_watchlist": truth_contract.get("watchlist"),
+        "temperature_truth_reason": truth_contract.get("reason"),
+    }
+    status_label = format_human_status_label(
+        runtime_status=st.get("runtime_status"),
+        runtime_publish_status=st.get("runtime_publish_status"),
+        is_ltac=icao == "LTAC",
+    )
+    return render_station_snapshot_card(
+        weather_snapshot,
+        status_label=status_label,
+        mode="full" if detailed else "standard",
+    )
 
 
 def fetch_tomorrow_odds(icao, day_shift=1):
@@ -4972,10 +7278,252 @@ def build_tomorrow_verdict(icao, tmax, tmin, fh, fd, tmr_odds):
     return "\n".join(lines)
 
 
+def _degree_in_range(degree, bounds):
+    if degree is None or not bounds:
+        return False
+    start, end = bounds
+    if start <= end:
+        return start <= degree <= end
+    return degree >= start or degree <= end
+
+
+def _wind_cardinal_label(degree):
+    directions = [
+        "северный",
+        "северо-восточный",
+        "восточный",
+        "юго-восточный",
+        "южный",
+        "юго-западный",
+        "западный",
+        "северо-западный",
+    ]
+    idx = int(((float(degree) % 360) + 22.5) // 45) % 8
+    return directions[idx]
+
+
+def _lookup_logged_day_max(stats_log, target_date):
+    if not target_date:
+        return None
+    target_str = target_date.strftime("%Y-%m-%d")
+    for rec in reversed(stats_log or []):
+        if str(rec.get("date") or "").strip() != target_str:
+            continue
+        value = rec.get("real_max")
+        if value is None:
+            continue
+        try:
+            return float(value)
+        except Exception:
+            return None
+    return None
+
+
+def _resolve_tomorrow_reference_max(st, target_dt):
+    previous_day_max = _lookup_logged_day_max(st.get("stats_log"), target_dt - timedelta(days=1))
+    if previous_day_max is not None:
+        return previous_day_max, "Макс прошлого дня"
+
+    current_day_max = st.get("day_max")
+    if current_day_max is not None:
+        try:
+            return float(current_day_max), "Сегодня на сейчас"
+        except Exception:
+            return None, None
+    return None, None
+
+
+def _build_tomorrow_variable_lines(cfg, fh, fd, tmax_ensemble):
+    lines = []
+
+    cloud = fh.get("cloud_cover")
+    if cloud is None:
+        lines.append("Облака: данных недостаточно.")
+    else:
+        if cloud <= 15:
+            cloud_effect = "ясно, облаков почти нет"
+            cloud_reason = "солнце должно пройти почти без потерь"
+        elif cloud <= 40:
+            cloud_effect = "небольшая облачность"
+            cloud_reason = "сильно пик не режет"
+        elif cloud <= 70:
+            cloud_effect = "переменная облачность"
+            cloud_reason = "часть дневного пика может сгладиться"
+        else:
+            cloud_effect = "плотная облачность"
+            cloud_reason = "прогрев будет заметно сдержан"
+        lines.append(f"Облака: {cloud_effect} ({cloud:.0f}%) — {cloud_reason}.")
+
+    wind_spd = fh.get("wind_spd")
+    wind_dir = fh.get("wind_dir")
+    wind_part = "ветер: данных недостаточно"
+    if wind_spd is not None and wind_dir is not None:
+        wind_deg = int(float(wind_dir)) % 360
+        wind_label = _wind_cardinal_label(wind_deg)
+        if _degree_in_range(wind_deg, cfg.get("wind_south_range", (135, 225))):
+            wind_effect = "скорее помогает прогреву"
+        elif _degree_in_range(wind_deg, cfg.get("wind_west_range", (255, 315))):
+            wind_effect = "может срезать верхушку дня"
+        elif _degree_in_range(wind_deg, cfg.get("wind_cold_range", (315, 90))):
+            wind_effect = "охлаждает фон"
+        else:
+            wind_effect = "без жёсткого сигнала"
+        wind_part = f"ветер {wind_label} {round(float(wind_spd))} км/ч — {wind_effect}"
+
+    humidity = fh.get("humidity")
+    dew = fh.get("dew_point")
+    moisture_part = "влага: данных недостаточно"
+    if dew is not None and tmax_ensemble is not None:
+        deficit = float(tmax_ensemble) - float(dew)
+        humidity_label = f"{float(humidity):.0f}%" if humidity is not None else "н/д"
+        if deficit >= 15:
+            moisture_effect = "воздух сухой, добор идёт легче"
+        elif deficit >= 8:
+            moisture_effect = "влажность умеренная, сильного тормоза нет"
+        else:
+            moisture_effect = "воздух сырой, прогрев будет вязким"
+        moisture_part = (
+            f"влажность {humidity_label}, точка росы {float(dew):.1f}°C, дефицит {deficit:.1f}°C — {moisture_effect}"
+        )
+    elif humidity is not None:
+        moisture_part = f"влажность {float(humidity):.0f}% — без полной картины по точке росы"
+
+    lines.append(f"Ветер и влага: {wind_part}; {moisture_part}.")
+
+    precip_prob = fd.get("precip_prob")
+    precip_sum = fd.get("precip_sum")
+    if precip_prob is None:
+        precip_part = "по осадкам данных мало"
+    elif float(precip_prob) >= 60:
+        precip_part = f"осадки вероятны: {float(precip_prob):.0f}% и около {float(precip_sum or 0):.1f} мм"
+    elif float(precip_prob) >= 30:
+        precip_part = f"осадки возможны: {float(precip_prob):.0f}%"
+    else:
+        precip_part = f"осадочного тормоза почти не видно ({float(precip_prob):.0f}%)"
+
+    solar_peak = str(fd.get("solar_peak") or "").strip()
+    if solar_peak:
+        sun_part = f"пик солнца около {solar_peak}"
+    else:
+        sun_part = "точное солнечное окно не подтверждено"
+    lines.append(f"Осадки и солнце: {precip_part}; {sun_part}.")
+
+    return lines
+
+
+def _build_tomorrow_reasoning_lines(cfg, reference_max, tmax_ensemble, fh, fd, model_spread):
+    lines = []
+
+    if reference_max is not None and tmax_ensemble is not None:
+        diff = float(tmax_ensemble) - float(reference_max)
+        if diff >= 1.5:
+            lines.append(f"База завтра выше опорного максимума на {diff:.1f}°C, так что день действительно смотрит теплее.")
+        elif diff <= -1.5:
+            lines.append(f"База завтра ниже опорного максимума на {abs(diff):.1f}°C, поэтому повторить прошлый пик будет сложно.")
+        else:
+            lines.append("База завтра стоит рядом с опорным максимумом, так что сценарий больше про удержание, чем про резкий сдвиг.")
+
+    positives = []
+    blockers = []
+
+    cloud = fh.get("cloud_cover")
+    if cloud is not None:
+        if cloud <= 40:
+            positives.append("облака почти не режут солнце")
+        elif cloud >= 75:
+            blockers.append("плотная облачность держит потолок ниже")
+        else:
+            blockers.append("облачность может приглушить верхушку дня")
+
+    dew = fh.get("dew_point")
+    if dew is not None and tmax_ensemble is not None:
+        deficit = float(tmax_ensemble) - float(dew)
+        if deficit >= 8:
+            positives.append("воздух не выглядит слишком сырым")
+        elif deficit <= 5:
+            blockers.append("влажность делает прогрев более вязким")
+
+    precip_prob = fd.get("precip_prob")
+    if precip_prob is not None:
+        if float(precip_prob) < 30:
+            positives.append("осадочного тормоза почти нет")
+        elif float(precip_prob) >= 60:
+            blockers.append("осадки могут срезать максимум")
+
+    wind_spd = fh.get("wind_spd")
+    wind_dir = fh.get("wind_dir")
+    if wind_spd is not None and wind_dir is not None:
+        wind_deg = int(float(wind_dir)) % 360
+        if _degree_in_range(wind_deg, cfg.get("wind_south_range", (135, 225))):
+            positives.append("ветер не спорит с прогревом")
+        elif _degree_in_range(wind_deg, cfg.get("wind_west_range", (255, 315))) or _degree_in_range(
+            wind_deg,
+            cfg.get("wind_cold_range", (315, 90)),
+        ):
+            blockers.append("ветер может держать верх чуть ниже")
+
+    if positives and not blockers:
+        lines.append("По переменным фон поддерживает прогрев: " + ", ".join(positives[:3]) + ".")
+    elif blockers and not positives:
+        lines.append("По переменным фон сдержанный: " + ", ".join(blockers[:2]) + ".")
+    elif positives or blockers:
+        lines.append(
+            "Фон смешанный: "
+            + ", ".join(positives[:2])
+            + ("; но " if positives and blockers else "")
+            + ", ".join(blockers[:2])
+            + "."
+        )
+
+    if model_spread is not None:
+        if model_spread <= 1.0:
+            lines.append("Модели близки, поэтому верхний потолок выглядит устойчиво.")
+        elif model_spread <= 2.0:
+            lines.append("Модели в целом рядом, но верхнюю кромку лучше читать без лишней жёсткости.")
+        else:
+            lines.append("Разброс моделей заметный, поэтому максимум лучше читать как диапазон, а не как жёсткую точку.")
+
+    return lines[:3]
+
+
+def _build_tomorrow_summary_phrase(reference_max, tmax_ensemble, fh, fd):
+    if tmax_ensemble is None:
+        return None
+
+    blockers = 0
+    cloud = fh.get("cloud_cover")
+    if cloud is not None and float(cloud) >= 70:
+        blockers += 1
+    precip_prob = fd.get("precip_prob")
+    if precip_prob is not None and float(precip_prob) >= 50:
+        blockers += 1
+    dew = fh.get("dew_point")
+    if dew is not None:
+        deficit = float(tmax_ensemble) - float(dew)
+        if deficit <= 5:
+            blockers += 1
+
+    if reference_max is not None:
+        diff = float(tmax_ensemble) - float(reference_max)
+        if diff >= 1.5 and blockers == 0:
+            return "Вероятнее день выйдет теплее опорного максимума."
+        if diff <= -1.5:
+            return "Сценарий выглядит сдержанным и ниже опорного максимума."
+        if abs(diff) < 1.0 and blockers <= 1:
+            return "Сценарий ближе к удержанию рядом с текущим уровнем."
+
+    if blockers >= 2:
+        return "Верхний максимум выглядит хрупко и легко режется погодными тормозами."
+    if blockers == 0:
+        return "Фон в целом поддерживает обычный дневной прогрев."
+    return "Сценарий рабочий, но верхнюю кромку лучше читать осторожно."
+
+
 def build_tomorrow_analysis(icao):
-    """Прогноз на завтра: температура + физика + котировки."""
-    cfg  = STATIONS[icao]
-    st   = state[icao]
+    """Короткая карточка завтра в стиле Polymeteo: сценарий, проверка и вывод."""
+    snapshot = get_station_snapshot(STATIONS, state, icao)
+    cfg = snapshot["config"]
+    st = snapshot["state"]
     day_ctx = resolve_station_day_for_user(icao, user_day_shift=1)
     target_day_index = day_ctx["station_day_index"]
     if target_day_index < 0:
@@ -5044,10 +7592,15 @@ def build_tomorrow_analysis(icao):
     # Финальный прогноз: если есть multi-model данные, используем их как ансамбль.
     model_values = [v for v in models.values() if v is not None]
     tmax_ensemble = (sum(model_values) / len(model_values)) if model_values else tmax
+    model_spread = None
+    if len(model_values) >= 2:
+        model_spread = max(model_values) - min(model_values)
 
     tmr_odds = fetch_tomorrow_odds(icao, day_shift=max(target_day_index, 0))
 
     today_max = st.get("day_max")
+    reference_max, reference_label = _resolve_tomorrow_reference_max(st, target_dt)
+    comparison_max = reference_max if reference_max is not None else today_max
     outcome   = get_outcome(tmax_ensemble, icao) if tmax_ensemble is not None else "?"
     d_current = st.get("last_metar")
     primary_temp = None
@@ -5072,97 +7625,55 @@ def build_tomorrow_analysis(icao):
         },
         wind_history=st.get("wind_history", []),
     )
-
-    # ══ ЗАГОЛОВОК ══
-    lines = [f"🔮 <b>{cfg['name']} — ЗАВТРА ({target_str})</b>"]
-    if day_ctx.get("relation_note"):
-        lines.append(f"🕐 По твоему времени это завтра, а по местному времени города — уже сегодня.")
-    if sunlight_line:
-        lines.append(f"☀️ {sunlight_line}")
-
-    # ══ ПРОГНОЗ ТЕМПЕРАТУРЫ ══
-    lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-    lines.append("🌡️ <b>ПРОГНОЗ ТЕМПЕРАТУРЫ</b>")
-
-    if tmax_ensemble is not None:
-        # Сравнение с сегодня
-        today_str = ""
-        if today_max is not None:
-            diff = tmax_ensemble - today_max
-            if abs(diff) < 0.5:
-                today_str = f" (похоже на сегодня {today_max:.1f}°C)"
-            elif diff > 0:
-                today_str = f" (↑ теплее на {diff:.1f}°C vs сегодня {today_max:.1f}°C)"
-            else:
-                today_str = f" (↓ холоднее на {abs(diff):.1f}°C vs сегодня {today_max:.1f}°C)"
-
-        lines.append(f"  🎯 <b>MAX: {tmax_ensemble:.1f}°C → {outcome}</b>{today_str}")
-
-    if tmin is not None:
-        lines.append(f"  🌙 MIN: <b>{tmin:.1f}°C</b>")
-
-    # Модели строкой (только отклонения показываем)
-    model_vals = [f"{k} {v:.1f}" for k, v in models.items()]
-    if model_vals:
-        lines.append(f"  📡 {' | '.join(model_vals)}")
-
-    # Разброс моделей
-    all_vals = [v for v in models.values() if v is not None]
-    if len(all_vals) >= 2:
-        spread = max(all_vals) - min(all_vals)
-        conf_e = "🟢" if spread < 0.8 else "🟡" if spread < 1.5 else "🔴"
-        lines.append(f"  Разброс моделей: {conf_e} ±{spread:.1f}°C")
-
     factors_list, risks_list = build_tomorrow_key_factors(cfg, fh, fd, tmax_ensemble)
 
-    if factors_list or risks_list or satellite_info.get("line"):
-        lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-        lines.append("⚡ <b>КЛЮЧЕВЫЕ ФАКТОРЫ</b>")
-        if satellite_info.get("line"):
-            lines.append(f"  🛰 {satellite_info['line']}")
-        if factors_list:
-            lines.append("  ✅ " + " | ".join(factors_list))
-        if risks_list:
-            lines.append("  ⚠️ " + " | ".join(risks_list))
+    focus_lines = build_tomorrow_focus_lines(
+        tmax_ensemble=tmax_ensemble,
+        today_max=comparison_max,
+        model_values=list(models.values()),
+        factors_list=factors_list,
+        risks_list=risks_list,
+    )
+    expert_lines = build_tomorrow_expert_lines(
+        cfg=cfg,
+        icao=icao,
+        fh=fh,
+        fd=fd,
+        models=models,
+        tmax_ensemble=tmax_ensemble,
+        today_max=comparison_max,
+        tmr_odds=tmr_odds,
+        get_outcome=get_outcome,
+        analyze_cape=analyze_cape,
+        analyze_cloud_type=analyze_cloud_type,
+        analyze_soil_moisture=analyze_soil_moisture,
+        analyze_sea_breeze=analyze_sea_breeze,
+    )
+    visible_tomorrow_exp = _pick_compact_expert_lines(expert_lines, max_lines=1)
 
-    context_lines = [
-        f"  {line}"
-        for line in build_tomorrow_decision_context_lines(
-            tmax_ensemble=tmax_ensemble,
-            today_max=today_max,
-            model_values=list(models.values()),
-        )
-    ]
-    if context_lines:
-        lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-        lines.append("🧭 <b>КОНТЕКСТ РЕШЕНИЯ</b>")
-        lines.extend(context_lines)
+    model_line = format_models_line(models, spread=model_spread)
 
-    compact_lines = [
-        f"  {line}"
-        for line in build_compact_expert_signal(
-            predicted_max=tmax_ensemble,
-            hist_stats=st.get("hist_stats"),
-            primary_temp=primary_temp,
-            nearby=nearby,
-            wu_temp=st.get("wu_temp"),
-            pws_temp=st.get("pws_temp"),
-            nowcast_info=nowcast_tmr,
-        )
-    ]
-    if compact_lines:
-        lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-        lines.append("🧩 <b>КРАТКИЙ ЭКСПЕРТНЫЙ ВЫВОД</b>")
-        lines.extend(compact_lines)
-        external_nowcast_reasons = [
-            reason for reason in (nowcast_tmr.get("reasons") or [])
-            if "внешн" in str(reason).lower()
-        ]
-        if external_nowcast_reasons:
-            lines.append(f"  🌐 External nowcast: {external_nowcast_reasons[0]}")
+    factor_hint = None
+    if factors_list:
+        factor_hint = f"✅ Главный плюс: {factors_list[0]}."
+    risk_hint = None
+    if risks_list:
+        risk_hint = f"⚠️ Главный риск: {risks_list[0]}."
+    elif satellite_info.get("line"):
+        risk_hint = f"🛰 Спутник/облачность: {satellite_info['line']}"
+
+    market_alignment_line = None
+    if tmax_ensemble is not None and tmr_odds:
+        market_alignment_line = build_market_alignment_line(
+            icao,
+            tmax_ensemble,
+            predicted_outcome=outcome,
+            odds=tmr_odds,
+    )
 
     # — TAF TX (если покрывает завтра) —
     taf_tmr_plan_lines = []
+    taf_tx = None
     if st.get("last_taf_raw"):
         taf_target_day = target_dt.day
         taf_tmr = parse_taf_tomorrow(st["last_taf_raw"], taf_target_day)
@@ -5176,127 +7687,228 @@ def build_tomorrow_analysis(icao):
         )
         if taf_tmr and taf_tmr.get("tx") is not None:
             taf_tx = taf_tmr["tx"]
-            if tmax_ensemble is not None:
-                diff_taf = tmax_ensemble - taf_tx
-                mark = "✅" if abs(diff_taf) <= 1.5 else f"⚠️ расходимся {abs(diff_taf):.0f}°C"
-            else:
-                mark = ""
-            lines.append(f"  📋 TAF TX={taf_tx}°C {mark}")
-            if taf_tmr.get("phenomena"):
-                for p in taf_tmr["phenomena"]:
-                    lines.append(f"  ⚠️ TAF: {p}")
-    for taf_line in taf_tmr_plan_lines[:1]:
-        if "явных опасных изменений" not in taf_line:
-            lines.append(f"  {taf_line}")
 
-    # ══ КОТИРОВКИ ══
-    if tmr_odds:
-        lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-        lines.append("💰 <b>КОТИРОВКИ POLYMARKET</b>")
-        top = sorted(tmr_odds.items(), key=lambda x: -x[1])[:6]
-        for key, price in top:
-            marker = " ◄ наш прогноз" if tmax_ensemble is not None and key == outcome.replace("°C","") else ""
-            bar = "█" * int(price * 10)
-            lines.append(f"  {key}°C: <b>{price:.0%}</b> {bar}{marker}")
-
-        # Edge detection для завтра
-        if tmax_ensemble is not None:
-            our_key = outcome.replace("°C","")
-            market_p = tmr_odds.get(our_key)
-            if market_p is not None and market_p < 0.25:
-                lines.append(f"\n  💹 <b>ЭДЖ:</b> рынок даёт {our_key}°C за {market_p:.0%}, наш прогноз → туда!")
-            elif market_p is not None and market_p > 0.75:
-                lines.append(f"\n  ⚠️ Рынок перегрет ({our_key}°C = {market_p:.0%}) — осторожно!")
-
-    if not cfg.get("polymarket_city"):
-        lines.append("  ⚠️ Polymarket не отслеживает этот город")
-
-    # ══ МНЕНИЕ ЭКСПЕРТА (ЗАВТРА) ══
-    lines.append("\n━━━━━━━━━━━━━━━━━━━━━━━━")
-    lines.append("🧠 <b>МНЕНИЕ ЭКСПЕРТА</b> <i>(прогноз ~24ч, погрешность ±1.5°C)</i>")
-
-    exp = build_tomorrow_expert_lines(
-        cfg=cfg,
-        icao=icao,
-        fh=fh,
-        fd=fd,
-        models=models,
-        tmax_ensemble=tmax_ensemble,
-        today_max=today_max,
-        tmr_odds=tmr_odds,
-        get_outcome=get_outcome,
-        analyze_cape=analyze_cape,
-        analyze_cloud_type=analyze_cloud_type,
-        analyze_soil_moisture=analyze_soil_moisture,
-        analyze_sea_breeze=analyze_sea_breeze,
+    conflict_flags = []
+    if model_spread is not None and model_spread >= 2.5:
+        conflict_flags.append("model_spread_high")
+    if taf_tx is not None and tmax_ensemble is not None and abs(float(tmax_ensemble) - float(taf_tx)) >= 1.5:
+        conflict_flags.append("taf_conflict")
+    if str(nowcast_tmr.get("status") or "") in {"medium", "high"}:
+        conflict_flags.append("nowcast_conflict")
+    source_qc_info, source_reliability_info = _ensure_source_quality_state(
+        icao,
+        nearby=nearby,
+        nowcast_info=nowcast_tmr,
     )
 
-    for line in exp:
-        lines.append(f"  {line}")
-    if satellite_info.get("expert_line"):
-        lines.append(f"  🛰 {satellite_info['expert_line']}")
+    confidence_reason = None
+    if "model_spread_high" in conflict_flags and model_spread is not None:
+        confidence_reason = f"Надёжность ниже: модели спорят на {model_spread:.1f}°C."
+    elif "taf_conflict" in conflict_flags and taf_tx is not None and tmax_ensemble is not None:
+        confidence_reason = f"Надёжность ниже: TAF даёт {taf_tx:.1f}°C, а ансамбль держит {tmax_ensemble:.1f}°C."
+    elif "nowcast_conflict" in conflict_flags:
+        confidence_reason = f"Надёжность ниже: nowcast уже видит погодный риск на целевой день."
+    elif source_qc_info.get("stale_flags"):
+        confidence_reason = f"Надёжность ниже: {source_qc_info.get('quality_summary')}."
+    elif source_reliability_info.get("reliability_bucket") == "low":
+        confidence_reason = "Надёжность ниже: этот город пока даёт хрупкий source-profile на истории."
 
-    lines.append(f"\n🔗 {cfg['source_url']}")
-    return "\n".join(l for l in lines if l is not None)
+    tomorrow_risk = None
+    if model_values:
+        risk_upper = max(model_values)
+        if taf_tx is not None:
+            risk_upper = max(risk_upper, float(taf_tx))
+        if tmax_ensemble is not None and risk_upper > float(tmax_ensemble) + 0.4:
+            tomorrow_risk = risk_upper
+
+    verdict_parts = []
+    if tmax_ensemble is not None:
+        verdict_parts.append(f"База завтра: <b>{tmax_ensemble:.1f}°C</b>")
+    if tomorrow_risk is not None:
+        verdict_parts.append(f"верхний риск <b>{tomorrow_risk:.1f}°C</b>")
+    verdict_line = ", ".join(verdict_parts) + "."
+    summary_phrase = _build_tomorrow_summary_phrase(reference_max, tmax_ensemble, fh, fd)
+    if summary_phrase:
+        verdict_line += f" {summary_phrase}"
+    if risks_list:
+        verdict_line += f" Главный риск — {risks_list[0].rstrip('.')}."
+    elif factors_list:
+        verdict_line += f" Сценарий держится, пока работает {factors_list[0].rstrip('.').lower()}."
+    if confidence_reason:
+        verdict_line += f" {confidence_reason}"
+
+    peak_time_label = fd.get("solar_peak") or (f"{peak_hour:02d}:00" if peak_hour is not None else None)
+    timing_lines = []
+    if peak_time_label:
+        timing_lines.append(f"Пик температуры ориентиром около {peak_time_label} местного.")
+    taf_window = next(
+        (
+            str(line).strip()
+            for line in taf_tmr_plan_lines
+            if line and "явных опасных изменений" not in str(line).lower()
+        ),
+        None,
+    )
+    if taf_window:
+        timing_lines.append(taf_window)
+    elif fh.get("cape") or fd.get("precip_prob"):
+        precip_prob = fd.get("precip_prob")
+        if fh.get("cape") and float(fh.get("cape") or 0) >= 400:
+            timing_lines.append("Есть окно конвекции: грозовой риск не базовый, но его нельзя игнорировать.")
+        elif precip_prob is not None and float(precip_prob) >= 40:
+            timing_lines.append(f"Окно осадков есть: вероятность дождя около {int(float(precip_prob))}%.")
+        else:
+            timing_lines.append("Ближайший день пока выглядит без жёсткого окна дождя.")
+
+    tmax_lines = []
+    if tmax_ensemble is not None:
+        base_line = f"База: <b>{tmax_ensemble:.1f}°C</b>"
+        if tomorrow_risk is not None:
+            base_line += f" | риск-сценарий: <b>{tomorrow_risk:.1f}°C</b>"
+        if peak_time_label:
+            base_line += f" | пик около <b>{peak_time_label}</b>"
+        tmax_lines.append(base_line + ".")
+    if reference_max is not None and tmax_ensemble is not None:
+        diff = float(tmax_ensemble) - float(reference_max)
+        tmax_lines.append(f"{reference_label}: <b>{reference_max:.1f}°C</b> → база завтра <b>{tmax_ensemble:.1f}°C</b> ({diff:+.1f}°C).")
+    if model_line:
+        tmax_lines.append(model_line + ".")
+    if taf_tx is not None:
+        taf_delta = "" if tmax_ensemble is None else f", расхождение {float(tmax_ensemble) - float(taf_tx):+.1f}°C"
+        tmax_lines.append(f"TAF: TX {float(taf_tx):.1f}°C{taf_delta}.")
+    elif market_alignment_line:
+        tmax_lines.append(f"{market_alignment_line}.")
+
+    variable_lines = _build_tomorrow_variable_lines(cfg, fh, fd, tmax_ensemble)
+    why_lines = _build_tomorrow_reasoning_lines(
+        cfg=cfg,
+        reference_max=reference_max,
+        tmax_ensemble=tmax_ensemble,
+        fh=fh,
+        fd=fd,
+        model_spread=model_spread,
+    )
+    if not why_lines and factor_hint:
+        why_lines.append(factor_hint.replace("✅ Главный плюс: ", "").rstrip(".") + ".")
+    elif not why_lines and focus_lines:
+        why_lines.append(focus_lines[0].replace("🌡 ", "").replace("📡 ", "").replace("✅ ", "").replace("⚠️ ", "").rstrip(".") + ".")
+
+    risk_lines = []
+    if risk_hint:
+        risk_lines.append(risk_hint.replace("⚠️ ", ""))
+    if confidence_reason:
+        risk_lines.append(confidence_reason)
+    elif model_spread is not None:
+        risk_lines.append(
+            f"Надёжность {'выше' if model_spread <= 1.2 else 'средняя' if model_spread <= 2.5 else 'ниже'}: разброс моделей {model_spread:.1f}°C."
+        )
+    if market_alignment_line:
+        risk_lines.append(market_alignment_line + ".")
+
+    conclusion_line = None
+    if visible_tomorrow_exp:
+        conclusion_line = visible_tomorrow_exp[0]
+    elif tmax_ensemble is not None:
+        conclusion_line = f"Завтра базовый максимум около {tmax_ensemble:.1f}°C; сценарий пересмотрим только если TAF/nowcast резко ухудшатся."
+
+    relation_line = None
+    if day_ctx.get("relation_note"):
+        relation_line = "🕐 По твоему времени это завтра, а по местному времени города — уже сегодня."
+    subheadline = relation_line
+    if sunlight_line:
+        subheadline = f"{subheadline}\n☀️ {sunlight_line}" if subheadline else f"☀️ {sunlight_line}"
+
+    tomorrow_narrative = build_tomorrow_narrative(
+        icao=icao,
+        cfg=cfg,
+        fh=fh,
+        fd=fd,
+        reference_max=reference_max,
+        reference_label=reference_label,
+        tmax_ensemble=tmax_ensemble,
+        tmin=tmin,
+        model_values=model_values,
+        model_spread=model_spread,
+        model_line=model_line,
+        tmr_odds=tmr_odds,
+        outcome=outcome,
+        tomorrow_risk=tomorrow_risk,
+        peak_time_label=peak_time_label,
+        taf_tx=taf_tx,
+        confidence_reason=confidence_reason,
+    )
+    tomorrow_scene_marker = str(tomorrow_narrative.get("scene_marker") or "").strip()
+    if tomorrow_scene_marker:
+        scene_marker_line = f"🔮 <b>СЦЕНА ЗАВТРА:</b> {tomorrow_scene_marker}"
+        subheadline = f"{subheadline}\n{scene_marker_line}" if subheadline else scene_marker_line
+    narrative_verdict = f"{tomorrow_narrative['scene']} {tomorrow_narrative['motion']}"
+    narrative_tmax_lines = tomorrow_narrative.get("trajectory") or tmax_lines
+    if not narrative_tmax_lines:
+        narrative_tmax_lines = tmax_lines
+    narrative_market_lines = tomorrow_narrative.get("models_market") or risk_lines
+    if market_alignment_line and all(market_alignment_line not in str(line) for line in narrative_market_lines):
+        narrative_market_lines = [*narrative_market_lines, market_alignment_line + "."]
+
+    tomorrow_payload = build_city_reply_payload(
+        headline=f"🔮 <b>{cfg['name']} — ЗАВТРА ({target_str})</b>",
+        subheadline=subheadline,
+        card_kind="tomorrow",
+        verdict_line=narrative_verdict or verdict_line,
+        now_lines=tomorrow_narrative.get("forces") or variable_lines,
+        tmax_lines=narrative_tmax_lines,
+        timing_lines=timing_lines,
+        why_lines=tomorrow_narrative.get("tension") or why_lines,
+        risk_lines=narrative_market_lines[:3],
+        current_summary="",
+        forecast_summary=f"Завтра ждём максимум около {tmax_ensemble:.1f}°C → {outcome}" if tmax_ensemble is not None else "Прогноз на завтра пока недоступен.",
+        trust_label=confidence_reason or "",
+        freshness_label="",
+        reason_lines=[],
+        conclusion_line=tomorrow_narrative.get("human_take") or conclusion_line,
+        time_of_day_phase="tomorrow",
+        temperature_phase="before_peak",
+        display_tmax=tmax_ensemble,
+        forecast_max=tmax_ensemble,
+        daymax=None,
+        hours_to_peak=None,
+        rain_window=timing_lines[1] if len(timing_lines) > 1 else None,
+        thunder_window="гроза/конвекция" if fh.get("cape") and float(fh.get("cape") or 0) >= 400 else None,
+        confidence_reason=confidence_reason,
+        conflict_flags=conflict_flags,
+        metadata={
+            "card_kind": "tomorrow",
+            "icao": icao,
+            "target_date": target_str,
+            "model_spread": model_spread,
+            "taf_tx": taf_tx,
+            "source_qc_info": source_qc_info,
+            "source_reliability_info": source_reliability_info,
+            "tomorrow_narrative": tomorrow_narrative,
+        },
+    )
+    return render_station_payload_card(tomorrow_payload)
 
 # ─────────────────────────────────────────────────────────
 # POLYMARKET WEATHER MARKETS MONITORING
 # ─────────────────────────────────────────────────────────
 
-def build_polymarket_opportunities(compact: bool = True):
+def build_polymarket_opportunities(compact: bool = True, icaos=None):
     """Сводка value по городам на базе нашего market_distribution_engine."""
     lines = [f"🎯 <b>VALUE SCAN | {datetime.now().strftime('%H:%M')}</b>"]
     ranked_rows = []
     fallback_reason = None
+    selected_icaos = [icao for icao in (icaos or STATIONS.keys()) if icao in STATIONS]
+    selected_stations = {icao: STATIONS[icao] for icao in selected_icaos}
 
     try:
-        for icao in STATIONS:
-            st = state.get(icao, {})
-            forecast_decision = get_forecast_decision(icao)
-            predicted = (forecast_decision or {}).get("final_max")
-            confidence = (forecast_decision or {}).get("confidence")
-            if confidence is None:
-                confidence = st.get("confidence")
-            live_odds = st.get("live_odds") or {}
-
-            if not live_odds:
-                try:
-                    fetch_live_odds(icao, force=True)
-                    live_odds = state.get(icao, {}).get("live_odds") or {}
-                except Exception:
-                    live_odds = {}
-
-            if not live_odds or predicted is None or confidence is None:
-                continue
-
-            ctx = _get_trading_context(icao) or {}
-            opportunity_info = compute_temperature_market_opportunities(
-                live_odds=live_odds,
-                predicted_temp=predicted,
-                confidence=confidence,
-                model_spread=ctx.get("model_spread"),
-                hours_to_peak=ctx.get("hours_to_peak"),
-                locked=bool(ctx.get("locked")),
-                safety_priority=int((st.get("last_safety_audit") or {}).get("max_priority") or 0),
-            )
-            items = opportunity_info.get("items") or []
-            if not items:
-                continue
-
-            top_item = items[0]
-            ranked_rows.append(
-                {
-                    "icao": icao,
-                    "name": STATIONS[icao].get("name", icao),
-                    "predicted": float(predicted),
-                    "confidence": float(confidence),
-                    "summary": opportunity_info.get("summary"),
-                    "top_item": top_item,
-                    "items": items,
-                }
-            )
-
-        ranked_rows.sort(key=lambda row: float(row["top_item"].get("score", 0.0)), reverse=True)
+        ranked_rows = build_market_scan_rows(
+            selected_stations,
+            state,
+            get_forecast_decision,
+            _get_trading_context,
+            compute_temperature_market_opportunities,
+            fetch_live_odds,
+        )
 
         if ranked_rows:
             limit = 3 if compact else 5
@@ -5305,6 +7917,77 @@ def build_polymarket_opportunities(compact: bool = True):
                 lines.append("ℹ️ Показаны только 3 лучших сигнала")
             for i, row in enumerate(ranked_rows[:limit], 1):
                 item = row["top_item"]
+                icao = row.get("icao")
+                st = state.get(icao, {}) if icao else {}
+                resolution_guard = build_resolution_guard(
+                    STATIONS.get(icao, {}),
+                    decision_source=(get_forecast_decision(icao) or {}).get("source") if icao else None,
+                    closeout_mode=bool((st.get("last_day_state_info") or {}).get("closeout_mode")),
+                    locked=bool((get_forecast_decision(icao) or {}).get("locked")) if icao else False,
+                    history_confirm=st.get("last_wu_history_confirm"),
+                ) if icao else {}
+                market_reference = build_market_reference_point(
+                    st,
+                    resolution_mode=resolution_guard.get("resolution_mode"),
+                ) if icao else {}
+                reference_display = build_market_reference_display(
+                    market_reference_max_c=market_reference.get("market_reference_max_c"),
+                    market_reference_bucket=market_reference.get("market_reference_bucket"),
+                    market_reference_source=market_reference.get("market_reference_source"),
+                    market_reference_status=market_reference.get("market_reference_status"),
+                    market_reference_finalized=bool(market_reference.get("market_reference_finalized")),
+                    proxy_day_max_c=st.get("day_max"),
+                )
+                truth_contract = build_temperature_truth_contract(
+                    STATIONS.get(icao, {}),
+                    st,
+                    resolution_guard=resolution_guard,
+                    market_reference=market_reference,
+                    current_temp=st.get("wu_temp") or st.get("pws_temp") or st.get("temp_c"),
+                ) if icao else {}
+                truth_note = build_temperature_truth_note(truth_contract, proxy_max_c=st.get("day_max")) if icao else None
+                historical_hint = {}
+                if icao:
+                    proxy_max = st.get("day_max")
+                    market_reference_max = market_reference.get("market_reference_max_c")
+                    truth_status = truth_contract.get("truth_status")
+                    anchor_max = (
+                        market_reference_max
+                        if truth_status in {"market_confirmed", "pending_confirmation"} and market_reference_max is not None
+                        else proxy_max
+                    )
+                    predicted_max = row.get("predicted")
+                    live_conclusion = "Температура будет стоять на месте."
+                    try:
+                        if anchor_max is not None and predicted_max is not None:
+                            upside_c = float(predicted_max) - float(anchor_max)
+                            if upside_c > 1.0:
+                                live_conclusion = "Температура будет расти."
+                            elif upside_c > 0.3:
+                                live_conclusion = "Температура может слегка добрать, но сильного роста не видно."
+                    except (TypeError, ValueError):
+                        live_conclusion = "Температура будет стоять на месте."
+                    historical_hint = build_historical_hint_summary(
+                        {"icao": icao},
+                        conclusion=live_conclusion,
+                        confidence_band=row.get("confidence"),
+                        truth_status=truth_status,
+                    )
+                model_summary = build_model_signal_summary(
+                    st.get("model_maxes"),
+                    model_avg=st.get("model_max_avg"),
+                    model_range=st.get("model_max_range"),
+                ) if icao else {}
+                range_hint = build_range_hint(
+                    proxy_max_c=st.get("day_max"),
+                    forecast_max_c=row.get("predicted"),
+                    market_reference_max_c=market_reference.get("market_reference_max_c"),
+                    truth_status=truth_contract.get("truth_status"),
+                    alert_status=truth_contract.get("alert_status"),
+                    decision_ladder=truth_contract.get("decision_ladder"),
+                    confidence=row.get("confidence"),
+                    temperature_phase=(st.get("last_day_state_info") or {}).get("temperature_phase"),
+                ) if icao else {}
                 market_pct = int(round(float(item["market_prob"]) * 100))
                 our_pct = int(round(float(item["our_prob"]) * 100))
                 edge_pct = int(round(float(item["edge_pct"]) * 100))
@@ -5316,6 +7999,30 @@ def build_polymarket_opportunities(compact: bool = True):
                     f"(edge {edge_pct:+d}%)"
                 )
                 lines.append(f"   {item['label']}")
+                if reference_display:
+                    lines.append(
+                        f"   🧭 {reference_display['summary']}"
+                    )
+                    if truth_note and truth_note.get("status_line"):
+                        lines.append(f"   {truth_note['status_line']}")
+                    detail_line = str(reference_display.get("detail") or "").strip()
+                    if detail_line and not compact:
+                        lines.append(f"   {detail_line}")
+                model_summary_line = str(model_summary.get("summary_line") or "").strip()
+                if pm_model_signal_enabled() and model_summary_line:
+                    lines.append(f"   🤖 {model_summary_line.replace('Модели: ', '', 1)}")
+                range_hint_line = str(range_hint.get("range_hint") or "").strip()
+                if pm_range_hint_enabled() and range_hint_line:
+                    lines.append(f"   🪜 {range_hint_line.replace('Диапазон: ', '', 1)}")
+                historical_hint_line = str(historical_hint.get("summary_line") or "").strip()
+                if (
+                    not compact
+                    and historical_hint_pm_enabled(icao)
+                    and historical_hint.get("show_in_pm")
+                    and historical_hint_line
+                    and historical_hint_line != "🟦 данных недостаточно."
+                ):
+                    lines.append(f"   {historical_hint_line}")
         else:
             fallback_reason = "market_distribution_engine не нашёл явного value на текущем срезе"
 
@@ -5331,7 +8038,7 @@ def build_polymarket_opportunities(compact: bool = True):
                 from polymarket_monitor import monitor_weather_markets
 
                 forecasts = {}
-                for icao in STATIONS:
+                for icao in selected_icaos:
                     st = state[icao]
                     fd = st.get("last_daily_forecast", {})
                     if fd:
@@ -5363,7 +8070,11 @@ def build_odds_all():
         temp, _ = get_temp(d)
         dm   = st["day_max"]
         pred = get_forecast_value(icao)
-        cur_out = get_outcome(dm if dm is not None else temp, icao)
+        market_reference_state = _current_market_reference_state(icao, current_temp=temp, day_max=dm)
+        cur_out = market_reference_state["reference_outcome"]
+        truth_contract = market_reference_state["truth_contract"]
+        truth_note = build_temperature_truth_note(truth_contract, proxy_max_c=dm)
+        current_marker = temperature_truth_outcome_label(truth_contract)
         pr_out  = get_outcome(pred, icao) if pred is not None else "?"
 
         odds = get_odds(icao)
@@ -5381,7 +8092,7 @@ def build_odds_all():
                 is_pred = pred is not None and (key in pr_out or pr_out.replace("°C", "") == key)
                 mark = ""
                 if is_pred and not is_cur: mark = " ◄ ПРОГНОЗ"
-                if is_cur:                 mark = " ◄ ТЕКУЩИЙ"
+                if is_cur:                 mark = f" ◄ {current_marker.upper()}"
                 bar  = "█" * int(price * 15)
                 lines.append(f"  {key}°C: {price:.0%} {bar}{mark}")
 
@@ -5394,6 +8105,9 @@ def build_odds_all():
                 lines.append(f"  ⚠️ Рынок переоценил {pk}°C ({p:.0%}) — осторожно!")
         else:
             lines.append("  ⚠️ Живые котировки недоступны (Polymarket API)")
+
+        if truth_note:
+            lines.append(f"  🧭 {truth_note['status_line']}")
 
         if cfg.get("resolution_note"):
             lines.append(f"  {cfg['resolution_note']}")
@@ -5466,172 +8180,32 @@ def build_stats_report():
 
 def build_performance_report():
     """Отдельный отчёт по качеству решений бота."""
-    stats_by_station = {
-        icao: state[icao].get("stats_log", [])
-        for icao in STATIONS
-        if state[icao].get("stats_log")
-    }
-    boundary_records = []
-    for icao, logs in stats_by_station.items():
-        for record in logs:
-            enriched_record = dict(record)
-            enriched_record["station_code"] = icao
-            boundary_records.append(enriched_record)
-
-    boundary_records.sort(
-        key=lambda item: (
-            str(item.get("date") or ""),
-            str(item.get("station_code") or ""),
-        )
-    )
-    summary = summarize_network_performance(stats_by_station)
-    lines = [f"📈 <b>КАЧЕСТВО РЕШЕНИЙ | {datetime.now().strftime('%d.%m.%Y')}</b>"]
-
-    if not summary:
-        lines.append("")
-        lines.append("⏳ Для performance-отчёта пока мало данных.")
-        lines.append("Новые дневные записи уже сохраняют BUY / WAIT / NO TRADE и контекст решения.")
-        return "\n".join(lines)
-
-    decision_counts = summary.get("decision_counts", {})
-    verdict_counts = summary.get("verdict_counts", {})
-    pattern_labels = {
-        "consensus:confirmed": "сигнал подтверждён станциями",
-        "consensus:soft_confirmed": "сигнал в целом подтверждён",
-        "consensus:mixed": "станции расходятся",
-        "consensus:local_hotspot": "локальный перегрев станции",
-        "consensus:local_cool_bias": "локальное холодное смещение",
-        "nowcast:low": "спокойный nowcast",
-        "nowcast:medium": "средний nowcast-риск",
-        "nowcast:high": "высокий nowcast-риск",
-        "boundary:safe_boundary": "далеко от границы контракта",
-        "boundary:close_boundary": "близко к границе контракта",
-        "boundary:near_boundary": "почти на границе контракта",
-        "anomaly:very_warm": "очень тёплый сценарий",
-        "anomaly:very_cold": "очень холодный сценарий",
-        "anomaly:warm": "тёплый сценарий",
-        "anomaly:cold": "холодный сценарий",
-    }
-
-    def verdict_line(decision_key, label):
-        good = verdict_counts.get(f"{decision_key}:good", 0)
-        bad = verdict_counts.get(f"{decision_key}:bad", 0)
-        mixed = verdict_counts.get(f"{decision_key}:mixed", 0)
-        if not (good or bad or mixed):
-            return None
-        parts = [f"good {good}", f"bad {bad}"]
-        if mixed:
-            parts.append(f"mixed {mixed}")
-        return f"  {label}: " + " | ".join(parts)
-
-    lines.append("")
-    lines.append(
-        f"Всего дней: <b>{summary['sample_size']}</b> | "
-        f"средняя ошибка <b>{summary['avg_error']:+.2f}°C</b> | "
-        f"MAE <b>{summary['mae']:.2f}°C</b>"
+    return build_performance_message(
+        stations=STATIONS,
+        state=state,
+        build_performance_snapshot_fn=build_performance_snapshot,
+        summarize_network_performance_fn=summarize_network_performance,
+        explain_boundary_day_fn=explain_boundary_day,
+        build_station_lines_for_performance_fn=build_station_lines_for_performance,
+        render_performance_report_fn=render_performance_report,
     )
 
-    decision_parts = []
-    for key in ("BUY", "WAIT", "NO_TRADE", "REDUCE"):
-        if decision_counts.get(key):
-            decision_parts.append(f"{key.replace('_', ' ')} {decision_counts[key]}")
-    if decision_parts:
-        lines.append("Решения: " + " | ".join(decision_parts))
-    else:
-        lines.append("Решения: ⏳ старые записи ещё без enriched decision-лога")
-    ext_veto = int(summary.get("external_nowcast_veto_count", 0))
-    if ext_veto:
-        lines.append(f"External nowcast veto: {ext_veto}")
 
-    lines.append("")
-    lines.append("<b>Насколько хорошо сработали решения</b>")
-    for key, label in (
-        ("BUY", "BUY"),
-        ("WAIT", "WAIT"),
-        ("NO_TRADE", "NO TRADE"),
-        ("REDUCE", "REDUCE"),
-    ):
-        line = verdict_line(key, label)
-        if line:
-            lines.append(line)
+def build_ltac_model_view():
+    return render_ltac_model_report(read_ltac_model_snapshot())
 
-    top_consensus_failure = summary.get("top_consensus_failure")
-    top_nowcast_failure = summary.get("top_nowcast_failure")
-    if top_consensus_failure or top_nowcast_failure:
-        lines.append("")
-        lines.append("<b>Где сигнал чаще ломается</b>")
-        if top_consensus_failure:
-            lines.append(
-                f"  Consensus: {top_consensus_failure[0]} "
-                f"({top_consensus_failure[1]})"
-            )
-        if top_nowcast_failure:
-            lines.append(
-                f"  Nowcast: {top_nowcast_failure[0]} "
-                f"({top_nowcast_failure[1]})"
-            )
 
-    strong_patterns = summary.get("top_strong_patterns", [])
-    weak_patterns = summary.get("top_weak_patterns", [])
-    if strong_patterns or weak_patterns:
-        lines.append("")
-        lines.append("<b>Когда боту особенно можно верить</b>")
-        if strong_patterns:
-            for tag, count in strong_patterns[:3]:
-                lines.append(f"  ✅ {pattern_labels.get(tag, tag)} ({count})")
-        else:
-            lines.append("  ⏳ Пока мало enriched-истории для сильных паттернов")
-
-        lines.append("")
-        lines.append("<b>Когда лучше быть осторожнее</b>")
-        if weak_patterns:
-            for tag, count in weak_patterns[:3]:
-                lines.append(f"  ⚠️ {pattern_labels.get(tag, tag)} ({count})")
-        else:
-            lines.append("  ⏳ Пока мало enriched-истории для слабых паттернов")
-
-    boundary_lines = []
-    for record in reversed(boundary_records):
-        record_lines = explain_boundary_day(record)
-        if not record_lines:
-            continue
-        cfg = STATIONS.get(record.get("station_code"), {"name": record.get("station_code", "station")})
-        boundary_lines.append(
-            f"  🧱 {cfg['name']} | {record.get('date', 'день')}: {record_lines[0]}"
-        )
-        if len(record_lines) > 1:
-            boundary_lines.append(f"     {record_lines[1]}")
-        if len(boundary_lines) >= 6:
-            break
-    if boundary_lines:
-        lines.append("")
-        lines.append("<b>Пограничные late-day дни</b>")
-        lines.extend(boundary_lines)
-
-    station_rows = summary.get("station_rows", [])
-    if station_rows:
-        lines.append("")
-        lines.append("<b>По городам</b>")
-        for row in station_rows:
-            cfg = STATIONS.get(row["station_code"], {"name": row["station_code"]})
-            station_decisions = row.get("decision_counts", {})
-            buy_good = row.get("verdict_counts", {}).get("BUY:good", 0)
-            buy_bad = row.get("verdict_counts", {}).get("BUY:bad", 0)
-            decision_text = []
-            for key in ("BUY", "WAIT", "NO_TRADE"):
-                count = station_decisions.get(key)
-                if count:
-                    decision_text.append(f"{key.replace('_', ' ')} {count}")
-            detail = " | ".join(decision_text) if decision_text else "решений мало"
-            buy_text = f" | BUY {buy_good}/{buy_bad}" if (buy_good or buy_bad) else ""
-            lines.append(
-                f"  {cfg['name']}: MAE {row['mae']:.2f}°C | "
-                f"{detail}{buy_text}"
-            )
-
-    lines.append("")
-    lines.append("📝 Полные verdict-метрики будут раскрываться по мере накопления новых дней с enriched-логом.")
-    return "\n".join(lines)
+def build_status_view():
+    active_stations = {icao: STATIONS[icao] for icao in iter_ui_icaos()}
+    return build_status_message(
+        stations=active_stations,
+        state=state,
+        bot_state=bot_state,
+        temp_formatter=_fmt_temp,
+        build_runtime_status_snapshots_fn=build_runtime_status_snapshots,
+        render_status_report_fn=render_status_report,
+        time_fn=time.time,
+    )
 
 # ─────────────────────────────────────────────────────────
 # ОБРАБОТКА КОМАНД
@@ -5641,214 +8215,60 @@ def handle_callback(callback_id, chat_id, data):
     answer_callback(callback_id)
     print(f"  [CALLBACK] data={data} chat={chat_id}")
     try:
-        city_callbacks = {cfg["cmd"]: icao for icao, cfg in STATIONS.items()}
-        if data in city_callbacks:
-            print(f"    -> build_station_analysis({city_callbacks[data]})")
-            send_station_analysis_card(city_callbacks[data], chat_id)
+        city_icao = resolve_callback_city_icao(data, STATIONS)
+        if city_icao:
+            print(f"    -> build_station_analysis({city_icao})")
+            send_station_analysis_card(city_icao, chat_id)
+            return
+        detailed_icao = resolve_callback_detailed_icao(data, STATIONS, COMMAND_TO_ICAO)
+        if detailed_icao:
+            print(f"    -> build_station_analysis({detailed_icao}) [unified city alias]")
+            send_station_analysis_card(detailed_icao, chat_id)
             return
         if str(data).startswith(("details_", "detail_", "signals_")):
-            _, _, city_key = str(data).partition("_")
-            icao = city_callbacks.get(city_key) or COMMAND_TO_ICAO.get(city_key)
-            if icao:
-                print(f"    -> build_station_analysis({icao}, detailed=True)")
-                send_station_analysis_card(icao, chat_id, detailed=True)
-            else:
-                send_tg("⚠️ Не понял город для подробного разбора.", chat_id)
+            send_tg("⚠️ Не понял город для общего анализа.", chat_id)
+            return
+
+        tomorrow_target = resolve_tomorrow_callback(data, STATIONS, COMMAND_TO_ICAO)
+        if tomorrow_target:
+            icao, city_label = tomorrow_target
+            send_tomorrow_callback_analysis(
+                icao=icao,
+                city_label=city_label,
+                chat_id=chat_id,
+                send_tomorrow_analysis_card_fn=send_tomorrow_analysis_card,
+                send_tg_fn=send_tg,
+            )
             return
 
         if data == "menu":
             print(f"    -> send_menu")
+            send_menu(chat_id)
+            send_reply_keyboard(chat_id)
+        elif data == "show_reply_menu":
+            print(f"    -> send_reply_keyboard")
+            send_reply_keyboard(chat_id)
             send_menu(chat_id)
         elif data == "all":
             print(f"    -> build_full_summary")
             msg = build_full_summary()
             print(f"    -> msg length={len(msg) if msg else 0}")
             send_tg(msg, chat_id)
-        elif data == "msk":
-            print(f"    -> build_station_analysis(UUWW)")
-            msg = build_station_analysis("UUWW")
-            print(f"    -> msg length={len(msg) if msg else 0} msg[:100]={msg[:100] if msg else 'NONE'}")
-            send_tg(msg, chat_id)
-        elif data == "tlv":
-            print(f"    -> build_station_analysis(LLBG)")
-            msg = build_station_analysis("LLBG")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "ist":
-            print(f"    -> build_station_analysis(LTFM)")
-            msg = build_station_analysis("LTFM")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "lnd":
-            print(f"    -> build_station_analysis(EGLC)")
-            msg = build_station_analysis("EGLC")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "sgh":
-            print(f"    -> build_station_analysis(ZSPD)")
-            msg = build_station_analysis("ZSPD")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "tky":
-            print(f"    -> build_station_analysis(RJTT)")
-            msg = build_station_analysis("RJTT")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "muc":
-            print(f"    -> build_station_analysis(EDDM)")
-            msg = build_station_analysis("EDDM")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "par":
-            print(f"    -> build_station_analysis(LFPG)")
-            msg = build_station_analysis("LFPG")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "war":
-            print(f"    -> build_station_analysis(EPWA)")
-            msg = build_station_analysis("EPWA")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "ams":
-            print(f"    -> build_station_analysis(EHAM)")
-            msg = build_station_analysis("EHAM")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "mad":
-            print(f"    -> build_station_analysis(LEMD)")
-            msg = build_station_analysis("LEMD")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "ank":
-            print(f"    -> build_station_analysis(LTAC)")
-            msg = build_station_analysis("LTAC")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
-        elif data == "hel":
-            print(f"    -> build_station_analysis(EFHK)")
-            msg = build_station_analysis("EFHK")
-            print(f"    -> msg length={len(msg) if msg else 0}")
-            send_tg(msg, chat_id)
         elif data == "tomorrow":
-            keyboard = {
-                "inline_keyboard": [
-                    [
-                        {"text": "🇷🇺 Moscow",    "callback_data": "tomorrow_msk"},
-                        {"text": "🇮🇱 Tel Aviv",  "callback_data": "tomorrow_tlv"},
-                    ],
-                    [
-                        {"text": "🇹🇷 Istanbul",  "callback_data": "tomorrow_ist"},
-                        {"text": "🇬🇧 London",    "callback_data": "tomorrow_lnd"},
-                    ],
-                    [
-                        {"text": "🇨🇳 Shanghai",  "callback_data": "tomorrow_sgh"},
-                        {"text": "🇯🇵 Tokyo",     "callback_data": "tomorrow_tky"},
-                    ],
-                    [
-                        {"text": "🇩🇪 Munich",    "callback_data": "tomorrow_muc"},
-                        {"text": "🇫🇷 Paris",     "callback_data": "tomorrow_par"},
-                    ],
-                    [
-                        {"text": "🇵🇱 Warsaw",    "callback_data": "tomorrow_war"},
-                        {"text": "🇳🇱 Amsterdam", "callback_data": "tomorrow_ams"},
-                    ],
-                    [
-                        {"text": "🇪🇸 Madrid",    "callback_data": "tomorrow_mad"},
-                        {"text": "🇹🇷 Ankara",    "callback_data": "tomorrow_ank"},
-                    ],
-                    [
-                        {"text": "🇫🇮 Helsinki",  "callback_data": "tomorrow_hel"},
-                        {"text": "🔙 Назад",      "callback_data": "menu"},
-                    ],
-                ]
-            }
+            keyboard_rows = build_inline_city_rows(prefix="tomorrow_")
+            keyboard_rows.append([{"text": "🔙 Назад", "callback_data": "menu"}])
+            keyboard = {"inline_keyboard": keyboard_rows}
             tg_api("sendMessage", {
                 "chat_id": chat_id,
                 "text": "🔮 <b>Прогноз на ЗАВТРА — выбери город</b>",
                 "parse_mode": "HTML",
                 "reply_markup": keyboard
             })
-        elif data == "tomorrow_msk":
-            try:
-                msg = build_tomorrow_analysis("UUWW")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Moscow: ошибка ({e})", chat_id)
-        elif data == "tomorrow_tlv":
-            try:
-                msg = build_tomorrow_analysis("LLBG")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Tel Aviv: ошибка ({e})", chat_id)
-        elif data == "tomorrow_ist":
-            try:
-                msg = build_tomorrow_analysis("LTFM")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Istanbul: ошибка ({e})", chat_id)
-        elif data == "tomorrow_lnd":
-            try:
-                msg = build_tomorrow_analysis("EGLC")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ London: ошибка ({e})", chat_id)
-        elif data == "tomorrow_sgh":
-            try:
-                msg = build_tomorrow_analysis("ZSPD")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Shanghai: ошибка ({e})", chat_id)
-        elif data == "tomorrow_tky":
-            try:
-                msg = build_tomorrow_analysis("RJTT")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Tokyo: ошибка ({e})", chat_id)
-        elif data == "tomorrow_muc":
-            try:
-                msg = build_tomorrow_analysis("EDDM")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Munich: ошибка ({e})", chat_id)
-        elif data == "tomorrow_par":
-            try:
-                msg = build_tomorrow_analysis("LFPG")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Paris: ошибка ({e})", chat_id)
-        elif data == "tomorrow_war":
-            try:
-                msg = build_tomorrow_analysis("EPWA")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Warsaw: ошибка ({e})", chat_id)
-        elif data == "tomorrow_ams":
-            try:
-                msg = build_tomorrow_analysis("EHAM")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Amsterdam: ошибка ({e})", chat_id)
-        elif data == "tomorrow_mad":
-            try:
-                msg = build_tomorrow_analysis("LEMD")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Madrid: ошибка ({e})", chat_id)
-        elif data == "tomorrow_ank":
-            try:
-                msg = build_tomorrow_analysis("LTAC")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Ankara: ошибка ({e})", chat_id)
-        elif data == "tomorrow_hel":
-            try:
-                msg = build_tomorrow_analysis("EFHK")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                send_tg(f"⚠️ Helsinki: ошибка ({e})", chat_id)
+        elif data == "parnight":
+            send_tg(build_paris_tmin_telegram_card(log_request=True), chat_id)
         elif data == "polymarket":
             try:
-                msg = build_polymarket_opportunities()
+                msg = build_polymarket_opportunities(icaos=iter_ui_icaos())
                 send_tg(msg, chat_id)
             except Exception as e:
                 send_tg(f"⚠️ Polymarket: ошибка ({e})", chat_id)
@@ -5864,66 +8284,32 @@ def handle_callback(callback_id, chat_id, data):
         print(traceback.format_exc())
 
 # Текстовые кнопки нижнего меню → команды
-REPLY_BTN = {
-    "🌍 все города":  "all",
-    "💰 котировки":   "odds",
-    "🇷🇺 moscow":     "msk",
-    "🇮🇱 tel aviv":   "tlv",
-    "🇹🇷 istanbul":   "ist",
-    "🇬🇧 london":     "lnd",
-    "🇨🇳 shanghai":   "sgh",
-    "🇯🇵 tokyo":      "tky",
-    "🇩🇪 munich":     "muc",
-    "🇫🇷 paris":      "par",
-    "🇵🇱 warsaw":     "war",
-    "🇳🇱 amsterdam":   "ams",
-    "🇪🇸 madrid":      "mad",
-    "🇹🇷 ankara":      "ank",
-    "🇫🇮 helsinki":    "hel",
-    "📊 анализ":      "menu",
-    "📊 статистика":  "stats",
-    "📈 решения":     "performance",
-    "🔮 завтра":      "tomorrow",
-    "🔄 обновить":    "menu",
-    "➖ скрыть меню": "hide_menu",
-}
-
-COMMAND_TO_ICAO = {
-    "msk": "UUWW", "moscow": "UUWW",
-    "tlv": "LLBG", "telaviv": "LLBG",
-    "ist": "LTFM", "istanbul": "LTFM",
-    "lnd": "EGLC", "london": "EGLC",
-    "sgh": "ZSPD", "shanghai": "ZSPD",
-    "tky": "RJTT", "tokyo": "RJTT",
-    "muc": "EDDM", "munich": "EDDM",
-    "par": "LFPG", "paris": "LFPG",
-    "war": "EPWA", "warsaw": "EPWA",
-    "ams": "EHAM", "amsterdam": "EHAM",
-    "mad": "LEMD", "madrid": "LEMD",
-    "ank": "LTAC", "ankara": "LTAC",
-    "hel": "EFHK", "helsinki": "EFHK",
-}
 
 def handle_command(chat_id, text):
     register_chat_id(chat_id)
-    # Проверяем кнопки нижнего меню
     key = text.strip().lower()
-    if key in REPLY_BTN:
-        handle_callback("", chat_id, REPLY_BTN[key])
+    reply_action = reply_button_action(key)
+    if reply_action:
+        handle_callback("", chat_id, reply_action)
         return
 
     cmd = text.strip().lower().split()[0]
-    clean_cmd = cmd.lstrip("/")
-    if clean_cmd.startswith(("details_", "detail_", "signals_")):
-        _, _, city_key = clean_cmd.partition("_")
-        icao = COMMAND_TO_ICAO.get(city_key)
-        if icao:
-            send_station_analysis_card(icao, chat_id, detailed=True)
-        else:
-            send_tg("⚠️ Не понял город для подробного разбора. Пример: /details_tky", chat_id)
+    if cmd in ["/parnight", "/nightparis"]:
+        send_tg(build_paris_tmin_telegram_card(log_request=True), chat_id)
         return
-    if cmd.startswith("/") and clean_cmd in COMMAND_TO_ICAO:
-        send_station_analysis_card(COMMAND_TO_ICAO[clean_cmd], chat_id)
+
+    clean_cmd = cmd.lstrip("/")
+    detailed_icao = resolve_detailed_icao(clean_cmd, STATIONS, COMMAND_TO_ICAO)
+    if detailed_icao:
+        send_station_analysis_card(detailed_icao, chat_id)
+        return
+    if clean_cmd.startswith(("details_", "detail_", "signals_")):
+        send_tg("⚠️ Не понял город для общего анализа. Пример: /tky", chat_id)
+        return
+
+    city_icao = resolve_command_city_icao(cmd, clean_cmd, COMMAND_TO_ICAO)
+    if city_icao:
+        send_station_analysis_card(city_icao, chat_id)
         return
 
     if cmd in ["/help", "/start", "/menu"]:
@@ -5933,85 +8319,32 @@ def handle_command(chat_id, text):
         hide_reply_keyboard(chat_id)
     elif cmd == "/all":
         send_tg(build_full_summary(), chat_id)
-    elif cmd in ["/msk", "/moscow"]:
-        send_tg(build_station_analysis("UUWW"), chat_id)
-    elif cmd in ["/tlv", "/telaviv"]:
-        send_tg(build_station_analysis("LLBG"), chat_id)
-    elif cmd in ["/ist", "/istanbul"]:
-        send_tg(build_station_analysis("LTFM"), chat_id)
-    elif cmd in ["/lnd", "/london"]:
-        send_tg(build_station_analysis("EGLC"), chat_id)
-    elif cmd in ["/sgh", "/shanghai"]:
-        send_tg(build_station_analysis("ZSPD"), chat_id)
-    elif cmd in ["/tky", "/tokyo"]:
-        send_tg(build_station_analysis("RJTT"), chat_id)
-    elif cmd in ["/muc", "/munich"]:
-        send_tg(build_station_analysis("EDDM"), chat_id)
-    elif cmd in ["/par", "/paris"]:
-        send_tg(build_station_analysis("LFPG"), chat_id)
-    elif cmd in ["/war", "/warsaw"]:
-        send_tg(build_station_analysis("EPWA"), chat_id)
-    elif cmd in ["/ams", "/amsterdam"]:
-        send_tg(build_station_analysis("EHAM"), chat_id)
-    elif cmd in ["/mad", "/madrid"]:
-        send_tg(build_station_analysis("LEMD"), chat_id)
-    elif cmd in ["/ank", "/ankara"]:
-        send_tg(build_station_analysis("LTAC"), chat_id)
-    elif cmd in ["/hel", "/helsinki"]:
-        send_tg(build_station_analysis("EFHK"), chat_id)
     elif cmd in ["/tomorrow", "/завтра"]:
-        for icao in STATIONS:
-            try:
-                msg = build_tomorrow_analysis(icao)
-                print(f"  [TMR] {icao}: {len(msg)} chars")
-                send_tg(msg, chat_id)
-            except Exception as e:
-                print(f"  [TMR ERROR] {icao}: {e}")
-                send_tg(f"⚠️ {STATIONS[icao]['name']}: ошибка при построении прогноза ({e})", chat_id)
-            time.sleep(0.5)
+        send_bulk_tomorrow_analysis(
+            chat_id=chat_id,
+            stations=STATIONS,
+            iter_ui_icaos_fn=iter_ui_icaos,
+            build_tomorrow_analysis_fn=build_tomorrow_analysis,
+            send_tg_fn=send_tg,
+            sleep_fn=time.sleep,
+            log_fn=print,
+        )
     elif cmd == "/status":
-        now_ts = time.time()
-        lines  = [f"🔍 <b>PolymeteoX Status</b>  {datetime.now(timezone.utc).strftime('%H:%M UTC')}\n"]
-        all_ok = True
-        for icao in STATIONS:
-            st   = state[icao]
-            name = STATIONS[icao]["name"]
-            metar_ok = st["last_metar"] is not None
-            model_ok = st["model_max_avg"] is not None
-            age      = st.get("metar_age_min")
-            stale    = (age is not None and age > 30)
-            if metar_ok and model_ok and not stale:
-                age_s = f"{age}м" if age is not None else "?"
-                lines.append(f"✅ {name}: T={_fmt_temp(st)}, METAR {age_s} назад, model={st['model_max_avg']}°C")
-            else:
-                problems = []
-                station_pending = False
-                if not metar_ok:
-                    problems.append(f"нет METAR ({st.get('metar_fail_count',0)} сбоев)")
-                if not model_ok:
-                    if st.get("model_fail_count", 0) >= 2:
-                        problems.append(f"нет модели ({st.get('model_fail_count',0)} сбоев)")
-                    else:
-                        problems.append("модель ещё загружается")
-                        station_pending = True
-                if stale:
-                    problems.append(f"METAR устарел {age}м")
-                mark = "⏳" if station_pending and metar_ok and not stale else "❌"
-                lines.append(f"{mark} {name}: {'; '.join(problems)}")
-                if mark == "❌":
-                    all_ok = False
-        lines.append("")
-        lines.append("✅ Всё OK" if all_ok else "🚨 Есть проблемы!")
-        uptime = int((now_ts - bot_state.get("startup_ts", now_ts)) / 60)
-        lines.append(f"Uptime: {uptime} мин")
-        send_tg("\n".join(lines), chat_id)
+        send_tg(build_status_view(), chat_id)
     elif cmd == "/stats":
         send_tg(build_stats_report(), chat_id)
     elif cmd in ["/performance", "/perf"]:
         send_tg(build_performance_report(), chat_id)
+    elif cmd in ["/ltac", "/ank_model"]:
+        send_tg(build_telegram_city_pause_notice("LTAC"), chat_id)
     elif cmd in ["/polymarket", "/pm"]:
-        compact = not (len(text.strip().split()) > 1 and text.strip().split()[1].lower() in ("full", "all", "detail", "detailed"))
-        send_tg(build_polymarket_opportunities(compact=compact), chat_id)
+        send_tg(
+            build_polymarket_opportunities(
+                compact=polymarket_compact_mode(text),
+                icaos=iter_ui_icaos(),
+            ),
+            chat_id,
+        )
     else:
         send_menu(chat_id)
 
@@ -6028,15 +8361,32 @@ def check_alerts(icao, temp):
 
 def bot_listener():
     print("  🤖 Бот запущен (v4.0)")
-    offset = bot_state["offset"]
+    offset = bot_state.get("offset") or load_telegram_offset()
+    bot_state["offset"] = offset
     while True:
         try:
+            mark_source_attempt(bot_state, "telegram_listener", detail="getUpdates")
             resp = tg_api("getUpdates", {"timeout": 5, "offset": offset, "limit": 10})
             had_updates = bool(resp.get("ok") and resp.get("result"))
+            if resp.get("ok"):
+                mark_source_success(
+                    bot_state,
+                    "telegram_listener",
+                    detail=f"updates={len(resp.get('result') or [])}",
+                )
+            else:
+                mark_source_failure(bot_state, "telegram_listener", "telegram getUpdates failed")
             if had_updates:
                 for upd in resp["result"]:
+                    update_id = upd.get("update_id")
+                    if update_id is not None and not should_process_telegram_update(update_id):
+                        offset = max(offset, int(update_id) + 1)
+                        bot_state["offset"] = offset
+                        save_telegram_offset(offset)
+                        continue
                     offset = upd["update_id"] + 1
                     bot_state["offset"] = offset
+                    save_telegram_offset(offset)
                     if "message" in upd and "text" in upd["message"]:
                         cid = str(upd["message"]["chat"]["id"])
                         register_chat_id(cid)
@@ -6049,12 +8399,16 @@ def bot_listener():
                         cid  = str(cb["message"]["chat"]["id"])
                         register_chat_id(cid)
                         data = cb.get("data", "")
+                        if not should_process_callback_event(cbid, cid, data):
+                            print(f"  [BTN SKIP DUP] {cid}: {data}")
+                            continue
                         print(f"  [BTN] {cid}: {data}")
                         handle_callback(cbid, cid, data)
             else:
                 # Не было апдейтов — короткая пауза снижает CPU без заметной задержки UI.
                 time.sleep(0.2)
         except Exception as e:
+            mark_source_failure(bot_state, "telegram_listener", str(e))
             print(f"  [LISTENER ERROR] {e}")
             time.sleep(1)
 
@@ -6267,7 +8621,7 @@ def morning_briefing():
             bot_state["morning_sent"] = False
 
         # 09:00 по местному времени каждого города — детальный расчёт
-        for icao in STATIONS:
+        for icao in iter_ui_icaos():
             cfg = STATIONS[icao]
             local_now = now_utc + timedelta(hours=cfg["utc_offset"])
             is_9am = local_now.hour == 9 and local_now.minute < 2
@@ -6300,7 +8654,7 @@ def startup_verification():
     lines = [f"🔍 <b>Проверка запуска</b>", ""]
     all_ok = True
     pending = False
-    for icao in STATIONS:
+    for icao in iter_ui_icaos():
         st   = state[icao]
         name = STATIONS[icao]["name"]
         if st["last_metar"] is not None and st["model_max_avg"] is not None:
@@ -6436,101 +8790,44 @@ def midnight_resetter():
     from datetime import timedelta
     reset_done = {icao: False for icao in STATIONS}
     while True:
-        now_utc = datetime.now(timezone.utc)
-        for icao in STATIONS:
-            # BUG 6 FIX: используем dynamic UTC offset вместо static значения
-            dynamic_offset = get_current_utc_offset(STATIONS[icao]["tz"])
-            offset = dynamic_offset if dynamic_offset is not None else STATIONS[icao]["utc_offset"]
+        try:
+            now_utc = datetime.now(timezone.utc)
+            for icao in STATIONS:
+                # BUG 6 FIX: используем dynamic UTC offset вместо static значения
+                dynamic_offset = get_current_utc_offset(STATIONS[icao]["tz"])
+                offset = dynamic_offset if dynamic_offset is not None else STATIONS[icao]["utc_offset"]
 
-            local  = now_utc + timedelta(hours=offset)
-            # Сброс в первые 2 минуты нового местного дня
-            is_midnight = local.hour == 0 and local.minute < 2
-            if is_midnight and not reset_done[icao]:
-                # ЛОГИРУЕМ статистику дня перед сбросом
-                day_max = state[icao]["day_max"]
-                # BUG 2 FIX: используем `is not None` вместо `or` (0.0 не считается False)
-                predicted = get_forecast_value(icao)
-                if predicted is None:
-                    predicted = state[icao].get("model_max_avg")
+                local  = now_utc + timedelta(hours=offset)
+                # Сброс в первые 2 минуты нового местного дня
+                is_midnight = local.hour == 0 and local.minute < 2
+                if is_midnight and not reset_done[icao]:
+                    today_date = local.strftime("%Y-%m-%d")
+                    previous_date = state[icao].get("day_state_date")
 
-                if day_max is not None and predicted is not None:
-                    error = day_max - predicted
-                    today_date = (datetime.now(timezone.utc) + timedelta(hours=offset)).strftime("%Y-%m-%d")
-                    today_dt = datetime.strptime(today_date, "%Y-%m-%d")
+                    if previous_date and previous_date != today_date:
+                        _finalize_station_local_day(
+                            icao,
+                            date_local=previous_date,
+                            now_utc=now_utc,
+                            reason="midnight_resetter",
+                        )
 
-                    # ОБОГАЩЕННАЯ log_entry (PASS 7 улучшение)
-                    log_entry = {
-                        "date": today_date,
-                        "weekday": today_dt.weekday(),              # 0=Mon, 6=Sun
-                        "month": today_dt.month,                    # 1-12
-                        "real_max": round(day_max, 1),
-                        "predicted_max": round(predicted, 1),
-                        "error": round(error, 1),
-                        "confidence": state[icao].get("confidence"),
-                        "model_range": list(state[icao].get("model_max_range") or []),
-                        "model_maxes": {k: round(v, 1) for k, v in state[icao].get("model_maxes", {}).items()},  # Каждая модель для анализа ошибок
-                        "cloud_cover": state[icao].get("_last_cloud_cover"),
-                        "humidity": state[icao].get("_last_humidity"),
-                        "used_taf_tx": state[icao].get("_last_used_taf_tx", False),
-                        "decision": (state[icao].get("last_decision_info") or {}).get("decision"),
-                        "decision_reason": (state[icao].get("last_decision_info") or {}).get("reason"),
-                        "decision_score": (state[icao].get("last_decision_info") or {}).get("score"),
-                        "edge_pct": ((state[icao].get("last_edge_info") or {}).get("edge_pct")),
-                        "contract_label": ((state[icao].get("last_edge_info") or {}).get("contract_label")),
-                        "boundary_margin": ((state[icao].get("last_edge_info") or {}).get("boundary_margin")),
-                        "anomaly": ((state[icao].get("last_anomaly_info") or {}).get("anomaly")),
-                        "percentile": ((state[icao].get("last_anomaly_info") or {}).get("percentile")),
-                        "anomaly_rarity": ((state[icao].get("last_anomaly_info") or {}).get("rarity")),
-                        "consensus_status": ((state[icao].get("last_consensus_info") or {}).get("status")),
-                        "consensus_score": ((state[icao].get("last_consensus_info") or {}).get("score")),
-                        "consensus_delta": ((state[icao].get("last_consensus_info") or {}).get("delta_from_consensus")),
-                        "nowcast_status": ((state[icao].get("last_nowcast_info") or {}).get("status")),
-                        "nowcast_score": ((state[icao].get("last_nowcast_info") or {}).get("score")),
-                        "boundary_risk_status": ((state[icao].get("last_boundary_risk_info") or {}).get("status")),
-                        "boundary_risk_score": ((state[icao].get("last_boundary_risk_info") or {}).get("score")),
-                        "boundary_risk_summary": ((state[icao].get("last_boundary_risk_info") or {}).get("summary")),
-                        "last_signal_time_utc": ((state[icao].get("last_signal_snapshot") or {}).get("timestamp_utc")),
-                        "last_signal_source": ((state[icao].get("last_signal_snapshot") or {}).get("source")),
-                        "last_signal_decision": ((state[icao].get("last_signal_snapshot") or {}).get("decision")),
-                        "last_signal_reason": ((state[icao].get("last_signal_snapshot") or {}).get("decision_reason")),
-                        "last_signal_score": ((state[icao].get("last_signal_snapshot") or {}).get("decision_score")),
-                        "last_signal_edge_pct": ((state[icao].get("last_signal_snapshot") or {}).get("edge_pct")),
-                        "last_signal_contract": ((state[icao].get("last_signal_snapshot") or {}).get("contract_label")),
-                        "best_signal_time_utc": ((state[icao].get("best_signal_snapshot") or {}).get("timestamp_utc")),
-                        "best_signal_source": ((state[icao].get("best_signal_snapshot") or {}).get("source")),
-                        "best_signal_decision": ((state[icao].get("best_signal_snapshot") or {}).get("decision")),
-                        "best_signal_reason": ((state[icao].get("best_signal_snapshot") or {}).get("decision_reason")),
-                        "best_signal_score": ((state[icao].get("best_signal_snapshot") or {}).get("decision_score")),
-                        "best_signal_edge_pct": ((state[icao].get("best_signal_snapshot") or {}).get("edge_pct")),
-                        "best_signal_contract": ((state[icao].get("best_signal_snapshot") or {}).get("contract_label")),
-                        "decision_timeline": list((state[icao].get("decision_timeline") or [])[-20:]),
-                    }
-                    state[icao]["stats_log"].append(log_entry)
-                    print(f"  📊 {icao} статистика за день: реально={day_max:.1f}°C, прогноз={predicted:.1f}°C, ошибка={error:+.1f}°C, clouds={log_entry['cloud_cover']}")
-                    # СОХРАНЯЕМ ИСТОРИЮ В ФАЙЛ
-                    save_stats_log(state)
+                        # ── Обновляем систематический bias после логирования (теперь EWMA) ──
+                        bias = compute_systematic_bias(icao)
+                        state[icao]["systematic_bias"] = bias
+                        if abs(bias) > 0.1:
+                            print(f"  🔧 {icao} систематический bias (EWMA): {bias:+.2f}°C (будет добавлен к прогнозам)")
 
-                # ── Обновляем систематический bias после логирования (теперь EWMA) ──
-                bias = compute_systematic_bias(icao)
-                state[icao]["systematic_bias"] = bias
-                if abs(bias) > 0.1:
-                    print(f"  🔧 {icao} систематический bias (EWMA): {bias:+.2f}°C (будет добавлен к прогнозам)")
-
-                # Сброс на новый день
-                state[icao]["day_max"]        = None
-                state[icao]["day_state_date"] = today_date  # новая дата — старый day_state устаревает
-                state[icao]["alerted"]        = set()
-                state[icao]["_last_used_taf_tx"] = False
-                state[icao]["last_boundary_risk_info"] = None
-                state[icao]["last_signal_snapshot"] = None
-                state[icao]["best_signal_snapshot"] = None
-                state[icao]["decision_timeline"] = []
-                save_day_state()
-                reset_done[icao] = True
-                print(f"  🔄 {icao} сброс day_max и tracking (новый день по местному времени, offset={offset:.1f}h, bias={bias:+.2f}°C)")
-            elif not is_midnight:
-                reset_done[icao] = False
-        time.sleep(60)
+                        # Сброс на новый день
+                        reset_station_day_tracking(icao, local_today=today_date, persist=True)
+                        print(f"  🔄 {icao} сброс day_max и tracking (новый день по местному времени, offset={offset:.1f}h, bias={bias:+.2f}°C)")
+                    reset_done[icao] = True
+                elif not is_midnight:
+                    reset_done[icao] = False
+            time.sleep(60)
+        except Exception as e:
+            print(f"  ⚠️  Ошибка в midnight_resetter: {e}")
+            time.sleep(300)
 
 # ─────────────────────────────────────────────────────────
 # HOURLY BACKUP ФУНКЦИЯ
@@ -6563,18 +8860,219 @@ def hourly_history_backup():
 # ─────────────────────────────────────────────────────────
 
 HEALTHCHECK_FILE = runtime_file("polymeteo_healthcheck.txt")
+TELEGRAM_OFFSET_FILE = runtime_file("telegram_offset.txt")
+NETWORK_ALERT_COOLDOWN_SEC = 1800
+NETWORK_RECOVERY_STABLE_SEC = 180
+PROCESS_STARTED_AT_UTC = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _fmt_runtime_age(seconds):
+    if seconds is None:
+        return "unknown"
+    seconds = max(0, int(seconds))
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes, sec = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m {sec:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m"
+
+
+def format_watchdog_source_alert(source_label, source_row):
+    source_row = dict(source_row or {})
+    source_status = str(source_row.get("status") or "unknown")
+    source_age = source_row.get("age_seconds")
+    source_error = source_row.get("last_error")
+    source_detail = source_row.get("last_detail")
+
+    lines = [
+        f"⚠️ <b>WATCHDOG | {source_label}</b>",
+        f"Статус minute pipeline: <b>{source_status}</b>",
+    ]
+
+    if source_status == "stale":
+        lines.append(f"Последний успешный апдейт был <b>{_fmt_runtime_age(source_age)}</b> назад.")
+    elif source_error:
+        lines.append(f"Причина: <code>{source_error}</code>")
+        if source_age is not None:
+            lines.append(f"Без успешного апдейта уже <b>{_fmt_runtime_age(source_age)}</b>.")
+    elif source_age is not None and source_status in {"blocked", "partial"}:
+        lines.append(f"Последний успешный апдейт был <b>{_fmt_runtime_age(source_age)}</b> назад.")
+
+    if source_detail and source_detail != source_error:
+        lines.append(f"Последний batch: <code>{source_detail}</code>")
+
+    return "\n".join(lines)
+
+
+WATCHDOG_SOURCE_LABELS = {
+    "metar_pipeline": "METAR pipeline",
+    "metar_avwx": "AviationWeather / METAR",
+    "metar_noaa": "NOAA METAR",
+    "metar_checkwx": "CheckWX METAR",
+    "models": "модели",
+    "forecast": "прогноз Open-Meteo",
+    "satellite": "спутниковый слой",
+    "pws": "частные станции (PWS)",
+    "odds": "рынок Polymarket",
+    "ltac_published_surface": "LTAC published surface",
+}
+
+
+def load_telegram_offset():
+    try:
+        raw = TELEGRAM_OFFSET_FILE.read_text(encoding="utf-8").strip()
+        return max(0, int(raw))
+    except Exception:
+        return 0
+
+
+def save_telegram_offset(offset):
+    try:
+        TELEGRAM_OFFSET_FILE.write_text(str(int(offset)), encoding="utf-8")
+        return True
+    except Exception:
+        return False
+
+
+def summarize_runtime_network_health():
+    snapshot = get_network_health_snapshot()
+    degraded_lines = []
+    now_ts = time.time()
+
+    for endpoint in snapshot.get("degraded", []):
+        info = snapshot["endpoints"].get(endpoint, {})
+        degraded_lines.append({
+            "endpoint": endpoint,
+            "failures": int(info.get("consecutive_failures") or 0),
+            "last_error": info.get("last_error") or "unknown",
+            "last_success_age_sec": None if not info.get("last_success_ts") else now_ts - float(info["last_success_ts"]),
+            "last_failure_age_sec": None if not info.get("last_failure_ts") else now_ts - float(info["last_failure_ts"]),
+        })
+
+    return {
+        "snapshot": snapshot,
+        "status": "degraded" if degraded_lines else "ok",
+        "degraded_lines": degraded_lines,
+    }
+
+
+def build_runtime_degraded_alert(network_health):
+    lines = [
+        "⚠️ <b>Проблема со связью</b>",
+        "",
+        "Бот работает, но часть внешних сервисов сейчас недоступна.",
+    ]
+
+    label_map = {
+        "telegram": "Telegram",
+        "polymarket": "Polymarket",
+        "aviationweather": "AviationWeather",
+        "noaa": "NOAA",
+        "open-meteo": "Open-Meteo",
+        "weather-com": "Weather.com",
+    }
+
+    for item in network_health["degraded_lines"][:3]:
+        label = label_map.get(item["endpoint"], item["endpoint"])
+        if item.get("last_success_age_sec") is None:
+            failures = int(item.get("failures") or 0)
+            lines.append(f"• {label}: серия таймаутов ({failures}), успешного ответа в этом запуске ещё не было")
+        else:
+            age = _fmt_runtime_age(item["last_success_age_sec"])
+            lines.append(f"• {label}: нет ответа уже примерно {age}")
+
+    lines.extend([
+        "",
+        "Прогноз может быть частично устаревшим, но бот не упал.",
+    ])
+    return "\n".join(lines)
 
 def healthcheck_monitor():
     """
     Записывает хеартбит каждую минуту.
-    Если хеартбит не обновляется > 5 минут, значит бот упал.
+    Отдельно фиксирует сетевую деградацию, чтобы отличать реальное падение
+    процесса от проблем внешних API/DNS.
     """
+    network_alert_state = {
+        "last_alert_ts": 0.0,
+        "was_degraded": False,
+        "recovered_since_ts": None,
+    }
     while True:
         try:
-            # Записываем текущее UTC время
+            now_utc = datetime.now(timezone.utc)
+            network_health = summarize_runtime_network_health()
+            degraded = network_health["status"] == "degraded"
+            minute_snapshot = build_minute_runtime_snapshot(
+                stations=STATIONS,
+                state=state,
+                bot_state=bot_state,
+                network_health=network_health,
+                poll_interval=POLL_INTERVAL,
+            )
+            write_minute_runtime_snapshot(minute_snapshot)
+            issues = minute_snapshot["issues"]
+            if minute_snapshot["overall_status"] == "alert":
+                healthcheck_status = "alert"
+            elif degraded or minute_snapshot["overall_status"] == "degraded":
+                healthcheck_status = "degraded"
+            else:
+                healthcheck_status = "ok"
+
             with open(HEALTHCHECK_FILE, 'w') as f:
-                f.write(f"{datetime.now(timezone.utc).isoformat()}\n")
-                f.write(f"Bot running. Stations: {', '.join(STATIONS.keys())}\n")
+                f.write(f"{now_utc.isoformat()}\n")
+                f.write(f"status={healthcheck_status}\n")
+                f.write(f"pid={os.getpid()}\n")
+                f.write(f"started_at={PROCESS_STARTED_AT_UTC}\n")
+                f.write(f"stations={','.join(STATIONS.keys())}\n")
+                f.write(f"minute_runtime_status={minute_snapshot['overall_status']}\n")
+                f.write(f"last_successful_cycle_at={minute_snapshot['cycle']['last_successful_cycle_at'] or ''}\n")
+                f.write(f"cycle_status={minute_snapshot['cycle']['cycle_status']}\n")
+                f.write(f"cycle_duration_sec={minute_snapshot['cycle']['cycle_duration_sec']}\n")
+                f.write(f"cycle_age_seconds={minute_snapshot['cycle']['cycle_age_seconds']}\n")
+                f.write(f"updated_cities={','.join(minute_snapshot['cycle']['updated_cities'])}\n")
+                f.write(f"failed_cities={','.join(minute_snapshot['cycle']['failed_cities'])}\n")
+                f.write(f"partial_cities={','.join(minute_snapshot['cycle']['partial_cities'])}\n")
+                f.write(f"stale_cities={','.join(issues['stale_cities'])}\n")
+                f.write(f"stale_sources={','.join(issues['stale_sources'])}\n")
+                f.write(f"failed_sources={','.join(issues['failed_sources'])}\n")
+                f.write(f"publish_blocked_cities={','.join(issues['publish_blocked_cities'])}\n")
+                if degraded:
+                    degraded_names = ",".join(item["endpoint"] for item in network_health["degraded_lines"])
+                    f.write(f"degraded_endpoints={degraded_names}\n")
+                    for item in network_health["degraded_lines"]:
+                        f.write(
+                            "endpoint={endpoint};failures={failures};last_success_age={last_success};"
+                            "last_failure_age={last_failure};error={error}\n".format(
+                                endpoint=item["endpoint"],
+                                failures=item["failures"],
+                                last_success=_fmt_runtime_age(item["last_success_age_sec"]),
+                                last_failure=_fmt_runtime_age(item["last_failure_age_sec"]),
+                                error=(item["last_error"] or "").replace("\n", " ")[:200],
+                            )
+                        )
+                else:
+                    f.write("degraded_endpoints=\n")
+
+            watchdog_incidents = build_watchdog_incidents(minute_snapshot, network_health)
+            emit_watchdog_incidents(bot_state, watchdog_incidents, log_fn=log_runtime_issue)
+
+            if degraded:
+                network_alert_state["was_degraded"] = True
+                network_alert_state["recovered_since_ts"] = None
+                now_ts = time.time()
+                if now_ts - network_alert_state["last_alert_ts"] > NETWORK_ALERT_COOLDOWN_SEC:
+                    send_tg(build_runtime_degraded_alert(network_health))
+                    network_alert_state["last_alert_ts"] = now_ts
+            elif network_alert_state["was_degraded"]:
+                if network_alert_state["recovered_since_ts"] is None:
+                    network_alert_state["recovered_since_ts"] = time.time()
+                elif time.time() - network_alert_state["recovered_since_ts"] >= NETWORK_RECOVERY_STABLE_SEC:
+                    send_tg("✅ <b>Runtime:</b> сеть снова стабильна, бот работает в штатном режиме.")
+                    network_alert_state["was_degraded"] = False
+                    network_alert_state["recovered_since_ts"] = None
 
             time.sleep(60)  # Проверяем каждую минуту
         except Exception as e:
@@ -6590,13 +9088,32 @@ def check_bot_health():
         if not os.path.exists(HEALTHCHECK_FILE):
             return False
 
+        pid_raw = PROCESS_PID_FILE.read_text(encoding="utf-8").strip() if PROCESS_PID_FILE.exists() else ""
+        if not pid_raw:
+            return False
+        try:
+            os.kill(int(pid_raw), 0)
+        except Exception:
+            return False
+
         with open(HEALTHCHECK_FILE, 'r') as f:
-            last_heartbeat = f.readline().strip()
+            lines = [line.strip() for line in f.readlines() if line.strip()]
+        if not lines:
+            return False
+        last_heartbeat = lines[0]
+        health_meta = {}
+        for line in lines[1:]:
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            health_meta[key] = value
 
         last_time = datetime.fromisoformat(last_heartbeat)
         now = datetime.now(timezone.utc)
         age = (now - last_time).total_seconds() / 60  # в минутах
 
+        if health_meta.get("status") == "alert":
+            return False
         return age < 5  # Если хеартбит свежее 5 минут, бот живой
     except:
         return False
@@ -6614,6 +9131,7 @@ def data_watchdog():
         try:
             now    = time.time()
             issues = []
+            network_health = summarize_runtime_network_health()
             for icao in STATIONS:
                 st   = state[icao]
                 name = STATIONS[icao]["name"]
@@ -6622,7 +9140,8 @@ def data_watchdog():
                 if st["last_metar"] is None and st.get("metar_fail_count", 0) >= 2:
                     if now - st.get("last_alert_metar", 0) > WATCHDOG_COOLDOWN:
                         fail = st["metar_fail_count"]
-                        send_tg(
+                        send_city_tg(
+                            icao,
                             f"🚨 <b>WATCHDOG | {name}</b>\n"
                             f"METAR недоступен {fail} опросов (~{fail} мин).\n"
                             f"Оба источника (AviationWX + NOAA) не ответили.\n"
@@ -6635,7 +9154,8 @@ def data_watchdog():
                 if st["model_max_avg"] is None and st.get("model_fail_count", 0) >= 2:
                     if now - st.get("last_alert_model", 0) > WATCHDOG_COOLDOWN:
                         fail = st["model_fail_count"]
-                        send_tg(
+                        send_city_tg(
+                            icao,
                             f"🚨 <b>WATCHDOG | {name}</b>\n"
                             f"Модели не загружены ({fail} попытки).\n"
                             f"GFS/ECMWF/ICON — нет данных Open-Meteo.\n"
@@ -6649,8 +9169,65 @@ def data_watchdog():
                 if age is not None and age > 30:
                     issues.append(f"{icao}:stale({age}m)")
 
-            if issues:
-                print(f"  [WATCHDOG] issues: {', '.join(issues)}")
+            if issues and should_emit_runtime_alert(
+                bot_state,
+                "watchdog_station_issues",
+                cooldown_sec=WATCHDOG_COOLDOWN,
+            ):
+                log_runtime_issue(
+                    "warning",
+                    "WATCHDOG WARNING: station data issues active: " + ", ".join(issues[:6]),
+                    {"issues": issues[:12]},
+                )
+
+            minute_snapshot = read_minute_runtime_snapshot() or build_minute_runtime_snapshot(
+                stations=STATIONS,
+                state=state,
+                bot_state=bot_state,
+                network_health=network_health,
+                poll_interval=POLL_INTERVAL,
+            )
+            minute_issues = minute_snapshot.get("issues", {})
+
+            if minute_issues.get("cycle_missing") and should_emit_runtime_alert(bot_state, "cycle_missing"):
+                send_tg(
+                    "🚨 <b>WATCHDOG | minute cycle stuck</b>\n"
+                    "Основной минутный цикл давно не завершался успешно.\n"
+                    "Данные могут быть старыми даже если процесс ещё жив."
+                )
+
+            if minute_issues.get("listener_stale") and should_emit_runtime_alert(bot_state, "telegram_listener_stale"):
+                send_tg(
+                    "⚠️ <b>WATCHDOG | Telegram listener stale</b>\n"
+                    "Polling getUpdates давно не подтверждался успешно.\n"
+                    "Бот может не принимать команды вовремя."
+                )
+
+            for source_name in minute_issues.get("failed_sources", []) + minute_issues.get("stale_sources", []):
+                if source_name not in WATCHDOG_SOURCE_LABELS:
+                    continue
+                if is_non_critical_source(source_name):
+                    continue
+                alert_key = f"source:{source_name}"
+                if not should_emit_runtime_alert(bot_state, alert_key):
+                    continue
+                source_row = (minute_snapshot.get("sources") or {}).get(source_name, {})
+                send_tg(format_watchdog_source_alert(WATCHDOG_SOURCE_LABELS[source_name], source_row))
+
+            for icao in minute_issues.get("publish_blocked_cities", []):
+                station_row = (minute_snapshot.get("cities") or {}).get(icao, {})
+                station_reason = station_row.get("last_error") or station_row.get("publish_status") or "blocked"
+                if is_watchdog_warmup_reason(station_reason, minute_snapshot.get("cycle", {}).get("cycle_status")):
+                    continue
+                alert_key = f"publish_blocked:{icao}"
+                if not should_emit_runtime_alert(bot_state, alert_key):
+                    continue
+                send_city_tg(
+                    icao,
+                    f"⚠️ <b>WATCHDOG | {STATIONS[icao]['name']}</b>\n"
+                    f"Данные дошли до state, но publish/update layer сейчас заблокирован.\n"
+                    f"Причина: <code>{station_reason}</code>"
+                )
         except Exception as e:
             print(f"  [WATCHDOG] error: {e}")
         time.sleep(60)
@@ -6687,59 +9264,158 @@ def utc_offset_updater():
 def poll_station(icao):
     cfg = STATIONS[icao]
     st  = state[icao]
+    ensure_station_day_state_current(icao)
+    mark_station_attempt(st, sources=["taf", "metar"])
+    station_sources = []
 
     # TAF — сохраняем полный блок от строки "TAF ICAO..." до конца файла
+    mark_source_attempt(bot_state, "taf_fetch", city=icao)
     taf_raw = fetch(cfg["taf_url"])
     if taf_raw:
+        mark_source_success(bot_state, "taf_fetch", cities=[icao], detail=f"{icao}:taf")
+        station_sources.append("taf")
         lines = taf_raw.split("\n")
         for i, line in enumerate(lines):
             if "TAF" in line and icao in line:
                 st["last_taf_raw"] = "\n".join(lines[i:]).strip()
+                st["last_taf_info"] = parse_taf(st["last_taf_raw"], icao)
+                st["taf_updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 break
-
-    # ── METAR: Aviation Weather API (primary, decimal) ──────
-    d = fetch_avwx(icao)
-
-    # ── Fallback: NOAA текстовый METAR ─────────────────────
-    if d is None:
-        metar_raw = fetch(cfg["metar_url"])
-        if metar_raw:
-            for line in metar_raw.split("\n"):
-                line = line.strip()
-                if line.startswith(icao):
-                    if line != st["last_metar_raw"]:
-                        st["last_metar_raw"] = line
-                        d = parse_metar(line, icao)
-                    break
-        if d is None:
-            state[icao]["metar_fail_count"] += 1
-            return
     else:
-        # Для Aviation Weather проверяем что данные новее
-        new_raw = d.get("raw", "")
-        if new_raw and new_raw == st["last_metar_raw"]:
-            # Данные не изменились — обновляем только возраст
-            if st["last_metar"]:
-                st["metar_age_min"] = d.get("obs_age_min")
-            return
-        if new_raw:
-            st["last_metar_raw"] = new_raw
+        mark_source_failure(bot_state, "taf_fetch", "taf unavailable", city=icao)
+
+    # ── METAR pipeline: NOAA primary -> AviationWeather -> CheckWX -> cache ──
+    mark_source_attempt(bot_state, "metar_pipeline", city=icao)
+    set_source_mode(bot_state, "metar_pipeline", mode="probing", detail=f"{icao}:metar_probe_start")
+    metar_source = None
+    used_cached_metar = False
+    d = None
+
+    mark_source_attempt(bot_state, "metar_noaa", city=icao)
+    d = fetch_noaa_metar(icao)
+    if d is not None:
+        mark_source_success(bot_state, "metar_noaa", cities=[icao], detail=f"{icao}:primary")
+        set_source_mode(bot_state, "metar_noaa", mode="primary", detail=f"{icao}:noaa_primary")
+        mark_source_success(bot_state, "metar_pipeline", cities=[icao], detail=f"{icao}:metar_noaa_primary")
+        set_source_mode(bot_state, "metar_pipeline", mode="noaa_primary", detail=f"{icao}:metar_noaa_primary")
+        station_sources.append("metar_noaa")
+        metar_source = "metar_noaa"
+    else:
+        mark_source_failure(bot_state, "metar_noaa", "noaa metar unavailable", city=icao)
+        set_source_mode(bot_state, "metar_noaa", mode="down", detail=f"{icao}:noaa_unavailable")
+
+        mark_source_attempt(bot_state, "metar_avwx", city=icao)
+        d = fetch_aviationweather_metar(icao)
+        if d is not None:
+            mark_source_success(bot_state, "metar_avwx", cities=[icao], detail=f"{icao}:fallback")
+            set_source_mode(bot_state, "metar_avwx", mode="fallback", detail=f"{icao}:aviationweather_fallback")
+            mark_source_success(bot_state, "metar_pipeline", cities=[icao], detail=f"{icao}:metar_avwx_fallback")
+            set_source_mode(bot_state, "metar_pipeline", mode="aviationweather_fallback", detail=f"{icao}:metar_avwx_fallback")
+            station_sources.append("metar_avwx")
+            metar_source = "metar_avwx"
+        else:
+            mark_source_failure(bot_state, "metar_avwx", "aviationweather unavailable", city=icao)
+            set_source_mode(bot_state, "metar_avwx", mode="down", detail=f"{icao}:aviationweather_unavailable")
+
+            if str(CHECKWX_API_KEY or "").strip():
+                mark_source_attempt(bot_state, "metar_checkwx", city=icao)
+                d = fetch_checkwx_metar(icao)
+                if d is not None:
+                    mark_source_success(bot_state, "metar_checkwx", cities=[icao], detail=f"{icao}:secondary")
+                    set_source_mode(bot_state, "metar_checkwx", mode="secondary", detail=f"{icao}:checkwx_secondary")
+                    mark_source_success(bot_state, "metar_pipeline", cities=[icao], detail=f"{icao}:metar_checkwx_secondary")
+                    set_source_mode(bot_state, "metar_pipeline", mode="checkwx_secondary", detail=f"{icao}:metar_checkwx_secondary")
+                    station_sources.append("metar_checkwx")
+                    metar_source = "metar_checkwx"
+                else:
+                    mark_source_failure(bot_state, "metar_checkwx", "checkwx metar unavailable", city=icao)
+                    set_source_mode(bot_state, "metar_checkwx", mode="down", detail=f"{icao}:checkwx_unavailable")
+            else:
+                set_source_mode(bot_state, "metar_checkwx", mode="disabled", detail="checkwx_api_key_missing")
+
+            if d is None:
+                cached_metar = _get_cached_metar_fallback(icao)
+                if cached_metar is not None:
+                    d = cached_metar
+                    metar_source = "metar_cache"
+                    used_cached_metar = True
+                    station_sources.append("metar_cache")
+                    mark_source_partial(
+                        bot_state,
+                        "metar_pipeline",
+                        success_cities=[icao],
+                        failed_cities=[icao],
+                        detail=f"{icao}:cached_last_good",
+                    )
+                    set_source_mode(bot_state, "metar_pipeline", mode="cached_last_good", detail=f"{icao}:cached_last_good")
+                else:
+                    state[icao]["metar_fail_count"] += 1
+                    mark_source_failure(bot_state, "metar_pipeline", "all metar sources unavailable", city=icao, detail=f"{icao}:no_live_no_cache")
+                    set_source_mode(bot_state, "metar_pipeline", mode="down", detail=f"{icao}:no_live_no_cache")
+                    mark_station_issue(
+                        st,
+                        status="failed",
+                        stage="metar_fetch",
+                        reason="metar_unavailable",
+                        publish_eligible=False,
+                        publish_status="failed",
+                        updated_sources=station_sources,
+                    )
+                    return {"status": "failed", "stage": "metar_fetch", "reason": "metar_unavailable"}
+
+    new_raw = (d.get("raw") or d.get("_source_raw") or "").strip() if d else ""
+    if new_raw and new_raw == st["last_metar_raw"]:
+        st["last_metar"] = d
+        if not used_cached_metar:
+            _remember_last_good_metar(icao, d, metar_source)
+            st["metar_fail_count"] = 0
+        st["metar_age_min"] = d.get("obs_age_min")
+        st["metar_time_utc"] = d.get("time_utc")
+        has_publishable_snapshot = (
+            st.get("last_signal_snapshot") is not None
+            or st.get("runtime_last_published_at") is not None
+        )
+        if has_publishable_snapshot and not used_cached_metar:
+            _append_moscow_live_archive_if_needed(icao)
+            mark_station_success(
+                st,
+                updated_sources=station_sources,
+                publish_eligible=True,
+                publish_status="unchanged",
+                detail="metar_unchanged",
+            )
+            return {"status": "fresh", "stage": "metar_no_change", "reason": "metar_unchanged"}
+    if new_raw:
+        st["last_metar_raw"] = new_raw
 
     st["last_metar"]    = d
-    st["metar_fail_count"] = 0   # сброс счётчика при успехе
+    if used_cached_metar:
+        st["metar_fail_count"] += 1
+    else:
+        _remember_last_good_metar(icao, d, metar_source)
+        st["metar_fail_count"] = 0   # сброс счётчика при успехе
     st["metar_age_min"] = d.get("obs_age_min")
     st["metar_time_utc"]= d.get("time_utc")
 
     temp, precise = get_temp(d)
     if temp is None:
-        return
+        mark_station_issue(
+            st,
+            status="partial",
+            stage="parse",
+            reason="temperature_missing",
+            publish_eligible=False,
+            publish_status="blocked",
+            updated_sources=station_sources,
+        )
+        return {"status": "partial", "stage": "parse", "reason": "temperature_missing"}
 
-    # ── WU override: для EGLC берём температуру из Weather Underground ──
-    # WU — официальный источник резолюции Polymarket по Лондону
+    # ── WU live proxy: для WU-resolution cities держим live temp станции резолюции ──
+    # Важно: это live current temp, а не финализированный daily-history max для settlement.
     if cfg.get("wu_location"):
         wu = fetch_wu_current(icao)
         if wu and wu["temp"] is not None:
-            temp   = float(wu["temp"])   # целое число — именно оно идёт в резолюцию
+            temp   = float(wu["temp"])
             precise = False
             st["wu_temp"]     = wu["temp"]
             st["wu_time_utc"] = wu["time_utc"]
@@ -6777,7 +9453,16 @@ def poll_station(icao):
         # Сохраняем последние 6 значений (примерно 6 часов при часовом опросе)
         state[icao]["pressure_history"] = state[icao]["pressure_history"][-6:]
 
-    refresh_trade_snapshot(icao, source="poll")
+    snapshot = refresh_trade_snapshot(icao, source="poll")
+    _update_source_quality_state(
+        icao,
+        nearby=get_nearby_for_card(icao),
+        consensus_info=st.get("last_consensus_info") or {},
+        nowcast_info=st.get("last_nowcast_info") or {},
+        day_state_info=st.get("last_day_state_info") or {},
+        temperature_contract=st.get("last_temperature_contract") or {},
+        append_history=True,
+    )
 
     # Алерт: ВЕТЕР РЕЗКО ИЗМЕНИЛСЯ (кулдаун 20 минут)
     wind_label = factors['wind_label']
@@ -6787,7 +9472,8 @@ def poll_station(icao):
         last_wind_alert = st.get("last_wind_alert_time", 0)
         if old_type != new_type and time.time() - last_wind_alert > 1200:
             st["last_wind_alert_time"] = time.time()
-            send_tg(
+            send_city_tg(
+                icao,
                 f"🌪️ <b>{cfg['name']} | ВЕТЕР ИЗМЕНИЛСЯ</b>\n"
                 f"Было: {old_type} → Стало: {new_type}\n"
                 f"Прогноз может измениться на 2–3°C"
@@ -6801,16 +9487,24 @@ def poll_station(icao):
         if time.time() - last_rain_alert > 1800:
             st["last_rain_alert_time"] = time.time()
             if has_rain:
-                send_tg(
+                send_city_tg(
+                    icao,
                     f"🌧️ <b>{cfg['name']} | ОСАДКИ НАЧАЛИСЬ</b>\n"
                     f"Температура упадёт на 2°C — проверь ставку"
                 )
             else:
-                send_tg(
+                send_city_tg(
+                    icao,
                     f"☀️ <b>{cfg['name']} | ОСАДКИ ЗАКОНЧИЛИСЬ</b>\n"
                     f"Температура может вырасти — следи за MAX"
                 )
     st["prev_has_rain"] = has_rain
+
+    # Перед проверкой нового MAX поднимаем in-memory state до уже сохранённого
+    # максимума этого же локального дня. Это защищает truth path после рестарта:
+    # текущий METAR вечером не должен занизить уже виденный дневной пик.
+    local_today_for_floor, _ = get_station_local_day(icao)
+    _apply_saved_day_max_floor_to_state(icao, local_today_for_floor)
 
     # Новый дневной MAX — только если рост >= 0.5°C и кулдаун 10 минут
     if st["day_max"] is None or temp > st["day_max"]:
@@ -6840,6 +9534,25 @@ def poll_station(icao):
                 d.get("visibility_m"),
             )
             state[icao]["last_factors"] = fresh_factors
+            resolution_guard = build_resolution_guard(
+                cfg,
+                decision_source="new_day_max_alert",
+                closeout_mode=bool(fresh_factors.get("peak_locked") or fresh_factors.get("past_peak")),
+                locked=bool(fresh_factors.get("peak_locked") or fresh_factors.get("past_peak")),
+                history_confirm=st.get("last_wu_history_confirm"),
+            )
+            market_reference = build_market_reference_point(
+                st,
+                resolution_mode=resolution_guard.get("resolution_mode"),
+            )
+            truth_contract = build_temperature_truth_contract(
+                cfg,
+                st,
+                resolution_guard=resolution_guard,
+                market_reference=market_reference,
+                current_temp=temp,
+            )
+            st["last_temperature_truth_contract"] = truth_contract
             alert_forecast = max(
                 v for v in [
                     get_forecast_value(icao),
@@ -6847,17 +9560,18 @@ def poll_station(icao):
                     temp,
                 ] if v is not None
             )
-            set_forecast_decision(
-                icao,
-                alert_forecast,
-                confidence=st.get("confidence"),
-                source="new_day_max_alert",
-                locked=bool(fresh_factors.get("peak_locked", False)),
-                factors=fresh_factors,
-                raw_forecast=pred_adj,
-                model_ref=st.get("model_max_avg"),
-            )
-            refresh_trade_snapshot(icao, source="new_day_max_alert")
+            if resolution_guard.get("alert_allowed") and truth_contract.get("hard_max_alert_allowed"):
+                set_forecast_decision(
+                    icao,
+                    alert_forecast,
+                    confidence=st.get("confidence"),
+                    source="new_day_max_alert",
+                    locked=bool(fresh_factors.get("peak_locked", False)),
+                    factors=fresh_factors,
+                    raw_forecast=pred_adj,
+                    model_ref=st.get("model_max_avg"),
+                )
+                refresh_trade_snapshot(icao, source="new_day_max_alert")
 
             model_avg = st.get("model_max_avg")
 
@@ -6873,14 +9587,61 @@ def poll_station(icao):
                 else:
                     adj_str = ""
 
-            send_tg(
-                f"📈 <b>{cfg['name']} | НОВЫЙ ДНЕВНОЙ MAX</b>\n"
-                f"T = <b>{temp:.1f}°C</b> (было {old_max:.1f}°C, +{temp-old_max:.1f}°C)\n"
-                f"🎯 Если день закроется прямо сейчас: <b>{get_outcome(temp, icao)}</b>"
-                + model_str + adj_str
-            )
+            if resolution_guard.get("alert_allowed") and truth_contract.get("hard_max_alert_allowed"):
+                send_city_tg(
+                    icao,
+                    f"📈 <b>{cfg['name']} | НОВЫЙ ДНЕВНОЙ MAX</b>\n"
+                    f"T = <b>{temp:.1f}°C</b> (было {old_max:.1f}°C, +{temp-old_max:.1f}°C)\n"
+                    f"🎯 Market truth сейчас: <b>{get_outcome(truth_contract.get('canonical_max_c'), icao)}</b>\n"
+                    f"🪜 Статус: <b>{truth_contract.get('decision_ladder')}</b> | "
+                    f"алерт: <b>{truth_contract.get('alert_status')}</b>"
+                    + model_str + adj_str
+                )
+            else:
+                print(
+                    f"  🛑 {icao} provisional MAX alert suppressed: "
+                    f"{resolution_guard.get('reason') or truth_contract.get('reason')} "
+                    f"[{truth_contract.get('alert_status')}]"
+                )
 
+    _append_moscow_live_archive_if_needed(icao)
     check_alerts(icao, temp)
+    if snapshot is not None and not used_cached_metar:
+        try:
+            _emit_preconfirmation_alert_if_needed(icao, hot_signal=st.get("last_hot_market_signal"))
+        except Exception as exc:
+            print(f"  [PRE-ALERT] {icao}: {exc}")
+    if snapshot is not None:
+        if used_cached_metar:
+            mark_station_issue(
+                st,
+                status="partial",
+                stage="metar_fetch",
+                reason="metar_cached_fallback",
+                publish_eligible=False,
+                publish_status="degraded",
+                updated_sources=station_sources + ([metar_source] if metar_source else []),
+            )
+            return {"status": "partial", "stage": "metar_fetch", "reason": "metar_cached_fallback"}
+        mark_station_success(
+            st,
+            updated_sources=station_sources + ([metar_source] if metar_source else []),
+            publish_eligible=True,
+            publish_status="updated",
+            detail="trade_snapshot_updated",
+        )
+        return {"status": "fresh", "stage": "publish", "reason": "updated"}
+
+    mark_station_issue(
+        st,
+        status="partial",
+        stage="publish",
+        reason="trade_snapshot_not_ready",
+        publish_eligible=False,
+        publish_status="blocked",
+        updated_sources=station_sources + ([metar_source] if metar_source else []),
+    )
+    return {"status": "partial", "stage": "publish", "reason": "trade_snapshot_not_ready"}
 
 # ─────────────────────────────────────────────────────────
 # КОНСОЛЬНЫЙ ВЫВОД
@@ -6904,18 +9665,28 @@ def print_console():
         if model_max is None and ctx:
             model_max = ctx.get("best")
         ph   = weather_human(d["phenomena"], d["sky"], d["cavok"])
-        out  = get_outcome(dm if dm is not None else temp, icao)
+        market_reference_state = _current_market_reference_state(icao, current_temp=temp, day_max=dm)
+        out  = market_reference_state["reference_outcome"]
+        truth_contract = market_reference_state["truth_contract"]
+        outcome_label = temperature_truth_outcome_label(truth_contract)
         pr   = get_outcome(model_max, icao) if model_max is not None else "?"
         thrs = cfg["alert_thresholds"]
-        ref_t = dm if dm is not None else temp   # используем дневной MAX, не текущую T
-        nearest = min(thrs, key=lambda x: abs(ref_t - x))
-        dist = abs(ref_t - nearest)
-        warn = " 🚨" if dist < 0.4 else ""
+        ref_t = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
+        if ref_t is not None:
+            nearest = min(thrs, key=lambda x: abs(ref_t - x))
+            dist = abs(ref_t - nearest)
+            dist_str = f"{dist:.2f}°C"
+            warn = " 🚨" if dist < 0.4 else ""
+        else:
+            dist_str = "—"
+            warn = ""
+        temp_str = f"{temp:.1f}°C" if temp is not None else "—"
         dm_str  = f"{dm:.1f}°C" if dm is not None else "—"
         age_str = f" ({st['metar_age_min']}мин)" if st["metar_age_min"] is not None else ""
         src_str = "✅AVX" if d.get("source") == "AviationWX" else "⚠️NOAA"
-        print(f"  {cfg['name']} | T={temp:.1f}°C{age_str} {src_str}  MAX={dm_str}  {ph}")
-        print(f"    → Исход: {out}  Прогноз MAX: {pr}  До .5: {dist:.2f}°C{warn}")
+        market_note = _market_reference_compact_note(market_reference_state, day_max=dm)
+        print(f"  {cfg['name']} | T={temp_str}{age_str} {src_str}  MAX={dm_str}{market_note}  {ph}")
+        print(f"    → {outcome_label}: {out}  Прогноз MAX: {pr}  До .5: {dist_str}{warn}")
     print("═"*60)
 
 # ─────────────────────────────────────────────────────────
@@ -6953,6 +9724,8 @@ def _estimate_p_yes(icao, key):
 
 def _send_edge_alert(icao, alerts):
     """Форматирует и отправляет EDGE алерт в Telegram."""
+    if not is_telegram_active_icao(icao):
+        return
     cfg = STATIONS[icao]
     st  = state[icao]
 
@@ -7027,7 +9800,7 @@ def edge_scanner():
             now_utc = datetime.now(timezone.utc)
             total_alerts = 0
 
-            for icao in STATIONS:
+            for icao in iter_ui_icaos():
                 cfg  = STATIONS[icao]
                 st   = state[icao]
 
@@ -7049,6 +9822,15 @@ def edge_scanner():
                 if not ctx:
                     continue
                 if int(ctx.get("safety_priority") or 0) >= 3:
+                    continue
+                resolution_guard = build_resolution_guard(
+                    cfg,
+                    decision_source=(get_forecast_decision(icao) or {}).get("source"),
+                    closeout_mode=bool(ctx.get("closeout_mode")),
+                    locked=bool(ctx.get("locked")),
+                    history_confirm=st.get("last_wu_history_confirm"),
+                )
+                if resolution_guard.get("action_blocked"):
                     continue
 
                 city_alerts = []
@@ -7233,8 +10015,32 @@ def init_heavy_data():
     print("  📡 Загружаю данные PWS станций...")
     fetch_all_pws()
 
+
+def init_startup_warmup():
+    """Best-effort warmup that must never block Telegram listener startup."""
+    try:
+        print("  📈 Восстанавливаю дневной MAX из истории METAR (12ч)...")
+        init_all_day_maxes()
+    except Exception as e:
+        print(f"  [startup warmup day_max] {e}")
+
+    try:
+        print("  📡 Первичная загрузка METAR...")
+        for icao in STATIONS:
+            poll_station(icao)
+    except Exception as e:
+        print(f"  [startup warmup metar] {e}")
+
 def main():
+    ensure_single_instance()
     bot_state["startup_ts"] = time.time()  # для вычисления uptime
+    seed_startup_runtime_snapshot(
+        stations=STATIONS,
+        state=state,
+        bot_state=bot_state,
+        network_health=summarize_runtime_network_health(),
+        poll_interval=POLL_INTERVAL,
+    )
 
     print("""
 ╔═══════════════════════════════════════════════════════════╗
@@ -7247,9 +10053,6 @@ def main():
 ╚═══════════════════════════════════════════════════════════╝
 """)
 
-    print("  📈 Восстанавливаю дневной MAX из истории METAR (12ч)...")
-    init_all_day_maxes()
-
     # ── PASS 10: BUG 4 & 6 FIX — Initial DST correction ──
     print("  🌍 Инициализирую динамический UTC offset (DST поправка)...")
     for icao in STATIONS:
@@ -7259,12 +10062,13 @@ def main():
             if abs(new_offset - STATIONS[icao].get("utc_offset", new_offset)) > 0.1:
                 print(f"  ✓ {icao}: UTC offset = {new_offset:.1f}h")
 
-    print("  📡 Первичная загрузка METAR...")
-    for icao in STATIONS:
-        poll_station(icao)
-
     print("  🚀 Запускаю сервисы...")
-    threading.Thread(target=bot_listener,       daemon=True).start()
+    threading.Thread(target=healthcheck_monitor,   daemon=True).start()  # HEALTHCHECK
+    if TELEGRAM_LISTENER_ENABLED:
+        threading.Thread(target=bot_listener, daemon=True).start()
+    else:
+        print("  ℹ️ Telegram listener disabled for this instance (passive mode)")
+    threading.Thread(target=init_startup_warmup, daemon=True).start()  # FAST STARTUP WARMUP
     threading.Thread(target=init_heavy_data,    daemon=True).start()  # BACKGROUND LOAD
     threading.Thread(target=auto_summary,       daemon=True).start()
     threading.Thread(target=morning_briefing,   daemon=True).start()
@@ -7275,7 +10079,6 @@ def main():
     threading.Thread(target=satellite_refresher, daemon=True).start()
     threading.Thread(target=pws_refresher,      daemon=True).start()
     threading.Thread(target=hourly_history_backup, daemon=True).start()  # HOURLY BACKUP
-    threading.Thread(target=healthcheck_monitor,   daemon=True).start()  # HEALTHCHECK
     threading.Thread(target=data_watchdog,        daemon=True).start()  # DATA WATCHDOG
     threading.Thread(target=startup_verification, daemon=True).start()  # STARTUP CHECK
     threading.Thread(target=utc_offset_updater,   daemon=True).start()  # DST UPDATER (PASS 10)
@@ -7287,12 +10090,79 @@ def main():
     time.sleep(1)
 
     while True:
-        for icao in STATIONS:
-            poll_station(icao)
+        cycle_started_at = time.time()
+        mark_cycle_start(bot_state, cycle_name="station_poll")
+        updated_cities = []
+        partial_cities = []
+        failed_cities = []
+        for icao in _ordered_station_poll_icaos():
+            result = poll_station(icao) or {}
+            status = result.get("status")
+            if status == "fresh":
+                updated_cities.append(icao)
+            elif status == "partial":
+                partial_cities.append(icao)
+            else:
+                failed_cities.append(icao)
             time.sleep(0.5)
 
+        finish_cycle(
+            bot_state,
+            updated_cities=updated_cities,
+            partial_cities=partial_cities,
+            failed_cities=failed_cities,
+        )
+        minute_snapshot = build_minute_runtime_snapshot(
+            stations=STATIONS,
+            state=state,
+            bot_state=bot_state,
+            network_health=summarize_runtime_network_health(),
+            poll_interval=POLL_INTERVAL,
+        )
+        write_minute_runtime_snapshot(minute_snapshot)
+        trade_feed_payload = {}
+        try:
+            trade_feed_payload = export_trade_feed(STATIONS, state) or {}
+            if sync_odds_source_from_trade_feed(bot_state, trade_feed_payload):
+                minute_snapshot = build_minute_runtime_snapshot(
+                    stations=STATIONS,
+                    state=state,
+                    bot_state=bot_state,
+                    network_health=summarize_runtime_network_health(),
+                    poll_interval=POLL_INTERVAL,
+                )
+                write_minute_runtime_snapshot(minute_snapshot)
+        except Exception:
+            pass
+        try:
+            _process_wu_market_reference_updates()
+        except Exception:
+            pass
+        try:
+            if _run_hot_market_fast_pass(trade_feed_payload, cycle_started_at):
+                minute_snapshot = build_minute_runtime_snapshot(
+                    stations=STATIONS,
+                    state=state,
+                    bot_state=bot_state,
+                    network_health=summarize_runtime_network_health(),
+                    poll_interval=POLL_INTERVAL,
+                )
+                write_minute_runtime_snapshot(minute_snapshot)
+                trade_feed_payload = export_trade_feed(STATIONS, state) or trade_feed_payload
+                if sync_odds_source_from_trade_feed(bot_state, trade_feed_payload):
+                    minute_snapshot = build_minute_runtime_snapshot(
+                        stations=STATIONS,
+                        state=state,
+                        bot_state=bot_state,
+                        network_health=summarize_runtime_network_health(),
+                        poll_interval=POLL_INTERVAL,
+                    )
+                    write_minute_runtime_snapshot(minute_snapshot)
+        except Exception as exc:
+            print(f"  [HOT MARKET FAST PASS] {exc}")
         print_console()
-        time.sleep(POLL_INTERVAL)
+        elapsed = time.time() - cycle_started_at
+        time.sleep(max(5, POLL_INTERVAL - elapsed))
 
 if __name__ == "__main__":
     try:
@@ -7303,3 +10173,5 @@ if __name__ == "__main__":
             dm = state[icao]["day_max"]
             max_str = f"{dm:.1f}°C" if dm is not None else "—"
             print(f"  {STATIONS[icao]['name']}: MAX={max_str}")
+    finally:
+        release_single_instance()
