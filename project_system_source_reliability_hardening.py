@@ -325,6 +325,16 @@ def meteoblue_probe(now: datetime, api_key: str) -> Dict[str, Any]:
     )
 
 
+def metoffice_sitespecific_probe(now: datetime, api_key: str) -> Dict[str, Any]:
+    return http_smoke_probe(
+        "https://data.hub.api.metoffice.gov.uk/sitespecific/v0/point/hourly"
+        "?latitude=51.5050&longitude=0.0553",
+        now,
+        timeout=8.0,
+        headers={"apikey": api_key, "Accept": "application/json"},
+    )
+
+
 def build_source_preflight(base: Path = Path("."), now: Optional[datetime] = None) -> List[Dict[str, Any]]:
     now = now or utc_now()
     runtime = read_json(base / "runtime" / "polymeteo_minute_state.json")
@@ -435,6 +445,44 @@ def build_source_preflight(base: Path = Path("."), now: Optional[datetime] = Non
         meteoblue_latency = "n/a"
         meteoblue_freshness = "n/a"
         meteoblue_notes = "token-dependent forecast source; needs key plus explicit ingestion before evidence use"
+    metoffice_key = (
+        os.environ.get("METOFFICE_SITESPECIFIC_API_KEY", "").strip()
+        if env_key_present("METOFFICE_SITESPECIFIC_API_KEY")
+        else ""
+    )
+    metoffice_probe_result = (
+        metoffice_sitespecific_probe(now, metoffice_key)
+        if metoffice_key and live_source_probes_enabled()
+        else {}
+    )
+    if metoffice_key and metoffice_probe_result:
+        probe_status = str(metoffice_probe_result.get("status") or "PARTIAL")
+        metoffice_status = probe_status
+        metoffice_can_connect = bool(metoffice_probe_result.get("can_connect"))
+        metoffice_latest_success = stringify(metoffice_probe_result.get("latest_success_at"))
+        metoffice_latest_error = stringify(metoffice_probe_result.get("latest_error"))
+        metoffice_latency = stringify(metoffice_probe_result.get("latency_ms"))
+        metoffice_freshness = stringify(metoffice_probe_result.get("freshness_age"))
+        if probe_status == "OK":
+            metoffice_notes = "SiteSpecific endpoint smoke probe OK; London/EGLC shadow forecast source ready"
+        else:
+            metoffice_notes = "SiteSpecific endpoint probe failed; keep as shadow-only until stable"
+    elif metoffice_key:
+        metoffice_status = "PARTIAL"
+        metoffice_can_connect = False
+        metoffice_latest_success = "n/a"
+        metoffice_latest_error = "METOFFICE_SITESPECIFIC_API_KEY present; live probe disabled"
+        metoffice_latency = "n/a"
+        metoffice_freshness = "n/a"
+        metoffice_notes = "token present; live probe disabled, London shadow ingestion can run manually"
+    else:
+        metoffice_status = "TOKEN_MISSING"
+        metoffice_can_connect = False
+        metoffice_latest_success = "n/a"
+        metoffice_latest_error = "METOFFICE_SITESPECIFIC_API_KEY missing in current env"
+        metoffice_latency = "n/a"
+        metoffice_freshness = "n/a"
+        metoffice_notes = "UK provider-direct source for London; needs key in .env/automation env"
 
     rows = [
         {
@@ -570,6 +618,20 @@ def build_source_preflight(base: Path = Path("."), now: Optional[datetime] = Non
             "notes": meteoblue_notes,
         },
         {
+            "source": "Met Office SiteSpecific forecast",
+            "status": metoffice_status,
+            "can_connect": metoffice_can_connect,
+            "auth_status": "present" if metoffice_key else "missing",
+            "latest_success_at": metoffice_latest_success,
+            "latest_error": metoffice_latest_error,
+            "latency_ms": metoffice_latency,
+            "freshness_age": metoffice_freshness,
+            "usable_for_runtime": False,
+            "usable_for_settlement": False,
+            "usable_for_trading_evidence": metoffice_status == "OK",
+            "notes": metoffice_notes,
+        },
+        {
             "source": "local archives / reports / runtime JSON",
             "status": "OK" if local_matrix.exists() and runtime else "PARTIAL",
             "can_connect": local_matrix.exists() and bool(runtime),
@@ -592,6 +654,9 @@ def build_source_auth_audit(base: Path = Path(".")) -> List[Dict[str, Any]]:
         ("GRIBSTREAM_API_TOKEN", "GribStream AIFS/GFS", True),
         ("CHECKWX_API_KEY", "CheckWX fallback", True),
         ("METEOBLUE_API_KEY", "Meteoblue", True),
+        ("METOFFICE_SITESPECIFIC_API_KEY", "Met Office SiteSpecific forecast", True),
+        ("METOFFICE_ATMOSPHERIC_API_KEY", "Met Office atmospheric models", False),
+        ("METOFFICE_LANDOBS_API_KEY", "Met Office land observations", False),
         ("POLYMARKET_API_KEY", "Polymarket Gamma/CLOB", False),
         ("WU_API_KEY", "WU current/daily history", False),
     ]

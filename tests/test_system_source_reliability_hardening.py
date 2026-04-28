@@ -171,6 +171,47 @@ class SystemSourceReliabilityHardeningTests(unittest.TestCase):
         self.assertTrue(checkwx["can_connect"])
         self.assertTrue(checkwx["usable_for_runtime"])
 
+    def test_metoffice_sitespecific_missing_is_explicit_in_preflight(self) -> None:
+        original_env_key_present = hardening.env_key_present
+
+        def fake_env_key_present(key: str) -> bool:
+            if key == "METOFFICE_SITESPECIFIC_API_KEY":
+                return False
+            return original_env_key_present(key)
+
+        with TemporaryDirectory() as tmp, patch.object(hardening, "env_key_present", side_effect=fake_env_key_present):
+            with patch.dict("os.environ", {"SOURCE_PREFLIGHT_LIVE_PROBE": "0"}):
+                rows = hardening.build_source_preflight(Path(tmp), datetime(2026, 4, 28, 9, 0, tzinfo=timezone.utc))
+
+        metoffice = next(row for row in rows if row["source"] == "Met Office SiteSpecific forecast")
+        self.assertEqual(metoffice["status"], "TOKEN_MISSING")
+        self.assertEqual(metoffice["auth_status"], "missing")
+        self.assertFalse(metoffice["usable_for_trading_evidence"])
+
+    def test_metoffice_sitespecific_live_probe_can_mark_source_ok(self) -> None:
+        now = datetime(2026, 4, 28, 9, 10, tzinfo=timezone.utc)
+        probe = {
+            "status": "OK",
+            "can_connect": True,
+            "latency_ms": 240,
+            "latest_success_at": "2026-04-28T09:10:00Z",
+            "freshness_age": "0s",
+            "latest_error": "n/a",
+        }
+
+        def fake_env_key_present(key: str) -> bool:
+            return key == "METOFFICE_SITESPECIFIC_API_KEY"
+
+        with TemporaryDirectory() as tmp, patch.object(hardening, "env_key_present", side_effect=fake_env_key_present):
+            with patch.dict("os.environ", {"METOFFICE_SITESPECIFIC_API_KEY": "test-key"}):
+                with patch.object(hardening, "metoffice_sitespecific_probe", return_value=probe):
+                    rows = hardening.build_source_preflight(Path(tmp), now)
+
+        metoffice = next(row for row in rows if row["source"] == "Met Office SiteSpecific forecast")
+        self.assertEqual(metoffice["status"], "OK")
+        self.assertTrue(metoffice["can_connect"])
+        self.assertTrue(metoffice["usable_for_trading_evidence"])
+
 
 if __name__ == "__main__":
     unittest.main()
