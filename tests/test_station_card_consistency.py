@@ -83,10 +83,16 @@ class StationCardConsistencyTests(unittest.TestCase):
             "select_forecast_method",
             lambda *args, **kwargs: {"method": "MODEL_BLEND", "forecast": 22.0, "confidence": 85},
         )
+        # These tests exercise card/snapshot consistency with synthetic station
+        # state. Keep them detached from the live runtime monotonic day-max floor,
+        # otherwise today's persisted bot state leaks into deterministic fixtures.
+        self._patch("_apply_saved_day_max_floor_to_state", lambda icao, local_date=None: False)
+        self._patch("save_day_state", lambda: None)
 
         for icao in pm.STATIONS:
             pm.state[icao].clear()
             pm.state[icao].update(copy.deepcopy(self.original_state[icao]))
+            local_day, _ = pm.get_station_local_day(icao)
             pm.state[icao].update(
                 {
                     "last_metar": {
@@ -137,6 +143,12 @@ class StationCardConsistencyTests(unittest.TestCase):
                     "stats_log": [],
                     "last_signal_snapshot": None,
                     "best_signal_snapshot": None,
+                    "day_state_date": local_day,
+                    "forecast_decision": None,
+                    "last_display_forecast": None,
+                    "last_temperature_contract": None,
+                    "last_safety_audit": None,
+                    "last_day_state_info": None,
                 }
             )
 

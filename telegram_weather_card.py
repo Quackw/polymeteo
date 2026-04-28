@@ -1916,7 +1916,11 @@ def _build_max_field_simple(
         if "➜" in value:
             meaning = "это наблюдение плюс прогнозный добор; рыночного подтверждения ещё нет"
         else:
-            meaning = "это пока только наблюдение, без рыночного подтверждения"
+            meaning = _forecast_ceiling_hidden_meaning(
+                forecast_max=forecast_max,
+                anchor_max=proxy_max,
+                confirmed=False,
+            ) or "это пока только наблюдение, без рыночного подтверждения"
         return _field("Максимум дня", value, meaning)
 
     if proxy_max is None:
