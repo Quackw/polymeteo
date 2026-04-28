@@ -202,7 +202,12 @@ class NetworkReadinessRepairV3Tests(unittest.TestCase):
         self.assertIn("production guard hashes unchanged", {row["check"] for row in guardrails})
 
     def test_module_py_compile_passes(self) -> None:
-        py_compile.compile(str(Path(__file__).resolve().parents[1] / "project_network_readiness_repair_v3.py"), doraise=True)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            py_compile.compile(
+                str(Path(__file__).resolve().parents[1] / "project_network_readiness_repair_v3.py"),
+                cfile=str(Path(tmp_dir) / "project_network_readiness_repair_v3.pyc"),
+                doraise=True,
+            )
 
 
 if __name__ == "__main__":

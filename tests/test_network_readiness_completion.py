@@ -234,7 +234,12 @@ class NetworkReadinessCompletionTests(unittest.TestCase):
         self.assertTrue(all(row["archive_status"] and row["trading_readiness"] for row in matrix))
 
     def test_module_py_compile_passes(self) -> None:
-        py_compile.compile(str(Path(__file__).resolve().parents[1] / "project_network_readiness_completion.py"), doraise=True)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            py_compile.compile(
+                str(Path(__file__).resolve().parents[1] / "project_network_readiness_completion.py"),
+                cfile=str(Path(tmp_dir) / "project_network_readiness_completion.pyc"),
+                doraise=True,
+            )
 
 
 if __name__ == "__main__":
