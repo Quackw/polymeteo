@@ -16,10 +16,11 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from project_paths import BASE_DIR
 
-DEFAULT_INPUT_PATH = Path("/Users/mac/Documents/Погода/data/weather_city_days.jsonl")
-DEFAULT_OUTPUT_PATH = Path("/Users/mac/Documents/Погода/data/weather_city_day_research.jsonl")
-DEFAULT_REPORT_PATH = Path("/Users/mac/Documents/Погода/docs/weather_market_research.md")
+DEFAULT_INPUT_PATH = BASE_DIR / "data/weather_city_days.jsonl"
+DEFAULT_OUTPUT_PATH = BASE_DIR / "data/weather_city_day_research.jsonl"
+DEFAULT_REPORT_PATH = BASE_DIR / "docs/weather_market_research.md"
 
 CITY_ALIASES = {
     "nyc": "New York City",

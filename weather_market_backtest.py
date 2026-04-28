@@ -20,10 +20,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
 
+from project_paths import BASE_DIR
 
-DEFAULT_DB_PATH = Path("/Users/mac/Documents/Погода/external/poly-market-backtesting/data/polymarket.sqlite")
-DEFAULT_OUTPUT_PATH = Path("/Users/mac/Documents/Погода/docs/weather_market_backtest.md")
-DEFAULT_CITY_DAY_OUTPUT_PATH = Path("/Users/mac/Documents/Погода/data/weather_city_days.jsonl")
+DEFAULT_DB_PATH = BASE_DIR / "external/poly-market-backtesting/data/polymarket.sqlite"
+DEFAULT_OUTPUT_PATH = BASE_DIR / "docs/weather_market_backtest.md"
+DEFAULT_CITY_DAY_OUTPUT_PATH = BASE_DIR / "data/weather_city_days.jsonl"
 
 
 TEMP_QUESTION_RE = re.compile(

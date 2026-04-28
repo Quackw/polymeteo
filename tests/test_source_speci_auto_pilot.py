@@ -1,6 +1,7 @@
 import unittest
 from pathlib import Path
 
+from project_paths import BASE_DIR
 from project_source_speci_auto_pilot import build_speci_auto_pilot_rows
 
 
@@ -38,7 +39,8 @@ class SourceSpeciAutoPilotTests(unittest.TestCase):
                     "false_upside_after_closeout_rate": 0.1,
                 },
             ],
-            ltac_speci_archive_path=Path("/Users/mac/Documents/Погода/data/ltac/raw/ltac_noaa_global_hourly_2023-04-16_2026-04-15.json"),
+            ltac_speci_archive_path=BASE_DIR
+            / "data/ltac/raw/ltac_noaa_global_hourly_2023-04-16_2026-04-15.json",
         )
         eglc = next(row for row in rows if row["icao"] == "EGLC")
         self.assertIn("AviationWeather", eglc["official_source"])

@@ -18,11 +18,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from project_paths import BASE_DIR
 
-DEFAULT_MARKET_PATH = Path("/Users/mac/Documents/Погода/data/weather_city_day_research.jsonl")
-DEFAULT_FORECAST_HISTORY_PATH = Path("/Users/mac/Documents/Погода/forecast_history.json")
-DEFAULT_OUTPUT_PATH = Path("/Users/mac/Documents/Погода/data/weather_market_model_join.jsonl")
-DEFAULT_REPORT_PATH = Path("/Users/mac/Documents/Погода/docs/weather_market_model_join.md")
+DEFAULT_MARKET_PATH = BASE_DIR / "data/weather_city_day_research.jsonl"
+DEFAULT_FORECAST_HISTORY_PATH = BASE_DIR / "forecast_history.json"
+DEFAULT_OUTPUT_PATH = BASE_DIR / "data/weather_market_model_join.jsonl"
+DEFAULT_REPORT_PATH = BASE_DIR / "docs/weather_market_model_join.md"
 
 
 ICAO_TO_CITY = {

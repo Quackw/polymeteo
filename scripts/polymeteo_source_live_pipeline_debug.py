@@ -324,7 +324,7 @@ def build_report(
         "4. No runtime row was appended, so package generation only saw historical backfill rows.",
         "",
         "## Minimal fix plan",
-        "1. Keep finalize-before-reset in [polymeteo_unified.py](/Users/mac/Documents/Погода/polymeteo_unified.py) as the primary live writer.",
+        "1. Keep finalize-before-reset in `polymeteo_unified.py` as the primary live writer.",
         "2. Keep `midnight_resetter()` as a guarded secondary writer, not the only writer.",
         "3. Keep live row IDs explicit (`live:<date>:<icao>`) and backfill IDs explicit (`backfill:<date>:<icao>:<issued_at_utc>`).",
         "4. Do not touch forecast logic; only verify live accumulation after the next local closeout windows.",
