@@ -6,6 +6,8 @@
 
 - секреты вынесены в `.env`
 - добавлены общие проектные пути и runtime-инфраструктура
+- закрыта локальная структура: `/Users/mac/Documents/Погода` ведёт в canonical Git workspace
+- добавлен structure guard для контроля мусора, runtime-файлов и root-level модулей
 - вынесен общий HTTP/Telegram слой
 - добавлен аудит в `docs/AUDIT_2026-04-09.md`
 - добавлены базовые smoke-тесты
@@ -32,9 +34,19 @@ python3 polymeteo_unified.py
 - `project_config.py` — конфиг из окружения
 - `project_paths.py` — безопасные project-relative пути
 - `project_runtime.py` — общий HTTP/Telegram/runtime слой
+- `docs/PROJECT_STRUCTURE_MAP.md` — карта структуры проекта
+- `docs/LOCAL_PROJECT_STRUCTURE.md` — локальная canonical/legacy структура
+- `scripts/project_structure_guard.py` — аудит структуры и tracked junk
 
 ## Проверки
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py'
+```
+
+Быстрый structural guard:
+
+```bash
+python3 scripts/project_structure_guard.py
+python3 scripts/local_project_structure_audit.py
 ```

@@ -21,6 +21,7 @@ data-passive/
 runtime-passive/
 external/poly-market-backtesting/
 trader/
+local_artifacts/
 data/live/archive/
 data/live/sources/
 data/live/current_day_observations.csv

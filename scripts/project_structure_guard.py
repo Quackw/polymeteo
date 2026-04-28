@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Generate a safe project-structure guard report.
+
+The guard does not move files or change runtime state. It classifies tracked
+source files, ignored runtime/local artifacts, and root-level clutter so we can
+keep the repo organized without breaking imports in the live bot.
+"""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORT_DIR = ROOT / "reports/analysis"
+REPORT_MD = REPORT_DIR / "project_structure_guard.md"
+REPORT_CSV = REPORT_DIR / "project_structure_guard.csv"
+
+TRACKED_JUNK_SUFFIXES = {".pyc", ".pyo", ".rtf", ".jpg", ".jpeg", ".png"}
+TRACKED_JUNK_NAMES = {
+    ".DS_Store",
+    "bot.log",
+    "bot_restart.log",
+    "night_runner.log",
+    "polymeteo.log",
+    "day_state.json",
+    "forecast_history.json",
+}
+GENERATED_DIRS = {
+    "data",
+    "reports",
+    "logs",
+    "runtime",
+    "monitoring",
+    "external",
+    "trader",
+    "models/checkpoints",
+    "local_artifacts",
+}
+
+
+@dataclass(frozen=True)
+class FileRow:
+    path: str
+    layer: str
+    tracked: bool
+    root_level: bool
+    size: int
+    note: str
+
+
+def _run(args: list[str]) -> str:
+    result = subprocess.run(args, cwd=ROOT, check=True, text=True, capture_output=True)
+    return result.stdout
+
+
+def _git_ls_files() -> list[str]:
+    return [line.strip() for line in _run(["git", "ls-files"]).splitlines() if line.strip()]
+
+
+def _git_ignored() -> list[str]:
+    lines = _run(["git", "status", "--ignored", "--short"]).splitlines()
+    ignored: list[str] = []
+    for line in lines:
+        if line.startswith("!! "):
+            ignored.append(line[3:])
+    return ignored
+
+
+def _top_dir(path: str) -> str:
+    parts = path.split("/")
+    return parts[0] if parts else path
+
+
+def classify_tracked(path: str) -> tuple[str, str]:
+    if path.startswith("docs/"):
+        return "docs", "durable documentation"
+    if path.startswith("scripts/"):
+        return "scripts", "operator/build/audit script"
+    if path.startswith("tests/"):
+        return "tests", "test/guardrail"
+    if path.startswith("ops/"):
+        return "ops", "deployment template"
+    if path.startswith("config/"):
+        return "config", "configuration"
+    if path.startswith("models/metadata/"):
+        return "model_metadata", "tracked model metadata"
+    if path.startswith("monitoring/README.md"):
+        return "monitoring_contract", "tracked README only"
+    if path.endswith(".md"):
+        return "root_docs", "legacy root documentation"
+    if path.endswith(".py"):
+        if path == "polymeteo_unified.py":
+            return "runtime_entrypoint", "main bot entrypoint"
+        if path.startswith("project_"):
+            return "project_module", "root project module"
+        return "root_python", "root Python module/script"
+    if path.endswith((".sh", ".plist", ".json", ".csv", ".txt", ".yaml")):
+        return "root_support", "tracked support/config artifact"
+    return "other_tracked", "tracked but uncategorized"
+
+
+def is_tracked_junk(path: str) -> bool:
+    p = Path(path)
+    if p.name in TRACKED_JUNK_NAMES:
+        return True
+    if p.suffix.lower() in TRACKED_JUNK_SUFFIXES:
+        return True
+    return any(part == "__pycache__" for part in p.parts)
+
+
+def build_rows() -> tuple[list[FileRow], list[str]]:
+    tracked = _git_ls_files()
+    ignored = _git_ignored()
+    rows: list[FileRow] = []
+
+    for path in tracked:
+        full = ROOT / path
+        size = full.stat().st_size if full.exists() and full.is_file() else 0
+        layer, note = classify_tracked(path)
+        if is_tracked_junk(path):
+            note = "tracked junk candidate; should be removed from git"
+        rows.append(
+            FileRow(
+                path=path,
+                layer=layer,
+                tracked=True,
+                root_level="/" not in path,
+                size=size,
+                note=note,
+            )
+        )
+
+    for path in ignored:
+        normalized = path.rstrip("/")
+        if not normalized:
+            continue
+        full = ROOT / normalized
+        size = full.stat().st_size if full.exists() and full.is_file() else 0
+        rows.append(
+            FileRow(
+                path=normalized,
+                layer="ignored_local_or_generated",
+                tracked=False,
+                root_level="/" not in normalized,
+                size=size,
+                note="ignored by git; local/runtime/generated",
+            )
+        )
+    return rows, ignored
+
+
+def write_reports(rows: list[FileRow]) -> None:
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+
+    with REPORT_CSV.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=["path", "layer", "tracked", "root_level", "size", "note"],
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row.__dict__)
+
+    tracked_rows = [row for row in rows if row.tracked]
+    ignored_rows = [row for row in rows if not row.tracked]
+    root_tracked = [row for row in tracked_rows if row.root_level]
+    tracked_junk = [row for row in tracked_rows if is_tracked_junk(row.path)]
+    root_python = [row for row in root_tracked if row.path.endswith(".py")]
+    layer_counts = Counter(row.layer for row in tracked_rows)
+    ignored_roots = [row for row in ignored_rows if row.root_level]
+
+    lines = [
+        "# Project Structure Guard",
+        "",
+        f"- Generated UTC: `{datetime.now(timezone.utc).isoformat()}`",
+        f"- Root: `{ROOT}`",
+        f"- Tracked files: `{len(tracked_rows)}`",
+        f"- Ignored local/generated entries visible in status: `{len(ignored_rows)}`",
+        f"- Root-level tracked files: `{len(root_tracked)}`",
+        f"- Root-level tracked Python files: `{len(root_python)}`",
+        f"- Tracked junk candidates: `{len(tracked_junk)}`",
+        "",
+        "## Verdict",
+        "",
+    ]
+
+    if tracked_junk:
+        lines.append("- ACTION NEEDED: tracked junk candidates are present.")
+    else:
+        lines.append("- PASS: no tracked junk candidates were found.")
+
+    if len(root_python) > 120:
+        lines.append(
+            "- WATCH: root has many Python modules. Do not mass-move them; migrate gradually by domain with import tests."
+        )
+    else:
+        lines.append("- PASS: root Python module count is manageable.")
+
+    lines.extend(["", "## Tracked Layers", ""])
+    for layer, count in sorted(layer_counts.items()):
+        lines.append(f"- `{layer}`: `{count}`")
+
+    lines.extend(["", "## Root-Level Python Modules", ""])
+    for row in root_python[:220]:
+        lines.append(f"- `{row.path}`")
+
+    lines.extend(["", "## Ignored Root-Level Local Artifacts", ""])
+    if ignored_roots:
+        for row in ignored_roots[:80]:
+            lines.append(f"- `{row.path}`")
+    else:
+        lines.append("- None visible.")
+
+    lines.extend(["", "## Generated / Local Directory Policy", ""])
+    for directory in sorted(GENERATED_DIRS):
+        lines.append(f"- `{directory}/`: generated, local, external, or runtime-owned unless explicitly tracked.")
+
+    lines.extend([
+        "",
+        "## Professional Cleanup Policy",
+        "",
+        "- Do not move root runtime modules in bulk; this project uses direct imports heavily.",
+        "- Keep durable specifications in `docs/`.",
+        "- Keep repeatable operators and auditors in `scripts/`.",
+        "- Keep generated reports in `reports/` and leave them ignored unless promoted deliberately.",
+        "- Keep runtime state in `data/`, `runtime/`, `monitoring/`, and `logs/`.",
+        "- Keep manual screenshots/prompts/downloads in `local_artifacts/`.",
+    ])
+
+    REPORT_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    rows, _ignored = build_rows()
+    write_reports(rows)
+    tracked_junk = [row.path for row in rows if row.tracked and is_tracked_junk(row.path)]
+    print(f"tracked_files={sum(1 for row in rows if row.tracked)}")
+    print(f"ignored_entries={sum(1 for row in rows if not row.tracked)}")
+    print(f"tracked_junk={len(tracked_junk)}")
+    print(f"report={REPORT_MD}")
+    print(f"csv={REPORT_CSV}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
