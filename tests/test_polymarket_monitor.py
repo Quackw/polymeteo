@@ -1,7 +1,7 @@
 import unittest
 
 from market.polymarket_monitor import calculate_edge, parse_market_threshold
-from project_weather import estimate_market_probability
+from forecast.project_weather import estimate_market_probability
 
 
 class PolymarketMonitorTests(unittest.TestCase):

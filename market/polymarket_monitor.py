@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional, Tuple
 
-from project_weather import estimate_market_probability
+from forecast.project_weather import estimate_market_probability
 
 # API endpoints
 GAMMA_API = "https://gamma-api.polymarket.com"

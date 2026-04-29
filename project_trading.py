@@ -1,7 +1,7 @@
 import math
 from typing import Dict, Optional, Tuple, Union
 
-from project_weather import clamp_probability, estimate_market_probability
+from forecast.project_weather import clamp_probability, estimate_market_probability
 
 
 Number = Union[int, float]

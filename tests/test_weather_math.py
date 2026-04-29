@@ -1,6 +1,6 @@
 import unittest
 
-from project_weather import compute_spread, round_half_up, should_use_taf_tx
+from forecast.project_weather import compute_spread, round_half_up, should_use_taf_tx
 from polymeteo_unified import resolve_station_day_for_user, rounding_risk_str, _extract_polymarket_odds, select_forecast_method
 from project_forecast_engine import (
     assess_peak_lock,
@@ -25,7 +25,7 @@ from project_post_analysis import explain_boundary_day, explain_forecast_day, su
 from project_performance import summarize_network_performance, summarize_station_performance
 from project_station_consensus import compute_station_consensus
 from forecast.project_taf import parse_taf, parse_taf_precip_probability
-from project_forecast_data import get_daily_forecast, get_forecast_at_local_hour, get_forecast_hour
+from forecast.project_forecast_data import get_daily_forecast, get_forecast_at_local_hour, get_forecast_hour
 from forecast.project_regimes import compute_weather_regime
 from forecast.project_satellite import get_satellite_radiation_hour, summarize_satellite_heating
 from forecast.project_temperature_trajectory import build_temperature_trajectory
@@ -1033,7 +1033,7 @@ class WeatherMathTests(unittest.TestCase):
         self.assertEqual(daily["tmax_model"], 18.0)
         self.assertEqual(daily["precip_prob"], 70)
 
-        import project_forecast_data
+        import forecast.project_forecast_data as project_forecast_data
         original_datetime = project_forecast_data.datetime
 
         class FakeDatetime:

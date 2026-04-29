@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 from project_runtime import fetch_text, send_telegram, telegram_request
-from project_weather import compute_spread, round_half_up
+from forecast.project_weather import compute_spread, round_half_up
 
 # ─────────────────────────────────────────────────────────
 # НАСТРОЙКИ
