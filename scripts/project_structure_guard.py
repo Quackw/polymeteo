@@ -21,6 +21,10 @@ REPORT_DIR = ROOT / "reports/analysis"
 REPORT_MD = REPORT_DIR / "project_structure_guard.md"
 REPORT_CSV = REPORT_DIR / "project_structure_guard.csv"
 
+# Refactoring of the root directory is frozen at ~73 files. Priority shifted to
+# Trading Readiness. Do not initiate further batch moves without updating this guard.
+ROOT_REFACTOR_FREEZE_PY_COUNT = 73
+
 TRACKED_JUNK_SUFFIXES = {".pyc", ".pyo", ".rtf", ".jpg", ".jpeg", ".png"}
 TRACKED_JUNK_NAMES = {
     ".DS_Store",
@@ -199,8 +203,12 @@ def write_reports(rows: list[FileRow]) -> None:
         lines.append(
             "- WATCH: root has many Python modules. Do not mass-move them; migrate gradually by domain with import tests."
         )
+    elif len(root_python) > ROOT_REFACTOR_FREEZE_PY_COUNT:
+        lines.append(
+            f"- ACTION NEEDED: root Python file count `{len(root_python)}` exceeds the freeze limit `{ROOT_REFACTOR_FREEZE_PY_COUNT}`."
+        )
     else:
-        lines.append("- PASS: root Python module count is manageable.")
+        lines.append(f"- PASS: root Python module count is within the freeze limit `{ROOT_REFACTOR_FREEZE_PY_COUNT}`.")
 
     lines.extend(["", "## Tracked Layers", ""])
     for layer, count in sorted(layer_counts.items()):
@@ -240,11 +248,19 @@ def main() -> int:
     rows, _ignored = build_rows()
     write_reports(rows)
     tracked_junk = [row.path for row in rows if row.tracked and is_tracked_junk(row.path)]
+    root_python_count = sum(1 for row in rows if row.tracked and row.root_level and row.path.endswith(".py"))
     print(f"tracked_files={sum(1 for row in rows if row.tracked)}")
     print(f"ignored_entries={sum(1 for row in rows if not row.tracked)}")
     print(f"tracked_junk={len(tracked_junk)}")
+    print(f"root_python_files={root_python_count}")
     print(f"report={REPORT_MD}")
     print(f"csv={REPORT_CSV}")
+    if root_python_count > ROOT_REFACTOR_FREEZE_PY_COUNT:
+        print(
+            f"ERROR: root Python files exceed freeze limit "
+            f"({root_python_count}>{ROOT_REFACTOR_FREEZE_PY_COUNT})"
+        )
+        return 1
     return 0
 
 

@@ -2,6 +2,10 @@
 
 Last updated: 2026-04-29
 
+## FREEZE NOTICE
+
+Root directory refactoring is frozen as of 2026-04-29. Priority is now Trading Readiness and Operator Console. No further files should be moved from the root without explicit architect approval and a live smoke run.
+
 ## Canonical Rule
 
 The canonical workspace is the Git repository root resolved by `project_paths.BASE_DIR`.
@@ -134,36 +138,94 @@ These are not current cycles, but they are migration-risk markers. Move them onl
 
 ## No-Touch Zones
 
-Do not move or rewrite these areas in low-risk cleanup mode:
+Do not move or rewrite root Python files in low-risk cleanup mode. The remaining root modules are frozen into two categories.
 
-- `polymeteo_unified.py`
+### NO_TOUCH
+
+These files are live/runtime critical, filename-contract critical, Telegram/card facing, trading-feed facing, or part of active operator/truth/source memory. They must stay root-stable unless a separate architect-approved migration includes compatibility shims, full tests, and a live smoke run.
+
+- `backtest.py`
+- `edge_finder.py`
 - `night_runner.py`
+- `polymeteo_unified.py`
+- `polytrade_bot.py`
 - `project_config.py`
 - `project_paths.py`
 - `project_runtime.py`
-- Live provider/runtime/truth/daymax logic
-- `project_temperature_truth.py`
+- `bot_minute_runtime.py`
+- `bot_route_maps.py`
+- `bot_runtime_helpers.py`
+- `card_renderers.py`
+- `telegram_weather_card.py`
+- `text_formatters.py`
+- `city_reply_context.py`
+- `city_reply_detailed_presenter.py`
+- `city_reply_payload.py`
+- `city_reply_presenter.py`
+- `city_reply_semantic_adapter.py`
+- `ltac_canonical_surface.py`
+- `ltac_provider.py`
+- `ltac_status.py`
+- `monitor_llbg.py`
+- `monitor_ltac.py`
+- `monitor_ltfm.py`
+- `multi_monitor.py`
 - `runtime_preview_gate.py`
-- Runtime state schemas and paths
-- Settlement/truth contracts
-- Trading execution/routing logic
+- `project_trade_feed.py`
+- `project_trading.py`
+- `project_trading_console.py`
+- `project_hot_market_alerts.py`
+- `project_manual_trading_operator_console.py`
+- `project_operator_console_product.py`
+- `project_operator_dashboard.py`
+- `project_product_control_layer.py`
+- `project_active_trading_watchlist.py`
+- `project_parallel_consensus.py`
+- `project_shadow_challenger.py`
+- `project_shadow_watch_scoreboard.py`
+- `project_signal_quality.py`
+- `project_temperature_truth.py`
+- `project_resolution_guard.py`
+- `project_wu_history_confirm.py`
+- `project_source_reliability.py`
+- `project_source_verification.py`
+- `project_station_consensus.py`
+- `project_system_source_reliability_hardening.py`
+- `project_backtest_verification.py`
+- `project_evidence_reports.py`
+- `project_post_analysis.py`
+- `project_performance.py`
+- `project_moscow_live_archive.py`
+- `project_settlement_intelligence.py`
+- `project_explanations.py`
+- `project_fix_next_cities.py`
+- `project_monitoring.py`
+- `project_nightly_decision.py`
+- `project_nightly_system_audit.py`
+- `project_support_layer_rollout.py`
+- `project_paris_tmin_telegram.py`
 
-## Safe Next Refactor Scope
+### DEFERRED
 
-Only consider low-risk helpers from:
+These files may be future refactor candidates, but moving them now is intentionally deferred. Any future move needs an import map, compatibility shim if callers use the root import, targeted tests, full tests, structure guard, and live smoke-run approval.
 
-- evidence report builders
-- generated report/analysis helpers
-- market evidence helpers that do not execute trades
-- documentation/index helpers
+- `project_ankara_manual_pilot_policy.py`
+- `project_ankara_pilot_log.py`
+- `project_ankara_recent_archive_repair.py`
+- `project_ankara_settlement_refresh.py`
+- `project_backtest_operations.py`
+- `project_cloud_timing.py`
+- `project_night_evidence_autopilot.py`
+- `project_paris_dual_readiness.py`
+- `project_paris_tmin_evidence_refresh.py`
+- `project_paris_tmin_forecast_calibration.py`
+- `project_paris_tmin_market.py`
+- `project_paris_tmin_market_intelligence.py`
+- `project_paris_tmin_settlement_verification.py`
 
-Do not move a module if it:
+## Refactor Scope Closed
 
-- owns runtime state,
-- writes or reads live file contracts,
-- is a live entrypoint,
-- is imported by `polymeteo_unified.py` and has broad side effects,
-- participates in settlement/truth/daymax logic.
+The cleanup phase is closed. Future work should pivot to Trading Readiness and Operator Console. Root movement is no longer an active backlog item.
 
 ## Guard Commands
 
@@ -180,6 +242,8 @@ Expected guard outputs:
 - `reports/analysis/project_structure_guard.csv`
 
 ## Migration Discipline
+
+Root migration is frozen. The historical discipline below is retained for context only.
 
 1. Propose a micro-batch.
 2. Move only related low-risk modules.
