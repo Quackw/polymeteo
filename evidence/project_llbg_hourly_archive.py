@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
+from project_paths import BASE_DIR
+
 
 STATION_ICAO = "LLBG"
 STATION_NAME = "Ben Gurion International Airport"
@@ -688,7 +690,7 @@ def build_llbg_hourly_archive_outputs(
     force_download: bool = False,
     skip_download: bool = False,
 ) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root or BASE_DIR)
     raw_dir = root / RAW_DIR
     if skip_download:
         raw_info: Dict[str, Any] = {

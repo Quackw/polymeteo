@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
+
 
 ARCHIVE_PATH = Path("reports/analysis/llbg_hourly_archive.csv")
 CALIBRATION_METRICS_PATH = Path("reports/analysis/polymeteo_temperature_calibration_metrics.csv")
@@ -602,7 +604,7 @@ def render_policy_recommendation_report(policy_rows: Sequence[Dict[str, Any]], d
 
 
 def build_llbg_bucket_calibration_outputs(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root or BASE_DIR)
     archive_rows = load_llbg_archive_rows(root)
     daily_rows = build_daily_max_reconstruction_rows(archive_rows)
     shadow_rows = build_shadow_calibration_rows(root, daily_rows)

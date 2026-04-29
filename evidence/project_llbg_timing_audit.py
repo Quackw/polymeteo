@@ -13,8 +13,9 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from project_llbg_bucket_calibration import build_hourly_bucket_rows, load_llbg_archive_rows
-from project_llbg_hourly_archive import END_DATE, START_DATE
+from project_paths import BASE_DIR
+from evidence.project_llbg_bucket_calibration import build_hourly_bucket_rows, load_llbg_archive_rows
+from evidence.project_llbg_hourly_archive import END_DATE, START_DATE
 
 
 LLBG_MAX_TIMELINE_PATH = Path("reports/analysis/llbg_max_timeline.csv")
@@ -675,7 +676,7 @@ def render_timing_recommendation(timeline_rows: Sequence[Dict[str, Any]], metric
 
 
 def build_llbg_timing_audit_outputs(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root or BASE_DIR)
     archive_rows = load_llbg_archive_rows(root)
     timeline_rows = build_max_timeline_rows(archive_rows)
     metric_rows = build_alert_lag_metric_rows(timeline_rows)

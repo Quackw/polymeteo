@@ -7,8 +7,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_llbg_bucket_calibration import load_llbg_archive_rows  # noqa: E402
-from project_llbg_timing_audit import (  # noqa: E402
+from evidence.project_llbg_bucket_calibration import load_llbg_archive_rows  # noqa: E402
+from evidence.project_llbg_timing_audit import (  # noqa: E402
     build_alert_lag_metric_rows,
     build_llbg_timing_audit_outputs,
     build_max_timeline_rows,

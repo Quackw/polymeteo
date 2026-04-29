@@ -12,13 +12,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from project_llbg_bucket_calibration import (
+from project_paths import BASE_DIR
+from evidence.project_llbg_bucket_calibration import (
     DAILY_MAX_RECONSTRUCTION_CSV_PATH,
     SHADOW_CALIBRATION_CSV_PATH,
     build_llbg_bucket_calibration_outputs,
 )
-from project_llbg_hourly_archive import END_DATE, START_DATE
-from project_llbg_source_reliability import (
+from evidence.project_llbg_hourly_archive import END_DATE, START_DATE
+from evidence.project_llbg_source_reliability import (
     SETTLEMENT_CROSSCHECK_PATH,
     SOURCE_RELIABILITY_SCORES_PATH,
     build_llbg_source_reliability_outputs,
@@ -579,7 +580,7 @@ def build_quality_csv_row(status: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def build_llbg_nightly_quality_pack_outputs(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root or BASE_DIR)
     # Refresh shadow inputs from local archive/raw files only. This does not fetch
     # network data and does not touch live truth, settlement logic, or alerts.
     build_llbg_bucket_calibration_outputs(root)

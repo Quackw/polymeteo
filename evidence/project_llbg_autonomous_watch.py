@@ -11,30 +11,31 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from project_llbg_bucket_calibration import (
+from project_paths import BASE_DIR
+from evidence.project_llbg_bucket_calibration import (
     SHADOW_CALIBRATION_CSV_PATH,
     build_llbg_bucket_calibration_outputs,
 )
-from project_llbg_consensus_benchmark import (
+from evidence.project_llbg_consensus_benchmark import (
     LAYER_SCORECARD_PATH,
     PEAK_TIMING_COMPARE_PATH,
     build_llbg_consensus_benchmark_outputs,
 )
-from project_llbg_hourly_archive import (
+from evidence.project_llbg_hourly_archive import (
     END_DATE,
     LOCAL_TZ,
     START_DATE,
     build_llbg_hourly_archive_outputs,
 )
-from project_llbg_nightly_quality_pack import (
+from evidence.project_llbg_nightly_quality_pack import (
     LLBG_QUALITY_STATUS_JSON_PATH,
     build_llbg_nightly_quality_pack_outputs,
 )
-from project_llbg_source_reliability import (
+from evidence.project_llbg_source_reliability import (
     SOURCE_RELIABILITY_SCORES_PATH,
     build_llbg_source_reliability_outputs,
 )
-from project_llbg_timing_audit import (
+from evidence.project_llbg_timing_audit import (
     LLBG_ALERT_LAG_METRICS_PATH,
     build_llbg_timing_audit_outputs,
 )
@@ -619,7 +620,7 @@ def render_autonomous_watch(
 
 
 def build_llbg_autonomous_watch_outputs(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root or BASE_DIR)
 
     step_rows = [
         _run_builder("archive_sanity_sweep", lambda: build_llbg_hourly_archive_outputs(root, skip_download=True)),

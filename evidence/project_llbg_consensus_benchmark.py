@@ -14,6 +14,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
+
 
 DAILY_MAX_RECONSTRUCTION_PATH = Path("reports/analysis/llbg_daily_max_reconstruction.csv")
 MAX_TIMELINE_PATH = Path("reports/analysis/llbg_max_timeline.csv")
@@ -762,7 +764,7 @@ def render_recommendation(score_rows: Sequence[Dict[str, Any]], timing_rows: Seq
 
 
 def build_llbg_consensus_benchmark_outputs(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root or BASE_DIR)
     panel_rows = build_benchmark_panel_rows(root)
     score_rows = build_layer_scorecard_rows(panel_rows)
     timing_rows = build_peak_timing_compare_rows(root)
