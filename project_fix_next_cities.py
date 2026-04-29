@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from project_market_repricing import analyze_local_day, load_backtest_rows, parse_utc
+from market.project_market_repricing import analyze_local_day, load_backtest_rows, parse_utc
 
 
 FIX_NEXT_ICAOS = ("EGLC", "RJTT", "ZSPD")

@@ -19,22 +19,23 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from project_paths import BASE_DIR
 
-MARKET_EVIDENCE_LEDGER_PATH = Path("data/market_evidence_snapshots.jsonl")
-MARKET_EVIDENCE_SNAPSHOT_PATH = Path("reports/analysis/market_evidence_snapshot.csv")
-MARKET_EVIDENCE_FACTORY_DOC_PATH = Path("reports/analysis/market_evidence_factory.md")
+MARKET_EVIDENCE_LEDGER_PATH = BASE_DIR / "data" / "market_evidence_snapshots.jsonl"
+MARKET_EVIDENCE_SNAPSHOT_PATH = BASE_DIR / "reports" / "analysis" / "market_evidence_snapshot.csv"
+MARKET_EVIDENCE_FACTORY_DOC_PATH = BASE_DIR / "reports" / "analysis" / "market_evidence_factory.md"
 
-SETTLEMENT_EVIDENCE_LEDGER_PATH = Path("reports/analysis/settlement_evidence_ledger.csv")
-SETTLEMENT_EVIDENCE_DOC_PATH = Path("reports/analysis/settlement_evidence_factory.md")
+SETTLEMENT_EVIDENCE_LEDGER_PATH = BASE_DIR / "reports" / "analysis" / "settlement_evidence_ledger.csv"
+SETTLEMENT_EVIDENCE_DOC_PATH = BASE_DIR / "reports" / "analysis" / "settlement_evidence_factory.md"
 
-ANOMALY_GUARD_CASES_PATH = Path("reports/analysis/anomaly_guard_cases.csv")
-ANOMALY_GUARD_DOC_PATH = Path("reports/analysis/anomaly_manipulation_guard.md")
+ANOMALY_GUARD_CASES_PATH = BASE_DIR / "reports" / "analysis" / "anomaly_guard_cases.csv"
+ANOMALY_GUARD_DOC_PATH = BASE_DIR / "reports" / "analysis" / "anomaly_manipulation_guard.md"
 
-EDGE_SCORE_RANKING_PATH = Path("reports/analysis/edge_score_city_ranking.csv")
-EDGE_SCORE_DOC_PATH = Path("reports/analysis/edge_score_v1.md")
+EDGE_SCORE_RANKING_PATH = BASE_DIR / "reports" / "analysis" / "edge_score_city_ranking.csv"
+EDGE_SCORE_DOC_PATH = BASE_DIR / "reports" / "analysis" / "edge_score_v1.md"
 
-EXTERNAL_BENCHMARK_BOARD_PATH = Path("reports/analysis/external_benchmark_board.md")
-MARKET_EVIDENCE_AUDIT_PATH = Path("reports/analysis/market_evidence_factory_audit.md")
+EXTERNAL_BENCHMARK_BOARD_PATH = BASE_DIR / "reports" / "analysis" / "external_benchmark_board.md"
+MARKET_EVIDENCE_AUDIT_PATH = BASE_DIR / "reports" / "analysis" / "market_evidence_factory_audit.md"
 
 
 EXTERNAL_BENCHMARKS: List[Dict[str, str]] = [

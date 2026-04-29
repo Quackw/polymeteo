@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 import unittest
 
-from project_market_repricing import build_scenario_tags, classify_leadlag, market_key_signature
+from market.project_market_repricing import build_scenario_tags, classify_leadlag, market_key_signature
 
 
 UTC = timezone.utc
@@ -53,4 +53,3 @@ class MarketRepricingTests(unittest.TestCase):
         self.assertIn("boundary-day shift", tags)
         self.assertIn("late-day correction", tags)
         self.assertIn("large reset", tags)
-

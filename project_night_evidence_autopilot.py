@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from project_market_evidence_factory import write_market_evidence_outputs
+from market.project_market_evidence_factory import write_market_evidence_outputs
 from project_model_blending_walkforward import build_model_blending_walkforward_outputs
 
 

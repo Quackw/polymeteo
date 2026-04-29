@@ -1,7 +1,7 @@
 import unittest
 
-from project_market_edge_study import _direction_from_delta, _monetizable_window_label
-from project_market_repricing import DayAnalysis
+from market.project_market_edge_study import _direction_from_delta, _monetizable_window_label
+from market.project_market_repricing import DayAnalysis
 
 
 class MarketEdgeStudyTests(unittest.TestCase):
@@ -39,4 +39,3 @@ class MarketEdgeStudyTests(unittest.TestCase):
         )
         self.assertEqual(_monetizable_window_label(analysis, 25.0), "open_window")
         self.assertEqual(_monetizable_window_label(analysis, 5.0), "micro_window_only")
-
