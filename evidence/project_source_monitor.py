@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Dict, Iterable, List, Sequence
 
-from project_confidence_calibration import run_confidence_calibration_diagnostics
+from forecast.project_confidence_calibration import run_confidence_calibration_diagnostics
 from evidence.project_source_stratification import build_verification_completeness_rows
 
 

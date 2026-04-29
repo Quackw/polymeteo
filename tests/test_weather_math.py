@@ -14,7 +14,7 @@ from project_forecast_engine import (
     compute_wind_adjustment,
     describe_precip_penalty,
 )
-from project_confidence import compute_forecast_confidence
+from forecast.project_confidence import compute_forecast_confidence
 from project_anomalies import compute_temperature_anomaly
 from project_airport_live import summarize_airport_live_status
 from project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan

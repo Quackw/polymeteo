@@ -117,7 +117,7 @@ from project_forecast_engine import (
     describe_precip_penalty,
 )
 from project_forecast_safety import audit_forecast_safety, format_safety_lines
-from project_confidence import compute_forecast_confidence
+from forecast.project_confidence import compute_forecast_confidence
 from project_taf import (
     build_taf_metadata,
     parse_taf as project_parse_taf,

@@ -22,8 +22,8 @@ from project_backtest_verification import (
     load_source_verification_rows,
     build_source_reliability_diagnostics,
 )
-from project_confidence_calibration import run_confidence_calibration_diagnostics
-from project_confidence_calibration_v3 import (
+from forecast.project_confidence_calibration import run_confidence_calibration_diagnostics
+from forecast.project_confidence_calibration_v3 import (
     build_confidence_calibration_v3_preview,
     render_confidence_calibration_v3_preview,
 )
