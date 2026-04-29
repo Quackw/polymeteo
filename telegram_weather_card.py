@@ -8,9 +8,9 @@ import html
 import math
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from project_historical_hint import build_historical_hint_summary
-from project_model_signal import build_model_signal_summary
-from project_range_hint import build_range_hint
+from forecast.project_historical_hint import build_historical_hint_summary
+from forecast.project_model_signal import build_model_signal_summary
+from forecast.project_range_hint import build_range_hint
 from forecast.project_scene_markers import build_today_scene_marker
 from project_support_layer_rollout import (
     card_model_signal_enabled,

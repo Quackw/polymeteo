@@ -94,7 +94,7 @@ from project_nightly_decision import build_nightly_decision_outputs
 from project_monitoring import write_nightly_monitoring_outputs
 from project_shadow_challenger import build_shadow_challenger_outputs
 from decision_lab import build_decision_lab_outputs
-from project_model_signal import (
+from forecast.project_model_signal import (
     build_model_signal_rows,
     render_model_agreement_audit,
     render_model_signal_layer_report,
@@ -105,12 +105,12 @@ from project_hot_market_alerts import (
     render_hot_market_alert_design,
     render_preconfirmation_rules,
 )
-from project_range_hint import (
+from forecast.project_range_hint import (
     build_range_hint_rows,
     render_laddering_cases,
     render_range_hint_layer_report,
 )
-from project_historical_hint import (
+from forecast.project_historical_hint import (
     build_historical_hint_rows,
     render_backtest_support_audit,
     render_city_hist_pattern_map,

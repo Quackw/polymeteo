@@ -8,9 +8,10 @@ import csv
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from project_paths import BASE_DIR
 
 CITY_HISTORY_PROFILE_PATH = (
-    Path(__file__).resolve().parent / "reports" / "analysis" / "polymeteo_city_disposition_table.csv"
+    BASE_DIR / "reports" / "analysis" / "polymeteo_city_disposition_table.csv"
 )
 _CITY_HISTORY_PROFILE_CACHE: Dict[str, Any] = {"mtime_ns": None, "rows": {}}
 

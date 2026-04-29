@@ -1,6 +1,6 @@
 import unittest
 
-from project_historical_hint import build_historical_hint_rows, build_historical_hint_summary
+from forecast.project_historical_hint import build_historical_hint_rows, build_historical_hint_summary
 
 
 class HistoricalHintTests(unittest.TestCase):

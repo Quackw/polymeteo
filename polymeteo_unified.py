@@ -81,14 +81,14 @@ from project_runtime import (
 )
 from project_trade_feed import export_trade_feed
 from project_resolution_guard import build_resolution_guard
-from project_historical_hint import build_historical_hint_summary
+from forecast.project_historical_hint import build_historical_hint_summary
 from project_hot_market_alerts import (
     build_hot_market_signal,
     build_preconfirmation_alert_payload,
     should_emit_preconfirmation_alert,
 )
-from project_model_signal import build_model_signal_summary
-from project_range_hint import build_range_hint
+from forecast.project_model_signal import build_model_signal_summary
+from forecast.project_range_hint import build_range_hint
 from project_source_reliability import classify_odds_fetch_result, summarize_odds_run
 from project_support_layer_rollout import historical_hint_pm_enabled, pm_model_signal_enabled, pm_range_hint_enabled
 from project_temperature_truth import (
