@@ -376,11 +376,11 @@ if __name__ == "__main__":
     else:
         print(f"\n📋 POLYMARKET WEATHER STATIONS DB — {len(STATIONS_DB)} станций\n")
         print_all()
-        print(f"\nИспользование: python3 stations_db.py [поисковый запрос]")
+        print(f"\nИспользование: python3 db/stations_db.py [поисковый запрос]")
         print("Примеры:")
-        print("  python3 stations_db.py LLBG")
-        print("  python3 stations_db.py Tel Aviv")
-        print("  python3 stations_db.py Mediterranean")
+        print("  python3 db/stations_db.py LLBG")
+        print("  python3 db/stations_db.py Tel Aviv")
+        print("  python3 db/stations_db.py Mediterranean")
 
     # Сохраняем JSON
     with open(data_file("stations_db.json"), "w", encoding="utf-8") as f:

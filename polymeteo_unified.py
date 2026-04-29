@@ -222,7 +222,7 @@ from card_renderers import (
 from city_reply_payload import build_city_reply_payload
 from ltac_provider import read_ltac_model_snapshot
 from market_provider import build_market_scan_rows
-from station_provider import (
+from db.station_provider import (
     build_performance_snapshot,
     build_runtime_status_snapshots,
     build_station_lines_for_performance,

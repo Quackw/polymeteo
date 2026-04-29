@@ -91,7 +91,7 @@ def night_sequence():
     time.sleep(5)
 
     # 4. База станций (генерируем JSON)
-    run_script("stations_db.py")
+    run_script("db/stations_db.py")
     time.sleep(5)
 
     send_tg(
