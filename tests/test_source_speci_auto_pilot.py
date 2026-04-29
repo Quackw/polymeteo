@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from project_paths import BASE_DIR
-from project_source_speci_auto_pilot import build_speci_auto_pilot_rows
+from evidence.project_source_speci_auto_pilot import build_speci_auto_pilot_rows
 
 
 class SourceSpeciAutoPilotTests(unittest.TestCase):

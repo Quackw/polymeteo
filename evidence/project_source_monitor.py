@@ -4,7 +4,7 @@ from collections import defaultdict
 from typing import Dict, Iterable, List, Sequence
 
 from project_confidence_calibration import run_confidence_calibration_diagnostics
-from project_source_stratification import build_verification_completeness_rows
+from evidence.project_source_stratification import build_verification_completeness_rows
 
 
 KEY_FIELDS = [
