@@ -2,7 +2,7 @@ import unittest
 
 from forecast.project_confidence import compute_forecast_confidence
 from forecast.project_confidence import apply_source_quality_confidence_adjustment
-from project_source_qc import (
+from evidence.project_source_qc import (
     build_source_qc_contract,
     build_source_reliability_profile,
     update_source_qc_history,

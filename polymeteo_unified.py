@@ -137,7 +137,7 @@ from forecast.project_airport_truth import build_taf_timeline, summarize_airport
 from forecast.project_early_warning import compute_early_warning
 from forecast.project_nowcast import compute_nowcast_risk
 from forecast.project_upstream_metar import analyze_upstream_metar
-from project_source_qc import (
+from evidence.project_source_qc import (
     build_source_qc_contract,
     build_source_reliability_profile,
     update_source_qc_history,

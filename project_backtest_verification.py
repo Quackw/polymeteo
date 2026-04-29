@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
 from project_paths import data_file
-from project_source_qc import build_source_reliability_profile
+from evidence.project_source_qc import build_source_reliability_profile
 
 
 SOURCE_VERIFICATION_FILE = data_file("source_verification.jsonl")
