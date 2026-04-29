@@ -104,7 +104,7 @@ from project_wu_history_confirm import (
     should_emit_wu_source_update_alert,
 )
 from forecast.project_weather import round_half_up, should_use_taf_tx
-from project_forecast_engine import (
+from forecast.project_forecast_engine import (
     assess_peak_lock,
     compute_cloud_adjustment,
     compute_clear_morning_upside,

@@ -1,6 +1,6 @@
 from typing import Dict, List, Optional
 
-from project_forecast_engine import compute_recent_temp_trend
+from forecast.project_forecast_engine import compute_recent_temp_trend
 
 
 def compute_observation_trust_score(

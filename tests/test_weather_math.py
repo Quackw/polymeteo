@@ -2,7 +2,7 @@ import unittest
 
 from forecast.project_weather import compute_spread, round_half_up, should_use_taf_tx
 from polymeteo_unified import resolve_station_day_for_user, rounding_risk_str, _extract_polymarket_odds, select_forecast_method
-from project_forecast_engine import (
+from forecast.project_forecast_engine import (
     assess_peak_lock,
     compute_cloud_adjustment,
     compute_clear_morning_upside,
