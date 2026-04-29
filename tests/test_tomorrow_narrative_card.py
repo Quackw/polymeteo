@@ -1,6 +1,6 @@
 import unittest
 
-from project_tomorrow_narrative import build_tomorrow_narrative
+from forecast.project_tomorrow_narrative import build_tomorrow_narrative
 
 
 class TomorrowNarrativeCardTests(unittest.TestCase):

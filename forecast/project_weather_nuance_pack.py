@@ -13,6 +13,8 @@ import csv
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
+
 
 WIND_ROLE_DOC_PATH = Path("reports/analysis/wind_role_classifier.md")
 WIND_ROLE_CASES_PATH = Path("reports/analysis/wind_role_cases.csv")
@@ -528,7 +530,7 @@ def build_system_hardening_matrix() -> List[Dict[str, str]]:
 
 
 def write_weather_nuance_pack_outputs(repo_root: Optional[Path] = None) -> Dict[str, Path]:
-    root = repo_root or Path(".")
+    root = Path(repo_root) if repo_root is not None else BASE_DIR
     outputs = {
         "wind_doc": root / WIND_ROLE_DOC_PATH,
         "wind_cases": root / WIND_ROLE_CASES_PATH,

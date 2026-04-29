@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from project_atmosphere_emoji import (
+from forecast.project_atmosphere_emoji import (
     ATMOSPHERE_EMOJI,
     force_emoji,
     prefix_signal,
@@ -18,7 +18,7 @@ from project_atmosphere_emoji import (
     tomorrow_motion_emoji,
     tomorrow_scene_emoji,
 )
-from project_scene_markers import build_tomorrow_scene_marker
+from forecast.project_scene_markers import build_tomorrow_scene_marker
 
 
 TRADING_TOMORROW_CITY_KEYS = ("LTAC", "UUWW", "LTFM", "LLBG", "EGLC")

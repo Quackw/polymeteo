@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from project_atmosphere_emoji import (
+from forecast.project_atmosphere_emoji import (
     driver_emoji,
     meaning_emoji,
     prefix_signal,

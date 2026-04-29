@@ -11,14 +11,14 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from project_historical_hint import build_historical_hint_summary
 from project_model_signal import build_model_signal_summary
 from project_range_hint import build_range_hint
-from project_scene_markers import build_today_scene_marker
+from forecast.project_scene_markers import build_today_scene_marker
 from project_support_layer_rollout import (
     card_model_signal_enabled,
     card_range_hint_enabled,
     historical_hint_card_enabled,
 )
 from project_temperature_truth import build_temperature_truth_note
-from project_weather_scene_narrative import build_weather_scene_narrative
+from forecast.project_weather_scene_narrative import build_weather_scene_narrative
 from project_wu_history_confirm import build_market_reference_display
 
 _CITY_FLAGS = {

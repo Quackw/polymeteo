@@ -164,7 +164,7 @@ from project_explanations import (
     build_tomorrow_expert_lines,
     build_tomorrow_key_factors,
 )
-from project_tomorrow_narrative import build_tomorrow_narrative
+from forecast.project_tomorrow_narrative import build_tomorrow_narrative
 from project_paris_tmin_telegram import build_paris_tmin_telegram_card
 from project_station_consensus import compute_station_consensus
 from project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history

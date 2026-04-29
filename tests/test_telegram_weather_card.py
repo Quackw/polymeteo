@@ -14,7 +14,7 @@ from telegram_weather_card import (
     get_telegram_weather_card_schema_json,
     render_telegram_weather_card,
 )
-from project_weather_scene_narrative import build_weather_scene_narrative
+from forecast.project_weather_scene_narrative import build_weather_scene_narrative
 
 
 class TelegramWeatherCardTests(unittest.TestCase):

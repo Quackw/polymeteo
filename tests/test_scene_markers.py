@@ -1,6 +1,6 @@
 import unittest
 
-from project_scene_markers import build_today_scene_marker, build_tomorrow_scene_marker
+from forecast.project_scene_markers import build_today_scene_marker, build_tomorrow_scene_marker
 
 
 class SceneMarkerTests(unittest.TestCase):
