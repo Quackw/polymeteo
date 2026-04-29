@@ -24,6 +24,7 @@ import time
 import threading
 import urllib.request
 import json
+import os
 from datetime import datetime, timezone
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
@@ -61,6 +62,31 @@ def run_script(script_name):
         log_event("NightRunner", f"run_script failed for {script_name}: {e}")
         return False
 
+
+def run_data_retention_maintenance():
+    """Run external/ retention safely after nightly maintenance."""
+    try:
+        from scripts.data_retention_job import DEFAULT_RETENTION_DAYS, run_data_retention_job
+
+        retention_days = int(os.getenv("POLYMETEO_RETENTION_DAYS", str(DEFAULT_RETENTION_DAYS)))
+        delete_enabled = os.getenv("POLYMETEO_RETENTION_DELETE", "").strip() == "1"
+        result = run_data_retention_job(retention_days=retention_days, dry_run=not delete_enabled)
+        mode = "delete" if delete_enabled else "dry-run"
+        print(
+            "  🧹 external retention "
+            f"{mode}: candidates={result['candidate_count']} deleted={result['deleted_count']}"
+        )
+        log_event(
+            "NightRunner",
+            "external retention "
+            f"mode={mode} candidates={result['candidate_count']} deleted={result['deleted_count']}",
+        )
+        return True
+    except Exception as e:
+        log_event("NightRunner", f"data retention maintenance failed: {e}")
+        print(f"  ⚠️ external retention skipped: {e}")
+        return False
+
 def night_sequence():
     """Ночная последовательность задач."""
     now = datetime.now().strftime("%H:%M")
@@ -93,6 +119,9 @@ def night_sequence():
     # 4. База станций (генерируем JSON)
     run_script("db/stations_db.py")
     time.sleep(5)
+
+    # 5. Heavy external data retention (dry-run unless explicitly armed).
+    run_data_retention_maintenance()
 
     send_tg(
         "✅ <b>Ночной цикл завершён!</b>\n\n"
