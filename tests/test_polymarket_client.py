@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from project_polymarket_client import (
+from market.project_polymarket_client import (
     decode_gamma_events,
     extract_weather_snapshot,
     fetch_weather_event_by_slug,
@@ -69,4 +69,3 @@ class PolymarketClientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

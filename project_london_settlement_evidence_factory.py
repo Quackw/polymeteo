@@ -23,7 +23,7 @@ from statistics import mean
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from project_config import WU_HISTORY_API_KEY
-from project_polymarket_client import decode_gamma_events, extract_weather_snapshot
+from market.project_polymarket_client import decode_gamma_events, extract_weather_snapshot
 
 
 RUN_DATE = "2026-04-27"

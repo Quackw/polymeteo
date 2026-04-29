@@ -9,7 +9,7 @@ Standalone Polymarket weather probe.
 import argparse
 from datetime import date
 
-from project_polymarket_client import fetch_weather_event, fetch_weather_event_by_slug
+from market.project_polymarket_client import fetch_weather_event, fetch_weather_event_by_slug
 
 
 def _parse_date(value: str) -> date:
@@ -51,4 +51,3 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
