@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import project_london_eglc_readiness_blueprint as london
+from analysis import project_london_eglc_readiness_blueprint as london
 
 
 def test_quality_marks_wu_full_history_partial_when_only_sample_exists():

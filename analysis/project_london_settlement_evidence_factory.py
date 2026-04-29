@@ -23,6 +23,7 @@ from statistics import mean
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from project_config import WU_HISTORY_API_KEY
+from project_paths import BASE_DIR
 from market.project_polymarket_client import decode_gamma_events, extract_weather_snapshot
 
 
@@ -31,14 +32,15 @@ CITY = "London"
 STATION = "EGLC"
 TIMEZONE = "Europe/London"
 
-DUAL_ARCHIVE_PATH = Path("reports/analysis/london_dual_temperature_archive.csv")
-WU_TMAX_SAMPLE_PATH = Path("reports/analysis/london_settlement_crosscheck.csv")
-CLOB_HISTORY_PATH = Path("reports/market/london/london_clob_history.csv")
+REPO_ROOT = BASE_DIR
+DUAL_ARCHIVE_PATH = REPO_ROOT / "reports/analysis/london_dual_temperature_archive.csv"
+WU_TMAX_SAMPLE_PATH = REPO_ROOT / "reports/analysis/london_settlement_crosscheck.csv"
+CLOB_HISTORY_PATH = REPO_ROOT / "reports/market/london/london_clob_history.csv"
 
-DATA_EVIDENCE = Path("data/london/evidence")
-OUT_SETTLEMENT = Path("reports/settlement/london")
-OUT_MARKET = Path("reports/market/london")
-OUT_ANALYSIS = Path("reports/analysis/london")
+DATA_EVIDENCE = REPO_ROOT / "data/london/evidence"
+OUT_SETTLEMENT = REPO_ROOT / "reports/settlement/london"
+OUT_MARKET = REPO_ROOT / "reports/market/london"
+OUT_ANALYSIS = REPO_ROOT / "reports/analysis/london"
 
 TMAX_EVIDENCE_PATH = OUT_SETTLEMENT / "london_tmax_settlement_evidence.csv"
 TMIN_EVIDENCE_PATH = OUT_SETTLEMENT / "london_tmin_settlement_evidence.csv"

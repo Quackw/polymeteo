@@ -719,9 +719,9 @@ def cleanup_plan(files: list[str], ignored: list[str]) -> dict[str, Any]:
 
 def gap_analysis(files: list[str]) -> dict[str, Any]:
     checks = {
-        "Ensemble sources": ["project_istanbul_free_ensemble_sources.py", "project_london_dual_temperature_ensemble.py", "project_ecmwf_ai_benchmark.py"],
+        "Ensemble sources": ["project_istanbul_free_ensemble_sources.py", "analysis/project_london_dual_temperature_ensemble.py", "project_ecmwf_ai_benchmark.py"],
         "GribStream integration": ["project_istanbul_free_ensemble_sources.py"],
-        "London EGLC readiness": ["project_london_eglc_readiness_blueprint.py", "project_london_settlement_evidence_factory.py"],
+        "London EGLC readiness": ["analysis/project_london_eglc_readiness_blueprint.py", "analysis/project_london_settlement_evidence_factory.py"],
         "Paris Tmin settlement": ["project_paris_tmin_settlement_verification.py", "project_paris_tmin_evidence_refresh.py"],
         "Trading gate logic": ["runtime_preview_gate.py", "project_product_control_layer.py", "analysis/project_network_readiness_repair_v3.py"],
         "Morning Brief v2": ["project_weather_scene_narrative.py", "project_scene_markers.py", "project_atmosphere_emoji.py"],

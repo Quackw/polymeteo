@@ -5,7 +5,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-import project_london_dual_temperature_ensemble as london
+from analysis import project_london_dual_temperature_ensemble as london
 
 
 def _hour(iso_utc: str, temp: float):

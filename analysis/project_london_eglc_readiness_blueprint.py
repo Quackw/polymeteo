@@ -19,6 +19,8 @@ from statistics import mean, pstdev
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
+from project_paths import BASE_DIR
+
 
 RUN_DATE = "2026-04-27"
 CITY = "London"
@@ -27,17 +29,18 @@ LAT = 51.5050
 LON = 0.0553
 TZ = ZoneInfo("Europe/London")
 
-INPUT_HOURLY = Path("reports/analysis/london_hourly_archive.csv")
-INPUT_DUAL = Path("reports/analysis/london_dual_temperature_archive.csv")
-INPUT_CROSSCHECK = Path("reports/analysis/london_settlement_crosscheck.csv")
-INPUT_STATION_COMPARISON = Path("reports/analysis/london_station_candidate_comparison.csv")
-INPUT_SHADOW = Path("reports/ensemble/london/london_dual_temperature_shadow_2026-04-27.csv")
+REPO_ROOT = BASE_DIR
+INPUT_HOURLY = REPO_ROOT / "reports/analysis/london_hourly_archive.csv"
+INPUT_DUAL = REPO_ROOT / "reports/analysis/london_dual_temperature_archive.csv"
+INPUT_CROSSCHECK = REPO_ROOT / "reports/analysis/london_settlement_crosscheck.csv"
+INPUT_STATION_COMPARISON = REPO_ROOT / "reports/analysis/london_station_candidate_comparison.csv"
+INPUT_SHADOW = REPO_ROOT / "reports/ensemble/london/london_dual_temperature_shadow_2026-04-27.csv"
 
-OUT_ARCHIVE = Path("reports/archive/london")
-OUT_SETTLEMENT = Path("reports/settlement/london")
-OUT_MARKET = Path("reports/market/london")
-OUT_CALIBRATION = Path("reports/calibration/london")
-OUT_ANALYSIS = Path("reports/analysis/london")
+OUT_ARCHIVE = REPO_ROOT / "reports/archive/london"
+OUT_SETTLEMENT = REPO_ROOT / "reports/settlement/london"
+OUT_MARKET = REPO_ROOT / "reports/market/london"
+OUT_CALIBRATION = REPO_ROOT / "reports/calibration/london"
+OUT_ANALYSIS = REPO_ROOT / "reports/analysis/london"
 
 METAR_ARCHIVE_PATH = OUT_ARCHIVE / "eglc_metar_archive_2023_2026.csv"
 WU_DAILY_PATH = OUT_ARCHIVE / "wu_eglc_daily_2023_2026.csv"

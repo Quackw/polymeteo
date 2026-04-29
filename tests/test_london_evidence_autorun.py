@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-import project_london_evidence_autorun as autorun
+from analysis import project_london_evidence_autorun as autorun
 
 
 def test_autorun_runs_archive_dual_and_evidence(monkeypatch):

@@ -24,6 +24,8 @@ from statistics import mean, pstdev
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
+from project_paths import BASE_DIR
+
 
 RUN_DATE = "2026-04-27"
 STATION = "EGLC"
@@ -35,10 +37,11 @@ OPENMETEO_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 GRIBSTREAM_AIFS_URL = "https://gribstream.com/api/v2/aifsenfo/timeseries"
 HTTP_USER_AGENT = "Polymeteo-LondonDualTemperature/1.0"
 
-ARCHIVE_PATH = Path("reports/analysis/london_hourly_archive.csv")
-TMAX_CROSSCHECK_PATH = Path("reports/analysis/london_settlement_crosscheck.csv")
-OUT_ANALYSIS = Path("reports/analysis")
-OUT_ENSEMBLE = Path("reports/ensemble/london")
+REPO_ROOT = BASE_DIR
+ARCHIVE_PATH = REPO_ROOT / "reports/analysis/london_hourly_archive.csv"
+TMAX_CROSSCHECK_PATH = REPO_ROOT / "reports/analysis/london_settlement_crosscheck.csv"
+OUT_ANALYSIS = REPO_ROOT / "reports/analysis"
+OUT_ENSEMBLE = REPO_ROOT / "reports/ensemble/london"
 
 DUAL_ARCHIVE_PATH = OUT_ANALYSIS / "london_dual_temperature_archive.csv"
 TMIN_DAILY_PATH = OUT_ANALYSIS / "london_tmin_daily_series.csv"
@@ -64,7 +67,7 @@ OPENMETEO_MODELS = {
 READINESS_LADDER = ("no-use", "archive-ready", "support-ready", "paper-trading-ready", "trading-pilot", "trading-ready")
 
 
-def load_local_env_file(base: Path = Path(".")) -> None:
+def load_local_env_file(base: Path = REPO_ROOT) -> None:
     path = base / ".env"
     if not path.exists():
         return

@@ -18,16 +18,17 @@ from typing import Any, Dict
 from zoneinfo import ZoneInfo
 
 from scripts import build_london_archive_readiness as archive_builder
+from project_paths import BASE_DIR
 
-import project_london_dual_temperature_ensemble as dual
-import project_london_settlement_evidence_factory as evidence
+from analysis import project_london_dual_temperature_ensemble as dual
+from analysis import project_london_settlement_evidence_factory as evidence
 
 
-REPO_ROOT = Path(__file__).resolve().parent
+REPO_ROOT = BASE_DIR
 LONDON_TZ = ZoneInfo("Europe/London")
 DEFAULT_START_DATE = date(2023, 1, 1)
-STATUS_MD_PATH = Path("reports/settlement/london/london_evidence_autorun_status.md")
-STATUS_JSON_PATH = Path("reports/analysis/london/london_evidence_autorun_status.json")
+STATUS_MD_PATH = REPO_ROOT / "reports/settlement/london/london_evidence_autorun_status.md"
+STATUS_JSON_PATH = REPO_ROOT / "reports/analysis/london/london_evidence_autorun_status.json"
 
 
 def main() -> None:
