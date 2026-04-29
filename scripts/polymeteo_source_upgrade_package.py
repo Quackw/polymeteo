@@ -93,7 +93,7 @@ from market.project_market_edge_study import build_market_edge_study_outputs
 from project_nightly_decision import build_nightly_decision_outputs
 from project_monitoring import write_nightly_monitoring_outputs
 from project_shadow_challenger import build_shadow_challenger_outputs
-from decision_lab import build_decision_lab_outputs
+from analysis.decision_lab import build_decision_lab_outputs
 from forecast.project_model_signal import (
     build_model_signal_rows,
     render_model_agreement_audit,
