@@ -16,6 +16,8 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
+
 
 MODEL_BLENDING_SPEC_PATH = Path("reports/analysis/model_blending_lab.md")
 MODEL_BLENDING_CITY_MATRIX_PATH = Path("reports/analysis/model_blending_city_matrix.csv")
@@ -372,7 +374,7 @@ def render_model_blending_audit(rows: Sequence[Dict[str, Any]]) -> str:
 
 
 def write_model_blending_outputs(repo_root: Optional[Path] = None) -> Dict[str, Path]:
-    root = repo_root or Path(".")
+    root = Path(repo_root) if repo_root is not None else BASE_DIR
     payload = _load_json(root / "runtime" / "polytrade_signals.json")
     city_rows = build_blend_rows_from_trade_feed(payload)
     case_rows = build_model_blending_case_rows()

@@ -10,7 +10,7 @@ from statistics import mean
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
-from project_ecmwf_ai_benchmark import (
+from forecast.project_ecmwf_ai_benchmark import (
     CACHE_PATH,
     build_station_day_benchmark_rows,
     load_ecmwf_cache,

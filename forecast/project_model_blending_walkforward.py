@@ -18,7 +18,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from project_model_blending_lab import build_weighted_model_blend
+from forecast.project_model_blending_lab import build_weighted_model_blend
+from project_paths import BASE_DIR
 
 
 WALKFORWARD_ROWS_PATH = Path("reports/analysis/model_blending_walkforward.csv")
@@ -238,7 +239,7 @@ def render_rollout_recommendation(recommendation: Dict[str, str]) -> str:
 
 
 def build_model_blending_walkforward_outputs(repo_root: Optional[Path] = None) -> Dict[str, Path]:
-    root = repo_root or Path(".")
+    root = Path(repo_root) if repo_root is not None else BASE_DIR
     snapshots = load_backtest_snapshot_rows(root / "data" / "backtest_snapshots")
     actuals = load_actual_daymax_by_city_date(root / "data" / "source_verification.jsonl")
     rows = build_model_blending_walkforward_rows(snapshots, actuals)

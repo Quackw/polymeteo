@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
+from forecast.project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
 
 
 class EcmwfAiBenchmarkTests(unittest.TestCase):

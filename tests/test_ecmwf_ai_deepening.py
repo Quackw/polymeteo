@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
+from forecast.project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
 
 
 class EcmwfAiDeepeningTests(unittest.TestCase):
