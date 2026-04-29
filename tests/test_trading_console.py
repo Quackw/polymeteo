@@ -171,6 +171,53 @@ class TradingConsoleTests(unittest.TestCase):
             self.assertEqual(rows[0]["console_bucket"], "best_candidates_now")
             self.assertNotEqual(rows[0]["trading_actionability"], "trade_candidate")
 
+    def test_preview_blocker_labels_flow_into_console_rows(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            _write_csv(
+                root / "reports/analysis/operator_city_panel.csv",
+                [
+                    {
+                        "icao": "UUWW",
+                        "city": "Moscow",
+                        "current_status": "gate",
+                        "truth_alignment": "pass",
+                        "truth_state": "market_confirmed",
+                        "settlement_state": "verified_direct",
+                        "readiness_score": "0.75",
+                        "severity": "medium",
+                        "recommendation": "monitor",
+                        "support_noise": "watch",
+                        "alert_timing_grade": "low",
+                    }
+                ],
+            )
+            _write_csv(
+                root / "reports/trading_readiness/01_preview_gate_blockers.csv",
+                [
+                    {
+                        "icao": "UUWW",
+                        "city": "Moscow",
+                        "classification": "POLICY_REVIEW_CANDIDATE",
+                        "manual_watch_bucket": "MANUAL_WATCH_OBSERVE_ONLY",
+                        "pressure_class": "shadow_only_policy",
+                        "blocking_gates": "shadow_only_policy",
+                        "recommended_action": "add to manual watch board only",
+                        "rationale": "policy gate remains",
+                        "is_false_positive_block": "no",
+                    }
+                ],
+            )
+
+            rows = build_trading_console_rows(root)
+
+            self.assertEqual(rows[0]["preview_blocker_classification"], "POLICY_REVIEW_CANDIDATE")
+            self.assertEqual(rows[0]["manual_watch_bucket"], "MANUAL_WATCH_OBSERVE_ONLY")
+            self.assertEqual(rows[0]["preview_pressure_class"], "shadow_only_policy")
+            self.assertEqual(rows[0]["preview_blocking_gates"], "shadow_only_policy")
+            self.assertEqual(rows[0]["preview_blocker_action"], "add to manual watch board only")
+            self.assertEqual(rows[0]["preview_false_positive_block"], "no")
+
     def test_fix_timing_watch_city_goes_to_promotion_candidates(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)

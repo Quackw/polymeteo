@@ -197,6 +197,41 @@ def normalize_status(status: str) -> str:
     return "PARTIAL" if text else "PARTIAL"
 
 
+def probe_kind_from_latest_error(latest_error: str) -> Optional[str]:
+    text = str(latest_error or "").strip().lower()
+    if not text or text == "n/a":
+        return None
+    if "nodename nor servname provided" in text or "temporary failure in name resolution" in text:
+        return "dns"
+    if "name or service not known" in text or "errno 8" in text or "gaierror" in text:
+        return "dns"
+    if "connection refused" in text or "errno 111" in text:
+        return "connect"
+    if "connection reset" in text or "reset by peer" in text:
+        return "connect"
+    if "timed out" in text or "timeout" in text:
+        return "timeout"
+    if "ssl" in text or "tls" in text or "certificate" in text:
+        return "tls"
+    if "http_status=" in text or "http error" in text or "httperror" in text or "status code" in text:
+        return "http"
+    return None
+
+
+def apply_probe_suffix_to_down_rows(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        copied = dict(row)
+        if str(copied.get("status")) == "DOWN":
+            kind = probe_kind_from_latest_error(str(copied.get("latest_error") or ""))
+            if kind:
+                suffix = f"(probe:{kind})"
+                notes = str(copied.get("notes") or "")
+                copied["notes"] = notes if suffix in notes else (f"{notes} {suffix}".strip() if notes else suffix)
+        out.append(copied)
+    return out
+
+
 def env_key_present(key: str) -> bool:
     load_local_env_file(Path("."))
     return bool(os.environ.get(key))
@@ -646,7 +681,8 @@ def build_source_preflight(base: Path = Path("."), now: Optional[datetime] = Non
             "notes": "local evidence backbone",
         },
     ]
-    return [fill_row(row, SOURCE_FIELDS) for row in rows]
+    filled = [fill_row(row, SOURCE_FIELDS) for row in rows]
+    return apply_probe_suffix_to_down_rows(filled)
 
 
 def build_source_auth_audit(base: Path = Path(".")) -> List[Dict[str, Any]]:

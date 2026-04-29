@@ -21,6 +21,7 @@ CURRENT_POSITIONING_MATRIX_PATH = Path("reports/analysis/current_positioning_mat
 MARKET_EDGE_CITY_REGIME_MATRIX_PATH = Path("reports/analysis/market_edge_city_regime_matrix.csv")
 SIGNAL_QUALITY_CITY_MATRIX_PATH = Path("reports/analysis/signal_quality_city_matrix.csv")
 NIGHTLY_ACTION_MAP_PATH = Path("reports/analysis/nightly_action_map.csv")
+PREVIEW_GATE_BLOCKERS_PATH = Path("reports/trading_readiness/01_preview_gate_blockers.csv")
 
 TRADING_CONSOLE_SPEC_PATH = Path("reports/analysis/trading_console_spec.md")
 TRADING_CONSOLE_CITY_MATRIX_PATH = Path("reports/analysis/trading_console_city_matrix.csv")
@@ -142,6 +143,7 @@ def load_trading_console_evidence(repo_root: Path) -> Dict[str, Dict[str, Dict[s
         "market_edge": _index_by_icao(_read_csv_rows(repo_root / MARKET_EDGE_CITY_REGIME_MATRIX_PATH)),
         "signal_quality": best_signal_by_city,
         "nightly_action": _index_by_icao(_read_csv_rows(repo_root / NIGHTLY_ACTION_MAP_PATH)),
+        "preview_blockers": _index_by_icao(_read_csv_rows(repo_root / PREVIEW_GATE_BLOCKERS_PATH)),
     }
 
 
@@ -291,6 +293,7 @@ def build_trading_console_rows(repo_root: Path) -> List[Dict[str, Any]]:
         market_edge = evidence["market_edge"].get(icao, {})
         signal_quality = evidence["signal_quality"].get(icao, {})
         nightly_action = evidence["nightly_action"].get(icao, {})
+        preview_blocker = evidence["preview_blockers"].get(icao, {})
 
         edge_score = _edge_score(operator, promotion, settlement, active, positioning, market_edge, signal_quality)
         actionability = _trading_actionability(operator, promotion, settlement, active, positioning)
@@ -322,6 +325,13 @@ def build_trading_console_rows(repo_root: Path) -> List[Dict[str, Any]]:
                 "signal_quality_score": _first_non_empty(signal_quality.get("average_score"), "0"),
                 "policy_gate_status": _first_non_empty(active.get("policy_gate_status"), "unknown"),
                 "preview_status": _first_non_empty(active.get("preview_status"), "unknown"),
+                "preview_blocker_classification": _first_non_empty(preview_blocker.get("classification"), "unknown"),
+                "manual_watch_bucket": _first_non_empty(preview_blocker.get("manual_watch_bucket"), "unknown"),
+                "preview_pressure_class": _first_non_empty(preview_blocker.get("pressure_class"), "unknown"),
+                "preview_blocking_gates": _first_non_empty(preview_blocker.get("blocking_gates"), active.get("preview_blocking_gates"), "unknown"),
+                "preview_blocker_action": _first_non_empty(preview_blocker.get("recommended_action"), "unknown"),
+                "preview_blocker_rationale": _first_non_empty(preview_blocker.get("rationale"), ""),
+                "preview_false_positive_block": _first_non_empty(preview_blocker.get("is_false_positive_block"), "unknown"),
                 "trading_status": _first_non_empty(active.get("trading_status"), action_plan.get("trading_status"), "unknown"),
                 "main_risk": _first_non_empty(operator.get("main_risk"), settlement.get("next_action"), positioning.get("rationale")),
                 "do_not_touch_reason": _first_non_empty(
@@ -367,6 +377,13 @@ def render_trading_console_spec() -> str:
             "- `promotion_candidates`: close to useful, but blocked by timing/policy/backtest.",
             "- `do_not_touch`: no operator action except monitoring/audit.",
             "",
+            "## Preview Gate Blocker Labels",
+            "",
+            "- `REAL_BLOCK`: current block looks legitimate and should stay enforced.",
+            "- `POLICY_REVIEW_CANDIDATE`: city may be useful for observation, but policy keeps it shadow-only.",
+            "- `WATCH_ONLY_CANDIDATE`: closest canary/manual-watch candidate; still no execution.",
+            "- `manual_watch_bucket` is advisory for operator workflow only and does not enable trading.",
+            "",
         ]
     )
 
@@ -393,7 +410,10 @@ def render_operator_recommendation_surface(rows: Sequence[Dict[str, Any]], gener
                 city=row.get("city") or "",
                 actionability=row.get("trading_actionability") or "",
                 edge=edge,
-                recommendation=row.get("operator_recommendation") or "",
+                recommendation=(
+                    f"{row.get('operator_recommendation') or ''} "
+                    f"[{row.get('preview_blocker_classification') or 'unknown'} / {row.get('manual_watch_bucket') or 'unknown'}]"
+                ),
                 risk=row.get("main_risk") or "",
             )
         )
@@ -431,12 +451,17 @@ def render_trading_priority_board(rows: Sequence[Dict[str, Any]], generated_at: 
             continue
         for row in bucket_rows[:8]:
             edge = _clean(row.get("edge_score"))
+            labels = "{classification}/{bucket}".format(
+                classification=row.get("preview_blocker_classification") or "unknown",
+                bucket=row.get("manual_watch_bucket") or "unknown",
+            )
             lines.append(
-                "- `{icao}` {city}: {actionability}, edge `{edge}`, {recommendation}".format(
+                "- `{icao}` {city}: {actionability}, edge `{edge}`, `{labels}`, {recommendation}".format(
                     icao=row.get("icao") or "",
                     city=row.get("city") or "",
                     actionability=row.get("trading_actionability") or "",
                     edge=edge,
+                    labels=labels,
                     recommendation=row.get("operator_recommendation") or "",
                 )
             )

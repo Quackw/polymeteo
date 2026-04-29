@@ -1,3 +1,6 @@
+# ARCH_TAG: analysis
+# ARCH_ROLE: Reliability Gatekeeper — freeze/check protected file hashes (shadow-only)
+
 from __future__ import annotations
 
 import csv
@@ -308,6 +311,14 @@ def main() -> int:
             mismatches=mismatches,
         )
         CHECK_MD.write_text(check_text, encoding="utf-8")
+
+    print(
+        "guardrails_check "
+        f"mode={'freeze+check' if do_freeze else 'check'}; "
+        f"baseline_rows={baseline_rows}; "
+        f"missing_paths={missing_paths}; "
+        f"mismatches={len(mismatches)}"
+    )
 
     # Return non-zero if there are mismatches: makes it safe to use in CI/automation.
     return 0 if (missing_paths == 0 and not mismatches) else 2

@@ -1,3 +1,5 @@
+# ARCH_TAG: analysis
+
 from __future__ import annotations
 
 import csv
@@ -19,6 +21,13 @@ RUNTIME_REPORT = REPORTS_DIR / "runtime_source_status_report.md"
 RUNTIME_SNAPSHOT_MD = REPORTS_DIR / "runtime_source_status_snapshot.md"
 RUNTIME_HIDDEN_ISSUES = REPORTS_DIR / "runtime_hidden_source_issues.csv"
 OUT_MD = REPORTS_DIR / "source_runtime_preflight_diff.md"
+
+
+def display_path(path: Path) -> str:
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except Exception:
+        return path.as_posix()
 
 
 def utc_now() -> datetime:
@@ -253,15 +262,15 @@ def render(now: datetime) -> str:
     lines.append("# Runtime vs Preflight Source Diff")
     lines.append("")
     lines.append(f"- Generated at (UTC): `{now.isoformat()}`")
-    lines.append(f"- Preflight matrix: `{PREFLIGHT_MATRIX.as_posix()}`")
-    lines.append(f"- Runtime state: `{RUNTIME_STATE.as_posix()}` (age ~{compact_minutes(runtime_state_age)})")
-    lines.append(f"- Runtime snapshot: `{RUNTIME_SNAPSHOT_MD.as_posix()}` (derived from minute-state JSON)")
+    lines.append(f"- Preflight matrix: `{display_path(PREFLIGHT_MATRIX)}`")
+    lines.append(f"- Runtime state: `{display_path(RUNTIME_STATE)}` (age ~{compact_minutes(runtime_state_age)})")
+    lines.append(f"- Runtime snapshot: `{display_path(RUNTIME_SNAPSHOT_MD)}` (derived from minute-state JSON)")
     if runtime_report_at:
         lines.append(
-            f"- Runtime report: `{RUNTIME_REPORT.as_posix()}` (generated_at {runtime_report_at.isoformat()}; age ~{compact_minutes(runtime_report_age)})"
+            f"- Runtime report: `{display_path(RUNTIME_REPORT)}` (generated_at {runtime_report_at.isoformat()}; age ~{compact_minutes(runtime_report_age)})"
         )
     else:
-        lines.append(f"- Runtime report: `{RUNTIME_REPORT.as_posix()}` (missing or unparseable generated_at)")
+        lines.append(f"- Runtime report: `{display_path(RUNTIME_REPORT)}` (missing or unparseable generated_at)")
     lines.append("")
 
     lines.append("## Preflight Status Counts")

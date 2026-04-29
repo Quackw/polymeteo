@@ -254,6 +254,11 @@ def build_city_edge_ranking_rows(repo_root: Path) -> List[Dict[str, Any]]:
                 "support_noise": _first_non_empty(console.get("support_noise"), operator.get("support_noise"), "unknown"),
                 "support_noise_score": _first_non_empty(console.get("support_noise_score"), active.get("support_noise_score"), "0"),
                 "operator_recommendation": _first_non_empty(console.get("operator_recommendation"), operator.get("operator_next_action")),
+                "preview_blocker_classification": _first_non_empty(console.get("preview_blocker_classification"), "unknown"),
+                "manual_watch_bucket": _first_non_empty(console.get("manual_watch_bucket"), "unknown"),
+                "preview_pressure_class": _first_non_empty(console.get("preview_pressure_class"), "unknown"),
+                "preview_blocking_gates": _first_non_empty(console.get("preview_blocking_gates"), "unknown"),
+                "preview_blocker_action": _first_non_empty(console.get("preview_blocker_action"), "unknown"),
                 "source_rows_used": _first_non_empty(console.get("source_rows_used")),
             }
         )
@@ -282,6 +287,10 @@ def build_why_not_trade_rows(edge_rows: Sequence[Dict[str, Any]]) -> List[Dict[s
             "trading_actionability": row.get("trading_actionability"),
             "edge_bucket": row.get("edge_bucket"),
             "operator_status_confidence_bucket": row.get("operator_status_confidence_bucket"),
+            "preview_blocker_classification": row.get("preview_blocker_classification"),
+            "manual_watch_bucket": row.get("manual_watch_bucket"),
+            "preview_pressure_class": row.get("preview_pressure_class"),
+            "preview_blocking_gates": row.get("preview_blocking_gates"),
         }
         for row in edge_rows
     ]
@@ -439,7 +448,10 @@ def render_operator_console_daily_summary(edge_rows: Sequence[Dict[str, Any]], r
     ]
     if watch_now:
         for row in watch_now:
-            lines.append(f"- `{row.get('icao')}` {row.get('city')}: {row.get('edge_bucket')}, edge `{row.get('operational_edge_score')}`, action `{row.get('trading_actionability')}`.")
+            lines.append(
+                f"- `{row.get('icao')}` {row.get('city')}: {row.get('edge_bucket')}, edge `{row.get('operational_edge_score')}`, "
+                f"action `{row.get('trading_actionability')}`, label `{row.get('preview_blocker_classification')}/{row.get('manual_watch_bucket')}`."
+            )
     else:
         lines.append("- none")
 
@@ -460,7 +472,10 @@ def render_operator_console_daily_summary(edge_rows: Sequence[Dict[str, Any]], r
     lines.extend(["", "## Blocked", ""])
     if blocked:
         for row in blocked:
-            lines.append(f"- `{row.get('icao')}` {row.get('city')}: {row.get('compact_reason')}.")
+            lines.append(
+                f"- `{row.get('icao')}` {row.get('city')}: {row.get('compact_reason')} "
+                f"(`{row.get('preview_blocker_classification')}/{row.get('manual_watch_bucket')}`)."
+            )
     else:
         lines.append("- none")
 

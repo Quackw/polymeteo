@@ -477,6 +477,40 @@ def collect_missing_artifact_items(base: Path, generated_at: str) -> List[Dict[s
     return items
 
 
+def collect_speed_items(base: Path, generated_at: str) -> List[Dict[str, Any]]:
+    path = base / "reports" / "analysis" / "preview_gate_history.csv"
+    if not path.exists():
+        return []
+
+    size_bytes = path.stat().st_size
+    if size_bytes < 20_000_000:
+        return []
+
+    size_mb = round(size_bytes / 1_000_000.0, 1)
+    notes = (
+        f"preview_gate_history.csv_size_mb={size_mb}; "
+        "append-only log is huge; dashboards should avoid full re-reads."
+    )
+    return [
+        make_item(
+            generated_at=generated_at,
+            source_artifact=str(path),
+            category="data_pipeline_speed",
+            revenue_impact="speed_only",
+            title="Preview gate history log too large for dashboards",
+            severity="medium",
+            impact=2.4,
+            confidence=0.85,
+            effort=2.0,
+            owner_role="Data Pipeline Engineer",
+            status="open",
+            next_step="add tail-only parsing or nightly rollups for preview gate history; avoid full file re-reads",
+            do_not_touch_scope="production thresholds / runtime_preview_gate.py",
+            notes=notes,
+        )
+    ]
+
+
 def collect_backlog_items(base: Path = Path("."), now: Optional[datetime] = None) -> List[Dict[str, Any]]:
     now = now or utc_now()
     generated_at = iso(now)
@@ -487,6 +521,7 @@ def collect_backlog_items(base: Path = Path("."), now: Optional[datetime] = None
         collect_settlement_items,
         collect_learning_items,
         collect_clob_items,
+        collect_speed_items,
         collect_missing_artifact_items,
     ]
     for collector in collectors:

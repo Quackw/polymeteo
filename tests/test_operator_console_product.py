@@ -52,6 +52,10 @@ class OperatorConsoleProductTests(unittest.TestCase):
                         "preview_status": "blocked",
                         "trading_status": "shadow_only",
                         "source_rows_used": "console,operator,settlement,active,promotion,market_edge",
+                        "preview_blocker_classification": "POLICY_REVIEW_CANDIDATE",
+                        "manual_watch_bucket": "MANUAL_WATCH_OBSERVE_ONLY",
+                        "preview_pressure_class": "shadow_only_policy",
+                        "preview_blocking_gates": "shadow_only_policy",
                     },
                     {
                         "icao": "RJTT",
@@ -62,6 +66,8 @@ class OperatorConsoleProductTests(unittest.TestCase):
                         "truth_state": "pending_confirmation",
                         "settlement_risk": "mismatch-prone city",
                         "source_rows_used": "console,operator,settlement",
+                        "preview_blocker_classification": "REAL_BLOCK",
+                        "manual_watch_bucket": "KEEP_BLOCKED",
                     },
                 ],
             )
@@ -77,6 +83,9 @@ class OperatorConsoleProductTests(unittest.TestCase):
 
             self.assertEqual(rows[0]["icao"], "UUWW")
             self.assertEqual(rows[0]["edge_bucket"], "high potential")
+            self.assertEqual(rows[0]["preview_blocker_classification"], "POLICY_REVIEW_CANDIDATE")
+            self.assertEqual(rows[0]["manual_watch_bucket"], "MANUAL_WATCH_OBSERVE_ONLY")
+            self.assertEqual(rows[0]["preview_pressure_class"], "shadow_only_policy")
             self.assertEqual(rows[-1]["edge_bucket"], "do not trade")
 
     def test_display_only_city_gets_compact_reason(self):
