@@ -14,7 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from project_night_low_temperature import (
+from project_paths import BASE_DIR
+from analysis.project_night_low_temperature import (
     PARIS_ICAO,
     build_daily_low_profiles,
     build_night_paris_status,
@@ -350,7 +351,7 @@ def profile_rows_for_csv(profiles: Sequence[Dict[str, Any]]) -> List[Dict[str, A
 
 
 def build_night_paris_quality_pack_outputs(repo_root: Optional[Path] = None) -> Dict[str, Path]:
-    root = repo_root or Path(".")
+    root = Path(repo_root or BASE_DIR)
     previous_status = _load_json(root / NIGHT_PARIS_QUALITY_STATUS_JSON_PATH)
 
     snapshot_rows = load_paris_snapshot_rows(root)

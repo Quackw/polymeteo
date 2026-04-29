@@ -183,7 +183,7 @@ from project_green_cities_night_sweep import (
     GREEN_CITIES_SUPPORT_READINESS_PATH,
     build_green_cities_night_sweep_outputs,
 )
-from project_night_paris_quality_pack import (
+from analysis.project_night_paris_quality_pack import (
     NIGHT_PARIS_OPERATOR_CARD_PATH,
     NIGHT_PARIS_QUALITY_DELTA_PATH,
     NIGHT_PARIS_QUALITY_PACK_CSV_PATH,

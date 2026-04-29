@@ -9,7 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_night_paris_quality_pack import (  # noqa: E402
+from analysis.project_night_paris_quality_pack import (  # noqa: E402
     build_delta_summary,
     build_night_paris_quality_gates,
     build_night_paris_quality_pack_outputs,
