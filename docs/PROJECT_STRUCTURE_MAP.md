@@ -10,9 +10,9 @@ Do not hardcode local absolute paths in code or documentation. All internal path
 
 ## Current Inventory
 
-- Root Python files: **79**
-- Non-allowlisted root Python files: **74**
-- Domain/script/test Python files at top package level: **333**
+- Root Python files: **76**
+- Non-allowlisted root Python files: **71**
+- Domain/script/test Python files at top package level: **336**
 - Full test suite after the latest stabilization commit: **777 passed, 4 skipped**
 - Import graph audit: **0 root-domain strongly connected cycles detected**
 
@@ -21,7 +21,7 @@ Package counts:
 | Area | Python files | Current role |
 | --- | ---: | --- |
 | `forecast/` | 31 | Forecast math, derived forecast signals, airport/TAF helpers, narrative helpers. |
-| `evidence/` | 17 | Source QC, source backtests, LLBG evidence packs, reliability/evidence helpers. |
+| `evidence/` | 20 | Source QC, source backtests, LLBG evidence packs, readiness/evidence helpers. |
 | `market/` | 9 | Polymarket client/helpers, repricing, market evidence utilities. |
 | `gates/` | 4 | Shadow/action/runtime gate helpers. |
 | `db/` | 4 | Station/static provider mappings. |
@@ -68,7 +68,7 @@ Freeze note: do not move or rewrite `project_weather*`, `project_forecast_engine
 
 ### `evidence/`
 
-Contains evidence, source quality, calibration, and LLBG-specific reliability helpers.
+Contains evidence, source quality, calibration, city-readiness, settlement-passport, and LLBG-specific reliability helpers.
 
 Important current module: `evidence/project_source_qc.py`.
 

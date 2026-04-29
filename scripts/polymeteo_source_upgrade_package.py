@@ -62,7 +62,7 @@ from evidence.project_source_speci_auto_pilot import (
     build_speci_auto_pilot_rows,
     render_speci_auto_pilot_report,
 )
-from project_operational_maturity import (
+from evidence.project_operational_maturity import (
     build_confidence_activation_readiness,
     render_confidence_activation_criteria,
     render_confidence_rollout_plan,
@@ -153,7 +153,7 @@ from project_active_trading_watchlist import (
 )
 from gates.project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
 from project_backtest_operations import build_backtest_operations_outputs
-from project_city_promotion_engine import build_city_promotion_outputs
+from evidence.project_city_promotion_engine import build_city_promotion_outputs
 from project_operator_dashboard import build_operator_dashboard_outputs
 from project_settlement_intelligence import build_settlement_intelligence_outputs
 from project_trading_console import build_trading_console_outputs

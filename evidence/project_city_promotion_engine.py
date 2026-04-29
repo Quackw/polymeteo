@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
+
 
 CITY_STATUS_MATRIX_PATH = Path("reports/analysis/city_status_matrix.csv")
 TEMPERATURE_REGRESSION_AUDIT_PATH = Path("reports/analysis/temperature_regression_audit.csv")
@@ -449,7 +451,7 @@ def render_city_upgrade_blockers(rows: Sequence[Dict[str, Any]]) -> str:
 
 
 def build_city_promotion_outputs(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root or BASE_DIR)
     generated_at = datetime.now(timezone.utc)
     rows = build_city_promotion_rows(root)
 

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_operational_maturity import (
+from evidence.project_operational_maturity import (
     build_confidence_activation_readiness,
     build_nightly_artifact_integrity_rows,
     build_p0_decision_rows,

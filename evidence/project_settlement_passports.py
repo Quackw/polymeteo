@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from project_paths import BASE_DIR
 from project_resolution_guard import resolve_resolution_mode
 
 
@@ -260,7 +261,7 @@ def write_settlement_passport_outputs(
     repo_root: Optional[Path] = None,
     station_configs: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Path]:
-    root = repo_root or Path(".")
+    root = Path(repo_root or BASE_DIR)
     if station_configs is None:
         from polymeteo_unified import STATIONS  # local import keeps tests side-effect light
 
