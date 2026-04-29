@@ -10,9 +10,9 @@ Do not hardcode local absolute paths in code or documentation. All internal path
 
 ## Current Inventory
 
-- Root Python files: **81**
-- Non-allowlisted root Python files: **76**
-- Domain/script/test Python files at top package level: **331**
+- Root Python files: **79**
+- Non-allowlisted root Python files: **74**
+- Domain/script/test Python files at top package level: **333**
 - Full test suite after the latest stabilization commit: **777 passed, 4 skipped**
 - Import graph audit: **0 root-domain strongly connected cycles detected**
 
@@ -27,7 +27,7 @@ Package counts:
 | `db/` | 4 | Station/static provider mappings. |
 | `monitoring/` | 2 | Alignment/data continuity monitoring helpers. |
 | `trading/` | 2 | Shadow decision interface/readiness layer. |
-| `analysis/` | 23 | Report-only audit helpers and static workspace analysis scripts. |
+| `analysis/` | 25 | Report-only audit helpers and static workspace analysis scripts. |
 | `scripts/` | 93 | Explicit operator/audit/build scripts. |
 | `tests/` | 146 | Unit and regression tests. |
 
@@ -104,6 +104,7 @@ Contains report-only audit helpers moved from root in the first low-risk cleanup
 - London EGLC readiness, dual-temperature shadow pack, settlement evidence factory, and safe autorun
 - Decision Lab and historical weather-market research helpers
 - Source quota guard, external vendor probes, Met Office London probe, and Istanbul free-source/model-calibration scouts
+- LLBG model-bias and London PWS/METAR correlation one-off analysis scripts
 
 All moved modules derive repository paths from `project_paths.BASE_DIR`; they should stay report-only and must not become live runtime writers.
 
