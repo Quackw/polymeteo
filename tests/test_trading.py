@@ -1,6 +1,6 @@
 import unittest
 
-from project_day_state import compute_day_state, compute_time_of_day_phase
+from forecast.project_day_state import compute_day_state, compute_time_of_day_phase
 from project_trading import (
     contract_anchor_temperature,
     classify_contract_position,
