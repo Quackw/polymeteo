@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_shadow_action_guardrails import (
+from gates.project_shadow_action_guardrails import (
     build_guardrail_outputs,
     evaluate_city_guardrails,
     market_sanity_gate,

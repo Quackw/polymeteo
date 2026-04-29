@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_threshold_policy import (
+from gates.project_threshold_policy import (
     build_threshold_positioning_outputs,
     confidence_band,
     determine_decision,

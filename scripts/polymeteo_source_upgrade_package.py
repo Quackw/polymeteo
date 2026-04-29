@@ -83,8 +83,8 @@ from project_operational_maturity import (
     build_stage_progress_rows,
     render_evidence_maturity_roadmap,
 )
-from project_threshold_policy import build_threshold_positioning_outputs
-from project_shadow_action_guardrails import build_guardrail_outputs
+from gates.project_threshold_policy import build_threshold_positioning_outputs
+from gates.project_shadow_action_guardrails import build_guardrail_outputs
 from project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
 from project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
 from market.project_market_repricing import build_market_repricing_outputs
@@ -151,7 +151,7 @@ from project_active_trading_watchlist import (
     write_active_trading_action_plan_csv,
     write_active_trading_truth_alignment_csv,
 )
-from project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
+from gates.project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
 from project_backtest_operations import build_backtest_operations_outputs
 from project_city_promotion_engine import build_city_promotion_outputs
 from project_operator_dashboard import build_operator_dashboard_outputs

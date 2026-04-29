@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from project_shadow_action_guardrails import (
+from gates.project_shadow_action_guardrails import (
     evaluate_city_guardrails,
     load_csv_rows,
     load_json,

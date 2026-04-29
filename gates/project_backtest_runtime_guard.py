@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
+
 
 CITY_QUALITY_PATH = Path("reports/analysis/polymeteo_city_quality_summary.csv")
 TARGETED_INTERVENTIONS_PATH = Path("reports/analysis/polymeteo_temperature_targeted_interventions.csv")
@@ -374,7 +376,7 @@ def render_backtest_runtime_guard_report(
 
 
 def build_backtest_runtime_guard_outputs(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root) if repo_root is not None else BASE_DIR
     generated_at = datetime.now(timezone.utc)
     calibration_gate = evaluate_targeted_calibration_gate(root)
     rows = build_backtest_runtime_guard_rows(root, calibration_gate=calibration_gate)
