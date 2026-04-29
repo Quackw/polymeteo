@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Dict, Optional
 
-from project_nowcast import score_nowcast_support
+from forecast.project_nowcast import score_nowcast_support
 from project_taf import score_taf_support
 
 
