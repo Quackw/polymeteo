@@ -175,7 +175,7 @@ from evidence.project_llbg_autonomous_watch import (
     LLBG_TIMING_LAG_AUDIT_PATH,
     build_llbg_autonomous_watch_outputs,
 )
-from project_green_cities_night_sweep import (
+from analysis.project_green_cities_night_sweep import (
     GREEN_CITIES_DRIFT_CSV_PATH,
     GREEN_CITIES_EXCEPTIONS_PATH,
     GREEN_CITIES_STATUS_CSV_PATH,

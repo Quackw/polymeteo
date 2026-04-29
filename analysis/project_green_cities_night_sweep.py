@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
+
 
 GREEN_CONTROL_ICAOS = ("LLBG", "LTFM", "UUWW")
 
@@ -607,7 +609,7 @@ def render_green_cities_exceptions(rows: Sequence[Dict[str, Any]], *, generated_
 
 
 def build_green_cities_night_sweep_outputs(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = Path(repo_root or Path.cwd())
+    root = Path(repo_root or BASE_DIR)
     generated_at = datetime.now(timezone.utc).replace(microsecond=0)
 
     status_rows, drift_rows = build_green_cities_rows(root)
