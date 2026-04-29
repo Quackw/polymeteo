@@ -79,7 +79,7 @@ def night_sequence():
     )
 
     # 1. Сканер
-    run_script("polymarket_scanner.py")
+    run_script("market/polymarket_scanner.py")
     time.sleep(5)
 
     # 2. Бэктест
@@ -111,7 +111,7 @@ def morning_brief():
     )
     run_script("edge_finder.py")
     time.sleep(3)
-    run_script("polymarket_scanner.py")
+    run_script("market/polymarket_scanner.py")
     morning_sent = True
 
 def scheduler():

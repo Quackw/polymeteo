@@ -221,7 +221,7 @@ from card_renderers import (
 )
 from city_reply_payload import build_city_reply_payload
 from ltac_provider import read_ltac_model_snapshot
-from market_provider import build_market_scan_rows
+from market.market_provider import build_market_scan_rows
 from db.station_provider import (
     build_performance_snapshot,
     build_runtime_status_snapshots,
@@ -8167,7 +8167,7 @@ def build_polymarket_opportunities(compact: bool = True, icaos=None):
 
         if not compact:
             try:
-                from polymarket_monitor import monitor_weather_markets
+                from market.polymarket_monitor import monitor_weather_markets
 
                 forecasts = {}
                 for icao in selected_icaos:
