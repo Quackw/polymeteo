@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import project_network_readiness_repair_v3 as repair_v3
+from analysis import project_network_readiness_repair_v3 as repair_v3
 
 
 def _write_csv(path: Path, rows: list[dict[str, object]], fieldnames: list[str]) -> None:
@@ -204,7 +204,7 @@ class NetworkReadinessRepairV3Tests(unittest.TestCase):
     def test_module_py_compile_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
             py_compile.compile(
-                str(Path(__file__).resolve().parents[1] / "project_network_readiness_repair_v3.py"),
+                str(Path(__file__).resolve().parents[1] / "analysis" / "project_network_readiness_repair_v3.py"),
                 cfile=str(Path(tmp_dir) / "project_network_readiness_repair_v3.pyc"),
                 doraise=True,
             )

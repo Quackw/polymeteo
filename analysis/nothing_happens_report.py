@@ -6,10 +6,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from project_paths import BASE_DIR
 from project_trading import coerce_market_probability, parse_contract_key
 
 
-BASE_DIR = Path(__file__).resolve().parent
 SNAPSHOT_DIR = BASE_DIR / "data" / "backtest_snapshots"
 STATS_FILE = BASE_DIR / "forecast_history.json"
 DAY_STATE_FILE = BASE_DIR / "day_state.json"

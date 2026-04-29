@@ -17,6 +17,8 @@ from pathlib import Path
 from statistics import mean
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
+
 
 READINESS_LEVELS = [
     "no-use",
@@ -1299,7 +1301,7 @@ def _write_guardrails(root: Path, matrix_items: Sequence[CityEvidence], ladder_i
 
 
 def run_network_readiness_completion(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = repo_root or Path(".")
+    root = repo_root or BASE_DIR
     now = datetime.now(timezone.utc)
     state = _freeze_current_state(root)
     expected_outputs = [
@@ -1328,7 +1330,7 @@ def run_network_readiness_completion(repo_root: Optional[Path] = None) -> Dict[s
 
 
 if __name__ == "__main__":
-    payload = run_network_readiness_completion(Path("."))
+    payload = run_network_readiness_completion()
     print(
         "network readiness completion OK: "
         f"matrix={len(payload['matrix_items'])} ladder={len(payload['ladder_items'])} "

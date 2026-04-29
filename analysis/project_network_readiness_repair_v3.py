@@ -18,7 +18,8 @@ from pathlib import Path
 from statistics import mean, pstdev
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from project_network_readiness_completion import (
+from project_paths import BASE_DIR
+from analysis.project_network_readiness_completion import (
     PRODUCTION_GUARD_PATHS,
     READINESS_LEVELS,
     _file_hash,
@@ -1050,7 +1051,7 @@ def _render_standard_ladder(rows: Sequence[Dict[str, str]]) -> str:
 
 
 def run_network_readiness_repair_v3(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    root = repo_root or Path(".")
+    root = repo_root or BASE_DIR
     state_before = _freeze_current_state(root)
     statuses = [
         _write_istanbul_outputs(root),
@@ -1064,7 +1065,7 @@ def run_network_readiness_repair_v3(repo_root: Optional[Path] = None) -> Dict[st
 
 
 if __name__ == "__main__":
-    result = run_network_readiness_repair_v3(Path("."))
+    result = run_network_readiness_repair_v3()
     print(
         "network readiness repair v3 OK: "
         f"tasks={len(result['statuses'])} guardrails={len(result['guardrails'])}"

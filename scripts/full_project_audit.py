@@ -723,7 +723,7 @@ def gap_analysis(files: list[str]) -> dict[str, Any]:
         "GribStream integration": ["project_istanbul_free_ensemble_sources.py"],
         "London EGLC readiness": ["project_london_eglc_readiness_blueprint.py", "project_london_settlement_evidence_factory.py"],
         "Paris Tmin settlement": ["project_paris_tmin_settlement_verification.py", "project_paris_tmin_evidence_refresh.py"],
-        "Trading gate logic": ["runtime_preview_gate.py", "project_product_control_layer.py", "project_network_readiness_repair_v3.py"],
+        "Trading gate logic": ["runtime_preview_gate.py", "project_product_control_layer.py", "analysis/project_network_readiness_repair_v3.py"],
         "Morning Brief v2": ["project_weather_scene_narrative.py", "project_scene_markers.py", "project_atmosphere_emoji.py"],
         "System Source Reliability Hardening": ["project_system_source_reliability_hardening.py"],
         "Paris Tmin CLOB Backfill": ["project_paris_tmin_market_intelligence.py", "project_paris_tmin_evidence_refresh.py"],

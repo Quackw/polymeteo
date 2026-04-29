@@ -10,9 +10,9 @@ Do not hardcode local absolute paths in code or documentation. All internal path
 
 ## Current Inventory
 
-- Root Python files: **97**
-- Non-allowlisted root Python files: **92**
-- Domain/script/test Python files at top package level: **315**
+- Root Python files: **94**
+- Non-allowlisted root Python files: **89**
+- Domain/script/test Python files at top package level: **318**
 - Full test suite after the latest stabilization commit: **777 passed, 4 skipped**
 - Import graph audit: **0 root-domain strongly connected cycles detected**
 
@@ -27,7 +27,7 @@ Package counts:
 | `db/` | 4 | Station/static provider mappings. |
 | `monitoring/` | 2 | Alignment/data continuity monitoring helpers. |
 | `trading/` | 2 | Shadow decision interface/readiness layer. |
-| `analysis/` | 7 | Report-only audit helpers and static workspace analysis scripts. |
+| `analysis/` | 10 | Report-only audit helpers and static workspace analysis scripts. |
 | `scripts/` | 93 | Explicit operator/audit/build scripts. |
 | `tests/` | 146 | Unit and regression tests. |
 
@@ -99,6 +99,8 @@ Contains report-only audit helpers moved from root in the first low-risk cleanup
 - evidence flywheel/backtest freshness reports
 - runtime-vs-preflight source diff
 - autonomous cartography and hardening guardrail reports
+- network readiness completion/repair packs
+- calm-day "nothing happens" research report
 
 All moved modules derive repository paths from `project_paths.BASE_DIR`; they should stay report-only and must not become live runtime writers.
 
@@ -107,8 +109,8 @@ All moved modules derive repository paths from `project_paths.BASE_DIR`; they sh
 Current measured edges:
 
 - Root to domain imports: **58**
-- Domain to root imports: **39**
-- Domain to domain imports: **31**
+- Domain to root imports: **43**
+- Domain to domain imports: **32**
 - Root-domain strongly connected components: **0**
 
 This means the recent moves did not create detected import cycles between root modules and the new domain packages. The increase in domain-to-root/domain-to-domain edges is expected from the `analysis/` package importing `project_paths` and package-local analysis helpers being visible to tests.

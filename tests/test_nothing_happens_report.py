@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import nothing_happens_report as nhr
+from analysis import nothing_happens_report as nhr
 
 
 class NothingHappensReportTests(unittest.TestCase):
