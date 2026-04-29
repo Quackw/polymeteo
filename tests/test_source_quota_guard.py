@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import project_source_quota_guard as quota
+from analysis import project_source_quota_guard as quota
 
 
 class SourceQuotaGuardTests(unittest.TestCase):

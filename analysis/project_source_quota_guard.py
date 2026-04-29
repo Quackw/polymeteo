@@ -14,8 +14,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
+from project_paths import BASE_DIR
 
-DEFAULT_LEDGER = Path("data") / "source_quota_ledger.jsonl"
+
+DEFAULT_LEDGER = BASE_DIR / "data" / "source_quota_ledger.jsonl"
 
 QUOTA_POLICIES: Dict[str, Dict[str, Optional[int]]] = {
     "metoffice_sitespecific": {"soft_cap": 300, "hard_cap": 360},

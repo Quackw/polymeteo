@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from project_external_vendor_probe import (
+from analysis.project_external_vendor_probe import (
     build_external_vendor_probe,
     build_xweather_url,
     parse_xweather_probe_payload,

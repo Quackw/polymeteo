@@ -20,10 +20,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from project_source_quota_guard import DEFAULT_LEDGER, quota_decision, record_source_call
+from project_paths import BASE_DIR
+from analysis.project_source_quota_guard import DEFAULT_LEDGER, quota_decision, record_source_call
 
 
-BASE = Path(".")
+BASE = BASE_DIR
 OUT_DIR = BASE / "reports" / "ensemble" / "expansion"
 RUN_DATE = os.environ.get("RUN_DATE", "2026-04-28")
 LAT = 51.5050

@@ -20,6 +20,7 @@ from statistics import mean
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlencode
 
+from project_paths import BASE_DIR
 from project_runtime import fetch_text
 
 
@@ -45,7 +46,7 @@ MODEL_FIELDS = {
 
 
 def run_istanbul_model_calibration(repo_root: Optional[Path] = None, fetch_if_missing: bool = False) -> Dict[str, Any]:
-    root = repo_root or Path(".")
+    root = repo_root or BASE_DIR
     daily_rows = load_csv_rows(root / ISTANBUL_DAILY_MAX_PATH)
     if not daily_rows:
         outputs = write_blocked_outputs(root, "Istanbul daily Tmax archive is missing or empty.")

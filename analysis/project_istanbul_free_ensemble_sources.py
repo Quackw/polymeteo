@@ -27,6 +27,7 @@ from pathlib import Path
 from statistics import mean, pstdev
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
 
 RUN_DATE = "2026-04-27"
 RUN_DATE_COMPACT = "20260427"
@@ -34,7 +35,7 @@ LTFM_LAT = 40.9769
 LTFM_LON = 28.8146
 LTFM_TZ_NAME = "Europe/Istanbul"
 TMAX_HOUR_LOCAL = 15
-OUT_DIR = Path("reports/ensemble/free_sources")
+OUT_DIR = BASE_DIR / "reports" / "ensemble" / "free_sources"
 OPENMETEO_RAW_PATH = OUT_DIR / f"openmeteo_mean_ltfn_{RUN_DATE}.json"
 OPENMETEO_STATS_PATH = OUT_DIR / f"openmeteo_stats_ltfn_{RUN_DATE}.md"
 OPENMETEO_MEMBER_CSV_PATH = OUT_DIR / f"openmeteo_member_stats_ltfn_{RUN_DATE}.csv"
@@ -64,7 +65,7 @@ ECMWF_TMAX_STEPS_FROM_00Z = [12 + 24 * day for day in range(10)]
 GRIB_DEP_DIR = Path("/tmp/ensemble_grib_deps")
 
 
-def load_local_env_file(base: Path = Path(".")) -> None:
+def load_local_env_file(base: Path = BASE_DIR) -> None:
     path = base / ".env"
     if not path.exists():
         return

@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from project_paths import BASE_DIR
 from project_runtime import fetch_text
 
 
@@ -281,7 +282,7 @@ def write_external_vendor_probe_outputs(
     env: Optional[Dict[str, str]] = None,
     live: bool = False,
 ) -> Dict[str, Path]:
-    root = repo_root or Path(".")
+    root = repo_root or BASE_DIR
     payload = build_external_vendor_probe(env=env, live=live)
     md_path = root / EXTERNAL_VENDOR_API_PROBE_MD
     json_path = root / EXTERNAL_VENDOR_API_PROBE_JSON
@@ -316,4 +317,4 @@ def _write_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
 
 
 if __name__ == "__main__":
-    write_external_vendor_probe_outputs(Path("."), live=False)
+    write_external_vendor_probe_outputs(live=False)

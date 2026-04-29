@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from project_istanbul_model_calibration import (
+from analysis.project_istanbul_model_calibration import (
     build_calibration_matrix,
     build_forecast_tmax_by_date,
     choose_model,

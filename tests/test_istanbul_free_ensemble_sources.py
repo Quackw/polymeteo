@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from project_istanbul_free_ensemble_sources import (
+from analysis.project_istanbul_free_ensemble_sources import (
     grib_range_from_gefs_idx,
     percentile,
     source_beats_reference,
