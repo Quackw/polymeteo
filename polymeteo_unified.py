@@ -118,7 +118,7 @@ from project_forecast_engine import (
 )
 from forecast.project_forecast_safety import audit_forecast_safety, format_safety_lines
 from forecast.project_confidence import compute_forecast_confidence
-from project_taf import (
+from forecast.project_taf import (
     build_taf_metadata,
     parse_taf as project_parse_taf,
     parse_taf_precip_probability as project_parse_taf_precip_probability,
@@ -132,11 +132,11 @@ from forecast.project_satellite import get_satellite_radiation_hour, summarize_s
 from forecast.project_temperature_trajectory import build_temperature_trajectory
 from project_day_state import compute_day_state, compute_time_of_day_phase
 from forecast.project_anomalies import compute_temperature_anomaly
-from project_airport_live import summarize_airport_live_status
-from project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
+from forecast.project_airport_live import summarize_airport_live_status
+from forecast.project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
 from forecast.project_early_warning import compute_early_warning
 from forecast.project_nowcast import compute_nowcast_risk
-from project_upstream_metar import analyze_upstream_metar
+from forecast.project_upstream_metar import analyze_upstream_metar
 from project_source_qc import (
     build_source_qc_contract,
     build_source_reliability_profile,

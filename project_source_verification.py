@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Dict, Optional
 
 from forecast.project_nowcast import score_nowcast_support
-from project_taf import score_taf_support
+from forecast.project_taf import score_taf_support
 
 
 def _safe_float(value):

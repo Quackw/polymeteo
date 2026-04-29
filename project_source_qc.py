@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterable, List, Optional
 
-from project_airport_live import compute_observation_trust_score
+from forecast.project_airport_live import compute_observation_trust_score
 from project_station_consensus import compute_reliability_aware_consensus_score
 
 
