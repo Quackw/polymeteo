@@ -15,7 +15,7 @@ from project_forecast_engine import (
     describe_precip_penalty,
 )
 from forecast.project_confidence import compute_forecast_confidence
-from project_anomalies import compute_temperature_anomaly
+from forecast.project_anomalies import compute_temperature_anomaly
 from project_airport_live import summarize_airport_live_status
 from project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
 from project_early_warning import compute_early_warning
@@ -26,10 +26,10 @@ from project_performance import summarize_network_performance, summarize_station
 from project_station_consensus import compute_station_consensus
 from project_taf import parse_taf, parse_taf_precip_probability
 from project_forecast_data import get_daily_forecast, get_forecast_at_local_hour, get_forecast_hour
-from project_regimes import compute_weather_regime
+from forecast.project_regimes import compute_weather_regime
 from project_satellite import get_satellite_radiation_hour, summarize_satellite_heating
 from project_temperature_trajectory import build_temperature_trajectory
-from project_forecast_safety import audit_forecast_safety, format_safety_lines
+from forecast.project_forecast_safety import audit_forecast_safety, format_safety_lines
 from project_explanations import build_today_expert_lines, build_tomorrow_expert_lines, build_tomorrow_key_factors
 from project_explanations import (
     build_compact_expert_signal,
