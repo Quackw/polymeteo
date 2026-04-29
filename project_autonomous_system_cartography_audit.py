@@ -61,12 +61,39 @@ class ModuleInfo:
 
 
 def scan_modules(root: Path) -> List[ModuleInfo]:
+    tracked = git_tracked_paths(root)
     candidates: List[Path] = []
-    candidates.extend(sorted(root.glob("*.py")))
-    candidates.extend(sorted((root / "scripts").glob("*.py")))
-    candidates.extend(sorted((root / "scripts").glob("*.sh")))
-    candidates.extend(sorted((root / "ops").glob("*.py")))
-    candidates = [path for path in candidates if path.is_file()]
+
+    exclude_prefixes = (
+        "reports/",
+        "data/",
+        "data-passive/",
+        "local_artifacts/",
+        "logs/",
+        "logs-passive/",
+        "runtime-passive/",
+        ".venv",
+        ".git/",
+    )
+
+    if tracked:
+        for rel in sorted(tracked):
+            if not (rel.endswith(".py") or rel.endswith(".sh")):
+                continue
+            if rel.startswith(exclude_prefixes):
+                continue
+            path = root / rel
+            if path.is_file():
+                candidates.append(path)
+    else:
+        candidates.extend(sorted(root.glob("*.py")))
+        candidates.extend(sorted((root / "scripts").glob("*.py")))
+        candidates.extend(sorted((root / "scripts").glob("*.sh")))
+        candidates.extend(sorted((root / "ops").glob("*.py")))
+        candidates = [path for path in candidates if path.is_file()]
+
+    # De-dup in case we merged from multiple sources above.
+    candidates = sorted({path.resolve() for path in candidates})
 
     modules: List[ModuleInfo] = []
     for path in candidates:
@@ -80,7 +107,7 @@ def scan_modules(root: Path) -> List[ModuleInfo]:
             match = ARCH_ROLE_RE.match(line)
             if match:
                 arch_role = match.group("role").strip()
-        rel_path = str(path.relative_to(root))
+        rel_path = str(path.resolve().relative_to(root.resolve()))
         modules.append(ModuleInfo(rel_path=rel_path, arch_tag=arch_tag, arch_role=arch_role))
     modules.sort(key=lambda item: (item.arch_tag, item.rel_path))
     return modules
@@ -91,7 +118,7 @@ def render_module_map(modules: Sequence[ModuleInfo], generated_at: datetime) -> 
     lines.append("# System Module Map (Autonomous Night)")
     lines.append("")
     lines.append(f"- Generated at (UTC): `{iso(generated_at)}`")
-    lines.append("- Source: tag scan across repo root + `scripts/` + `ops/`.")
+    lines.append("- Source: tag scan across git-tracked `*.py` / `*.sh` (excludes `data/` and `reports/`).")
     lines.append("")
     by_tag: Dict[str, List[ModuleInfo]] = {}
     for module in modules:

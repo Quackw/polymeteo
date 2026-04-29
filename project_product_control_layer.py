@@ -41,13 +41,13 @@ BACKLOG_FIELDS = [
 PROTECTED_REGISTRY = [
     {
         "scope": "live truth contract",
-        "paths": "polymeteo_unified.py; project_temperature_truth.py; project_day_state.py",
+        "paths": "polymeteo_unified.py; project_temperature_truth.py; forecast/project_day_state.py",
         "autonomous_rule": "read/audit only; no behavior change without explicit approval",
         "reason": "changing truth can alter settlement and trading outcomes",
     },
     {
         "scope": "production thresholds",
-        "paths": "project_threshold_policy.py; project_hot_market_alerts.py",
+        "paths": "gates/project_threshold_policy.py; project_hot_market_alerts.py",
         "autonomous_rule": "no threshold retuning",
         "reason": "threshold changes can create false alerts or missed market signals",
     },

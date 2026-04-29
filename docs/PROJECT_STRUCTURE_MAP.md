@@ -1,70 +1,171 @@
 # Project Structure Map
 
+Last updated: 2026-04-29
+
 ## Canonical Rule
 
-The canonical workspace is the Git root:
+The canonical workspace is the Git repository root resolved by `project_paths.BASE_DIR`.
 
-`/Users/mac/iCloud Drive (архив)/Documents/Погода`
+Do not hardcode local absolute paths in code or documentation. All internal path routing should derive from `project_paths.BASE_DIR`, explicit `repo_root` parameters, or paths passed by tests/operators.
 
-`/Users/mac/Documents/Погода` is a symlink to this root.
+## Current Inventory
 
-## Source Layers
+- Root Python files: **103**
+- Non-allowlisted root Python files: **98**
+- Domain/script/test Python files at top package level: **308**
+- Full test suite after the latest stabilization commit: **777 passed, 4 skipped**
+- Import graph audit: **0 root-domain strongly connected cycles detected**
 
-- Root Python modules: live bot, shared domain modules, and legacy root modules.
-- `scripts/`: repeatable operators, build scripts, audits, and one-off analysis tools that are safe to run explicitly.
-- `tests/`: unit and guardrail tests.
-- `config/`: versioned configuration and contracts.
-- `ops/`: deployment templates and service definitions.
-- `docs/`: durable human-facing specs and operating docs.
-- `models/metadata/`: versioned model metadata. Model checkpoints stay ignored.
+Package counts:
 
-## Runtime / Generated Layers
+| Area | Python files | Current role |
+| --- | ---: | --- |
+| `forecast/` | 31 | Forecast math, derived forecast signals, airport/TAF helpers, narrative helpers. |
+| `evidence/` | 17 | Source QC, source backtests, LLBG evidence packs, reliability/evidence helpers. |
+| `market/` | 9 | Polymarket client/helpers, repricing, market evidence utilities. |
+| `gates/` | 4 | Shadow/action/runtime gate helpers. |
+| `db/` | 4 | Station/static provider mappings. |
+| `monitoring/` | 2 | Alignment/data continuity monitoring helpers. |
+| `trading/` | 2 | Shadow decision interface/readiness layer. |
+| `scripts/` | 93 | Explicit operator/audit/build scripts. |
+| `tests/` | 146 | Unit and regression tests. |
 
-- `data/`: runtime state and evidence stores. Ignored.
-- `reports/`: generated analysis output. Ignored.
-- `logs/`: runtime logs. Ignored.
-- `runtime/`: heartbeat and health state. Ignored.
-- `monitoring/`: live status snapshots. Generated files ignored; README tracked.
-- `external/`: downloaded/vendor datasets. Ignored.
-- `trader/`: external/experimental trading workspace. Ignored.
-- `local_artifacts/`: manual screenshots, prompts, temporary payloads, and local inbox items. Ignored.
+## Live-Critical Root Entrypoints
 
-## Why Root Python Is Not Mass-Moved Yet
+These files stay in root unless a separate migration task proves safety with a dependency map, compatibility shim, targeted tests, full tests, and a live smoke run:
 
-The project currently has many root-level Python modules with direct imports.
-Moving them in bulk would create high regression risk for the Telegram bot,
-nightly jobs, tests, and evidence scripts.
+- `polymeteo_unified.py`: primary Telegram/weather runtime and orchestration.
+- `night_runner.py`: nightly/autopilot orchestration.
+- `project_config.py`: runtime configuration boundary.
+- `project_paths.py`: canonical path routing boundary.
+- `project_runtime.py`: shared runtime/network/Telegram helpers.
+- `bot_minute_runtime.py`, `bot_runtime_helpers.py`, `bot_route_maps.py`: runtime snapshot/support surface.
+- `monitor_ltac.py`, `monitor_llbg.py`, `monitor_ltfm.py`, `multi_monitor.py`: legacy/operator monitor entrypoints.
+- `polytrade_bot.py`: trading interface entrypoint.
 
-Professional cleanup path:
+Runtime-facing support that is not necessarily an entrypoint but should remain root-stable for now:
 
-1. Keep runtime stable.
-2. Add structure guard reports.
-3. Move only one domain at a time.
-4. Add import compatibility shims if needed.
-5. Run targeted tests and healthcheck after each migration.
+- `telegram_weather_card.py`, `card_renderers.py`, `text_formatters.py`
+- `city_reply_context.py`, `city_reply_detailed_presenter.py`, `city_reply_payload.py`, `city_reply_presenter.py`, `city_reply_semantic_adapter.py`
+- `runtime_preview_gate.py`
+- `project_temperature_truth.py`
+- `project_trade_feed.py`
+- `project_trading.py`
 
-## Domain Migration Targets
+## Current Domain Boundaries
 
-Future optional packages:
+### `forecast/`
 
-- `polymeteo/runtime/`: bot runtime, day state, health, Telegram card flow.
-- `polymeteo/sources/`: METAR, WU, upstream, PWS, station consensus.
-- `polymeteo/markets/`: Polymarket client, market evidence, trade feed.
-- `polymeteo/cities/`: London, Paris, Ankara, Istanbul, LLBG city-specific logic.
-- `polymeteo/reports/`: report builders and readiness/evidence packs.
+Contains pure or near-pure forecast helpers moved from root:
 
-Do not create these packages in one giant move. Migrate only when a module group
-has tests and clear import boundaries.
+- Forecast math and utility layer: `project_weather.py`, `project_forecast_data.py`, `project_forecast_engine.py`.
+- Derived signals: `project_nowcast.py`, `project_satellite.py`, `project_temperature_trajectory.py`, `project_early_warning.py`, `project_day_state.py`.
+- Airport/TAF helpers: `project_airport_live.py`, `project_airport_truth.py`, `project_taf.py`, `project_upstream_metar.py`.
+- Confidence/support/narrative helpers: `project_confidence*.py`, `project_model_signal.py`, `project_range_hint.py`, `project_historical_hint.py`, weather narrative modules.
 
-## Guard Command
+Freeze note: do not move or rewrite `project_weather*`, `project_forecast_engine*`, or current source-QC dependencies again in this stabilization session.
 
-Run:
+### `evidence/`
+
+Contains evidence, source quality, calibration, and LLBG-specific reliability helpers.
+
+Important current module: `evidence/project_source_qc.py`.
+
+Freeze note: `project_source_qc*` is now in `evidence/` and should stay there until a separate source-contract task reviews all runtime/replay consumers.
+
+### `market/`
+
+Contains market client and market-evidence helpers. This is not live execution routing.
+
+### `gates/`
+
+Contains safety/shadow gate helpers. `runtime_preview_gate.py` remains root-stable for now.
+
+### `db/`
+
+Contains station and nearby station mappings. Some modules intentionally still depend on root runtime/config helpers.
+
+### `monitoring/` and `trading/`
+
+Contain shadow-mode observability and decision-preparation layers. These do not enable live trading execution.
+
+## Import Graph Audit
+
+Current measured edges:
+
+- Root to domain imports: **58**
+- Domain to root imports: **32**
+- Domain to domain imports: **5**
+- Root-domain strongly connected components: **0**
+
+This means the recent moves did not create detected import cycles between root modules and the new domain packages.
+
+Known domain-to-root dependencies to watch:
+
+- `forecast.project_confidence_calibration*` still imports root verification modules.
+- `evidence.project_source_backtest` still imports root backtest verification.
+- `evidence.project_source_qc` still imports root station consensus.
+- `market.project_market_*` still imports root trading helpers.
+- `db.nearby_stations` and some market scanners still import root config/runtime helpers.
+- Many modules intentionally import `project_paths`.
+
+These are not current cycles, but they are migration-risk markers. Move them only in small batches with tests.
+
+## No-Touch Zones
+
+Do not move or rewrite these areas in low-risk cleanup mode:
+
+- `polymeteo_unified.py`
+- `night_runner.py`
+- `project_config.py`
+- `project_paths.py`
+- `project_runtime.py`
+- Live provider/runtime/truth/daymax logic
+- `project_temperature_truth.py`
+- `runtime_preview_gate.py`
+- Runtime state schemas and paths
+- Settlement/truth contracts
+- Trading execution/routing logic
+
+## Safe Next Refactor Scope
+
+Only consider low-risk helpers from:
+
+- evidence report builders
+- generated report/analysis helpers
+- market evidence helpers that do not execute trades
+- documentation/index helpers
+
+Do not move a module if it:
+
+- owns runtime state,
+- writes or reads live file contracts,
+- is a live entrypoint,
+- is imported by `polymeteo_unified.py` and has broad side effects,
+- participates in settlement/truth/daymax logic.
+
+## Guard Commands
+
+Run after every move batch:
 
 ```bash
+PYTHONPYCACHEPREFIX=/private/tmp/polymeteo_pycache python3 -m unittest discover -s tests -p 'test_*.py'
 python3 scripts/project_structure_guard.py
 ```
 
-Outputs:
+Expected guard outputs:
 
 - `reports/analysis/project_structure_guard.md`
 - `reports/analysis/project_structure_guard.csv`
+
+## Migration Discipline
+
+1. Propose a micro-batch.
+2. Move only related low-risk modules.
+3. Update internal and external imports.
+4. Run targeted tests.
+5. Run full tests.
+6. Run structure guard.
+7. Commit the batch separately.
+
+No heroism. If a batch feels clever, it is probably too large.
