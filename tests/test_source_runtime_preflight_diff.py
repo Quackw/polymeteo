@@ -1,7 +1,7 @@
 import unittest
 
 
-import project_source_runtime_preflight_diff as diff
+from analysis import project_source_runtime_preflight_diff as diff
 
 
 class TestSourceRuntimePreflightDiff(unittest.TestCase):
@@ -14,4 +14,3 @@ class TestSourceRuntimePreflightDiff(unittest.TestCase):
             diff.display_path(diff.RUNTIME_STATE),
             "runtime/polymeteo_minute_state.json",
         )
-

@@ -12,8 +12,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
+from project_paths import BASE_DIR
 
-ROOT = Path(__file__).resolve().parent
+
+ROOT = BASE_DIR
 REPORTS_DIR = ROOT / "reports" / "analysis"
 
 REGISTRY_CSV = REPORTS_DIR / "do_not_touch_registry.csv"
