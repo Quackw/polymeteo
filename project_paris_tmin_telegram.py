@@ -32,7 +32,7 @@ FORECAST_CUTOFF_UTC = time(20, 45)
 DAWN_CUTOFF_UTC = time(6, 20)
 CLOSEOUT_CUTOFF_UTC = time(12, 0)
 PARIS_TZ = ZoneInfo("Europe/Paris")
-OPERATOR_TZ = ZoneInfo("Europe/Kiev")
+OPERATOR_TZ = ZoneInfo("Europe/Kyiv")
 
 
 def build_paris_tmin_telegram_card(
