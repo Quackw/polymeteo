@@ -73,6 +73,7 @@ except Exception:  # pragma: no cover - fallback for older runtimes
 
 from project_config import (
     CHECKWX_API_KEY,
+    PWS_ENABLED,
     TELEGRAM_BOT_TOKEN,
     TELEGRAM_CHAT_ID,
     TELEGRAM_LISTENER_ENABLED,
@@ -7644,6 +7645,9 @@ def fetch_pws(icao):
         print(f"  [PWS {icao}] {e}")
 
 def fetch_all_pws():
+    if not PWS_ENABLED:
+        set_source_mode(bot_state, "pws", mode="disabled", detail="POLYMETEO_PWS_ENABLED=false")
+        return
     mark_source_attempt(bot_state, "pws", detail="fetch_all_pws")
     success_cities = []
     failed_cities = []
@@ -12100,8 +12104,11 @@ def summarize_runtime_network_health():
     snapshot = get_network_health_snapshot()
     degraded_lines = []
     now_ts = time.time()
+    non_critical_endpoints = {"weather-com"}
 
     for endpoint in snapshot.get("degraded", []):
+        if endpoint in non_critical_endpoints:
+            continue
         info = snapshot["endpoints"].get(endpoint, {})
         degraded_lines.append({
             "endpoint": endpoint,
