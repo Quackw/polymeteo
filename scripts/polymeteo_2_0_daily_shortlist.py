@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""Build the daily YES/NO/WAIT/do-not-touch shortlist.
+
+This is the human-facing Strategy/Risk shortlist. It condenses today's shadow
+desk, city radar, and historical validation rulebook into a compact operator
+queue. It does not place orders, size trades, or alter live BUY/WAIT/NO.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+from scripts.polymeteo_2_0_no_strategy_replay import safe_float  # noqa: E402
+
+
+TODAY_DESK_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strategy_desk.json"
+CITY_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_city_trust_radar.json"
+VALIDATION_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_historical_no_avoid_validation.json"
+OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.json"
+OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.md"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return default
+    return payload if isinstance(payload, type(default)) else default
+
+
+def pct(value: Any) -> str:
+    parsed = safe_float(value)
+    if parsed is None:
+        return "n/a"
+    if abs(parsed) <= 1.0:
+        parsed *= 100.0
+    return f"{parsed:.0f}%"
+
+
+def format_entry_command(row: Mapping[str, Any]) -> Optional[str]:
+    side = str(row.get("side") or "").upper()
+    if side not in {"YES", "NO"}:
+        return None
+    bucket = row.get("bucket_c")
+    if bucket is None:
+        return None
+    price = safe_float(row.get("no_price") if side == "NO" else row.get("yes_probability"))
+    if price is None:
+        return None
+    local_date = str(row.get("local_date") or "").strip()
+    date_part = f" {local_date}" if local_date else ""
+    return f"/entry {row.get('icao')} {bucket} {side} {price:.3f} 1{date_part}"
+
+
+def radar_index(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Mapping[str, Any]]:
+    return {str(row.get("icao") or "").upper(): row for row in rows if row.get("icao")}
+
+
+def context_key(row: Mapping[str, Any]) -> Tuple[str, str, str]:
+    return (
+        str(row.get("action") or row.get("desk_action") or "").strip(),
+        str(row.get("window_type") or "").strip(),
+        str(row.get("regime") or "").strip(),
+    )
+
+
+def rule_contexts(validation_payload: Mapping[str, Any]) -> Dict[Tuple[str, str, str], Mapping[str, Any]]:
+    rulebook = validation_payload.get("rulebook") if isinstance(validation_payload.get("rulebook"), Mapping) else {}
+    rules = rulebook.get("context_rules") if isinstance(rulebook.get("context_rules"), list) else []
+    output: Dict[Tuple[str, str, str], Mapping[str, Any]] = {}
+    for rule in rules:
+        if not isinstance(rule, Mapping):
+            continue
+        key = (
+            str(rule.get("action") or ""),
+            str(rule.get("window_type") or ""),
+            str(rule.get("regime") or ""),
+        )
+        output[key] = rule
+    return output
+
+
+def row_window_regime(row: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    model = row.get("model_context") if isinstance(row.get("model_context"), Mapping) else {}
+    replay = row.get("replay") if isinstance(row.get("replay"), Mapping) else {}
+    window = row.get("window_type") or replay.get("window_type") or model.get("window_type")
+    regime = row.get("regime") or replay.get("regime") or model.get("regime")
+    return (str(window) if window else None, str(regime) if regime else None)
+
+
+def no_rule_match(row: Mapping[str, Any], rules: Mapping[Tuple[str, str, str], Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+    window, regime = row_window_regime(row)
+    if not window or not regime:
+        return None
+    return rules.get(("NO_candidate_shadow", window, regime))
+
+
+def avoid_rule_match(row: Mapping[str, Any], rules: Mapping[Tuple[str, str, str], Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+    window, regime = row_window_regime(row)
+    if not window or not regime:
+        return None
+    return rules.get(("avoid_yes", window, regime))
+
+
+def classify_desk_row(
+    row: Mapping[str, Any],
+    *,
+    city_radar: Mapping[str, Any],
+    rules: Mapping[Tuple[str, str, str], Mapping[str, Any]],
+) -> Dict[str, Any]:
+    priority = str(row.get("priority") or "low")
+    edge = safe_float(row.get("edge_pct")) or 0.0
+    no_price = safe_float(row.get("no_price"))
+    yes_probability = safe_float(row.get("yes_probability"))
+    model = row.get("model_context") if isinstance(row.get("model_context"), Mapping) else {}
+    model_disagreement = str(model.get("model_disagreement_status") or "")
+    city_status = str(city_radar.get("city_status") or row.get("city_status") or "")
+    no_rule = no_rule_match(row, rules)
+    avoid_rule = avoid_rule_match(row, rules)
+
+    reason_parts: List[str] = []
+    if edge:
+        reason_parts.append(f"edge {edge:.1f}pp против YES")
+    if no_price is not None:
+        reason_parts.append(f"NO цена {pct(no_price)}")
+    if model_disagreement:
+        reason_parts.append(f"модели: {model_disagreement}")
+    if no_rule:
+        reason_parts.append(f"историческое NO правило {no_rule.get('beneficial_rate')}")
+    elif avoid_rule:
+        reason_parts.append(f"историческое avoid правило {avoid_rule.get('beneficial_rate')}")
+    else:
+        reason_parts.append("нет сильного T-window правила")
+
+    if no_rule and priority in {"high", "medium"}:
+        side = "NO"
+        action = "NO review first"
+        confidence = "high"
+    elif priority == "high" and city_status == "search_no" and edge <= -20 and no_price is not None and 0.2 <= no_price <= 0.85:
+        side = "NO"
+        action = "NO review"
+        confidence = "medium"
+    elif avoid_rule or (priority in {"high", "medium"} and edge <= -10):
+        side = "WAIT"
+        action = "WAIT / avoid bad YES"
+        confidence = "medium"
+    elif priority == "low":
+        side = "DO_NOT_TOUCH"
+        action = "не трогать"
+        confidence = "low"
+    else:
+        side = "WAIT"
+        action = "ждать подтверждения"
+        confidence = "low"
+
+    if model_disagreement == "major_disagreement" and not no_rule:
+        side = "WAIT" if side == "NO" else side
+        action = "WAIT: конфликт моделей"
+        confidence = "low"
+
+    return {
+        "side": side,
+        "operator_action": action,
+        "confidence": confidence,
+        "rule_match": "NO" if no_rule else "avoid_yes" if avoid_rule else "none",
+        "rule_beneficial_rate": (no_rule or avoid_rule or {}).get("beneficial_rate"),
+        "reason": "; ".join(reason_parts[:4]),
+        "yes_probability": yes_probability,
+        "no_price": no_price,
+    }
+
+
+def build_rows(
+    *,
+    desk_rows: Sequence[Mapping[str, Any]],
+    radar_rows: Sequence[Mapping[str, Any]],
+    validation_payload: Mapping[str, Any],
+) -> List[Dict[str, Any]]:
+    radar = radar_index(radar_rows)
+    rules = rule_contexts(validation_payload)
+    output: List[Dict[str, Any]] = []
+    seen_cities = set()
+    for row in desk_rows:
+        icao = str(row.get("icao") or "").upper()
+        city_radar = radar.get(icao, {})
+        klass = classify_desk_row(row, city_radar=city_radar, rules=rules)
+        window, regime = row_window_regime(row)
+        seen_cities.add(icao)
+        output.append(
+            {
+                "icao": icao,
+                "city": row.get("city") or city_radar.get("city") or icao,
+                "local_date": row.get("local_date"),
+                "bucket_c": row.get("bucket_c"),
+                "side": klass["side"],
+                "operator_action": klass["operator_action"],
+                "confidence": klass["confidence"],
+                "priority": row.get("priority"),
+                "priority_score": row.get("priority_score"),
+                "rule_match": klass["rule_match"],
+                "rule_beneficial_rate": klass["rule_beneficial_rate"],
+                "window_type": window,
+                "regime": regime,
+                "yes_probability": klass["yes_probability"],
+                "no_price": klass["no_price"],
+                "edge_pct": row.get("edge_pct"),
+                "city_status": city_radar.get("city_status") or row.get("city_status"),
+                "trust_level": city_radar.get("trust_level") or row.get("trust_level"),
+                "reason": klass["reason"],
+                "polymarket_url": row.get("polymarket_url"),
+            }
+        )
+        output[-1]["entry_command"] = format_entry_command(output[-1])
+
+    for row in radar_rows:
+        icao = str(row.get("icao") or "").upper()
+        if not icao or icao in seen_cities:
+            continue
+        if row.get("city_status") == "search_yes":
+            side = "YES"
+            action = "YES watch"
+        elif row.get("city_status") == "herbie_dangerous":
+            side = "DO_NOT_TOUCH"
+            action = "не трогать: Herbie опасен"
+        else:
+            side = "WAIT"
+            action = "ждать"
+        output.append(
+            {
+                "icao": icao,
+                "city": row.get("city") or icao,
+                "local_date": None,
+                "bucket_c": None,
+                "side": side,
+                "operator_action": action,
+                "confidence": row.get("trust_level") or "low",
+                "priority": "radar",
+                "priority_score": None,
+                "rule_match": "none",
+                "rule_beneficial_rate": None,
+                "window_type": None,
+                "regime": None,
+                "yes_probability": None,
+                "no_price": None,
+                "edge_pct": None,
+                "city_status": row.get("city_status"),
+                "trust_level": row.get("trust_level"),
+                "reason": row.get("comment") or "нет текущего desk-кандидата",
+                "polymarket_url": None,
+                "entry_command": None,
+            }
+        )
+
+    side_rank = {"NO": 0, "YES": 1, "WAIT": 2, "DO_NOT_TOUCH": 3}
+    confidence_rank = {"high": 0, "medium": 1, "low": 2}
+    priority_rank = {"high": 0, "medium": 1, "low": 2, "radar": 3}
+    return sorted(
+        output,
+        key=lambda item: (
+            side_rank.get(str(item.get("side")), 9),
+            confidence_rank.get(str(item.get("confidence")), 9),
+            priority_rank.get(str(item.get("priority")), 9),
+            -float(item.get("priority_score") or 0.0),
+            str(item.get("icao") or ""),
+            float(item.get("bucket_c") or -999),
+        ),
+    )
+
+
+def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    by_side = {
+        side: sum(1 for row in rows if row.get("side") == side)
+        for side in ["NO", "YES", "WAIT", "DO_NOT_TOUCH"]
+    }
+    top = [
+        {
+            "side": row.get("side"),
+            "icao": row.get("icao"),
+            "bucket_c": row.get("bucket_c"),
+            "confidence": row.get("confidence"),
+            "action": row.get("operator_action"),
+            "entry_command": row.get("entry_command"),
+        }
+        for row in rows[:8]
+    ]
+    return {
+        "rows": len(rows),
+        "by_side": by_side,
+        "no_count": by_side.get("NO", 0),
+        "yes_count": by_side.get("YES", 0),
+        "wait_count": by_side.get("WAIT", 0),
+        "do_not_touch_count": by_side.get("DO_NOT_TOUCH", 0),
+        "top": top,
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") or {}
+    lines = [
+        "# Polymeteo 2.0 Daily Shortlist",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **shadow-only**. This is a daily operator shortlist, not execution.",
+        "",
+        "## Summary",
+        "",
+        f"- Rows: **{summary.get('rows')}**",
+        f"- By side: `{summary.get('by_side')}`",
+        "",
+        "## Shortlist",
+        "",
+        "| Side | City | Bucket | Action | Conf | Rule | YES | NO | Edge | Entry | Why |",
+        "|---|---|---:|---|---|---|---:|---:|---:|---|---|",
+    ]
+    for row in payload.get("rows") or []:
+        bucket = "" if row.get("bucket_c") is None else row.get("bucket_c")
+        lines.append(
+            f"| {row.get('side')} | {row.get('city')} / {row.get('icao')} | {bucket} | "
+            f"{row.get('operator_action')} | {row.get('confidence')} | {row.get('rule_match')} | "
+            f"{pct(row.get('yes_probability'))} | {pct(row.get('no_price'))} | {row.get('edge_pct')} | "
+            f"`{row.get('entry_command') or ''}` | "
+            f"{row.get('reason')} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Reading",
+            "",
+            "- `NO`: first manual inspection queue; still needs live market/weather check.",
+            "- `YES`: only watch-list unless future reports prove a strong YES branch.",
+            "- `WAIT`: monitor, do not force a trade.",
+            "- `DO_NOT_TOUCH`: training/noise, skip unless the setup materially changes.",
+        ]
+    )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def run_daily_shortlist(
+    *,
+    today_desk_json: Path = TODAY_DESK_JSON,
+    city_radar_json: Path = CITY_RADAR_JSON,
+    validation_json: Path = VALIDATION_JSON,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+) -> Dict[str, Any]:
+    desk_payload = read_json(today_desk_json, {})
+    radar_payload = read_json(city_radar_json, {})
+    validation_payload = read_json(validation_json, {})
+    rows = build_rows(
+        desk_rows=desk_payload.get("rows") if isinstance(desk_payload.get("rows"), list) else [],
+        radar_rows=radar_payload.get("rows") if isinstance(radar_payload.get("rows"), list) else [],
+        validation_payload=validation_payload,
+    )
+    payload = {
+        "generated_at_utc": now_utc(),
+        "mode": "shadow_only",
+        "schema_version": 1,
+        "source_paths": {
+            "today_strategy_desk": str(today_desk_json),
+            "city_trust_radar": str(city_radar_json),
+            "historical_no_avoid_validation": str(validation_json),
+        },
+        "summary": summarize(rows),
+        "rows": rows,
+    }
+    output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    return payload
+
+
+def main() -> int:
+    payload = run_daily_shortlist()
+    summary = payload.get("summary") or {}
+    print(
+        "daily_shortlist "
+        f"rows={summary.get('rows')} "
+        f"sides={summary.get('by_side')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

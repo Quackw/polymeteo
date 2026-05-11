@@ -2,12 +2,15 @@ import csv
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from project_manual_trading_operator_console import (
     NO_EXECUTION_MODE,
+    OPERATOR_SHADOW_TRADES_PATH,
     build_manual_operator_console_outputs,
     build_manual_operator_console_rows,
+    log_operator_shadow_trade,
 )
 
 
@@ -202,6 +205,62 @@ class ManualTradingOperatorConsoleTests(unittest.TestCase):
             self.assertFalse(state["execution_enabled"])
             self.assertEqual(state["execution_mode"], NO_EXECUTION_MODE)
             self.assertCountEqual(state["manual_watch_icaos"], ["EGLC", "UUWW"])
+
+    def test_operator_shadow_trade_log_is_shadow_only_jsonl(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+
+            payload = log_operator_shadow_trade(
+                icao="llbg",
+                bias="support_upper_tail",
+                entry_temp=None,
+                day_max_at_entry=29.1,
+                bot_target=30.0,
+                market_strike=30.0,
+                target_local_date="2026-05-01",
+                source_quality_grade="c",
+                button_pressed_at_utc=datetime(2026, 5, 5, 6, 0, tzinfo=timezone.utc),
+                button_pressed_at_local="2026-05-05T09:00:00+03:00",
+                station_timezone="Asia/Jerusalem",
+                station_utc_offset_hours=3,
+                market_price_at_press=0.37,
+                market_yes_price_at_press=0.37,
+                market_no_price_at_press=0.63,
+                market_contract_label_at_press="30°C",
+                odds_updated_at_utc="2026-05-05T05:59:00+00:00",
+                operator_id="operator-1",
+                repo_root=root,
+            )
+
+            path = root / OPERATOR_SHADOW_TRADES_PATH
+            self.assertTrue(path.exists())
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0], payload)
+            self.assertEqual(payload["execution_mode"], NO_EXECUTION_MODE)
+            self.assertFalse(payload["execution_enabled"])
+            self.assertEqual(payload["icao"], "LLBG")
+            self.assertEqual(payload["action"], "BUY")
+            self.assertEqual(payload["market_side"], "YES")
+            self.assertEqual(payload["market_kind"], "tmax")
+            self.assertEqual(payload["bias"], "support_upper_tail")
+            self.assertEqual(payload["bot_bias"], "support_upper_tail")
+            self.assertIsNone(payload["entry_temp"])
+            self.assertEqual(payload["day_max_at_entry"], 29.1)
+            self.assertEqual(payload["bot_target"], 30.0)
+            self.assertEqual(payload["market_strike"], 30.0)
+            self.assertEqual(payload["target_local_date"], "2026-05-01")
+            self.assertEqual(payload["source_quality_grade"], "C")
+            self.assertEqual(payload["timestamp_utc"], "2026-05-05T06:00:00+00:00")
+            self.assertEqual(payload["button_pressed_at_utc"], "2026-05-05T06:00:00+00:00")
+            self.assertEqual(payload["button_pressed_at_local"], "2026-05-05T09:00:00+03:00")
+            self.assertEqual(payload["station_timezone"], "Asia/Jerusalem")
+            self.assertEqual(payload["station_utc_offset_hours"], 3.0)
+            self.assertEqual(payload["market_price_at_press"], 0.37)
+            self.assertEqual(payload["market_yes_price_at_press"], 0.37)
+            self.assertEqual(payload["market_no_price_at_press"], 0.63)
+            self.assertEqual(payload["market_contract_label_at_press"], "30°C")
+            self.assertEqual(payload["odds_updated_at_utc"], "2026-05-05T05:59:00+00:00")
 
 
 if __name__ == "__main__":

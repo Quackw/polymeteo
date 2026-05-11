@@ -29,7 +29,7 @@ CITY_ORDER = [
     "EGLC",
     "LTAC",
     "LEMD",
-    "LFPG",
+    "LFPB",
     "EHAM",
     "EPWA",
     "LLBG",
@@ -127,7 +127,7 @@ CITY_ACTION_OVERRIDES: Dict[str, Dict[str, str]] = {
         "expected_impact": "Prevents premature trust upgrades on a low-sample city.",
         "decision_layer": "live-resolution trust, tomorrow support",
     },
-    "LFPG": {
+    "LFPB": {
         "weak_source": "WU",
         "secondary_weak_source": "models",
         "failure_type": "weak WU evidence; low coverage",
@@ -220,7 +220,7 @@ SOURCE_REMEDIATION = [
         "source": "WU",
         "current_weakness": "WU is configured for many cities, but its support/divergence against airport truth is not yet accumulated in verified history.",
         "symptom": "Coverage remains blank in the verified layer; low-sample WU cities can look stable without proof.",
-        "city_examples": "ZSPD, RJTT, EDDM, LTAC, EHAM, EPWA, LEMD, LFPG, EFHK",
+        "city_examples": "ZSPD, RJTT, EDDM, LTAC, EHAM, EPWA, LEMD, LFPB, EFHK",
         "fix_plan": "Persist `wu_supported_flag` and `wu_metar_delta` at day close, then build per-city WU reliability buckets.",
         "verification_measure": "wu_metar_divergence_rate, wu_supported_flag, source_reliability_score",
         "priority": "P1",

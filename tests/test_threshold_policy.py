@@ -10,6 +10,7 @@ from gates.project_threshold_policy import (
     late_day_bias_band,
     market_window_band,
     spread_band,
+    temporal_trading_window_open,
 )
 
 
@@ -47,6 +48,17 @@ class ThresholdPolicyTests(unittest.TestCase):
             ),
             "open",
         )
+        self.assertEqual(
+            late_day_bias_band(
+                {
+                    "state": "STALLING",
+                    "closeout_mode": False,
+                    "temperature_phase": "morning_build",
+                    "hours_to_peak": 5.3,
+                }
+            ),
+            "open",
+        )
 
     def test_market_window_band_closes_tight_market_faster_case(self):
         self.assertEqual(
@@ -66,6 +78,18 @@ class ThresholdPolicyTests(unittest.TestCase):
                 edge_profile="signal_led_candidate",
             ),
             "open",
+        )
+
+    def test_temporal_window_keeps_morning_stalling_open(self):
+        self.assertTrue(
+            temporal_trading_window_open(
+                {
+                    "state": "STALLING",
+                    "closeout_mode": False,
+                    "temperature_phase": "morning_build",
+                    "time_of_day_phase": "morning",
+                }
+            )
         )
 
     def test_determine_decision_allows_buy_only_for_strong_clean_case(self):

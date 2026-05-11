@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import sys
 import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR
 
@@ -96,13 +101,19 @@ def render_speed_profile(now: datetime, largest: Sequence[Tuple[str, int, str]])
     lines.append("")
     lines.append("## Safe-now Speed Ideas (No Truth Changes)")
     lines.append("")
-    lines.extend(
-        [
-            "- Prefer reading `*_matrix.csv` artifacts instead of raw JSONL/CSV when generating nightly summaries.",
-            "- Avoid full re-reads of append-only logs (e.g., `preview_gate_history.csv`); use tail-only parsing for dashboards.",
-            "- Keep large passive data (`data/**`) out of product-control scans unless explicitly required by a check.",
-        ]
-    )
+    speed_ideas = [
+        "- Prefer reading `*_matrix.csv` artifacts instead of raw JSONL/CSV when generating nightly summaries.",
+        "- Avoid full re-reads of append-only logs (e.g., `preview_gate_history.csv`); use tail-only parsing for dashboards.",
+        "- Keep large passive data (`data/**`) out of product-control scans unless explicitly required by a check.",
+    ]
+    history_csv = REPORTS_DIR / "preview_gate_history.csv"
+    rollup_json = REPORTS_DIR / "preview_gate_rollup.json"
+    if history_csv.exists() and rollup_json.exists():
+        speed_ideas.insert(
+            1,
+            "- Preview gate dashboards: prefer `reports/analysis/preview_gate_rollup.json` over parsing `preview_gate_history.csv` each cycle.",
+        )
+    lines.extend(speed_ideas)
     lines.append("")
     return "\n".join(lines)
 

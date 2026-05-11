@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import csv
 import re
 import subprocess
@@ -9,6 +10,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR
 
@@ -24,6 +29,19 @@ ARCHIVE_CANDIDATES_MD = REPORTS_DIR / "safe_archive_candidates.md"
 
 ARCH_TAG_RE = re.compile("^\\s*(?:#\\s*)?ARCH_TAG:\\s*(?P<tag>[a-zA-Z0-9_-]+)\\s*$")
 ARCH_ROLE_RE = re.compile("^\\s*(?:#\\s*)?ARCH_ROLE:\\s*(?P<role>.+?)\\s*$")
+
+STATUS_EXCLUDE_PREFIXES: Tuple[str, ...] = (
+    "reports/",
+    "data/",
+    "data-passive/",
+    "local_artifacts/",
+    "logs/",
+    "logs-passive/",
+    "runtime/",
+    "runtime-passive/",
+    ".venv",
+    ".git/",
+)
 
 
 def utc_now() -> datetime:
@@ -169,9 +187,32 @@ def artifact_recommendation(*, category: str, age_days: float, path: Path) -> st
         return "active"
     if age_days >= 45:
         return "safe_to_archive"
-    if age_days >= 14 and category in {"report", "table", "json"} and ("daily" in name or "nightly" in name):
+    if age_days >= 14 and category in {"report", "table", "json"}:
         return "needs_owner_review"
     return "active"
+
+
+def staleness_band(age_days: float) -> str:
+    if age_days < 1:
+        return "fresh_<1d"
+    if age_days < 7:
+        return "recent_1_7d"
+    if age_days < 30:
+        return "stale_7_30d"
+    return "ancient_30d_plus"
+
+
+def stale_candidate(category: str, age_days: float, path: Path) -> bool:
+    name = path.name.lower()
+    if name.endswith((".png", ".jpg", ".jpeg")):
+        return False
+    if "baseline_hashes" in name or "guardrails_check" in name or "execution_manifest" in name:
+        return False
+    if category in {"report", "table", "json"} and age_days >= 14:
+        return True
+    if age_days >= 45:
+        return True
+    return False
 
 
 def build_stale_audit(rows_dir: Path, now: datetime) -> List[Dict[str, object]]:
@@ -191,6 +232,9 @@ def build_stale_audit(rows_dir: Path, now: datetime) -> List[Dict[str, object]]:
                 "category": category,
                 "age_days": round(age_days, 2),
                 "bytes": stat.st_size,
+                "updated_at_utc": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+                "staleness_band": staleness_band(age_days),
+                "stale_candidate": "yes" if stale_candidate(category, age_days, path) else "no",
                 "recommendation": artifact_recommendation(category=category, age_days=age_days, path=path),
             }
         )
@@ -277,6 +321,48 @@ def git_tracked_paths(root: Path) -> Optional[set[str]]:
         return None
 
 
+def git_status_porcelain(root: Path) -> List[str]:
+    try:
+        result = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-z"],
+            cwd=str(root),
+            check=True,
+            capture_output=True,
+        )
+        raw = result.stdout.decode("utf-8", errors="replace")
+        return [line for line in raw.split("\x00") if line]
+    except Exception:
+        return []
+
+
+@dataclass(frozen=True)
+class StatusRow:
+    status: str
+    path: str
+
+
+def parse_status_rows(lines: Sequence[str]) -> List[StatusRow]:
+    rows: List[StatusRow] = []
+    for line in lines:
+        if len(line) < 4:
+            continue
+        status = line[:2]
+        path = line[3:].strip()
+        if not path:
+            continue
+        # Handle rename rows like: "R  old -> new"
+        if " -> " in path:
+            _, new_path = path.split(" -> ", 1)
+            path = new_path.strip()
+        rows.append(StatusRow(status=status, path=path))
+    return rows
+
+
+def should_exclude_status_path(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    return normalized.startswith(STATUS_EXCLUDE_PREFIXES)
+
+
 def build_workspace_junk_candidates(root: Path, now: datetime) -> List[Dict[str, object]]:
     tracked = git_tracked_paths(root)
     patterns = [
@@ -312,6 +398,44 @@ def build_workspace_junk_candidates(root: Path, now: datetime) -> List[Dict[str,
     return rows
 
 
+def render_working_tree_drift(root: Path, generated_at: datetime) -> str:
+    lines = [
+        "## Working Tree Drift (Non-Invasive)",
+        "",
+        "- Source: `git status --porcelain=v1`.",
+        "- Note: this is *not* a recommendation to delete; it highlights unreviewed local drift that can hide protected-file edits.",
+        "",
+    ]
+    status_lines = git_status_porcelain(root)
+    if not status_lines:
+        lines.append("_No git status data available._")
+        lines.append("")
+        return "\n".join(lines)
+
+    rows = [row for row in parse_status_rows(status_lines) if not should_exclude_status_path(row.path)]
+    tracked_changed = [row for row in rows if row.status != "??"]
+    untracked = [row for row in rows if row.status == "??"]
+
+    lines.append(f"- Tracked changes (outside excluded dirs): `{len(tracked_changed)}`")
+    lines.append(f"- Untracked entries (outside excluded dirs): `{len(untracked)}`")
+    lines.append("")
+
+    if untracked:
+        lines.append("### Untracked (Needs Owner Review)")
+        lines.append("")
+        lines.append("| Recommendation | Path | Notes |")
+        lines.append("| --- | --- | --- |")
+        for row in untracked[:200]:
+            notes = "untracked directory" if row.path.endswith("/") else "untracked file"
+            lines.append(f"| needs_owner_review | `{row.path}` | {notes} |")
+        if len(untracked) > 200:
+            lines.append("")
+            lines.append(f"_Truncated to first 200; total `{len(untracked)}` untracked entries._")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
 def main() -> int:
     now = utc_now()
     modules = scan_modules(ROOT)
@@ -322,7 +446,7 @@ def main() -> int:
     stale_rows = build_stale_audit(REPORTS_DIR, now)
     write_csv(
         STALE_AUDIT_CSV,
-        fieldnames=["path", "category", "age_days", "bytes", "recommendation"],
+        fieldnames=["path", "category", "age_days", "bytes", "updated_at_utc", "staleness_band", "stale_candidate", "recommendation"],
         rows=stale_rows,
     )
 
@@ -346,6 +470,11 @@ def main() -> int:
         if len(workspace_junk) > 200:
             archive_md += f"\n_Truncated to first 200; total `{len(workspace_junk)}` workspace candidates._\n"
         archive_md += "\n"
+
+    drift_md = render_working_tree_drift(ROOT, now)
+    if drift_md.strip():
+        archive_md = archive_md.rstrip() + "\n" + drift_md.rstrip() + "\n"
+
     ARCHIVE_CANDIDATES_MD.write_text(archive_md, encoding="utf-8")
     return 0
 

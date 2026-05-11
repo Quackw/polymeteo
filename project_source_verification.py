@@ -22,6 +22,14 @@ def _safe_bool(value):
     return bool(value)
 
 
+def _normalize_model_family(value) -> str:
+    family = str(value or "").strip().lower()
+    family = family.replace(" ", "_").replace("-", "_")
+    while "__" in family:
+        family = family.replace("__", "_")
+    return family.strip("_")
+
+
 def _parse_hhmm_to_minutes(value: Optional[str]) -> Optional[int]:
     if not value:
         return None
@@ -265,6 +273,47 @@ def _build_conflict_flags_from_historical_row(row: Dict) -> list:
     return sorted(set(flags))
 
 
+def build_model_level_verification_fields(log_entry: Dict, actual_daymax: Optional[float]) -> Dict:
+    model_maxes_raw = log_entry.get("model_maxes")
+    if not isinstance(model_maxes_raw, dict):
+        model_maxes_raw = {}
+
+    model_maxes = {}
+    for model_name, value in model_maxes_raw.items():
+        family = _normalize_model_family(model_name)
+        model_value = _safe_float(value)
+        if not family or model_value is None:
+            continue
+        model_maxes[family] = round(float(model_value), 2)
+
+    actual_value = _safe_float(actual_daymax)
+    model_errors = {}
+    models_performance = {}
+    if actual_value is not None:
+        for family, forecast_value in model_maxes.items():
+            model_errors[family] = round(abs(float(forecast_value) - actual_value), 2)
+            models_performance[family] = {
+                "max": forecast_value,
+                "err": model_errors[family],
+                "weight_at_time": None,
+            }
+    else:
+        for family, forecast_value in model_maxes.items():
+            models_performance[family] = {
+                "max": forecast_value,
+                "err": None,
+                "weight_at_time": None,
+            }
+
+    return {
+        "model_maxes": model_maxes,
+        "model_errors": model_errors,
+        "models_performance": models_performance,
+        "model_error_count": len(model_errors),
+        "model_error_basis": "actual_daymax" if actual_value is not None else "missing_actual_daymax",
+    }
+
+
 def build_runtime_source_verification_row(
     *,
     icao: str,
@@ -370,6 +419,8 @@ def build_runtime_source_verification_row(
     if not issued_at_utc or "T" not in str(issued_at_utc):
         issued_at_utc = now_utc.isoformat(timespec="seconds")
 
+    model_level_fields = build_model_level_verification_fields(log_entry, actual_daymax)
+
     return {
         "row_id": None,
         "date_local": log_entry.get("date"),
@@ -406,6 +457,7 @@ def build_runtime_source_verification_row(
         "pws_age_at_issue": source_qc_info.get("pws_age_min"),
         "nearby_count_at_issue": source_qc_info.get("nearby_count"),
         "model_spread_at_issue": source_qc_info.get("model_spread"),
+        **model_level_fields,
         "source_conflict_flags_at_issue": list(source_qc_info.get("source_conflict_flags") or []),
         "confidence_at_issue": log_entry.get("confidence"),
         "confidence_reason": temperature_contract.get("confidence_reason"),

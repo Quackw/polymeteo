@@ -150,6 +150,7 @@
    - unit tests
    - relevant smoke tests
    - analysis/calibration scripts, если менялись аналитические части
+   - `scripts/polymeteo_deploy_smoke.sh`
 3. Merge/rebase в `staging`
 4. На staging сервере:
 
@@ -166,6 +167,7 @@ sudo systemctl restart polymeteo-staging.service
    - `journalctl -u polymeteo-staging.service -f`
    - `check_health.sh`
    - `scripts/polymeteo_minute_runtime_check.py`
+   - `scripts/polymeteo_deploy_smoke.sh`
    - Telegram staging bot / staging chat
 
 ### Staging -> Production
@@ -189,6 +191,7 @@ sudo systemctl restart polymeteo-bot.service
    - `journalctl -u polymeteo-bot.service -f`
    - `check_health.sh`
    - `scripts/polymeteo_minute_runtime_check.py`
+   - `scripts/polymeteo_deploy_smoke.sh`
    - live Telegram bot replies
 
 ## 6. Как фиксировать deployed version

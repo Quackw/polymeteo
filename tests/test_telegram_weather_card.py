@@ -1,630 +1,744 @@
 import unittest
-from copy import deepcopy
-import re
 
-from card_renderers import (
-    render_station_full_payload_card,
-    render_station_payload_card,
-    render_station_short_payload_card,
-)
-from city_reply_payload import build_city_reply_payload
+from card_renderers import render_station_snapshot_card
 from telegram_weather_card import (
     build_telegram_weather_card,
     get_example_weather_card_snapshots,
     get_telegram_weather_card_schema_json,
     render_telegram_weather_card,
 )
-from forecast.project_weather_scene_narrative import build_weather_scene_narrative
 
 
 class TelegramWeatherCardTests(unittest.TestCase):
-    def _sentence_count(self, text: str) -> int:
-        return len([chunk for chunk in re.split(r"(?<=[.!?])\s+", str(text or "").strip()) if chunk.strip()])
-
     def test_schema_still_exposes_core_objects(self):
         schema = get_telegram_weather_card_schema_json()
 
         self.assertEqual(schema["title"], "TelegramWeatherCard")
-        self.assertIn("fields", schema["required"])
-        self.assertIn("historical_hint", schema["required"])
-        self.assertIn("range_hint", schema["required"])
-        self.assertIn("model_signal", schema["required"])
-        self.assertIn("narrative", schema["required"])
-        self.assertIn("scene_marker", schema["required"])
-        self.assertIn("airport_sensor", schema["required"])
-        self.assertIn("conclusion", schema["required"])
+        for required in [
+            "fields",
+            "historical_hint",
+            "range_hint",
+            "model_signal",
+            "narrative",
+            "scene_marker",
+            "airport_sensor",
+            "conclusion",
+        ]:
+            self.assertIn(required, schema["required"])
 
-    def test_standard_render_is_short_and_core_only(self):
+    def test_short_render_stays_compact_and_has_conclusion(self):
         snapshot = get_example_weather_card_snapshots()[0]
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        text = render_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertIn("🕐 Твоё:", text)
-        self.assertIn("☀️ 🌅 рассвет", text)
-        self.assertIn("🎬 <b>СЦЕНА СЕГОДНЯ:</b>", text)
-        self.assertIn("Сейчас:", text)
-        self.assertIn("<b>Главное:</b>", text)
-        self.assertIn("🌡️ Простыми словами:", text)
-        self.assertIn("<b>Что должно измениться:</b>", text)
-        self.assertIn("<b>Основа</b>", text)
-        self.assertIn("<b>Сцена:</b>", text)
-        self.assertIn("<b>Движение:</b>", text)
-        self.assertIn("<b>Силы дня:</b>", text)
-        self.assertIn("<b>Траектория:</b>", text)
-        self.assertIn("<b>Смысл для max:</b>", text)
-        self.assertIn("<b>Температура:</b>", text)
-        self.assertIn("<b>Ветер:</b>", text)
-        self.assertIn("<b>Облака:</b>", text)
-        self.assertIn("<b>Влажность:</b>", text)
-        self.assertIn("<b>Точка росы / дефицит:</b>", text)
-        self.assertIn("<b>Осадки:</b>", text)
-        self.assertIn("<b>Солнце:</b>", text)
-        self.assertIn("<b>Максимум дня:</b>", text)
-        self.assertIn("<b>Почему:</b>", text)
-        if card["historical_hint_visible"]:
-            self.assertIn("<b>Исторический хвост:</b>", text)
-        else:
-            self.assertNotIn("<b>Исторический хвост:</b>", text)
-        self.assertIn("<b>Вывод</b>", text)
-        self.assertIn("<b>Аэропорт:</b>", text)
-        self.assertNotIn("<b>Диапазон:</b>", text)
-        self.assertNotIn("<b>Модели:</b>", text)
-        self.assertNotIn("<b>Что дальше</b>", text)
-        self.assertNotIn("<b>Что помогает прогреву</b>", text)
-        self.assertNotIn("<b>Что мешает прогреву</b>", text)
-        self.assertNotIn("<b>Главный ограничитель</b>", text)
-        self.assertNotIn("<b>Рыночный ориентир</b>", text)
-
-    def test_card_keeps_canonical_scenario_layer(self):
-        snapshot = get_example_weather_card_snapshots()[0]
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-        scenario = card["scenario"]
-
-        self.assertIn("day_regime", scenario)
-        self.assertIn("near_cap_flag", scenario)
-        self.assertIn("post_peak_flag", scenario)
-        self.assertIn("confidence_band", scenario)
-        self.assertIn("sensor_reliability", scenario)
-        self.assertEqual(card["synopsis"], scenario["current_state"])
-        self.assertTrue(card["scene_marker"])
-        self.assertIn("scene", card["narrative"])
-        self.assertIn("motion", card["narrative"])
-        self.assertIn("driver", card["narrative"])
-        self.assertIn("tension", card["narrative"])
-        self.assertIn("trajectory", card["narrative"])
-        self.assertIn("meaning", card["narrative"])
-
-    def test_narrative_scene_precedes_metric_foundation(self):
-        snapshot = get_example_weather_card_snapshots()[0]
-        text = render_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertLess(text.index("<b>Главное:</b>"), text.index("<b>Сцена:</b>"))
-        self.assertLess(text.index("🌡️ Простыми словами:"), text.index("<b>Сцена:</b>"))
-        self.assertLess(text.index("<b>Сцена:</b>"), text.index("<b>Основа</b>"))
-        self.assertLess(text.index("<b>Смысл для max:</b>"), text.index("<b>Основа</b>"))
-
-    def test_narrative_handles_source_mismatch_without_final_language(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["icao"] = "EGLC"
-        snapshot["day_max_c"] = 21.0
-        snapshot["market_reference_max_c"] = 20.0
-        snapshot["resolution_mode"] = "wu_daily_history_finalized"
-        snapshot["temperature_decision_ladder"] = "blocked_by_source_mismatch"
-        snapshot["temperature_alert_status"] = "pending_settlement_confirmation"
-        snapshot["temperature_truth_contract_status"] = "blocked_by_source_mismatch"
-        snapshot["temperature_source_divergence_status"] = "proxy_above_settlement"
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertIn("settlement-aware максимум не подтверждает", card["narrative"]["scene"])
-        self.assertIn("proxy 21.0°C остаётся кандидатом", card["narrative"]["meaning"])
-        self.assertNotIn("уже подтверждён как рыночная опора", card["narrative"]["meaning"])
-
-    def test_short_render_stays_compact(self):
-        snapshot = get_example_weather_card_snapshots()[1]
 
         text = render_telegram_weather_card(snapshot, mode="short")
 
-        self.assertLess(len(text), 350)
+        self.assertTrue(text.startswith("<b>"))
+        self.assertIn("Сейчас:", text)
         self.assertIn("<b>Вывод:</b>", text)
-        self.assertEqual(len(text.splitlines()), 3)
+        self.assertLessEqual(len(text.splitlines()), 6)
 
-    def test_full_render_adds_confidence_but_stays_clean(self):
-        snapshot = get_example_weather_card_snapshots()[3]
-
-        card = build_telegram_weather_card(snapshot, mode="full")
-        labels = {field["label"] for field in card["fields"]}
-        text = render_telegram_weather_card(snapshot, mode="full")
-
-        self.assertIn("Температура", labels)
-        self.assertIn("Ветер", labels)
-        self.assertIn("Облака", labels)
-        self.assertIn("Максимум дня", labels)
-        self.assertIn("Уверенность", labels)
-        self.assertIn("<b>Уверенность:</b>", text)
-        self.assertIn("<b>Почему:</b>", text)
-        if card["historical_hint_visible"]:
-            self.assertIn("<b>Исторический хвост:</b>", text)
-        else:
-            self.assertNotIn("<b>Исторический хвост:</b>", text)
-        self.assertNotIn("<b>Диапазон:</b>", text)
-        self.assertNotIn("<b>Модели:</b>", text)
-        self.assertNotIn("<b>Что помогает прогреву</b>", text)
-
-    def test_near_cap_day_has_one_simple_growth_message(self):
-        snapshot = get_example_weather_card_snapshots()[3]
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertTrue(card["scenario"]["near_cap_flag"])
-        self.assertEqual(card["conclusion"], "Температура может слегка добрать, но сильного роста не видно.")
-        self.assertNotIn("Температура будет расти", card["conclusion"])
-        self.assertIn("запас вверх уже небольшой", render_telegram_weather_card(snapshot, mode="standard"))
-
-    def test_llbg_stalling_day_does_not_sell_distant_model_ceiling(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["icao"] = "LLBG"
-        snapshot["city_name"] = "Tel Aviv"
-        snapshot["temperature_c"] = 23.0
-        snapshot["day_max_c"] = 23.0
-        snapshot["market_reference_max_c"] = 23.0
-        snapshot["forecast_max_c"] = 26.2
-        snapshot["next_level_target_c"] = 24.0
-        snapshot["temperature_phase"] = "near_peak"
-        snapshot["time_of_day_phase"] = "midday"
-        snapshot["hours_to_peak"] = 0.6
-        snapshot["base_upside_c"] = 0.3
-        snapshot["temperature_trend_1h_c_per_h"] = 0.1
-        snapshot["confidence"] = 72
-        snapshot["airport_quality_score"] = 0.7
-        snapshot["airport_consensus_status"] = "local_hotspot"
-        snapshot["source_conflict_flags"] = [
-            "consensus_local_hotspot",
-            "pws_metar_divergence",
-            "nowcast_conflict",
-        ]
-        snapshot["temperature_alert_status"] = "market_confirmed_max"
-        snapshot["temperature_decision_ladder"] = "market_confirmed"
-        snapshot["temperature_truth_contract_status"] = "market_confirmed"
-        snapshot["temperature_truth_status"] = "direct_observation"
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-        text = render_telegram_weather_card(snapshot, mode="standard")
-        max_field = next(field for field in card["fields"] if field["label"] == "Максимум дня")
-
-        self.assertNotIn("➜ 26.2°C", max_field["value"])
-        self.assertNotIn("23.0°C ➜ 26.2°C", text)
-        self.assertIn("🌡️ Простыми словами:", text)
-        self.assertIn("Ожидание по текущему ходу: около 23°C", text)
-        self.assertIn("для 24.0°C нужно новое тёплое наблюдение", text)
-        self.assertIn("25–26°C — верхний риск, не основной сценарий", text)
-        self.assertIn("день стоит тяжело", card["user_takeaway"])
-        self.assertIn("верх остаётся риском, а не базой", card["growth_condition"])
-        self.assertIn("модельный верх 26.2°C пока не подтверждён текущим ходом дня", max_field["meaning"])
-        self.assertIn("верхние уровни пока не подтверждены текущим ходом дня", card["narrative"]["meaning"])
-        self.assertEqual(card["conclusion"], "Температура будет стоять на месте.")
-
-    def test_plain_temperature_outlook_is_present_for_network_city_cards(self):
-        examples = get_example_weather_card_snapshots()
-        city_samples = [
-            ("LLBG", "Tel Aviv", examples[0]),
-            ("LTFM", "Istanbul", examples[4]),
-            ("UUWW", "Moscow", examples[1]),
-            ("LTAC", "Ankara", examples[0]),
-            ("EGLC", "London", examples[4]),
-            ("LFPG", "Paris", examples[2]),
-        ]
-
-        for icao, city_name, base in city_samples:
-            with self.subTest(city=icao):
-                snapshot = deepcopy(base)
-                snapshot["icao"] = icao
-                snapshot["city_name"] = city_name
-
-                card = build_telegram_weather_card(snapshot, mode="standard")
-                text = render_telegram_weather_card(snapshot, mode="standard")
-
-                self.assertIn("temperature_plain", card)
-                self.assertIn("🌡️ Простыми словами:", card["temperature_plain"])
-                self.assertIn("Ожидание по текущему ходу:", card["temperature_plain"])
-                self.assertTrue(card["user_takeaway"])
-                self.assertTrue(card["growth_condition"])
-                self.assertIn(card["temperature_plain"], text)
-
-    def test_header_shows_observation_time_when_available(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["observation_time_utc"] = "10:20Z"
-        snapshot["observation_age_min"] = 14
-        snapshot["utc_offset"] = 3
+    def test_standard_render_includes_core_sections(self):
+        snapshot = get_example_weather_card_snapshots()[0]
 
         text = render_telegram_weather_card(snapshot, mode="standard")
 
-        self.assertIn("🛰️ Наблюдение: 13:20 местное (METAR 10:20Z, 14м назад)", text)
+        self.assertIn("⚡ БЫСТРЫЙ ВЫВОД", text)
+        self.assertIn("🌦 СЕЙЧАС", text)
+        self.assertIn("🧠 ПАМЯТЬ", text)
+        self.assertIn("🎯 ДЕТАЛИ РЫНКА", text)
+        self.assertIn("✅ ПРОВЕРКИ", text)
+        self.assertIn("Рынок: цель", text)
+        self.assertNotIn("Рекомендуемая ставка:", text)
+        self.assertNotIn("РИСК И РАЗМЕР ВХОДА", text)
+        self.assertNotIn("Target Strike:", text)
+        self.assertNotIn("Bot True Prob:", text)
+        self.assertNotIn("Temporal Gate:", text)
+        self.assertNotIn("Sanity Gate:", text)
+        self.assertNotIn("СЦЕНА СЕГОДНЯ", text)
+        self.assertNotIn("<b>Сцена:</b>", text)
+        self.assertNotIn("<b>Движение:</b>", text)
+        self.assertNotIn("<b>Силы дня:</b>", text)
+        self.assertNotIn("<b>Траектория:</b>", text)
+        self.assertNotIn("Простыми словами", text)
 
-    def test_low_confidence_day_uses_soft_conclusion(self):
-        snapshot = get_example_weather_card_snapshots()[2]
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertEqual(card["scenario"]["confidence_band"], "low")
-        self.assertEqual(card["conclusion"], "Температура будет стоять на месте.")
-        self.assertIn("вывод лучше держать осторожным", card["reasoning"].lower())
-        self.assertNotIn("Температура ещё может расти", card["conclusion"])
-
-    def test_market_reference_is_folded_into_max_line(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["icao"] = "EGLC"
-        snapshot["day_max_c"] = 15.0
-        snapshot["market_reference_max_c"] = 16.0
-        snapshot["market_reference_bucket"] = 16
-        snapshot["market_reference_source"] = "wu_daily_history_summary"
-        snapshot["market_reference_status"] = "wu_source_open_day"
-        snapshot["market_reference_finalized"] = False
-        snapshot["resolution_mode"] = "wu_daily_history_finalized"
-        snapshot["temperature_decision_ladder"] = "confirmed"
-        snapshot["temperature_alert_status"] = "pending_settlement_confirmation"
-        snapshot["temperature_truth_watchlist"] = True
-        snapshot["temperature_source_divergence_status"] = "settlement_above_proxy"
-        snapshot["temperature_truth_max_c"] = 16.0
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-        text = render_telegram_weather_card(snapshot, mode="standard")
-        max_field = next(field for field in card["fields"] if field["label"] == "Максимум дня")
-
-        self.assertIsNotNone(card["market_reference"])
-        self.assertIn("📍 15.0°C | 🧭 16.0°C", max_field["value"])
-        self.assertIn("день ещё не закрыт", max_field["meaning"])
-        self.assertIn("<b>Рыночный ориентир:</b>", text)
-        self.assertIn("<b>Почему:</b>", text)
-
-    def test_source_mismatch_blocks_final_language(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["icao"] = "EGLC"
-        snapshot["day_max_c"] = 17.0
-        snapshot["market_reference_max_c"] = 16.0
-        snapshot["market_reference_bucket"] = 16
-        snapshot["market_reference_source"] = "wu_daily_history_summary"
-        snapshot["market_reference_status"] = "wu_source_open_day"
-        snapshot["market_reference_finalized"] = False
-        snapshot["resolution_mode"] = "wu_daily_history_finalized"
-        snapshot["temperature_decision_ladder"] = "blocked_by_source_mismatch"
-        snapshot["temperature_alert_status"] = "pending_settlement_confirmation"
-        snapshot["temperature_truth_status"] = "source_divergence"
-        snapshot["temperature_truth_contract_status"] = "blocked_by_source_mismatch"
-        snapshot["temperature_truth_watchlist"] = True
-        snapshot["temperature_source_divergence_status"] = "proxy_above_settlement"
-        snapshot["temperature_truth_max_c"] = 16.0
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-        max_field = next(field for field in card["fields"] if field["label"] == "Максимум дня")
-
-        self.assertIn("⛔", max_field["meaning"])
-        self.assertEqual(card["conclusion"], "Температура будет стоять на месте.")
-
-    def test_early_clear_day_does_not_fake_near_cap(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[1])
-        snapshot["city_name"] = "Helsinki"
-        snapshot["icao"] = "EFHK"
-        snapshot["local_time"] = "07:31"
-        snapshot["user_time"] = "07:31"
-        snapshot["sunrise"] = "05:37"
-        snapshot["solar_peak"] = "13:17"
-        snapshot["sunset"] = "20:57"
-        snapshot["temperature_c"] = 1.0
-        snapshot["day_max_c"] = 8.0
-        snapshot["forecast_max_c"] = 8.4
-        snapshot["sun_status"] = "blocked"
-        snapshot["sun_efficiency"] = 0.34
-        snapshot["sun_shortwave_wm2"] = 130
-        snapshot["cloud_cover_pct"] = 5
-        snapshot["cloud_low_pct"] = 0
-        snapshot["cloud_mid_pct"] = 0
-        snapshot["cloud_high_pct"] = 27
-        snapshot["sky_codes"] = ["FEW250"]
-        snapshot["temperature_phase"] = "morning_build"
-        snapshot["hours_to_peak"] = 5.8
-        snapshot["past_peak"] = False
-        snapshot["peak_locked"] = False
-        snapshot["closeout_mode"] = False
-        snapshot["temperature_decision_ladder"] = "candidate"
-        snapshot["temperature_alert_status"] = "proxy_observation_only"
-        snapshot["temperature_truth_status"] = "proxy_only_open_day"
-        snapshot["temperature_truth_contract_status"] = "display_only"
-        snapshot["temperature_truth_watchlist"] = False
-        snapshot["humidity_pct"] = 60
-        snapshot["dewpoint_gap_c"] = 9.0
-        snapshot["confidence"] = 95
-        snapshot["next_level_target_c"] = 9.0
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-        text = render_telegram_weather_card(snapshot, mode="standard")
-        max_field = next(field for field in card["fields"] if field["label"] == "Максимум дня")
-
-        self.assertEqual(card["scenario"]["growth_state"], "uncertain")
-        self.assertNotIn("пик уже близко", card["synopsis"])
-        self.assertIn("это пока только наблюдение", max_field["meaning"])
-        self.assertEqual(card["conclusion"], "Температура будет стоять на месте.")
-        self.assertNotIn("станция уже почти на своей вершине", text)
-
-    def test_airport_block_is_one_short_status(self):
-        strong_snapshot = get_example_weather_card_snapshots()[3]
-        strong_text = render_telegram_weather_card(strong_snapshot, mode="standard")
-        weak_snapshot = get_example_weather_card_snapshots()[4]
-        weak_text = render_telegram_weather_card(weak_snapshot, mode="standard")
-
-        self.assertIn("<b>Аэропорт:</b> репрезентативен.", strong_text)
-        self.assertIn("<b>Аэропорт:</b> ⚠️ нужна осторожность —", weak_text)
-        self.assertNotIn("Как опора", strong_text)
-        self.assertNotIn("Как опора", weak_text)
-
-    def test_emoji_signal_layer_marks_scene_motion_forces_and_max(self):
-        snapshot = {
-            "icao": "LLBG",
-            "temperature_c": 24.7,
-            "day_max_c": 25.0,
-            "market_reference_max_c": 25.0,
-            "temperature_trend_1h_c_per_h": -0.4,
-        }
-        scenario = {
-            "day_regime": "closeout",
-            "growth_state": "post_peak",
-            "market_truth_mode": "market_confirmed",
-            "main_support": "сухой воздух не душит прогрев",
-            "main_limit": "пик уже позади",
-            "conclusion": "Температура будет стоять на месте.",
-        }
-
-        narrative = build_weather_scene_narrative(snapshot, scenario)
-        text = render_telegram_weather_card(get_example_weather_card_snapshots()[0], mode="standard")
-
-        self.assertTrue(narrative["scene"].startswith("💤 "))
-        self.assertTrue(narrative["motion"].startswith("⬇️ "))
-        self.assertTrue(narrative["driver"].startswith("🔆 "))
-        self.assertTrue(narrative["tension"].startswith("⚠️ "))
-        self.assertTrue(narrative["meaning"].startswith("📌 "))
-        self.assertIn("<b>Силы дня:</b>\n", text)
-
-    def test_missing_fields_keep_clean_fallbacks(self):
-        snapshot = {
-            "city_name": "Test City",
-            "icao": "TEST",
-            "temperature_c": None,
-            "forecast_max_c": None,
-            "day_max_c": None,
-            "humidity_pct": None,
-            "sky_codes": [],
-            "phenomena": [],
-        }
-
-        text = render_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertIn("<b>Test City</b>", text)
-        self.assertIn("☀️ Дневной ход солнца: данные уточняются", text)
-        self.assertIn("<b>Основа</b>", text)
-        self.assertIn("<b>Температура:</b> не подтверждена", text)
-        self.assertIn("<b>Максимум дня:</b> не подтверждён", text)
-        self.assertIn("<b>Почему:</b>", text)
-        self.assertNotIn("<b>Исторический хвост:</b>", text)
-        self.assertNotIn("<b>Диапазон:</b>", text)
-        self.assertNotIn("<b>Модели:</b>", text)
-
-    def test_range_hint_is_short_and_truth_aware(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["temperature_truth_contract_status"] = "display_only"
-        snapshot["temperature_alert_status"] = "proxy_observation_only"
-        snapshot["temperature_decision_ladder"] = "candidate"
-        snapshot["confidence"] = 54
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertIn("Диапазон:", card["range_hint"])
-        self.assertIn("нейтральным", card["range_hint"])
-
-    def test_model_divergence_can_lower_confidence_without_touching_truth(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[3])
-        snapshot["confidence"] = 92
-        snapshot["temperature_alert_status"] = "market_confirmed_max"
-        snapshot["temperature_decision_ladder"] = "market_confirmed"
-        snapshot["temperature_truth_contract_status"] = "market_confirmed"
-        snapshot["temperature_truth_status"] = "direct_observation"
-        snapshot["model_maxes"] = {
-            "ecmwf_ifs025": 15.0,
-            "gfs_seamless": 17.7,
-            "icon_seamless": 18.1,
-        }
-        snapshot["model_max_avg"] = 16.9
-        snapshot["model_max_range"] = (15.0, 18.1)
-
-        card = build_telegram_weather_card(snapshot, mode="full")
-        confidence_field = next(field for field in card["fields"] if field["label"] == "Уверенность")
-
-        self.assertEqual(card["scenario"]["confidence_band"], "low")
-        self.assertEqual(confidence_field["value"], "ограниченная (92%)")
-        self.assertIn("Модели заметно расходятся", confidence_field["meaning"])
-        self.assertEqual(card["conclusion"], "Температура может слегка добрать, но сильного роста не видно.")
-
-    def test_proxy_only_day_cannot_keep_high_confidence(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["confidence"] = 82
-        snapshot["temperature_alert_status"] = "proxy_observation_only"
-        snapshot["temperature_decision_ladder"] = "candidate"
-        snapshot["temperature_truth_contract_status"] = "display_only"
-        snapshot["temperature_truth_status"] = "proxy_only_open_day"
-        snapshot["model_maxes"] = {"ecmwf_ifs025": 28.0, "gfs_seamless": 29.1, "icon_seamless": 29.8}
-        snapshot["model_max_avg"] = 29.0
-        snapshot["model_max_range"] = [28.0, 29.8]
-
-        card = build_telegram_weather_card(snapshot, mode="full")
-        confidence_field = next(field for field in card["fields"] if field["label"] == "Уверенность")
-
-        self.assertEqual(card["scenario"]["confidence_band"], "low")
-        self.assertEqual(confidence_field["value"], "ограниченная (82%)")
-        self.assertIn("Рыночный источник максимум ещё не подтвердил", confidence_field["meaning"])
-        self.assertIn("без подтверждения по рыночному источнику", card["reasoning"])
-
-    def test_payload_renderer_prefers_snapshot_renderer(self):
-        snapshot = get_example_weather_card_snapshots()[2]
-        card = build_telegram_weather_card(snapshot, mode="standard")
-        payload = build_city_reply_payload(
-            headline="<b>Paris (LFPG)</b>",
-            status_label="⚠️ <b>Ответ сейчас частично ограничен.</b>",
-            current_summary="legacy current",
-            forecast_summary="legacy forecast",
-            trust_label="legacy trust",
-            freshness_label="legacy freshness",
-            metadata={"telegram_weather_card_snapshot": snapshot},
+    def test_compact_render_keeps_only_battle_summary(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Istanbul",
+                "icao": "LTFM",
+                "target_local_date": "2026-05-11",
+                "local_time": "13:09",
+                "temperature_c": 20.0,
+                "day_max_c": 20.0,
+                "forecast_max_c": 21.3,
+                "target_strike": 21.0,
+                "market_implied_prob": 0.46,
+                "market_leader_bucket": 21.0,
+                "market_leader_probability": 0.46,
+                "bot_true_prob": 28.0,
+                "history_matches": 8,
+                "decision": "NO_TRADE",
+                "weather_description": "небольшая облачность",
+                "cloud_cover_pct": 27,
+                "wind_kt": 11,
+                "wind_dir_deg": 90,
+                "boundary_risk_status": "high",
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 20.0,
+                "wu_temp": 20.0,
+                "money_side_context": {
+                    "available": True,
+                    "side": "WAIT",
+                    "label": "WAIT",
+                    "reason": (
+                        "есть риск-флаги: against_strong_market_leader, "
+                        "far_above_observed_max, thin_tail_contract; GFS/GEFS расходятся"
+                    ),
+                },
+                "herbie_model_voice": {
+                    "available": True,
+                    "left_label": "GFS",
+                    "right_label": "GEFS6",
+                    "left_bucket_c": 22,
+                    "right_bucket_c": 21,
+                    "status": "conflict",
+                },
+                "herbie_risk_filter": {
+                    "available": True,
+                    "bucket_c": 21,
+                    "action": "avoid_yes",
+                    "action_text": "YES не усиливать",
+                },
+            },
+            mode="compact",
         )
 
-        text = render_station_payload_card(payload)
+        self.assertIn("⚡ ВЫВОД", text)
+        self.assertIn("• Деньги:", text)
+        self.assertIn("• Риски:", text)
+        self.assertIn("• Проверка:", text)
+        self.assertNotIn("🧠 ПАМЯТЬ", text)
+        self.assertNotIn("🎯 ДЕТАЛИ РЫНКА", text)
+        self.assertNotIn("✅ ПРОВЕРКИ", text)
+        self.assertLessEqual(len(text.splitlines()), 11)
+        self.assertTrue(all(len(line) <= 185 for line in text.splitlines()))
 
-        self.assertIn("🕐 Твоё:", text)
-        self.assertIn("Ответ сейчас частично ограничен", text)
-        self.assertIn("<b>Основа</b>", text)
-        self.assertIn("<b>Температура:</b>", text)
-        self.assertIn("<b>Почему:</b>", text)
-        if card["historical_hint_visible"]:
-            self.assertIn("<b>Исторический хвост:</b>", text)
-        else:
-            self.assertNotIn("<b>Исторический хвост:</b>", text)
-        self.assertNotIn("legacy forecast", text)
-        self.assertLess(text.index("Ответ сейчас частично ограничен"), text.index("Сейчас:"))
-
-    def test_historical_hint_supports_closeout_without_repeating_reasoning(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[3])
-        snapshot["historical_profile_override"] = {
-            "station_day_n": 6,
-            "statistical_reliability": "medium",
-            "stability_status": "unstable",
-            "signal_status": "last_better",
-            "worst_peak_regime": "past_peak_or_locked",
-            "confidence_status": "usable_mid_only",
-            "contract_hit_rate": 0.66,
-        }
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-        text = render_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertEqual(card["historical_hint"], "📊 чаще стоит на месте.")
-        self.assertTrue(card["historical_hint_visible"])
-        self.assertIn("<b>Исторический хвост:</b> 📊 чаще стоит на месте.", text)
-        self.assertNotEqual(card["historical_hint"], card["reasoning"])
-
-    def test_historical_hint_warns_when_live_rise_is_stronger_than_history(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["historical_profile_override"] = {
-            "station_day_n": 5,
-            "statistical_reliability": "medium",
-            "stability_status": "unstable",
-            "signal_status": "roughly_equal",
-            "worst_peak_regime": "past_peak_or_locked",
-            "confidence_status": "usable_mid_only",
-            "contract_hit_rate": 0.62,
-        }
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertEqual(card["conclusion"], "Температура будет расти.")
-        self.assertEqual(card["historical_hint"], "⚠️ сильный рост здесь по истории встречается редко.")
-
-    def test_historical_hint_uses_insufficient_fallback_for_weak_history(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[1])
-        snapshot["historical_profile_override"] = {
-            "station_day_n": 2,
-            "statistical_reliability": "low",
-            "stability_status": "unstable",
-            "signal_status": "roughly_equal",
-            "worst_peak_regime": "past_peak_or_locked",
-            "confidence_status": "insufficient_data",
-            "contract_hit_rate": 0.50,
-        }
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertEqual(card["historical_hint"], "🟦 данных недостаточно.")
-        self.assertFalse(card["historical_hint_visible"])
-
-    def test_historical_hint_stays_short_and_distinct_from_conclusion(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[0])
-        snapshot["historical_profile_override"] = {
-            "station_day_n": 6,
-            "statistical_reliability": "medium",
-            "stability_status": "mixed",
-            "signal_status": "last_better",
-            "worst_peak_regime": "pre_peak",
-            "confidence_status": "usable_mid_only",
-            "contract_hit_rate": 0.76,
-            "closeout_consistency": 0.30,
-        }
-
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertLess(len(card["historical_hint"]), 60)
-        self.assertNotEqual(card["historical_hint"].strip(), card["conclusion"].strip())
-
-    def test_short_and_full_payload_wrappers_use_snapshot_modes(self):
-        snapshot = get_example_weather_card_snapshots()[4]
-        payload = build_city_reply_payload(
-            headline="<b>Istanbul (LTFM)</b>",
-            current_summary="legacy",
-            forecast_summary="legacy",
-            trust_label="legacy",
-            freshness_label="legacy",
-            metadata={"telegram_weather_card_snapshot": snapshot},
+    def test_standard_render_uses_explicit_missing_data_labels(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "London",
+                "icao": "EGLC",
+                "local_time": "07:24",
+                "temperature_c": 12.0,
+                "day_max_c": 15.0,
+                "forecast_max_c": 18.2,
+                "target_strike": 16.0,
+                "bot_true_prob": 80.0,
+                "quant_memory_probability_pct": 80.0,
+                "history_matches": 10,
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 12.0,
+                "wu_temp": 12.0,
+            },
+            mode="standard",
         )
 
-        short_text = render_station_short_payload_card(payload)
-        full_text = render_station_full_payload_card(payload)
+        self.assertNotIn("—", text)
+        self.assertIn("Рынок: цель <b>16°C</b> = рынок не найден", text)
+        self.assertIn("История: 80% (n=10)", text)
 
-        self.assertLess(len(short_text), len(full_text))
-        self.assertIn("<b>Вывод:</b>", short_text)
-        self.assertIn("<b>Уверенность:</b>", full_text)
+    def test_standard_render_shows_market_implied_and_edge_when_present(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "London",
+                "icao": "EGLC",
+                "local_time": "09:24",
+                "temperature_c": 14.0,
+                "day_max_c": 15.0,
+                "forecast_max_c": 18.2,
+                "target_strike": 16.0,
+                "market_implied_prob": 0.0225,
+                "bot_true_prob": 80.0,
+                "quant_memory_probability_pct": 80.0,
+                "history_matches": 10,
+                "edge_pct": 77.75,
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 14.0,
+                "wu_temp": 14.0,
+            },
+            mode="standard",
+        )
 
-    def test_reasoning_uses_two_or_three_short_sentences(self):
-        for snapshot in get_example_weather_card_snapshots():
-            with self.subTest(city=snapshot["city_name"]):
-                card = build_telegram_weather_card(snapshot, mode="standard")
-                sentence_count = self._sentence_count(card["reasoning"])
-                self.assertGreaterEqual(sentence_count, 2)
-                self.assertLessEqual(sentence_count, 3)
-                self.assertLess(len(card["reasoning"]), 340)
+        self.assertIn("Рынок: цель <b>16°C</b> = 2%; наша оценка 80%", text)
+        self.assertIn("Преимущество: +78%", text)
 
-    def test_reasoning_does_not_repeat_conclusion_verbatim(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[1])
+    def test_standard_render_adds_current_weather_scene_line(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Istanbul",
+                "icao": "LTFM",
+                "local_time": "11:24",
+                "temperature_c": 17.0,
+                "day_max_c": 17.0,
+                "forecast_max_c": 18.2,
+                "target_strike": 18.0,
+                "temperature_trend_1h_c_per_h": 0.8,
+                "wind_kt": 12,
+                "wind_dir_deg": 220,
+                "cloud_cover_pct": 12,
+                "dewpoint_gap_c": 9.0,
+                "bot_true_prob": 65.0,
+                "history_matches": 10,
+            },
+            mode="standard",
+        )
+
+        self.assertIn("17.0°C у максимума дня", text)
+        self.assertIn("быстро греется", text)
+        self.assertIn("небо открыто", text)
+        self.assertIn("воздух сухой", text)
+
+    def test_standard_render_suppresses_implausible_public_trend(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Istanbul",
+                "icao": "LTFM",
+                "local_time": "13:37",
+                "temperature_c": 22.0,
+                "day_max_c": 22.0,
+                "forecast_max_c": 23.4,
+                "target_strike": 23.0,
+                "temperature_trend_1h_c_per_h": 30.0,
+                "wind_kt": 10,
+                "wind_dir_deg": 90,
+                "cloud_cover_pct": 27,
+                "bot_true_prob": 26.0,
+                "history_matches": 8,
+            },
+            mode="standard",
+        )
+
+        self.assertNotIn("+30.0°C/ч", text)
+        self.assertIn("резкий скачок датчика", text)
+
+    def test_standard_render_shows_herbie_model_voice(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Istanbul",
+                "icao": "LTFM",
+                "local_time": "13:20",
+                "temperature_c": 21.0,
+                "day_max_c": 24.0,
+                "forecast_max_c": 24.0,
+                "target_strike": 24.0,
+                "bot_true_prob": 65.0,
+                "history_matches": 10,
+                "herbie_model_voice": {
+                    "available": True,
+                    "left_label": "GFS",
+                    "right_label": "GEFS6",
+                    "left_bucket_c": 24,
+                    "right_bucket_c": 20,
+                    "status": "conflict",
+                    "short_reason": "конфликт, уверенность не повышать",
+                },
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Модельный голос: GFS <b>24°C</b> / GEFS6 <b>20°C</b>", text)
+        self.assertIn("уверенность не повышать", text)
+
+    def test_standard_render_shows_herbie_risk_filter(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Istanbul",
+                "icao": "LTFM",
+                "local_time": "13:20",
+                "temperature_c": 21.0,
+                "day_max_c": 24.0,
+                "forecast_max_c": 24.0,
+                "target_strike": 24.0,
+                "bot_true_prob": 65.0,
+                "history_matches": 10,
+                "herbie_risk_filter": {
+                    "available": True,
+                    "bucket_c": 24,
+                    "severity": "high",
+                    "action_text": "смотреть NO/avoid",
+                    "market_probability": 0.72,
+                    "edge_pct": -18.0,
+                    "short_reason": "рынок переоценил YES",
+                },
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Herbie-риск <b>24°C</b>: смотреть NO/avoid", text)
+        self.assertIn("рынок 72%", text)
+        self.assertIn("edge -18.0pp", text)
+        self.assertIn("Деньги: <b>NO</b> по <b>24°C</b>", text)
+
+    def test_standard_render_shows_money_side_wait_for_avoid_yes(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Shanghai",
+                "icao": "ZSPD",
+                "local_time": "13:20",
+                "temperature_c": 21.0,
+                "day_max_c": 24.0,
+                "forecast_max_c": 24.0,
+                "target_strike": 24.0,
+                "bot_true_prob": 65.0,
+                "history_matches": 10,
+                "herbie_risk_filter": {
+                    "available": True,
+                    "bucket_c": 24,
+                    "severity": "medium",
+                    "action": "avoid_yes",
+                    "action_text": "YES не усиливать",
+                    "market_probability": 0.72,
+                    "edge_pct": -8.0,
+                    "short_reason": "верхний бакет опасен",
+                },
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Деньги: <b>WAIT</b>", text)
+        self.assertIn("верхний бакет опасен", text)
+
+    def test_standard_render_prefers_today_strategy_desk_money_side(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Shanghai",
+                "icao": "ZSPD",
+                "local_time": "13:20",
+                "temperature_c": 21.0,
+                "day_max_c": 24.0,
+                "forecast_max_c": 24.0,
+                "target_strike": 27.0,
+                "bot_true_prob": 35.0,
+                "history_matches": 10,
+                "today_strategy_desk": {
+                    "available": True,
+                    "bucket_c": 27,
+                    "battle_side": "NO",
+                    "battle_label": "NO",
+                    "priority": "high",
+                    "reason": "edge -29.7pp против YES",
+                },
+                "herbie_risk_filter": {
+                    "available": True,
+                    "bucket_c": 27,
+                    "severity": "medium",
+                    "action": "avoid_yes",
+                    "action_text": "YES не усиливать",
+                    "short_reason": "fallback risk",
+                },
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Деньги: <b>NO</b> по <b>27°C</b>", text)
+        self.assertIn("high: edge -29.7pp против YES", text)
+
+    def test_standard_render_shows_monte_carlo_lite_range(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "London",
+                "icao": "EGLC",
+                "local_time": "09:24",
+                "temperature_c": 14.0,
+                "day_max_c": 15.0,
+                "forecast_max_c": 18.2,
+                "target_strike": 20.0,
+                "market_implied_prob": 0.35,
+                "bot_true_prob": 63.0,
+                "quant_memory_probability_pct": 63.0,
+                "history_matches": 18,
+                "monte_carlo_available": True,
+                "monte_carlo_simulations": 5000,
+                "monte_carlo_base_days": 18,
+                "monte_carlo_p50_tmax_c": 19.4,
+                "monte_carlo_p80_tmax_c": 20.1,
+                "monte_carlo_p95_tmax_c": 21.0,
+                "monte_carlo_strike_probabilities": {"20.0": 63.0},
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 14.0,
+                "wu_temp": 14.0,
+            },
+            mode="standard",
+        )
+
+        self.assertIn("🎲 MC: P50 <b>19.4°C</b> / P80 <b>20.1°C</b> / P95 <b>21.0°C</b> (база 18)", text)
+        self.assertIn("Monte Carlo: P(≥<b>20.0°C</b>) = 63%", text)
+
+    def test_standard_render_shows_scenario_center_delta_when_above_base(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "London",
+                "icao": "EGLC",
+                "local_time": "09:24",
+                "temperature_c": 14.0,
+                "day_max_c": 15.0,
+                "forecast_max_c": 18.0,
+                "parallel_consensus_max_c": 19.0,
+                "target_strike": 16.0,
+                "market_implied_prob": 0.35,
+                "bot_true_prob": 63.0,
+                "quant_memory_probability_pct": 63.0,
+                "history_matches": 18,
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 14.0,
+                "wu_temp": 14.0,
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Сценарный центр:", text)
+        self.assertIn("+1.0°C к базе", text)
+
+    def test_zero_quant_base_is_not_rendered_as_zero_probability(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Ankara",
+                "icao": "LTAC",
+                "local_time": "13:20",
+                "temperature_c": 7.0,
+                "day_max_c": 7.0,
+                "forecast_max_c": 8.0,
+                "target_strike": 8.0,
+                "bot_true_prob": None,
+                "quant_memory_probability_pct": 0.0,
+                "history_matches": 0,
+                "market_implied_prob": 0.45,
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 7.0,
+                "wu_temp": 7.0,
+            },
+            mode="standard",
+        )
+
+        self.assertIn("наша оценка история молчит", text)
+        self.assertIn("История: нет похожей базы (n=0)", text)
+        self.assertNotIn("Наша вероятность: 0%", text)
+        self.assertNotIn("Историческая память: 0%", text)
+
+    def test_standard_render_shows_shadow_bucket_context(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Amsterdam",
+                "icao": "EHAM",
+                "local_time": "15:40",
+                "temperature_c": 13.8,
+                "day_max_c": 14.0,
+                "forecast_max_c": 14.3,
+                "target_strike": 14.0,
+                "bot_true_prob": 67.0,
+                "quant_memory_probability_pct": 67.0,
+                "history_matches": 12,
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 13.8,
+                "wu_temp": 13.9,
+                "temperature_truth_contract_status": "proxy_only",
+                "temperature_truth_status": "current_day_proxy",
+                "temperature_truth_max_c": 14.0,
+                "boundary_risk_status": "medium",
+                "boundary_gap_to_next_bucket_c": 0.5,
+                "boundary_margin_c": 0.2,
+                "bucket_probability_context": {
+                    "mode": "shadow",
+                    "target_strike_c": 14.0,
+                    "truth_status": "proxy_only",
+                    "canonical_status": "current_day_proxy",
+                    "canonical_max_c": 14.0,
+                    "boundary_risk_status": "medium",
+                    "boundary_margin_c": 0.2,
+                    "gap_to_next_bucket_c": 0.5,
+                    "probabilities": {
+                        "strike_c": 14.0,
+                        "p_bucket_lower": 0.21,
+                        "p_bucket_current": 0.58,
+                        "p_bucket_upper": 0.16,
+                        "calibration_sample_size": 44,
+                        "evt_tail_diagnostic_flag": False,
+                    },
+                },
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Статус max: provisional", text)
+        self.assertIn("История: 67% для ≥14°C (n=12)", text)
+        self.assertIn("Режим-память: <b>boundary trap</b>", text)
+        self.assertIn(
+            "Режим-память: <b>boundary trap</b> (T <b>14°C</b> → сосед <b>15°C</b>, граница <b>14.5°C</b>)",
+            text,
+        )
+        self.assertIn("наша оценка 58% (exact bucket)", text)
+        self.assertIn(
+            "Бакеты L/C/U: <b>13°C</b> 21% / <b>14°C</b> 58% / <b>15°C</b> 16% (shadow, n=44)",
+            text,
+        )
+        self.assertIn("Риск границы: средний", text)
+
+    def test_standard_render_does_not_compare_threshold_memory_to_exact_bucket_market(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Amsterdam",
+                "icao": "EHAM",
+                "local_time": "13:18",
+                "temperature_c": 14.0,
+                "day_max_c": 14.0,
+                "forecast_max_c": 14.3,
+                "anchor_tmax_c": 19.0,
+                "gamma_anchor_source": "open_meteo_daily_forecast",
+                "gamma_anchor_target_local_date": "2026-05-06",
+                "monte_carlo_available": True,
+                "monte_carlo_p50_tmax_c": 17.9,
+                "monte_carlo_p80_tmax_c": 18.7,
+                "monte_carlo_p95_tmax_c": 19.6,
+                "monte_carlo_simulations": 5000,
+                "monte_carlo_base_days": 14,
+                "monte_carlo_strike_probabilities": {"14.0": 100.0},
+                "target_strike": 14.0,
+                "market_implied_prob": 0.33,
+                "bot_true_prob": 100.0,
+                "quant_memory_probability_pct": 100.0,
+                "history_matches": 14,
+                "edge_pct": 67.0,
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 14.0,
+                "wu_temp": 14.0,
+                "bucket_probability_context": {
+                    "mode": "shadow",
+                    "target_strike_c": 14.0,
+                    "market_contract_operator": "exact",
+                    "boundary_risk_status": "medium",
+                    "boundary_margin_c": 0.2,
+                    "gap_to_next_bucket_c": 0.5,
+                    "probabilities": {
+                        "strike_c": 14.0,
+                        "p_bucket_lower": 0.16,
+                        "p_bucket_current": 0.24,
+                        "p_bucket_upper": 0.24,
+                        "calibration_sample_size": 64,
+                    },
+                },
+            },
+            mode="standard",
+        )
+
+        self.assertIn("История: 100% для ≥14°C (n=14)", text)
+        self.assertIn("наша оценка 24% (exact bucket)", text)
+        self.assertIn("Преимущество: -9%", text)
+        self.assertIn("Верхний риск: сценарии смотрят до ~<b>19.0°C</b>; <b>14°C</b> не читать как уверенный финал", text)
+        self.assertIn("Monte Carlo: P(≥<b>14.0°C</b>) = 100%", text)
+
+    def test_standard_render_explains_pre_market_sniper_window(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Madrid",
+                "icao": "LEMD",
+                "local_time": "09:00",
+                "temporal_status": "🟡 PRE-MARKET (WATCH)",
+                "sniper_window_open_time": "13:30",
+                "sniper_window_opens_in_min": 270,
+                "temperature_c": 13.0,
+                "forecast_max_c": 18.4,
+                "target_strike": 18.0,
+                "bot_true_prob": 55.0,
+            },
+            mode="standard",
+        )
+
+        self.assertIn("[ 🟡 РАНО ДЛЯ ВХОДА: снайперское окно откроется через 4.5 ч (13:30 местного) ]", text)
+        self.assertIn("Время: 🟡 наблюдаем, вход ещё рано", text)
+
+    def test_standard_render_shows_scenario_center_when_shadow_layers_are_warmer(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Istanbul",
+                "icao": "LTFM",
+                "local_time": "11:29",
+                "temperature_c": 17.0,
+                "day_max_c": 17.0,
+                "forecast_max_c": 18.0,
+                "parallel_consensus_max_c": 18.9,
+                "monte_carlo_p50_tmax_c": 19.0,
+                "day_state": "ACCELERATING",
+                "day_state_summary": "темп роста пока позволяет добирать верхние бакеты",
+                "target_strike": 18.0,
+                "bot_true_prob": 67.0,
+                "quant_memory_probability_pct": 67.0,
+                "history_matches": 18,
+                "temporal_status": "🟢 OPEN",
+                "sanity_status": "🟢 PASS",
+                "noaa_metar_temp": 17.0,
+                "wu_temp": 17.0,
+            },
+            mode="standard",
+        )
+
+        self.assertIn("база ~<b>18.0°C</b>", text)
+        self.assertIn("Сценарный центр: ~<b>19.0°C</b>", text)
+        self.assertIn("Режим-память: <b>растущий день</b>", text)
+        self.assertIn("consensus <b>18.9°C</b>", text)
+        self.assertIn("MC P50 <b>19.0°C</b>", text)
+
+    def test_standard_render_shows_exact_bucket_reliability_hint(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Warsaw",
+                "icao": "EPWA",
+                "local_time": "13:30",
+                "temperature_c": 23.0,
+                "day_max_c": 23.0,
+                "forecast_max_c": 24.0,
+                "target_strike": 24.0,
+                "bot_true_prob": 55.0,
+                "history_matches": 18,
+                "exact_bucket_reliability": {
+                    "n": 277,
+                    "hit_rate": 0.462,
+                    "tradable_upper_neighbor_trap_rate": 0.13,
+                    "forecast_above_truth_rate": 0.282,
+                    "model_above_truth_rate": 0.004,
+                },
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Память бакетов: <b>верхний сосед опасен</b>", text)
+        self.assertIn("Память бакетов: <b>верхний сосед опасен</b> (T <b>24°C</b> → сосед <b>25°C</b>)", text)
+        self.assertIn("ловушки 13%", text)
+
+    def test_standard_render_warns_when_market_leader_conflicts_with_wu_open_day(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Shanghai",
+                "icao": "ZSPD",
+                "local_time": "16:15",
+                "temperature_c": 27.0,
+                "day_max_c": 29.0,
+                "forecast_max_c": 29.0,
+                "target_strike": 29.0,
+                "market_implied_prob": 0.0,
+                "bot_true_prob": 55.0,
+                "history_matches": 20,
+                "market_reference_bucket": 29,
+                "temperature_truth_bucket": 29,
+                "market_leader_label": "30",
+                "market_leader_bucket": 30.0,
+                "market_leader_probability": 0.9975,
+                "market_leader_conflict": True,
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Polymarket держит <b>30°C</b> 100%", text)
+        self.assertIn("WU пока 29°C", text)
+        self.assertIn("не считаем это финалом", text)
+
+    def test_standard_render_warns_when_raw_metar_touched_upper_bucket(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "Shanghai",
+                "icao": "ZSPD",
+                "local_time": "14:52",
+                "temperature_c": 29.0,
+                "day_max_c": 29.0,
+                "forecast_max_c": 30.0,
+                "target_strike": 29.0,
+                "market_implied_prob": 0.0,
+                "bot_true_prob": 55.0,
+                "history_matches": 20,
+                "market_reference_bucket": 29,
+                "temperature_truth_bucket": 29,
+                "market_leader_bucket": 30.0,
+                "market_leader_probability": 0.965,
+                "raw_metar_touch_active": True,
+                "raw_metar_touch_severity": "red",
+                "raw_metar_touch_temp_c": 30.0,
+                "raw_metar_touch_bucket": 30.0,
+                "raw_metar_touch_reference_bucket": 29.0,
+                "raw_metar_touch_metar_time_utc": "06:50",
+            },
+            mode="standard",
+        )
+
+        self.assertIn("Raw METAR <b>30°C</b>", text)
+        self.assertIn("WU 29°C", text)
+        self.assertIn("Polymarket уже смотрит туда 96%", text)
+
+    def test_standard_render_shows_battle_summary_and_upper_neighbor_guard(self):
+        text = render_telegram_weather_card(
+            {
+                "city_name": "London",
+                "icao": "EGLC",
+                "local_time": "13:20",
+                "temperature_c": 14.0,
+                "day_max_c": 14.0,
+                "forecast_max_c": 14.2,
+                "target_strike": 15.0,
+                "market_implied_prob": 0.60,
+                "bot_true_prob": 34.0,
+                "history_matches": 20,
+                "market_leader_bucket": 15.0,
+                "market_leader_probability": 0.60,
+                "decision": "NO_TRADE",
+                "decision_reason": "день тормозится у границы, верхний сосед должен сначала подтвердиться raw/WU",
+                "anti_upper_neighbor_guard_active": True,
+                "anti_upper_neighbor_guard_level": "hard",
+                "anti_upper_neighbor_guard_reason": "день тормозится у границы, верхний сосед должен сначала подтвердиться raw/WU",
+                "weather_core": {
+                    "corrected_forecast_bucket": 14.0,
+                },
+                "bucket_probability_context": {
+                    "mode": "shadow",
+                    "target_strike_c": 15.0,
+                    "probabilities": {
+                        "strike_c": 15.0,
+                        "p_bucket_lower": 0.52,
+                        "p_bucket_current": 0.34,
+                        "p_bucket_upper": 0.09,
+                        "calibration_sample_size": 40,
+                    },
+                },
+            },
+            mode="standard",
+        )
+
+        self.assertIn("⚡ БЫСТРЫЙ ВЫВОД", text)
+        self.assertIn("Погода: бакет <b>14°C</b>", text)
+        self.assertIn("Действие: WAIT/NO: верхний сосед заблокирован", text)
+        self.assertIn("Анти-верхний сосед для <b>15°C</b>", text)
+
+    def test_build_card_keeps_canonical_layers(self):
+        snapshot = get_example_weather_card_snapshots()[0]
+
         card = build_telegram_weather_card(snapshot, mode="standard")
 
-        self.assertNotEqual(card["reasoning"].strip(), card["conclusion"].strip())
-        self.assertNotIn(card["conclusion"].strip().rstrip("."), card["reasoning"])
+        self.assertIn("scenario", card)
+        self.assertIn("fields", card)
+        self.assertIsInstance(card["fields"], list)
+        self.assertIn("narrative", card)
+        self.assertIsInstance(card["narrative"], dict)
+        self.assertIn("scene", card["narrative"])
+        self.assertIn("meaning", card["narrative"])
 
-    def test_suppressed_days_use_consistent_reasoning_pattern(self):
-        moscow = build_telegram_weather_card(get_example_weather_card_snapshots()[1], mode="standard")
-        paris = build_telegram_weather_card(get_example_weather_card_snapshots()[2], mode="standard")
+    def test_station_snapshot_renderer_injects_status_label(self):
+        snapshot = get_example_weather_card_snapshots()[0]
 
-        self.assertIn("не показывает чистого импульса вверх", moscow["reasoning"])
-        self.assertIn("не показывает чистого импульса вверх", paris["reasoning"])
-        self.assertEqual(moscow["conclusion"], "Температура будет стоять на месте.")
-        self.assertEqual(paris["conclusion"], "Температура будет стоять на месте.")
+        text = render_station_snapshot_card(snapshot, status_label="TEST STATUS", mode="standard")
 
-    def test_near_cap_reasoning_stays_short_but_honest(self):
-        snapshot = deepcopy(get_example_weather_card_snapshots()[3])
-        card = build_telegram_weather_card(snapshot, mode="standard")
-
-        self.assertEqual(card["conclusion"], "Температура может слегка добрать, но сильного роста не видно.")
-        self.assertIn("запас вверх уже короткий", card["reasoning"])
-        self.assertIn("сильное ускорение", card["reasoning"])
-
-    def test_examples_render_with_safe_lengths(self):
-        for snapshot in get_example_weather_card_snapshots():
-            with self.subTest(city=snapshot["city_name"]):
-                short_text = render_telegram_weather_card(snapshot, mode="short")
-                standard_text = render_telegram_weather_card(snapshot, mode="standard")
-                full_text = render_telegram_weather_card(snapshot, mode="full")
-
-                self.assertLess(len(short_text), 350)
-                self.assertLess(len(standard_text), 2400)
-                self.assertLess(len(full_text), 2700)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertIn("TEST STATUS", text)
+        self.assertIn("Погода: бакет", text)

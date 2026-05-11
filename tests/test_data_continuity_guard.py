@@ -33,7 +33,7 @@ class DataContinuityGuardTests(unittest.TestCase):
         forecast = {"timestamp": "2026-04-29T08:00:00+00:00", "stations": {"EGLC": {"max": 17}}}
         day_state = {"date": "2026-04-29", "market_open": True}
         self._write_json(root / "forecast_history.json", forecast)
-        self._write_json(root / "day_state.json", day_state)
+        self._write_json(root / "data/day_state.json", day_state)
         self._append_jsonl(root / "data/forecasts/forecast_history.jsonl", [forecast])
         self._append_jsonl(root / "data/state/day_state.jsonl", [day_state])
         self._append_jsonl(

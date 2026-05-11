@@ -1,7 +1,7 @@
 import hashlib
 import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Dict, Optional
 from zoneinfo import ZoneInfo
@@ -17,6 +17,8 @@ LTAC_STATION_LABEL = "LTAC Ankara"
 LTAC_CURRENT_DIR = BASE_DIR / "data" / "ltac" / "current"
 LTAC_CANONICAL_PUBLISHED_PATH = BASE_DIR / "data" / "live" / "ltac_published_result.json"
 LTAC_PUBLISHED_INPUT_PATH = BASE_DIR / "data" / "live" / "latest_forecast_input.json"
+_LTAC_FORECAST_DATE_MISMATCH_LOG_INTERVAL = timedelta(hours=1)
+_LAST_FORECAST_DATE_MISMATCH_LOG_AT: Dict[str, datetime] = {}
 
 
 def _target_date(target_date: Optional[date] = None) -> date:
@@ -221,6 +223,14 @@ def _build_stale_day_snapshot(payload: Dict, source_path: Path, requested_day: s
 
 
 def _log_snapshot(snapshot: Dict) -> None:
+    error_reason = str(snapshot.get("error_reason") or "-")
+    if error_reason.startswith("forecast_date_mismatch:"):
+        now = datetime.now(LTAC_TZ)
+        last_logged = _LAST_FORECAST_DATE_MISMATCH_LOG_AT.get(error_reason)
+        if last_logged is not None and now - last_logged < _LTAC_FORECAST_DATE_MISMATCH_LOG_INTERVAL:
+            return
+        _LAST_FORECAST_DATE_MISMATCH_LOG_AT[error_reason] = now
+
     severity = snapshot.get("status_severity", "info").upper()
     log_event(
         "LTACProvider",
@@ -230,7 +240,7 @@ def _log_snapshot(snapshot: Dict) -> None:
         f"legacy_fallback_used={str(bool(snapshot.get('legacy_fallback_used'))).lower()} "
         f"model_version={snapshot['model_version'] or '-'} "
         f"fallback_used={str(snapshot['fallback_used']).lower()} "
-        f"error_reason={snapshot['error_reason'] or '-'}",
+        f"error_reason={error_reason}",
     )
 
 

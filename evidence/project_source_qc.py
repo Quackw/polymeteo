@@ -21,6 +21,18 @@ def _safe_int(value) -> Optional[int]:
         return None
 
 
+def _valid_model_maxes(state_row: Dict) -> Dict[str, float]:
+    model_maxes = state_row.get("model_maxes")
+    if not isinstance(model_maxes, dict):
+        return {}
+    valid: Dict[str, float] = {}
+    for name, value in model_maxes.items():
+        parsed = _safe_float(value)
+        if parsed is not None:
+            valid[str(name)] = parsed
+    return valid
+
+
 def _clamp01(value: float) -> float:
     return max(0.0, min(1.0, round(float(value), 3)))
 
@@ -181,6 +193,10 @@ def build_source_qc_contract(
     metar_age_min = _safe_int(state_row.get("metar_age_min"))
     forecast_age_min = _parse_timestamp_to_age_minutes(state_row.get("forecast_loaded_at"), now_utc=now_utc)
     model_cycle_age_min = _parse_timestamp_to_age_minutes(state_row.get("model_cycle_updated_at"), now_utc=now_utc)
+    primary_forecast_loaded = bool(state_row.get("forecast_full") is not None)
+    valid_model_maxes = _valid_model_maxes(state_row)
+    ensemble_loaded = bool(valid_model_maxes or _safe_float(state_row.get("model_max_avg")) is not None)
+    forecast_loaded = bool(primary_forecast_loaded or ensemble_loaded)
     wu_age_min = _parse_timestamp_to_age_minutes(
         (state_row.get("last_wu_obs") or {}).get("obs_epoch") or state_row.get("wu_time_utc"),
         now_utc=now_utc,
@@ -206,6 +222,9 @@ def build_source_qc_contract(
     model_spread = None
     if len(model_range) >= 2 and None not in model_range:
         model_spread = round(float(model_range[1]) - float(model_range[0]), 1)
+    elif len(valid_model_maxes) >= 2:
+        model_values = list(valid_model_maxes.values())
+        model_spread = round(max(model_values) - min(model_values), 1)
 
     nearby_count = len(nearby)
     nearby_fresh_count = _fresh_nearby_count(nearby)
@@ -248,9 +267,9 @@ def build_source_qc_contract(
         stale_flags.append("metar_age_unknown")
     elif metar_age_min >= 35:
         stale_flags.append("stale_metar")
-    if forecast_age_min is None:
+    if forecast_age_min is None and not ensemble_loaded:
         stale_flags.append("forecast_age_unknown")
-    elif forecast_age_min >= 180:
+    elif forecast_age_min is not None and forecast_age_min >= 180:
         stale_flags.append("forecast_stale")
     if model_cycle_age_min is None:
         stale_flags.append("model_cycle_age_unknown")
@@ -338,11 +357,11 @@ def build_source_qc_contract(
     elif metar_age_min > 10:
         freshness_score -= 0.06
 
-    if forecast_age_min is None:
+    if forecast_age_min is None and not ensemble_loaded:
         freshness_score -= 0.12
-    elif forecast_age_min > 180:
+    elif forecast_age_min is not None and forecast_age_min > 180:
         freshness_score -= 0.18
-    elif forecast_age_min > 120:
+    elif forecast_age_min is not None and forecast_age_min > 120:
         freshness_score -= 0.08
 
     if model_cycle_age_min is None:
@@ -442,7 +461,7 @@ def build_source_qc_contract(
     )
     verification_ready_flag = bool(
         metar_temp is not None
-        and bool(state_row.get("forecast_full") is not None)
+        and forecast_loaded
         and model_spread is not None
         and temperature_contract.get("display_tmax") is not None
     )
@@ -467,7 +486,11 @@ def build_source_qc_contract(
         "metar_parse_ok": metar_temp is not None,
         "taf_present": taf_present,
         "taf_parse_ok": taf_parse_ok,
-        "forecast_loaded": bool(state_row.get("forecast_full") is not None),
+        "forecast_loaded": forecast_loaded,
+        "primary_forecast_loaded": primary_forecast_loaded,
+        "ensemble_loaded": ensemble_loaded,
+        "model_count": len(valid_model_maxes),
+        "model_names": sorted(valid_model_maxes),
         "forecast_age_min": forecast_age_min,
         "model_cycle_age_min": model_cycle_age_min,
         "model_spread": model_spread,

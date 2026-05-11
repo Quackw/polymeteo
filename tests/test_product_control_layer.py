@@ -197,6 +197,126 @@ class ProductControlLayerTests(unittest.TestCase):
         self.assertIn("auto-trading", text)
         self.assertIn("no new execution path", text)
 
+    def test_guardrails_check_drift_creates_blocks_trading_item(self) -> None:
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            analysis = base / "reports" / "analysis"
+            analysis.mkdir(parents=True, exist_ok=True)
+            (analysis / "autonomous_hardening_guardrails_check.md").write_text(
+                "\n".join(
+                    [
+                        "# Autonomous Hardening Guardrails Check",
+                        "",
+                        "- Generated at (UTC): `2026-04-30T21:55:00Z`",
+                        "- Baseline: `reports/analysis/autonomous_hardening_baseline_hashes.csv`",
+                        "",
+                        "## Protected File Hash Comparison",
+                        "",
+                        "- Baseline rows checked: `72`",
+                        "- Missing paths now: `0`",
+                        "- Hash mismatches: `1`",
+                        "",
+                        "## Mismatches",
+                        "",
+                        "| Scope | Path | Baseline sha256 | Live sha256 |",
+                        "| --- | --- | --- | --- |",
+                        "| Telegram routing | `telegram_weather_card.py` | `abc` | `def` |",
+                        "",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            pcl.run_product_control_layer(
+                base,
+                datetime(2026, 4, 30, 21, 55, tzinfo=timezone.utc),
+            )
+
+            with (analysis / "product_backlog_queue.csv").open("r", encoding="utf-8", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+
+            self.assertTrue(any(row.get("category") == "guardrails_blocker" for row in rows))
+            self.assertTrue(any("protected files drift" in str(row.get("title") or "") for row in rows))
+            self.assertTrue(any(row.get("revenue_impact") == "blocks_trading" for row in rows))
+
+    def test_card_clarity_audit_rows_create_card_misread_items(self) -> None:
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            analysis = base / "reports" / "analysis"
+            analysis.mkdir(parents=True, exist_ok=True)
+            (analysis / "card_clarity_audit.md").write_text(
+                "\n".join(
+                    [
+                        "# Card Clarity Audit (Night)",
+                        "",
+                        "## Clarity Checks (Heuristic)",
+                        "",
+                        "| City | Has temp line | Has base range | Has next level | Has airport sensor | Has caution language |",
+                        "| --- | --- | --- | --- | --- | --- |",
+                        "| Paris | yes | yes | yes | yes | no |",
+                        "",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            pcl.run_product_control_layer(
+                base,
+                datetime(2026, 5, 3, 0, 0, tzinfo=timezone.utc),
+            )
+
+            with (analysis / "product_backlog_queue.csv").open("r", encoding="utf-8", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+
+            self.assertTrue(any(row.get("category") == "card_clarity" for row in rows))
+            self.assertTrue(any(row.get("revenue_impact") == "card_misread" for row in rows))
+
+    def test_runtime_hidden_issue_rows_create_source_risk_items(self) -> None:
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            analysis = base / "reports" / "analysis"
+            analysis.mkdir(parents=True, exist_ok=True)
+            write_rows(
+                analysis / "runtime_hidden_source_issues.csv",
+                [
+                    "source",
+                    "primary_runtime_health",
+                    "fallback_health",
+                    "non_critical_source_issue",
+                    "hidden_degraded_source",
+                    "operator_visible_warning",
+                    "status",
+                    "last_success_at",
+                    "last_error",
+                ],
+                [
+                    {
+                        "source": "ltac_published_surface",
+                        "primary_runtime_health": "OK",
+                        "fallback_health": "DISABLED",
+                        "non_critical_source_issue": "true",
+                        "hidden_degraded_source": "true",
+                        "operator_visible_warning": "operator attention: stale surface",
+                        "status": "DISABLED",
+                        "last_success_at": "2026-04-22T00:00:00Z",
+                        "last_error": "forecast_date_mismatch",
+                    }
+                ],
+            )
+
+            pcl.run_product_control_layer(
+                base,
+                datetime(2026, 5, 3, 0, 0, tzinfo=timezone.utc),
+            )
+
+            with (analysis / "product_backlog_queue.csv").open("r", encoding="utf-8", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+
+            self.assertTrue(any(row.get("category") == "runtime_hidden_source" for row in rows))
+            self.assertTrue(any(row.get("revenue_impact") == "source_risk" for row in rows))
+
 
 if __name__ == "__main__":
     unittest.main()

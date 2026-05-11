@@ -137,12 +137,12 @@ class DataContinuityGuard:
 
     SHADOW_PAIRS = {
         "forecast_history": ("forecast_history.json", "data/forecasts/forecast_history.jsonl"),
-        "day_state": ("day_state.json", "data/state/day_state.jsonl"),
+        "day_state": ("data/day_state.json", "data/state/day_state.jsonl"),
     }
 
     LIVE_STATE_FILES = {
         "forecast_history": "forecast_history.json",
-        "day_state": "day_state.json",
+        "day_state": "data/day_state.json",
     }
 
     RUNTIME_EXPORTS = {
@@ -367,15 +367,19 @@ class DataContinuityGuard:
 
             failed = bool(legacy_error or bad_rows or not latest_shadow)
             lagged = bool(not hash_match and lag_hours is not None and lag_hours > self.thresholds.shadow_lag_warn_hours)
-            mismatch = bool(not hash_match and not failed)
+            # day_state is a continuously written runtime file. It can drift seconds after
+            # shadow refresh while the live bot writes fresh observations, so only warn once
+            # it is materially stale. More static ledgers still warn on any payload drift.
+            runtime_drift_tolerated = bool(key == "day_state" and not hash_match and not failed and not lagged)
+            mismatch = bool(not hash_match and not failed and not runtime_drift_tolerated)
             status = "FAIL" if failed else "WARN" if mismatch or lagged else "PASS"
             message = "Legacy and latest shadow payload match."
             if failed:
                 message = "Shadow consistency cannot be verified due to parse errors or empty shadow file."
             elif lagged:
                 message = "Shadow layout is behind legacy and payloads differ; migration/trading readiness blocked."
-            elif mismatch:
-                message = "Legacy and shadow payloads differ; verify dual-write/shadow refresh before migration."
+            elif runtime_drift_tolerated:
+                message = "Shadow payload differs but is inside the live drift tolerance window."
 
             rows.append(
                 ContinuityCheck(

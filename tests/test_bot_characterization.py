@@ -1,4 +1,6 @@
+import copy
 import unittest
+from datetime import datetime, timezone
 
 import polymeteo_unified as pm
 
@@ -36,6 +38,118 @@ class BotCharacterizationTests(unittest.TestCase):
         pm.handle_command("chat-1", "📈 решения")
 
         self.assertEqual(calls, [("", "chat-1", "performance")])
+
+    def test_analysis_reply_button_opens_full_summary(self):
+        calls = []
+        self._patch("handle_callback", lambda callback_id, chat_id, data: calls.append((callback_id, chat_id, data)))
+
+        pm.handle_command("chat-1", "📊 Анализ")
+
+        self.assertEqual(calls, [("", "chat-1", "all")])
+
+    def test_analysis_command_opens_full_summary(self):
+        sent = []
+        self._patch("build_full_summary", lambda: "FULL ANALYSIS")
+        self._patch("send_tg", lambda msg, chat_id=None: sent.append((msg, chat_id)))
+
+        pm.handle_command("chat-1", "/analysis")
+        pm.handle_command("chat-1", "/анализ")
+
+        self.assertEqual(sent, [("FULL ANALYSIS", "chat-1"), ("FULL ANALYSIS", "chat-1")])
+
+    def test_analysis_report_is_compact_operator_focus(self):
+        original_ui_visible_icaos = pm.UI_VISIBLE_ICAOS
+        original_eglc = copy.deepcopy(pm.state["EGLC"])
+        original_efhk = copy.deepcopy(pm.state["EFHK"])
+        self._patch("build_trading_window_compact_line", lambda now_utc=None: "⏱ окна тест")
+        self._patch(
+            "_trading_window_city_snapshot",
+            lambda icao, now_utc=None: {
+                "status": "active" if icao == "EGLC" else "closed",
+                "status_label": "🟢 актив" if icao == "EGLC" else "🔴 поздно",
+                "active_user": None,
+                "close_user": None,
+            },
+        )
+        try:
+            pm.UI_VISIBLE_ICAOS = ("EGLC", "EFHK")
+            pm.state["EGLC"].update({
+                "last_metar": {
+                    "temp_c": 16,
+                    "wind_dir": "240",
+                    "wind_kt": 8,
+                    "wind_gust": None,
+                    "phenomena": [],
+                    "sky": ["BKN030"],
+                    "cavok": False,
+                },
+                "wu_temp": None,
+                "day_max": 17.0,
+                "forecast_decision": {"final_max": 18.2},
+                "last_source_qc_info": {
+                    "source_quality_grade": "B",
+                    "quality_summary": "источники рабочие",
+                },
+                "last_day_state_info": {
+                    "trading_bias": "support_upper_tail",
+                    "remaining_gain": 1.1,
+                    "closeout_mode": False,
+                },
+            })
+            pm.state["EFHK"].update({
+                "last_metar": {"temp_c": 10},
+                "day_max": 11.0,
+                "forecast_decision": {"final_max": 11.0},
+                "last_source_qc_info": {"source_quality_grade": "C"},
+                "last_day_state_info": {"trading_bias": "avoid_upper_tail", "closeout_mode": True},
+            })
+
+            msg = pm.build_full_summary()
+        finally:
+            pm.UI_VISIBLE_ICAOS = original_ui_visible_icaos
+            pm.state["EGLC"] = original_eglc
+            pm.state["EFHK"] = original_efhk
+
+        self.assertIn("АНАЛИЗ СЕЙЧАС", msg)
+        self.assertIn("Куда смотреть", msg)
+        self.assertIn("London", msg)
+        self.assertIn("T 16.0°", msg)
+        self.assertIn("src B", msg)
+        self.assertIn("Осторожно по источникам", msg)
+        self.assertIn("Helsinki", msg)
+        self.assertNotIn("Прогноз MAX:", msg)
+
+    def test_stats_report_is_compact_quality_dashboard(self):
+        original_logs = {
+            icao: [dict(item) for item in pm.state[icao].get("stats_log", [])]
+            for icao in pm.STATIONS
+        }
+        try:
+            for icao in pm.STATIONS:
+                pm.state[icao]["stats_log"] = []
+            pm.state["EFHK"]["stats_log"] = [
+                {"date": "2026-05-01", "error": 1.0},
+                {"date": "2026-05-02", "error": 1.2},
+                {"date": "2026-05-03", "error": 0.8},
+            ]
+            pm.state["EGLC"]["stats_log"] = [
+                {"date": "2026-05-01", "error": 0.1},
+                {"date": "2026-05-02", "error": 0.0},
+                {"date": "2026-05-03", "error": -0.1},
+            ]
+
+            msg = pm.build_stats_report()
+        finally:
+            for icao, logs in original_logs.items():
+                pm.state[icao]["stats_log"] = logs
+
+        self.assertIn("СТАТИСТИКА МОДЕЛИ", msg)
+        self.assertIn("Требуют внимания", msg)
+        self.assertIn("Helsinki", msg)
+        self.assertIn("Стабильно сейчас", msg)
+        self.assertIn("Решения", msg)
+        self.assertNotIn("Средняя абс ошибка", msg)
+        self.assertNotIn("Последний день:", msg)
 
     def test_active_city_command_routes_to_station_analysis_card(self):
         calls = []
@@ -77,6 +191,84 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertFalse(pm.is_telegram_alert_icao("EGLC"))
         self.assertFalse(pm.send_city_tg("EGLC", "alert", "chat-1"))
         self.assertEqual(sent_messages, [])
+
+    def test_seoul_is_shadow_visible_but_alerts_remain_gated(self):
+        sent_messages = []
+        self._patch("send_tg", lambda msg, chat_id=None: sent_messages.append((msg, chat_id)))
+
+        self.assertTrue(pm.is_telegram_active_icao("RKSI"))
+        self.assertFalse(pm.is_telegram_alert_icao("RKSI"))
+        self.assertFalse(pm.send_city_tg("RKSI", "alert", "chat-1"))
+        self.assertEqual(pm.STATIONS["RKSI"]["polymarket_city"], "seoul")
+        self.assertTrue(pm.STATIONS["RKSI"].get("shadow_mode"))
+        self.assertEqual(sent_messages, [])
+
+    def test_station_timezone_mapping_covers_active_and_asian_expansion(self):
+        for icao in pm.iter_ui_icaos():
+            self.assertIn(icao, pm.ICAO_TIMEZONES)
+            self.assertEqual(pm.STATIONS[icao]["timezone"], pm.ICAO_TIMEZONES[icao])
+
+        self.assertEqual(pm.ICAO_TIMEZONES["RJTT"], "Asia/Tokyo")
+        self.assertEqual(pm.ICAO_TIMEZONES["RKSI"], "Asia/Seoul")
+        self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
+
+    def test_telegram_active_roster_keeps_all_14_city_buttons(self):
+        expected = (
+            "LLBG",
+            "LTFM",
+            "UUWW",
+            "LTAC",
+            "EGLC",
+            "ZSPD",
+            "RJTT",
+            "RKSI",
+            "EDDM",
+            "LFPG",
+            "EPWA",
+            "EHAM",
+            "LEMD",
+            "EFHK",
+        )
+
+        self.assertEqual(pm.TELEGRAM_ACTIVE_ICAOS, expected)
+        self.assertEqual(tuple(pm.iter_ui_icaos()), expected)
+        self.assertEqual(len(pm.build_inline_city_rows()), 7)
+        city_buttons = [
+            button
+            for row in pm.build_reply_keyboard_rows()
+            for button in row
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Tokyo", "Seoul", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki"))
+        ]
+        self.assertEqual(len(city_buttons), 14)
+
+    def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
+        now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)
+
+        local_day, offset = pm.get_station_local_day("RJTT", now_utc=now_utc)
+
+        self.assertEqual(local_day, "2026-05-01")
+        self.assertEqual(offset, 9.0)
+
+    def test_time_to_close_uses_station_local_midnight(self):
+        now_utc = datetime(2026, 4, 30, 14, 30, tzinfo=timezone.utc)
+
+        self.assertEqual(pm.station_local_dt("RJTT", now_utc).strftime("%Y-%m-%d %H:%M"), "2026-04-30 23:30")
+        self.assertEqual(pm.station_seconds_until_local_close("RJTT", now_utc), 1799)
+
+    def test_metar_timestamp_converts_from_utc_to_station_local_time(self):
+        obs_utc = datetime(2026, 4, 30, 14, 30, tzinfo=timezone.utc)
+
+        local_dt = pm.station_observation_local_dt("RJTT", {"obs_dt": obs_utc})
+
+        self.assertEqual(local_dt.strftime("%Y-%m-%d %H:%M"), "2026-04-30 23:30")
+
+    def test_metar_local_date_crosses_into_station_calendar_day(self):
+        obs_utc = datetime(2026, 4, 30, 15, 20, tzinfo=timezone.utc)
+
+        local_date, local_dt = pm.station_observation_local_date("RJTT", {"obs_dt": obs_utc})
+
+        self.assertEqual(local_date, "2026-05-01")
+        self.assertEqual(local_dt.strftime("%H:%M"), "00:20")
 
     def test_tomorrow_command_sends_forecast_for_each_visible_city(self):
         sent_messages = []
@@ -211,6 +403,68 @@ class BotCharacterizationTests(unittest.TestCase):
 
         self.assertEqual(sent_messages, [("PERFORMANCE REPORT", "chat-1")])
 
+    def test_market_implied_probability_maps_live_odds_to_exact_bucket(self):
+        implied, label = pm._market_implied_for_target({"15": 0.0035, "16": 0.0225, "17": 0.15}, 16.0)
+
+        self.assertEqual(label, "16°C")
+        self.assertAlmostEqual(implied, 0.0225)
+        self.assertAlmostEqual(pm._quant_market_edge_pct(80.0, implied), 77.75)
+
+    def test_market_implied_probability_uses_exact_settlement_bucket(self):
+        implied, label = pm._market_implied_for_target(
+            {"23": 0.18, "24": 0.645, "25": 0.155, "26": 0.0215, "≥27": 0.009},
+            24.0,
+        )
+
+        self.assertEqual(label, "24°C")
+        self.assertAlmostEqual(implied, 0.645)
+
+    def test_market_implied_probability_supports_upper_tail_bucket(self):
+        implied, label = pm._market_implied_for_target(
+            {"20": 0.0005, "21": 0.565, "22": 0.365, "≥23": 0.085},
+            23.0,
+        )
+
+        self.assertEqual(label, "≥23°C")
+        self.assertAlmostEqual(implied, 0.085)
+
+    def test_live_gamma_anchor_never_uses_historical_memory_as_today_anchor(self):
+        self._patch("_cached_gamma_anchor_tmax", lambda *_args, **_kwargs: None)
+
+        anchor = pm._resolve_live_gamma_anchor(
+            "RJTT",
+            "2026-05-05",
+            {"tmax_model": 20.6, "historical_anchor_tmax": 26.9},
+        )
+
+        self.assertEqual(anchor["anchor_tmax"], 20.6)
+        self.assertEqual(anchor["anchor_source"], "open_meteo_daily_forecast")
+        self.assertFalse(anchor["historical_anchor_allowed"])
+
+    def test_live_gamma_anchor_prefers_exact_station_day_cache(self):
+        self._patch("_cached_gamma_anchor_tmax", lambda *_args, **_kwargs: 20.8)
+
+        anchor = pm._resolve_live_gamma_anchor("RJTT", "2026-05-05", {"tmax_model": 20.6})
+
+        self.assertEqual(anchor["anchor_tmax"], 20.8)
+        self.assertEqual(anchor["anchor_source"], "gamma_anchors_live_cache")
+        self.assertEqual(anchor["target_local_date"], "2026-05-05")
+
+    def test_trading_target_uses_projected_bucket_not_next_observed_degree(self):
+        self.assertEqual(pm._trading_target_strike_from_forecast(22.8, 18.0), 23.0)
+        self.assertEqual(pm._trading_target_strike_from_forecast(19.4, 16.0), 19.0)
+        self.assertEqual(pm._trading_target_strike_from_forecast(19.5, 16.0), 20.0)
+        self.assertEqual(pm._trading_target_strike_from_forecast(23.1, 22.0), 23.0)
+        self.assertEqual(pm._trading_target_strike_from_forecast(23.1, 23.0), 23.0)
+        self.assertEqual(pm._trading_target_strike_from_forecast(None, 18.0), 18.0)
+        self.assertEqual(pm._trading_target_strike_from_forecast(21.0, 21.0), 21.0)
+
+    def test_trading_target_bucket_policy_applies_to_all_active_cards(self):
+        for icao in pm.TELEGRAM_ACTIVE_ICAOS:
+            with self.subTest(icao=icao):
+                target = pm._trading_target_strike_from_forecast(22.8, 18.0)
+                self.assertEqual(target, 23.0)
+
     def test_status_command_uses_status_provider_and_formatter_path(self):
         sent_messages = []
         status_rows = [{"kind": "ok", "name": "Ankara", "temperature_text": "18.0°C", "age_text": "5м", "model_value": 20.6}]
@@ -251,6 +505,978 @@ class BotCharacterizationTests(unittest.TestCase):
         keyboard = api_calls[0][1]["reply_markup"]["inline_keyboard"]
         button_texts = [button["text"] for row in keyboard for button in row]
         self.assertNotIn("🔎 Подробный разбор", button_texts)
+
+    def test_send_station_analysis_card_restores_shadow_trade_auto_strike_buttons(self):
+        original_state = pm.state.get("EGLC")
+        api_calls = []
+        self._patch("build_station_analysis", lambda icao, detailed=False: "OLD VERBOSE CARD")
+        self._patch("tg_api", lambda method, payload: api_calls.append((method, payload)))
+        pm.state["EGLC"] = {
+            "day_max": 18.0,
+            "day_min": 14.0,
+            "day_max_time_local": "14:20",
+            "day_min_time_local": "05:40",
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "state": "STALLING",
+                "title": "темп стоит",
+                "trading_bias": "avoid_upper_tail",
+                "confidence": 0.82,
+                "remaining_gain": 1.2,
+                "time_of_day_phase": "midday",
+            },
+            "last_source_qc_info": {
+                "source_quality_grade": "C",
+                "consensus_status": "soft_confirmed",
+                "quality_summary": "источники согласованы",
+            },
+        }
+
+        try:
+            pm.send_station_analysis_card("EGLC", chat_id="chat-1")
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        self.assertEqual(len(api_calls), 1)
+        text = api_calls[0][1]["text"]
+        self.assertEqual(text, "OLD VERBOSE CARD")
+        keyboard = api_calls[0][1]["reply_markup"]["inline_keyboard"]
+        button_texts = [button["text"] for row in keyboard for button in row]
+        callback_data = [button["callback_data"] for row in keyboard for button in row]
+        self.assertIn("🟢 YES (19.0°C)", button_texts)
+        self.assertIn("🎯 Центр 19°C", button_texts)
+        self.assertFalse(any(text.startswith("🔴 NO") for text in button_texts))
+        self.assertIn("👀 WAIT (19.0°C)", button_texts)
+        self.assertFalse(any("MIN" in text or "❄️" in text for text in button_texts))
+        self.assertIn("shdw_EGLC_buy_19.0_20260501", callback_data)
+        self.assertIn("shdw_EGLC_center_19.0_20260501", callback_data)
+        self.assertIn("shdw_EGLC_wait_19.0_20260501", callback_data)
+        self.assertFalse(any(data.startswith("shdm_") for data in callback_data))
+
+    def test_auto_strike_uses_nearest_integer_rounding(self):
+        self.assertEqual(pm._operator_target_strike_token(19.2), "19.0")
+        self.assertEqual(pm._operator_target_strike_token(19.6), "20.0")
+
+    def test_risk_sizing_maps_grades_to_units(self):
+        cases = [
+            ("A", 3.0),
+            ("B", 1.5),
+            ("C", 0.5),
+            ("D", 0.0),
+            ("?", 0.0),
+        ]
+        for grade, expected_units in cases:
+            with self.subTest(grade=grade):
+                ctx = pm._risk_sizing_context({
+                    "icao": "EGLC",
+                    "source_quality_grade": grade,
+                    "trading_bias": "support_upper_tail",
+                    "target_strike": "19.0",
+                    "target_local_date": "2026-05-01",
+                })
+                self.assertEqual(ctx["units"], expected_units)
+                self.assertEqual(ctx["usd"], expected_units * pm.BASE_UNIT_USD)
+
+    def test_risk_sizing_flags_poor_rr_and_dead_money(self):
+        class PoorNoQuote:
+            yes_price = 0.12
+            no_price = 0.88
+
+        class DeadYesQuote:
+            yes_price = 0.08
+            no_price = 0.92
+
+        self._patch(
+            "get_cached_market_quote",
+            lambda icao, strike, date, **kwargs: PoorNoQuote(),
+        )
+        poor_no = pm._risk_sizing_context({
+            "icao": "EGLC",
+            "source_quality_grade": "A",
+            "trading_bias": "avoid_upper_tail",
+            "target_strike": "19.0",
+            "target_local_date": "2026-05-01",
+        })
+        self.assertIn("POOR R/R", poor_no["rr_label"])
+        self.assertEqual(poor_no["side"], "NO")
+
+        self._patch(
+            "get_cached_market_quote",
+            lambda icao, strike, date, **kwargs: DeadYesQuote(),
+        )
+        dead_yes = pm._risk_sizing_context({
+            "icao": "EGLC",
+            "source_quality_grade": "A",
+            "trading_bias": "support_upper_tail",
+            "target_strike": "19.0",
+            "target_local_date": "2026-05-01",
+        })
+        self.assertIn("DEAD MONEY", dead_yes["rr_label"])
+        self.assertEqual(dead_yes["side"], "YES")
+
+    def test_eglc_quant_memory_caps_low_probability_risk_size(self):
+        original_state = pm.state.get("EGLC")
+        api_calls = []
+        self._patch("tg_api", lambda method, payload: api_calls.append((method, payload)))
+        self._patch(
+            "get_quant_memory_tmax_probability",
+            lambda **kwargs: {
+                "total_similar_days": 18,
+                "exceeding_strike_days": 1,
+                "probability_pct": 5.56,
+                "matching_date_range": "2023-05-06 -> 2025-05-21",
+            },
+        )
+        pm.state["EGLC"] = {
+            "day_max": 18.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "state": "ACCELERATING",
+                "title": "импульс вверх",
+                "trading_bias": "support_upper_tail",
+                "confidence": 0.91,
+                "remaining_gain": 2.0,
+                "time_of_day_phase": "midday",
+            },
+            "last_source_qc_info": {
+                "source_quality_grade": "A",
+                "consensus_status": "confirmed",
+                "quality_summary": "reactive models agree",
+            },
+        }
+
+        try:
+            pm.send_station_analysis_card("EGLC", chat_id="chat-1")
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        text = api_calls[0][1]["text"]
+        self.assertIn("• 🧠 <b>Quant Memory:</b> 5.56% (База: 18 похожих дней)", text)
+        self.assertIn("• <b>Рекомендуемая ставка:</b> $0.00 (0.0 Юнита)", text)
+        self.assertIn("• <b>Грейд:</b> Grade D", text)
+        self.assertIn("Quant Memory 5.56% &lt; 15%", text)
+        self.assertIn("• <b>Грейд качества:</b> 🟢 [ A ]", text)
+
+    def test_lfpb_quant_memory_caps_low_probability_risk_size(self):
+        original_state = pm.state.get("LFPB")
+        api_calls = []
+        calls = []
+        self._patch("tg_api", lambda method, payload: api_calls.append((method, payload)))
+        self._patch(
+            "get_quant_memory_tmax_probability",
+            lambda **kwargs: calls.append(kwargs) or {
+                "station": "LFPB",
+                "city": "Paris",
+                "total_similar_days": 18,
+                "exceeding_strike_days": 1,
+                "probability_pct": 5.56,
+            }
+        )
+        pm.state["LFPB"] = {
+            "day_max": 18.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "state": "ACCELERATING",
+                "title": "импульс вверх",
+                "trading_bias": "support_upper_tail",
+                "confidence": 0.91,
+                "remaining_gain": 2.0,
+                "time_of_day_phase": "midday",
+            },
+            "last_source_qc_info": {
+                "source_quality_grade": "A",
+                "consensus_status": "confirmed",
+                "quality_summary": "reactive models agree",
+            },
+        }
+
+        try:
+            pm.send_station_analysis_card("LFPB", chat_id="chat-1")
+        finally:
+            if original_state is None:
+                pm.state.pop("LFPB", None)
+            else:
+                pm.state["LFPB"] = original_state
+
+        text = api_calls[0][1]["text"]
+        self.assertEqual(calls[0]["station_id"], "LFPB")
+        self.assertIn("• 🧠 <b>Quant Memory:</b> 5.56% (База: 18 похожих дней)", text)
+        self.assertIn("• <b>Рекомендуемая ставка:</b> $0.00 (0.0 Юнита)", text)
+        self.assertIn("• <b>Грейд:</b> Grade D", text)
+
+    def test_ltfm_quant_memory_caps_low_probability_risk_size(self):
+        original_state = pm.state.get("LTFM")
+        api_calls = []
+        calls = []
+        self._patch("tg_api", lambda method, payload: api_calls.append((method, payload)))
+        self._patch(
+            "get_quant_memory_tmax_probability",
+            lambda **kwargs: calls.append(kwargs) or {
+                "station": "LTFM",
+                "city": "Istanbul",
+                "total_similar_days": 18,
+                "exceeding_strike_days": 1,
+                "probability_pct": 5.56,
+            }
+        )
+        pm.state["LTFM"] = {
+            "day_max": 18.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "state": "ACCELERATING",
+                "title": "импульс вверх",
+                "trading_bias": "support_upper_tail",
+                "confidence": 0.91,
+                "remaining_gain": 2.0,
+                "time_of_day_phase": "midday",
+            },
+            "last_source_qc_info": {
+                "source_quality_grade": "A",
+                "consensus_status": "confirmed",
+                "quality_summary": "reactive models agree",
+            },
+        }
+
+        try:
+            pm.send_station_analysis_card("LTFM", chat_id="chat-1")
+        finally:
+            if original_state is None:
+                pm.state.pop("LTFM", None)
+            else:
+                pm.state["LTFM"] = original_state
+
+        text = api_calls[0][1]["text"]
+        self.assertEqual(calls[0]["station_id"], "LTFM")
+        self.assertIn("• 🧠 <b>Quant Memory:</b> 5.56% (База: 18 похожих дней)", text)
+        self.assertIn("• <b>Рекомендуемая ставка:</b> $0.00 (0.0 Юнита)", text)
+        self.assertIn("• <b>Грейд:</b> Grade D", text)
+
+    def test_lemd_eddm_quant_memory_caps_low_probability_risk_size(self):
+        originals = {icao: pm.state.get(icao) for icao in ("LEMD", "EDDM")}
+        api_calls = []
+        calls = []
+        self._patch("tg_api", lambda method, payload: api_calls.append((method, payload)))
+        self._patch(
+            "get_quant_memory_tmax_probability",
+            lambda **kwargs: calls.append(kwargs) or {
+                "station": kwargs["station_id"],
+                "total_similar_days": 18,
+                "exceeding_strike_days": 1,
+                "probability_pct": 5.56,
+            },
+        )
+
+        try:
+            for icao in ("LEMD", "EDDM"):
+                pm.state[icao] = {
+                    "day_max": 18.0,
+                    "last_observation_local_date": "2026-05-01",
+                    "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+                    "last_day_state_info": {
+                        "state": "ACCELERATING",
+                        "title": "импульс вверх",
+                        "trading_bias": "support_upper_tail",
+                        "confidence": 0.91,
+                        "remaining_gain": 2.0,
+                        "time_of_day_phase": "midday",
+                    },
+                    "last_source_qc_info": {
+                        "source_quality_grade": "A",
+                        "consensus_status": "confirmed",
+                        "quality_summary": "reactive models agree",
+                    },
+                }
+                pm.send_station_analysis_card(icao, chat_id="chat-1")
+        finally:
+            for icao, original_state in originals.items():
+                if original_state is None:
+                    pm.state.pop(icao, None)
+                else:
+                    pm.state[icao] = original_state
+
+        self.assertEqual({call["station_id"] for call in calls}, {"LEMD", "EDDM"})
+        for _method, payload in api_calls:
+            text = payload["text"]
+            self.assertIn("• 🧠 <b>Quant Memory:</b> 5.56% (База: 18 похожих дней)", text)
+            self.assertIn("• <b>Рекомендуемая ставка:</b> $0.00 (0.0 Юнита)", text)
+            self.assertIn("• <b>Грейд:</b> Grade D", text)
+
+    def test_quant_memory_covers_full_active_roster(self):
+        self._patch(
+            "get_quant_memory_tmax_probability",
+            lambda **kwargs: {
+                "total_similar_days": 18,
+                "exceeding_strike_days": 1,
+                "probability_pct": 5.56,
+            },
+        )
+
+        for icao in pm.TELEGRAM_ACTIVE_ICAOS:
+            self.assertIsNotNone(
+                pm._quant_memory_context(icao, current_temp=18.0, target_strike=20.0),
+                icao,
+            )
+
+    def test_tier_one_quant_memory_zero_sample_is_visible_and_no_trade(self):
+        original_state = pm.state.get("LTFM")
+        api_calls = []
+        self._patch("tg_api", lambda method, payload: api_calls.append((method, payload)))
+        self._patch(
+            "get_quant_memory_tmax_probability",
+            lambda **kwargs: {
+                "station": "LTFM",
+                "city": "Istanbul",
+                "total_similar_days": 0,
+                "exceeding_strike_days": 0,
+                "probability_pct": 0.0,
+            },
+        )
+        pm.state["LTFM"] = {
+            "day_max": 11.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 11.0, "dewpoint_c": 7.0},
+            "last_day_state_info": {
+                "state": "ACCELERATING",
+                "title": "импульс вверх",
+                "trading_bias": "support_upper_tail",
+                "confidence": 0.91,
+                "remaining_gain": 1.0,
+                "time_of_day_phase": "midday",
+            },
+            "last_source_qc_info": {
+                "source_quality_grade": "A",
+                "consensus_status": "confirmed",
+                "quality_summary": "reactive models agree",
+            },
+        }
+
+        try:
+            pm.send_station_analysis_card("LTFM", chat_id="chat-1")
+        finally:
+            if original_state is None:
+                pm.state.pop("LTFM", None)
+            else:
+                pm.state["LTFM"] = original_state
+
+        text = api_calls[0][1]["text"]
+        self.assertIn("• 🧠 <b>Quant Memory:</b> 0.00% (База: 0 похожих дней)", text)
+        self.assertIn("• <b>Рекомендуемая ставка:</b> $0.00 (0.0 Юнита)", text)
+        self.assertIn("• <b>Грейд:</b> Grade D", text)
+
+    def test_metar_physics_aliases_are_extracted_for_weather_gate(self):
+        parsed = pm.parse_metar("EGLC 301950Z 24015KT 9999 BKN020 12/08 Q1012", "EGLC")
+
+        self.assertEqual(parsed["dew_point"], 8.0)
+        self.assertEqual(parsed["wind_speed_knots"], 15)
+        self.assertEqual(parsed["cloud_cover_category"], "BKN")
+        self.assertEqual(parsed["weather_description_ru"], "Облачно, без осадков")
+
+    def test_metar_no_cloud_detected_inherits_clear_cloud_category(self):
+        parsed = pm.parse_metar("EGLC 300720Z AUTO 09005KT 9999 NCD 12/03 Q1022", "EGLC")
+
+        self.assertEqual(parsed["cloud_cover_category"], "CLR")
+        self.assertEqual(parsed["weather_description_ru"], "Ясно, хорошая видимость")
+
+    def test_metar_weather_description_translates_precipitation(self):
+        parsed = pm.parse_metar("EGLC 301950Z 24015KT 9999 -RA BKN020 12/08 Q1012", "EGLC")
+
+        self.assertEqual(parsed["weather_description_ru"], "Небольшой дождь, облачно")
+
+    def test_metar_temp_dewpoint_parser_is_strict_token_only(self):
+        parsed = pm.parse_metar("LLBG 011120Z 21015G25KT 9999 BKN020 15/10 Q1012", "LLBG")
+        negative = pm.parse_metar("EFHK 011120Z 03008KT 9999 FEW020 M02/M05 Q1008", "EFHK")
+        malformed = pm.parse_metar("LLBG 011120Z 21015G25KT 9999 TEMPO 0112/0118 Q1012 A2992", "LLBG")
+
+        self.assertEqual(parsed["temp_c"], 15)
+        self.assertEqual(parsed["dewpoint_c"], 10)
+        self.assertEqual(parsed["temp_dewpoint_token"], "15/10")
+        self.assertEqual(negative["temp_c"], -2)
+        self.assertEqual(negative["dewpoint_c"], -5)
+        self.assertIsNone(malformed["temp_c"])
+        self.assertIsNone(malformed["dewpoint_c"])
+
+    def test_metar_parser_discards_impossible_temp_below_dewpoint(self):
+        self._patch("_physics_gate_log", lambda *args, **kwargs: None)
+        parsed = pm.parse_metar("LLBG 011120Z 21010KT 9999 FEW035 09/11 Q1012", "LLBG")
+
+        self.assertIsNone(parsed)
+
+    def test_dashboard_current_temp_ignores_pws_when_airport_metar_is_valid(self):
+        original_state = pm.state.get("LLBG")
+        self._patch("_read_json_dict", lambda _path: {})
+        pm.state["LLBG"] = {
+            "pws_temp": 9.0,
+            "last_metar": {
+                "raw": "LLBG 010850Z 30010KT 9999 FEW035 23/11 Q1012 NOSIG",
+                "temp_c": 23,
+                "dewpoint_c": 11,
+                "dew_point": 11,
+                "sky": ["FEW035"],
+                "phenomena": [],
+                "cavok": False,
+            },
+            "last_good_metar": {
+                "raw": "LLBG 010850Z 30010KT 9999 FEW035 23/11 Q1012 NOSIG",
+                "temp_c": 23,
+                "dewpoint_c": 11,
+            },
+            "day_max": 23.0,
+            "day_min": 23.0,
+            "day_max_time_local": "11:50",
+            "day_min_time_local": "11:50",
+            "last_observation_local_date": "2026-05-01",
+            "last_day_state_info": {
+                "state": "TRACKING",
+                "title": "пик отслеживается",
+                "trading_bias": "neutral",
+                "confidence": 0.7,
+                "remaining_gain": 0.5,
+                "time_of_day_phase": "midday",
+            },
+            "last_source_qc_info": {"source_quality_grade": "C", "consensus_status": "local_hotspot"},
+        }
+
+        try:
+            ctx = pm._station_shadow_trade_context("LLBG")
+        finally:
+            if original_state is None:
+                pm.state.pop("LLBG", None)
+            else:
+                pm.state["LLBG"] = original_state
+
+        self.assertEqual(ctx["current_temp"], 23.0)
+        self.assertEqual(ctx["dew_point"], 11.0)
+
+    def test_all_active_stations_have_explicit_iana_timezones(self):
+        for icao in pm.TELEGRAM_ACTIVE_ICAOS:
+            with self.subTest(icao=icao):
+                tz_name = pm.station_timezone_name(icao)
+                self.assertEqual(tz_name, pm.ICAO_TIMEZONES[icao])
+                self.assertNotEqual(tz_name, "UTC")
+                self.assertEqual(pm.station_local_dt(icao, datetime(2026, 5, 1, 0, 0, tzinfo=timezone.utc)).tzinfo.key, tz_name)
+
+        self.assertEqual(pm.ICAO_TIMEZONES["RKSI"], "Asia/Seoul")
+        self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
+        self.assertEqual(pm.ICAO_TIMEZONES["NZWN"], "Pacific/Auckland")
+
+    def test_local_midnight_reset_is_station_scoped(self):
+        original_llbg = pm.state.get("LLBG")
+        original_eglc = pm.state.get("EGLC")
+        self._patch("_finalize_station_local_day", lambda *args, **kwargs: None)
+        self._patch("save_day_state", lambda: None)
+        self._patch("_apply_saved_day_max_floor_to_state", lambda *args, **kwargs: False)
+        pm.state["LLBG"] = {
+            "day_state_date": "2026-05-01",
+            "day_max": 22.0,
+            "day_min": 14.0,
+        }
+        pm.state["EGLC"] = {
+            "day_state_date": "2026-05-01",
+            "day_max": 99.0,
+            "day_min": -99.0,
+        }
+
+        try:
+            changed = pm.ensure_station_day_state_current(
+                "LLBG",
+                now_utc=datetime(2026, 5, 1, 21, 30, tzinfo=timezone.utc),
+            )
+            self.assertTrue(changed)
+            self.assertEqual(pm.state["LLBG"]["day_state_date"], "2026-05-02")
+            self.assertIsNone(pm.state["LLBG"]["day_max"])
+            self.assertEqual(pm.state["EGLC"]["day_state_date"], "2026-05-01")
+            self.assertEqual(pm.state["EGLC"]["day_max"], 99.0)
+            self.assertEqual(pm.station_local_dt("EGLC", datetime(2026, 5, 1, 21, 30, tzinfo=timezone.utc)).date().isoformat(), "2026-05-01")
+        finally:
+            if original_llbg is None:
+                pm.state.pop("LLBG", None)
+            else:
+                pm.state["LLBG"] = original_llbg
+            if original_eglc is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_eglc
+
+    def test_peak_locked_forces_zero_upside_potential(self):
+        original_state = pm.state.get("EGLC")
+        api_calls = []
+        self._patch("tg_api", lambda method, payload: api_calls.append((method, payload)))
+        self._patch("_station_local_peak_lock_allowed", lambda *args, **kwargs: True)
+        pm.state["EGLC"] = {
+            "day_max": 18.0,
+            "day_min": 14.0,
+            "day_max_time_local": "14:20",
+            "day_min_time_local": "05:40",
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0, "cavok": True, "sky": [], "phenomena": []},
+            "last_day_state_info": {
+                "state": "PEAK_LOCKED",
+                "title": "пик зафиксирован",
+                "trading_bias": "avoid_upper_tail",
+                "confidence": 0.91,
+                "remaining_gain": 1.2,
+                "time_of_day_phase": "closed",
+            },
+            "last_source_qc_info": {"source_quality_grade": "B"},
+        }
+
+        try:
+            pm.send_station_analysis_card("EGLC", chat_id="chat-1")
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        text = api_calls[0][1]["text"]
+        self.assertIn("🌤 Погода сейчас: Ясно, хорошая видимость", text)
+        self.assertIn("• <b>Потенциал роста:</b> ~0.0°C", text)
+
+    def test_min_engine_physics_update_is_disabled(self):
+        original_state = pm.state.get("EGLC")
+        pm.state["EGLC"] = {
+            "day_max": 14.0,
+        }
+        try:
+            result = pm._update_tmin_physics_state(
+                "EGLC",
+                {
+                    "dew_point": 7.0,
+                    "wind_speed_knots": 14,
+                    "cloud_cover_category": "BKN",
+                },
+                14.0,
+                now_ts=4600.0,
+            )
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        self.assertIsNone(result)
+
+    def test_shadow_trade_buttons_show_live_market_suffix_when_cached(self):
+        original_state = pm.state.get("EGLC")
+
+        class Quote:
+            display_price = 0.12
+            display_pool_size = 4200.0
+
+        self._patch("get_cached_market_quote", lambda *args, **kwargs: Quote())
+        pm.state["EGLC"] = {
+            "day_max": 18.0,
+            "day_min": 14.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "trading_bias": "avoid_upper_tail",
+                "remaining_gain": 1.2,
+            },
+            "last_source_qc_info": {"source_quality_grade": "C"},
+        }
+
+        try:
+            row = pm._build_shadow_trade_keyboard_row("EGLC")
+            button_texts = [button["text"] for button in row]
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        self.assertIn("🟢 YES 19.0°C | 12¢ | $4.2k", button_texts)
+        self.assertIn("🎯 Центр 19°C", button_texts)
+        self.assertFalse(any(text.startswith("🔴 NO") for text in button_texts))
+        self.assertIn("👀 WAIT (19.0°C)", button_texts)
+
+    def test_cached_no_quote_uses_yes_price_complement(self):
+        original_state = pm.state.get("EGLC")
+        pm.state["EGLC"] = {"live_odds": {"19°C": 0.12}}
+
+        try:
+            yes_quote = pm.get_cached_market_quote("EGLC", 19.0, "2026-05-01", side="YES")
+            no_quote = pm.get_cached_market_quote("EGLC", 19.0, "2026-05-01", side="NO")
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        self.assertEqual(yes_quote.display_price, 0.12)
+        self.assertEqual(no_quote.display_price, 0.88)
+        self.assertEqual(yes_quote.yes_price, 0.12)
+        self.assertEqual(no_quote.no_price, 0.88)
+
+    def test_dry_plateau_cap_is_visible_and_forces_no_trade_size(self):
+        original_state = pm.state.get("LEMD")
+        self._patch("get_cached_market_quote", lambda *args, **kwargs: None)
+        pm.state["LEMD"] = {
+            "day_max": 25.0,
+            "predicted_max": 25.2,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {
+                "temp_c": 25.0,
+                "dewpoint_c": 6.0,
+                "wind_kt": 7,
+                "cloud_cover_category": "SCT",
+                "phenomena": [],
+            },
+            "last_factors": {
+                "dry_plateau_dampener": True,
+                "dry_plateau_cap": 25.2,
+                "dry_plateau_label": "dry plateau dampener",
+            },
+            "last_day_state_info": {
+                "state": "TRACKING",
+                "title": "пик отслеживается",
+                "trading_bias": "support_upper_tail",
+                "confidence": 0.74,
+                "remaining_gain": 0.2,
+                "time_of_day_phase": "afternoon",
+            },
+            "last_source_qc_info": {"source_quality_grade": "A"},
+        }
+
+        try:
+            text = pm._render_operator_trader_dashboard_card("LEMD")
+        finally:
+            if original_state is None:
+                pm.state.pop("LEMD", None)
+            else:
+                pm.state["LEMD"] = original_state
+
+        self.assertIn("Сухое плато", text)
+        self.assertIn("апсайд заблокирован", text)
+        self.assertIn("Рекомендуемая ставка:</b> $0.00", text)
+        self.assertIn("Грейд:</b> Grade D", text)
+
+    def test_shadow_trade_center_button_replaces_no_for_dry_run_review(self):
+        original_state = pm.state.get("EGLC")
+        pm.state["EGLC"] = {
+            "day_max": 19.0,
+            "day_min": 14.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 19.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "trading_bias": "avoid_upper_tail",
+                "remaining_gain": 0.2,
+            },
+            "last_source_qc_info": {"source_quality_grade": "C"},
+        }
+
+        try:
+            row = pm._build_shadow_trade_keyboard_row("EGLC")
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        button_texts = [button["text"] for button in row]
+        callback_data = [button["callback_data"] for button in row]
+        self.assertIn("🟢 YES (19.0°C)", button_texts)
+        self.assertIn("🎯 Центр 19°C", button_texts)
+        self.assertNotIn("🔴 NO (19.0°C)", button_texts)
+        self.assertIn("👀 WAIT (19.0°C)", button_texts)
+        self.assertIn("shdw_EGLC_center_19.0_20260501", callback_data)
+
+    def test_shadow_trade_center_button_prefers_scenario_center_temperature(self):
+        original_state = pm.state.get("EHAM")
+        pm.state["EHAM"] = {
+            "day_max": 14.0,
+            "predicted_max": 14.3,
+            "target_strike": 14.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 14.0, "dewpoint_c": 10.0},
+            "last_weather_snapshot": {
+                "forecast_max_c": 14.3,
+                "parallel_consensus_max_c": 17.4,
+                "monte_carlo_p50_tmax_c": 17.9,
+            },
+        }
+
+        try:
+            row = pm._build_shadow_trade_keyboard_row("EHAM")
+        finally:
+            if original_state is None:
+                pm.state.pop("EHAM", None)
+            else:
+                pm.state["EHAM"] = original_state
+
+        button_texts = [button["text"] for button in row]
+        callback_data = [button["callback_data"] for button in row]
+        self.assertIn("🎯 Центр 18°C", button_texts)
+        self.assertIn("shdw_EHAM_center_18.0_20260501", callback_data)
+
+    def test_no_side_callback_logs_buy_no_shadow_trade(self):
+        original_state = pm.state.get("EGLC")
+        answers = []
+        logged = []
+        self._patch("answer_callback", lambda callback_id, text="": answers.append((callback_id, text)))
+        self._patch("log_operator_shadow_trade", lambda **kwargs: logged.append(kwargs) or {
+            "action": kwargs["action"],
+            "market_strike": kwargs["market_strike"],
+        })
+        pm.state["EGLC"] = {
+            "day_max": 18.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "trading_bias": "avoid_upper_tail",
+                "remaining_gain": 1.2,
+            },
+            "last_source_qc_info": {"source_quality_grade": "C"},
+        }
+
+        try:
+            pm.handle_callback("cb-1", "chat-1", "shdw_EGLC_no_19.0_20260501")
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged[0]["market_side"], "NO")
+        self.assertEqual(logged[0]["market_strike"], 19.0)
+        self.assertIn("button_pressed_at_utc", logged[0])
+        self.assertIn("button_pressed_at_local", logged[0])
+        self.assertEqual(logged[0]["station_timezone"], "Europe/London")
+        self.assertEqual(answers, [("cb-1", "Shadow Trade: NO TMAX 19.0°C записан.")])
+
+    def test_scenario_center_callback_is_informational_only(self):
+        original_state = pm.state.get("EHAM")
+        answers = []
+        logged = []
+        self._patch("answer_callback", lambda callback_id, text="": answers.append((callback_id, text)))
+        self._patch("log_operator_shadow_trade", lambda **kwargs: logged.append(kwargs))
+        pm.state["EHAM"] = {
+            "day_max": 14.0,
+            "target_strike": 14.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 14.0, "dewpoint_c": 10.0},
+            "last_weather_snapshot": {
+                "forecast_max_c": 14.3,
+                "parallel_consensus_max_c": 17.4,
+                "monte_carlo_p50_tmax_c": 17.9,
+            },
+        }
+
+        try:
+            pm.handle_callback("cb-1", "chat-1", "shdw_EHAM_center_18.0_20260501")
+        finally:
+            if original_state is None:
+                pm.state.pop("EHAM", None)
+            else:
+                pm.state["EHAM"] = original_state
+
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged[0]["action"], "CENTER")
+        self.assertIsNone(logged[0]["market_side"])
+        self.assertEqual(logged[0]["market_kind"], "scenario_center")
+        self.assertEqual(logged[0]["bot_target"], 17.9)
+        self.assertEqual(logged[0]["market_strike"], 18.0)
+        self.assertEqual(answers, [("cb-1", "Центр: 17.9°C → 18°C · факт 14.0°C · цель 14.0°C")])
+
+    def test_scenario_center_bucket_rounding_keeps_half_as_wait_zone(self):
+        self.assertEqual(pm._format_scenario_center_bucket(26.6), "27°C")
+        self.assertEqual(pm._format_scenario_center_bucket(26.4), "26°C")
+        self.assertEqual(pm._format_scenario_center_bucket(26.5), "между 26/27°C")
+        self.assertEqual(pm._format_scenario_center_button({"center_c": 26.5}), "🎯 Центр 26/27°C")
+        self.assertEqual(pm._operator_center_token(26.5), "26.5")
+
+    def test_scenario_center_half_click_logs_between_buckets_not_market_bucket(self):
+        original_state = pm.state.get("UUWW")
+        answers = []
+        logged = []
+        self._patch("answer_callback", lambda callback_id, text="": answers.append((callback_id, text)))
+        self._patch("log_operator_shadow_trade", lambda **kwargs: logged.append(kwargs))
+        pm.state["UUWW"] = {
+            "day_max": 27.0,
+            "target_strike": 28.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 27.0, "dewpoint_c": 12.0},
+            "last_weather_snapshot": {
+                "forecast_max_c": 27.0,
+                "parallel_consensus_max_c": 27.5,
+            },
+        }
+
+        try:
+            row = pm._build_shadow_trade_keyboard_row("UUWW")
+            pm.handle_callback("cb-1", "chat-1", "shdw_UUWW_center_27.5_20260501")
+        finally:
+            if original_state is None:
+                pm.state.pop("UUWW", None)
+            else:
+                pm.state["UUWW"] = original_state
+
+        self.assertIn("🎯 Центр 27/28°C", [button["text"] for button in row])
+        self.assertIn("shdw_UUWW_center_27.5_20260501", [button["callback_data"] for button in row])
+        self.assertEqual(len(logged), 1)
+        self.assertIsNone(logged[0]["market_strike"])
+        self.assertTrue(logged[0]["extra"]["scenario_center_between_buckets"])
+        self.assertEqual(logged[0]["extra"]["scenario_center_between_c"], 27.5)
+        self.assertEqual(
+            answers,
+            [("cb-1", "Центр: 27.5°C → между 27/28°C · это не бакет Polymarket, лучше WAIT · факт 27.0°C · цель 28.0°C")],
+        )
+
+    def test_scenario_center_stats_lines_compare_bucket_to_closeout(self):
+        rows = [
+            {
+                "icao": "EHAM",
+                "action": "CENTER",
+                "target_local_date": "2026-05-01",
+                "market_strike": 18.0,
+                "bot_target": 17.9,
+            },
+            {
+                "icao": "EGLC",
+                "action": "CENTER",
+                "target_local_date": "2026-05-02",
+                "market_strike": 15.0,
+                "bot_target": 15.2,
+            },
+            {
+                "icao": "LTFM",
+                "action": "CENTER",
+                "target_local_date": "2026-05-03",
+                "market_strike": 19.0,
+                "bot_target": 19.0,
+            },
+        ]
+        state_map = {
+            "EHAM": {"stats_log": [{"date": "2026-05-01", "real_max": 18.1}]},
+            "EGLC": {"stats_log": [{"date": "2026-05-02", "real_max": 16.0}]},
+            "LTFM": {"stats_log": []},
+        }
+
+        lines = pm._build_scenario_center_stats_lines(rows, state_map)
+        text = "\n".join(lines)
+
+        self.assertIn("Сценарный центр", text)
+        self.assertIn("совпало: <b>1/2</b> (50%)", text)
+        self.assertIn("ждём: <b>1</b>", text)
+        self.assertIn("Amsterdam", text)
+
+    def test_shadow_trade_callback_logs_auto_strike_payload(self):
+        original_state = pm.state.get("EGLC")
+        answers = []
+        logged = []
+        self._patch("answer_callback", lambda callback_id, text="": answers.append((callback_id, text)))
+        self._patch("log_operator_shadow_trade", lambda **kwargs: logged.append(kwargs) or {
+            "action": kwargs["action"],
+            "market_strike": kwargs["market_strike"],
+        })
+        pm.state["EGLC"] = {
+            "day_max": 18.0,
+            "day_min": 14.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "trading_bias": "avoid_upper_tail",
+                "remaining_gain": 1.2,
+            },
+            "last_source_qc_info": {"source_quality_grade": "C"},
+        }
+
+        try:
+            pm.handle_callback("cb-1", "chat-1", "shdw_EGLC_buy_19.0_20260501")
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged[0]["icao"], "EGLC")
+        self.assertEqual(logged[0]["action"], "BUY")
+        self.assertEqual(logged[0]["market_side"], "YES")
+        self.assertEqual(logged[0]["market_strike"], 19.0)
+        self.assertEqual(logged[0]["market_kind"], "tmax")
+        self.assertEqual(logged[0]["bot_target"], 19.2)
+        self.assertEqual(logged[0]["day_max_at_entry"], 18.0)
+        self.assertEqual(logged[0]["target_local_date"], "2026-05-01")
+        self.assertEqual(logged[0]["bias"], "avoid_upper_tail")
+        self.assertIn("button_pressed_at_utc", logged[0])
+        self.assertIn("button_pressed_at_local", logged[0])
+        self.assertEqual(logged[0]["station_timezone"], "Europe/London")
+        self.assertEqual(answers, [("cb-1", "Shadow Trade: YES TMAX 19.0°C записан.")])
+
+    def test_shadow_trade_wait_callback_logs_observation_with_strike(self):
+        original_state = pm.state.get("EGLC")
+        answers = []
+        logged = []
+        self._patch("answer_callback", lambda callback_id, text="": answers.append((callback_id, text)))
+        self._patch("log_operator_shadow_trade", lambda **kwargs: logged.append(kwargs) or {
+            "action": kwargs["action"],
+            "market_strike": kwargs["market_strike"],
+        })
+        pm.state["EGLC"] = {
+            "day_max": 18.0,
+            "day_min": 14.0,
+            "last_observation_local_date": "2026-05-01",
+            "last_metar": {"temp_c": 18.0, "dewpoint_c": 12.0},
+            "last_day_state_info": {
+                "trading_bias": "avoid_upper_tail",
+                "remaining_gain": 1.2,
+            },
+            "last_source_qc_info": {"source_quality_grade": "C"},
+        }
+
+        try:
+            pm.handle_callback("cb-1", "chat-1", "shdw_EGLC_wait_19.0_20260501")
+        finally:
+            if original_state is None:
+                pm.state.pop("EGLC", None)
+            else:
+                pm.state["EGLC"] = original_state
+
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged[0]["icao"], "EGLC")
+        self.assertEqual(logged[0]["action"], "WAIT")
+        self.assertIsNone(logged[0]["market_side"])
+        self.assertEqual(logged[0]["market_strike"], 19.0)
+        self.assertEqual(logged[0]["market_kind"], "tmax")
+        self.assertEqual(logged[0]["entry_temp"], 18.0)
+        self.assertEqual(logged[0]["day_max_at_entry"], 18.0)
+        self.assertEqual(logged[0]["bot_target"], 19.2)
+        self.assertEqual(logged[0]["target_local_date"], "2026-05-01")
+        self.assertIn("button_pressed_at_utc", logged[0])
+        self.assertIn("button_pressed_at_local", logged[0])
+        self.assertEqual(logged[0]["station_timezone"], "Europe/London")
+        self.assertEqual(answers, [("cb-1", "Наблюдение записано.")])
+
+    def test_shadow_trade_callback_rejects_disabled_min_payload(self):
+        answers = []
+        logged = []
+        self._patch("answer_callback", lambda callback_id, text="": answers.append((callback_id, text)))
+        self._patch("log_operator_shadow_trade", lambda **kwargs: logged.append(kwargs))
+
+        pm.handle_callback("cb-1", "chat-1", "shdm_EGLC_buy_14.0_20260501")
+
+        self.assertEqual(logged, [])
+        self.assertEqual(answers, [("cb-1", "MIN Engine отключён: сделка не записана.")])
+
+    def test_shadow_settlement_date_prefers_station_local_target_date(self):
+        row = {
+            "trade_date": "2026-04-30",
+            "target_local_date": "2026-05-01",
+        }
+
+        self.assertEqual(pm._track_date_from_row(row), "2026-05-01")
 
     def test_callback_menu_shows_menu_and_reply_keyboard(self):
         calls = []

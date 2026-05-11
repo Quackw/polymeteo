@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import sys
 import csv
 import re
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from project_paths import BASE_DIR
+from telegram_weather_card import get_example_weather_card_snapshots, render_telegram_weather_card
 
 
 ROOT = BASE_DIR
@@ -16,7 +23,7 @@ REPORTS_DIR = ROOT / "reports" / "analysis"
 
 
 ACTIVE_CITIES_MATRIX = REPORTS_DIR / "reliability_gate_matrix.csv"
-EXAMPLE_SOURCES = [
+LEGACY_EXAMPLE_SOURCES = [
     REPORTS_DIR / "telegram_weather_card_examples.md",
     REPORTS_DIR / "telegram_weather_card_full_examples.md",
     REPORTS_DIR / "telegram_weather_card_short_examples.md",
@@ -87,7 +94,7 @@ def parse_example_cards(md_text: str) -> Dict[str, str]:
     return {k: v for k, v in out.items() if v}
 
 
-def load_all_examples(paths: Sequence[Path]) -> Tuple[Dict[str, str], List[str]]:
+def load_legacy_examples(paths: Sequence[Path]) -> Tuple[Dict[str, str], List[str]]:
     combined: Dict[str, str] = {}
     used_files: List[str] = []
     for path in paths:
@@ -110,10 +117,12 @@ def bool_str(value: bool) -> str:
 def audit_city_card(html: str) -> Dict[str, bool]:
     text = html.lower()
     return {
-        "has_temperature_line": "<b>температура" in text,
-        "has_day_base": "база дня" in text,
-        "has_next_level": "<b>следующий уровень" in text,
-        "has_airport_sensor": "<b>датчик аэропорта" in text,
+        "has_temperature_line": "🌡️ простыми словами" in text,
+        "has_day_base": "<b>основа</b>" in text,
+        # New cards may not always mention "следующий уровень"; "Что должно измениться" is the
+        # more stable growth-condition block.
+        "has_next_level": ("<b>что должно измениться" in text) or ("следующий уровень" in text),
+        "has_airport_sensor": ("<b>аэропорт:</b>" in text) or ("<b>датчик аэропорта" in text),
         "has_caution_language": any(
             phrase in text
             for phrase in [
@@ -123,6 +132,7 @@ def audit_city_card(html: str) -> Dict[str, bool]:
                 "слабая",
                 "осторожно",
                 "не обещать",
+                "это прогноз, не факт",
             ]
         ),
     }
@@ -139,10 +149,10 @@ def render_range_language(now: datetime) -> str:
     lines.append("")
     lines.extend(
         [
-            "- Prefer a **base vs tail** framing: `база дня X–Y°C`, then `следующий уровень Z°C` as conditional.",
-            "- Use explicit uncertainty guards on medium/low confidence: `возможен, но нужен ещё один апдейт` / `пока тяжело`.",
-            "- Keep airport/station caveats short but concrete: `аэропортовый датчик хрупко / репрезентативно` + what to do.",
-            "- Avoid treating tail as base: do not phrase `следующий уровень` as a promise.",
+            "- Prefer a **base vs tail** framing inside `<b>Максимум дня</b>`: show `текущая вершина ➜ прогноз`, and keep the tail explicitly conditional.",
+            "- Keep one stable growth-condition line: `<b>Что должно измениться</b>` (what new evidence would unlock upside).",
+            "- Use explicit uncertainty guards on medium/low confidence: `нужен ещё один апдейт` / `пока тяжело` / `это прогноз, не факт`.",
+            "- Keep airport caveats short but concrete: `<b>Аэропорт</b> ...` + what to do (seek external confirmation, bias note).",
         ]
     )
     lines.append("")
@@ -213,10 +223,40 @@ def render_audit(
     lines.append("")
     lines.append("## Notes")
     lines.append("")
-    lines.append("- This audit is heuristic and based on stored example cards; it does not render live runtime cards.")
-    lines.append("- If an active city lacks examples, treat it as a documentation/UX debt item, not a runtime defect.")
+    lines.append("- This audit renders deterministic fixture cards via `telegram_weather_card.render_telegram_weather_card()`.")
+    if used_files:
+        lines.append("- Legacy example markdown sources are scanned only as an optional reference set.")
+    lines.append("- It does not render live runtime cards and does not touch truth, thresholds, alerts, routing, or trading.")
     lines.append("")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def build_fixture_examples(active_cities: Sequence[Tuple[str, str]]) -> Dict[str, str]:
+    bases = get_example_weather_card_snapshots()
+    if not bases:
+        return {}
+
+    base_by_city_key: Dict[str, int] = {
+        "LLBG": 0,  # Tel Aviv: growth-friendly
+        "UUWW": 1,  # Moscow: suppressed/cloudy
+        "LFPB": 2,  # Paris: low-confidence suppressed
+        "LFPG": 2,  # sometimes Paris uses LFPG
+        "LTFM": 4,  # Istanbul: wind-limited
+        # Cities without a dedicated fixture get a "rich" base snapshot for structure coverage.
+        "EGLC": 0,  # London
+        "LTAC": 0,  # Ankara
+    }
+
+    out: Dict[str, str] = {}
+    for city_key, city_name in active_cities:
+        base_index = base_by_city_key.get(city_key, 0)
+        if base_index >= len(bases):
+            base_index = 0
+        snapshot = deepcopy(bases[base_index])
+        snapshot["icao"] = city_key
+        snapshot["city_name"] = city_name
+        out[city_name] = render_telegram_weather_card(snapshot, mode="standard")
+    return out
 
 
 def main() -> int:
@@ -225,11 +265,22 @@ def main() -> int:
     active_cities = [(str(r.get("city_key") or ""), str(r.get("city") or "")) for r in active_rows if r.get("city_key") and r.get("city")]
     active_cities.sort(key=lambda item: item[0])
 
-    examples, used_files = load_all_examples(EXAMPLE_SOURCES)
+    examples = build_fixture_examples(active_cities)
+    fixture_cities = set(examples.keys())
+    used_files: List[str] = ["fixtures: telegram_weather_card.get_example_weather_card_snapshots()"]
+
+    legacy_examples, legacy_used_files = load_legacy_examples(LEGACY_EXAMPLE_SOURCES)
+    if legacy_used_files:
+        used_files.extend(legacy_used_files)
+        for city, html in legacy_examples.items():
+            examples.setdefault(city, html)
 
     city_checks: Dict[str, Dict[str, bool]] = {}
     risk_rows: List[Dict[str, object]] = []
-    for city, html in examples.items():
+    for _city_key, city in active_cities:
+        html = examples.get(city)
+        if not html:
+            continue
         checks = audit_city_card(html)
         city_checks[city] = checks
         risk = []
@@ -249,7 +300,7 @@ def main() -> int:
                 "has_next_level": bool_str(checks["has_next_level"]),
                 "has_airport_sensor": bool_str(checks["has_airport_sensor"]),
                 "has_caution_language": bool_str(checks["has_caution_language"]),
-                "evidence_source": "examples_md",
+                "evidence_source": "fixtures" if city in fixture_cities else "examples_md",
             }
         )
     risk_rows.sort(key=lambda row: (str(row.get("risk_flags") == ""), str(row.get("city") or "")))

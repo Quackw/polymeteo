@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+from project_polymarket_live_executor import (
+    PolymarketExecutorConfig,
+    build_live_order_request,
+    live_readiness,
+    submit_limit_buy_order,
+)
+
+
+def test_live_readiness_reports_missing_credentials_and_sdk() -> None:
+    payload = live_readiness(PolymarketExecutorConfig())
+
+    assert payload["status"] == "not_ready"
+    assert "POLYMETEO_POLYMARKET_PRIVATE_KEY" in payload["missing"]
+    assert "POLYMETEO_POLYMARKET_API_KEY" in payload["missing"]
+    assert payload["safe_public_config"]["has_private_key"] is False
+
+
+def test_build_live_order_request_uses_no_token_and_caps_stake() -> None:
+    order = {
+        "icao": "ZSPD",
+        "city": "Shanghai",
+        "local_date": "2026-05-11",
+        "bucket_c": 27,
+        "side": "NO",
+        "price": 0.5,
+        "stake_usd": 10,
+        "no_token_id": "no-token",
+    }
+
+    request = build_live_order_request(order, config=PolymarketExecutorConfig(max_stake_usd=1.0))
+
+    assert request["token_id"] == "no-token"
+    assert request["side"] == "BUY"
+    assert request["polymeteo_side"] == "NO"
+    assert request["price"] == 0.5
+    assert request["stake_usd"] == 1.0
+    assert request["size"] == 2.0
+
+
+def test_submit_limit_buy_order_with_fake_client() -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.created = None
+            self.posted = None
+
+        def create_order(self, order_args):
+            self.created = order_args
+            return {"signed": True, "order_args": order_args}
+
+        def post_order(self, signed_order, order_type):
+            self.posted = (signed_order, order_type)
+            return {"success": True, "orderID": "order-1", "status": "open"}
+
+    client = FakeClient()
+    response = submit_limit_buy_order(
+        client,
+        {"token_id": "token-1", "price": 0.25, "size": 4, "order_type": "GTC"},
+    )
+
+    assert response["success"] is True
+    assert response["orderID"] == "order-1"
+    token_id = client.created["token_id"] if isinstance(client.created, dict) else client.created.token_id
+    price = client.created["price"] if isinstance(client.created, dict) else client.created.price
+    assert token_id == "token-1"
+    assert price == 0.25

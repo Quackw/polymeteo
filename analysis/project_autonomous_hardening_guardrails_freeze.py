@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sys
 import csv
 import hashlib
 import argparse
@@ -11,6 +12,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR
 
@@ -22,6 +27,7 @@ REGISTRY_CSV = REPORTS_DIR / "do_not_touch_registry.csv"
 BASELINE_CSV = REPORTS_DIR / "autonomous_hardening_baseline_hashes.csv"
 MANIFEST_MD = REPORTS_DIR / "autonomous_hardening_execution_manifest.md"
 CHECK_MD = REPORTS_DIR / "autonomous_hardening_guardrails_check.md"
+BLOCKER_MD = REPORTS_DIR / "autonomous_hardening_guardrails_blocker.md"
 
 
 HARD_PROTECTED_SCOPES: Tuple[str, ...] = (
@@ -283,6 +289,127 @@ def render_check_md(
     return "\n".join(lines)
 
 
+def git_porcelain_counts(root: Path) -> Tuple[int, int]:
+    try:
+        result = subprocess.run(
+            ["git", "status", "--porcelain=v1"],
+            cwd=str(root),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        tracked = 0
+        untracked = 0
+        for line in result.stdout.splitlines():
+            if line.startswith("??"):
+                untracked += 1
+            elif line.strip():
+                tracked += 1
+        return tracked, untracked
+    except Exception:
+        return 0, 0
+
+
+def git_numstat_for_paths(root: Path, rel_paths: Sequence[str]) -> Dict[str, Tuple[int, int]]:
+    out: Dict[str, Tuple[int, int]] = {}
+    if not rel_paths:
+        return out
+    try:
+        result = subprocess.run(
+            ["git", "diff", "--numstat", "--", *rel_paths],
+            cwd=str(root),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except Exception:
+        return out
+    for line in result.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        try:
+            ins = int(parts[0]) if parts[0].isdigit() else 0
+            dels = int(parts[1]) if parts[1].isdigit() else 0
+        except Exception:
+            ins, dels = 0, 0
+        path = parts[2].strip()
+        if path:
+            out[path] = (ins, dels)
+    return out
+
+
+def render_blocker_md(
+    *,
+    generated_utc: str,
+    git_sha: str,
+    mismatches: Sequence[Tuple[HashRow, Optional[HashRow]]],
+    tracked_modified: int,
+    untracked_entries: int,
+    numstats: Dict[str, Tuple[int, int]],
+) -> str:
+    lines = [
+        "# Guardrails Blocker — Protected File Drift",
+        "",
+        f"- Updated at (UTC): `{generated_utc}`",
+        f"- Git HEAD: `{git_sha}`",
+        f"- Latest guardrails check (UTC): `{generated_utc}`",
+        "",
+        "## What happened",
+        "",
+        f"Guardrails check reports `mismatches={len(mismatches)}` against the frozen baseline hashes.",
+        "",
+        "This is a hard stop per `reports/analysis/autonomous_product_hardening_night_tz.md`:",
+        "do not proceed with autonomous hardening while protected production files drift",
+        "without an explicit operator decision.",
+        "",
+        "## Protected mismatches",
+        "",
+        "Files (working tree vs baseline):",
+        "",
+    ]
+    rel_paths: List[str] = []
+    for base_row, _live_row in mismatches:
+        rel_paths.append(base_row.path)
+        lines.append(f"- `{base_row.path}` (scope: {base_row.scope})")
+
+    if rel_paths:
+        lines.extend(
+            [
+                "",
+                "Git diff size (working tree vs HEAD) for the mismatched files:",
+                "",
+            ]
+        )
+        combined_ins = 0
+        combined_del = 0
+        for rel in rel_paths:
+            ins, dels = numstats.get(rel, (0, 0))
+            combined_ins += ins
+            combined_del += dels
+            lines.append(f"- `{rel}`: `{ins} insertions, {dels} deletions`")
+        lines.append(f"- Combined: `{combined_ins} insertions, {combined_del} deletions`")
+
+    lines.extend(
+        [
+            "",
+            "## Working tree summary",
+            "",
+            f"- Tracked modified files: `{tracked_modified}`",
+            f"- Untracked entries: `{untracked_entries}`",
+            "",
+            "## Operator next steps (explicit decision required)",
+            "",
+            "Pick one:",
+            "",
+            "1. Revert/stash protected-file edits, re-run guardrails check, then resume night work.",
+            "2. If protected edits are intended, re-freeze a new baseline, and document why the new baseline is safe.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Freeze/check protected production file hashes for autonomous night runs.")
     mode = parser.add_mutually_exclusive_group()
@@ -313,6 +440,28 @@ def main() -> int:
             mismatches=mismatches,
         )
         CHECK_MD.write_text(check_text, encoding="utf-8")
+
+    if missing_paths > 0 or mismatches:
+        tracked_modified, untracked_entries = git_porcelain_counts(ROOT)
+        rel_paths = [base_row.path for base_row, _live_row in mismatches]
+        numstats = git_numstat_for_paths(ROOT, rel_paths)
+        blocker_text = render_blocker_md(
+            generated_utc=generated_utc,
+            git_sha=git_head_sha(ROOT),
+            mismatches=mismatches,
+            tracked_modified=tracked_modified,
+            untracked_entries=untracked_entries,
+            numstats=numstats,
+        )
+        BLOCKER_MD.write_text(blocker_text, encoding="utf-8")
+    else:
+        # If a previous run wrote a blocker file, remove it once the guardrails check is clean.
+        # This prevents stale "hard stop" artifacts from persisting after the operator fixes drift.
+        try:
+            if BLOCKER_MD.exists():
+                BLOCKER_MD.unlink()
+        except Exception:
+            pass
 
     print(
         "guardrails_check "

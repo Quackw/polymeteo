@@ -45,6 +45,16 @@ def get_env_bool(name: str, default: bool = False) -> bool:
     return bool(default)
 
 
+def get_env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None:
+        return float(default)
+    try:
+        return float(str(raw).strip())
+    except (TypeError, ValueError):
+        return float(default)
+
+
 load_dotenv()
 
 
@@ -56,3 +66,11 @@ WU_API_KEY = get_env("WU_API_KEY")
 WU_HISTORY_API_KEY = get_env("WU_HISTORY_API_KEY", WU_API_KEY)
 CHECKWX_API_KEY = get_env("CHECKWX_API_KEY")
 TELEGRAM_LISTENER_ENABLED = get_env_bool("POLYMETEO_ENABLE_TELEGRAM_LISTENER", True)
+DRY_RUN_SIGNAL_AUDIT_ENABLED = get_env_bool("POLYMETEO_DRY_RUN_SIGNAL_AUDIT_ENABLED", True)
+DRY_RUN_LEDGER_ENABLED = get_env_bool("POLYMETEO_DRY_RUN_LEDGER_ENABLED", True)
+DRY_RUN_LEDGER_RECORD_BLOCKED_PREVIEW = get_env_bool("POLYMETEO_DRY_RUN_LEDGER_RECORD_BLOCKED_PREVIEW", True)
+DRY_RUN_SIGNAL_AUDIT_MIN_ABS_EDGE = get_env_float("POLYMETEO_DRY_RUN_SIGNAL_AUDIT_MIN_ABS_EDGE", 0.10)
+DRY_RUN_LEDGER_MIN_ABS_EDGE = get_env_float("POLYMETEO_DRY_RUN_LEDGER_MIN_ABS_EDGE", 0.05)
+DRY_RUN_FEATURE_LOG_ENABLED = get_env_bool("POLYMETEO_DRY_RUN_FEATURE_LOG_ENABLED", True)
+DRY_RUN_FEATURE_LOG_MIN_ABS_EDGE = get_env_float("POLYMETEO_DRY_RUN_FEATURE_LOG_MIN_ABS_EDGE", 0.0)
+DRY_RUN_OPERATOR_REPORT_ENABLED = get_env_bool("POLYMETEO_DRY_RUN_OPERATOR_REPORT_ENABLED", True)

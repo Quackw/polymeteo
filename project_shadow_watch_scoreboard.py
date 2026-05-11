@@ -17,6 +17,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from project_manual_trading_operator_console import (
     NO_EXECUTION_MODE,
+    OPERATOR_SHADOW_TRADES_PATH,
     build_manual_operator_console_rows,
 )
 
@@ -24,11 +25,16 @@ from project_manual_trading_operator_console import (
 SHADOW_VERIFICATION_PATH = Path("data/consensus_shadow_verification.jsonl")
 SOURCE_VERIFICATION_PATH = Path("data/source_verification.jsonl")
 MANUAL_WATCH_JOURNAL_LOG_PATH = Path("data/manual_watch_journal.jsonl")
+OPERATOR_SHADOW_TRADE_LOG_PATH = OPERATOR_SHADOW_TRADES_PATH
+DRY_RUN_LEDGER_PATH = Path("data/dry_run_ledger.jsonl")
 
 SCOREBOARD_ROWS_CSV_PATH = Path("reports/trading_readiness/shadow_verification_scoreboard.csv")
 SCOREBOARD_SUMMARY_CSV_PATH = Path("reports/trading_readiness/shadow_verification_summary.csv")
 SCOREBOARD_MD_PATH = Path("reports/trading_readiness/shadow_verification_scoreboard.md")
 SCOREBOARD_STATE_PATH = Path("runtime/shadow_verification_scoreboard_state.json")
+LEARNING_JOURNAL_CSV_PATH = Path("reports/trading_readiness/shadow_learning_journal.csv")
+LEARNING_JOURNAL_MD_PATH = Path("reports/trading_readiness/shadow_learning_journal.md")
+LEARNING_JOURNAL_STATE_PATH = Path("runtime/shadow_learning_journal_state.json")
 
 MANUAL_WATCH_JOURNAL_CSV_PATH = Path("reports/trading_readiness/manual_watch_journal.csv")
 MANUAL_WATCH_JOURNAL_MD_PATH = Path("reports/trading_readiness/manual_watch_journal.md")
@@ -78,6 +84,11 @@ def _read_jsonl(path: Path) -> List[Dict[str, Any]]:
     except OSError:
         return []
     return rows
+
+
+def load_operator_shadow_trades(repo_root: Optional[Path] = None) -> List[Dict[str, Any]]:
+    root = Path(repo_root or Path.cwd())
+    return _read_jsonl(root / OPERATOR_SHADOW_TRADE_LOG_PATH)
 
 
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
@@ -137,6 +148,13 @@ def _parse_time(value: Any) -> Optional[datetime]:
         return None
 
 
+def _local_date_from_timestamp(value: Any) -> str:
+    parsed = _parse_time(value)
+    if parsed is None:
+        return _clean(value)[:10]
+    return parsed.date().isoformat()
+
+
 def _latest_key(row: Mapping[str, Any]) -> Tuple[int, str]:
     row_id = _clean(row.get("row_id"))
     priority = 1 if row_id.startswith("live:") else 0
@@ -183,6 +201,171 @@ def _winner(primary_error: Optional[float], consensus_error: Optional[float]) ->
     if abs(primary_error - consensus_error) <= 0.05:
         return "tie"
     return "consensus" if consensus_error < primary_error else "primary"
+
+
+def _dry_run_learning_rows(
+    dry_run_rows: Sequence[Mapping[str, Any]],
+    truth_by_key: Mapping[Tuple[str, str], Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    learning_rows: List[Dict[str, Any]] = []
+    for trade in dry_run_rows:
+        station = _clean(trade.get("city") or trade.get("icao")).upper()
+        local_date = _clean(trade.get("local_date")) or _local_date_from_timestamp(trade.get("timestamp"))
+        truth = dict(truth_by_key.get((station, local_date), {}))
+        actual = _safe_float(truth.get("actual_daymax"))
+        strike = _safe_float(trade.get("strike"))
+        position = _clean(trade.get("position")).upper()
+        implied = _safe_float(trade.get("implied_prob"))
+        bot_prob = _safe_float(trade.get("bot_prob"))
+        if not station or not local_date:
+            continue
+        yes_resolved = actual is not None and strike is not None and actual >= strike
+        if actual is None or strike is None or position not in {"YES", "NO"}:
+            outcome = "pending_truth"
+            bot_right = None
+        else:
+            bot_right = (position == "YES" and yes_resolved) or (position == "NO" and not yes_resolved)
+            outcome = "bot_right" if bot_right else "bot_wrong"
+
+        market_favored_position = implied is not None and implied >= 0.5
+        market_right = None
+        if bot_right is not None and implied is not None:
+            market_right = bool(bot_right) if market_favored_position else not bool(bot_right)
+
+        conflict_flags = list(truth.get("conflict_flags_at_issue") or truth.get("source_conflict_flags_at_issue") or [])
+        source_qc = truth.get("source_qc_snapshot") if isinstance(truth.get("source_qc_snapshot"), Mapping) else {}
+        physics_helped = bool(
+            truth.get("nowcast_hit_flag")
+            or truth.get("false_upside_after_closeout_flag")
+            or "forecast_above_daymax_after_peak" in conflict_flags
+            or "taf_conflict" in conflict_flags
+            or "nowcast_conflict" in conflict_flags
+        )
+        anchor_error = _safe_float(truth.get("taf_tx_abs_error"))
+        if anchor_error is None:
+            issued_forecast = _safe_float(truth.get("issued_forecast_max") or truth.get("issued_display_tmax"))
+            anchor_error = None if issued_forecast is None or actual is None else abs(issued_forecast - actual)
+        lesson_candidate = bool(bot_right is False and (anchor_error or 0.0) >= 1.5)
+        if bot_right is False and physics_helped:
+            lesson_candidate = True
+
+        learning_rows.append(
+            {
+                "station": station,
+                "local_date": local_date,
+                "strike": _round(strike),
+                "position": position,
+                "actual_daymax": _round(actual),
+                "bot_prob": _round(bot_prob),
+                "market_price": _round(implied),
+                "outcome": outcome,
+                "bot_true_prob_was_right": bot_right,
+                "market_was_right": market_right,
+                "gamma_anchor_abs_error_proxy_c": _round(anchor_error),
+                "physics_filter_helped": physics_helped,
+                "operator_lesson_candidate": lesson_candidate,
+                "learning_note": _learning_note(
+                    bot_right=bot_right,
+                    market_right=market_right,
+                    anchor_error=anchor_error,
+                    physics_helped=physics_helped,
+                    source_grade=truth.get("verification_quality_grade") or source_qc.get("source_quality_grade"),
+                ),
+                "truth_quality_grade": truth.get("verification_quality_grade") or source_qc.get("source_quality_grade"),
+                "truth_row_id": truth.get("row_id"),
+            }
+        )
+    learning_rows.sort(key=lambda row: (_clean(row.get("local_date")), _clean(row.get("station")), _clean(row.get("strike"))))
+    return learning_rows
+
+
+def _learning_note(
+    *,
+    bot_right: Optional[bool],
+    market_right: Optional[bool],
+    anchor_error: Optional[float],
+    physics_helped: bool,
+    source_grade: Any,
+) -> str:
+    if bot_right is None:
+        return "ждём финального WU/истинного daymax"
+    if bot_right and market_right is False:
+        return "бот видел edge лучше рынка"
+    if bot_right and market_right:
+        return "бот и рынок были согласны"
+    if not bot_right and market_right:
+        return "рынок был прав, модель переоценила edge"
+    if anchor_error is not None and anchor_error >= 1.5:
+        return "ошибка якоря/прогноза требует разбора"
+    if physics_helped:
+        return "физический фильтр подсветил риск, но сигнал всё равно проиграл"
+    if str(source_grade or "").upper() in {"C", "D"}:
+        return "проверить качество источников"
+    return "проигрыш без явного объяснения, нужен Operator Lesson"
+
+
+def _learning_state_payload(rows: Sequence[Mapping[str, Any]], generated_at: datetime) -> Dict[str, Any]:
+    settled = [row for row in rows if row.get("bot_true_prob_was_right") is not None]
+    bot_right = [row for row in settled if row.get("bot_true_prob_was_right") is True]
+    market_right = [row for row in settled if row.get("market_was_right") is True]
+    anchor_failures = [
+        row for row in rows if (_safe_float(row.get("gamma_anchor_abs_error_proxy_c")) or 0.0) >= 1.5
+    ]
+    physics_helped = [row for row in rows if row.get("physics_filter_helped") is True]
+    lessons = [row for row in rows if row.get("operator_lesson_candidate") is True]
+    return {
+        "generated_at_utc": generated_at.isoformat(timespec="seconds"),
+        "rows": len(rows),
+        "settled_rows": len(settled),
+        "bot_right": len(bot_right),
+        "market_right": len(market_right),
+        "anchor_failures": len(anchor_failures),
+        "physics_filter_helped": len(physics_helped),
+        "operator_lesson_candidates": len(lessons),
+        "bot_match_rate": None if not settled else round(len(bot_right) / len(settled), 3),
+        "shadow_mode": True,
+        "execution_enabled": False,
+    }
+
+
+def render_learning_journal_markdown(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    generated_at: Optional[datetime] = None,
+) -> str:
+    generated = generated_at or datetime.now(timezone.utc)
+    state = _learning_state_payload(rows, generated)
+    lines = [
+        "# Shadow Learning Journal",
+        "",
+        f"_Generated at {generated.isoformat(timespec='seconds')} UTC_",
+        "",
+        "- Role: daily judge for learning, not a trading model.",
+        "- Execution: **disabled**.",
+        f"- Settled dry-run rows: `{state['settled_rows']}`; bot match rate: `{state['bot_match_rate']}`.",
+        f"- Anchor failures: `{state['anchor_failures']}`; physics filter helped: `{state['physics_filter_helped']}`; Operator Lesson candidates: `{state['operator_lesson_candidates']}`.",
+        "",
+        "## Latest Learning Rows",
+        "",
+    ]
+    for row in list(rows)[-12:]:
+        lines.append(
+            "- `{station}` {date} {pos} {strike}: actual `{actual}`, bot `{bot}`, market `{market}`, outcome `{outcome}` — {note}.".format(
+                station=row.get("station"),
+                date=row.get("local_date"),
+                pos=row.get("position"),
+                strike=row.get("strike"),
+                actual=row.get("actual_daymax"),
+                bot=row.get("bot_prob"),
+                market=row.get("market_price"),
+                outcome=row.get("outcome"),
+                note=row.get("learning_note"),
+            )
+        )
+    if not rows:
+        lines.append("- no dry-run rows yet")
+    lines.extend(["", "## Hard Rule", "", "This journal can propose lessons, but cannot approve live execution.", ""])
+    return "\n".join(lines)
 
 
 def _mean(values: Iterable[Optional[float]]) -> Optional[float]:
@@ -559,17 +742,24 @@ def build_shadow_watch_outputs(repo_root: Optional[Path] = None, *, append_journ
     detail_rows = scoreboard["detail_rows"]
     summary_rows = scoreboard["summary_rows"]
     journal_rows = build_manual_watch_journal_rows(summary_rows, generated_at=generated_at)
+    dry_run_rows = _read_jsonl(root / DRY_RUN_LEDGER_PATH)
+    learning_rows = _dry_run_learning_rows(dry_run_rows, scoreboard["truth_by_key"])
     state = _state_payload(summary_rows, journal_rows, generated_at)
+    learning_state = _learning_state_payload(learning_rows, generated_at)
 
     _write_csv(root / SCOREBOARD_ROWS_CSV_PATH, detail_rows)
     _write_csv(root / SCOREBOARD_SUMMARY_CSV_PATH, summary_rows)
     _write_csv(root / MANUAL_WATCH_JOURNAL_CSV_PATH, journal_rows)
+    _write_csv(root / LEARNING_JOURNAL_CSV_PATH, learning_rows)
     (root / SCOREBOARD_MD_PATH).parent.mkdir(parents=True, exist_ok=True)
     (root / SCOREBOARD_MD_PATH).write_text(render_scoreboard_markdown(summary_rows, detail_rows, generated_at), encoding="utf-8")
     (root / MANUAL_WATCH_JOURNAL_MD_PATH).parent.mkdir(parents=True, exist_ok=True)
     (root / MANUAL_WATCH_JOURNAL_MD_PATH).write_text(render_manual_watch_journal(journal_rows, generated_at), encoding="utf-8")
+    (root / LEARNING_JOURNAL_MD_PATH).parent.mkdir(parents=True, exist_ok=True)
+    (root / LEARNING_JOURNAL_MD_PATH).write_text(render_learning_journal_markdown(learning_rows, generated_at=generated_at), encoding="utf-8")
     _write_json(root / SCOREBOARD_STATE_PATH, state)
     _write_json(root / MANUAL_WATCH_JOURNAL_STATE_PATH, state)
+    _write_json(root / LEARNING_JOURNAL_STATE_PATH, learning_state)
     journal_written = _append_jsonl_dedup(root / MANUAL_WATCH_JOURNAL_LOG_PATH, journal_rows) if append_journal else 0
 
     return {
@@ -581,11 +771,16 @@ def build_shadow_watch_outputs(repo_root: Optional[Path] = None, *, append_journ
         "manual_watch_journal_markdown_path": str(root / MANUAL_WATCH_JOURNAL_MD_PATH),
         "manual_watch_journal_state_path": str(root / MANUAL_WATCH_JOURNAL_STATE_PATH),
         "manual_watch_journal_log_path": str(root / MANUAL_WATCH_JOURNAL_LOG_PATH),
+        "learning_journal_csv_path": str(root / LEARNING_JOURNAL_CSV_PATH),
+        "learning_journal_markdown_path": str(root / LEARNING_JOURNAL_MD_PATH),
+        "learning_journal_state_path": str(root / LEARNING_JOURNAL_STATE_PATH),
         "journal_rows_written": journal_written,
         "summary_rows": summary_rows,
         "detail_rows": detail_rows,
         "journal_rows": journal_rows,
+        "learning_rows": learning_rows,
         "state": state,
+        "learning_state": learning_state,
     }
 
 
@@ -593,7 +788,11 @@ def main() -> int:
     outputs = build_shadow_watch_outputs(Path.cwd())
     print(
         json.dumps(
-            {key: value for key, value in outputs.items() if key not in {"summary_rows", "detail_rows", "journal_rows"}},
+            {
+                key: value
+                for key, value in outputs.items()
+                if key not in {"summary_rows", "detail_rows", "journal_rows", "learning_rows"}
+            },
             ensure_ascii=False,
             indent=2,
             sort_keys=True,
@@ -608,6 +807,7 @@ __all__ = [
     "build_manual_watch_journal_rows",
     "build_shadow_verification_scoreboard",
     "build_shadow_watch_outputs",
+    "render_learning_journal_markdown",
     "render_manual_watch_journal",
     "render_scoreboard_markdown",
 ]

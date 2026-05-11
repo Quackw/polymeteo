@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import sys
 import csv
 import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR
 
@@ -108,6 +113,49 @@ def compact_age_seconds(value: Optional[float]) -> str:
     return f"{hours/24.0:.1f}d"
 
 
+def derived_hidden_rows_from_runtime_state(runtime_state: Dict) -> List[Dict[str, str]]:
+    rows: List[Dict[str, str]] = []
+    runtime_sources: Dict[str, Dict] = runtime_state.get("sources") or {}
+    for key, info in sorted(runtime_sources.items(), key=lambda item: item[0]):
+        status = str(info.get("status") or "").strip()
+        health = str(info.get("health_state") or "").strip()
+        last_error = str(info.get("last_error") or "").strip()
+        mode = str(info.get("current_mode") or "").strip()
+        publish_eligible = info.get("publish_eligible")
+        is_problem = status not in {"fresh", "aging"} or health not in {"", "healthy", "degraded"} or bool(last_error)
+        if not is_problem:
+            continue
+        if status == "standby" and not last_error and health in {"", "n/a"}:
+            continue
+        warning_bits = [f"derived from minute-state: status={status or 'n/a'}"]
+        if health:
+            warning_bits.append(f"health={health}")
+        if mode:
+            warning_bits.append(f"mode={mode}")
+        if publish_eligible is not None:
+            warning_bits.append(f"publish_eligible={publish_eligible}")
+        rows.append(
+            {
+                "source": key,
+                "status": status.upper() if status else "UNKNOWN",
+                "hidden_degraded_source": "true",
+                "operator_visible_warning": ", ".join(warning_bits),
+                "last_success_at": str(info.get("last_success_at") or "n/a"),
+                "last_error": last_error or "n/a",
+            }
+        )
+    return rows
+
+
+def hidden_rows_for_report(hidden_rows: List[Dict[str, str]], runtime_state: Dict) -> Tuple[List[Dict[str, str]], bool]:
+    explicit_rows = [
+        row for row in hidden_rows if str(row.get("hidden_degraded_source") or "").strip().lower() == "true"
+    ]
+    if explicit_rows:
+        return explicit_rows, False
+    return derived_hidden_rows_from_runtime_state(runtime_state), True
+
+
 def render_runtime_snapshot(
     now: datetime,
     *,
@@ -143,9 +191,7 @@ def render_runtime_snapshot(
                 )
             )
 
-    hidden_degraded = [
-        row for row in hidden_rows if str(row.get("hidden_degraded_source") or "").strip().lower() == "true"
-    ]
+    hidden_degraded, hidden_rows_fallback = hidden_rows_for_report(hidden_rows, runtime_state)
 
     lines: List[str] = []
     lines.append("# Runtime Source Status Snapshot (Minute-State)")
@@ -161,6 +207,9 @@ def render_runtime_snapshot(
     if hidden_degraded:
         lines.append("## Hidden-Degraded Rows (Operator-Visible Warnings)")
         lines.append("")
+        if hidden_rows_fallback:
+            lines.append("- Hidden-issue CSV was empty/unavailable at render time; rows below are derived from minute-state.")
+            lines.append("")
         lines.append("| Source | Status | Last success | Last error |")
         lines.append("| --- | --- | --- | --- |")
         for row in hidden_degraded[:50]:
@@ -258,7 +307,7 @@ def render(now: datetime) -> str:
             runtime_degraded.append((key, status, health, str(info.get("current_mode") or "")))
     runtime_degraded.sort(key=lambda item: item[0])
 
-    hidden_degraded = [row for row in hidden_rows if str(row.get("hidden_degraded_source") or "").strip().lower() == "true"]
+    hidden_degraded, hidden_rows_fallback = hidden_rows_for_report(hidden_rows, runtime_state)
 
     lines: List[str] = []
     lines.append("# Runtime vs Preflight Source Diff")
@@ -313,6 +362,9 @@ def render(now: datetime) -> str:
     if not hidden_degraded:
         lines.append("_none_")
     else:
+        if hidden_rows_fallback:
+            lines.append("_Derived from runtime minute-state because `runtime_hidden_source_issues.csv` was empty or unavailable at render time._")
+            lines.append("")
         lines.append("| Runtime source | Status | Operator warning | Last success | Last error |")
         lines.append("| --- | --- | --- | --- | --- |")
         for row in hidden_degraded[:50]:

@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from core.time_oracle import TimeOracle
+
 
 def safe_float(value) -> Optional[float]:
     if value in (None, "", "?"):
@@ -107,6 +109,18 @@ def freshness_band(obs_age_min: Optional[float]) -> str:
     if obs_age_min <= 20.0:
         return "aging"
     return "stale"
+
+
+def temporal_trading_window_open(day_state_info: Optional[Dict] = None, *, icao: Optional[str] = None) -> bool:
+    """Return whether automated trading alerts may fire for the station phase."""
+    if icao:
+        return bool(TimeOracle.temporal_gate(icao).get("passed"))
+    if not isinstance(day_state_info, dict):
+        return False
+    if day_state_info.get("closeout_mode"):
+        return False
+    phase = str(day_state_info.get("temperature_phase") or day_state_info.get("time_of_day_phase") or "").lower()
+    return phase not in {"overnight", "morning", "closeout", "post_peak"}
 
 
 def timing_band(timing_status: str, peak_error_h: Optional[float]) -> str:

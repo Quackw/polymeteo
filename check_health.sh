@@ -13,13 +13,38 @@ find_bot_pids() {
     ps aux 2>/dev/null | awk '/[Pp]ython/ && /polymeteo_unified\.py/ {print $2}'
 }
 
+kill0_state() {
+    local pid="${1:-}"
+    if [ -z "$pid" ]; then
+        echo "missing"
+        return 0
+    fi
+
+    local err=""
+    err="$(kill -0 "$pid" 2>&1)" || true
+    if [ -z "$err" ]; then
+        echo "running"
+        return 0
+    fi
+    if echo "$err" | grep -qi "operation not permitted"; then
+        echo "unknown"
+        return 0
+    fi
+    echo "missing"
+}
+
 PROCESS_OK=false
 PID_VALUE=""
 PROCESS_COUNT=0
 if [ -f "$PID_FILE" ]; then
     PID_VALUE="$(cat "$PID_FILE" 2>/dev/null || true)"
-    if [ -n "${PID_VALUE}" ] && kill -0 "$PID_VALUE" 2>/dev/null; then
-        PROCESS_OK=true
+    if [ -n "${PID_VALUE}" ]; then
+        PID_STATE="$(kill0_state "$PID_VALUE")"
+        if [ "$PID_STATE" = "running" ]; then
+            PROCESS_OK=true
+        elif [ "$PID_STATE" = "unknown" ]; then
+            PROCESS_OK=true
+        fi
     fi
 fi
 
@@ -93,14 +118,21 @@ PY
 )"
         if [ "$LAST_TS" -gt 0 ]; then
             HEARTBEAT_AGE_SEC="$((NOW_TS - LAST_TS))"
-            if [ -n "$HEALTH_PID" ] && kill -0 "$HEALTH_PID" 2>/dev/null; then
-                HEARTBEAT_OWNER_RUNNING=true
+            if [ -n "$HEALTH_PID" ]; then
+                OWNER_STATE="$(kill0_state "$HEALTH_PID")"
+                if [ "$OWNER_STATE" = "running" ]; then
+                    HEARTBEAT_OWNER_RUNNING=true
+                elif [ "$OWNER_STATE" = "unknown" ]; then
+                    HEARTBEAT_OWNER_RUNNING=unknown
+                fi
             fi
             if [ "$HEARTBEAT_AGE_SEC" -lt 300 ] && [ "$HEALTH_STATUS" != "alert" ]; then
                 if [ "$HEARTBEAT_OWNER_RUNNING" = true ]; then
                     if [ -z "$PID_VALUE" ] || [ "$HEALTH_PID" = "$PID_VALUE" ]; then
                         HEALTH_OK=true
                     fi
+                elif [ "$HEARTBEAT_OWNER_RUNNING" = unknown ]; then
+                    HEALTH_OK=true
                 fi
             fi
         fi
@@ -151,6 +183,8 @@ if [ "$CYCLE_STATUS" = "warming_up" ]; then
 fi
 if [ -n "$HEALTH_PID" ] && [ "$HEARTBEAT_OWNER_RUNNING" = false ]; then
     echo "Warning: heartbeat belongs to a process that is no longer running"
+elif [ -n "$HEALTH_PID" ] && [ "$HEARTBEAT_OWNER_RUNNING" = unknown ]; then
+    echo "Note: cannot verify heartbeat owner PID (operation not permitted); treating heartbeat as file-based only"
 fi
 
 DETAILED_STATUS=0

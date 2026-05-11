@@ -19,7 +19,7 @@ class SourceActionPlanTests(unittest.TestCase):
                 "tmax_mae": 0.3,
                 "quality_note": "bootstrap note",
             }
-            for icao in ["RJTT", "ZSPD", "UUWW", "EFHK", "EDDM", "LTFM", "EGLC", "LTAC", "LEMD", "LFPG", "EHAM", "EPWA", "LLBG"]
+            for icao in ["RJTT", "ZSPD", "UUWW", "EFHK", "EDDM", "LTFM", "EGLC", "LTAC", "LEMD", "LFPB", "EHAM", "EPWA", "LLBG"]
         ]
         rows = build_action_rows(summary_rows)
         self.assertEqual(len(rows), 13)

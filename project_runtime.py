@@ -24,17 +24,25 @@ _network_health = {}
 LOG_THROTTLE_SEC = 300
 NETWORK_DEGRADED_CONSECUTIVE_FAILURES = 3
 NETWORK_DEGRADED_WINDOW_SEC = 900
+TELEGRAM_SUPPRESSED_ALERT_PATTERNS = (
+    "Температура изменилась",
+    "EDGE ALERT",
+    "ТЕРМАЛЬНЫЙ ПРОБОЙ",
+    "SOURCE DISAGREEMENT: WU vs METAR",
+    "market edge скрыт",
+)
 
 
-def log_event(source: str, message: str) -> None:
+def log_event(source: str, message: str, detail: Optional[str] = None) -> None:
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    line = f"[{timestamp}] [{source}] {message}\n"
+    suffix = f" | {detail}" if detail else ""
+    line = f"[{timestamp}] [{source}] {message}{suffix}\n"
     try:
         with open(RUNTIME_LOG, "a", encoding="utf-8") as fh:
             fh.write(line)
     except Exception:
         pass
-    print(f"  [{source}] {message}")
+    print(f"  [{source}] {message}{suffix}")
 
 
 def log_event_throttled(
@@ -176,6 +184,15 @@ def telegram_request(
     suppress_conflict: bool = True,
 ) -> Dict:
     endpoint = "telegram"
+    block_reason = telegram_message_block_reason(method, params)
+    if block_reason:
+        log_event_throttled(
+            source,
+            f"{method} suppressed: {block_reason}",
+            throttle_key=f"{source}:{endpoint}:{method}:suppressed:{block_reason}",
+            window_sec=3600,
+        )
+        return {"ok": False, "suppressed": True, "reason": block_reason}
     try:
         data = json.dumps(params).encode()
         req = urllib.request.Request(
@@ -222,6 +239,15 @@ def telegram_request_with_token(
         return {"ok": False}
 
     endpoint = "telegram"
+    block_reason = telegram_message_block_reason(method, params)
+    if block_reason:
+        log_event_throttled(
+            source,
+            f"{method} suppressed: {block_reason}",
+            throttle_key=f"{source}:{endpoint}:{method}:suppressed:{block_reason}",
+            window_sec=3600,
+        )
+        return {"ok": False, "suppressed": True, "reason": block_reason}
     try:
         data = json.dumps(params).encode()
         req = urllib.request.Request(
@@ -253,6 +279,19 @@ def telegram_request_with_token(
                 throttle_key=f"{source}:{endpoint}:{method}:failed",
             )
         return {"ok": False}
+
+
+def telegram_message_block_reason(method: str, params: Optional[Dict]) -> Optional[str]:
+    """Hard stop for legacy push-alert spam before it reaches Telegram."""
+    if str(method or "") != "sendMessage" or not isinstance(params, dict):
+        return None
+    text = str(params.get("text") or "")
+    if not text:
+        return None
+    for pattern in TELEGRAM_SUPPRESSED_ALERT_PATTERNS:
+        if pattern in text:
+            return f"legacy_alert:{pattern}"
+    return None
 
 
 def send_telegram(

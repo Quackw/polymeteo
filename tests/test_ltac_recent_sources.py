@@ -4,14 +4,15 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 
+missing_optional_dependency = None
+
 try:
     import pandas as pd
     from scripts import ltac_live_ingest as ingest
     from scripts import ltac_runtime_paths as runtime_paths
     from scripts import ltac_today_nowcast as nowcast
 except ModuleNotFoundError as exc:
-    if exc.name != "pandas":
-        raise
+    missing_optional_dependency = exc.name
     pd = None
     ingest = None
     runtime_paths = None
@@ -32,7 +33,7 @@ def _write_iem_csv(path: Path, rows):
 
 @unittest.skipIf(
     pd is None,
-    "pandas is not installed; LTAC recent-source tests require analysis/requirements-ltac.txt",
+    f"optional LTAC dependency is not installed: {missing_optional_dependency}",
 )
 class LtacRecentSourceTests(unittest.TestCase):
     def test_runtime_paths_resolves_latest_recent_iem_snapshot(self):

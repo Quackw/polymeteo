@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence
+
+
+ACTIVE_GLOBAL_MODELS = ("gfs_seamless", "ecmwf_ifs025", "icon_seamless")
+
+ACTIVE_REGIONAL_MODELS: Mapping[str, Sequence[str]] = {
+    "RJTT": ("jma_msm",),
+    "ZSPD": ("cma_grapes_global",),
+}
+
+CANDIDATE_MODELS = (
+    "gefs",
+    "ecmwf_aifs_single",
+    "ecmwf_aifs_ens",
+    "hrrr",
+    "rap",
+    "meteoblue_multimodel",
+)
+
+MODEL_DISPLAY_NAMES: Mapping[str, str] = {
+    "gfs_seamless": "GFS",
+    "ecmwf_ifs025": "ECMWF IFS",
+    "icon_seamless": "ICON",
+    "jma_msm": "JMA MSM",
+    "cma_grapes_global": "CMA GRAPES",
+    "gefs": "GEFS",
+    "ecmwf_aifs_single": "ECMWF AIFS single",
+    "ecmwf_aifs_ens": "ECMWF AIFS ensemble",
+    "hrrr": "HRRR",
+    "rap": "RAP",
+    "meteoblue_multimodel": "Meteoblue multimodel",
+}
+
+
+@dataclass(frozen=True)
+class EnsembleRegistryEntry:
+    model_id: str
+    display_name: str
+    role: str
+    status: str
+    source_stack: str
+
+
+def expected_active_models(icao: str) -> List[str]:
+    station = str(icao or "").upper()
+    models = list(ACTIVE_GLOBAL_MODELS)
+    models.extend(ACTIVE_REGIONAL_MODELS.get(station, ()))
+    return models
+
+
+def model_display_name(model_id: str) -> str:
+    return MODEL_DISPLAY_NAMES.get(str(model_id), str(model_id))
+
+
+def registry_entries_for_station(icao: str) -> List[EnsembleRegistryEntry]:
+    station = str(icao or "").upper()
+    entries: List[EnsembleRegistryEntry] = []
+    for model_id in expected_active_models(station):
+        role = "regional" if model_id in ACTIVE_REGIONAL_MODELS.get(station, ()) else "global"
+        entries.append(
+            EnsembleRegistryEntry(
+                model_id=model_id,
+                display_name=model_display_name(model_id),
+                role=role,
+                status="active",
+                source_stack="open_meteo",
+            )
+        )
+    for model_id in CANDIDATE_MODELS:
+        entries.append(
+            EnsembleRegistryEntry(
+                model_id=model_id,
+                display_name=model_display_name(model_id),
+                role="candidate",
+                status="candidate",
+                source_stack="herbie_xarray_shadow",
+            )
+        )
+    return entries
+
+
+def missing_expected_models(icao: str, observed_models: Iterable[str]) -> List[str]:
+    observed = {str(model) for model in observed_models if model}
+    return [model for model in expected_active_models(icao) if model not in observed]
+
+
+def coverage_status(icao: str, observed_models: Iterable[str]) -> str:
+    observed = {str(model) for model in observed_models if model}
+    expected = set(expected_active_models(icao))
+    if not observed:
+        return "empty"
+    if expected and expected.issubset(observed):
+        return "complete"
+    if observed & expected:
+        return "partial"
+    return "unexpected_only"
+
+
+def observed_model_values(snapshot: Mapping[str, object]) -> Dict[str, float]:
+    models = snapshot.get("models") if isinstance(snapshot.get("models"), dict) else {}
+    maxes = models.get("maxes") if isinstance(models.get("maxes"), dict) else {}
+    values: Dict[str, float] = {}
+    for model_id, value in maxes.items():
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            continue
+        if parsed == parsed and parsed not in (float("inf"), float("-inf")):
+            values[str(model_id)] = parsed
+    return values

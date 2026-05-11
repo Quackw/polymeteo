@@ -1,6 +1,20 @@
 from typing import Dict, Optional
 
 
+def is_peak_lock_allowed_by_local_time(
+    local_hour: Optional[float],
+    sunset_hour: Optional[float],
+    *,
+    buffer_hours: float = 0.25,
+) -> bool:
+    if local_hour is None or sunset_hour is None:
+        return False
+    try:
+        return float(local_hour) >= float(sunset_hour) + float(buffer_hours)
+    except Exception:
+        return False
+
+
 def compute_time_of_day_phase(
     *,
     local_hour: Optional[float],
@@ -218,12 +232,19 @@ def compute_day_state(
         or "unknown"
     )
 
-    closeout_mode = bool(
+    peak_lock_time_known = local_hour is not None and sunset_hour is not None
+    peak_lock_time_allowed = (
+        is_peak_lock_allowed_by_local_time(local_hour, sunset_hour)
+        if peak_lock_time_known
+        else True
+    )
+    closeout_signal = bool(
         past_peak
         or peak_locked
         or trajectory_status in {"closed_on_track", "already_near_target", "missed_low"}
         or (remaining_gain <= 0.3 and hours_left is not None and hours_left <= 1.5)
     )
+    closeout_mode = bool(closeout_signal and peak_lock_time_allowed)
     if past_peak:
         temperature_phase = "past_peak"
     elif closeout_mode:
@@ -313,6 +334,20 @@ def compute_day_state(
         or nowcast_status == "medium"
         or trend_weak
     ):
+        if phase == "morning" and local_hour is not None and local_hour < 10.0 and remaining_gain >= 1.0:
+            return {
+                "state": "BUILDING",
+                "title": "день ещё формируется",
+                "summary": "утренний прогрев ещё рано закрывать как слабый, ждём следующий дневной апдейт",
+                "trading_bias": "wait",
+                "confidence": 0.6,
+                "remaining_gain": round(remaining_gain, 2),
+                "hours_to_peak": hours_left,
+                "time_of_day_phase": phase,
+                "temperature_phase": temperature_phase,
+                "closeout_mode": False,
+                "stalling_suppressed": True,
+            }
         return {
             "state": "STALLING",
             "title": "день замедляется",

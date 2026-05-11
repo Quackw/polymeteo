@@ -72,10 +72,10 @@ def _fmt_hpa(value: Any) -> str:
 
 def _fmt_clock(value: Any) -> str:
     if value is None:
-        return "—"
+        return "нет данных"
     text = str(value).strip()
     if not text:
-        return "—"
+        return "нет данных"
     if "T" in text:
         text = text.split("T", 1)[-1]
     if " " in text:
@@ -88,7 +88,7 @@ def _fmt_clock(value: Any) -> str:
 
 def _clock_to_hours(value: Any) -> Optional[float]:
     text = _fmt_clock(value)
-    if text == "—" or ":" not in text:
+    if text in {"—", "нет данных"} or ":" not in text:
         return None
     try:
         hours_text, minutes_text = text.split(":", 1)
@@ -2694,6 +2694,11 @@ def build_telegram_weather_card(snapshot: Dict[str, Any], mode: str = "standard"
 
 
 def render_telegram_weather_card(snapshot: Dict[str, Any], mode: str = "standard") -> str:
+    if mode == "compact":
+        return _render_structured_quant_weather_card_compact(snapshot)
+    if mode != "short":
+        return _render_structured_quant_weather_card(snapshot)
+
     card = build_telegram_weather_card(snapshot, mode=mode)
     city = _as_text(card["city"])
     synopsis = _as_text(card["synopsis"])
@@ -2763,6 +2768,1189 @@ def render_telegram_weather_card(snapshot: Dict[str, Any], mode: str = "standard
     return "\n".join(lines)
 
 
+def _first_present(snapshot: Dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        value = snapshot.get(key)
+        if value is not None and value != "":
+            return value
+    return None
+
+
+def _fmt_card_temp(value: Any) -> str:
+    number = _to_float(value)
+    return f"{number:.1f}°C" if number is not None else "нет данных"
+
+
+def _bold_temperature_text(text: str) -> str:
+    if text in {"", "—", "нет данных"}:
+        return text
+    return f"<b>{_as_text(text)}</b>"
+
+
+def _fmt_card_temp_bold(value: Any) -> str:
+    return _bold_temperature_text(_fmt_card_temp(value))
+
+
+def _fmt_card_prob(value: Any) -> str:
+    number = _to_float(value)
+    if number is None:
+        return "нет данных"
+    if abs(number) <= 1.0:
+        number *= 100.0
+    return f"{number:.0f}%"
+
+
+def _fmt_bucket_label(value: Any) -> str:
+    number = _to_float(value)
+    if number is None:
+        return "—"
+    if abs(number - round(number)) < 0.01:
+        return f"{int(round(number))}°C"
+    return f"{number:.1f}°C"
+
+
+def _fmt_bucket_label_bold(value: Any) -> str:
+    return _bold_temperature_text(_fmt_bucket_label(value))
+
+
+def _target_bucket_from_snapshot(snapshot: Dict[str, Any]) -> Optional[float]:
+    context = snapshot.get("bucket_probability_context") or {}
+    if not isinstance(context, dict):
+        context = {}
+    probabilities = context.get("probabilities") or {}
+    if not isinstance(probabilities, dict):
+        probabilities = {}
+    return _to_float(
+        _first_present(
+            probabilities,
+            "strike_c",
+        )
+        or _first_present(
+            context,
+            "target_strike_c",
+            "canonical_bucket",
+        )
+        or _first_present(
+            snapshot,
+            "target_strike",
+            "market_strike",
+            "market_reference_bucket",
+            "temperature_truth_bucket",
+        )
+    )
+
+
+def _bucket_temperature_context(snapshot: Dict[str, Any], *, include_boundary: bool) -> str:
+    target = _target_bucket_from_snapshot(snapshot)
+    if target is None:
+        return ""
+    upper = target + 1.0
+    parts = [f"T {_fmt_bucket_label_bold(target)} → сосед {_fmt_bucket_label_bold(upper)}"]
+    if include_boundary:
+        parts.append(f"граница {_fmt_bucket_label_bold(target + 0.5)}")
+    return " (" + ", ".join(parts) + ")"
+
+
+def _bucket_probability_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    context = snapshot.get("bucket_probability_context") or {}
+    if not isinstance(context, dict):
+        return None
+    probabilities = context.get("probabilities") or {}
+    if not isinstance(probabilities, dict):
+        return None
+    if probabilities.get("p_bucket_current") is None:
+        return None
+
+    strike = _to_float(probabilities.get("strike_c") or context.get("target_strike_c"))
+    if strike is None:
+        return None
+    lower = _fmt_bucket_label_bold(strike - 1.0)
+    current = _fmt_bucket_label_bold(strike)
+    upper = _fmt_bucket_label_bold(strike + 1.0)
+    sample_size = _to_float(probabilities.get("calibration_sample_size"))
+    sample_text = f", n={int(round(sample_size))}" if sample_size is not None else ""
+    tail_note = ""
+    if probabilities.get("evt_tail_diagnostic_flag"):
+        tail_note = ", tail-check"
+    return (
+        f"• Бакеты L/C/U: {lower} {_fmt_card_prob(probabilities.get('p_bucket_lower'))} / "
+        f"{current} {_fmt_card_prob(probabilities.get('p_bucket_current'))} / "
+        f"{upper} {_fmt_card_prob(probabilities.get('p_bucket_upper'))} "
+        f"(shadow{sample_text}{tail_note})"
+    )
+
+
+def _exact_bucket_probability(snapshot: Dict[str, Any], target_strike: Any) -> Optional[float]:
+    context = snapshot.get("bucket_probability_context") or {}
+    if not isinstance(context, dict):
+        return None
+    operator = str(context.get("market_contract_operator") or "exact").strip().lower()
+    if operator not in {"", "exact"}:
+        return None
+    probabilities = context.get("probabilities") or {}
+    if not isinstance(probabilities, dict):
+        return None
+    current_prob = _to_float(probabilities.get("p_bucket_current"))
+    context_strike = _to_float(probabilities.get("strike_c") or context.get("target_strike_c"))
+    strike = _to_float(target_strike)
+    if current_prob is None or context_strike is None or strike is None:
+        return None
+    if abs(context_strike - strike) > 0.05:
+        return None
+    return current_prob
+
+
+def _display_probability_and_edge(
+    snapshot: Dict[str, Any],
+    target_strike: Any,
+    *,
+    quant_has_base: bool,
+) -> Tuple[str, str, str]:
+    exact_prob = _exact_bucket_probability(snapshot, target_strike)
+    market_prob = _to_float(snapshot.get("market_implied_prob"))
+    if market_prob is not None and abs(market_prob) <= 1.0:
+        market_pct = market_prob * 100.0
+    else:
+        market_pct = market_prob
+    if exact_prob is not None:
+        exact_pct = exact_prob * 100.0 if abs(exact_prob) <= 1.0 else exact_prob
+        edge_pct = exact_pct - market_pct if market_pct is not None else None
+        label = f"{_fmt_card_prob(exact_prob)} (exact bucket)"
+        edge = _fmt_card_edge(edge_pct if edge_pct is not None else snapshot.get("edge_pct"))
+        return label, edge, "exact"
+    if quant_has_base:
+        return _fmt_card_prob(snapshot.get("bot_true_prob")), _fmt_card_edge(snapshot.get("edge_pct")), "threshold"
+    return "история молчит", _fmt_card_edge(snapshot.get("edge_pct")), "missing"
+
+
+def _upside_bucket_warning_line(snapshot: Dict[str, Any], target_strike: Any) -> Optional[str]:
+    target = _to_float(target_strike)
+    if target is None:
+        return None
+    scenario_values = [
+        _to_float(snapshot.get("anchor_tmax_c") or snapshot.get("gamma_anchor_tmax")),
+        _to_float(snapshot.get("parallel_consensus_max_c")),
+        _to_float(snapshot.get("monte_carlo_p50_tmax_c")),
+        _to_float(snapshot.get("forecast_max_c")),
+    ]
+    warmest = max([value for value in scenario_values if value is not None], default=None)
+    if warmest is None or warmest - target < 1.0:
+        return None
+    return (
+        f"• Верхний риск: сценарии смотрят до ~{_fmt_card_temp_bold(warmest)}; "
+        f"{_fmt_bucket_label_bold(target)} не читать как уверенный финал"
+    )
+
+
+def _boundary_risk_display_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    context = snapshot.get("bucket_probability_context") or {}
+    if not isinstance(context, dict):
+        context = {}
+    status = str(
+        _first_present(
+            context,
+            "boundary_risk_status",
+        )
+        or snapshot.get("boundary_risk_status")
+        or ""
+    ).strip().lower()
+    if not status:
+        return None
+    label_map = {
+        "high": "высокий",
+        "medium": "средний",
+        "low": "низкий",
+    }
+    label = label_map.get(status, _humanize_token(status))
+    margin = _to_float(_first_present(context, "boundary_margin_c") or snapshot.get("boundary_margin_c"))
+    gap = _to_float(_first_present(context, "gap_to_next_bucket_c") or snapshot.get("boundary_gap_to_next_bucket_c"))
+    details: List[str] = []
+    if margin is not None:
+        details.append(f"от контракта до границы {margin:.1f}°C")
+    if gap is not None:
+        details.append(f"до следующего бакета {gap:.1f}°C")
+    suffix = f" ({', '.join(details)})" if details else ""
+    return f"• Риск границы: {label}{suffix}"
+
+
+def _truth_status_display_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    context = snapshot.get("bucket_probability_context") or {}
+    if not isinstance(context, dict):
+        context = {}
+    truth_status = str(
+        context.get("truth_status")
+        or snapshot.get("temperature_truth_contract_status")
+        or snapshot.get("temperature_truth_status")
+        or ""
+    ).strip()
+    canonical = str(context.get("canonical_status") or snapshot.get("temperature_truth_status") or "").strip()
+    max_value = _first_present(context, "canonical_max_c") or snapshot.get("temperature_truth_max_c")
+    if not truth_status and not canonical:
+        return None
+    lowered = truth_status.lower()
+    if lowered == "market_confirmed" or canonical == "settlement_finalized":
+        label = "confirmed"
+        meaning = "можно читать как подтверждённый максимум"
+    elif lowered == "source_mismatch":
+        label = "conflict"
+        meaning = "источники спорят, финальный бакет не фиксируем"
+    elif (
+        lowered in {"pending_confirmation", "proxy_only", "display_only", "candidate"}
+        or "proxy" in canonical.lower()
+        or "open" in canonical.lower()
+    ):
+        label = "provisional"
+        meaning = "это ещё кандидат, ждём подтверждение WU/рынка"
+    else:
+        label = _humanize_token(truth_status or canonical)
+        meaning = "статус максимума уточняется"
+    value = _fmt_card_temp_bold(max_value)
+    return f"• Статус max: {label} | {value} — {meaning}"
+
+
+def _fmt_card_edge(value: Any) -> str:
+    number = _to_float(value)
+    if number is None:
+        return "рынок не дал цену"
+    if abs(number) <= 1.0:
+        number *= 100.0
+    sign = "+" if number > 0 else ""
+    return f"{sign}{number:.0f}%"
+
+
+def _fmt_card_units(value: Any, grade: str) -> str:
+    number = _to_float(value)
+    if number is None:
+        number = {"A": 3.0, "B": 1.5, "C": 0.5, "D": 0.0}.get(str(grade or "").upper(), 0.0)
+    return f"{number:.1f}"
+
+
+def _fmt_card_usd(value: Any, units: str) -> str:
+    number = _to_float(value)
+    if number is None:
+        unit_number = _to_float(units) or 0.0
+        number = unit_number * 1.0
+    return f"{number:.2f}"
+
+
+def _sanity_gate_line(snapshot: Dict[str, Any]) -> str:
+    gate = snapshot.get("source_sanity_gate") or {}
+    wu = _first_present(snapshot, "wu_current_temp_c", "wu_temp", "temperature_c")
+    noaa = _first_present(snapshot, "metar_current_temp_c", "noaa_metar_temp", "temperature_c")
+    if gate.get("trade_blocked"):
+        status = _meaningful_gate_status(str(gate.get("flag") or "🔴 BLOCKED"), gate_name="source")
+    elif gate.get("active"):
+        status = "🔴 заблокировано"
+    else:
+        status = _meaningful_gate_status(str(snapshot.get("sanity_status") or "🟢 PASS"), gate_name="source")
+    return f"{status} (NOAA {_fmt_card_temp(noaa)} / WU {_fmt_card_temp(wu)})"
+
+
+def _temporal_gate_status(snapshot: Dict[str, Any]) -> str:
+    if snapshot.get("temporal_status"):
+        return str(snapshot["temporal_status"])
+    if snapshot.get("temporal_gate_closed") or snapshot.get("temporal_gate_blocked"):
+        return "🔴 CLOSED"
+    minutes_to_close = _to_float(snapshot.get("minutes_to_close"))
+    local_time = str(snapshot.get("local_time") or "")
+    if minutes_to_close is not None and minutes_to_close < 0:
+        return "🔴 CLOSED"
+    return "🟢 OPEN"
+
+
+def _temporal_phase_notice(snapshot: Dict[str, Any], temporal_status: str) -> Optional[str]:
+    if not str(temporal_status or "").startswith("🟡"):
+        return None
+    minutes = _to_float(snapshot.get("sniper_window_opens_in_min"))
+    open_time = str(snapshot.get("sniper_window_open_time") or "").strip()
+    if minutes is None:
+        suffix = f"откроется в {open_time}" if open_time else "откроется позже"
+    else:
+        suffix = f"откроется через {max(0.0, minutes / 60.0):.1f} ч"
+        if open_time:
+            suffix += f" ({open_time} местного)"
+    return f"[ 🟡 РАНО ДЛЯ ВХОДА: снайперское окно {suffix} ]"
+
+
+def _meaningful_gate_status(value: Any, *, gate_name: str = "") -> str:
+    text = str(value or "").strip()
+    upper = text.upper()
+    if "SOURCE DISAGREEMENT" in upper:
+        return "🔴 источники спорят"
+    if "MISSING" in upper or "NULL" in upper:
+        return "🔴 нет надёжных данных"
+    if "BLOCK" in upper or "CLOSED" in upper:
+        return "🔴 закрыто"
+    if "PRE-MARKET" in upper or "WATCH" in upper:
+        return "🟡 наблюдаем, вход ещё рано"
+    if "SNIPER" in upper:
+        return "🟢 открыто: окно входа"
+    if "OPEN" in upper:
+        return "🟢 открыто"
+    if "PASS" in upper:
+        return "🟢 проверка пройдена"
+    if text:
+        return _humanize_token(text)
+    return "ожидание данных"
+
+
+def _meaningful_trading_status(value: Any, *, blocked: bool = False) -> str:
+    if blocked:
+        return "🔴 вход запрещён: источники ненадёжны"
+    text = str(value or "").strip()
+    key = text.lower().replace(" ", "_")
+    mapping = {
+        "morning_build": "утро: собираем ход дня, вход только после подтверждения",
+        "pre_market": "рано для сделки: ждём рабочее окно",
+        "watch": "наблюдение: рынок ещё не подтверждён",
+        "tracking": "наблюдение: день развивается",
+        "peak_search": "поиск дневного максимума",
+        "open": "🟢 можно рассматривать вход",
+        "stable": "🟢 стабильный сценарий",
+        "unstable": "🟠 нестабильно: нужен меньший размер или ожидание",
+        "stalling": "🟡 рост замедляется",
+        "peak_locked": "🔒 пик почти зафиксирован",
+        "blocked": "🔴 вход запрещён",
+    }
+    return mapping.get(key, _humanize_token(text or "ожидание данных"))
+
+
+def _meaningful_bias(value: Any) -> str:
+    text = str(value or "").strip()
+    key = text.lower().replace(" ", "_")
+    mapping = {
+        "target_heating": "за продолжение прогрева",
+        "heating": "температура ещё может расти",
+        "cooling": "прогрев сломан, выше идти трудно",
+        "flat": "флэт: рынок лучше не догонять",
+        "wait": "ждать подтверждения",
+        "no_trade": "сделку пропускаем",
+        "ожидание_данных": "ждём подтверждения",
+    }
+    return mapping.get(key, _humanize_token(text or "ждём подтверждения"))
+
+
+def _meaningful_rr_status(value: Any, *, blocked: bool = False) -> str:
+    if blocked:
+        return "вход запрещён до восстановления источников"
+    text = str(value or "").strip()
+    key = text.lower()
+    if not text or "ожидание" in key:
+        return "ждём цену рынка"
+    if "poor" in key or "плох" in key:
+        return "цена плохая: риск/прибыль не нравится"
+    if "dead" in key:
+        return "цена выглядит как мёртвый рынок"
+    if "ok" in key or "pass" in key or "допуст" in key:
+        return "цена допустима"
+    return _humanize_token(text)
+
+
+def _meaningful_grade(grade: str) -> str:
+    letter = str(grade or "D").strip().upper()[:1] or "D"
+    mapping = {
+        "A": "A: сильный сигнал, полный dry-run размер",
+        "B": "B: рабочий сигнал, стандартный размер",
+        "C": "C: слабый сигнал, только малый размер",
+        "D": "D: не входить",
+    }
+    return mapping.get(letter, f"{letter}: осторожно")
+
+
+def _humanize_token(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return "ожидание данных"
+    replacements = {
+        "soft_confirmed": "мягко подтверждено",
+        "confirmed": "подтверждено",
+        "waiting_market": "ждём рынок",
+        "no_market": "рынок не найден",
+        "source_degraded": "источники ослаблены",
+        "BLOCKED": "заблокировано",
+        "OPEN": "открыто",
+        "PASS": "проверка пройдена",
+        "WAIT": "ждать",
+    }
+    if text in replacements:
+        return replacements[text]
+    lowered = text.lower()
+    if lowered in replacements:
+        return replacements[lowered]
+    text = text.replace("_", " ").replace("-", " ")
+    text = text.replace("SNIPER WINDOW", "окно входа")
+    text = text.replace("PRE MARKET", "раннее наблюдение")
+    return text
+
+
+def _card_city_header(snapshot: Dict[str, Any]) -> str:
+    icao = str(snapshot.get("icao") or "").upper()
+    city = str(_first_present(snapshot, "city_name", "city") or icao or "CITY").strip()
+    flag = _CITY_FLAGS.get(icao, "")
+    if flag and flag not in city:
+        city = f"{city} {flag}"
+    return f"{_as_text(city)} ({_as_text(icao)})"
+
+
+def _weather_description(snapshot: Dict[str, Any]) -> str:
+    explicit = _first_present(snapshot, "weather_description", "weather_description_ru")
+    if explicit:
+        return _as_text(str(explicit))
+    return _as_text(_sky_label(snapshot.get("sky_codes") or [], snapshot.get("cloud_cover_pct")))
+
+
+def _physics_profile(snapshot: Dict[str, Any]) -> str:
+    profile = _first_present(
+        snapshot,
+        "physics_profile",
+        "physics_profile_modifier",
+        "physics_modifier",
+        "sea_breeze_desc",
+        "main_limiter",
+        "primary_driver",
+    )
+    return _as_text(str(profile or "нейтральный профиль"))
+
+
+def _current_weather_scene_line(snapshot: Dict[str, Any]) -> str:
+    parts: List[str] = []
+
+    temp = _to_float(_first_present(snapshot, "temperature_c", "live_temp", "current_temp_c"))
+    day_max = _to_float(_first_present(snapshot, "wu_daily_max_c", "day_max_c", "market_reference_max_c"))
+    if temp is not None and day_max is not None:
+        if day_max - temp <= 0.2:
+            parts.append(f"{_fmt_card_temp(temp)} у максимума дня")
+        else:
+            parts.append(f"{_fmt_card_temp(temp)}, максимум уже {_fmt_card_temp(day_max)}")
+    elif temp is not None:
+        parts.append(f"{_fmt_card_temp(temp)} сейчас")
+
+    trend = _to_float(_first_present(snapshot, "temperature_trend_1h_c_per_h", "temp_trend_1h_c_per_h"))
+    if trend is not None:
+        if abs(trend) > 8.0:
+            parts.append("резкий скачок датчика, ждём следующую точку")
+        elif trend >= 0.7:
+            parts.append(f"быстро греется ({trend:+.1f}°C/ч)")
+        elif trend >= 0.2:
+            parts.append(f"медленно греется ({trend:+.1f}°C/ч)")
+        elif trend <= -0.3:
+            parts.append(f"остывает ({trend:+.1f}°C/ч)")
+        else:
+            parts.append("ход почти плоский")
+
+    wind = _to_float(snapshot.get("wind_kt"))
+    if wind is not None:
+        direction = str(snapshot.get("wind_dir_text") or _fmt_wind_dir(snapshot.get("wind_dir_deg"))).strip()
+        if wind >= 18:
+            parts.append(f"сильный {direction} ветер {wind:.0f} kt")
+        elif wind >= 10:
+            parts.append(f"{direction} ветер {wind:.0f} kt")
+        else:
+            parts.append(f"слабый ветер {wind:.0f} kt")
+
+    cover = _to_float(snapshot.get("cloud_cover_pct"))
+    sun_status = str(snapshot.get("sun_status") or "").strip().lower()
+    shortwave = _to_float(snapshot.get("sun_shortwave_wm2"))
+    if cover is not None:
+        if cover <= 25:
+            parts.append("небо открыто")
+        elif cover <= 60:
+            parts.append(f"облака частично ({cover:.0f}%)")
+        else:
+            parts.append(f"облачность давит ({cover:.0f}%)")
+    elif sun_status in {"strong", "good"}:
+        parts.append("солнце работает")
+    elif sun_status in {"blocked", "weak"}:
+        parts.append("солнце слабое")
+    elif shortwave is not None and shortwave >= 550:
+        parts.append("солнце работает")
+
+    humidity = _to_float(snapshot.get("humidity_pct"))
+    dew_gap = _to_float(snapshot.get("dewpoint_gap_c"))
+    if dew_gap is not None:
+        if dew_gap >= 8:
+            parts.append("воздух сухой")
+        elif dew_gap <= 3:
+            parts.append("влажно, прогрев тяжелее")
+    elif humidity is not None:
+        if humidity >= 80:
+            parts.append("очень влажно")
+        elif humidity <= 45:
+            parts.append("воздух сухой")
+
+    precip_now = _to_float(snapshot.get("precip_now_mm_h"))
+    phenomena = [str(item).upper() for item in (snapshot.get("phenomena") or [])]
+    if precip_now is not None and precip_now > 0:
+        parts.append(f"идут осадки {precip_now:.1f} мм/ч")
+    elif any("RA" in item or "SH" in item or "TS" in item for item in phenomena):
+        parts.append("есть осадочные признаки")
+
+    if not parts:
+        return "• Сейчас: живых деталей по станции пока мало"
+    return "• Сейчас: " + _as_text("; ".join(parts[:5]))
+
+
+def _monte_carlo_range_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    if snapshot.get("monte_carlo_available") is False:
+        base_days = _to_float(_first_present(snapshot, "monte_carlo_base_days", "mc_base_days"))
+        min_base_days = _to_float(_first_present(snapshot, "monte_carlo_min_base_days", "mc_min_base_days")) or 8
+        method = str(_first_present(snapshot, "monte_carlo_method", "mc_method") or "").strip()
+        if base_days is not None:
+            return f"• 🎲 MC: мало базы {int(base_days)}/{int(min_base_days)} дней"
+        if method:
+            return f"• 🎲 MC: нет входных данных ({_as_text(method)})"
+        return None
+    p50 = _to_float(_first_present(snapshot, "monte_carlo_p50_tmax_c", "mc_p50_tmax_c"))
+    p80 = _to_float(_first_present(snapshot, "monte_carlo_p80_tmax_c", "mc_p80_tmax_c"))
+    p95 = _to_float(_first_present(snapshot, "monte_carlo_p95_tmax_c", "mc_p95_tmax_c"))
+    if p50 is None or p80 is None or p95 is None:
+        return None
+    base_days = _first_present(snapshot, "monte_carlo_base_days", "mc_base_days")
+    sims = _first_present(snapshot, "monte_carlo_simulations", "mc_simulations")
+    meta = f" (база {int(_to_float(base_days) or 0)})" if base_days else ""
+    return (
+        f"• 🎲 MC: P50 {_fmt_card_temp_bold(p50)} / "
+        f"P80 {_fmt_card_temp_bold(p80)} / P95 {_fmt_card_temp_bold(p95)}{meta}"
+    )
+
+
+def _monte_carlo_strike_line(snapshot: Dict[str, Any], target_strike: Any) -> Optional[str]:
+    probabilities = snapshot.get("monte_carlo_strike_probabilities") or {}
+    if not isinstance(probabilities, dict):
+        return None
+    strike = _to_float(target_strike)
+    if strike is None:
+        return None
+    value = probabilities.get(f"{strike:.1f}")
+    if value is None:
+        return None
+    return f"• 🎲 Monte Carlo: P(≥{_fmt_card_temp_bold(strike)}) = {_fmt_card_prob(value)}"
+
+
+def _scenario_center_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    base = _to_float(_first_present(snapshot, "projected_tmax", "forecast_max_c", "predicted_max"))
+    consensus = _to_float(snapshot.get("parallel_consensus_max_c"))
+    mc_p50 = _to_float(_first_present(snapshot, "monte_carlo_p50_tmax_c", "mc_p50_tmax_c"))
+    candidates = [value for value in (consensus, mc_p50) if value is not None]
+    if base is None or not candidates:
+        return None
+    center = max(candidates)
+    if center - base < 0.5:
+        return None
+    delta = center - base
+    sources = []
+    if consensus is not None and consensus - base >= 0.5:
+        sources.append(f"consensus {_fmt_card_temp_bold(consensus)}")
+    if mc_p50 is not None and mc_p50 - base >= 0.5:
+        sources.append(f"MC P50 {_fmt_card_temp_bold(mc_p50)}")
+    source_text = ", ".join(sources) if sources else "сценарные слои выше базы"
+    delta_text = f"+{delta:.1f}°C к базе"
+    return f"• Сценарный центр: ~{_fmt_card_temp_bold(center)} ({delta_text}; {source_text})"
+
+
+def _regime_memory_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    state = str(_first_present(snapshot, "day_state", "day_state_state") or "").strip().upper()
+    phase = str(snapshot.get("temperature_phase") or "").strip().lower()
+    boundary_status = str(snapshot.get("boundary_risk_status") or "").strip().lower()
+    boundary_margin = _to_float(snapshot.get("boundary_margin_c"))
+    remaining_gain = _to_float(_first_present(snapshot, "day_state_remaining_gain_c", "base_upside_c", "growth_potential_c"))
+    summary = str(
+        _first_present(
+            snapshot,
+            "day_state_summary",
+            "weather_regime_summary",
+            "trajectory_line",
+        )
+        or ""
+    ).strip()
+
+    if boundary_status == "high" or (
+        boundary_status == "medium"
+        and boundary_margin is not None
+        and boundary_margin <= 0.25
+    ):
+        label = "boundary trap"
+        meaning = "рядом граница бакета, соседний исход легко оживает одним апдейтом"
+    elif state == "PEAK_LOCKED" or phase in {"past_peak", "closing_day"}:
+        label = "past peak"
+        meaning = "основной пик уже выбран, верхний сосед теперь только хвост риска"
+    elif state in {"ACCELERATING", "BUILDING"} or (
+        remaining_gain is not None
+        and remaining_gain >= 0.8
+        and phase not in {"past_peak", "closing_day", "near_peak"}
+    ):
+        label = "растущий день"
+        meaning = "прогрев ещё жив, следующий METAR/WU важнее старого ориентира"
+    elif state in {"STALLING", "UNSTABLE"} or phase == "near_peak" or (
+        remaining_gain is not None
+        and remaining_gain <= 0.4
+    ):
+        label = "capped"
+        meaning = "запас вверх маленький или день тормозится, верхний бакет читаем осторожно"
+    elif not state and not phase and not summary:
+        return None
+    else:
+        label = "смешанный день"
+        meaning = "нет чистого ускорения или закрытия, ждём подтверждающий апдейт"
+
+    temp_context = _bucket_temperature_context(snapshot, include_boundary=(label == "boundary trap"))
+    return f"• Режим-память: <b>{_as_text(label)}</b>{temp_context} — {_as_text(meaning)}"
+
+
+def _exact_bucket_reliability_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    info = snapshot.get("exact_bucket_reliability") or {}
+    if not isinstance(info, dict):
+        return None
+    sample_size = _to_float(info.get("n"))
+    if sample_size is None or sample_size <= 0:
+        return None
+
+    hit_rate = _to_float(info.get("hit_rate"))
+    trap_rate = _to_float(info.get("tradable_upper_neighbor_trap_rate"))
+    forecast_above = _to_float(info.get("forecast_above_truth_rate"))
+    model_above = _to_float(info.get("model_above_truth_rate"))
+
+    if sample_size < 20:
+        label = "мало истории"
+        meaning = "городская память ещё тонкая, не делаем сильный вывод"
+    elif trap_rate is not None and trap_rate >= 0.12:
+        label = "верхний сосед опасен"
+        meaning = "история часто показывала ложный добор на следующий градус"
+    elif (
+        (forecast_above is not None and forecast_above >= 0.60)
+        or (model_above is not None and model_above >= 0.60)
+    ):
+        label = "модель склонна завышать"
+        meaning = "сценарный верх читаем как риск, а не как основной финал"
+    elif hit_rate is not None and hit_rate >= 0.62 and (trap_rate is None or trap_rate <= 0.06):
+        label = "город читается ровнее"
+        meaning = "по прошлым точным бакетам шум ниже, но подтверждение всё равно важно"
+    elif hit_rate is not None and hit_rate < 0.45:
+        label = "город шумный"
+        meaning = "точный бакет часто менялся, без свежего WU/METAR лучше не спешить"
+    else:
+        label = "нейтральная память"
+        meaning = "особого перекоса по точным бакетам пока не видно"
+
+    stats = [f"n={int(round(sample_size))}"]
+    if trap_rate is not None:
+        stats.append(f"ловушки {_fmt_card_prob(trap_rate)}")
+    temp_context = _bucket_temperature_context(snapshot, include_boundary=False)
+    return f"• Память бакетов: <b>{_as_text(label)}</b>{temp_context} ({', '.join(stats)})"
+
+
+def _anchor_source_label(snapshot: Dict[str, Any]) -> str:
+    source = str(_first_present(snapshot, "gamma_anchor_source", "anchor_source") or "").strip()
+    status = str(_first_present(snapshot, "gamma_anchor_status", "anchor_status") or "").strip()
+    if source == "gamma_anchors_live_cache":
+        label = "заморожен утром"
+    elif source == "open_meteo_daily_forecast":
+        label = "live forecast"
+    elif source == "missing_live_anchor":
+        label = "не получен"
+    else:
+        label = _humanize_token(source or "источник не указан")
+    if status and status not in {"exact_station_day_cache", "live_forecast_fallback"}:
+        label = f"{label}, {_humanize_token(status)}"
+    return label
+
+
+def _open_meteo_anchor_line(snapshot: Dict[str, Any]) -> str:
+    value = _first_present(snapshot, "anchor_tmax_c", "gamma_anchor_tmax", "morning_anchor_tmax")
+    target_date = _first_present(snapshot, "gamma_anchor_target_local_date", "target_local_date", "local_date")
+    date_text = f" на {_as_text(str(target_date))}" if target_date else ""
+    return (
+        f"• Прогноз Open-Meteo{date_text}: {_fmt_card_temp_bold(value)} "
+        f"({_as_text(_anchor_source_label(snapshot))})"
+    )
+
+
+def _market_leader_conflict_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    if not snapshot.get("market_leader_conflict"):
+        return None
+    label = str(snapshot.get("market_leader_label") or "").strip()
+    bucket = _to_float(snapshot.get("market_leader_bucket"))
+    probability = _to_float(snapshot.get("market_leader_probability"))
+    reference = _to_float(_first_present(
+        snapshot,
+        "market_reference_bucket",
+        "temperature_truth_bucket",
+        "day_max_c",
+    ))
+    if not label and bucket is not None:
+        label = f"{bucket:g}"
+    label_text = _bold_temperature_text(label if "°C" in label else f"{label}°C")
+    probability_text = f" {_fmt_card_prob(probability)}" if probability is not None else ""
+    reference_text = _fmt_bucket_label(reference) if reference is not None else "нет данных"
+    return (
+        f"• ⚠️ Рынок/источник: Polymarket держит {label_text}{probability_text}, "
+        f"WU пока {_as_text(reference_text)} — не считаем это финалом без settlement"
+    )
+
+
+def _raw_metar_touch_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    if not snapshot.get("raw_metar_touch_active"):
+        return None
+
+    raw_bucket = _to_float(snapshot.get("raw_metar_touch_bucket"))
+    raw_temp = _to_float(snapshot.get("raw_metar_touch_temp_c"))
+    reference_bucket = _to_float(_first_present(
+        snapshot,
+        "raw_metar_touch_reference_bucket",
+        "market_reference_bucket",
+        "temperature_truth_bucket",
+    ))
+    severity = str(snapshot.get("raw_metar_touch_severity") or "").lower()
+    icon = "🔴" if severity == "red" else "🟡"
+    metar_time = _fmt_clock(_first_present(
+        snapshot,
+        "raw_metar_touch_metar_time_utc",
+        "metar_time",
+        "metar_time_utc",
+        "observation_time_utc",
+    ))
+    raw_bucket_text = _bold_temperature_text(_fmt_bucket_label(raw_bucket))
+    raw_temp_text = _fmt_card_temp(raw_temp)
+    reference_text = _fmt_bucket_label(reference_bucket) if reference_bucket is not None else "нет данных"
+
+    market_suffix = ""
+    leader_bucket = _to_float(snapshot.get("market_leader_bucket"))
+    leader_probability = _to_float(snapshot.get("market_leader_probability"))
+    if leader_bucket is not None and raw_bucket is not None and leader_bucket >= raw_bucket and leader_probability is not None:
+        market_suffix = f"; Polymarket уже смотрит туда {_fmt_card_prob(leader_probability)}"
+
+    return (
+        f"• {icon} Raw METAR {raw_bucket_text} ({_as_text(raw_temp_text)}, {metar_time}); "
+        f"WU {_as_text(reference_text)}{market_suffix}"
+    )
+
+
+def _anti_upper_neighbor_guard_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    if not snapshot.get("anti_upper_neighbor_guard_active"):
+        return None
+    level = str(snapshot.get("anti_upper_neighbor_guard_level") or "").lower()
+    icon = "🛑" if level == "hard" else "🟡"
+    reason = str(snapshot.get("anti_upper_neighbor_guard_reason") or "").strip()
+    target = _to_float(_first_present(snapshot, "target_strike", "next_level_target_c"))
+    target_text = f" для {_fmt_bucket_label_bold(target)}" if target is not None else ""
+    if not reason:
+        reason = "верхний сосед требует нового raw/WU подтверждения"
+    return f"• {icon} Анти-верхний сосед{target_text}: {_as_text(reason)}"
+
+
+def _herbie_model_voice_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    voice = snapshot.get("herbie_model_voice")
+    if not isinstance(voice, dict) or not voice.get("available"):
+        return None
+    left_label = _as_text(str(voice.get("left_label") or "GFS"))
+    right_label = _as_text(str(voice.get("right_label") or "GEFS"))
+    left_bucket = _fmt_bucket_label_bold(voice.get("left_bucket_c"))
+    right_bucket = _fmt_bucket_label_bold(voice.get("right_bucket_c"))
+    status = str(voice.get("status") or "").lower()
+    reason = _as_text(str(voice.get("short_reason") or "shadow-only наблюдение"))
+    if status == "ok":
+        marker = "🟢"
+    elif status == "conflict":
+        marker = "🔴"
+    else:
+        marker = "🟡"
+    return f"• {marker} Модельный голос: {left_label} {left_bucket} / {right_label} {right_bucket} — {reason}"
+
+
+def _herbie_risk_filter_line(snapshot: Dict[str, Any]) -> Optional[str]:
+    risk = snapshot.get("herbie_risk_filter")
+    if not isinstance(risk, dict) or not risk.get("available"):
+        return None
+    severity = str(risk.get("severity") or "").lower()
+    if severity == "high":
+        marker = "🔴"
+    elif severity == "medium":
+        marker = "🟡"
+    else:
+        marker = "⚪"
+    bucket = _fmt_bucket_label_bold(risk.get("bucket_c"))
+    action = _as_text(str(risk.get("action_text") or "YES не усиливать"))
+    reason = _as_text(str(risk.get("short_reason") or "shadow-only риск"))
+    market_probability = _to_float(risk.get("market_probability"))
+    edge_pct = _to_float(risk.get("edge_pct"))
+    price_part = f"; рынок {_fmt_card_prob(market_probability)}" if market_probability is not None else ""
+    edge_part = f"; edge {edge_pct:+.1f}pp" if edge_pct is not None else ""
+    return f"• {marker} Herbie-риск {bucket}: {action}{price_part}{edge_part} — {reason}"
+
+
+def _weather_core_pick(snapshot: Dict[str, Any]) -> Optional[float]:
+    weather_core = snapshot.get("weather_core") or {}
+    if not isinstance(weather_core, dict):
+        weather_core = {}
+    for value in (
+        weather_core.get("corrected_forecast_bucket"),
+        weather_core.get("forecast_bucket"),
+        snapshot.get("temperature_truth_bucket"),
+        snapshot.get("market_reference_bucket"),
+        _to_float(_first_present(snapshot, "forecast_max_c", "projected_tmax", "predicted_max")),
+    ):
+        number = _to_float(value)
+        if number is not None:
+            return round(number)
+    return None
+
+
+def _battle_decision_text(snapshot: Dict[str, Any], display_edge: str) -> str:
+    if snapshot.get("anti_upper_neighbor_guard_active"):
+        return "WAIT/NO: верхний сосед заблокирован до нового raw/WU подтверждения"
+    decision = str(snapshot.get("decision") or "").strip().upper()
+    reason = str(snapshot.get("decision_reason") or "").strip()
+    if decision in {"BUY", "YES"}:
+        base = "YES-кандидат"
+    elif decision == "WAIT":
+        base = "WAIT"
+    elif decision in {"NO_TRADE", "NO TRADE"}:
+        base = "NO_TRADE"
+    elif decision:
+        base = _humanize_token(decision)
+    else:
+        edge_number = _to_float(snapshot.get("edge_pct"))
+        base = "WAIT" if edge_number is not None and edge_number > 0 else "наблюдать"
+    if reason and len(reason) <= 95:
+        return f"{base}: {reason}"
+    return f"{base}: edge {display_edge}"
+
+
+def _money_side_line(snapshot: Dict[str, Any], display_edge: str) -> str:
+    context = snapshot.get("money_side_context")
+    if not isinstance(context, dict) or not context.get("available"):
+        desk = snapshot.get("today_strategy_desk")
+        if isinstance(desk, dict) and desk.get("available"):
+            side = str(desk.get("battle_side") or "WATCH").upper()
+            label = str(desk.get("battle_label") or ("NO" if side == "NO" else "только наблюдать"))
+            priority = str(desk.get("priority") or "").strip()
+            reason = str(desk.get("reason") or "today desk shadow-only")
+            if priority:
+                reason = f"{priority}: {reason}"
+            context = {
+                "available": True,
+                "side": side,
+                "label": label,
+                "bucket_c": desk.get("bucket_c"),
+                "reason": reason,
+            }
+        else:
+            context = {}
+
+    if not isinstance(context, dict) or not context.get("available"):
+        risk = snapshot.get("herbie_risk_filter")
+        if isinstance(risk, dict) and risk.get("available"):
+            action = str(risk.get("action") or "")
+            action_text = str(risk.get("action_text") or "").lower()
+            if action == "NO_candidate_shadow" or "no/avoid" in action_text:
+                context = {
+                    "side": "NO",
+                    "label": "NO-кандидат",
+                    "bucket_c": risk.get("bucket_c"),
+                    "reason": risk.get("short_reason") or "YES выглядит переоценённым",
+                }
+            elif action in {"avoid_yes", "watch_only"}:
+                context = {
+                    "side": "WAIT",
+                    "label": "WAIT",
+                    "bucket_c": risk.get("bucket_c"),
+                    "reason": risk.get("short_reason") or "YES не усиливать",
+                }
+            else:
+                context = {}
+        else:
+            context = {}
+
+    if isinstance(context, dict) and context.get("side"):
+        side = str(context.get("side") or "WAIT").upper()
+        label = str(context.get("label") or side)
+        bucket = _to_float(context.get("bucket_c"))
+        reason = _as_text(str(context.get("reason") or "shadow-only наблюдение"))
+        display_side = "только наблюдать" if side in {"WATCH", "OBSERVE"} else _as_text(side)
+        bucket_part = f" по {_fmt_bucket_label_bold(bucket)}" if bucket is not None and side in {"NO", "WATCH", "OBSERVE"} else ""
+        label_part = f" ({_as_text(label)})" if label and label.upper() != side and side not in {"WATCH", "OBSERVE"} else ""
+        return f"• Деньги: <b>{_as_text(display_side)}</b>{bucket_part}{label_part}: {reason}"
+
+    if snapshot.get("anti_upper_neighbor_guard_active"):
+        return "• Деньги: <b>WAIT/NO</b>: верхний сосед заблокирован до нового подтверждения"
+
+    decision = str(snapshot.get("decision") or "").strip().upper()
+    if decision in {"BUY", "YES"}:
+        return f"• Деньги: <b>YES</b> (кандидат): edge {display_edge}"
+    if decision == "WAIT":
+        return "• Деньги: <b>WAIT</b>: ждём подтверждения"
+    return "• Деньги: <b>WAIT</b>: сделки нет или данных мало"
+
+
+def _truncate_card_line(text: str, max_chars: int = 170) -> str:
+    line = str(text or "").strip()
+    if len(line) <= max_chars:
+        return line
+    return line[: max(0, max_chars - 1)].rstrip(" ;,.") + "…"
+
+
+def _compact_model_risk_line(snapshot: Dict[str, Any], target_strike: Any) -> str:
+    parts: List[str] = []
+
+    boundary = str(snapshot.get("boundary_risk_status") or "").strip().lower()
+    if boundary and boundary not in {"none", "low", "unknown"}:
+        parts.append(f"граница {boundary}")
+
+    voice = snapshot.get("herbie_model_voice")
+    if isinstance(voice, dict) and voice.get("available"):
+        left_label = str(voice.get("left_label") or "GFS")
+        right_label = str(voice.get("right_label") or "GEFS")
+        left_bucket = _to_float(voice.get("left_bucket_c"))
+        right_bucket = _to_float(voice.get("right_bucket_c"))
+        status = str(voice.get("status") or "").strip().lower()
+        if left_bucket is not None and right_bucket is not None:
+            voice_text = (
+                f"{left_label} {_fmt_bucket_label(left_bucket)} / "
+                f"{right_label} {_fmt_bucket_label(right_bucket)}"
+            )
+        else:
+            voice_text = "GFS/GEFS"
+        reason = str(voice.get("short_reason") or "").strip()
+        if status == "conflict":
+            parts.append(f"{voice_text}: {reason or 'конфликт'}")
+        elif status in {"neighbor", "adjacent"}:
+            parts.append(f"{voice_text}: {reason or 'соседний бакет'}")
+        elif status == "watch":
+            parts.append(f"{voice_text}: {reason or 'соседний бакет, уверенность не повышать'}")
+        elif status == "ok":
+            parts.append(f"{voice_text}: {reason or 'согласие моделей'}")
+        elif status:
+            parts.append(f"{voice_text}: {status}")
+
+    risk = snapshot.get("herbie_risk_filter")
+    if isinstance(risk, dict) and risk.get("available"):
+        action_text = str(risk.get("action_text") or "YES не усиливать").strip()
+        bucket = _to_float(risk.get("bucket_c") or target_strike)
+        bucket_text = f" {_fmt_bucket_label(bucket)}" if bucket is not None else ""
+        parts.append(f"{action_text}{bucket_text}")
+
+    if snapshot.get("anti_upper_neighbor_guard_active"):
+        parts.append("верхний сосед заблокирован")
+
+    if not parts:
+        parts.append("жёстких флагов нет")
+    return _truncate_card_line("• Риски: " + "; ".join(parts[:3]), 180)
+
+
+def _battle_summary_lines(
+    snapshot: Dict[str, Any],
+    *,
+    target_strike: Any,
+    market_implied: str,
+    bot_true_prob: str,
+    display_edge: str,
+) -> List[str]:
+    pick = _weather_core_pick(snapshot)
+    current = _first_present(snapshot, "temperature_c", "live_temp", "current_temp_c")
+    day_max = _first_present(snapshot, "wu_daily_max_c", "day_max_c", "market_reference_max_c")
+    base = _first_present(snapshot, "projected_tmax", "forecast_max_c", "predicted_max")
+    leader_bucket = _to_float(snapshot.get("market_leader_bucket"))
+    leader_probability = _to_float(snapshot.get("market_leader_probability"))
+    leader_text = (
+        f"; лидер {_fmt_bucket_label_bold(leader_bucket)} {_fmt_card_prob(leader_probability)}"
+        if leader_bucket is not None and leader_probability is not None
+        else ""
+    )
+    return [
+        "⚡ БЫСТРЫЙ ВЫВОД",
+        f"• Погода: бакет {_fmt_bucket_label_bold(pick)}; сейчас {_fmt_card_temp_bold(current)}, max {_fmt_card_temp_bold(day_max)}, база ~{_fmt_card_temp_bold(base)}",
+        f"• Рынок: цель {_fmt_bucket_label_bold(target_strike)} = {_as_text(market_implied)}{leader_text}; наша оценка {_as_text(bot_true_prob)}",
+        f"• Действие: {_as_text(_battle_decision_text(snapshot, display_edge))}",
+        _money_side_line(snapshot, display_edge),
+        "",
+    ]
+
+
+def _render_structured_quant_weather_card_compact(snapshot: Dict[str, Any]) -> str:
+    icao = str(snapshot.get("icao") or "").upper()
+    local_time = _fmt_clock(snapshot.get("local_time"))
+    target_strike = _first_present(snapshot, "target_strike", "next_level_target_c")
+    history_matches = _first_present(snapshot, "history_matches", "total_similar_days", "quant_memory_base")
+    history_matches_num = _to_float(history_matches)
+    market_implied = (
+        _fmt_card_prob(snapshot.get("market_implied_prob"))
+        if snapshot.get("market_implied_prob") is not None
+        else "рынок не найден"
+    )
+    bot_true_prob, display_edge, _prob_mode = _display_probability_and_edge(
+        snapshot,
+        target_strike,
+        quant_has_base=history_matches_num is not None and history_matches_num > 0,
+    )
+
+    pick = _weather_core_pick(snapshot)
+    current = _first_present(snapshot, "temperature_c", "live_temp", "current_temp_c")
+    day_max = _first_present(snapshot, "wu_daily_max_c", "day_max_c", "market_reference_max_c")
+    base = _first_present(snapshot, "projected_tmax", "forecast_max_c", "predicted_max")
+    leader_bucket = _to_float(snapshot.get("market_leader_bucket"))
+    leader_probability = _to_float(snapshot.get("market_leader_probability"))
+    leader_text = (
+        f"; лидер {_fmt_bucket_label_bold(leader_bucket)} {_fmt_card_prob(leader_probability)}"
+        if leader_bucket is not None and leader_probability is not None
+        else ""
+    )
+    temporal_status = _temporal_gate_status(snapshot)
+    temporal_status_display = _meaningful_gate_status(temporal_status, gate_name="time")
+    current_scene = _current_weather_scene_line(snapshot).replace("• Сейчас: ", "")
+    weather_description = _weather_description(snapshot)
+    if weather_description and weather_description != "данные погоды неполные":
+        current_scene = f"{weather_description}; {current_scene}"
+
+    lines = [
+        _card_city_header(snapshot),
+        f"📅 {_as_text(str(_first_present(snapshot, 'target_local_date', 'local_date') or 'дата недоступна'))} · ⏳ {local_time}",
+        "",
+        "⚡ ВЫВОД",
+        _truncate_card_line(
+            f"• Погода: {_fmt_bucket_label_bold(pick)}; сейчас {_fmt_card_temp_bold(current)}, max {_fmt_card_temp_bold(day_max)}, база ~{_fmt_card_temp_bold(base)}",
+            170,
+        ),
+        _truncate_card_line(
+            f"• Рынок: цель {_fmt_bucket_label_bold(target_strike)} = {_as_text(market_implied)}{leader_text}; наша оценка {_as_text(bot_true_prob)}",
+            170,
+        ),
+        _truncate_card_line(_money_side_line(snapshot, display_edge), 170),
+        _truncate_card_line(f"• Сейчас: {current_scene}", 180),
+        _compact_model_risk_line(snapshot, target_strike),
+        _truncate_card_line(
+            f"• Проверка: {_as_text(temporal_status_display)}; источники: {_sanity_gate_line(snapshot)}",
+            170,
+        ),
+    ]
+    phase_notice = _temporal_phase_notice(snapshot, temporal_status)
+    if phase_notice:
+        lines.insert(1, _truncate_card_line(phase_notice, 170))
+    return "\n".join(lines)
+
+
+def _render_structured_quant_weather_card(snapshot: Dict[str, Any]) -> str:
+    icao = str(snapshot.get("icao") or "").upper()
+    local_time = _fmt_clock(snapshot.get("local_time"))
+    temporal_status = _temporal_gate_status(snapshot)
+    if temporal_status.startswith("🔴") and snapshot.get("manual_full_card") is not True:
+        city_name = str(_first_present(snapshot, "city_name", "city") or icao or "CITY").upper()
+        return f"[ 🔴 {_as_text(city_name)}: торговое окно закрыто (местное время {local_time}) ]"
+
+    gate = snapshot.get("source_sanity_gate") or {}
+    blocked = bool(gate.get("trade_blocked") or gate.get("active"))
+
+    target_strike = _first_present(snapshot, "target_strike", "next_level_target_c")
+    target_strike_display = _first_present(snapshot, "target_strike_display", "target_strike_label")
+    if target_strike_display is None:
+        target_strike_display = _fmt_card_temp(target_strike)
+    quant_prob = _first_present(snapshot, "quant_memory_probability_pct", "quant_prob", "bot_true_prob")
+    history_matches = _first_present(snapshot, "history_matches", "total_similar_days", "quant_memory_base")
+    history_matches_text = "0" if history_matches is None else str(history_matches)
+    history_matches_num = _to_float(history_matches)
+    quant_has_base = history_matches_num is not None and history_matches_num > 0
+    exact_bucket_prob = _exact_bucket_probability(snapshot, target_strike)
+    if quant_has_base and exact_bucket_prob is not None:
+        quant_prob_display = f"{_fmt_card_prob(quant_prob)} для ≥{_fmt_bucket_label(target_strike)}"
+    else:
+        quant_prob_display = _fmt_card_prob(quant_prob) if quant_has_base else "нет похожей базы"
+    trading_status = _meaningful_trading_status(
+        _first_present(snapshot, "trading_status", "temperature_phase") or "ожидание данных",
+        blocked=blocked,
+    )
+    bias = _meaningful_bias(_first_present(snapshot, "bias", "trading_bias", "day_state_bias") or "ожидание данных")
+    confidence = _fmt_card_prob(snapshot.get("confidence"))
+    consensus = _humanize_token(_first_present(snapshot, "consensus_string", "airport_consensus_summary", "airport_consensus_status") or "ожидание подтверждения")
+    market_implied = _fmt_card_prob(snapshot.get("market_implied_prob")) if snapshot.get("market_implied_prob") is not None else "рынок не найден"
+    bot_true_prob, display_edge, prob_mode = _display_probability_and_edge(
+        snapshot,
+        target_strike,
+        quant_has_base=quant_has_base,
+    )
+    temporal_status_display = _meaningful_gate_status(temporal_status, gate_name="time")
+    monte_carlo_range = _monte_carlo_range_line(snapshot)
+    monte_carlo_strike = _monte_carlo_strike_line(snapshot, target_strike)
+    truth_status_line = _truth_status_display_line(snapshot)
+    bucket_probability_line = _bucket_probability_line(snapshot)
+    boundary_risk_line = _boundary_risk_display_line(snapshot)
+    scenario_center_line = _scenario_center_line(snapshot)
+    regime_memory_line = _regime_memory_line(snapshot)
+    exact_reliability_line = _exact_bucket_reliability_line(snapshot)
+    upside_warning_line = _upside_bucket_warning_line(snapshot, target_strike)
+    market_leader_conflict_line = _market_leader_conflict_line(snapshot)
+    raw_metar_touch_line = _raw_metar_touch_line(snapshot)
+    anti_upper_neighbor_guard_line = _anti_upper_neighbor_guard_line(snapshot)
+    herbie_model_voice_line = _herbie_model_voice_line(snapshot)
+    herbie_risk_filter_line = _herbie_risk_filter_line(snapshot)
+    bot_probability_label = "Наша вероятность бакета" if prob_mode == "exact" else "Наша вероятность"
+
+    lines = [
+        _card_city_header(snapshot),
+        f"📅 Локальная дата: {_as_text(str(_first_present(snapshot, 'target_local_date', 'local_date') or 'дата недоступна'))}",
+        f"⏳ Наблюдение: {local_time} (METAR {_fmt_clock(_first_present(snapshot, 'metar_time', 'metar_time_utc', 'observation_time_utc'))})",
+        "",
+        *_battle_summary_lines(
+            snapshot,
+            target_strike=target_strike,
+            market_implied=market_implied,
+            bot_true_prob=bot_true_prob,
+            display_edge=display_edge,
+        ),
+        "🌦 СЕЙЧАС",
+        f"• {_weather_description(snapshot)}; {_current_weather_scene_line(snapshot).replace('• Сейчас: ', '')}",
+    ]
+    physics = _physics_profile(snapshot)
+    if physics and physics != "нейтральный профиль":
+        lines.append(f"• Физика: {physics}")
+    if scenario_center_line:
+        lines.append(scenario_center_line)
+    if truth_status_line:
+        lines.append(truth_status_line)
+    lines.extend([
+        "",
+        "🧠 ПАМЯТЬ",
+        f"• История: {quant_prob_display} (n={_as_text(history_matches_text)})",
+    ])
+    if regime_memory_line:
+        lines.append(regime_memory_line)
+    if exact_reliability_line:
+        lines.append(exact_reliability_line)
+    if monte_carlo_range:
+        lines.append(monte_carlo_range)
+    if herbie_model_voice_line:
+        lines.append(herbie_model_voice_line)
+    if herbie_risk_filter_line:
+        lines.append(herbie_risk_filter_line)
+    lines.extend([
+        "",
+        "🎯 ДЕТАЛИ РЫНКА",
+    ])
+    if bucket_probability_line:
+        lines.append(bucket_probability_line)
+    if raw_metar_touch_line:
+        lines.append(raw_metar_touch_line)
+    if market_leader_conflict_line:
+        lines.append(market_leader_conflict_line)
+    if anti_upper_neighbor_guard_line:
+        lines.append(anti_upper_neighbor_guard_line)
+    if upside_warning_line:
+        lines.append(upside_warning_line)
+    if boundary_risk_line:
+        lines.append(boundary_risk_line)
+    if monte_carlo_strike:
+        lines.append(monte_carlo_strike)
+    lines.extend([
+        f"• 🎯 Преимущество: {display_edge}",
+        "",
+        "✅ ПРОВЕРКИ",
+        f"• Статус: {trading_status}; направление: {_as_text(bias)}; уверенность {confidence}",
+        f"• Время: {_as_text(temporal_status_display)}; источники: {_sanity_gate_line(snapshot)}",
+    ])
+    phase_notice = _temporal_phase_notice(snapshot, temporal_status)
+    if phase_notice:
+        lines.insert(1, phase_notice)
+    return "\n".join(lines)
+
+
 def get_telegram_weather_card_schema_json() -> Dict[str, Any]:
     return {
         "title": "TelegramWeatherCard",
@@ -2794,7 +3982,7 @@ def get_telegram_weather_card_schema_json() -> Dict[str, Any]:
         ],
         "properties": {
             "schema_version": {"type": "integer", "enum": [1]},
-            "mode": {"type": "string", "enum": ["short", "standard", "full"]},
+            "mode": {"type": "string", "enum": ["short", "compact", "standard", "full"]},
             "city": {"type": "string"},
             "icao": {"type": "string"},
             "header_lines": {"type": "array", "items": {"type": "string"}},

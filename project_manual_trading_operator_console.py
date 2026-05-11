@@ -25,6 +25,7 @@ MANUAL_CONSOLE_MD_PATH = Path("reports/trading_readiness/manual_operator_console
 MANUAL_CONSOLE_CSV_PATH = Path("reports/trading_readiness/manual_operator_console.csv")
 MANUAL_CONSOLE_STATE_PATH = Path("runtime/manual_operator_console_state.json")
 MANUAL_OPERATOR_LOG_PATH = Path("data/manual_trading_operator_log.jsonl")
+OPERATOR_SHADOW_TRADES_PATH = Path("data/operator_shadow_trades.jsonl")
 
 NO_EXECUTION_MODE = "NO_EXECUTION_SHADOW_MODE"
 NO_EXECUTION_REASON = "manual_operator_console_shadow_only"
@@ -54,6 +55,18 @@ def _safe_float(value: Any) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _utc_iso_seconds(value: Any = None) -> str:
+    if isinstance(value, datetime):
+        dt = value
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+    text = _clean(value)
+    if text:
+        return text
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _read_csv_rows(path: Path) -> List[Dict[str, str]]:
@@ -111,6 +124,77 @@ def _append_jsonl(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(payload, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n")
+
+
+def log_operator_shadow_trade(
+    *,
+    icao: str,
+    bias: Optional[str] = None,
+    action: str = "BUY",
+    market_side: Optional[str] = "YES",
+    market_kind: str = "tmax",
+    entry_temp: Optional[float] = None,
+    day_max_at_entry: Optional[float] = None,
+    bot_target: Optional[float] = None,
+    market_strike: Optional[float] = None,
+    target_local_date: Optional[str] = None,
+    source_quality_grade: Optional[str] = None,
+    button_pressed_at_utc: Optional[Any] = None,
+    button_pressed_at_local: Optional[str] = None,
+    station_timezone: Optional[str] = None,
+    station_utc_offset_hours: Optional[float] = None,
+    market_price_at_press: Optional[float] = None,
+    market_yes_price_at_press: Optional[float] = None,
+    market_no_price_at_press: Optional[float] = None,
+    market_contract_label_at_press: Optional[str] = None,
+    odds_updated_at_utc: Optional[str] = None,
+    operator_id: Optional[str] = None,
+    extra: Optional[Mapping[str, Any]] = None,
+    repo_root: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Append one operator dry-run/shadow click to the audit ledger.
+
+    This ledger is intentionally shadow-only: it records operator intent and
+    context, but never authorizes or triggers live order execution.
+    """
+    root = Path(repo_root or Path.cwd())
+    action_text = _clean(action).upper() or "BUY"
+    side_text = _clean(market_side).upper() or None
+    bias_text = _clean(bias)
+    grade = _clean(source_quality_grade).upper() or None
+    pressed_utc = _utc_iso_seconds(button_pressed_at_utc)
+    payload: Dict[str, Any] = {
+        "timestamp_utc": pressed_utc,
+        "button_pressed_at_utc": pressed_utc,
+        "button_pressed_at_local": _clean(button_pressed_at_local) or None,
+        "station_timezone": _clean(station_timezone) or None,
+        "station_utc_offset_hours": _safe_float(station_utc_offset_hours),
+        "execution_mode": NO_EXECUTION_MODE,
+        "execution_enabled": False,
+        "hard_no_execution_reason": NO_EXECUTION_REASON,
+        "operator_id": operator_id or "telegram_operator",
+        "icao": _clean(icao).upper(),
+        "action": action_text,
+        "market_side": side_text,
+        "market_kind": _clean(market_kind).lower() or "tmax",
+        "bias": bias_text,
+        "bot_bias": bias_text,
+        "entry_temp": _safe_float(entry_temp),
+        "day_max_at_entry": _safe_float(day_max_at_entry),
+        "bot_target": _safe_float(bot_target),
+        "market_strike": _safe_float(market_strike),
+        "target_local_date": _clean(target_local_date) or None,
+        "source_quality_grade": grade,
+        "market_price_at_press": _safe_float(market_price_at_press),
+        "market_yes_price_at_press": _safe_float(market_yes_price_at_press),
+        "market_no_price_at_press": _safe_float(market_no_price_at_press),
+        "market_contract_label_at_press": _clean(market_contract_label_at_press) or None,
+        "odds_updated_at_utc": _clean(odds_updated_at_utc) or None,
+    }
+    if extra:
+        payload["extra"] = dict(extra)
+    _append_jsonl(root / OPERATOR_SHADOW_TRADES_PATH, payload)
+    return payload
 
 
 def _index_by_icao(rows: Iterable[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -451,8 +535,10 @@ def main() -> int:
 
 __all__ = [
     "NO_EXECUTION_MODE",
+    "OPERATOR_SHADOW_TRADES_PATH",
     "build_manual_operator_console_outputs",
     "build_manual_operator_console_rows",
+    "log_operator_shadow_trade",
     "render_manual_operator_console",
 ]
 

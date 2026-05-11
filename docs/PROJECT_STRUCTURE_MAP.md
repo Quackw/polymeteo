@@ -1,10 +1,20 @@
 # Project Structure Map
 
-Last updated: 2026-04-29
+Last updated: 2026-05-05
+
+## 2026-05-05 Safe Cleanup Note
+
+The repository root remains frozen for live Python refactoring. A safe workspace
+cleanup moved research PDFs into `docs/research/papers/` and old day-state
+backup files into `backups/day_state/`. No live Python imports, runtime data
+paths, or Telegram/card entrypoints were moved.
+
+Use `docs/WORKSPACE_ORDER.md` as the practical operator map for future cleanup
+work.
 
 ## FREEZE NOTICE
 
-Root directory refactoring is frozen as of 2026-04-29. Priority is now Trading Readiness and Operator Console. No further files should be moved from the root without explicit architect approval and a live smoke run.
+Root directory refactoring is frozen as of 2026-04-30 after the frontend purge. Priority is now Trading Readiness and Operator Console. No further files should be moved from the root without explicit architect approval and a live smoke run.
 
 ## Canonical Rule
 
@@ -14,7 +24,7 @@ Do not hardcode local absolute paths in code or documentation. All internal path
 
 ## Current Inventory
 
-- Root Python files: **73**
+- Root Python files: **72**
 - Non-allowlisted root Python files: **68**
 - Domain/script/test Python files at top package level: **339**
 - Full test suite after the latest stabilization commit: **777 passed, 4 skipped**
@@ -46,7 +56,6 @@ These files stay in root unless a separate migration task proves safety with a d
 - `project_runtime.py`: shared runtime/network/Telegram helpers.
 - `bot_minute_runtime.py`, `bot_runtime_helpers.py`, `bot_route_maps.py`: runtime snapshot/support surface.
 - `monitor_ltac.py`, `monitor_llbg.py`, `monitor_ltfm.py`, `multi_monitor.py`: legacy/operator monitor entrypoints.
-- `polytrade_bot.py`: trading interface entrypoint.
 
 Runtime-facing support that is not necessarily an entrypoint but should remain root-stable for now:
 
@@ -148,7 +157,6 @@ These files are live/runtime critical, filename-contract critical, Telegram/card
 - `edge_finder.py`
 - `night_runner.py`
 - `polymeteo_unified.py`
-- `polytrade_bot.py`
 - `project_config.py`
 - `project_paths.py`
 - `project_runtime.py`

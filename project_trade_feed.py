@@ -92,6 +92,8 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
     decision_engine_state = station_state.get("last_trading_decision_engine_state") or {}
     consensus_summary = station_state.get("last_consensus_summary") or {}
     alignment_metrics = station_state.get("last_alignment_metrics_info") or {}
+    source_qc = station_state.get("last_source_qc_info") or {}
+    source_reliability = station_state.get("last_source_reliability_info") or {}
     range_hint = build_range_hint(
         proxy_max_c=station_state.get("day_max"),
         forecast_max_c=station_state.get("last_display_forecast") or station_state.get("predicted_max") or station_state.get("model_max_avg"),
@@ -208,6 +210,10 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
         "decision": decision.get("decision") or last_signal.get("decision"),
         "decision_reason": decision.get("reason") or last_signal.get("decision_reason"),
         "decision_score": _safe_float(decision.get("score") or last_signal.get("decision_score")),
+        "source_quality_grade": source_qc.get("source_quality_grade") or last_signal.get("source_quality_grade"),
+        "source_quality_summary": source_qc.get("quality_summary") or last_signal.get("source_quality_summary"),
+        "source_conflict_flags": list(source_qc.get("source_conflict_flags") or last_signal.get("source_conflict_flags") or []),
+        "source_reliability_score": _safe_float(source_reliability.get("reliability_score") or last_signal.get("source_reliability_score")),
         "contract_label": edge_info.get("contract_label") or last_signal.get("contract_label"),
         "edge_pct": _safe_float(edge_info.get("edge_pct") or last_signal.get("edge_pct")),
         "market_prob": _safe_float(edge_info.get("market_prob")),

@@ -21,8 +21,9 @@ REPORT_DIR = ROOT / "reports/analysis"
 REPORT_MD = REPORT_DIR / "project_structure_guard.md"
 REPORT_CSV = REPORT_DIR / "project_structure_guard.csv"
 
-# Refactoring of the root directory is frozen at ~73 files. Priority shifted to
-# Trading Readiness. Do not initiate further batch moves without updating this guard.
+# Refactoring of the root directory is frozen at ~73 files. Priority remains
+# Trading Readiness. Do not initiate further batch moves without updating this
+# guard.
 ROOT_REFACTOR_FREEZE_PY_COUNT = 73
 
 TRACKED_JUNK_SUFFIXES = {".pyc", ".pyo", ".rtf", ".jpg", ".jpeg", ".png"}
@@ -118,6 +119,10 @@ def is_tracked_junk(path: str) -> bool:
     return any(part == "__pycache__" for part in p.parts)
 
 
+def row_exists(row: FileRow) -> bool:
+    return (ROOT / row.path).exists()
+
+
 def build_rows() -> tuple[list[FileRow], list[str]]:
     tracked = _git_ls_files()
     ignored = _git_ignored()
@@ -173,7 +178,7 @@ def write_reports(rows: list[FileRow]) -> None:
 
     tracked_rows = [row for row in rows if row.tracked]
     ignored_rows = [row for row in rows if not row.tracked]
-    root_tracked = [row for row in tracked_rows if row.root_level]
+    root_tracked = [row for row in tracked_rows if row.root_level and row_exists(row)]
     tracked_junk = [row for row in tracked_rows if is_tracked_junk(row.path)]
     root_python = [row for row in root_tracked if row.path.endswith(".py")]
     layer_counts = Counter(row.layer for row in tracked_rows)
@@ -239,6 +244,13 @@ def write_reports(rows: list[FileRow]) -> None:
         "- Keep generated reports in `reports/` and leave them ignored unless promoted deliberately.",
         "- Keep runtime state in `data/`, `runtime/`, `monitoring/`, and `logs/`.",
         "- Keep manual screenshots/prompts/downloads in `local_artifacts/`.",
+        "",
+        "## Companion Operator Checks",
+        "",
+        "- `python3 scripts/audit_runtime_artifacts.py`: dry-run data/report/log cleanup audit.",
+        "- `./check_health.sh`: live runtime health check after cleanup-facing changes.",
+        "- `docs/LIVE_SYSTEM_CONTRACT.md`: stable live runtime contract.",
+        "- `docs/MODEL_GOVERNANCE.md`: model promotion path from shadow to champion.",
     ])
 
     REPORT_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -248,7 +260,11 @@ def main() -> int:
     rows, _ignored = build_rows()
     write_reports(rows)
     tracked_junk = [row.path for row in rows if row.tracked and is_tracked_junk(row.path)]
-    root_python_count = sum(1 for row in rows if row.tracked and row.root_level and row.path.endswith(".py"))
+    root_python_count = sum(
+        1
+        for row in rows
+        if row.tracked and row.root_level and row.path.endswith(".py") and row_exists(row)
+    )
     print(f"tracked_files={sum(1 for row in rows if row.tracked)}")
     print(f"ignored_entries={sum(1 for row in rows if not row.tracked)}")
     print(f"tracked_junk={len(tracked_junk)}")

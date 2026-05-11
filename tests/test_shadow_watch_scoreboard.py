@@ -198,6 +198,8 @@ class ShadowWatchScoreboardTests(unittest.TestCase):
                     "date_local": "2026-04-29",
                     "issued_at_utc": "2026-04-29T20:00:00+00:00",
                     "actual_daymax": 17.0,
+                    "issued_forecast_max": 19.0,
+                    "conflict_flags_at_issue": ["nowcast_conflict"],
                     "verification_quality_grade": "B",
                 },
                 {
@@ -207,6 +209,29 @@ class ShadowWatchScoreboardTests(unittest.TestCase):
                     "issued_at_utc": "2026-04-29T20:00:00+00:00",
                     "actual_daymax": 24.1,
                     "verification_quality_grade": "C",
+                },
+            ],
+        )
+        _append_jsonl(
+            root / "data/dry_run_ledger.jsonl",
+            [
+                {
+                    "timestamp": "2026-04-29T09:15:00+00:00",
+                    "city": "UUWW",
+                    "strike": 9.0,
+                    "position": "YES",
+                    "implied_prob": 0.4,
+                    "bot_prob": 0.7,
+                    "virtual_risk": 100,
+                },
+                {
+                    "timestamp": "2026-04-29T09:20:00+00:00",
+                    "city": "EGLC",
+                    "strike": 18.0,
+                    "position": "YES",
+                    "implied_prob": 0.65,
+                    "bot_prob": 0.8,
+                    "virtual_risk": 100,
                 },
             ],
         )
@@ -253,6 +278,11 @@ class ShadowWatchScoreboardTests(unittest.TestCase):
             self.assertTrue(Path(outputs["scoreboard_summary_csv_path"]).exists())
             self.assertTrue(Path(outputs["manual_watch_journal_csv_path"]).exists())
             self.assertTrue(Path(outputs["manual_watch_journal_log_path"]).exists())
+            self.assertTrue(Path(outputs["learning_journal_csv_path"]).exists())
+            self.assertTrue(Path(outputs["learning_journal_markdown_path"]).exists())
+            self.assertEqual(outputs["learning_state"]["settled_rows"], 2)
+            self.assertEqual(outputs["learning_state"]["bot_right"], 1)
+            self.assertEqual(outputs["learning_state"]["operator_lesson_candidates"], 1)
             self.assertEqual(outputs["state"]["station_count"], 3)
             self.assertEqual(outputs["state"]["manual_watch_count"], 2)
             self.assertFalse(outputs["state"]["execution_enabled"])

@@ -13,18 +13,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sqlite3
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from project_paths import BASE_DIR
 
-DEFAULT_DB_PATH = BASE_DIR / "external/poly-market-backtesting/data/polymarket.sqlite"
+DEFAULT_LOCAL_DB_PATH = BASE_DIR / "external/poly-market-backtesting/data/polymarket.sqlite"
+DEFAULT_DB_PATH = DEFAULT_LOCAL_DB_PATH
 DEFAULT_OUTPUT_PATH = BASE_DIR / "docs/weather_market_backtest.md"
 DEFAULT_CITY_DAY_OUTPUT_PATH = BASE_DIR / "data/weather_city_days.jsonl"
+POLYMARKET_BACKTEST_DB_ENV = "POLYMARKET_BACKTEST_DB"
 
 
 TEMP_QUESTION_RE = re.compile(
@@ -35,6 +42,13 @@ GLOBAL_TEMP_RE = re.compile(
     r"Will global temperature increase by (?P<bucket>.+?) in (?P<period>.+?)\?",
     re.IGNORECASE,
 )
+
+
+def default_db_path() -> Path:
+    override = os.getenv(POLYMARKET_BACKTEST_DB_ENV, "").strip()
+    if override:
+        return Path(override).expanduser()
+    return DEFAULT_LOCAL_DB_PATH
 
 
 @dataclass
@@ -416,7 +430,12 @@ def build_report(records: list[MarketRecord], city_days: list[CityDayRecord], db
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Extract weather-focused backtest summary from a Polymarket SQLite backfill.")
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="Path to polymarket.sqlite")
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=default_db_path(),
+        help=f"Path to polymarket.sqlite; defaults to ${POLYMARKET_BACKTEST_DB_ENV} or local external workspace",
+    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_PATH, help="Path to Markdown summary output")
     parser.add_argument("--city-day-output", type=Path, default=DEFAULT_CITY_DAY_OUTPUT_PATH, help="Path to JSONL city-day dataset output")
     return parser.parse_args()

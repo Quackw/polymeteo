@@ -1,6 +1,10 @@
 import unittest
 
-from forecast.project_day_state import compute_day_state, compute_time_of_day_phase
+from forecast.project_day_state import (
+    compute_day_state,
+    compute_time_of_day_phase,
+    is_peak_lock_allowed_by_local_time,
+)
 from project_trading import (
     contract_anchor_temperature,
     classify_contract_position,
@@ -237,6 +241,27 @@ class TradingLogicTests(unittest.TestCase):
         self.assertEqual(state["state"], "PRE_SUNRISE")
         self.assertEqual(state["trading_bias"], "wait")
 
+    def test_compute_day_state_suppresses_morning_stalling_before_ten_local(self):
+        state = compute_day_state(
+            current_temp=12.0,
+            predicted_max=20.0,
+            day_max=12.0,
+            hours_to_peak=6.0,
+            past_peak=False,
+            local_hour=7.72,
+            sunrise_hour=5.30,
+            sunset_hour=20.15,
+            factors={"cloud_penalty": 0.0, "rain_penalty": 0.0, "sea_breeze_penalty": 0.0},
+            trajectory_info={"status": "behind", "risk": "medium", "trend_rate": 0.0, "required_rate": 1.2},
+            consensus_info={"status": "confirmed"},
+            nowcast_info={"status": "low"},
+            time_of_day_phase="morning",
+        )
+
+        self.assertEqual(state["state"], "BUILDING")
+        self.assertTrue(state["stalling_suppressed"])
+        self.assertEqual(state["trading_bias"], "wait")
+
     def test_compute_time_of_day_phase_uses_sunrise_and_peak(self):
         phase = compute_time_of_day_phase(
             local_hour=4.17,
@@ -269,6 +294,51 @@ class TradingLogicTests(unittest.TestCase):
         self.assertEqual(state["state"], "PEAK_LOCKED")
         self.assertEqual(state["trading_bias"], "avoid_upper_tail")
 
+    def test_compute_day_state_keeps_morning_near_target_open(self):
+        state = compute_day_state(
+            current_temp=19.0,
+            predicted_max=19.2,
+            day_max=19.0,
+            hours_to_peak=5.3,
+            past_peak=False,
+            local_hour=9.67,
+            sunrise_hour=6.2,
+            sunset_hour=20.1,
+            factors={"peak_locked": False},
+            trajectory_info={"status": "already_near_target", "risk": "low"},
+            consensus_info={"status": "confirmed"},
+            nowcast_info={"status": "low"},
+            time_of_day_phase="morning",
+        )
+        self.assertFalse(state["closeout_mode"])
+        self.assertNotEqual(state["state"], "PEAK_LOCKED")
+        self.assertEqual(state["time_of_day_phase"], "morning")
+
+    def test_compute_day_state_does_not_peak_lock_before_local_sunset(self):
+        state = compute_day_state(
+            current_temp=24.1,
+            predicted_max=25.2,
+            day_max=24.3,
+            hours_to_peak=0.0,
+            past_peak=True,
+            local_hour=14.35,
+            sunrise_hour=4.9,
+            sunset_hour=18.55,
+            factors={"peak_locked": True},
+            trajectory_info={"status": "already_near_target", "risk": "low"},
+            consensus_info={"status": "confirmed"},
+            nowcast_info={"status": "low"},
+            time_of_day_phase="midday",
+        )
+
+        self.assertNotEqual(state["state"], "PEAK_LOCKED")
+        self.assertFalse(state["closeout_mode"])
+        self.assertEqual(state["time_of_day_phase"], "midday")
+
+    def test_peak_lock_local_time_gate_opens_after_sunset(self):
+        self.assertFalse(is_peak_lock_allowed_by_local_time(14.35, 18.55))
+        self.assertTrue(is_peak_lock_allowed_by_local_time(19.05, 18.55))
+
     def test_compute_trade_decision_blocks_upper_tail_when_day_is_peak_locked(self):
         decision = compute_trade_decision(
             edge_info={"edge_pct": 0.18, "boundary_margin": 0.9, "action": "BUY", "contract_label": "≥24"},
@@ -296,6 +366,24 @@ class TradingLogicTests(unittest.TestCase):
         )
         self.assertEqual(decision["decision"], "BUY")
         self.assertEqual(decision["day_state"], "ACCELERATING")
+
+    def test_compute_trade_decision_hard_blocks_stalling_upper_neighbor(self):
+        decision = compute_trade_decision(
+            edge_info={"edge_pct": 0.16, "boundary_margin": 0.4, "action": "BUY", "contract_label": "25"},
+            confidence=86,
+            predicted_temp=24.2,
+            anomaly_info={"rarity": "normal"},
+            consensus_info={"status": "confirmed", "score": 0.85},
+            nowcast_info={"status": "low"},
+            factors={"rain_penalty": 0.0, "ts_penalty": 0.0, "sea_breeze_penalty": 0.0},
+            boundary_risk_info={"status": "high"},
+            day_state_info={"state": "STALLING", "trading_bias": "avoid_upper_tail"},
+        )
+
+        self.assertEqual(decision["decision"], "NO_TRADE")
+        self.assertTrue(decision["anti_upper_neighbor_guard_active"])
+        self.assertEqual(decision["anti_upper_neighbor_guard_level"], "hard")
+        self.assertIn("верхний сосед", decision["reason"])
 
 
 if __name__ == "__main__":
