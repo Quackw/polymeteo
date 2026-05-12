@@ -47,6 +47,18 @@ Outputs:
 Use the "First Migration Batch Candidates" section to choose the first small
 domain migration.
 
+## Current Guard
+
+As of 2026-05-12, the root freeze is enforced by:
+
+- `config/root_python_allowlist.txt`
+- `python3 scripts/project_structure_guard.py`
+- `bash scripts/project_quality_gate.sh`
+
+Any new root-level Python file should either move into a domain package or be
+added to the allowlist with a short review reason. Do not solve the guard by
+raising a numeric limit.
+
 ## Guardrails
 
 - Do not move `polymeteo_unified.py` first.

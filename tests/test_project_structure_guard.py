@@ -15,6 +15,7 @@ TRACKED_JUNK_NAMES = {
     "day_state.json",
     "forecast_history.json",
 }
+ROOT_PY_ALLOWLIST = BASE_DIR / "config/root_python_allowlist.txt"
 
 
 class ProjectStructureGuardTests(unittest.TestCase):
@@ -23,6 +24,7 @@ class ProjectStructureGuardTests(unittest.TestCase):
             BASE_DIR / "docs/PROJECT_STRUCTURE_MAP.md",
             BASE_DIR / "docs/PROJECT_HOUSEKEEPING_TZ.md",
             BASE_DIR / "scripts/project_structure_guard.py",
+            ROOT_PY_ALLOWLIST,
         ]
         for path in expected:
             self.assertTrue(path.exists(), path)
@@ -50,6 +52,35 @@ class ProjectStructureGuardTests(unittest.TestCase):
     def test_local_artifacts_is_ignored(self):
         gitignore = (BASE_DIR / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("local_artifacts/", gitignore)
+
+    def test_root_python_allowlist_covers_current_root_modules(self):
+        result = subprocess.run(
+            ["git", "ls-files", "*.py"],
+            cwd=BASE_DIR,
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        root_modules = {
+            line.strip()
+            for line in result.stdout.splitlines()
+            if line.strip() and "/" not in line.strip()
+        }
+        allowlist = {
+            line.strip()
+            for line in ROOT_PY_ALLOWLIST.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+        self.assertEqual(set(), root_modules - allowlist)
+
+    def test_structure_guard_script_passes(self):
+        subprocess.run(
+            ["python3", "scripts/project_structure_guard.py"],
+            cwd=BASE_DIR,
+            check=True,
+            text=True,
+            capture_output=True,
+        )
 
 
 if __name__ == "__main__":

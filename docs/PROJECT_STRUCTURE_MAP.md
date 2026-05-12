@@ -1,6 +1,19 @@
 # Project Structure Map
 
-Last updated: 2026-05-05
+Last updated: 2026-05-12
+
+## 2026-05-12 Review-Readiness Note
+
+The repository root is still intentionally frozen for live Python refactoring,
+but the freeze is now enforced with `config/root_python_allowlist.txt` instead
+of a stale magic count. `scripts/project_structure_guard.py` fails when a new
+root Python module appears without review.
+
+Root-level research PDFs were moved back under `docs/research/papers/`, which is
+ignored by Git. Durable paper takeaways stay in `docs/research/README.md`.
+
+Use `scripts/project_quality_gate.sh` as the reviewer-facing pre-push/deploy
+gate.
 
 ## 2026-05-05 Safe Cleanup Note
 
@@ -24,26 +37,27 @@ Do not hardcode local absolute paths in code or documentation. All internal path
 
 ## Current Inventory
 
-- Root Python files: **72**
-- Non-allowlisted root Python files: **68**
-- Domain/script/test Python files at top package level: **339**
-- Full test suite after the latest stabilization commit: **777 passed, 4 skipped**
+- Root Python files: **79**
+- Non-allowlisted root Python files: **0**
+- Total tracked Python files: **593**
+- Current deployment smoke suite: **54 passed**
+- Current full pytest suite: **1252 passed, 4 skipped**
 - Import graph audit: **0 root-domain strongly connected cycles detected**
 
 Package counts:
 
 | Area | Python files | Current role |
 | --- | ---: | --- |
-| `forecast/` | 31 | Forecast math, derived forecast signals, airport/TAF helpers, narrative helpers. |
-| `evidence/` | 20 | Source QC, source backtests, LLBG evidence packs, readiness/evidence helpers. |
+| `forecast/` | 39 | Forecast math, derived forecast signals, airport/TAF helpers, narrative helpers. |
+| `evidence/` | 22 | Source QC, source backtests, LLBG evidence packs, readiness/evidence helpers. |
 | `market/` | 9 | Polymarket client/helpers, repricing, market evidence utilities. |
 | `gates/` | 4 | Shadow/action/runtime gate helpers. |
 | `db/` | 4 | Station/static provider mappings. |
 | `monitoring/` | 2 | Alignment/data continuity monitoring helpers. |
-| `trading/` | 2 | Shadow decision interface/readiness layer. |
-| `analysis/` | 28 | Report-only audit helpers and static workspace analysis scripts. |
-| `scripts/` | 93 | Explicit operator/audit/build scripts. |
-| `tests/` | 146 | Unit and regression tests. |
+| `trading/` | 4 | Shadow decision interface/readiness layer. |
+| `analysis/` | 29 | Report-only audit helpers and static workspace analysis scripts. |
+| `scripts/` | 180 | Explicit operator/audit/build scripts. |
+| `tests/` | 217 | Unit and regression tests. |
 
 ## Live-Critical Root Entrypoints
 
