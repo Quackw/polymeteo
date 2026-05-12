@@ -7,7 +7,7 @@ import argparse
 import json
 import math
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -214,7 +214,9 @@ def build_raw_metar_touch_audit(paths: Sequence[Path]) -> Dict[str, Any]:
     confirmed = [row for row in resolved if row.get("outcome") == "confirmed"]
     hit_rate = (len(confirmed) / len(resolved)) if resolved else None
     return {
-        "generated_at_utc": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+        "generated_at_utc": datetime.now(timezone.utc)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z"),
         "snapshot_count": sum(1 for path in paths for _ in _iter_jsonl(path)),
         "event_count": len(rows),
         "resolved_count": len(resolved),

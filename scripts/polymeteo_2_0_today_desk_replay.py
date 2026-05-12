@@ -175,9 +175,14 @@ def _is_closeout_eligible(row: Mapping[str, Any], *, reference_date: str) -> boo
     return bool(local_date) and local_date < reference_date
 
 
-def classify_no_outcome(row: Mapping[str, Any], settlement_yes: Optional[bool]) -> str:
+def classify_no_outcome(
+    row: Mapping[str, Any],
+    settlement_yes: Optional[bool],
+    *,
+    reference_date: str,
+) -> str:
     if settlement_yes is None:
-        return "missing_closeout" if _is_closeout_eligible(row, reference_date=reference_date_iso()) else "pending"
+        return "missing_closeout" if _is_closeout_eligible(row, reference_date=reference_date) else "pending"
     edge = safe_float(row.get("edge_pct")) or 0.0
     if abs(edge) < 3.0:
         return "NO_neutral"
@@ -206,7 +211,11 @@ def close_replay_rows(
             settlement_yes = None
 
         battle_side = str(row.get("battle_side") or "WATCH").upper()
-        no_outcome = classify_no_outcome(row, settlement_yes) if battle_side == "NO" else None
+        no_outcome = (
+            classify_no_outcome(row, settlement_yes, reference_date=ref_date)
+            if battle_side == "NO"
+            else None
+        )
         watch_outcome = None
         if battle_side != "NO":
             if settlement_yes is None:
