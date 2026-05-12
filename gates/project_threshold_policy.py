@@ -148,7 +148,7 @@ def late_day_bias_band(day_state_info: Dict) -> str:
     temperature_phase = str(day_state_info.get("temperature_phase") or "").strip().lower()
     hours_to_peak = safe_float(day_state_info.get("hours_to_peak"))
 
-    if closeout_mode or state in {"PEAK_LOCKED", "STALLING", "UNSTABLE"} or temperature_phase == "past_peak":
+    if closeout_mode or state in {"PEAK_LOCKED", "UNSTABLE"} or temperature_phase == "past_peak":
         return "closed"
     if hours_to_peak is not None and hours_to_peak <= 1.0:
         return "late_risk"

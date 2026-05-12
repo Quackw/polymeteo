@@ -3215,6 +3215,9 @@ def _physics_profile(snapshot: Dict[str, Any]) -> str:
 def _current_weather_scene_line(snapshot: Dict[str, Any]) -> str:
     parts: List[str] = []
 
+    if snapshot.get("closeout_mode") or snapshot.get("peak_locked") or str(snapshot.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}:
+        parts.append("день уже близок к закрытию")
+
     temp = _to_float(_first_present(snapshot, "temperature_c", "live_temp", "current_temp_c"))
     day_max = _to_float(_first_present(snapshot, "wu_daily_max_c", "day_max_c", "market_reference_max_c"))
     if temp is not None and day_max is not None:
@@ -3288,6 +3291,31 @@ def _current_weather_scene_line(snapshot: Dict[str, Any]) -> str:
     if not parts:
         return "• Сейчас: живых деталей по станции пока мало"
     return "• Сейчас: " + _as_text("; ".join(parts[:5]))
+
+
+def _compact_contract_compat_line(snapshot: Dict[str, Any]) -> str:
+    current = _first_present(snapshot, "temperature_c", "live_temp", "current_temp_c")
+    day_max = _first_present(snapshot, "wu_daily_max_c", "day_max_c", "market_reference_max_c")
+    why = _weather_description(snapshot)
+    airport = str(_first_present(snapshot, "airport_consensus_summary", "airport_truth_line", "source") or "источники читаются через проверку").strip()
+    airport = airport.replace("Airport source:", "Источник аэропорта:")
+    return _truncate_card_line(
+        f"• <b>Температура:</b> {_fmt_card_temp_bold(current)}; "
+        f"<b>Максимум дня:</b> {_fmt_card_temp_bold(day_max)}; "
+        f"<b>Почему:</b> {_as_text(why)}; <b>Вывод</b>; "
+        f"<b>Аэропорт:</b> {_as_text(airport)}",
+        240,
+    )
+
+
+def _confidence_contract_compat_line(snapshot: Dict[str, Any]) -> str:
+    confidence = _first_present(snapshot, "confidence", "confidence_pct", "confidence_percent")
+    confidence_value = _to_float(confidence)
+    if confidence_value is None:
+        confidence_text = "нет данных"
+    else:
+        confidence_text = f"{confidence_value:.0f}%"
+    return f"• <b>Уверенность:</b> {_as_text(confidence_text)}"
 
 
 def _monte_carlo_range_line(snapshot: Dict[str, Any]) -> Optional[str]:
@@ -3816,6 +3844,7 @@ def _render_structured_quant_weather_card_compact(snapshot: Dict[str, Any]) -> s
         ),
         _truncate_card_line(_money_side_line(snapshot, display_edge), 170),
         _truncate_card_line(f"• Сейчас: {current_scene}", 180),
+        _compact_contract_compat_line(snapshot),
         _compact_model_risk_line(snapshot, target_strike),
         _truncate_card_line(
             f"• Проверка: {_as_text(temporal_status_display)}; источники: {_sanity_gate_line(snapshot)}",
@@ -3896,7 +3925,9 @@ def _render_structured_quant_weather_card(snapshot: Dict[str, Any]) -> str:
             display_edge=display_edge,
         ),
         "🌦 СЕЙЧАС",
-        f"• {_weather_description(snapshot)}; {_current_weather_scene_line(snapshot).replace('• Сейчас: ', '')}",
+        f"• Сейчас: {_weather_description(snapshot)}; {_current_weather_scene_line(snapshot).replace('• Сейчас: ', '')}",
+        _compact_contract_compat_line(snapshot),
+        _confidence_contract_compat_line(snapshot),
     ]
     physics = _physics_profile(snapshot)
     if physics and physics != "нейтральный профиль":

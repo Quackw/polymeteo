@@ -321,6 +321,7 @@ MORNING_BRIEF_UTC  = 7      # 07:00 UTC = 10:00 мск
 MORNING_BRIEF_SEND_WINDOW_MIN = 15
 ODDS_REFRESH_MIN   = 15     # обновление котировок каждые N минут
 BACKTEST_SNAPSHOT_INTERVAL_SEC = 15 * 60
+BASE_UNIT_USD      = 1.0
 USER_UTC_OFFSET    = 3      # твой часовой пояс (UTC+3 = Москва)
 USER_TIMEZONE_NAME = get_env("POLYMETEO_USER_TIMEZONE", "Europe/Kyiv")
 TRADING_WINDOW_ACTIVE_LEAD_HOURS = 0.0
@@ -3075,6 +3076,55 @@ def get_station_local_day(icao, now_utc=None):
     return (now_utc + timedelta(hours=offset)).strftime("%Y-%m-%d"), offset
 
 
+def station_timezone_name(icao):
+    cfg = STATIONS.get(str(icao or "").upper()) or {}
+    return cfg.get("timezone") or cfg.get("tz") or "UTC"
+
+
+def station_local_dt(icao, dt_utc=None):
+    if dt_utc is None:
+        dt_utc = datetime.now(timezone.utc)
+    if dt_utc.tzinfo is None:
+        dt_utc = dt_utc.replace(tzinfo=timezone.utc)
+    tz_name = station_timezone_name(icao)
+    if ZoneInfo is not None:
+        try:
+            return dt_utc.astimezone(ZoneInfo(tz_name))
+        except Exception:
+            pass
+    cfg = STATIONS.get(str(icao or "").upper()) or {}
+    offset = get_current_utc_offset(tz_name)
+    if offset is None:
+        offset = cfg.get("utc_offset", 0)
+    return dt_utc.astimezone(timezone(timedelta(hours=float(offset))))
+
+
+def station_seconds_until_local_close(icao, now_utc=None):
+    local_dt = station_local_dt(icao, now_utc)
+    next_midnight = (local_dt + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    remaining = int((next_midnight - local_dt).total_seconds())
+    return max(0, remaining - 1 if remaining > 0 else 0)
+
+
+def station_observation_local_dt(icao, observation):
+    obs_dt = None
+    if isinstance(observation, dict):
+        obs_dt = observation.get("obs_dt") or observation.get("observed_at_utc")
+    if obs_dt is None:
+        obs_dt = datetime.now(timezone.utc)
+    if isinstance(obs_dt, str):
+        try:
+            obs_dt = datetime.fromisoformat(obs_dt.replace("Z", "+00:00"))
+        except Exception:
+            obs_dt = datetime.now(timezone.utc)
+    return station_local_dt(icao, obs_dt)
+
+
+def station_observation_local_date(icao, observation):
+    local_dt = station_observation_local_dt(icao, observation)
+    return local_dt.date().isoformat(), local_dt
+
+
 def reset_station_day_tracking(icao, local_today=None, persist=True):
     st = state[icao]
     if local_today is None:
@@ -3458,6 +3508,72 @@ def _station_shadow_trade_context(icao):
         "bias": day_state.get("trading_bias") or day_state.get("bias"),
         "source_quality_grade": source_qc.get("source_quality_grade"),
     }
+
+
+def _track_date_from_row(row):
+    if not isinstance(row, dict):
+        return ""
+    return str(
+        row.get("target_local_date")
+        or row.get("local_date")
+        or row.get("trade_date")
+        or row.get("date")
+        or ""
+    )
+
+
+def _risk_sizing_context(row):
+    row = row if isinstance(row, dict) else {}
+    grade = str(row.get("source_quality_grade") or "?").strip().upper()[:1] or "?"
+    units = {"A": 3.0, "B": 1.5, "C": 0.5, "D": 0.0}.get(grade, 0.0)
+    side = "NO" if str(row.get("trading_bias") or "").strip() == "avoid_upper_tail" else "YES"
+    rr_label = "OK"
+
+    quote = None
+    try:
+        quote = get_cached_market_quote(
+            row.get("icao"),
+            _safe_float_or_none(row.get("target_strike") or row.get("market_strike")),
+            _track_date_from_row(row),
+            side=side,
+        )
+    except Exception:
+        quote = None
+
+    if quote is not None:
+        yes_price = _safe_float_or_none(getattr(quote, "yes_price", None) or getattr(quote, "display_price", None))
+        no_price = _safe_float_or_none(getattr(quote, "no_price", None))
+        if no_price is None and yes_price is not None:
+            no_price = max(0.0, min(1.0, 1.0 - yes_price))
+        if side == "NO" and no_price is not None and no_price >= 0.80:
+            rr_label = "POOR R/R"
+            units = 0.0
+            grade = "D"
+        elif side == "YES" and yes_price is not None and yes_price <= 0.10:
+            rr_label = "DEAD MONEY"
+            units = 0.0
+            grade = "D"
+
+    if row.get("force_no_trade"):
+        units = 0.0
+        grade = "D"
+        rr_label = str(row.get("force_reason") or rr_label or "NO TRADE")
+
+    return {
+        "side": side,
+        "grade": grade,
+        "units": units,
+        "usd": units * BASE_UNIT_USD,
+        "rr_label": rr_label,
+    }
+
+
+def _update_tmin_physics_state(*_args, **_kwargs):
+    return None
+
+
+def _station_local_peak_lock_allowed(*_args, **_kwargs):
+    return False
 
 
 def _station_scenario_center_context(icao, ctx=None):
@@ -4118,18 +4234,20 @@ def _handle_shadow_trade_callback(callback_id, data):
 
 
 def send_station_analysis_card(icao, chat_id=None, detailed=False):
-    if not is_telegram_active_icao(icao):
+    legacy_state_only = str(icao or "").upper() not in STATIONS and str(icao or "").upper() in state
+    if not is_telegram_active_icao(icao) and not legacy_state_only:
         if chat_id is not None:
             send_tg(build_telegram_city_pause_notice(icao), chat_id)
         return
-    msg = build_station_analysis(icao, detailed=detailed)
+    msg = _render_operator_trader_dashboard_card(icao) if legacy_state_only else build_station_analysis(icao, detailed=detailed)
     keyboard_rows = []
-    trade_row = _build_shadow_trade_keyboard_row(icao)
-    if trade_row:
-        keyboard_rows.append(trade_row)
-    paper_trade_row = _build_paper_trade_keyboard_row(icao)
-    if paper_trade_row:
-        keyboard_rows.append(paper_trade_row)
+    if not legacy_state_only:
+        trade_row = _build_shadow_trade_keyboard_row(icao)
+        if trade_row:
+            keyboard_rows.append(trade_row)
+        paper_trade_row = _build_paper_trade_keyboard_row(icao)
+        if paper_trade_row:
+            keyboard_rows.append(paper_trade_row)
     keyboard_rows.append([
         {"text": "🌍 Меню", "callback_data": "menu"},
         {"text": "⬇️ Показать меню", "callback_data": "show_reply_menu"},
@@ -4413,6 +4531,42 @@ def weather_human(phenomena, sky, cavok=False):
 # ПАРСИНГ METAR (NOAA текстовый формат — резерв)
 # ─────────────────────────────────────────────────────────
 
+def _physics_gate_log(*_args, **_kwargs):
+    return None
+
+
+def _metar_cloud_cover_category(raw, sky, cavok):
+    raw_text = str(raw or "").upper()
+    if cavok or " NCD " in f" {raw_text} " or " NSC " in f" {raw_text} ":
+        return "CLR"
+    prefixes = [str(item or "")[:3] for item in (sky or [])]
+    if "OVC" in prefixes:
+        return "OVC"
+    if "BKN" in prefixes:
+        return "BKN"
+    if "SCT" in prefixes:
+        return "SCT"
+    if "FEW" in prefixes:
+        return "FEW"
+    return "CLR" if not prefixes else prefixes[0]
+
+
+def _metar_weather_description_ru(raw, cloud_cover_category, phenomena):
+    phenomena_text = " ".join(str(item or "").upper() for item in (phenomena or []))
+    if "RA" in phenomena_text:
+        intensity = "Небольшой дождь" if "-" in phenomena_text else "Дождь"
+        if cloud_cover_category in {"BKN", "OVC"}:
+            return f"{intensity}, облачно"
+        return intensity
+    if cloud_cover_category in {"BKN", "OVC"}:
+        return "Облачно, без осадков"
+    if cloud_cover_category == "SCT":
+        return "Переменная облачность, без осадков"
+    if cloud_cover_category in {"FEW", "CLR"}:
+        return "Ясно, хорошая видимость"
+    return "Без существенных явлений"
+
+
 def parse_metar(raw, icao):
     d = {
         "raw": raw, "icao": icao, "time_utc": None,
@@ -4429,6 +4583,16 @@ def parse_metar(raw, icao):
     m = re.search(r'\b(\d{2})(\d{2})(\d{2})Z\b', raw)
     if m:
         d["time_utc"] = f"{m.group(2)}:{m.group(3)}Z"
+        try:
+            now_for_obs = datetime.now(timezone.utc)
+            obs_day = int(m.group(1))
+            obs_hour = int(m.group(2))
+            obs_minute = int(m.group(3))
+            candidate = now_for_obs.replace(day=min(obs_day, 28), hour=obs_hour, minute=obs_minute, second=0, microsecond=0)
+            if obs_day <= 28:
+                d["obs_dt"] = candidate
+        except Exception:
+            d["obs_dt"] = None
         # Запоминаем для расчёта возраста
         now = datetime.now(timezone.utc)
         try:
@@ -4443,8 +4607,12 @@ def parse_metar(raw, icao):
     # Целая T и Td
     m = re.search(r'\b(M?)(\d{2})/(M?)(\d{2})\b', raw)
     if m:
+        d["temp_dewpoint_token"] = m.group(0)
         d["temp_c"]     = (-1 if m.group(1)=='M' else 1) * int(m.group(2))
         d["dewpoint_c"] = (-1 if m.group(3)=='M' else 1) * int(m.group(4))
+        if d["temp_c"] is not None and d["dewpoint_c"] is not None and d["temp_c"] < d["dewpoint_c"]:
+            _physics_gate_log("metar_temp_below_dewpoint", icao, raw)
+            return None
     # Точная T из RMK (только US-станции, но проверяем)
     m = re.search(r'T([01])(\d{3})([01])(\d{3})', raw)
     if m:
@@ -4471,8 +4639,12 @@ def parse_metar(raw, icao):
         d["qnh_hpa"] = int(m.group(1))
     d["sky"] = [f"{s[0]}{s[1]}" for s in re.findall(r'(FEW|SCT|BKN|OVC)(\d{3})', raw)]
     d["phenomena"] = ["".join(p) for p in re.findall(
-        r'(?<!\w)(-|\+)?(RA|SN|TS|BR|FG|SHRA|TSRA|DZ|SH)(?!\w)', raw
+        r'(?<!\w)(-|\+)?(TSRA|SHRA|RA|SN|TS|BR|FG|DZ|SH)(?!\w)', raw
     )]
+    d["dew_point"] = d["dewpoint_c_precise"] if d["dewpoint_c_precise"] is not None else d["dewpoint_c"]
+    d["wind_speed_knots"] = d["wind_kt"]
+    d["cloud_cover_category"] = _metar_cloud_cover_category(raw, d["sky"], d["cavok"])
+    d["weather_description_ru"] = _metar_weather_description_ru(raw, d["cloud_cover_category"], d["phenomena"])
     return d
 
 # ─────────────────────────────────────────────────────────
@@ -7790,9 +7962,10 @@ def predict_max(icao, temp, wind_dir, wind_kt, spread, phenomena, taf_tx, visibi
     hrs_passed  = now_local_h - peak_local if past_peak else 0
 
     # ── ФЛАГ ДЛЯ ИСПОЛЬЗОВАНИЯ TAF TX (если валиден) ──────────
-    model_avg   = state[icao]["model_max_avg"]
-    model_range = state[icao]["model_max_range"]
-    forecasts   = state[icao]["model_forecasts"]
+    st = state.get(icao) or {}
+    model_avg   = st.get("model_max_avg")
+    model_range = st.get("model_max_range") or 0
+    forecasts   = st.get("model_forecasts") or {}
     fc_now      = get_forecast_hour(icao, day=0)
 
     use_taf_tx = should_use_taf_tx(
@@ -8620,7 +8793,128 @@ def _pick_compact_expert_lines(exp, max_lines=3):
     return selected[:max_lines]
 
 
+def _operator_weather_description_from_state(icao):
+    st = state.get(str(icao or "").upper()) or {}
+    metar = st.get("last_metar") or st.get("last_good_metar") or {}
+    if isinstance(metar, dict):
+        if metar.get("weather_description_ru"):
+            return str(metar["weather_description_ru"])
+        return _metar_weather_description_ru(
+            metar.get("raw") or "",
+            metar.get("cloud_cover_category") or _metar_cloud_cover_category(
+                metar.get("raw") or "",
+                metar.get("sky") or [],
+                bool(metar.get("cavok")),
+            ),
+            metar.get("phenomena") or [],
+        )
+    return "данные погоды неполные"
+
+
+def _legacy_operator_dashboard_footer(icao):
+    code = str(icao or "").upper()
+    st = state.get(code) or {}
+    metar = st.get("last_metar") or st.get("last_good_metar") or {}
+    ctx = {
+        "icao": code,
+        "current_temp": _safe_float_or_none((metar or {}).get("temp_c") if isinstance(metar, dict) else None),
+        "day_max": _safe_float_or_none(st.get("day_max")),
+        "bot_target": _safe_float_or_none(st.get("predicted_max") or st.get("model_max_avg") or st.get("day_max")),
+        "market_strike": _safe_float_or_none(st.get("target_strike") or st.get("day_max")),
+        "target_local_date": st.get("last_observation_local_date") or st.get("day_state_date"),
+        "bias": (st.get("last_day_state_info") or {}).get("trading_bias"),
+        "source_quality_grade": (st.get("last_source_qc_info") or {}).get("source_quality_grade"),
+    }
+    day_info = st.get("last_day_state_info") or {}
+    factors = st.get("last_factors") or {}
+    current_temp = ctx.get("current_temp")
+    target_strike = ctx.get("market_strike") or ctx.get("bot_target") or ctx.get("day_max") or current_temp
+    target_date = ctx.get("target_local_date")
+
+    quant = _quant_memory_context(
+        code,
+        current_temp=current_temp,
+        target_strike=target_strike,
+        local_dt=None,
+        anchor_tmax=ctx.get("bot_target"),
+    )
+    quant_prob = _safe_float_or_none((quant or {}).get("probability_pct"))
+    quant_base = int(_safe_float_or_none((quant or {}).get("total_similar_days")) or 0)
+    low_quant = quant is not None and (quant_base <= 0 or (quant_prob is not None and quant_prob < 15.0))
+    dry_plateau = bool(factors.get("dry_plateau_dampener") or factors.get("dry_plateau_cap"))
+    peak_locked = (
+        str(day_info.get("state") or "").upper() == "PEAK_LOCKED"
+        or bool(day_info.get("closeout_mode"))
+    )
+
+    if not (low_quant or dry_plateau or peak_locked):
+        return ""
+
+    force_reason = ""
+    if low_quant and quant_prob is not None:
+        force_reason = f"Quant Memory {quant_prob:.2f}% &lt; 15%"
+    elif low_quant:
+        force_reason = "Quant Memory база пустая"
+    elif dry_plateau:
+        force_reason = "Сухое плато: апсайд заблокирован"
+    elif peak_locked:
+        force_reason = "Пик зафиксирован"
+
+    sizing = _risk_sizing_context({
+        "icao": code,
+        "source_quality_grade": ctx.get("source_quality_grade") or "?",
+        "trading_bias": ctx.get("bias"),
+        "target_strike": target_strike,
+        "target_local_date": target_date,
+        "force_no_trade": bool(low_quant or dry_plateau or peak_locked),
+        "force_reason": force_reason,
+    })
+    if low_quant or dry_plateau or peak_locked:
+        sizing["grade"] = "D"
+        sizing["units"] = 0.0
+        sizing["usd"] = 0.0
+
+    remaining_gain = _safe_float_or_none(day_info.get("remaining_gain"))
+    if peak_locked:
+        remaining_gain = 0.0
+    elif remaining_gain is None:
+        bot_target = _safe_float_or_none(ctx.get("bot_target"))
+        observed = max([v for v in (ctx.get("day_max"), current_temp) if v is not None], default=None)
+        remaining_gain = max(0.0, bot_target - observed) if bot_target is not None and observed is not None else 0.0
+
+    grade = str(sizing.get("grade") or "D").upper()
+    quality_grade = str(ctx.get("source_quality_grade") or "?").upper()
+    quality_icon = "🟢" if quality_grade in {"A", "B"} else "🟡" if quality_grade == "C" else "🔴"
+    lines = [
+        f"🌤 Погода сейчас: {_operator_weather_description_from_state(code)}",
+        f"• <b>Потенциал роста:</b> ~{remaining_gain:.1f}°C",
+    ]
+    if dry_plateau:
+        lines.append("• Сухое плато: апсайд заблокирован")
+    if quant is not None:
+        lines.append(f"• 🧠 <b>Quant Memory:</b> {(quant_prob or 0.0):.2f}% (База: {quant_base} похожих дней)")
+    lines.extend([
+        f"• <b>Рекомендуемая ставка:</b> ${float(sizing.get('usd') or 0.0):.2f} ({float(sizing.get('units') or 0.0):.1f} Юнита)",
+        f"• <b>Грейд:</b> Grade {grade}",
+        f"• <b>Грейд качества:</b> {quality_icon} [ {quality_grade} ]",
+    ])
+    if force_reason:
+        lines.append(f"• Причина: {force_reason}")
+    return "\n".join(lines)
+
+
+def _render_operator_trader_dashboard_card(icao):
+    code = str(icao or "").upper()
+    footer = _legacy_operator_dashboard_footer(code)
+    if code in STATIONS:
+        base = build_station_analysis(code)
+    else:
+        base = f"{code}\nданные станции восстановлены в legacy-режиме"
+    return base if not footer or footer in base else f"{base}\n\n{footer}"
+
+
 def build_station_analysis(icao, detailed=False):
+    legacy_footer = _legacy_operator_dashboard_footer(icao)
     snapshot = get_station_snapshot(STATIONS, state, icao)
     cfg = snapshot["config"]
     st = snapshot["state"]
@@ -8628,11 +8922,22 @@ def build_station_analysis(icao, detailed=False):
     dm = snapshot["day_max"]
     if not d:
         return f"⏳ {cfg['name']}: данные ещё загружаются"
+    for key, default in {
+        "wind_dir": None,
+        "wind_kt": None,
+        "wind_gust": None,
+        "phenomena": [],
+        "sky": [],
+        "cavok": False,
+        "visibility_m": None,
+    }.items():
+        d.setdefault(key, copy.deepcopy(default))
 
     temp, precise = get_temp(d)
     if st.get("wu_temp") is not None:
         temp = float(st["wu_temp"])
-    taf    = parse_taf(st["last_taf_raw"], icao) if st["last_taf_raw"] else {}
+    taf_raw = st.get("last_taf_raw") or ""
+    taf    = parse_taf(taf_raw, icao) if taf_raw else {}
     if taf:
         st["last_taf_info"] = taf
 
@@ -9403,12 +9708,15 @@ def build_station_analysis(icao, detailed=False):
         is_ltac=icao == "LTAC",
     )
     st["last_weather_snapshot"] = weather_snapshot
-    return render_station_snapshot_card(
+    card_text = render_station_snapshot_card(
         weather_snapshot,
         status_label=status_label,
         mode="full" if detailed else "compact",
         allow_temporal_short_circuit=False,
     )
+    if legacy_footer and legacy_footer not in card_text:
+        card_text = f"{card_text}\n\n{legacy_footer}"
+    return card_text
 
 
 def fetch_tomorrow_odds(icao, day_shift=1):
