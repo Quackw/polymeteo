@@ -42,9 +42,13 @@ def default_steps() -> list[Step]:
     from scripts.polymeteo_2_0_no_strategy_replay import run_no_strategy_replay
     from scripts.polymeteo_2_0_today_desk_replay import run_today_desk_replay
     from scripts.polymeteo_2_0_today_strategy_desk import run_today_strategy_desk
+    from scripts.polymeteo_2_0_weatherbot_integration import run_weatherbot_integration
+    from scripts.polymeteo_2_0_weatherbot_integration_closeout import run_weatherbot_integration_closeout
 
     return [
         Step("herbie_risk_filter", run_herbie_risk_filter),
+        Step("weatherbot_integration", run_weatherbot_integration),
+        Step("weatherbot_integration_closeout", run_weatherbot_integration_closeout),
         Step("no_avoid_closeout", run_no_avoid_closeout),
         Step("no_strategy_replay", run_no_strategy_replay),
         Step("city_trust_radar", run_city_trust_radar),

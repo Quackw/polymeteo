@@ -125,6 +125,8 @@ def default_steps() -> List[Step]:
     from scripts.polymeteo_2_0_strategy_risk_consistency import run_strategy_risk_consistency
     from scripts.polymeteo_2_0_today_desk_replay import run_today_desk_replay
     from scripts.polymeteo_2_0_today_strategy_desk import run_today_strategy_desk
+    from scripts.polymeteo_2_0_weatherbot_integration import run_weatherbot_integration
+    from scripts.polymeteo_2_0_weatherbot_integration_closeout import run_weatherbot_integration_closeout
     from project_auto_trading_bot import run_auto_trading_bot
     from project_polymarket_live_executor import run_live_readiness_report
 
@@ -137,6 +139,8 @@ def default_steps() -> List[Step]:
         Step("herbie_model_compare", run_model_compare),
         Step("strategy_branch_report", run_strategy_branch_report),
         Step("herbie_risk_filter", run_herbie_risk_filter),
+        Step("weatherbot_integration", run_weatherbot_integration),
+        Step("weatherbot_integration_closeout", run_weatherbot_integration_closeout),
         Step("no_avoid_candidate_history", run_candidate_history),
         Step("no_avoid_closeout", run_no_avoid_closeout),
         Step("no_avoid_replay", run_no_avoid_replay),

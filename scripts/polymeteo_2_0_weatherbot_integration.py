@@ -7,7 +7,8 @@ replays three concepts in shadow mode:
 * calibrated bucket edge > threshold,
 * fractional Kelly sizing with tight caps,
 * NO/avoid tail detection for overpriced buckets.
-* touched-bucket YES ladder detection when weather breaks upward before market catches up.
+* touched-bucket and next-bucket YES ladder detection when weather breaks upward
+  before market catches up.
 """
 
 from __future__ import annotations
@@ -274,11 +275,16 @@ def build_payload(*, source_path: Path = EDGE_SCOREBOARD_JSON) -> dict[str, Any]
     }
 
 
-def main() -> int:
-    payload = build_payload()
+def run_weatherbot_integration(*, source_path: Path = EDGE_SCOREBOARD_JSON) -> dict[str, Any]:
+    payload = build_payload(source_path=source_path)
     OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
     OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
+    return payload
+
+
+def main() -> int:
+    payload = run_weatherbot_integration()
     print(
         "weatherbot_integration "
         f"rows={payload['summary']['shadow_rows']} "

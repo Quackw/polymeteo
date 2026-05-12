@@ -409,11 +409,25 @@ def build_payload(
     }
 
 
-def main() -> int:
-    payload = build_payload()
+def run_weatherbot_integration_closeout(
+    *,
+    signals_json: Path = SOURCE_SIGNALS_JSON,
+    closeout_jsonl: Path = SOURCE_CLOSEOUT_JSONL,
+    reference_date: Optional[str] = None,
+) -> dict[str, Any]:
+    payload = build_payload(
+        signals_json=signals_json,
+        closeout_jsonl=closeout_jsonl,
+        reference_date=reference_date,
+    )
     OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
     OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
+    return payload
+
+
+def main() -> int:
+    payload = run_weatherbot_integration_closeout()
     summary = payload["summary"]
     print(
         "weatherbot_closeout "
