@@ -1462,8 +1462,12 @@ def save_day_state():
                 }
         data = _merge_saved_day_max_floor(data)
         _update_day_max_floor_file(data)
-        with open(DAY_STATE_FILE, 'w') as f:
-            json.dump(data, f)
+        safe_data = _json_safe(data)
+        tmp_file = str(DAY_STATE_FILE) + ".tmp"
+        with open(tmp_file, "w", encoding="utf-8") as f:
+            json.dump(safe_data, f, ensure_ascii=False, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp_file, DAY_STATE_FILE)
     except Exception as e:
         print(f"  [save_day_state] {e}")
 

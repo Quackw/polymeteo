@@ -387,6 +387,32 @@ class RuntimeHealthTests(unittest.TestCase):
             self.assertEqual(saved["model_maxes_tomorrow"], {"gfs_seamless": 16.0})
             self.assertEqual(saved["model_cycle_updated_at"], "2026-04-15T06:00:00+00:00")
 
+    def test_save_day_state_serializes_nested_datetimes_atomically(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            day_state = Path(tmpdir) / "day_state.json"
+            day_floor = Path(tmpdir) / "day_state_floor.json"
+            audit_file = Path(tmpdir) / "day_max_regression_audit.jsonl"
+            day_state.write_text("{}", encoding="utf-8")
+
+            observed_at = datetime(2026, 4, 15, 9, 0, tzinfo=timezone.utc)
+            pm.state[self.station_icao]["day_state_date"] = "2026-04-15"
+            pm.state[self.station_icao]["day_max"] = 12.0
+            pm.state[self.station_icao]["last_good_metar"] = {
+                "raw": "TEST",
+                "obs_dt": observed_at,
+            }
+            pm.state[self.station_icao]["odds_updated_at"] = observed_at
+
+            with patch.object(pm, "DAY_STATE_FILE", day_state), \
+                 patch.object(pm, "DAY_STATE_FLOOR_FILE", day_floor), \
+                 patch.object(pm, "DAY_STATE_REGRESSION_AUDIT_FILE", audit_file):
+                pm.save_day_state()
+
+            saved = json.loads(day_state.read_text(encoding="utf-8"))[self.station_icao]
+            self.assertEqual(saved["last_good_metar"]["obs_dt"], "2026-04-15T09:00:00+00:00")
+            self.assertEqual(saved["date"], "2026-04-15")
+            self.assertFalse(day_state.with_suffix(".json.tmp").exists())
+
     def test_apply_saved_day_max_floor_lifts_in_memory_state(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             day_state = Path(tmpdir) / "day_state.json"
