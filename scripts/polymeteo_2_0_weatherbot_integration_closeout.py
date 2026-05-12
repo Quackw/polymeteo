@@ -198,7 +198,7 @@ def classify_outcome(row: Mapping[str, Any], yes: Optional[bool]) -> str:
     action = str(row.get("v2_action") or "")
     if yes is None:
         return "pending"
-    if action in {"YES_value_watch", "YES_ladder_hot"}:
+    if action in {"YES_value_watch", "YES_ladder_hot", "YES_next_bucket_breakout"}:
         return "YES_win" if yes else "YES_lose"
     if action == "NO_candidate_tail":
         return "NO_lose" if yes else "NO_win_real"
@@ -320,7 +320,7 @@ def summarize(rows: Sequence[Mapping[str, Any]], *, reference_date: Optional[str
     trade_rows = [
         row
         for row in closed
-        if row.get("v2_action") in {"YES_value_watch", "YES_ladder_hot", "NO_candidate_tail"}
+        if row.get("v2_action") in {"YES_value_watch", "YES_ladder_hot", "YES_next_bucket_breakout", "NO_candidate_tail"}
     ]
     pnl = sum(safe_float(row.get("pnl_per_100")) or 0.0 for row in trade_rows)
     avoided = [row for row in closed if row.get("v2_action") == "avoid_yes_v2"]

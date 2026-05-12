@@ -41,6 +41,15 @@ def test_weatherbot_closeout_scores_yes_no_and_avoid(tmp_path):
                         "icao": "TEST",
                         "city": "Test",
                         "local_date": "2026-05-10",
+                        "bucket_c": 21,
+                        "market_probability": 0.10,
+                        "v2_action": "YES_next_bucket_breakout",
+                        "side": "YES",
+                    },
+                    {
+                        "icao": "TEST",
+                        "city": "Test",
+                        "local_date": "2026-05-10",
                         "bucket_c": 22,
                         "market_probability": 0.80,
                         "v2_action": "avoid_yes_v2",
@@ -69,9 +78,10 @@ def test_weatherbot_closeout_scores_yes_no_and_avoid(tmp_path):
     payload = build_payload(signals_json=signals, closeout_jsonl=closeouts, reference_date="2026-05-12")
     results = {(row["bucket_c"], row["v2_action"]): row["closeout_result"] for row in payload["rows"]}
 
-    assert payload["summary"]["closed_unique"] == 4
+    assert payload["summary"]["closed_unique"] == 5
     assert results[(20, "YES_value_watch")] == "YES_win"
     assert results[(20, "YES_ladder_hot")] == "YES_win"
+    assert results[(21, "YES_next_bucket_breakout")] == "YES_lose"
     assert results[(21, "NO_candidate_tail")] == "NO_win_real"
     assert results[(22, "avoid_yes_v2")] == "avoid_saved"
-    assert payload["summary"]["trade_replay_rows"] == 3
+    assert payload["summary"]["trade_replay_rows"] == 4

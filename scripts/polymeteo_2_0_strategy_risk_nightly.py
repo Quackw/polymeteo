@@ -122,6 +122,7 @@ def default_steps() -> List[Step]:
     from scripts.polymeteo_2_0_no_case_studies import run_no_case_studies
     from scripts.polymeteo_2_0_no_strategy_replay import run_no_strategy_replay
     from scripts.polymeteo_2_0_strategy_branch_report import run_strategy_branch_report
+    from scripts.polymeteo_2_0_strategy_scoreboard import run_strategy_scoreboard
     from scripts.polymeteo_2_0_strategy_risk_consistency import run_strategy_risk_consistency
     from scripts.polymeteo_2_0_today_desk_replay import run_today_desk_replay
     from scripts.polymeteo_2_0_today_strategy_desk import run_today_strategy_desk
@@ -145,6 +146,7 @@ def default_steps() -> List[Step]:
         Step("no_avoid_closeout", run_no_avoid_closeout),
         Step("no_avoid_replay", run_no_avoid_replay),
         Step("no_strategy_replay", run_no_strategy_replay),
+        Step("strategy_scoreboard", run_strategy_scoreboard),
         Step("no_avoid_regime_repetition", run_no_avoid_regime_repetition),
         Step("historical_no_avoid_miner", run_historical_no_avoid_miner),
         Step("historical_no_avoid_validation", run_historical_no_avoid_validation),
