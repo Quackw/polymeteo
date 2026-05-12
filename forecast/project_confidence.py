@@ -4,6 +4,7 @@ from typing import Optional
 CITY_HIGH_SPREAD_PENALTY = {
     "EFHK": 4,
     "RJTT": 4,
+    "RKPK": 4,
     "UUWW": 2,
     "ZSPD": 2,
     "EDDM": 2,

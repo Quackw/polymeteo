@@ -52,6 +52,7 @@ IEM_STATIONS: Sequence[IemStationConfig] = (
     IemStationConfig("EGLC", "London", "EGLC", ("GB__ASOS", "GB_ASOS", "UK__ASOS"), STATION_PROFILES["EGLC"].hourly_path, STATION_PROFILES["EGLC"].daily_path),
     IemStationConfig("ZSPD", "Shanghai", "ZSPD", ("CN__ASOS", "CN_ASOS"), STATION_PROFILES["ZSPD"].hourly_path, STATION_PROFILES["ZSPD"].daily_path),
     IemStationConfig("RJTT", "Tokyo", "RJTT", ("JP__ASOS", "JP_ASOS"), STATION_PROFILES["RJTT"].hourly_path, STATION_PROFILES["RJTT"].daily_path),
+    IemStationConfig("RKPK", "Busan", "RKPK", ("KR__ASOS", "KR_ASOS"), STATION_PROFILES["RKPK"].hourly_path, STATION_PROFILES["RKPK"].daily_path),
     IemStationConfig("EDDM", "Munich", "EDDM", ("DE__ASOS", "DE_ASOS"), STATION_PROFILES["EDDM"].hourly_path, STATION_PROFILES["EDDM"].daily_path),
     # Paris markets are currently modeled with the LFPB historical archive.
     IemStationConfig("LFPG", "Paris", "LFPB", ("FR__ASOS", "FR_ASOS"), STATION_PROFILES["LFPB"].hourly_path, STATION_PROFILES["LFPB"].daily_path),

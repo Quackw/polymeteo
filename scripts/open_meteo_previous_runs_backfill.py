@@ -52,6 +52,7 @@ STATION_COORDS = {
     "LTAC": {"lat": 39.93, "lon": 32.99, "tz": "Europe/Istanbul"},
     "LTFM": {"lat": 41.2753, "lon": 28.7519, "tz": "Europe/Istanbul"},
     "RJTT": {"lat": 35.5494, "lon": 139.7798, "tz": "Asia/Tokyo"},
+    "RKPK": {"lat": 35.1795, "lon": 128.9382, "tz": "Asia/Seoul"},
     "UUWW": {"lat": 55.5953, "lon": 37.2617, "tz": "Europe/Moscow"},
     "ZSPD": {"lat": 31.14, "lon": 121.81, "tz": "Asia/Shanghai"},
 }

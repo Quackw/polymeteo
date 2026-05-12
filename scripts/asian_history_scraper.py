@@ -55,6 +55,7 @@ class Target:
 TARGETS: Dict[str, Target] = {
     "RJTT": Target("RJTT", "Tokyo Haneda", "Asia/Tokyo", ("JP__ASOS", "JP_ASOS")),
     "RKSI": Target("RKSI", "Seoul Incheon", "Asia/Seoul", ("KR__ASOS", "KR_ASOS")),
+    "RKPK": Target("RKPK", "Busan Gimhae", "Asia/Seoul", ("KR__ASOS", "KR_ASOS")),
     "ZSPD": Target("ZSPD", "Shanghai Pudong", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "ZGSZ": Target("ZGSZ", "Shenzhen Bao'an", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "EPWA": Target("EPWA", "Warsaw Chopin", "Europe/Warsaw", ("PL__ASOS", "PL_ASOS")),
@@ -407,7 +408,7 @@ def main() -> int:
     global STATE_PATH
 
     parser = argparse.ArgumentParser(description="Slow aviation-history backfill for Quant Memory.")
-    parser.add_argument("--targets", default="RJTT,RKSI,ZGSZ,ZSPD,EPWA", help="Comma-separated ICAO list.")
+    parser.add_argument("--targets", default="RJTT,RKSI,RKPK,ZGSZ,ZSPD,EPWA", help="Comma-separated ICAO list.")
     parser.add_argument("--start-date", default=None)
     parser.add_argument("--end-date", default=None)
     parser.add_argument("--delay-sec", type=float, default=35.0)

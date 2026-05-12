@@ -59,6 +59,7 @@ ICAO_CITY_NAMES_RU = {
     "LFPB": "Париж",
     "UUWW": "Москва",
     "RKSI": "Сеул",
+    "RKPK": "Пусан",
     "ZGSZ": "Шэньчжэнь",
     "NZWN": "Веллингтон",
     "EGLC": "Лондон",
@@ -94,7 +95,7 @@ TEMPERATURE_STEP_ONLY_UPWARD = True
 TEMPERATURE_STEP_DIGEST_MIN_COUNT = 2
 THERMAL_BREAKOUT_PHASES = {"morning", "midday"}
 MORNING_MOMENTUM_LOSS_SUPPRESSION_PHASES = {"dawn", "morning", "morning_build", "pre_sunrise"}
-COASTAL_VOLATILITY_ROSTER = ("EFHK", "EHAM", "LLBG", "RJTT")
+COASTAL_VOLATILITY_ROSTER = ("EFHK", "EHAM", "LLBG", "RJTT", "RKPK")
 FALSE_CAP_PHASES = {"morning", "midday", "afternoon"}
 FALSE_CAP_CLEAR_SKY_CODES = {"CAVOK", "CLR", "SKC", "NSC", "NCD", "FEW"}
 FALSE_CAP_TEMP_PLATEAU_MAX_C = 0.3

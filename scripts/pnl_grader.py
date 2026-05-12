@@ -41,6 +41,7 @@ STATION_META: dict[str, dict[str, Any]] = {
     "EGLC": {"name": "London", "tz": "Europe/London", "wu_enabled": True, "wu_icao": "EGLC"},
     "ZSPD": {"name": "Shanghai", "tz": "Asia/Shanghai", "wu_enabled": True, "wu_icao": "ZSPD"},
     "RJTT": {"name": "Tokyo", "tz": "Asia/Tokyo", "wu_enabled": True, "wu_icao": "RJTT"},
+    "RKPK": {"name": "Busan", "tz": "Asia/Seoul", "wu_enabled": True, "wu_icao": "RKPK"},
     "EDDM": {"name": "Munich", "tz": "Europe/Berlin", "wu_enabled": True, "wu_icao": "EDDM"},
     "LFPG": {"name": "Paris", "tz": "Europe/Paris", "wu_enabled": True, "wu_icao": "LFPG"},
     "LFPB": {"name": "Paris Le Bourget", "tz": "Europe/Paris", "wu_enabled": True, "wu_icao": "LFPB"},

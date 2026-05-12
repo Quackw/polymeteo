@@ -28,6 +28,8 @@ _CITY_FLAGS = {
     "EGLC": "🇬🇧",
     "ZSPD": "🇨🇳",
     "RJTT": "🇯🇵",
+    "RKSI": "🇰🇷",
+    "RKPK": "🇰🇷",
     "EDDM": "🇩🇪",
     "LFPG": "🇫🇷",
     "EPWA": "🇵🇱",

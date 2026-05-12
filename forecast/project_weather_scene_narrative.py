@@ -45,6 +45,7 @@ CITY_NARRATIVE_ARCHETYPE: Dict[str, str] = {
     "EFHK": "northern_coastal",
     "ZSPD": "humid_coastal_plain",
     "RJTT": "marine_urban_airport",
+    "RKPK": "coastal_airport",
     "EDDM": "inland_airport",
     "LFPG": "urban_plain",
     "EPWA": "inland_plain",

@@ -4,10 +4,10 @@ ARCH_TAG: live
 ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Telegram delivery.
 
 ╔══════════════════════════════════════════════════════════════╗
-║   POLYMETEO UNIFIED v4.0 — Единый монитор 14 контрактов    ║
+║   POLYMETEO UNIFIED v4.0 — Единый монитор 15 контрактов    ║
 ║   Moscow (UUWW) · Tel Aviv (LLBG) · Istanbul (LTFM)         ║
 ║   London (EGLC) · Shanghai (ZSPD) · Tokyo (RJTT)            ║
-║   Seoul (RKSI, shadow)                                      ║
+║   Seoul (RKSI, shadow) · Busan (RKPK, shadow)               ║
 ║   Munich (EDDM) · Paris (LFPG) · Warsaw (EPWA)              ║
 ║   Amsterdam (EHAM) · Madrid (LEMD) · Ankara (LTAC)          ║
 ║   Helsinki (EFHK)                                           ║
@@ -22,7 +22,7 @@ ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Teleg
   ✅ Расширенный анализ TAF: грозы, видимость, ветер, аномалии
 
 Команды Telegram:
-  /all       — сводка по ВСЕМ 14 ГОРОДАМ
+  /all       — сводка по ВСЕМ 15 ГОРОДАМ
   /msk       — Moscow (UUWW) статус + прогноз
   /tlv       — Tel Aviv (LLBG) статус + прогноз
   /ist       — Istanbul (LTFM) статус + прогноз
@@ -30,6 +30,7 @@ ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Teleg
   /sgh       — Shanghai (ZSPD) статус + прогноз
   /tky       — Tokyo (RJTT) статус + прогноз
   /seo       — Seoul (RKSI) статус + прогноз
+  /bus       — Busan (RKPK) статус + прогноз
   /muc       — Munich (EDDM) статус + прогноз
   /par       — Paris (LFPG) статус + прогноз
   /war       — Warsaw (EPWA) статус + прогноз
@@ -37,8 +38,8 @@ ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Teleg
   /mad       — Madrid (LEMD) статус + прогноз
   /ank       — Ankara (LTAC) статус + прогноз
   /hel       — Helsinki (EFHK) статус + прогноз
-  /analysis  — полный разбор всех 14 ГОРОДОВ
-  /odds      — котировки vs реальная T (все 14 ГОРОДОВ)
+  /analysis  — полный разбор всех 15 ГОРОДОВ
+  /odds      — котировки vs реальная T (все 15 ГОРОДОВ)
   /pm        — 🎯 Polymarket opportunities (top-3 by default, /pm full for more)
   /stats     — статистика точности прогноза
   /performance — качество решений BUY / WAIT / NO TRADE
@@ -48,7 +49,7 @@ ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Teleg
 Автоматически:
   🚨 При приближении T к границе округления — любой город
   📈 При новом дневном MAX — любой город
-  📊 Каждые 4 часа — сводка по всем 14 городам
+  📊 Каждые 4 часа — сводка по всем 15 городам
 """
 
 import urllib.request
@@ -495,6 +496,31 @@ STATIONS = {
         "shadow_mode":      True,
         "shadow_note":      "Seoul is collected for learning only; Telegram trade alerts remain gated.",
     },
+    "RKPK": {
+        "name":       "Busan 🇰🇷",
+        "cmd":        "bus",
+        "source":     "Weather Underground (RKPK)",
+        "source_url": "https://www.wunderground.com/history/daily/kr/busan/RKPK",
+        "resolution_note": "🟡 Shadow-only: собираем Busan/RKPK, решения и алерты не усиливаем до проверки",
+        "wu_location": "RKPK:9:KR",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 35.1795, "lon": 128.9382,
+        "tz": "Asia/Seoul",
+        "utc_offset": 9,
+        "peak_local": 14,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/RKPK.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/RKPK.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=RKPK&format=json",
+        "alert_thresholds": [10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5],
+        "polymarket_city": "busan",
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (240, 310),
+        "wind_cold_range":  (300, 60),
+        "uhi_correction":   0.5,
+        "shadow_mode":      True,
+        "shadow_note":      "Busan/RKPK is a coastal airport onboarding city; Telegram trade alerts remain gated.",
+        "volatility_note": "МОРСКОЙ РЕЖИМ: Gimhae/RKPK может быстро упираться в бриз, облака и влажную морскую массу.",
+    },
     "EDDM": {
         "name":       "Munich 🇩🇪",
         "cmd":        "muc",
@@ -663,6 +689,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "ZSPD",  # Shanghai
     "RJTT",  # Tokyo
     "RKSI",  # Seoul: shadow-only onboarding, no trade alerts.
+    "RKPK",  # Busan: shadow-only onboarding, no trade alerts.
     "EDDM",  # Munich
     "LFPG",  # Paris
     "EPWA",  # Warsaw
@@ -687,6 +714,7 @@ UI_CITY_LABELS = {
     "ZSPD": "🇨🇳 Shanghai",
     "RJTT": "🇯🇵 Tokyo",
     "RKSI": "🇰🇷 Seoul",
+    "RKPK": "🇰🇷 Busan",
     "EDDM": "🇩🇪 Munich",
     "LFPG": "🇫🇷 Paris",
     "EPWA": "🇵🇱 Warsaw",

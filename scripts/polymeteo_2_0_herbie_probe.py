@@ -41,6 +41,7 @@ PILOT_CITIES: Mapping[str, Mapping[str, Any]] = {
     "ZSPD": {"city": "Shanghai", "lat": 31.14, "lon": 121.81, "tz": "Asia/Shanghai"},
     "RJTT": {"city": "Tokyo", "lat": 35.5494, "lon": 139.7798, "tz": "Asia/Tokyo"},
     "RKSI": {"city": "Seoul", "lat": 37.4691, "lon": 126.4505, "tz": "Asia/Seoul"},
+    "RKPK": {"city": "Busan", "lat": 35.1795, "lon": 128.9382, "tz": "Asia/Seoul"},
     "EDDM": {"city": "Munich", "lat": 48.3667, "lon": 11.7833, "tz": "Europe/Berlin"},
     "LFPG": {"city": "Paris", "lat": 48.87, "lon": 2.55, "tz": "Europe/Paris"},
     "EPWA": {"city": "Warsaw", "lat": 52.17, "lon": 21.01, "tz": "Europe/Warsaw"},
@@ -49,7 +50,7 @@ PILOT_CITIES: Mapping[str, Mapping[str, Any]] = {
     "LTAC": {"city": "Ankara", "lat": 39.93, "lon": 32.99, "tz": "Europe/Istanbul"},
     "EFHK": {"city": "Helsinki", "lat": 60.32, "lon": 25.20, "tz": "Europe/Helsinki"},
 }
-DEFAULT_CITY_CODES = "UUWW,LLBG,LTFM,EGLC,ZSPD,RJTT,RKSI,EDDM,LFPG,EPWA,EHAM,LEMD,LTAC,EFHK"
+DEFAULT_CITY_CODES = "UUWW,LLBG,LTFM,EGLC,ZSPD,RJTT,RKSI,RKPK,EDDM,LFPG,EPWA,EHAM,LEMD,LTAC,EFHK"
 
 
 @dataclass(frozen=True)
