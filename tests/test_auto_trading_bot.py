@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from project_auto_trading_bot import AutoBotConfig, live_order_blockers, run_auto_trading_bot
+from project_auto_trading_bot import AutoBotConfig, live_execution_info, live_order_blockers, run_auto_trading_bot
 
 
 def live_config(tmp_path: Path, **kwargs) -> AutoBotConfig:
@@ -195,6 +195,7 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
             "status": "live_submitted",
             "real_polymarket_order_sent": True,
             "request": {"stake_usd": order["stake_usd"]},
+            "polymarket_response": {"success": True, "status": "open", "orderID": "order-telegram-1"},
         }
 
     payload = run_auto_trading_bot(
@@ -236,6 +237,7 @@ def test_auto_trading_bot_live_sends_best_effort_telegram_notification(tmp_path:
             "status": "live_submitted",
             "real_polymarket_order_sent": True,
             "request": {"stake_usd": order["stake_usd"]},
+            "polymarket_response": {"success": True, "status": "open", "orderID": "order-telegram-1"},
         }
 
     def fake_notifier(message):
@@ -262,10 +264,29 @@ def test_auto_trading_bot_live_sends_best_effort_telegram_notification(tmp_path:
 
     assert payload["summary"]["live_orders"] == 1
     assert len(sent_messages) == 1
-    assert "LIVE сделка отправлена" in sent_messages[0]
+    assert "LIVE ордер: open" in sent_messages[0]
+    assert "order_id: <code>order-telegram-1</code>" in sent_messages[0]
     assert "Shanghai" in sent_messages[0]
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["execution"]["polymarket_order_status"] == "open"
+    assert order["execution"]["order_id"] == "order-telegram-1"
     assert order["telegram_notification"] == {"ok": True, "status": "sent"}
+
+
+def test_live_execution_info_normalizes_clob_statuses() -> None:
+    assert live_execution_info({"status": "live_submitted"})["status"] == "submitted"
+    assert (
+        live_execution_info({"polymarket_response": {"success": True, "status": "open", "orderID": "order-1"}})[
+            "status"
+        ]
+        == "open"
+    )
+    assert live_execution_info({"polymarket_response": {"success": True, "status": "matched"}})["status"] == "filled"
+    rejected = live_execution_info(
+        {"polymarket_response": {"success": "false", "status": "error", "errorMsg": "invalid order"}}
+    )
+    assert rejected["status"] == "rejected"
+    assert rejected["error"] == "invalid order"
 
 
 def test_auto_trading_bot_live_uses_strong_two_dollar_tier(tmp_path: Path) -> None:

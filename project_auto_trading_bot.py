@@ -466,7 +466,77 @@ def execute_live_order(
     result = dict(live_executor(order, config))
     result.setdefault("execution_mode", "live")
     result.setdefault("real_polymarket_order_sent", True)
+    execution_info = live_execution_info(result)
+    if execution_info["order_id"]:
+        result.setdefault("order_id", execution_info["order_id"])
+    result.setdefault("polymarket_order_status", execution_info["status"])
+    if execution_info["raw_status"]:
+        result.setdefault("polymarket_order_status_raw", execution_info["raw_status"])
     return result
+
+
+def mapping_value(payload: Any, key: str) -> Any:
+    if isinstance(payload, Mapping):
+        return payload.get(key)
+    return None
+
+
+def nested_mapping(payload: Any, key: str) -> Mapping[str, Any]:
+    value = mapping_value(payload, key)
+    return value if isinstance(value, Mapping) else {}
+
+
+def first_text(*values: Any) -> str:
+    for value in values:
+        if value is None:
+            continue
+        text = str(value).strip()
+        if text:
+            return text
+    return ""
+
+
+def live_execution_info(payload: Mapping[str, Any]) -> Dict[str, str]:
+    """Normalize CLOB execution response into operator-facing status fields."""
+    execution = payload
+    response = nested_mapping(execution, "polymarket_response")
+    request = nested_mapping(execution, "request")
+    raw_status = first_text(
+        response.get("status"),
+        response.get("orderStatus"),
+        response.get("state"),
+        response.get("result"),
+        execution.get("polymarket_order_status_raw"),
+        execution.get("polymarket_order_status"),
+        execution.get("status"),
+    )
+    success = response.get("success")
+    success_false = success is False or str(success).strip().lower() in {"false", "0", "no"}
+    error_text = first_text(response.get("errorMsg"), response.get("error"), execution.get("error"))
+    normalized = "submitted"
+    status_lower = raw_status.lower()
+    if success_false or error_text or any(word in status_lower for word in ("reject", "fail", "error", "cancel")):
+        normalized = "rejected"
+    elif any(word in status_lower for word in ("fill", "filled", "matched", "match")):
+        normalized = "filled"
+    elif any(word in status_lower for word in ("open", "resting", "book", "active")):
+        normalized = "open"
+    elif "submitted" in status_lower or "posted" in status_lower or status_lower == "live_submitted":
+        normalized = "submitted"
+    order_id = first_text(
+        execution.get("order_id"),
+        response.get("orderID"),
+        response.get("orderId"),
+        response.get("id"),
+        response.get("order_id"),
+        request.get("order_id"),
+    )
+    return {
+        "status": normalized,
+        "raw_status": raw_status,
+        "order_id": order_id,
+        "error": error_text,
+    }
 
 
 def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str, Any]) -> str:
@@ -477,8 +547,11 @@ def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str,
     local_date = str(order.get("local_date") or "?")
     bucket = order.get("bucket_c")
     bucket_text = f"{float(bucket):.0f}°C" if isinstance(bucket, (int, float)) else str(bucket or "?")
-    stake = float(order.get("stake_usd") or 0.0)
-    price = float(order.get("price") or order.get("no_price") or order.get("yes_price") or 0.0)
+    execution = nested_mapping(order, "execution")
+    request = nested_mapping(execution, "request")
+    execution_info = live_execution_info(execution if execution else order)
+    stake = float(request.get("stake_usd") or order.get("stake_usd") or 0.0)
+    price = float(request.get("price") or order.get("price") or order.get("no_price") or order.get("yes_price") or 0.0)
     edge = order.get("edge_pct")
     try:
         edge_text = f"{float(edge):+.1f}pp"
@@ -488,9 +561,14 @@ def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str,
     tier = str(order.get("stake_tier") or "n/a")
     reason = str(order.get("reason") or order.get("stake_reason") or "")
     url = str(order.get("polymarket_url") or "").strip()
+    status = execution_info["status"]
+    status_icon = {"filled": "✅", "open": "🟦", "submitted": "📨", "rejected": "❌"}.get(status, "📨")
+    order_id = execution_info["order_id"] or "n/a"
+    raw_status = execution_info["raw_status"]
 
     lines = [
-        "✅ <b>LIVE сделка отправлена</b>",
+        f"{status_icon} <b>LIVE ордер: {escape(status)}</b>",
+        f"Статус: <b>{escape(status)}</b> · order_id: <code>{escape(order_id[:80])}</code>",
         f"{escape(side)} {escape(city)} {escape(icao)} · {escape(bucket_text)} · {escape(local_date)}",
         f"Ставка: <b>${stake:.2f}</b> · цена: <b>{price:.3f}</b> · tier: {escape(tier)}",
         f"Edge: {escape(edge_text)} · priority: {escape(priority)}",
@@ -502,6 +580,8 @@ def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str,
             f"${float(usage.get('live_total_budget_usd') or 0):.2f} всего"
         ),
     ]
+    if raw_status and raw_status.lower() != status:
+        lines.append(f"CLOB raw: {escape(raw_status[:80])}")
     if reason:
         lines.append(f"Почему: {escape(reason[:220])}")
     if url:
