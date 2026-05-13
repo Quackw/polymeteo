@@ -45,10 +45,12 @@ def default_steps() -> list[Step]:
     from scripts.polymeteo_2_0_today_strategy_desk import run_today_strategy_desk
     from scripts.polymeteo_2_0_weatherbot_integration import run_weatherbot_integration
     from scripts.polymeteo_2_0_weatherbot_integration_closeout import run_weatherbot_integration_closeout
+    from scripts.polymeteo_2_0_yes_ladder_candidates import run_yes_ladder_candidates
 
     return [
         Step("herbie_risk_filter", run_herbie_risk_filter),
         Step("weatherbot_integration", run_weatherbot_integration),
+        Step("yes_ladder_candidates", run_yes_ladder_candidates),
         Step("weatherbot_integration_closeout", run_weatherbot_integration_closeout),
         Step("no_avoid_closeout", run_no_avoid_closeout),
         Step("no_strategy_replay", run_no_strategy_replay),

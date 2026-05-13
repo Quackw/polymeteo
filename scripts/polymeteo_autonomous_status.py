@@ -38,6 +38,7 @@ from project_polymarket_live_executor import (  # noqa: E402
     live_readiness,
     load_polymarket_executor_config,
 )
+from scripts.polymeteo_2_0_yes_ladder_candidates import OUTPUT_JSON as YES_LADDER_JSON  # noqa: E402
 
 
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_autonomous_status.json"
@@ -256,6 +257,31 @@ def summarize_shortlist(payload: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def summarize_yes_ladder(payload: Mapping[str, Any]) -> dict[str, Any]:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    mapped_rows = [row for row in rows if isinstance(row, Mapping)]
+    return {
+        "generated_at_utc": payload.get("generated_at_utc"),
+        "rows": int(summary.get("rows") or len(mapped_rows)),
+        "future_micro_candidates": int(summary.get("future_micro_candidates") or 0),
+        "by_operator_bucket": dict(summary.get("by_operator_bucket") or {}),
+        "by_action": dict(summary.get("by_action") or {}),
+        "top": [
+            {
+                "operator_bucket": row.get("operator_bucket"),
+                "action": row.get("action"),
+                "icao": row.get("icao"),
+                "city": row.get("city"),
+                "bucket_c": row.get("bucket_c"),
+                "edge_pp": row.get("edge_pp"),
+                "market_probability": row.get("market_probability"),
+            }
+            for row in mapped_rows[:5]
+        ],
+    }
+
+
 def summarize_auto_bot(payload: Mapping[str, Any]) -> dict[str, Any]:
     config = payload.get("config") if isinstance(payload.get("config"), Mapping) else {}
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
@@ -361,6 +387,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
     auto_bot = components.get("auto_bot") or {}
     live = components.get("live") or {}
     shortlist = components.get("shortlist") or {}
+    yes_ladder = components.get("yes_ladder") or {}
     entries = components.get("micro_entries") or {}
     blockers = payload.get("blockers") or []
     readiness_blockers = live.get("readiness_blockers") or []
@@ -398,6 +425,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "## Signals",
         "",
         f"- Shortlist rows: **{shortlist.get('rows')}**; by side: `{shortlist.get('by_side')}`; by priority: `{shortlist.get('by_priority')}`",
+        f"- YES ladder shadow: **{yes_ladder.get('rows')}** rows; future micro: **{yes_ladder.get('future_micro_candidates')}**; by bucket: `{yes_ladder.get('by_operator_bucket')}`",
         f"- Micro/live ledger tail: `{entries.get('by_mode')}` / `{entries.get('by_side')}`",
         "",
         "## Blockers",
@@ -423,6 +451,7 @@ def run_autonomous_status(
     auto_bot_json: Path = AUTO_BOT_REPORT_JSON,
     live_readiness_json: Path = LIVE_READINESS_JSON,
     shortlist_json: Path = DAILY_SHORTLIST_JSON,
+    yes_ladder_json: Path = YES_LADDER_JSON,
     ledger_jsonl: Path = AUTO_BOT_LEDGER_JSONL,
     entries_jsonl: Path = MICRO_LIVE_ENTRIES_JSONL,
     output_json: Path = OUTPUT_JSON,
@@ -435,6 +464,7 @@ def run_autonomous_status(
     auto_bot_payload = read_json(auto_bot_json, {})
     readiness_payload = read_json(live_readiness_json, {})
     shortlist_payload = read_json(shortlist_json, {})
+    yes_ladder_payload = read_json(yes_ladder_json, {})
     ledger_rows = read_jsonl_rows(ledger_jsonl)
     entries_rows = read_jsonl_tail(entries_jsonl, limit=50)
 
@@ -449,6 +479,9 @@ def run_autonomous_status(
             now_dt=now_dt,
         ),
         "shortlist": summarize_shortlist(shortlist_payload if isinstance(shortlist_payload, Mapping) else {}),
+        "yes_ladder": summarize_yes_ladder(
+            yes_ladder_payload if isinstance(yes_ladder_payload, Mapping) else {}
+        ),
         "micro_entries": summarize_entries(entries_rows),
         "env_flags": safe_env_flags(env),
     }
@@ -475,6 +508,7 @@ def run_autonomous_status(
             "auto_bot": str(auto_bot_json),
             "live_readiness": str(live_readiness_json),
             "shortlist": str(shortlist_json),
+            "yes_ladder": str(yes_ladder_json),
             "ledger": str(ledger_jsonl),
             "entries": str(entries_jsonl),
         },

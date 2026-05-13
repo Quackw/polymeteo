@@ -52,6 +52,7 @@ def base_files(tmp_path: Path) -> dict[str, Path]:
         "auto_bot_json": tmp_path / "reports/auto_bot.json",
         "live_readiness_json": tmp_path / "reports/live_readiness.json",
         "shortlist_json": tmp_path / "reports/shortlist.json",
+        "yes_ladder_json": tmp_path / "reports/yes_ladder.json",
         "ledger_jsonl": tmp_path / "data/auto_bot_orders.jsonl",
         "entries_jsonl": tmp_path / "data/micro_live_entries.jsonl",
         "output_json": tmp_path / "reports/status.json",
@@ -85,12 +86,17 @@ def test_autonomous_status_ready_for_paper_loop(tmp_path: Path) -> None:
     )
     write_json(paths["live_readiness_json"], {"status": "not_ready", "blockers": ["missing_credentials"]})
     write_json(paths["shortlist_json"], {"generated_at_utc": now.isoformat(), "rows": [{"side": "NO", "priority": "high"}]})
+    write_json(
+        paths["yes_ladder_json"],
+        {"generated_at_utc": now.isoformat(), "summary": {"rows": 2, "future_micro_candidates": 1}, "rows": []},
+    )
 
     payload = run_autonomous_status(**paths)
 
     assert payload["status"] == "ready"
     assert payload["components"]["live"]["paper_only"] is True
     assert payload["components"]["runtime"]["cities_fresh"] == 15
+    assert payload["components"]["yes_ladder"]["future_micro_candidates"] == 1
     assert paths["output_md"].exists()
 
 
