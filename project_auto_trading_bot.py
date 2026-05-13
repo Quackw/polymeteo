@@ -47,15 +47,19 @@ class AutoBotLiveBlocked(RuntimeError):
 class AutoBotConfig:
     enabled: bool = True
     mode: str = "paper"
-    max_stake_usd: float = 1.0
+    max_stake_usd: float = 2.0
     max_orders_per_run: int = 3
     allowed_sides: tuple[str, ...] = ("NO",)
     live_trading_enabled: bool = False
     live_confirm: str = ""
-    live_max_stake_usd: float = 1.0
-    live_daily_budget_usd: float = 3.0
+    live_max_stake_usd: float = 2.0
+    live_base_stake_usd: float = 1.0
+    live_strong_stake_usd: float = 2.0
+    live_strong_edge_pct: float = 25.0
+    live_strong_priority_score: float = 35.0
+    live_daily_budget_usd: float = 10.0
     live_total_budget_usd: float = 20.0
-    live_max_orders_per_day: int = 3
+    live_max_orders_per_day: int = 8
     live_max_signal_age_minutes: int = 30
     live_min_abs_edge_pct: float = 15.0
     live_require_high_priority: bool = True
@@ -132,15 +136,22 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
     return AutoBotConfig(
         enabled=bool_env(source.get("POLYMETEO_AUTO_BOT_ENABLED"), default=True),
         mode=mode,
-        max_stake_usd=float_env(source.get("POLYMETEO_AUTO_BOT_MAX_STAKE_USD"), default=1.0),
+        max_stake_usd=float_env(source.get("POLYMETEO_AUTO_BOT_MAX_STAKE_USD"), default=2.0),
         max_orders_per_run=int_env(source.get("POLYMETEO_AUTO_BOT_MAX_ORDERS_PER_RUN"), default=3),
         allowed_sides=sides_env(source.get("POLYMETEO_AUTO_BOT_ALLOWED_SIDES"), default=("NO",)),
         live_trading_enabled=bool_env(source.get("POLYMETEO_LIVE_TRADING_ENABLED"), default=False),
         live_confirm=str(source.get("POLYMETEO_LIVE_TRADING_CONFIRM") or ""),
-        live_max_stake_usd=float_env(source.get("POLYMETEO_LIVE_MAX_STAKE_USD"), default=1.0),
-        live_daily_budget_usd=float_env(source.get("POLYMETEO_LIVE_DAILY_BUDGET_USD"), default=3.0),
+        live_max_stake_usd=float_env(source.get("POLYMETEO_LIVE_MAX_STAKE_USD"), default=2.0),
+        live_base_stake_usd=float_env(source.get("POLYMETEO_LIVE_BASE_STAKE_USD"), default=1.0),
+        live_strong_stake_usd=float_env(source.get("POLYMETEO_LIVE_STRONG_STAKE_USD"), default=2.0),
+        live_strong_edge_pct=float_env(source.get("POLYMETEO_LIVE_STRONG_EDGE_PCT"), default=25.0),
+        live_strong_priority_score=float_env(
+            source.get("POLYMETEO_LIVE_STRONG_PRIORITY_SCORE"),
+            default=35.0,
+        ),
+        live_daily_budget_usd=float_env(source.get("POLYMETEO_LIVE_DAILY_BUDGET_USD"), default=10.0),
         live_total_budget_usd=float_env(source.get("POLYMETEO_LIVE_TOTAL_BUDGET_USD"), default=20.0),
-        live_max_orders_per_day=int_env(source.get("POLYMETEO_LIVE_MAX_ORDERS_PER_DAY"), default=3),
+        live_max_orders_per_day=int_env(source.get("POLYMETEO_LIVE_MAX_ORDERS_PER_DAY"), default=8),
         live_max_signal_age_minutes=int_env(source.get("POLYMETEO_LIVE_MAX_SIGNAL_AGE_MINUTES"), default=30),
         live_min_abs_edge_pct=float_env(source.get("POLYMETEO_LIVE_MIN_ABS_EDGE_PCT"), default=15.0),
         live_require_high_priority=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_HIGH_PRIORITY"), default=True),
@@ -214,11 +225,60 @@ def side_allowed(row: Mapping[str, Any], config: AutoBotConfig) -> bool:
     return str(row.get("side") or "").upper() in set(config.allowed_sides)
 
 
+def live_stake_tier(entry: Mapping[str, Any], config: AutoBotConfig) -> Dict[str, Any]:
+    """Return a conservative $1/$2 stake tier for micro-live training."""
+    priority = str(entry.get("priority") or "").strip().lower()
+    confidence = str(entry.get("confidence") or "").strip().lower()
+    trust = str(entry.get("trust_level") or "").strip().lower()
+    try:
+        edge = float(entry.get("edge_pct") or 0.0)
+    except (TypeError, ValueError):
+        edge = 0.0
+    try:
+        priority_score = float(entry.get("priority_score") or 0.0)
+    except (TypeError, ValueError):
+        priority_score = 0.0
+    beneficial_rate = entry.get("rule_beneficial_rate")
+    try:
+        beneficial_rate_float = float(beneficial_rate)
+    except (TypeError, ValueError):
+        beneficial_rate_float = 0.0
+
+    strong_reasons: List[str] = []
+    if confidence in {"high", "very_high", "strong"}:
+        strong_reasons.append(f"confidence:{confidence}")
+    if abs(edge) >= config.live_strong_edge_pct:
+        strong_reasons.append(f"edge:{edge:.2f}pp")
+    if priority_score >= config.live_strong_priority_score:
+        strong_reasons.append(f"priority_score:{priority_score:.2f}")
+    if beneficial_rate_float >= 0.75:
+        strong_reasons.append(f"rule_beneficial_rate:{beneficial_rate_float:.2f}")
+
+    can_be_strong = priority == "high" and trust != "low" and bool(strong_reasons)
+    if can_be_strong:
+        return {
+            "tier": "strong",
+            "stake_usd": min(config.live_strong_stake_usd, config.live_max_stake_usd),
+            "reason": ",".join(strong_reasons[:3]),
+        }
+    return {
+        "tier": "base",
+        "stake_usd": min(config.live_base_stake_usd, config.live_max_stake_usd),
+        "reason": "base_micro_live",
+    }
+
+
 def cap_order(entry: Mapping[str, Any], config: AutoBotConfig) -> Dict[str, Any]:
     row = dict(entry)
-    stake = min(float(row.get("stake_usd") or config.max_stake_usd), config.max_stake_usd)
     if config.mode == "live":
-        stake = min(stake, config.live_max_stake_usd)
+        stake_plan = live_stake_tier(row, config)
+        stake = float(stake_plan["stake_usd"])
+        row["stake_tier"] = stake_plan["tier"]
+        row["stake_reason"] = stake_plan["reason"]
+    else:
+        stake = min(float(row.get("stake_usd") or config.max_stake_usd), config.max_stake_usd)
+        row["stake_tier"] = "paper"
+        row["stake_reason"] = "paper_default"
     row["stake_usd"] = round(stake, 4)
     row["auto_bot_mode"] = config.mode
     row["auto_bot_enabled"] = config.enabled
@@ -515,6 +575,10 @@ def run_auto_trading_bot(
             "live_trading_enabled": cfg.live_trading_enabled,
             "live_confirm_ok": cfg.live_confirm == LIVE_CONFIRM_PHRASE,
             "live_max_stake_usd": cfg.live_max_stake_usd,
+            "live_base_stake_usd": cfg.live_base_stake_usd,
+            "live_strong_stake_usd": cfg.live_strong_stake_usd,
+            "live_strong_edge_pct": cfg.live_strong_edge_pct,
+            "live_strong_priority_score": cfg.live_strong_priority_score,
             "live_daily_budget_usd": cfg.live_daily_budget_usd,
             "live_total_budget_usd": cfg.live_total_budget_usd,
             "live_max_orders_per_day": cfg.live_max_orders_per_day,

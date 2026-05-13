@@ -27,10 +27,12 @@ Live order не уйдёт, пока одновременно не выполн�
 
 Для первых $20 дефолтные лимиты:
 
-- max stake: `$1`
-- daily budget: `$3`
+- base stake: `$1`
+- strong stake: `$2`
+- max stake: `$2`
+- daily budget: `$10`
 - total budget: `$20`
-- max live orders per day: `3`
+- max live orders per day: `8`
 - allowed sides по умолчанию: `NO`
 
 ## Команды проверки

@@ -211,7 +211,95 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
     assert order["execution_status"] == "live_submitted"
     assert order["real_polymarket_order_sent"] is True
-    assert payload["live_budget_usage"]["live_stake_total_usd"] == 1.0
+    assert payload["live_budget_usage"]["live_stake_total_usd"] == 2.0
+
+
+def test_auto_trading_bot_live_uses_strong_two_dollar_tier(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+
+    def fake_executor(order, _config):
+        return {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+            "request": {"stake_usd": order["stake_usd"], "stake_tier": order["stake_tier"]},
+        }
+
+    payload = run_auto_trading_bot(
+        config=AutoBotConfig(
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_stake_usd=2,
+            live_base_stake_usd=1,
+            live_strong_stake_usd=2,
+            live_daily_budget_usd=10,
+            live_max_orders_per_day=8,
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+    )
+
+    assert payload["summary"]["live_orders"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["stake_usd"] == 2
+    assert order["stake_tier"] == "strong"
+    assert "edge:" in order["stake_reason"]
+    assert payload["live_budget_usage"]["live_stake_total_usd"] == 2.0
+
+
+def test_auto_trading_bot_live_uses_base_one_dollar_tier_for_weaker_signal(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+    payload = json.loads(shortlist.read_text(encoding="utf-8"))
+    payload["rows"][0]["edge_pct"] = -16.0
+    payload["rows"][0]["priority_score"] = 20.0
+    payload["rows"][0]["confidence"] = "medium"
+    shortlist.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    run_auto_trading_bot(
+        config=AutoBotConfig(
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_stake_usd=2,
+            live_base_stake_usd=1,
+            live_strong_stake_usd=2,
+            live_daily_budget_usd=10,
+            live_max_orders_per_day=8,
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=lambda order, _config: {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+            "request": {"stake_usd": order["stake_usd"]},
+        },
+    )
+
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["stake_usd"] == 1
+    assert order["stake_tier"] == "base"
+    assert order["stake_reason"] == "base_micro_live"
 
 
 def test_auto_trading_bot_live_blocks_daily_budget(tmp_path: Path) -> None:
