@@ -81,6 +81,37 @@ POLYMETEO_POLYMARKET_API_PASSPHRASE=
 POLYMETEO_POLYMARKET_FUNDER_ADDRESS=
 ```
 
+## Derive API Secret/Passphrase
+
+If Polymarket only shows an API key/address, derive the full CLOB credentials
+from the private key on the server. Do not paste the private key into chat.
+
+First put these values into `/opt/polymeteo/.env`:
+
+```bash
+POLYMETEO_POLYMARKET_PRIVATE_KEY=...
+POLYMETEO_POLYMARKET_FUNDER_ADDRESS=...
+POLYMETEO_POLYMARKET_SIGNATURE_TYPE=1
+```
+
+For an email-created Polymarket account, `signature_type=1` is usually the
+right legacy SDK flow. Then run:
+
+```bash
+cd /opt/polymeteo
+./.venv/bin/python scripts/polymarket_derive_api_credentials.py --write-env
+```
+
+The helper writes these fields back into `.env` and creates an `.env` backup:
+
+```bash
+POLYMETEO_POLYMARKET_API_KEY=
+POLYMETEO_POLYMARKET_API_SECRET=
+POLYMETEO_POLYMARKET_API_PASSPHRASE=
+```
+
+It does not print the private key or full API secret/passphrase to the terminal.
+
 ## First Live Test
 
 Do not start with a loop. Run one foreground pass:
