@@ -57,6 +57,7 @@ def test_yes_ladder_candidates_separates_breakout_from_watch(tmp_path: Path) -> 
         output_json=output_json,
         output_md=output_md,
         history_jsonl=history,
+        reference_date="2026-05-13",
     )
 
     assert payload["summary"]["rows"] == 2
@@ -101,6 +102,7 @@ def test_yes_ladder_candidates_blocks_source_conflict(tmp_path: Path) -> None:
         output_md=output_md,
         history_jsonl=history,
         append_to_history=False,
+        reference_date="2026-05-13",
     )
 
     assert payload["summary"]["future_micro_candidates"] == 0

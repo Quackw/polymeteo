@@ -131,11 +131,12 @@ def yes_category(action: str) -> str:
     return "value_watch"
 
 
-def blockers_for(row: Mapping[str, Any]) -> list[str]:
+def blockers_for(row: Mapping[str, Any], *, reference_date: str) -> list[str]:
     action = str(row.get("v2_action") or "")
     market_price = probability(row.get("market_probability"))
     row_flags = set(flags_from(row))
     blockers: list[str] = []
+    local_date = str(row.get("local_date") or "").strip()
 
     if row_flags & MAJOR_BLOCK_FLAGS:
         blockers.append("major_source_or_bucket_block")
@@ -149,6 +150,8 @@ def blockers_for(row: Mapping[str, Any]) -> list[str]:
         blockers.append("price_too_mature")
     if str(row.get("truth_finality") or "").lower() == "confirmed":
         blockers.append("historical_confirmed_not_current_trade")
+    if local_date and local_date < reference_date:
+        blockers.append("historical_date_not_current_trade")
     if str(row.get("day_state") or "").upper() == "PEAK_LOCKED" and action == "YES_value_watch":
         blockers.append("peak_locked_value_watch")
     return blockers
@@ -185,7 +188,9 @@ def row_key(row: Mapping[str, Any]) -> str:
     )
 
 
-def normalize_yes_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[dict[str, Any]]:
+def normalize_yes_row(
+    row: Mapping[str, Any], *, generated_at_utc: str, reference_date: str
+) -> Optional[dict[str, Any]]:
     action = str(row.get("v2_action") or "")
     if action not in YES_ACTIONS and str(row.get("side") or "").upper() != "YES":
         return None
@@ -195,7 +200,7 @@ def normalize_yes_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Optio
     market_probability = probability(row.get("market_probability"))
     edge_pp = safe_float(row.get("edge_pp"))
     row_flags = flags_from(row)
-    blockers = blockers_for(row)
+    blockers = blockers_for(row, reference_date=reference_date)
     caution = caution_for(row)
     category = yes_category(action)
     bucket_label = operator_bucket(row, blockers, caution)
@@ -236,12 +241,14 @@ def normalize_yes_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Optio
     return item
 
 
-def build_yes_candidates(rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> list[dict[str, Any]]:
-    output = [
-        item
-        for row in rows
-        if (item := normalize_yes_row(row, generated_at_utc=generated_at_utc)) is not None
-    ]
+def build_yes_candidates(
+    rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str, reference_date: str
+) -> list[dict[str, Any]]:
+    output: list[dict[str, Any]] = []
+    for row in rows:
+        item = normalize_yes_row(row, generated_at_utc=generated_at_utc, reference_date=reference_date)
+        if item is not None:
+            output.append(item)
     rank = {
         "YES_BREAKOUT_CLEAN": 0,
         "YES_BREAKOUT_WATCH": 1,
@@ -360,15 +367,18 @@ def run_yes_ladder_candidates(
     output_md: Path = OUTPUT_MD,
     history_jsonl: Path = HISTORY_JSONL,
     append_to_history: bool = True,
+    reference_date: Optional[str] = None,
 ) -> Dict[str, Any]:
     generated_at = now_utc()
+    ref_date = reference_date or datetime.now(timezone.utc).date().isoformat()
     source_payload = read_json(source_json, {})
     source_rows = rows_from(source_payload)
-    rows = build_yes_candidates(source_rows, generated_at_utc=generated_at)
+    rows = build_yes_candidates(source_rows, generated_at_utc=generated_at, reference_date=ref_date)
     payload: Dict[str, Any] = {
         "generated_at_utc": generated_at,
         "mode": "shadow_only",
         "schema_version": 1,
+        "reference_date": ref_date,
         "source_path": str(source_json),
         "summary": summarize(rows),
         "rows": rows,
