@@ -7,6 +7,11 @@ from pathlib import Path
 from project_auto_trading_bot import AutoBotConfig, live_order_blockers, run_auto_trading_bot
 
 
+def live_config(tmp_path: Path, **kwargs) -> AutoBotConfig:
+    kwargs.setdefault("live_kill_switch_path", tmp_path / "kill_switch")
+    return AutoBotConfig(**kwargs)
+
+
 def write_shortlist(path: Path) -> None:
     payload = {
         "generated_at_utc": "2026-05-11T09:32:47+00:00",
@@ -105,7 +110,7 @@ def test_auto_trading_bot_live_mode_blocks_without_live_flags(tmp_path: Path) ->
     write_shortlist(shortlist)
 
     payload = run_auto_trading_bot(
-        config=AutoBotConfig(mode="live", live_trading_enabled=False),
+        config=live_config(tmp_path, mode="live", live_trading_enabled=False),
         shortlist_json=shortlist,
         state_json=state,
         ledger_jsonl=ledger,
@@ -155,7 +160,8 @@ def test_auto_trading_bot_live_blocks_low_trust_even_with_executor(tmp_path: Pat
         return {"status": "live_submitted", "real_polymarket_order_sent": True}
 
     payload = run_auto_trading_bot(
-        config=AutoBotConfig(
+        config=live_config(
+            tmp_path,
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
@@ -192,7 +198,8 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
         }
 
     payload = run_auto_trading_bot(
-        config=AutoBotConfig(
+        config=live_config(
+            tmp_path,
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
@@ -236,7 +243,8 @@ def test_auto_trading_bot_live_sends_best_effort_telegram_notification(tmp_path:
         return {"ok": True}
 
     payload = run_auto_trading_bot(
-        config=AutoBotConfig(
+        config=live_config(
+            tmp_path,
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
@@ -276,7 +284,8 @@ def test_auto_trading_bot_live_uses_strong_two_dollar_tier(tmp_path: Path) -> No
         }
 
     payload = run_auto_trading_bot(
-        config=AutoBotConfig(
+        config=live_config(
+            tmp_path,
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
@@ -318,7 +327,8 @@ def test_auto_trading_bot_live_uses_base_one_dollar_tier_for_weaker_signal(tmp_p
     shortlist.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
     run_auto_trading_bot(
-        config=AutoBotConfig(
+        config=live_config(
+            tmp_path,
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
@@ -370,7 +380,8 @@ def test_auto_trading_bot_live_blocks_daily_budget(tmp_path: Path) -> None:
     )
 
     payload = run_auto_trading_bot(
-        config=AutoBotConfig(
+        config=live_config(
+            tmp_path,
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
@@ -423,7 +434,7 @@ def test_auto_trading_bot_live_blocks_kill_switch(tmp_path: Path) -> None:
     assert "kill_switch_exists" in order["execution"]["block_reason"]
 
 
-def test_live_order_blockers_fail_closed_on_runtime_alert(monkeypatch) -> None:
+def test_live_order_blockers_fail_closed_on_runtime_alert(monkeypatch, tmp_path: Path) -> None:
     import bot_minute_runtime
 
     monkeypatch.setattr(
@@ -446,7 +457,8 @@ def test_live_order_blockers_fail_closed_on_runtime_alert(monkeypatch) -> None:
             "price": 0.4,
             "stake_usd": 1,
         },
-        config=AutoBotConfig(
+        config=live_config(
+            tmp_path,
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
