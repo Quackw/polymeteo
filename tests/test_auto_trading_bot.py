@@ -182,6 +182,44 @@ def test_auto_trading_bot_live_blocks_low_trust_even_with_executor(tmp_path: Pat
     assert "low_trust" in order["execution"]["block_reason"]
 
 
+def test_live_memory_mode_can_bypass_generic_low_trust_guard(tmp_path: Path) -> None:
+    order = {
+        "bucket_c": 21,
+        "city": "Seoul",
+        "confidence": "high",
+        "edge_pct": -17.1,
+        "icao": "RKSI",
+        "local_date": "2026-05-13",
+        "memory_mode": "anti_bad_yes_city_memory",
+        "memory_saved": 8,
+        "memory_saved_rate": 0.5,
+        "memory_wrong": 1,
+        "no_price": 0.685,
+        "price": 0.685,
+        "priority": "high",
+        "side": "NO",
+        "stake_usd": 1,
+        "trust_level": "low",
+    }
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert "low_trust" not in blockers
+
+
 def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"

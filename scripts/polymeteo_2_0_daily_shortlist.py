@@ -26,6 +26,7 @@ from scripts.polymeteo_2_0_no_strategy_replay import safe_float  # noqa: E402
 TODAY_DESK_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strategy_desk.json"
 CITY_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_city_trust_radar.json"
 VALIDATION_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_historical_no_avoid_validation.json"
+ANTI_BAD_YES_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_anti_bad_yes_performance.json"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.md"
 
@@ -96,6 +97,47 @@ def rule_contexts(validation_payload: Mapping[str, Any]) -> Dict[Tuple[str, str,
     return output
 
 
+def city_anti_bad_yes_memory(anti_bad_yes_payload: Mapping[str, Any]) -> Dict[str, Mapping[str, Any]]:
+    summary = anti_bad_yes_payload.get("summary") if isinstance(anti_bad_yes_payload.get("summary"), Mapping) else {}
+    rows = summary.get("by_city") if isinstance(summary.get("by_city"), list) else []
+    return {
+        str(row.get("icao") or "").upper(): row
+        for row in rows
+        if isinstance(row, Mapping) and row.get("icao")
+    }
+
+
+def usable_city_memory(row: Mapping[str, Any], memory_by_city: Mapping[str, Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
+    """Return a conservative city-memory rule for anti-bad-YES -> NO review.
+
+    This is intentionally stricter than the report label. `avoid_yes` can be a
+    useful warning without being a tradable NO, so we only promote when the city
+    has repeated saved cases, low harm, and a valid current NO price.
+    """
+    icao = str(row.get("icao") or "").upper()
+    memory = memory_by_city.get(icao)
+    if not memory:
+        return None
+
+    confidence = str(memory.get("avoid_yes_confidence") or "").lower()
+    saved = int(memory.get("saved") or 0)
+    wrong = int(memory.get("wrong") or 0)
+    total = int(memory.get("total") or 0)
+    saved_rate = safe_float(memory.get("saved_rate")) or 0.0
+    if confidence != "high":
+        return None
+    if total < 7 or saved < 5:
+        return None
+    if saved_rate < 0.50:
+        return None
+    if wrong > max(1, saved // 4):
+        return None
+    no_price = safe_float(row.get("no_price"))
+    if no_price is None or not (0.20 <= no_price <= 0.85):
+        return None
+    return memory
+
+
 def row_window_regime(row: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]:
     model = row.get("model_context") if isinstance(row.get("model_context"), Mapping) else {}
     replay = row.get("replay") if isinstance(row.get("replay"), Mapping) else {}
@@ -123,6 +165,7 @@ def classify_desk_row(
     *,
     city_radar: Mapping[str, Any],
     rules: Mapping[Tuple[str, str, str], Mapping[str, Any]],
+    memory_by_city: Mapping[str, Mapping[str, Any]],
 ) -> Dict[str, Any]:
     priority = str(row.get("priority") or "low")
     edge = safe_float(row.get("edge_pct")) or 0.0
@@ -133,6 +176,7 @@ def classify_desk_row(
     city_status = str(city_radar.get("city_status") or row.get("city_status") or "")
     no_rule = no_rule_match(row, rules)
     avoid_rule = avoid_rule_match(row, rules)
+    city_memory = usable_city_memory(row, memory_by_city)
 
     reason_parts: List[str] = []
     if edge:
@@ -145,12 +189,21 @@ def classify_desk_row(
         reason_parts.append(f"историческое NO правило {no_rule.get('beneficial_rate')}")
     elif avoid_rule:
         reason_parts.append(f"историческое avoid правило {avoid_rule.get('beneficial_rate')}")
+    elif city_memory:
+        reason_parts.append(
+            "память города: avoid спасал "
+            f"{city_memory.get('saved')}/{int(city_memory.get('saved') or 0) + int(city_memory.get('wrong') or 0)}"
+        )
     else:
         reason_parts.append("нет сильного T-window правила")
 
     if no_rule and priority in {"high", "medium"}:
         side = "NO"
         action = "NO review first"
+        confidence = "high"
+    elif city_memory and priority == "high" and edge <= -15.0:
+        side = "NO"
+        action = "NO review: city memory"
         confidence = "high"
     elif priority == "high" and city_status == "search_no" and edge <= -20 and no_price is not None and 0.2 <= no_price <= 0.85:
         side = "NO"
@@ -178,8 +231,14 @@ def classify_desk_row(
         "side": side,
         "operator_action": action,
         "confidence": confidence,
-        "rule_match": "NO" if no_rule else "avoid_yes" if avoid_rule else "none",
-        "rule_beneficial_rate": (no_rule or avoid_rule or {}).get("beneficial_rate"),
+        "rule_match": "NO" if no_rule else "city_avoid_memory" if city_memory else "avoid_yes" if avoid_rule else "none",
+        "rule_beneficial_rate": (no_rule or avoid_rule or city_memory or {}).get("beneficial_rate")
+        or (city_memory or {}).get("saved_rate"),
+        "memory_mode": "anti_bad_yes_city_memory" if city_memory else None,
+        "memory_confidence": (city_memory or {}).get("avoid_yes_confidence"),
+        "memory_saved": (city_memory or {}).get("saved"),
+        "memory_wrong": (city_memory or {}).get("wrong"),
+        "memory_saved_rate": (city_memory or {}).get("saved_rate"),
         "reason": "; ".join(reason_parts[:4]),
         "yes_probability": yes_probability,
         "no_price": no_price,
@@ -191,15 +250,17 @@ def build_rows(
     desk_rows: Sequence[Mapping[str, Any]],
     radar_rows: Sequence[Mapping[str, Any]],
     validation_payload: Mapping[str, Any],
+    anti_bad_yes_payload: Optional[Mapping[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     radar = radar_index(radar_rows)
     rules = rule_contexts(validation_payload)
+    memory_by_city = city_anti_bad_yes_memory(anti_bad_yes_payload or {})
     output: List[Dict[str, Any]] = []
     seen_cities = set()
     for row in desk_rows:
         icao = str(row.get("icao") or "").upper()
         city_radar = radar.get(icao, {})
-        klass = classify_desk_row(row, city_radar=city_radar, rules=rules)
+        klass = classify_desk_row(row, city_radar=city_radar, rules=rules, memory_by_city=memory_by_city)
         window, regime = row_window_regime(row)
         seen_cities.add(icao)
         output.append(
@@ -215,6 +276,11 @@ def build_rows(
                 "priority_score": row.get("priority_score"),
                 "rule_match": klass["rule_match"],
                 "rule_beneficial_rate": klass["rule_beneficial_rate"],
+                "memory_mode": klass["memory_mode"],
+                "memory_confidence": klass["memory_confidence"],
+                "memory_saved": klass["memory_saved"],
+                "memory_wrong": klass["memory_wrong"],
+                "memory_saved_rate": klass["memory_saved_rate"],
                 "window_type": window,
                 "regime": regime,
                 "yes_probability": klass["yes_probability"],
@@ -357,16 +423,19 @@ def run_daily_shortlist(
     today_desk_json: Path = TODAY_DESK_JSON,
     city_radar_json: Path = CITY_RADAR_JSON,
     validation_json: Path = VALIDATION_JSON,
+    anti_bad_yes_json: Path = ANTI_BAD_YES_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
 ) -> Dict[str, Any]:
     desk_payload = read_json(today_desk_json, {})
     radar_payload = read_json(city_radar_json, {})
     validation_payload = read_json(validation_json, {})
+    anti_bad_yes_payload = read_json(anti_bad_yes_json, {})
     rows = build_rows(
         desk_rows=desk_payload.get("rows") if isinstance(desk_payload.get("rows"), list) else [],
         radar_rows=radar_payload.get("rows") if isinstance(radar_payload.get("rows"), list) else [],
         validation_payload=validation_payload,
+        anti_bad_yes_payload=anti_bad_yes_payload,
     )
     payload = {
         "generated_at_utc": now_utc(),
@@ -376,6 +445,7 @@ def run_daily_shortlist(
             "today_strategy_desk": str(today_desk_json),
             "city_trust_radar": str(city_radar_json),
             "historical_no_avoid_validation": str(validation_json),
+            "anti_bad_yes_performance": str(anti_bad_yes_json),
         },
         "summary": summarize(rows),
         "rows": rows,

@@ -589,6 +589,81 @@ def test_daily_shortlist_uses_historical_no_rule_when_window_regime_matches() ->
     assert rows[0]["entry_command"] == "/entry LEMD 20 NO 0.700 1 2026-05-09"
 
 
+def test_daily_shortlist_promotes_city_memory_no_mode() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[
+            {
+                "icao": "RKSI",
+                "city": "Seoul",
+                "bucket_c": 21,
+                "local_date": "2026-05-13",
+                "priority": "high",
+                "priority_score": 34.1,
+                "edge_pct": -17.1,
+                "yes_probability": 0.315,
+                "no_price": 0.685,
+            }
+        ],
+        radar_rows=[{"icao": "RKSI", "city_status": "search_no", "trust_level": "low"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        anti_bad_yes_payload={
+            "summary": {
+                "by_city": [
+                    {
+                        "icao": "RKSI",
+                        "avoid_yes_confidence": "high",
+                        "saved": 8,
+                        "wrong": 1,
+                        "total": 16,
+                        "saved_rate": 0.5,
+                    }
+                ]
+            }
+        },
+    )
+
+    assert rows[0]["side"] == "NO"
+    assert rows[0]["operator_action"] == "NO review: city memory"
+    assert rows[0]["confidence"] == "high"
+    assert rows[0]["rule_match"] == "city_avoid_memory"
+    assert rows[0]["memory_mode"] == "anti_bad_yes_city_memory"
+    assert rows[0]["entry_command"] == "/entry RKSI 21 NO 0.685 1 2026-05-13"
+
+
+def test_daily_shortlist_does_not_promote_weak_city_memory_to_no() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[
+            {
+                "icao": "EDDM",
+                "city": "Munich",
+                "bucket_c": 24,
+                "priority": "high",
+                "edge_pct": -18.0,
+                "no_price": 0.7,
+            }
+        ],
+        radar_rows=[{"icao": "EDDM", "city_status": "search_no", "trust_level": "low"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        anti_bad_yes_payload={
+            "summary": {
+                "by_city": [
+                    {
+                        "icao": "EDDM",
+                        "avoid_yes_confidence": "low",
+                        "saved": 1,
+                        "wrong": 2,
+                        "total": 10,
+                        "saved_rate": 0.1,
+                    }
+                ]
+            }
+        },
+    )
+
+    assert rows[0]["side"] == "WAIT"
+    assert rows[0]["rule_match"] == "none"
+
+
 def test_anti_bad_yes_confidence() -> None:
     assert confidence(saved=4, wrong=0, total=4) == "high"
     assert confidence(saved=2, wrong=1, total=3) == "medium"

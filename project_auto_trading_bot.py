@@ -65,6 +65,7 @@ class AutoBotConfig:
     live_min_abs_edge_pct: float = 15.0
     live_require_high_priority: bool = True
     live_allow_low_trust: bool = False
+    live_allow_memory_trust_override: bool = True
     live_require_runtime_healthy: bool = True
     live_max_runtime_cycle_age_seconds: int = 180
     live_kill_switch_path: Path = AUTO_BOT_KILL_SWITCH_PATH
@@ -159,6 +160,10 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         live_min_abs_edge_pct=float_env(source.get("POLYMETEO_LIVE_MIN_ABS_EDGE_PCT"), default=15.0),
         live_require_high_priority=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_HIGH_PRIORITY"), default=True),
         live_allow_low_trust=bool_env(source.get("POLYMETEO_LIVE_ALLOW_LOW_TRUST"), default=False),
+        live_allow_memory_trust_override=bool_env(
+            source.get("POLYMETEO_LIVE_ALLOW_MEMORY_TRUST_OVERRIDE"),
+            default=True,
+        ),
         live_require_runtime_healthy=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_RUNTIME_HEALTHY"), default=True),
         live_max_runtime_cycle_age_seconds=int_env(
             source.get("POLYMETEO_LIVE_MAX_RUNTIME_CYCLE_AGE_SECONDS"),
@@ -336,7 +341,7 @@ def live_order_blockers(
         blockers.append("low_confidence")
     if config.live_require_high_priority and priority != "high":
         blockers.append(f"priority_not_high:{priority or 'missing'}")
-    if not config.live_allow_low_trust and trust == "low":
+    if not config.live_allow_low_trust and trust == "low" and not memory_trust_override_allowed(order, config):
         blockers.append("low_trust")
     if abs(edge) < config.live_min_abs_edge_pct:
         blockers.append(f"edge_too_small:{edge:.2f}pp")
@@ -356,6 +361,29 @@ def live_order_blockers(
             f"total_budget:{usage['live_stake_total_usd'] + stake:.2f}>{config.live_total_budget_usd:.2f}"
         )
     return blockers
+
+
+def memory_trust_override_allowed(order: Mapping[str, Any], config: AutoBotConfig) -> bool:
+    """Allow narrow live low-trust bypass only for proven anti-bad-YES memory.
+
+    City-level trust can stay low because Herbie/weather-core is still noisy,
+    while anti-bad-YES memory for that city is strong. This override is limited
+    to NO, high-priority, high-confidence rows and never applies to YES.
+    """
+    if not config.live_allow_memory_trust_override:
+        return False
+    if str(order.get("side") or "").upper() != "NO":
+        return False
+    if str(order.get("memory_mode") or "") != "anti_bad_yes_city_memory":
+        return False
+    if str(order.get("priority") or "").lower() != "high":
+        return False
+    if str(order.get("confidence") or "").lower() != "high":
+        return False
+    saved = int(order.get("memory_saved") or 0)
+    wrong = int(order.get("memory_wrong") or 0)
+    saved_rate = float(order.get("memory_saved_rate") or order.get("rule_beneficial_rate") or 0.0)
+    return saved >= 5 and saved_rate >= 0.50 and wrong <= max(1, saved // 4)
 
 
 def runtime_health_blockers(config: AutoBotConfig) -> List[str]:
@@ -765,6 +793,7 @@ def run_auto_trading_bot(
             "live_min_abs_edge_pct": cfg.live_min_abs_edge_pct,
             "live_require_high_priority": cfg.live_require_high_priority,
             "live_allow_low_trust": cfg.live_allow_low_trust,
+            "live_allow_memory_trust_override": cfg.live_allow_memory_trust_override,
             "live_require_runtime_healthy": cfg.live_require_runtime_healthy,
             "live_max_runtime_cycle_age_seconds": cfg.live_max_runtime_cycle_age_seconds,
             "live_kill_switch_path": str(cfg.live_kill_switch_path),
