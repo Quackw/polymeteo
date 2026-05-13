@@ -60,6 +60,8 @@ class AutoBotConfig:
     live_min_abs_edge_pct: float = 15.0
     live_require_high_priority: bool = True
     live_allow_low_trust: bool = False
+    live_require_runtime_healthy: bool = True
+    live_max_runtime_cycle_age_seconds: int = 180
     live_kill_switch_path: Path = AUTO_BOT_KILL_SWITCH_PATH
 
 
@@ -143,6 +145,11 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         live_min_abs_edge_pct=float_env(source.get("POLYMETEO_LIVE_MIN_ABS_EDGE_PCT"), default=15.0),
         live_require_high_priority=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_HIGH_PRIORITY"), default=True),
         live_allow_low_trust=bool_env(source.get("POLYMETEO_LIVE_ALLOW_LOW_TRUST"), default=False),
+        live_require_runtime_healthy=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_RUNTIME_HEALTHY"), default=True),
+        live_max_runtime_cycle_age_seconds=int_env(
+            source.get("POLYMETEO_LIVE_MAX_RUNTIME_CYCLE_AGE_SECONDS"),
+            default=180,
+        ),
         live_kill_switch_path=Path(
             source.get("POLYMETEO_AUTO_BOT_KILL_SWITCH_PATH") or AUTO_BOT_KILL_SWITCH_PATH
         ),
@@ -226,6 +233,7 @@ def live_order_blockers(
     ledger_rows: Sequence[Mapping[str, Any]],
     shortlist_generated_at_utc: Any = None,
     now: Optional[datetime] = None,
+    require_executor_ready: bool = True,
 ) -> List[str]:
     blockers: List[str] = []
     current = now or datetime.now(timezone.utc)
@@ -236,6 +244,10 @@ def live_order_blockers(
         blockers.append("POLYMETEO_LIVE_TRADING_CONFIRM is missing or invalid")
     if config.live_kill_switch_path.exists():
         blockers.append(f"kill_switch_exists:{config.live_kill_switch_path}")
+
+    blockers.extend(runtime_health_blockers(config))
+    if require_executor_ready:
+        blockers.extend(live_executor_readiness_blockers())
 
     generated_at = parse_datetime_utc(shortlist_generated_at_utc)
     if generated_at is None:
@@ -280,6 +292,74 @@ def live_order_blockers(
             f"total_budget:{usage['live_stake_total_usd'] + stake:.2f}>{config.live_total_budget_usd:.2f}"
         )
     return blockers
+
+
+def runtime_health_blockers(config: AutoBotConfig) -> List[str]:
+    """Fail closed for real-money mode when the runtime snapshot is not clean."""
+    if not config.live_require_runtime_healthy:
+        return []
+    try:
+        from bot_minute_runtime import read_minute_runtime_snapshot
+    except Exception as exc:  # pragma: no cover - import guard.
+        return [f"runtime_guard_unavailable:{type(exc).__name__}"]
+
+    snapshot = read_minute_runtime_snapshot()
+    if not isinstance(snapshot, Mapping) or not snapshot:
+        return ["runtime_snapshot_missing"]
+
+    blockers: List[str] = []
+    overall = str(snapshot.get("overall_status") or "unknown")
+    if overall != "healthy":
+        blockers.append(f"runtime_not_healthy:{overall}")
+
+    cycle = snapshot.get("cycle") if isinstance(snapshot.get("cycle"), Mapping) else {}
+    cycle_age = cycle.get("cycle_age_seconds")
+    if cycle_age is None:
+        blockers.append("runtime_cycle_age_missing")
+    else:
+        try:
+            cycle_age_seconds = int(cycle_age)
+        except (TypeError, ValueError):
+            blockers.append("runtime_cycle_age_invalid")
+        else:
+            if cycle_age_seconds > config.live_max_runtime_cycle_age_seconds:
+                blockers.append(
+                    f"runtime_cycle_stale:{cycle_age_seconds}s>{config.live_max_runtime_cycle_age_seconds}s"
+                )
+
+    issues = snapshot.get("issues") if isinstance(snapshot.get("issues"), Mapping) else {}
+    for key in (
+        "failed_cities",
+        "stale_cities",
+        "partial_cities",
+        "failed_sources",
+        "stale_sources",
+        "partial_sources",
+        "publish_blocked_cities",
+    ):
+        values = issues.get(key) or []
+        if values:
+            blockers.append(f"runtime_{key}:{','.join(str(v) for v in values[:8])}")
+    if issues.get("cycle_missing"):
+        blockers.append("runtime_cycle_missing")
+    if issues.get("listener_stale"):
+        blockers.append("runtime_telegram_listener_stale")
+    return blockers
+
+
+def live_executor_readiness_blockers() -> List[str]:
+    """Check SDK/credentials before the order adapter is invoked."""
+    try:
+        from project_polymarket_live_executor import live_readiness
+    except Exception as exc:  # pragma: no cover - import guard.
+        return [f"live_readiness_unavailable:{type(exc).__name__}"]
+    try:
+        payload = live_readiness()
+    except Exception as exc:  # pragma: no cover - defensive readiness guard.
+        return [f"live_readiness_error:{type(exc).__name__}"]
+    if payload.get("status") == "ready":
+        return []
+    return [f"live_readiness:{item}" for item in (payload.get("blockers") or ["not_ready"])]
 
 
 def execute_paper_order(order: Mapping[str, Any], *, entries_jsonl: Path) -> Dict[str, Any]:
@@ -389,6 +469,7 @@ def run_auto_trading_bot(
                     ledger_rows=ledger_rows,
                     shortlist_generated_at_utc=shortlist_generated_at,
                     now=parse_datetime_utc(generated_at),
+                    require_executor_ready=live_executor is None,
                 )
                 if blockers:
                     raise AutoBotLiveBlocked("; ".join(blockers))
@@ -441,6 +522,8 @@ def run_auto_trading_bot(
             "live_min_abs_edge_pct": cfg.live_min_abs_edge_pct,
             "live_require_high_priority": cfg.live_require_high_priority,
             "live_allow_low_trust": cfg.live_allow_low_trust,
+            "live_require_runtime_healthy": cfg.live_require_runtime_healthy,
+            "live_max_runtime_cycle_age_seconds": cfg.live_max_runtime_cycle_age_seconds,
             "live_kill_switch_path": str(cfg.live_kill_switch_path),
             "live_kill_switch_active": cfg.live_kill_switch_path.exists(),
         },

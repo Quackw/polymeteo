@@ -22,6 +22,7 @@ Live order не уйдёт, пока одновременно не выполн�
 - заполнены Polymarket credentials
 - нет файла `data/auto_bot_kill_switch`
 - сигнал свежий, high priority, не low trust, edge выше порога
+- runtime полностью healthy: нет stale/failed/partial городов и источников
 - не превышены дневной/общий budget limits
 
 Для первых $20 дефолтные лимиты:

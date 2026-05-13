@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from project_auto_trading_bot import AutoBotConfig, run_auto_trading_bot
+from project_auto_trading_bot import AutoBotConfig, live_order_blockers, run_auto_trading_bot
 
 
 def write_shortlist(path: Path) -> None:
@@ -159,6 +159,7 @@ def test_auto_trading_bot_live_blocks_low_trust_even_with_executor(tmp_path: Pat
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_require_runtime_healthy=False,
         ),
         shortlist_json=shortlist,
         state_json=state,
@@ -196,6 +197,7 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
             live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
         ),
         shortlist_json=shortlist,
         state_json=state,
@@ -240,6 +242,7 @@ def test_auto_trading_bot_live_blocks_daily_budget(tmp_path: Path) -> None:
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
             live_daily_budget_usd=1.5,
             live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
         ),
         shortlist_json=shortlist,
         state_json=state,
@@ -271,6 +274,7 @@ def test_auto_trading_bot_live_blocks_kill_switch(tmp_path: Path) -> None:
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
             live_max_signal_age_minutes=60,
             live_kill_switch_path=kill_switch,
+            live_require_runtime_healthy=False,
         ),
         shortlist_json=shortlist,
         state_json=state,
@@ -283,3 +287,40 @@ def test_auto_trading_bot_live_blocks_kill_switch(tmp_path: Path) -> None:
     assert payload["summary"]["blocked"] == 1
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
     assert "kill_switch_exists" in order["execution"]["block_reason"]
+
+
+def test_live_order_blockers_fail_closed_on_runtime_alert(monkeypatch) -> None:
+    import bot_minute_runtime
+
+    monkeypatch.setattr(
+        bot_minute_runtime,
+        "read_minute_runtime_snapshot",
+        lambda: {
+            "overall_status": "alert",
+            "cycle": {"cycle_age_seconds": 20},
+            "issues": {"failed_sources": ["forecast"]},
+        },
+    )
+
+    blockers = live_order_blockers(
+        {
+            "side": "NO",
+            "priority": "high",
+            "confidence": "medium",
+            "trust_level": "medium",
+            "edge_pct": -25,
+            "price": 0.4,
+            "stake_usd": 1,
+        },
+        config=AutoBotConfig(
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).isoformat(),
+        require_executor_ready=False,
+    )
+
+    assert "runtime_not_healthy:alert" in blockers
+    assert "runtime_failed_sources:forecast" in blockers

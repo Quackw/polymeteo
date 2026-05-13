@@ -139,6 +139,8 @@ def safe_env_flags(env: Mapping[str, str]) -> dict[str, Any]:
         "POLYMETEO_LIVE_MIN_ABS_EDGE_PCT",
         "POLYMETEO_LIVE_REQUIRE_HIGH_PRIORITY",
         "POLYMETEO_LIVE_ALLOW_LOW_TRUST",
+        "POLYMETEO_LIVE_REQUIRE_RUNTIME_HEALTHY",
+        "POLYMETEO_LIVE_MAX_RUNTIME_CYCLE_AGE_SECONDS",
         "POLYMETEO_AUTO_BOT_KILL_SWITCH_PATH",
     ]
     safe = {key: env.get(key, "") for key in interesting if key in env}
@@ -173,6 +175,8 @@ def summarize_minute_runtime(snapshot: Mapping[str, Any]) -> dict[str, Any]:
     blockers: list[str] = []
     if snapshot.get("overall_status") == "alert":
         blockers.append("minute_runtime_alert")
+    elif snapshot.get("overall_status") != "healthy":
+        blockers.append(f"minute_runtime_not_healthy:{snapshot.get('overall_status') or 'unknown'}")
     if issues.get("cycle_missing"):
         blockers.append("minute_cycle_missing")
     if counts.get("cities_failed"):
@@ -311,6 +315,8 @@ def live_component(
             "live_min_abs_edge_pct": cfg.live_min_abs_edge_pct,
             "live_require_high_priority": cfg.live_require_high_priority,
             "live_allow_low_trust": cfg.live_allow_low_trust,
+            "live_require_runtime_healthy": cfg.live_require_runtime_healthy,
+            "live_max_runtime_cycle_age_seconds": cfg.live_max_runtime_cycle_age_seconds,
         },
         "budget_usage": live_budget_usage(ledger_rows, now=now_dt),
         "blockers": blockers,

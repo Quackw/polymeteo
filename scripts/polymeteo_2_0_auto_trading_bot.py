@@ -44,6 +44,8 @@ def main() -> int:
             live_min_abs_edge_pct=cfg.live_min_abs_edge_pct,
             live_require_high_priority=cfg.live_require_high_priority,
             live_allow_low_trust=cfg.live_allow_low_trust,
+            live_require_runtime_healthy=cfg.live_require_runtime_healthy,
+            live_max_runtime_cycle_age_seconds=cfg.live_max_runtime_cycle_age_seconds,
             live_kill_switch_path=cfg.live_kill_switch_path,
         )
 
