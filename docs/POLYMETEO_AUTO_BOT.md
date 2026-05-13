@@ -18,6 +18,13 @@ and executes either a paper entry or a guarded live order.
 - Current default side allowlist is `NO` only.
 - Current default stake is `$1`.
 - Current default max orders per run is `3`.
+- Micro-live also has hard budget guards:
+  - default daily live budget is `$3`;
+  - default total live budget is `$20`;
+  - default max live orders per day is `3`;
+  - signals older than `30` minutes are blocked;
+  - low-trust rows are blocked unless explicitly allowed;
+  - creating `data/auto_bot_kill_switch` blocks live execution immediately.
 
 ## Main Files
 
@@ -60,6 +67,22 @@ Live trading is a separate stage, not a hidden switch.
    - `POLYMETEO_AUTO_BOT_MODE=live`
    - `POLYMETEO_LIVE_TRADING_ENABLED=true`
    - `POLYMETEO_LIVE_TRADING_CONFIRM=I_ACCEPT_REAL_MONEY_RISK`
+7. Keep the first live budget tiny:
+   - `POLYMETEO_LIVE_MAX_STAKE_USD=1`
+   - `POLYMETEO_LIVE_DAILY_BUDGET_USD=3`
+   - `POLYMETEO_LIVE_TOTAL_BUDGET_USD=20`
+   - `POLYMETEO_LIVE_MAX_ORDERS_PER_DAY=3`
 
 The live adapter buys the selected outcome token with a limit order. For a
 `NO` signal it buys the market's `No` token; it does not short/sell anything.
+
+## Emergency Stop
+
+To stop live execution without touching code or systemd, create this file:
+
+```bash
+touch data/auto_bot_kill_switch
+```
+
+To allow live execution again, remove that file after checking the ledger and
+readiness report.

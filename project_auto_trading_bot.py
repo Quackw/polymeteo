@@ -35,6 +35,7 @@ from project_paths import BASE_DIR, data_file
 
 AUTO_BOT_LEDGER_JSONL = data_file("auto_bot_orders.jsonl")
 AUTO_BOT_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_auto_bot.json"
+AUTO_BOT_KILL_SWITCH_PATH = data_file("auto_bot_kill_switch")
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
 
 
@@ -52,6 +53,14 @@ class AutoBotConfig:
     live_trading_enabled: bool = False
     live_confirm: str = ""
     live_max_stake_usd: float = 1.0
+    live_daily_budget_usd: float = 3.0
+    live_total_budget_usd: float = 20.0
+    live_max_orders_per_day: int = 3
+    live_max_signal_age_minutes: int = 30
+    live_min_abs_edge_pct: float = 15.0
+    live_require_high_priority: bool = True
+    live_allow_low_trust: bool = False
+    live_kill_switch_path: Path = AUTO_BOT_KILL_SWITCH_PATH
 
 
 LiveExecutor = Callable[[Mapping[str, Any], AutoBotConfig], Mapping[str, Any]]
@@ -59,6 +68,19 @@ LiveExecutor = Callable[[Mapping[str, Any], AutoBotConfig], Mapping[str, Any]]
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def parse_datetime_utc(value: Any) -> Optional[datetime]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def bool_env(value: Any, *, default: bool = False) -> bool:
@@ -114,6 +136,16 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         live_trading_enabled=bool_env(source.get("POLYMETEO_LIVE_TRADING_ENABLED"), default=False),
         live_confirm=str(source.get("POLYMETEO_LIVE_TRADING_CONFIRM") or ""),
         live_max_stake_usd=float_env(source.get("POLYMETEO_LIVE_MAX_STAKE_USD"), default=1.0),
+        live_daily_budget_usd=float_env(source.get("POLYMETEO_LIVE_DAILY_BUDGET_USD"), default=3.0),
+        live_total_budget_usd=float_env(source.get("POLYMETEO_LIVE_TOTAL_BUDGET_USD"), default=20.0),
+        live_max_orders_per_day=int_env(source.get("POLYMETEO_LIVE_MAX_ORDERS_PER_DAY"), default=3),
+        live_max_signal_age_minutes=int_env(source.get("POLYMETEO_LIVE_MAX_SIGNAL_AGE_MINUTES"), default=30),
+        live_min_abs_edge_pct=float_env(source.get("POLYMETEO_LIVE_MIN_ABS_EDGE_PCT"), default=15.0),
+        live_require_high_priority=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_HIGH_PRIORITY"), default=True),
+        live_allow_low_trust=bool_env(source.get("POLYMETEO_LIVE_ALLOW_LOW_TRUST"), default=False),
+        live_kill_switch_path=Path(
+            source.get("POLYMETEO_AUTO_BOT_KILL_SWITCH_PATH") or AUTO_BOT_KILL_SWITCH_PATH
+        ),
     )
 
 
@@ -121,6 +153,54 @@ def append_jsonl(path: Path, row: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(dict(row), ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def read_jsonl_rows(path: Path) -> List[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows: List[Dict[str, Any]] = []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return rows
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict):
+            rows.append(payload)
+    return rows
+
+
+def is_live_ledger_row(row: Mapping[str, Any]) -> bool:
+    execution = row.get("execution") if isinstance(row.get("execution"), Mapping) else {}
+    return bool(row.get("real_polymarket_order_sent") or execution.get("real_polymarket_order_sent"))
+
+
+def live_budget_usage(rows: Sequence[Mapping[str, Any]], *, now: Optional[datetime] = None) -> Dict[str, Any]:
+    current = now or datetime.now(timezone.utc)
+    today = current.date()
+    live_rows = [row for row in rows if is_live_ledger_row(row)]
+    total_stake = 0.0
+    today_stake = 0.0
+    today_orders = 0
+    for row in live_rows:
+        stake = float(row.get("stake_usd") or 0.0)
+        total_stake += max(0.0, stake)
+        row_dt = parse_datetime_utc(row.get("ledger_timestamp_utc") or row.get("timestamp_utc"))
+        if row_dt and row_dt.date() == today:
+            today_stake += max(0.0, stake)
+            today_orders += 1
+    return {
+        "today": str(today),
+        "live_orders_total": len(live_rows),
+        "live_orders_today": today_orders,
+        "live_stake_total_usd": round(total_stake, 6),
+        "live_stake_today_usd": round(today_stake, 6),
+    }
 
 
 def side_allowed(row: Mapping[str, Any], config: AutoBotConfig) -> bool:
@@ -137,6 +217,69 @@ def cap_order(entry: Mapping[str, Any], config: AutoBotConfig) -> Dict[str, Any]
     row["auto_bot_enabled"] = config.enabled
     row["auto_bot_allowed_sides"] = list(config.allowed_sides)
     return row
+
+
+def live_order_blockers(
+    order: Mapping[str, Any],
+    *,
+    config: AutoBotConfig,
+    ledger_rows: Sequence[Mapping[str, Any]],
+    shortlist_generated_at_utc: Any = None,
+    now: Optional[datetime] = None,
+) -> List[str]:
+    blockers: List[str] = []
+    current = now or datetime.now(timezone.utc)
+
+    if not config.live_trading_enabled:
+        blockers.append("POLYMETEO_LIVE_TRADING_ENABLED is not true")
+    if config.live_confirm != LIVE_CONFIRM_PHRASE:
+        blockers.append("POLYMETEO_LIVE_TRADING_CONFIRM is missing or invalid")
+    if config.live_kill_switch_path.exists():
+        blockers.append(f"kill_switch_exists:{config.live_kill_switch_path}")
+
+    generated_at = parse_datetime_utc(shortlist_generated_at_utc)
+    if generated_at is None:
+        blockers.append("missing_shortlist_generated_at")
+    else:
+        age_minutes = (current - generated_at).total_seconds() / 60.0
+        if age_minutes > config.live_max_signal_age_minutes:
+            blockers.append(
+                f"stale_signal:{age_minutes:.1f}m>{config.live_max_signal_age_minutes}m"
+            )
+
+    priority = str(order.get("priority") or "").strip().lower()
+    confidence = str(order.get("confidence") or "").strip().lower()
+    trust = str(order.get("trust_level") or "").strip().lower()
+    side = str(order.get("side") or "").strip().upper()
+    edge = float(order.get("edge_pct") or 0.0)
+    price = float(order.get("price") or 0.0)
+
+    if side not in set(config.allowed_sides):
+        blockers.append(f"side_not_allowed:{side or 'missing'}")
+    if confidence == "low":
+        blockers.append("low_confidence")
+    if config.live_require_high_priority and priority != "high":
+        blockers.append(f"priority_not_high:{priority or 'missing'}")
+    if not config.live_allow_low_trust and trust == "low":
+        blockers.append("low_trust")
+    if abs(edge) < config.live_min_abs_edge_pct:
+        blockers.append(f"edge_too_small:{edge:.2f}pp")
+    if not (0.0 < price < 1.0):
+        blockers.append("invalid_price")
+
+    usage = live_budget_usage(ledger_rows, now=current)
+    stake = float(order.get("stake_usd") or 0.0)
+    if usage["live_orders_today"] >= config.live_max_orders_per_day:
+        blockers.append(f"daily_order_limit:{usage['live_orders_today']}>={config.live_max_orders_per_day}")
+    if usage["live_stake_today_usd"] + stake > config.live_daily_budget_usd:
+        blockers.append(
+            f"daily_budget:{usage['live_stake_today_usd'] + stake:.2f}>{config.live_daily_budget_usd:.2f}"
+        )
+    if usage["live_stake_total_usd"] + stake > config.live_total_budget_usd:
+        blockers.append(
+            f"total_budget:{usage['live_stake_total_usd'] + stake:.2f}>{config.live_total_budget_usd:.2f}"
+        )
+    return blockers
 
 
 def execute_paper_order(order: Mapping[str, Any], *, entries_jsonl: Path) -> Dict[str, Any]:
@@ -196,7 +339,11 @@ def run_auto_trading_bot(
     generated_at = now_utc()
     shortlist_payload = read_json(shortlist_json, {})
     rows = shortlist_rows(shortlist_payload if isinstance(shortlist_payload, Mapping) else {})
+    shortlist_generated_at = (
+        shortlist_payload.get("generated_at_utc") if isinstance(shortlist_payload, Mapping) else None
+    )
     seen = load_seen_keys(state_json)
+    ledger_rows = read_jsonl_rows(ledger_jsonl)
 
     if not cfg.enabled:
         report = {
@@ -236,6 +383,15 @@ def run_auto_trading_bot(
             if cfg.mode == "paper":
                 execution = execute_paper_order(order, entries_jsonl=entries_jsonl)
             else:
+                blockers = live_order_blockers(
+                    order,
+                    config=cfg,
+                    ledger_rows=ledger_rows,
+                    shortlist_generated_at_utc=shortlist_generated_at,
+                    now=parse_datetime_utc(generated_at),
+                )
+                if blockers:
+                    raise AutoBotLiveBlocked("; ".join(blockers))
                 execution = execute_live_order(order, config=cfg, live_executor=live_executor)
         except AutoBotLiveBlocked as exc:
             execution = {
@@ -260,6 +416,7 @@ def run_auto_trading_bot(
         ledger_row["execution_status"] = execution.get("status")
         ledger_row["real_polymarket_order_sent"] = bool(execution.get("real_polymarket_order_sent"))
         append_jsonl(ledger_jsonl, ledger_row)
+        ledger_rows.append(ledger_row)
         orders.append(ledger_row)
 
     # Mark signals as seen after they have been ledgered or intentionally blocked.
@@ -277,6 +434,15 @@ def run_auto_trading_bot(
             "live_trading_enabled": cfg.live_trading_enabled,
             "live_confirm_ok": cfg.live_confirm == LIVE_CONFIRM_PHRASE,
             "live_max_stake_usd": cfg.live_max_stake_usd,
+            "live_daily_budget_usd": cfg.live_daily_budget_usd,
+            "live_total_budget_usd": cfg.live_total_budget_usd,
+            "live_max_orders_per_day": cfg.live_max_orders_per_day,
+            "live_max_signal_age_minutes": cfg.live_max_signal_age_minutes,
+            "live_min_abs_edge_pct": cfg.live_min_abs_edge_pct,
+            "live_require_high_priority": cfg.live_require_high_priority,
+            "live_allow_low_trust": cfg.live_allow_low_trust,
+            "live_kill_switch_path": str(cfg.live_kill_switch_path),
+            "live_kill_switch_active": cfg.live_kill_switch_path.exists(),
         },
         "source_paths": {
             "daily_shortlist": str(shortlist_json),
@@ -292,6 +458,7 @@ def run_auto_trading_bot(
             "paper_orders": sum(1 for row in orders if row.get("execution_status") == "paper_recorded"),
             "live_orders": sum(1 for row in orders if row.get("real_polymarket_order_sent")),
         },
+        "live_budget_usage": live_budget_usage(ledger_rows, now=parse_datetime_utc(generated_at)),
         "orders": orders,
         "skipped": skipped[:100],
     }

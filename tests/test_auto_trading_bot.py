@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 from project_auto_trading_bot import AutoBotConfig, run_auto_trading_bot
@@ -26,7 +27,38 @@ def write_shortlist(path: Path) -> None:
                 "priority_score": 36.67,
                 "reason": "edge -29.7pp против YES",
                 "side": "NO",
+                "trust_level": "low",
                 "yes_probability": 0.335,
+            }
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def write_live_ready_shortlist(path: Path) -> None:
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    payload = {
+        "generated_at_utc": generated_at,
+        "mode": "shadow_only",
+        "rows": [
+            {
+                "bucket_c": 27,
+                "city": "Shanghai",
+                "city_status": "search_no",
+                "confidence": "medium",
+                "edge_pct": -29.67,
+                "icao": "ZSPD",
+                "local_date": "2026-05-11",
+                "no_price": 0.665,
+                "operator_action": "NO review",
+                "polymarket_url": "https://polymarket.com/event/test",
+                "priority": "high",
+                "priority_score": 36.67,
+                "reason": "edge -29.7pp против YES",
+                "side": "NO",
+                "trust_level": "medium",
+                "yes_probability": 0.335,
+                "no_token_id": "no-token",
             }
         ],
     }
@@ -105,3 +137,149 @@ def test_auto_trading_bot_disabled_does_nothing(tmp_path: Path) -> None:
     assert payload["mode"] == "auto_bot_disabled"
     assert payload["summary"]["selected"] == 0
     assert payload["summary"]["executed"] == 0
+
+
+def test_auto_trading_bot_live_blocks_low_trust_even_with_executor(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_shortlist(shortlist)
+
+    called = False
+
+    def fake_executor(_order, _config):
+        nonlocal called
+        called = True
+        return {"status": "live_submitted", "real_polymarket_order_sent": True}
+
+    payload = run_auto_trading_bot(
+        config=AutoBotConfig(
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+    )
+
+    assert called is False
+    assert payload["summary"]["blocked"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["execution_status"] == "live_blocked"
+    assert "low_trust" in order["execution"]["block_reason"]
+
+
+def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+
+    def fake_executor(order, _config):
+        return {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+            "request": {"stake_usd": order["stake_usd"]},
+        }
+
+    payload = run_auto_trading_bot(
+        config=AutoBotConfig(
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+    )
+
+    assert payload["summary"]["live_orders"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["execution_status"] == "live_submitted"
+    assert order["real_polymarket_order_sent"] is True
+    assert payload["live_budget_usage"]["live_stake_total_usd"] == 1.0
+
+
+def test_auto_trading_bot_live_blocks_daily_budget(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+    today = datetime.now(timezone.utc).replace(hour=9, minute=0, second=0, microsecond=0).isoformat()
+    ledger.write_text(
+        json.dumps(
+            {
+                "ledger_timestamp_utc": today,
+                "stake_usd": 1.0,
+                "real_polymarket_order_sent": True,
+                "execution": {"real_polymarket_order_sent": True},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    payload = run_auto_trading_bot(
+        config=AutoBotConfig(
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_daily_budget_usd=1.5,
+            live_max_signal_age_minutes=60,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=lambda _order, _config: {"status": "live_submitted", "real_polymarket_order_sent": True},
+    )
+
+    assert payload["summary"]["blocked"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
+    assert "daily_budget" in order["execution"]["block_reason"]
+
+
+def test_auto_trading_bot_live_blocks_kill_switch(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    kill_switch = tmp_path / "STOP_LIVE"
+    kill_switch.write_text("stop\n", encoding="utf-8")
+    write_live_ready_shortlist(shortlist)
+
+    payload = run_auto_trading_bot(
+        config=AutoBotConfig(
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+            live_kill_switch_path=kill_switch,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=lambda _order, _config: {"status": "live_submitted", "real_polymarket_order_sent": True},
+    )
+
+    assert payload["summary"]["blocked"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert "kill_switch_exists" in order["execution"]["block_reason"]
