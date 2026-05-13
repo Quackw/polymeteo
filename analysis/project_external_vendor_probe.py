@@ -39,16 +39,26 @@ DEFAULT_VENDOR_LOCATIONS: Dict[str, Dict[str, Any]] = {
 }
 
 
+def _clean_vendor_secret(value: object) -> str:
+    text = str(value or "").strip()
+    lowered = text.lower()
+    if not text:
+        return ""
+    if lowered.startswith("your-") or lowered in {"changeme", "change-me", "placeholder", "none", "null"}:
+        return ""
+    return text
+
+
 def external_vendor_credentials(env: Optional[Dict[str, str]] = None) -> Dict[str, Dict[str, str]]:
-    env = env or os.environ
+    env = os.environ if env is None else env
     return {
         "xweather": {
-            "client_id": str(env.get("XWEATHER_CLIENT_ID") or env.get("AERIS_CLIENT_ID") or "").strip(),
-            "client_secret": str(env.get("XWEATHER_CLIENT_SECRET") or env.get("AERIS_CLIENT_SECRET") or "").strip(),
+            "client_id": _clean_vendor_secret(env.get("XWEATHER_CLIENT_ID") or env.get("AERIS_CLIENT_ID")),
+            "client_secret": _clean_vendor_secret(env.get("XWEATHER_CLIENT_SECRET") or env.get("AERIS_CLIENT_SECRET")),
         },
         "ag2": {
-            "api_key": str(env.get("AG2_API_KEY") or env.get("ATMOSPHERIC_G2_API_KEY") or "").strip(),
-            "base_url": str(env.get("AG2_BASE_URL") or env.get("ATMOSPHERIC_G2_BASE_URL") or "").strip(),
+            "api_key": _clean_vendor_secret(env.get("AG2_API_KEY") or env.get("ATMOSPHERIC_G2_API_KEY")),
+            "base_url": _clean_vendor_secret(env.get("AG2_BASE_URL") or env.get("ATMOSPHERIC_G2_BASE_URL")),
         },
     }
 

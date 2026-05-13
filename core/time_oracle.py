@@ -31,6 +31,7 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "EFHK": "Europe/Helsinki",
     "NZWN": "Pacific/Auckland",
     "RKSI": "Asia/Seoul",
+    "RKPK": "Asia/Seoul",
     "ZGSZ": "Asia/Shanghai",
 }
 

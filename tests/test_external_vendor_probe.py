@@ -39,6 +39,18 @@ class ExternalVendorProbeTests(unittest.TestCase):
         self.assertEqual(result["status"], "missing_credentials")
         self.assertFalse(result["live_attempted"])
 
+    def test_placeholder_credentials_are_treated_as_missing(self):
+        result = probe_xweather(
+            env={
+                "XWEATHER_CLIENT_ID": "your-xweather-client-id",
+                "XWEATHER_CLIENT_SECRET": "your-xweather-client-secret",
+            },
+            live=True,
+        )
+
+        self.assertEqual(result["status"], "missing_credentials")
+        self.assertFalse(result["live_attempted"])
+
     def test_xweather_live_probe_parses_fake_payload(self):
         payload = {
             "success": True,

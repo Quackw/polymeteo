@@ -513,6 +513,7 @@ STATIONS = {
         "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=RKPK&format=json",
         "alert_thresholds": [10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5],
         "polymarket_city": "busan",
+        "nearby_radius_deg": 1.0,
         "wind_south_range": (135, 225),
         "wind_west_range":  (240, 310),
         "wind_cold_range":  (300, 60),
@@ -675,6 +676,32 @@ STATIONS = {
         "wind_cold_range":  (315, 90),   # N/NW/NE - холодный воздух (wraparound at 0°)
         "uhi_correction":   0.5,         # средний город, умеренный UHI
     },
+    "NZWN": {
+        "name":       "Wellington 🇳🇿",
+        "cmd":        "wel",
+        "source":     "Weather Underground (NZWN)",
+        "source_url": "https://www.wunderground.com/history/daily/nz/wellington/NZWN",
+        "resolution_note": "🟡 Shadow-only: собираем Wellington/NZWN, nearby и live evidence до отдельного readiness/passport.",
+        "wu_location": "NZWN:9:NZ",
+        "wu_api_key":  WU_API_KEY,
+        "lat": -41.3272, "lon": 174.8053,
+        "tz": "Pacific/Auckland",
+        "utc_offset": 12,
+        "peak_local": 14,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/NZWN.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/NZWN.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=NZWN&format=json",
+        "alert_thresholds": [8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5],
+        "polymarket_city": "wellington",
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (225, 315),
+        "wind_cold_range":  (170, 260),
+        "uhi_correction":   0.2,
+        "nearby_radius_deg": 2.0,
+        "shadow_mode":      True,
+        "shadow_note":      "Wellington/NZWN is onboarded for nearby/source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "МОРСКОЙ И ВЕТРОВОЙ РЕЖИМ: Wellington/NZWN чувствителен к Cook Strait, облачности и резким сменам ветра.",
+    },
 }
 
 for _station_cfg in STATIONS.values():
@@ -722,6 +749,7 @@ UI_CITY_LABELS = {
     "LEMD": "🇪🇸 Madrid",
     "LTAC": "🇹🇷 Ankara",
     "EFHK": "🇫🇮 Helsinki",
+    "NZWN": "🇳🇿 Wellington",
 }
 
 
@@ -1478,6 +1506,9 @@ def save_day_state():
                     "last_time_of_day_info": state[icao].get("last_time_of_day_info"),
                     "last_source_qc_info": source_qc_info,
                     "last_source_reliability_info": state[icao].get("last_source_reliability_info"),
+                    "last_max_alert_time": state[icao].get("last_max_alert_time", 0),
+                    "last_max_alert_key": state[icao].get("last_max_alert_key"),
+                    "last_max_alert_temp": state[icao].get("last_max_alert_temp"),
                     "model_max_avg": state[icao].get("model_max_avg"),
                     "model_max_range": state[icao].get("model_max_range"),
                     "model_maxes": state[icao].get("model_maxes"),
@@ -3011,6 +3042,9 @@ state = {icao: {
     "last_alert_metar":   0,    # time.time() последнего алерта "нет METAR" (кулдаун)
     "last_alert_model":   0,    # time.time() последнего алерта "нет модели" (кулдаун)
     "last_alert_stale":   0,    # time.time() последнего алерта "METAR устарел" (кулдаун)
+    "last_max_alert_time": 0,    # persistent cooldown for "new day max" alerts
+    "last_max_alert_key": None,  # local_date|temp key to suppress restart duplicates
+    "last_max_alert_temp": None,
     # ── Систематическая коррекция ──────────────────────────
     "systematic_bias":    0.0,  # rolling mean error за 10 дней (добавляется к predicted_max)
     # ── Данные для полночи (мониторинг условий) ──────────────
@@ -3178,6 +3212,9 @@ def reset_station_day_tracking(icao, local_today=None, persist=True):
     st["last_signal_snapshot"] = None
     st["best_signal_snapshot"] = None
     st["decision_timeline"] = []
+    st["last_max_alert_time"] = 0
+    st["last_max_alert_key"] = None
+    st["last_max_alert_temp"] = None
 
     if persist:
         save_day_state()
@@ -3343,6 +3380,10 @@ _odds_refresh_inflight = set()
 NEARBY_CACHE_TTL_SEC = 300
 TOMORROW_ODDS_CACHE_TTL_SEC = 180
 STALE_CACHE_MAX_AGE_SEC = 1800
+MINUTE_CYCLE_FETCH_TIMEOUT_SEC = 4
+MINUTE_CYCLE_FETCH_RETRIES = 0
+BACKGROUND_MODEL_FETCH_TIMEOUT_SEC = 6
+BACKGROUND_MODEL_FETCH_RETRIES = 0
 
 # ─────────────────────────────────────────────────────────
 # СЕТЕВЫЕ ФУНКЦИИ
@@ -6614,7 +6655,13 @@ def fetch_aviationweather_metar(icao):
 
 def fetch_noaa_metar(icao):
     cfg = STATIONS.get(icao) or {}
-    metar_raw = fetch(cfg.get("metar_url"))
+    metar_raw = fetch(
+        cfg.get("metar_url"),
+        timeout=MINUTE_CYCLE_FETCH_TIMEOUT_SEC,
+        retries=MINUTE_CYCLE_FETCH_RETRIES,
+        retry_delay=0,
+        source="NOAAMETAR",
+    )
     if not metar_raw:
         return None
     for line in str(metar_raw).split("\n"):
@@ -6638,9 +6685,9 @@ def fetch_checkwx_metar(icao):
     url = f"https://api.checkwx.com/metar/{icao}/decoded"
     raw = fetch(
         url,
-        timeout=15,
-        retries=1,
-        retry_delay=1,
+        timeout=MINUTE_CYCLE_FETCH_TIMEOUT_SEC,
+        retries=MINUTE_CYCLE_FETCH_RETRIES,
+        retry_delay=0,
         extra_headers={"X-API-Key": api_key},
         source="CheckWX",
     )
@@ -6881,6 +6928,12 @@ def init_day_max(icao):
             state[icao]["last_verification_date"] = saved.get("last_verification_date")
             state[icao]["peak_lock_first_local"] = saved.get("peak_lock_first_local")
             state[icao]["peak_lock_first_hour_local"] = saved.get("peak_lock_first_hour_local")
+            state[icao]["last_max_alert_time"] = saved.get(
+                "last_max_alert_time",
+                state[icao].get("last_max_alert_time", 0),
+            ) or 0
+            state[icao]["last_max_alert_key"] = saved.get("last_max_alert_key")
+            state[icao]["last_max_alert_temp"] = saved.get("last_max_alert_temp")
             saved_max = saved.get("day_max")
             if saved_max is not None:
                 current = state[icao].get("day_max") or 0
@@ -6960,7 +7013,13 @@ def _load_model_once(icao):
             f"&forecast_days=3"
             f"&timezone={tz}"
         )
-        raw = fetch(url)
+        raw = fetch(
+            url,
+            timeout=BACKGROUND_MODEL_FETCH_TIMEOUT_SEC,
+            retries=BACKGROUND_MODEL_FETCH_RETRIES,
+            retry_delay=0,
+            source="OpenMeteoModels",
+        )
 
         if not raw:
             url_fallback = (
@@ -6971,7 +7030,13 @@ def _load_model_once(icao):
                 f"&start_date={today}&end_date={day_after_tomorrow}"
                 f"&timezone={tz}"
             )
-            raw = fetch(url_fallback)
+            raw = fetch(
+                url_fallback,
+                timeout=BACKGROUND_MODEL_FETCH_TIMEOUT_SEC,
+                retries=BACKGROUND_MODEL_FETCH_RETRIES,
+                retry_delay=0,
+                source="OpenMeteoModelsFallback",
+            )
             if raw:
                 print(f"  ℹ️  {icao}/{model}: использую fallback API")
 
@@ -7016,7 +7081,13 @@ def _load_model_once(icao):
             f"&forecast_days=1"
             f"&timezone={tz}"
         )
-        raw = fetch(url)
+        raw = fetch(
+            url,
+            timeout=BACKGROUND_MODEL_FETCH_TIMEOUT_SEC,
+            retries=BACKGROUND_MODEL_FETCH_RETRIES,
+            retry_delay=0,
+            source="OpenMeteoRegionalModel",
+        )
         if not raw:
             print(f"  ⚠️  {icao}/{model}: недоступна")
             continue
@@ -7164,7 +7235,13 @@ def load_full_forecast(icao):
         f"precipitation_probability_max,temperature_2m_max,temperature_2m_min"
         f"&forecast_days=3&timezone={cfg['tz']}"
     )
-    raw = fetch(url)
+    raw = fetch(
+        url,
+        timeout=BACKGROUND_MODEL_FETCH_TIMEOUT_SEC,
+        retries=BACKGROUND_MODEL_FETCH_RETRIES,
+        retry_delay=0,
+        source="OpenMeteoForecast",
+    )
     if not raw:
         return
     try:
@@ -7479,7 +7556,7 @@ def fetch_nearby_for_icao(icao):
 
     cfg = STATIONS[icao]
     lat, lon = cfg["lat"], cfg["lon"]
-    r = 0.6
+    r = float(cfg.get("nearby_radius_deg", 0.6))
     url = (
         f"https://aviationweather.gov/api/data/metar"
         f"?bbox={lat-r},{lon-r},{lat+r},{lon+r}"
@@ -7835,7 +7912,13 @@ def fetch_pws(icao):
         return
     url = (f"https://api.weather.com/v2/pws/observations/current"
            f"?stationId={pws_id}&format=json&units=m&apiKey={api_key}")
-    raw = fetch(url)
+    raw = fetch(
+        url,
+        timeout=MINUTE_CYCLE_FETCH_TIMEOUT_SEC,
+        retries=MINUTE_CYCLE_FETCH_RETRIES,
+        retry_delay=0,
+        source="WeatherComCurrent",
+    )
     if not raw:
         return
     try:
@@ -7894,7 +7977,13 @@ def fetch_wu_current(icao):
     if not loc or not api_key:
         return None
     url = f"https://api.weather.com/v1/location/{loc}/observations/current.json?apiKey={api_key}&units=m"
-    raw = fetch(url)
+    raw = fetch(
+        url,
+        timeout=MINUTE_CYCLE_FETCH_TIMEOUT_SEC,
+        retries=MINUTE_CYCLE_FETCH_RETRIES,
+        retry_delay=0,
+        source="WeatherComWUCurrent",
+    )
     if not raw:
         return None
     try:
@@ -12221,8 +12310,17 @@ def forecast_refresher():
     """Обновляем полный прогноз (влажность, UV, осадки) каждые 60 мин."""
     while True:
         time.sleep(3600)
-        print("  🌤 Обновляю полный прогноз...")
-        load_all_forecasts()
+        try:
+            print("  🌤 Обновляю полный прогноз...")
+            load_all_forecasts()
+        except Exception as exc:
+            mark_source_failure(
+                bot_state,
+                "forecast",
+                f"{type(exc).__name__}: {exc}",
+                detail="forecast_refresher",
+            )
+            print(f"  [forecast_refresher] {type(exc).__name__}: {exc}")
 
 
 def satellite_refresher():
@@ -12777,7 +12875,13 @@ def poll_station(icao):
 
     # TAF — сохраняем полный блок от строки "TAF ICAO..." до конца файла
     mark_source_attempt(bot_state, "taf_fetch", city=icao)
-    taf_raw = fetch(cfg["taf_url"])
+    taf_raw = fetch(
+        cfg["taf_url"],
+        timeout=MINUTE_CYCLE_FETCH_TIMEOUT_SEC,
+        retries=MINUTE_CYCLE_FETCH_RETRIES,
+        retry_delay=0,
+        source="TAFFetch",
+    )
     if taf_raw:
         mark_source_success(bot_state, "taf_fetch", cities=[icao], detail=f"{icao}:taf")
         station_sources.append("taf")
@@ -13024,10 +13128,13 @@ def poll_station(icao):
         save_day_state()  # сохраняем пик — переживёт рестарт
         # Уведомление только если реальный скачок >= 0.5°C и не было алерта последние 10 мин
         last_max_alert = st.get("last_max_alert_time", 0)
+        alert_temp = round(float(temp), 1)
+        alert_key = f"{local_today_for_floor}|{alert_temp:.1f}"
+        already_sent_same_max = st.get("last_max_alert_key") == alert_key
         if (old_max is not None
                 and temp - old_max >= 0.5
+                and not already_sent_same_max
                 and time.time() - last_max_alert > 600):
-            st["last_max_alert_time"] = time.time()
             # Пересчитываем прогноз уже после обновления day_max,
             # чтобы алерт не показывал устаревший сценарий "до нового пика".
             pred_adj, fresh_factors = predict_max(
@@ -13095,6 +13202,12 @@ def poll_station(icao):
                     adj_str = ""
 
             if resolution_guard.get("alert_allowed") and truth_contract.get("hard_max_alert_allowed"):
+                st["last_max_alert_time"] = time.time()
+                st["last_max_alert_key"] = alert_key
+                st["last_max_alert_temp"] = alert_temp
+                # Persist the alert key before sending. If the process restarts after
+                # Telegram delivery, the same confirmed max will not be announced twice.
+                save_day_state()
                 send_city_tg(
                     icao,
                     f"📈 <b>{cfg['name']} | НОВЫЙ ДНЕВНОЙ MAX</b>\n"
@@ -13110,6 +13223,8 @@ def poll_station(icao):
                     f"{resolution_guard.get('reason') or truth_contract.get('reason')} "
                     f"[{truth_contract.get('alert_status')}]"
                 )
+        elif old_max is not None and temp - old_max >= 0.5 and already_sent_same_max:
+            print(f"  🔁 {icao} duplicate day max alert suppressed: {alert_key}")
 
     _append_moscow_live_archive_if_needed(icao)
     check_alerts(icao, temp)

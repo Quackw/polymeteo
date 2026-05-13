@@ -6,6 +6,16 @@ import bot_minute_runtime as mr
 
 
 class MinuteRuntimeHealthTests(unittest.TestCase):
+    def setUp(self):
+        self._original_telegram_listener_enabled = mr.TELEGRAM_LISTENER_ENABLED
+        # Runtime health tests describe the listener contract itself. Keep them
+        # independent from the developer's local .env, where the listener may be
+        # disabled while comparing local/server deployments.
+        mr.TELEGRAM_LISTENER_ENABLED = True
+
+    def tearDown(self):
+        mr.TELEGRAM_LISTENER_ENABLED = self._original_telegram_listener_enabled
+
     def _stations(self):
         return {
             "LTAC": {"name": "Ankara"},

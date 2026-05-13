@@ -1,6 +1,9 @@
 import copy
+import json
+import tempfile
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 
 import polymeteo_unified as pm
 
@@ -203,6 +206,31 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertTrue(pm.STATIONS["RKSI"].get("shadow_mode"))
         self.assertEqual(sent_messages, [])
 
+    def test_wellington_is_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["NZWN"]
+
+        self.assertFalse(pm.is_telegram_alert_icao("NZWN"))
+        self.assertEqual(cfg["polymarket_city"], "wellington")
+        self.assertEqual(cfg["timezone"], "Pacific/Auckland")
+        self.assertEqual(cfg["cmd"], "wel")
+        self.assertAlmostEqual(cfg["lat"], -41.3272)
+        self.assertAlmostEqual(cfg["lon"], 174.8053)
+        self.assertEqual(cfg["nearby_radius_deg"], 2.0)
+        self.assertTrue(cfg.get("shadow_mode"))
+
+    def test_busan_is_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["RKPK"]
+
+        self.assertTrue(pm.is_telegram_active_icao("RKPK"))
+        self.assertFalse(pm.is_telegram_alert_icao("RKPK"))
+        self.assertEqual(cfg["polymarket_city"], "busan")
+        self.assertEqual(cfg["timezone"], "Asia/Seoul")
+        self.assertEqual(cfg["cmd"], "bus")
+        self.assertAlmostEqual(cfg["lat"], 35.1795)
+        self.assertAlmostEqual(cfg["lon"], 128.9382)
+        self.assertEqual(cfg["nearby_radius_deg"], 1.0)
+        self.assertTrue(cfg.get("shadow_mode"))
+
     def test_station_timezone_mapping_covers_active_and_asian_expansion(self):
         for icao in pm.iter_ui_icaos():
             self.assertIn(icao, pm.ICAO_TIMEZONES)
@@ -210,9 +238,10 @@ class BotCharacterizationTests(unittest.TestCase):
 
         self.assertEqual(pm.ICAO_TIMEZONES["RJTT"], "Asia/Tokyo")
         self.assertEqual(pm.ICAO_TIMEZONES["RKSI"], "Asia/Seoul")
+        self.assertEqual(pm.ICAO_TIMEZONES["RKPK"], "Asia/Seoul")
         self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
 
-    def test_telegram_active_roster_keeps_all_14_city_buttons(self):
+    def test_telegram_active_roster_keeps_all_15_city_buttons(self):
         expected = (
             "LLBG",
             "LTFM",
@@ -222,6 +251,7 @@ class BotCharacterizationTests(unittest.TestCase):
             "ZSPD",
             "RJTT",
             "RKSI",
+            "RKPK",
             "EDDM",
             "LFPG",
             "EPWA",
@@ -232,14 +262,14 @@ class BotCharacterizationTests(unittest.TestCase):
 
         self.assertEqual(pm.TELEGRAM_ACTIVE_ICAOS, expected)
         self.assertEqual(tuple(pm.iter_ui_icaos()), expected)
-        self.assertEqual(len(pm.build_inline_city_rows()), 7)
+        self.assertEqual(len(pm.build_inline_city_rows()), 8)
         city_buttons = [
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Tokyo", "Seoul", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Tokyo", "Seoul", "Busan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki"))
         ]
-        self.assertEqual(len(city_buttons), 14)
+        self.assertEqual(len(city_buttons), 15)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)
@@ -966,6 +996,7 @@ class BotCharacterizationTests(unittest.TestCase):
                 self.assertEqual(pm.station_local_dt(icao, datetime(2026, 5, 1, 0, 0, tzinfo=timezone.utc)).tzinfo.key, tz_name)
 
         self.assertEqual(pm.ICAO_TIMEZONES["RKSI"], "Asia/Seoul")
+        self.assertEqual(pm.ICAO_TIMEZONES["RKPK"], "Asia/Seoul")
         self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
         self.assertEqual(pm.ICAO_TIMEZONES["NZWN"], "Pacific/Auckland")
 
@@ -1527,6 +1558,35 @@ class BotCharacterizationTests(unittest.TestCase):
         pm.handle_command("chat-1", "/details_ank")
 
         self.assertEqual(calls, [("LTAC", "chat-1", False)])
+
+    def test_day_max_alert_dedupe_state_persists_across_restart(self):
+        original_ltfm = copy.deepcopy(pm.state["LTFM"])
+        original_day_state_file = pm.DAY_STATE_FILE
+        original_day_state_floor_file = pm.DAY_STATE_FLOOR_FILE
+
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                pm.DAY_STATE_FILE = Path(tmp) / "day_state.json"
+                pm.DAY_STATE_FLOOR_FILE = Path(tmp) / "day_state_floor.json"
+                pm.state["LTFM"].update({
+                    "day_state_date": "2026-05-13",
+                    "day_max": 23.0,
+                    "day_max_time_local": "14:10",
+                    "last_max_alert_time": 12345.0,
+                    "last_max_alert_key": "2026-05-13|23.0",
+                    "last_max_alert_temp": 23.0,
+                })
+
+                pm.save_day_state()
+
+                saved = json.loads(pm.DAY_STATE_FILE.read_text(encoding="utf-8"))
+                self.assertEqual(saved["LTFM"]["last_max_alert_time"], 12345.0)
+                self.assertEqual(saved["LTFM"]["last_max_alert_key"], "2026-05-13|23.0")
+                self.assertEqual(saved["LTFM"]["last_max_alert_temp"], 23.0)
+            finally:
+                pm.DAY_STATE_FILE = original_day_state_file
+                pm.DAY_STATE_FLOOR_FILE = original_day_state_floor_file
+                pm.state["LTFM"] = original_ltfm
 
 
 if __name__ == "__main__":
