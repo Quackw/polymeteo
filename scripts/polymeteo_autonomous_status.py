@@ -117,9 +117,12 @@ def parse_env_file(path: Path) -> dict[str, str]:
 
 
 def merged_env(env_file: Path) -> dict[str, str]:
-    env = parse_env_file(env_file)
-    for key, value in os.environ.items():
-        env[key] = value
+    env = dict(os.environ)
+    # The status report is anchored to the deployment .env file. Let explicit
+    # file values win over shell leftovers so tests and server checks are
+    # deterministic.
+    file_values = parse_env_file(env_file)
+    env.update(file_values)
     return env
 
 
