@@ -214,6 +214,51 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
     assert payload["live_budget_usage"]["live_stake_total_usd"] == 2.0
 
 
+def test_auto_trading_bot_live_sends_best_effort_telegram_notification(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+    sent_messages = []
+
+    def fake_executor(order, _config):
+        return {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+            "request": {"stake_usd": order["stake_usd"]},
+        }
+
+    def fake_notifier(message):
+        sent_messages.append(message)
+        return {"ok": True}
+
+    payload = run_auto_trading_bot(
+        config=AutoBotConfig(
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+        telegram_notifier=fake_notifier,
+    )
+
+    assert payload["summary"]["live_orders"] == 1
+    assert len(sent_messages) == 1
+    assert "LIVE сделка отправлена" in sent_messages[0]
+    assert "Shanghai" in sent_messages[0]
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["telegram_notification"] == {"ok": True, "status": "sent"}
+
+
 def test_auto_trading_bot_live_uses_strong_two_dollar_tier(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"

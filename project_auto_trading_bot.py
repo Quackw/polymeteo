@@ -16,6 +16,7 @@ import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
@@ -67,9 +68,11 @@ class AutoBotConfig:
     live_require_runtime_healthy: bool = True
     live_max_runtime_cycle_age_seconds: int = 180
     live_kill_switch_path: Path = AUTO_BOT_KILL_SWITCH_PATH
+    notify_telegram_enabled: bool = True
 
 
 LiveExecutor = Callable[[Mapping[str, Any], AutoBotConfig], Mapping[str, Any]]
+TelegramNotifier = Callable[[str], Mapping[str, Any]]
 
 
 def now_utc() -> str:
@@ -164,6 +167,7 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         live_kill_switch_path=Path(
             source.get("POLYMETEO_AUTO_BOT_KILL_SWITCH_PATH") or AUTO_BOT_KILL_SWITCH_PATH
         ),
+        notify_telegram_enabled=bool_env(source.get("POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM"), default=True),
     )
 
 
@@ -465,6 +469,85 @@ def execute_live_order(
     return result
 
 
+def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str, Any]) -> str:
+    """Build a short operator notification for a real-money order."""
+    side = str(order.get("side") or "?").upper()
+    city = str(order.get("city") or order.get("icao") or "?")
+    icao = str(order.get("icao") or "").upper()
+    local_date = str(order.get("local_date") or "?")
+    bucket = order.get("bucket_c")
+    bucket_text = f"{float(bucket):.0f}°C" if isinstance(bucket, (int, float)) else str(bucket or "?")
+    stake = float(order.get("stake_usd") or 0.0)
+    price = float(order.get("price") or order.get("no_price") or order.get("yes_price") or 0.0)
+    edge = order.get("edge_pct")
+    try:
+        edge_text = f"{float(edge):+.1f}pp"
+    except (TypeError, ValueError):
+        edge_text = "n/a"
+    priority = str(order.get("priority") or "n/a")
+    tier = str(order.get("stake_tier") or "n/a")
+    reason = str(order.get("reason") or order.get("stake_reason") or "")
+    url = str(order.get("polymarket_url") or "").strip()
+
+    lines = [
+        "✅ <b>LIVE сделка отправлена</b>",
+        f"{escape(side)} {escape(city)} {escape(icao)} · {escape(bucket_text)} · {escape(local_date)}",
+        f"Ставка: <b>${stake:.2f}</b> · цена: <b>{price:.3f}</b> · tier: {escape(tier)}",
+        f"Edge: {escape(edge_text)} · priority: {escape(priority)}",
+        (
+            "Бюджет: "
+            f"${float(usage.get('live_stake_today_usd') or 0):.2f}/"
+            f"${float(usage.get('live_daily_budget_usd') or 0):.2f} сегодня; "
+            f"${float(usage.get('live_stake_total_usd') or 0):.2f}/"
+            f"${float(usage.get('live_total_budget_usd') or 0):.2f} всего"
+        ),
+    ]
+    if reason:
+        lines.append(f"Почему: {escape(reason[:220])}")
+    if url:
+        lines.append(escape(url))
+    return "\n".join(lines)
+
+
+def send_live_order_notification(
+    order: Mapping[str, Any],
+    *,
+    config: AutoBotConfig,
+    ledger_rows_after_order: Sequence[Mapping[str, Any]],
+    now: Optional[datetime] = None,
+    telegram_notifier: Optional[TelegramNotifier] = None,
+) -> Dict[str, Any]:
+    """Best-effort Telegram notification after a real live order."""
+    if not config.notify_telegram_enabled:
+        return {"status": "disabled", "ok": False}
+    usage = live_budget_usage(ledger_rows_after_order, now=now)
+    usage["live_daily_budget_usd"] = config.live_daily_budget_usd
+    usage["live_total_budget_usd"] = config.live_total_budget_usd
+    message = format_live_order_notification(order, usage)
+    try:
+        if telegram_notifier is not None:
+            payload = telegram_notifier(message)
+        else:
+            from project_config import (  # noqa: WPS433 - keep tests and imports offline-safe.
+                TELEGRAM_BOT_TOKEN,
+                TELEGRAM_CHAT_ID,
+                TRADING_TELEGRAM_BOT_TOKEN,
+                TRADING_TELEGRAM_CHAT_ID,
+            )
+            from project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
+
+            if TRADING_TELEGRAM_BOT_TOKEN and TRADING_TELEGRAM_CHAT_ID:
+                payload = send_trading_telegram(message, source="AutoBotTG")
+            elif TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+                payload = send_telegram(message, source="AutoBotTG")
+            else:
+                return {"status": "skipped_missing_telegram_credentials", "ok": False}
+    except Exception as exc:  # pragma: no cover - defensive notification guard.
+        return {"status": "error", "ok": False, "error_type": type(exc).__name__, "error": str(exc)}
+    ok = bool(isinstance(payload, Mapping) and payload.get("ok"))
+    return {"status": "sent" if ok else "failed", "ok": ok}
+
+
 def run_auto_trading_bot(
     *,
     config: Optional[AutoBotConfig] = None,
@@ -474,6 +557,7 @@ def run_auto_trading_bot(
     entries_jsonl: Path = MICRO_LIVE_ENTRIES_JSONL,
     report_json: Path = AUTO_BOT_REPORT_JSON,
     live_executor: Optional[LiveExecutor] = None,
+    telegram_notifier: Optional[TelegramNotifier] = None,
 ) -> Dict[str, Any]:
     cfg = config or load_auto_bot_config()
     generated_at = now_utc()
@@ -556,6 +640,15 @@ def run_auto_trading_bot(
         ledger_row["execution"] = execution
         ledger_row["execution_status"] = execution.get("status")
         ledger_row["real_polymarket_order_sent"] = bool(execution.get("real_polymarket_order_sent"))
+        if ledger_row["real_polymarket_order_sent"]:
+            ledger_rows_after_order = [*ledger_rows, ledger_row]
+            ledger_row["telegram_notification"] = send_live_order_notification(
+                ledger_row,
+                config=cfg,
+                ledger_rows_after_order=ledger_rows_after_order,
+                now=parse_datetime_utc(generated_at),
+                telegram_notifier=telegram_notifier,
+            )
         append_jsonl(ledger_jsonl, ledger_row)
         ledger_rows.append(ledger_row)
         orders.append(ledger_row)

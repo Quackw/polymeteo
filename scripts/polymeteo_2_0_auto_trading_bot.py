@@ -51,6 +51,7 @@ def main() -> int:
             live_require_runtime_healthy=cfg.live_require_runtime_healthy,
             live_max_runtime_cycle_age_seconds=cfg.live_max_runtime_cycle_age_seconds,
             live_kill_switch_path=cfg.live_kill_switch_path,
+            notify_telegram_enabled=cfg.notify_telegram_enabled,
         )
 
     payload = run_auto_trading_bot(config=cfg)
