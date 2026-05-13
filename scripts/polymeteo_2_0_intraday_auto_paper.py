@@ -59,9 +59,9 @@ def default_steps() -> list[Step]:
         Step("today_strategy_desk", run_today_strategy_desk),
         Step("daily_shortlist", run_daily_shortlist),
         Step("live_readiness", run_live_readiness_report),
+        Step("micro_live_replay", run_micro_live_replay),
         Step("auto_trading_bot", run_auto_trading_bot),
         Step("today_desk_replay", run_today_desk_replay),
-        Step("micro_live_replay", run_micro_live_replay),
         Step("morning_strategy_risk_report", run_morning_strategy_risk_report),
     ]
 

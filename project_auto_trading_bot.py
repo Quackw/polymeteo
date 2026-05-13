@@ -37,6 +37,7 @@ from project_paths import BASE_DIR, data_file
 AUTO_BOT_LEDGER_JSONL = data_file("auto_bot_orders.jsonl")
 AUTO_BOT_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_auto_bot.json"
 AUTO_BOT_KILL_SWITCH_PATH = data_file("auto_bot_kill_switch")
+MICRO_LIVE_REPLAY_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_micro_live_replay.json"
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
 
 
@@ -69,6 +70,9 @@ class AutoBotConfig:
     live_require_runtime_healthy: bool = True
     live_max_runtime_cycle_age_seconds: int = 180
     live_kill_switch_path: Path = AUTO_BOT_KILL_SWITCH_PATH
+    live_loss_streak_stop_enabled: bool = True
+    live_max_consecutive_real_losses: int = 5
+    live_loss_streak_report_path: Path = MICRO_LIVE_REPLAY_JSON
     notify_telegram_enabled: bool = True
 
 
@@ -172,6 +176,17 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         live_kill_switch_path=Path(
             source.get("POLYMETEO_AUTO_BOT_KILL_SWITCH_PATH") or AUTO_BOT_KILL_SWITCH_PATH
         ),
+        live_loss_streak_stop_enabled=bool_env(
+            source.get("POLYMETEO_LIVE_LOSS_STREAK_STOP_ENABLED"),
+            default=True,
+        ),
+        live_max_consecutive_real_losses=int_env(
+            source.get("POLYMETEO_LIVE_MAX_CONSECUTIVE_REAL_LOSSES"),
+            default=5,
+        ),
+        live_loss_streak_report_path=Path(
+            source.get("POLYMETEO_LIVE_LOSS_STREAK_REPORT_PATH") or MICRO_LIVE_REPLAY_JSON
+        ),
         notify_telegram_enabled=bool_env(source.get("POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM"), default=True),
     )
 
@@ -228,6 +243,168 @@ def live_budget_usage(rows: Sequence[Mapping[str, Any]], *, now: Optional[dateti
         "live_stake_total_usd": round(total_stake, 6),
         "live_stake_today_usd": round(today_stake, 6),
     }
+
+
+def _outcome_from_text(value: Any) -> Optional[str]:
+    text = str(value or "").strip().lower()
+    if not text:
+        return None
+    if any(token in text for token in ("lose", "loss", "lost")):
+        return "loss"
+    if any(token in text for token in ("win", "won", "profit")):
+        return "win"
+    if any(token in text for token in ("neutral", "push", "flat", "break_even")):
+        return "neutral"
+    return None
+
+
+def _outcome_from_pnl(row: Mapping[str, Any]) -> Optional[str]:
+    for key in ("pnl_usd", "realized_pnl_usd", "profit_loss_usd", "pnl"):
+        raw = row.get(key)
+        if raw in (None, "", "—"):
+            continue
+        try:
+            pnl = float(str(raw).replace(",", "."))
+        except (TypeError, ValueError):
+            continue
+        if pnl < 0:
+            return "loss"
+        if pnl > 0:
+            return "win"
+        return "neutral"
+    return None
+
+
+def real_trade_outcome(row: Mapping[str, Any]) -> Optional[str]:
+    """Classify a closed real trade row as win/loss/neutral.
+
+    Paper entries, technical rejects and still-open submitted orders are ignored.
+    The function accepts both auto-bot ledger rows and micro-live replay rows.
+    """
+    status = str(row.get("execution_status") or row.get("status") or "").strip().lower()
+    if status in {"paper_recorded", "live_blocked", "live_error", "rejected", "pending", "missing_closeout"}:
+        return None
+    if row.get("paper_execution") or row.get("no_auto_execution") and str(row.get("mode") or "") == "auto_bot_paper":
+        return None
+
+    # Auto-bot ledger rows must prove a real order was sent. Micro replay rows are
+    # already operator/live entries and carry a closed micro_outcome.
+    has_micro_closeout = str(row.get("micro_outcome") or "") in {"YES_win", "YES_lose", "NO_win", "NO_lose"}
+    if not has_micro_closeout and not is_live_ledger_row(row):
+        return None
+
+    for key in (
+        "micro_outcome",
+        "no_outcome",
+        "avoid_effect",
+        "closeout_result",
+        "settlement_outcome",
+        "outcome",
+        "result",
+    ):
+        outcome = _outcome_from_text(row.get(key))
+        if outcome:
+            return outcome
+    return _outcome_from_pnl(row)
+
+
+def consecutive_real_loss_streak(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Return trailing consecutive losses among closed real trades only."""
+    closed: List[Mapping[str, Any]] = []
+    outcomes: List[str] = []
+    for row in rows:
+        outcome = real_trade_outcome(row)
+        if outcome is None:
+            continue
+        closed.append(row)
+        outcomes.append(outcome)
+
+    count = 0
+    last_loss_rows: List[Mapping[str, Any]] = []
+    for row, outcome in zip(reversed(closed), reversed(outcomes)):
+        if outcome != "loss":
+            break
+        count += 1
+        last_loss_rows.append(row)
+
+    last_row = closed[-1] if closed else {}
+    return {
+        "count": count,
+        "closed_real_trades": len(closed),
+        "last_outcome": outcomes[-1] if outcomes else None,
+        "source": "rows",
+        "last_trade": {
+            "timestamp_utc": last_row.get("timestamp_utc") or last_row.get("ledger_timestamp_utc"),
+            "icao": last_row.get("icao"),
+            "local_date": last_row.get("local_date"),
+            "bucket_c": last_row.get("bucket_c"),
+            "side": last_row.get("side"),
+            "outcome": outcomes[-1] if outcomes else None,
+            "pnl_usd": last_row.get("pnl_usd") or last_row.get("realized_pnl_usd"),
+        },
+        "loss_rows": [
+            {
+                "timestamp_utc": row.get("timestamp_utc") or row.get("ledger_timestamp_utc"),
+                "icao": row.get("icao"),
+                "local_date": row.get("local_date"),
+                "bucket_c": row.get("bucket_c"),
+                "side": row.get("side"),
+                "pnl_usd": row.get("pnl_usd") or row.get("realized_pnl_usd"),
+            }
+            for row in reversed(last_loss_rows)
+        ],
+    }
+
+
+def consecutive_real_loss_streak_from_report(path: Path) -> Dict[str, Any]:
+    payload = read_json(path, {})
+    rows = payload.get("rows") if isinstance(payload, Mapping) else None
+    if not isinstance(rows, list):
+        summary = payload.get("summary") if isinstance(payload, Mapping) else {}
+        rows = summary.get("recent_closed_entries") if isinstance(summary, Mapping) else []
+    if not isinstance(rows, list):
+        rows = []
+    info = consecutive_real_loss_streak([row for row in rows if isinstance(row, Mapping)])
+    info["source"] = str(path)
+    return info
+
+
+def live_loss_streak_guard_info(
+    config: AutoBotConfig,
+    ledger_rows: Sequence[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    report_info = consecutive_real_loss_streak_from_report(config.live_loss_streak_report_path)
+    if report_info.get("closed_real_trades"):
+        info = report_info
+    else:
+        info = consecutive_real_loss_streak(ledger_rows)
+        info["source"] = "auto_bot_ledger"
+    info["enabled"] = config.live_loss_streak_stop_enabled
+    info["limit"] = config.live_max_consecutive_real_losses
+    info["tripped"] = bool(
+        config.live_loss_streak_stop_enabled
+        and config.live_max_consecutive_real_losses > 0
+        and int(info.get("count") or 0) >= config.live_max_consecutive_real_losses
+    )
+    return info
+
+
+def write_loss_streak_kill_switch(
+    config: AutoBotConfig,
+    info: Mapping[str, Any],
+    *,
+    timestamp_utc: Optional[str] = None,
+) -> None:
+    config.live_kill_switch_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "created_at_utc": timestamp_utc or now_utc(),
+        "reason": "consecutive_real_live_losses",
+        "loss_streak": dict(info),
+    }
+    config.live_kill_switch_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
 
 
 def side_allowed(row: Mapping[str, Any], config: AutoBotConfig) -> bool:
@@ -313,6 +490,12 @@ def live_order_blockers(
         blockers.append("POLYMETEO_LIVE_TRADING_CONFIRM is missing or invalid")
     if config.live_kill_switch_path.exists():
         blockers.append(f"kill_switch_exists:{config.live_kill_switch_path}")
+    loss_streak = live_loss_streak_guard_info(config, ledger_rows)
+    if loss_streak.get("tripped"):
+        blockers.append(
+            "consecutive_real_live_losses:"
+            f"{loss_streak.get('count')}>={loss_streak.get('limit')}"
+        )
 
     blockers.extend(runtime_health_blockers(config))
     if require_executor_ready:
@@ -503,6 +686,36 @@ def execute_live_order(
     return result
 
 
+def record_auto_live_micro_entry(
+    order: Mapping[str, Any],
+    execution: Mapping[str, Any],
+    *,
+    entries_jsonl: Path,
+) -> Optional[Dict[str, Any]]:
+    execution_info = live_execution_info(execution)
+    if execution_info["status"] == "rejected":
+        return None
+    if not bool(execution.get("real_polymarket_order_sent")):
+        return None
+
+    micro_row = dict(order)
+    micro_row.update(
+        {
+            "mode": "auto_bot_live",
+            "source": "auto_trading_bot",
+            "paper_execution": False,
+            "execution_logged_only": False,
+            "no_auto_execution": False,
+            "real_polymarket_order_sent": True,
+            "execution_status": execution.get("status"),
+            "polymarket_order_status": execution_info["status"],
+            "polymarket_order_status_raw": execution_info["raw_status"],
+            "polymarket_order_id": execution_info["order_id"],
+        }
+    )
+    return append_micro_entry(micro_row, path=entries_jsonl)
+
+
 def mapping_value(payload: Any, key: str) -> Any:
     if isinstance(payload, Mapping):
         return payload.get(key)
@@ -676,6 +889,9 @@ def run_auto_trading_bot(
     )
     seen = load_seen_keys(state_json)
     ledger_rows = read_jsonl_rows(ledger_jsonl)
+    loss_streak = live_loss_streak_guard_info(cfg, ledger_rows)
+    if cfg.mode == "live" and loss_streak.get("tripped") and not cfg.live_kill_switch_path.exists():
+        write_loss_streak_kill_switch(cfg, loss_streak, timestamp_utc=generated_at)
 
     if not cfg.enabled:
         report = {
@@ -749,6 +965,9 @@ def run_auto_trading_bot(
         ledger_row["execution_status"] = execution.get("status")
         ledger_row["real_polymarket_order_sent"] = bool(execution.get("real_polymarket_order_sent"))
         if ledger_row["real_polymarket_order_sent"]:
+            saved_live_entry = record_auto_live_micro_entry(order, execution, entries_jsonl=entries_jsonl)
+            if saved_live_entry:
+                ledger_row["micro_live_entry_key"] = saved_live_entry.get("entry_key")
             if live_executor is not None and telegram_notifier is None:
                 ledger_row["telegram_notification"] = {
                     "status": "skipped_injected_live_executor",
@@ -798,6 +1017,9 @@ def run_auto_trading_bot(
             "live_max_runtime_cycle_age_seconds": cfg.live_max_runtime_cycle_age_seconds,
             "live_kill_switch_path": str(cfg.live_kill_switch_path),
             "live_kill_switch_active": cfg.live_kill_switch_path.exists(),
+            "live_loss_streak_stop_enabled": cfg.live_loss_streak_stop_enabled,
+            "live_max_consecutive_real_losses": cfg.live_max_consecutive_real_losses,
+            "live_loss_streak_report_path": str(cfg.live_loss_streak_report_path),
         },
         "source_paths": {
             "daily_shortlist": str(shortlist_json),
@@ -813,6 +1035,7 @@ def run_auto_trading_bot(
             "paper_orders": sum(1 for row in orders if row.get("execution_status") == "paper_recorded"),
             "live_orders": sum(1 for row in orders if row.get("real_polymarket_order_sent")),
         },
+        "live_loss_streak": live_loss_streak_guard_info(cfg, ledger_rows),
         "live_budget_usage": live_budget_usage(ledger_rows, now=parse_datetime_utc(generated_at)),
         "orders": orders,
         "skipped": skipped[:100],

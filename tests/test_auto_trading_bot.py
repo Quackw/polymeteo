@@ -4,11 +4,18 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from project_auto_trading_bot import AutoBotConfig, live_execution_info, live_order_blockers, run_auto_trading_bot
+from project_auto_trading_bot import (
+    AutoBotConfig,
+    consecutive_real_loss_streak,
+    live_execution_info,
+    live_order_blockers,
+    run_auto_trading_bot,
+)
 
 
 def live_config(tmp_path: Path, **kwargs) -> AutoBotConfig:
     kwargs.setdefault("live_kill_switch_path", tmp_path / "kill_switch")
+    kwargs.setdefault("live_loss_streak_report_path", tmp_path / "micro_live_replay.json")
     return AutoBotConfig(**kwargs)
 
 
@@ -257,6 +264,10 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
     assert order["execution_status"] == "live_submitted"
     assert order["real_polymarket_order_sent"] is True
+    entry = json.loads(entries.read_text(encoding="utf-8").splitlines()[0])
+    assert entry["mode"] == "auto_bot_live"
+    assert entry["real_polymarket_order_sent"] is True
+    assert entry["polymarket_order_status"] == "open"
     assert order["telegram_notification"] == {"ok": False, "status": "skipped_injected_live_executor"}
     assert payload["live_budget_usage"]["live_stake_total_usd"] == 2.0
 
@@ -478,6 +489,7 @@ def test_auto_trading_bot_live_blocks_kill_switch(tmp_path: Path) -> None:
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
             live_max_signal_age_minutes=60,
             live_kill_switch_path=kill_switch,
+            live_loss_streak_report_path=tmp_path / "micro_live_replay.json",
             live_require_runtime_healthy=False,
         ),
         shortlist_json=shortlist,
@@ -491,6 +503,75 @@ def test_auto_trading_bot_live_blocks_kill_switch(tmp_path: Path) -> None:
     assert payload["summary"]["blocked"] == 1
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
     assert "kill_switch_exists" in order["execution"]["block_reason"]
+
+
+def test_consecutive_real_loss_streak_counts_only_closed_real_trades() -> None:
+    rows = [
+        {"mode": "auto_bot_paper", "paper_execution": True, "micro_outcome": "NO_lose"},
+        {"real_polymarket_order_sent": True, "execution_status": "rejected", "micro_outcome": "NO_lose"},
+        {"real_polymarket_order_sent": True, "micro_outcome": "NO_lose", "pnl_usd": -1},
+        {"real_polymarket_order_sent": True, "micro_outcome": "NO_win", "pnl_usd": 0.5},
+        {"real_polymarket_order_sent": True, "micro_outcome": "YES_lose", "pnl_usd": -1},
+        {"mode": "manual_micro_live", "micro_outcome": "NO_lose", "pnl_usd": -1},
+    ]
+
+    info = consecutive_real_loss_streak(rows)
+
+    assert info["closed_real_trades"] == 4
+    assert info["count"] == 2
+    assert info["last_outcome"] == "loss"
+
+
+def test_auto_trading_bot_live_loss_streak_creates_kill_switch(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    kill_switch = tmp_path / "STOP_LIVE"
+    write_live_ready_shortlist(shortlist)
+    loss_rows = [
+        {
+            "ledger_timestamp_utc": f"2026-05-1{i}T09:00:00+00:00",
+            "icao": "ZSPD",
+            "local_date": f"2026-05-1{i}",
+            "bucket_c": 27,
+            "side": "NO",
+            "stake_usd": 1,
+            "real_polymarket_order_sent": True,
+            "micro_outcome": "NO_lose",
+            "pnl_usd": -1,
+        }
+        for i in range(1, 6)
+    ]
+    ledger.write_text(
+        "\n".join(json.dumps(row, ensure_ascii=False) for row in loss_rows) + "\n",
+        encoding="utf-8",
+    )
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+            live_kill_switch_path=kill_switch,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=lambda _order, _config: {"status": "live_submitted", "real_polymarket_order_sent": True},
+    )
+
+    assert kill_switch.exists()
+    assert payload["live_loss_streak"]["tripped"] is True
+    assert payload["summary"]["blocked"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
+    assert "consecutive_real_live_losses:5>=5" in order["execution"]["block_reason"]
 
 
 def test_live_order_blockers_fail_closed_on_runtime_alert(monkeypatch, tmp_path: Path) -> None:
