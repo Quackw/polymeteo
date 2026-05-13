@@ -211,6 +211,7 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
     assert order["execution_status"] == "live_submitted"
     assert order["real_polymarket_order_sent"] is True
+    assert order["telegram_notification"] == {"ok": False, "status": "skipped_injected_live_executor"}
     assert payload["live_budget_usage"]["live_stake_total_usd"] == 2.0
 
 

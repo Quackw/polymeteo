@@ -641,14 +641,20 @@ def run_auto_trading_bot(
         ledger_row["execution_status"] = execution.get("status")
         ledger_row["real_polymarket_order_sent"] = bool(execution.get("real_polymarket_order_sent"))
         if ledger_row["real_polymarket_order_sent"]:
-            ledger_rows_after_order = [*ledger_rows, ledger_row]
-            ledger_row["telegram_notification"] = send_live_order_notification(
-                ledger_row,
-                config=cfg,
-                ledger_rows_after_order=ledger_rows_after_order,
-                now=parse_datetime_utc(generated_at),
-                telegram_notifier=telegram_notifier,
-            )
+            if live_executor is not None and telegram_notifier is None:
+                ledger_row["telegram_notification"] = {
+                    "status": "skipped_injected_live_executor",
+                    "ok": False,
+                }
+            else:
+                ledger_rows_after_order = [*ledger_rows, ledger_row]
+                ledger_row["telegram_notification"] = send_live_order_notification(
+                    ledger_row,
+                    config=cfg,
+                    ledger_rows_after_order=ledger_rows_after_order,
+                    now=parse_datetime_utc(generated_at),
+                    telegram_notifier=telegram_notifier,
+                )
         append_jsonl(ledger_jsonl, ledger_row)
         ledger_rows.append(ledger_row)
         orders.append(ledger_row)
