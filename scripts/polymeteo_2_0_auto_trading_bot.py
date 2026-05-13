@@ -37,6 +37,14 @@ def main() -> int:
             live_trading_enabled=cfg.live_trading_enabled,
             live_confirm=cfg.live_confirm,
             live_max_stake_usd=cfg.live_max_stake_usd,
+            live_daily_budget_usd=cfg.live_daily_budget_usd,
+            live_total_budget_usd=cfg.live_total_budget_usd,
+            live_max_orders_per_day=cfg.live_max_orders_per_day,
+            live_max_signal_age_minutes=cfg.live_max_signal_age_minutes,
+            live_min_abs_edge_pct=cfg.live_min_abs_edge_pct,
+            live_require_high_priority=cfg.live_require_high_priority,
+            live_allow_low_trust=cfg.live_allow_low_trust,
+            live_kill_switch_path=cfg.live_kill_switch_path,
         )
 
     payload = run_auto_trading_bot(config=cfg)

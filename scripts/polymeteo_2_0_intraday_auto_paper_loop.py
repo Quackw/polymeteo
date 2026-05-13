@@ -44,6 +44,15 @@ def run_once(*, log_jsonl: Path = DEFAULT_LOOP_LOG_JSONL) -> dict[str, Any]:
             "duration_s": round(time.perf_counter() - started, 3),
             "summary": dict(summary),
         }
+        try:
+            from scripts.polymeteo_autonomous_status import run_autonomous_status
+
+            status_payload = run_autonomous_status()
+            row["autonomous_status"] = status_payload.get("status")
+            row["autonomous_blockers"] = len(status_payload.get("blockers") or [])
+        except Exception as exc:  # pragma: no cover - status should not kill loop.
+            row["autonomous_status"] = "status_error"
+            row["autonomous_status_error"] = f"{type(exc).__name__}: {exc}"
     except Exception as exc:  # pragma: no cover - defensive loop guard.
         row = {
             "timestamp_utc": now_utc(),

@@ -1,0 +1,18 @@
+[Unit]
+Description=Polymeteo Autonomous Auto-Bot Loop
+After=network-online.target polymeteo.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/polymeteo
+EnvironmentFile=/opt/polymeteo/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/polymeteo/.venv/bin/python /opt/polymeteo/scripts/polymeteo_2_0_intraday_auto_paper_loop.py --interval-seconds 900
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
