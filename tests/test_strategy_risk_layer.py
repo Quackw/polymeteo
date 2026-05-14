@@ -664,6 +664,45 @@ def test_daily_shortlist_does_not_promote_weak_city_memory_to_no() -> None:
     assert rows[0]["rule_match"] == "none"
 
 
+def test_daily_shortlist_adds_yes_lr_hot_only_as_yes() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[],
+        radar_rows=[],
+        validation_payload={"rulebook": {"context_rules": []}},
+        yes_lr_rows=[
+            {
+                "icao": "RKPK",
+                "city": "Busan",
+                "local_date": "2026-05-13",
+                "bucket_c": 22,
+                "yes_lr_state": "YES_HOT",
+                "yes_lr_micro_allowed": True,
+                "market_probability": 0.22,
+                "model_probability": 0.48,
+                "edge_pp": 26.0,
+                "day_state": "day_growing",
+            },
+            {
+                "icao": "RKPK",
+                "city": "Busan",
+                "local_date": "2026-05-13",
+                "bucket_c": 23,
+                "yes_lr_state": "YES_NEXT",
+                "market_probability": 0.12,
+                "model_probability": 0.31,
+                "edge_pp": 19.0,
+            },
+        ],
+    )
+
+    assert rows[0]["side"] == "YES"
+    assert rows[0]["operator_action"] == "YES LR HOT"
+    assert rows[0]["rule_match"] == "YES_LR_HOT"
+    assert rows[0]["entry_command"] == "/entry RKPK 22 YES 0.220 1 2026-05-13"
+    assert rows[1]["side"] == "WAIT"
+    assert rows[1]["operator_action"] == "YES LR NEXT: сбор фактов"
+
+
 def test_anti_bad_yes_confidence() -> None:
     assert confidence(saved=4, wrong=0, total=4) == "high"
     assert confidence(saved=2, wrong=1, total=3) == "medium"

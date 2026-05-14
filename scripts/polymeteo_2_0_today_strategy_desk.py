@@ -153,6 +153,7 @@ def build_rows(
     *,
     cases: Sequence[Mapping[str, Any]],
     radar_rows: Sequence[Mapping[str, Any]],
+    current_only: bool = False,
 ) -> List[Dict[str, Any]]:
     radar = radar_index(radar_rows)
     output: List[Dict[str, Any]] = []
@@ -161,7 +162,7 @@ def build_rows(
             continue
         if case.get("final_outcome") not in {"pending", None}:
             continue
-        if not is_current_market_day(case):
+        if current_only and not is_current_market_day(case):
             continue
         icao = str(case.get("icao") or "").upper()
         city_radar = radar.get(icao, {})
@@ -279,6 +280,7 @@ def run_today_strategy_desk(
     rows = build_rows(
         cases=cases_payload.get("rows") if isinstance(cases_payload.get("rows"), list) else [],
         radar_rows=radar_payload.get("rows") if isinstance(radar_payload.get("rows"), list) else [],
+        current_only=True,
     )
     payload = {
         "generated_at_utc": now_utc(),

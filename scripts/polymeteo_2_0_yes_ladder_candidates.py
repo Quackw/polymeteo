@@ -27,10 +27,15 @@ from project_paths import BASE_DIR  # noqa: E402
 SOURCE_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_weatherbot_integration_shadow.json"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_yes_ladder_candidates.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_yes_ladder_candidates.md"
+RADAR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_yes_lr_radar.json"
+RADAR_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_yes_lr_radar.md"
 HISTORY_JSONL = BASE_DIR / "data" / "polymeteo_2_0_yes_ladder_candidates_history.jsonl"
 
+STRATEGY_CODE = "YES_LR"
+STRATEGY_NAME = "YES LR"
 YES_ACTIONS = {"YES_ladder_hot", "YES_next_bucket_breakout", "YES_value_watch"}
 BREAKOUT_ACTIONS = {"YES_ladder_hot", "YES_next_bucket_breakout"}
+PEAK_RISK_STATES = {"PEAK_LOCKED", "STALLING", "PAST_PEAK"}
 MAJOR_BLOCK_FLAGS = {
     "contract_below_observed_max",
     "lte_breached_by_observed_max",
@@ -176,6 +181,38 @@ def operator_bucket(row: Mapping[str, Any], blockers: Sequence[str], caution: Se
     return "YES_VALUE_WATCH"
 
 
+def yes_lr_state(row: Mapping[str, Any], blockers: Sequence[str], caution: Sequence[str]) -> str:
+    action = str(row.get("v2_action") or "")
+    if blockers:
+        return "YES_BLOCKED"
+    if action == "YES_value_watch":
+        return "YES_WATCH"
+    if action == "YES_next_bucket_breakout":
+        return "YES_NEXT"
+    if action != "YES_ladder_hot":
+        return "YES_WATCH"
+
+    market_price = probability(row.get("market_probability"))
+    edge_pp = safe_float(row.get("edge_pp")) or 0.0
+    day_state = str(row.get("day_state") or "").upper()
+    source_grade = str(row.get("source_quality_grade") or "").upper()
+    if caution:
+        return "YES_NEXT"
+    if market_price is None or not (0.005 <= market_price <= 0.35):
+        return "YES_NEXT"
+    if edge_pp < 12.0:
+        return "YES_NEXT"
+    if source_grade == "C" or day_state in PEAK_RISK_STATES:
+        return "YES_NEXT"
+    return "YES_HOT"
+
+
+def yes_lr_stake_usd(state: str, edge_pp: Optional[float]) -> float:
+    if state != "YES_HOT":
+        return 0.0
+    return 2.0 if (edge_pp or 0.0) >= 20.0 else 1.0
+
+
 def row_key(row: Mapping[str, Any]) -> str:
     return "|".join(
         [
@@ -204,14 +241,21 @@ def normalize_yes_row(
     caution = caution_for(row)
     category = yes_category(action)
     bucket_label = operator_bucket(row, blockers, caution)
-    future_micro_candidate = bucket_label in {"YES_BREAKOUT_CLEAN", "YES_BREAKOUT_WATCH"}
-    suggested_shadow_stake = 2.0 if future_micro_candidate and (edge_pp or 0.0) >= 20.0 else 1.0
+    state = yes_lr_state(row, blockers, caution)
+    future_micro_candidate = state == "YES_HOT"
+    suggested_shadow_stake = yes_lr_stake_usd(state, edge_pp)
 
     item = {
         "generated_at_utc": generated_at_utc,
+        "strategy": STRATEGY_NAME,
+        "strategy_code": STRATEGY_CODE,
         "mode": "shadow_only",
         "live_enabled": False,
         "future_micro_candidate": future_micro_candidate,
+        "yes_lr_state": state,
+        "yes_lr_micro_allowed": state == "YES_HOT",
+        "yes_lr_collection_mode": "micro_candidate" if state == "YES_HOT" else "shadow_closeout",
+        "micro_live_policy": "YES_HOT_ONLY",
         "operator_bucket": bucket_label,
         "category": category,
         "action": action,
@@ -250,15 +294,19 @@ def build_yes_candidates(
         if item is not None:
             output.append(item)
     rank = {
+        "YES_HOT": 0,
+        "YES_NEXT": 1,
+        "YES_WATCH": 2,
+        "YES_BLOCKED": 3,
         "YES_BREAKOUT_CLEAN": 0,
         "YES_BREAKOUT_WATCH": 1,
         "YES_VALUE_WATCH": 2,
-        "YES_BLOCKED": 3,
     }
     action_rank = {"YES_ladder_hot": 0, "YES_next_bucket_breakout": 1, "YES_value_watch": 2}
     return sorted(
         output,
         key=lambda item: (
+            rank.get(str(item.get("yes_lr_state")), 9),
             rank.get(str(item.get("operator_bucket")), 9),
             action_rank.get(str(item.get("action")), 9),
             -float(item.get("edge_pp") or 0.0),
@@ -269,6 +317,7 @@ def build_yes_candidates(
 
 
 def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    by_yes_lr_state = Counter(str(row.get("yes_lr_state") or "unknown") for row in rows)
     by_operator_bucket = Counter(str(row.get("operator_bucket") or "unknown") for row in rows)
     by_action = Counter(str(row.get("action") or "unknown") for row in rows)
     by_city: dict[str, Counter[str]] = defaultdict(Counter)
@@ -278,6 +327,7 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         blocker_counts.update(str(item) for item in row.get("blockers") or [])
     top = [
         {
+            "yes_lr_state": row.get("yes_lr_state"),
             "operator_bucket": row.get("operator_bucket"),
             "action": row.get("action"),
             "icao": row.get("icao"),
@@ -293,8 +343,16 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         for row in rows[:12]
     ]
     return {
+        "strategy": STRATEGY_NAME,
+        "strategy_code": STRATEGY_CODE,
         "rows": len(rows),
         "future_micro_candidates": sum(1 for row in rows if row.get("future_micro_candidate")),
+        "micro_live_policy": "YES_HOT_ONLY",
+        "yes_hot_count": by_yes_lr_state.get("YES_HOT", 0),
+        "yes_next_count": by_yes_lr_state.get("YES_NEXT", 0),
+        "yes_watch_count": by_yes_lr_state.get("YES_WATCH", 0),
+        "yes_blocked_count": by_yes_lr_state.get("YES_BLOCKED", 0),
+        "by_yes_lr_state": dict(sorted(by_yes_lr_state.items())),
         "by_operator_bucket": dict(sorted(by_operator_bucket.items())),
         "by_action": dict(sorted(by_action.items())),
         "by_city": {
@@ -320,28 +378,30 @@ def append_history(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
 def render_markdown(payload: Mapping[str, Any]) -> str:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     lines = [
-        "# Polymeteo 2.0 YES Ladder Candidates",
+        "# Polymeteo 2.0 YES LR Radar",
         "",
         f"Generated: `{payload.get('generated_at_utc')}`",
         "",
-        "Mode: **shadow-only**. YES is not enabled for live trading here.",
+        "Strategy: **YES LR**. Mode: **shadow-first**. Only `YES_HOT` is allowed to become a micro-live candidate; `YES_NEXT` stays in closeout collection.",
         "",
         "## Summary",
         "",
         f"- Rows: **{summary.get('rows')}**",
+        f"- YES LR states: `{summary.get('by_yes_lr_state')}`",
         f"- Future micro candidates: **{summary.get('future_micro_candidates')}**",
+        f"- Micro-live policy: **{summary.get('micro_live_policy')}**",
         f"- By bucket: `{summary.get('by_operator_bucket')}`",
         f"- By action: `{summary.get('by_action')}`",
         f"- Blockers: `{summary.get('blockers')}`",
         "",
         "## Candidates",
         "",
-        "| Bucket | City | T | Action | Model | Market | Edge | Stake | Blockers | Caution |",
-        "|---|---|---:|---|---:|---:|---:|---:|---|---|",
+        "| YES LR | Bucket | City | T | Action | Model | Market | Edge | Stake | Blockers | Caution |",
+        "|---|---|---|---:|---|---:|---:|---:|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         lines.append(
-            f"| {row.get('operator_bucket')} | {row.get('city')} / {row.get('icao')} | "
+            f"| {row.get('yes_lr_state')} | {row.get('operator_bucket')} | {row.get('city')} / {row.get('icao')} | "
             f"{row.get('bucket_c')} | {row.get('action')} | {pct(row.get('model_probability'))} | "
             f"{pct(row.get('market_probability'))} | {row.get('edge_pp')}pp | "
             f"${row.get('shadow_stake_usd')} | `{row.get('blockers')}` | `{row.get('caution')}` |"
@@ -351,9 +411,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             "",
             "## Reading",
             "",
-            "- `YES_BREAKOUT_CLEAN`: rare best-case shadow setup; candidate for future $1 micro-live only after closeout stats.",
-            "- `YES_BREAKOUT_WATCH`: breakout pattern exists, but caution flags remain.",
-            "- `YES_VALUE_WATCH`: model says market is cheap, but no breakout confirmation.",
+            "- `YES_HOT`: touched/current breakout, price still cheap, no blockers/caution; the only $1-$2 micro-live candidate.",
+            "- `YES_NEXT`: next-bucket breakout shape exists, but still needs 1-2 days closeout before live use.",
+            "- `YES_WATCH`: model says market is cheap, but no breakout confirmation.",
             "- `YES_BLOCKED`: useful training sample, not a trade candidate.",
         ]
     )
@@ -365,6 +425,8 @@ def run_yes_ladder_candidates(
     source_json: Path = SOURCE_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
+    radar_json: Path = RADAR_JSON,
+    radar_md: Path = RADAR_MD,
     history_jsonl: Path = HISTORY_JSONL,
     append_to_history: bool = True,
     reference_date: Optional[str] = None,
@@ -376,16 +438,22 @@ def run_yes_ladder_candidates(
     rows = build_yes_candidates(source_rows, generated_at_utc=generated_at, reference_date=ref_date)
     payload: Dict[str, Any] = {
         "generated_at_utc": generated_at,
+        "strategy": STRATEGY_NAME,
+        "strategy_code": STRATEGY_CODE,
         "mode": "shadow_only",
-        "schema_version": 1,
+        "schema_version": 2,
         "reference_date": ref_date,
         "source_path": str(source_json),
+        "output_aliases": {"yes_ladder": str(output_json), "yes_lr_radar": str(radar_json)},
         "summary": summarize(rows),
         "rows": rows,
     }
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
     output_md.write_text(render_markdown(payload), encoding="utf-8")
+    radar_json.parent.mkdir(parents=True, exist_ok=True)
+    radar_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    radar_md.write_text(render_markdown(payload), encoding="utf-8")
     if append_to_history:
         append_history(history_jsonl, rows)
     return payload

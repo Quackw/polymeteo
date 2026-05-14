@@ -28,6 +28,7 @@ TODAY_DESK_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strat
 CITY_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_city_trust_radar.json"
 VALIDATION_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_historical_no_avoid_validation.json"
 ANTI_BAD_YES_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_anti_bad_yes_performance.json"
+YES_LR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_yes_lr_radar.json"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.md"
 
@@ -85,6 +86,59 @@ def format_entry_command(row: Mapping[str, Any]) -> Optional[str]:
     local_date = str(row.get("local_date") or "").strip()
     date_part = f" {local_date}" if local_date else ""
     return f"/entry {row.get('icao')} {bucket} {side} {price:.3f} 1{date_part}"
+
+
+def yes_lr_shortlist_row(row: Mapping[str, Any], *, current_only: bool = True) -> Optional[Dict[str, Any]]:
+    state = str(row.get("yes_lr_state") or "")
+    if state not in {"YES_HOT", "YES_NEXT"}:
+        return None
+    if current_only and not is_current_market_day(row):
+        return None
+    bucket = row.get("bucket_c")
+    price = safe_float(row.get("market_probability"))
+    if bucket is None or price is None:
+        return None
+
+    edge = safe_float(row.get("edge_pp")) or 0.0
+    is_hot = state == "YES_HOT"
+    output = {
+        "icao": str(row.get("icao") or "").upper(),
+        "city": row.get("city") or row.get("icao"),
+        "local_date": row.get("local_date"),
+        "bucket_c": bucket,
+        "side": "YES" if is_hot else "WAIT",
+        "operator_action": "YES LR HOT" if is_hot else "YES LR NEXT: сбор фактов",
+        "confidence": "high" if is_hot else "medium",
+        "priority": "high" if is_hot else "medium",
+        "priority_score": edge,
+        "rule_match": "YES_LR_HOT" if is_hot else "YES_LR_NEXT",
+        "rule_beneficial_rate": None,
+        "memory_mode": None,
+        "memory_confidence": None,
+        "memory_saved": None,
+        "memory_wrong": None,
+        "memory_saved_rate": None,
+        "window_type": row.get("window_type"),
+        "regime": row.get("regime") or row.get("day_state"),
+        "yes_probability": price,
+        "no_price": None,
+        "edge_pct": edge,
+        "city_status": "search_yes" if is_hot else "wait",
+        "trust_level": "medium",
+        "strategy": "YES LR",
+        "strategy_code": "YES_LR",
+        "yes_lr_state": state,
+        "yes_lr_micro_allowed": bool(row.get("yes_lr_micro_allowed")) and is_hot,
+        "reason": (
+            f"YES LR breakout: model {pct(row.get('model_probability'))}, "
+            f"market {pct(row.get('market_probability'))}, edge {edge:.1f}pp"
+            if is_hot
+            else "YES LR next-bucket setup: копим closeout, не live"
+        ),
+        "polymarket_url": row.get("polymarket_url"),
+    }
+    output["entry_command"] = format_entry_command(output)
+    return output
 
 
 def radar_index(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Mapping[str, Any]]:
@@ -269,20 +323,25 @@ def build_rows(
     radar_rows: Sequence[Mapping[str, Any]],
     validation_payload: Mapping[str, Any],
     anti_bad_yes_payload: Optional[Mapping[str, Any]] = None,
+    yes_lr_rows: Optional[Sequence[Mapping[str, Any]]] = None,
+    current_only: bool = False,
 ) -> List[Dict[str, Any]]:
     radar = radar_index(radar_rows)
     rules = rule_contexts(validation_payload)
     memory_by_city = city_anti_bad_yes_memory(anti_bad_yes_payload or {})
     output: List[Dict[str, Any]] = []
     seen_cities = set()
+    seen_trade_keys = set()
     for row in desk_rows:
-        if not is_current_market_day(row):
+        if current_only and not is_current_market_day(row):
             continue
         icao = str(row.get("icao") or "").upper()
         city_radar = radar.get(icao, {})
         klass = classify_desk_row(row, city_radar=city_radar, rules=rules, memory_by_city=memory_by_city)
         window, regime = row_window_regime(row)
         seen_cities.add(icao)
+        seen_trade_keys.add((icao, row.get("local_date"), row.get("bucket_c"), "NO"))
+        seen_trade_keys.add((icao, row.get("local_date"), row.get("bucket_c"), "WAIT"))
         output.append(
             {
                 "icao": icao,
@@ -313,6 +372,24 @@ def build_rows(
             }
         )
         output[-1]["entry_command"] = format_entry_command(output[-1])
+
+    for row in yes_lr_rows or []:
+        if current_only and not is_current_market_day(row):
+            continue
+        item = yes_lr_shortlist_row(row, current_only=current_only)
+        if item is None:
+            continue
+        trade_key = (
+            item.get("icao"),
+            item.get("local_date"),
+            item.get("bucket_c"),
+            item.get("side"),
+        )
+        if trade_key in seen_trade_keys:
+            continue
+        seen_trade_keys.add(trade_key)
+        seen_cities.add(str(item.get("icao") or "").upper())
+        output.append(item)
 
     for row in radar_rows:
         icao = str(row.get("icao") or "").upper()
@@ -444,6 +521,7 @@ def run_daily_shortlist(
     city_radar_json: Path = CITY_RADAR_JSON,
     validation_json: Path = VALIDATION_JSON,
     anti_bad_yes_json: Path = ANTI_BAD_YES_JSON,
+    yes_lr_json: Path = YES_LR_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
 ) -> Dict[str, Any]:
@@ -451,11 +529,14 @@ def run_daily_shortlist(
     radar_payload = read_json(city_radar_json, {})
     validation_payload = read_json(validation_json, {})
     anti_bad_yes_payload = read_json(anti_bad_yes_json, {})
+    yes_lr_payload = read_json(yes_lr_json, {})
     rows = build_rows(
         desk_rows=desk_payload.get("rows") if isinstance(desk_payload.get("rows"), list) else [],
         radar_rows=radar_payload.get("rows") if isinstance(radar_payload.get("rows"), list) else [],
         validation_payload=validation_payload,
         anti_bad_yes_payload=anti_bad_yes_payload,
+        yes_lr_rows=yes_lr_payload.get("rows") if isinstance(yes_lr_payload.get("rows"), list) else [],
+        current_only=True,
     )
     payload = {
         "generated_at_utc": now_utc(),
@@ -466,6 +547,7 @@ def run_daily_shortlist(
             "city_trust_radar": str(city_radar_json),
             "historical_no_avoid_validation": str(validation_json),
             "anti_bad_yes_performance": str(anti_bad_yes_json),
+            "yes_lr_radar": str(yes_lr_json),
         },
         "summary": summarize(rows),
         "rows": rows,

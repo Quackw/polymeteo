@@ -86,7 +86,19 @@ def should_auto_paper(row: Mapping[str, Any]) -> Tuple[bool, str]:
     if side not in {"YES", "NO"}:
         return False, "not_yes_no"
     if side == "YES":
-        # YES branch is still immature for automation. It can stay manual for now.
+        action = str(row.get("operator_action") or row.get("desk_action") or "").lower()
+        state = str(row.get("yes_lr_state") or "").upper()
+        strategy = str(row.get("strategy_code") or row.get("strategy") or "").upper()
+        confidence = str(row.get("confidence") or "").lower()
+        priority = str(row.get("priority") or "").lower()
+        edge = safe_float(row.get("edge_pct")) or 0.0
+        price = entry_price_for(row, side)
+        hot = state == "YES_HOT" or "yes lr hot" in action
+        if strategy in {"YES_LR", "YES LR"} and hot and confidence == "high" and priority == "high":
+            if price is not None and 0.005 <= price <= 0.35 and edge >= 12.0:
+                return True, "yes_lr_hot"
+            return False, "yes_lr_hot_price_or_edge_block"
+        # All other YES ideas stay shadow/manual until closeout proves them.
         return False, "yes_auto_paper_disabled"
 
     confidence = str(row.get("confidence") or "").lower()
