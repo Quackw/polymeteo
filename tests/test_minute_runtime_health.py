@@ -1385,6 +1385,62 @@ class MinuteRuntimeHealthTests(unittest.TestCase):
         city_incident = next(item for item in incidents if item["key"] == "city_publish:LFPG")
         self.assertEqual(city_incident["severity"], "info")
 
+    def test_satellite_partial_is_non_critical(self):
+        stations = self._stations()
+        bot_state = {
+            "startup_ts": 1_776_418_000.0,
+            "last_successful_cycle_at": "2026-04-17T09:30:00+00:00",
+            "runtime_cycle": {
+                "status": "success",
+                "started_at": "2026-04-17T09:29:30+00:00",
+                "finished_at": "2026-04-17T09:30:00+00:00",
+                "duration_sec": 30.0,
+                "updated_cities": list(stations),
+                "partial_cities": [],
+                "failed_cities": [],
+            },
+            "runtime_sources": {
+                "satellite": {
+                    "status": "partial",
+                    "last_attempt_at": "2026-04-17T09:30:00+00:00",
+                    "last_success_at": "2026-04-17T09:25:00+00:00",
+                    "last_error": "satellite radiation missing for some stations",
+                    "last_detail": "loaded=1",
+                    "consecutive_failures": 0,
+                    "stale_after_sec": 1800,
+                    "successful_cities": ["LTAC"],
+                    "failed_cities": ["LFPG"],
+                }
+            },
+        }
+
+        with patch.object(
+            mr,
+            "read_ltac_model_snapshot",
+            return_value={
+                "status": "success",
+                "publish_status": "published",
+                "prediction_timestamp": "2026-04-17T09:10:00+00:00",
+                "fallback_used": False,
+                "source_kind": "canonical_published_surface",
+            },
+        ), patch.object(mr, "_now_ts", return_value=1_776_418_200.0), patch.object(
+            mr,
+            "_now_iso",
+            return_value="2026-04-17T09:30:00+00:00",
+        ):
+            snapshot = mr.build_minute_runtime_snapshot(
+                stations=stations,
+                state=self._fresh_state_for(stations, last_success_at="2026-04-17T09:30:00+00:00"),
+                bot_state=bot_state,
+                network_health={"status": "ok", "degraded_lines": []},
+                poll_interval=60,
+            )
+
+        self.assertEqual(snapshot["overall_status"], "healthy")
+        self.assertEqual(snapshot["issues"]["partial_sources"], [])
+        self.assertIn("satellite", snapshot["issues"]["non_critical_source_issues"])
+
     def test_recovery_logged_once_for_non_critical_ltac(self):
         bot_state = {}
         calls = []

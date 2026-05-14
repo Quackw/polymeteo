@@ -42,6 +42,7 @@ NON_CRITICAL_SOURCES = {
     "metar_noaa",
     "metar_checkwx",
     "pws",
+    "satellite",
 }
 WATCHDOG_REPEAT_SEC = {
     "info": 3600,
