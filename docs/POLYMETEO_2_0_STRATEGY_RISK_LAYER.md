@@ -178,3 +178,23 @@ Text summary should stay short enough for Telegram: about 15-20 lines.
 Market price is never part of the weather core. Market data is only used after
 the weather probability/risk context exists, for comparison and strategy
 analysis.
+
+## Temperature Trajectory Rule
+
+This rule is mandatory for all NO/avoid and YES-ladder analysis. A bucket is not
+judged only by forecast center or market price; it is judged by the observed
+temperature path versus the remaining local-day heating window.
+
+- Fast morning warming can justify a next-bucket watch or YES-ladder shadow row.
+- Slow warming into midday makes the upper bucket dangerous.
+- Two or three flat observations suggest the peak is near.
+- After the peak, a falling temperature blocks the upper neighbor unless a fresh
+  official observation prints that next degree.
+- Stronger wind, clouds, or precipitation reduce heating and strengthen
+  anti-upper-neighbor / avoid logic.
+- Clear sun, weak wind, and early local time keep the next bucket alive.
+
+Operationally: if the market pays for `T+1` but the station trajectory only
+confirms `T`, the layer should prefer `avoid_yes` / `NO_candidate_shadow`. If
+the station physically touches `T+1` before the market catches up, the layer can
+emit a YES-ladder shadow candidate.

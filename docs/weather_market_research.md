@@ -1,11 +1,11 @@
 # Weather Market Research Layer
 
-- Input city-day dataset: `/Users/mac/Documents/Погода/data/weather_city_days.jsonl`
-- Output research dataset: `/Users/mac/Documents/Погода/data/weather_city_day_research.jsonl`
-- Total city-days: `2810`
-- Edge winners: `512`
-- Near-edge winners: `380`
-- Center winners: `498`
+- Input city-day dataset: `/Users/mac/Projects/polymeteo/data/weather_city_days.jsonl`
+- Output research dataset: `/Users/mac/Projects/polymeteo/data/weather_city_day_research.jsonl`
+- Total city-days: `2866`
+- Edge winners: `513`
+- Near-edge winners: `381`
+- Center winners: `504`
 
 ## Why This Layer Matters
 
@@ -15,10 +15,10 @@
 
 ## Winner Position
 
-- `inner`: `1383`
-- `edge`: `512`
-- `center`: `498`
-- `near_edge`: `380`
+- `inner`: `1431`
+- `edge`: `513`
+- `center`: `504`
+- `near_edge`: `381`
 - `unknown`: `37`
 
 ## Buckets Per Day
@@ -33,7 +33,7 @@
 - `8` buckets: `8`
 - `9` buckets: `433`
 - `10` buckets: `3`
-- `11` buckets: `1059`
+- `11` buckets: `1115`
 - `12` buckets: `2`
 - `13` buckets: `2`
 - `14` buckets: `19`
@@ -43,7 +43,7 @@
 
 ## Sources
 
-- `wunderground`: `2706`
+- `wunderground`: `2762`
 - `noaa`: `69`
 - `unknown`: `35`
 
@@ -57,18 +57,18 @@
 - `Buenos Aires`: `130`
 - `Seoul`: `130`
 - `Toronto`: `130`
+- `Wellington`: `111`
 - `Chicago`: `85`
 - `Miami`: `85`
 - `Ankara`: `83`
-- `Wellington`: `83`
 - `Paris`: `59`
 - `Sao Paulo`: `59`
+- `Busan`: `41`
 - `Munich`: `41`
 - `Lucknow`: `40`
 - `Tel Aviv`: `36`
 - `Tokyo`: `36`
 - `Shanghai`: `33`
-- `Singapore`: `33`
 
 ## Sample Edge / Near-Edge Days
 

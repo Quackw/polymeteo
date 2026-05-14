@@ -66,6 +66,13 @@ TARGETS: Dict[str, Target] = {
     "EFHK": Target("EFHK", "Helsinki Vantaa", "Europe/Helsinki", ("FI__ASOS", "FI_ASOS")),
     "LLBG": Target("LLBG", "Tel Aviv Ben Gurion", "Asia/Jerusalem", ("IL__ASOS", "IL_ASOS", "IS__ASOS", "IS_ASOS")),
     "NZWN": Target("NZWN", "Wellington", "Pacific/Auckland", ("NZ__ASOS", "NZ_ASOS")),
+    "VHHH": Target("VHHH", "Hong Kong International Airport", "Asia/Hong_Kong", ("HK__ASOS", "HK_ASOS")),
+    "KLGA": Target("KLGA", "New York LaGuardia", "America/New_York", ("NY_ASOS", "US__ASOS", "US_ASOS")),
+    "KLAX": Target("KLAX", "Los Angeles International", "America/Los_Angeles", ("CA_ASOS", "US__ASOS", "US_ASOS")),
+    "KSEA": Target("KSEA", "Seattle-Tacoma International", "America/Los_Angeles", ("WA_ASOS", "US__ASOS", "US_ASOS")),
+    "KAUS": Target("KAUS", "Austin-Bergstrom International", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
+    "KDAL": Target("KDAL", "Dallas Love Field", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
+    "LIMC": Target("LIMC", "Milan Malpensa", "Europe/Rome", ("IT__ASOS", "IT_ASOS")),
 }
 
 
@@ -348,7 +355,16 @@ def compile_outputs(target: Target) -> Tuple[int, int]:
     return len(hourly_rows), len(daily_rows)
 
 
-def run_backfill(targets: Sequence[str], start: date, end: date, delay_sec: float, jitter_sec: float, once: bool) -> None:
+def run_backfill(
+    targets: Sequence[str],
+    start: date,
+    end: date,
+    delay_sec: float,
+    jitter_sec: float,
+    once: bool,
+    *,
+    refresh_current_month: bool = False,
+) -> None:
     state = state_load()
     state.setdefault("targets", {})
     request_count = 0
@@ -360,7 +376,8 @@ def run_backfill(targets: Sequence[str], start: date, end: date, delay_sec: floa
             token = month_token(chunk_start)
             month_state = target_state["months"].get(token) or {}
             path = raw_month_path(target, chunk_start)
-            if month_state.get("status") == "done" and path.exists():
+            should_refresh = bool(refresh_current_month and token == month_token(month_start(end)))
+            if month_state.get("status") == "done" and path.exists() and not should_refresh:
                 continue
             try:
                 network, text = fetch_iem_month(target, chunk_start, chunk_end)
@@ -388,9 +405,10 @@ def run_backfill(targets: Sequence[str], start: date, end: date, delay_sec: floa
             if once:
                 log("once mode complete")
                 return
-            sleep_for = max(30.0, min(60.0, float(delay_sec) + random.uniform(0.0, float(jitter_sec))))
-            log(f"[rate-limit] sleeping {sleep_for:.1f}s before next monthly request")
-            time.sleep(sleep_for)
+            if delay_sec > 0 or jitter_sec > 0:
+                sleep_for = max(30.0, min(60.0, float(delay_sec) + random.uniform(0.0, float(jitter_sec))))
+                log(f"[rate-limit] sleeping {sleep_for:.1f}s before next monthly request")
+                time.sleep(sleep_for)
         hourly_count, daily_count = compile_outputs(target)
         target_state["compiled_at_utc"] = datetime.now(timezone.utc).isoformat()
         target_state["hourly_rows"] = hourly_count
@@ -411,10 +429,11 @@ def main() -> int:
     parser.add_argument("--targets", default="RJTT,RKSI,RKPK,ZGSZ,ZSPD,EPWA", help="Comma-separated ICAO list.")
     parser.add_argument("--start-date", default=None)
     parser.add_argument("--end-date", default=None)
-    parser.add_argument("--delay-sec", type=float, default=35.0)
+    parser.add_argument("--delay-sec", type=float, default=35.0, help="Seconds between monthly requests; 0 disables the pause for supervised backfills.")
     parser.add_argument("--jitter-sec", type=float, default=10.0)
     parser.add_argument("--state-path", default=None, help="Optional manifest path relative to project root.")
     parser.add_argument("--once", action="store_true", help="Fetch one pending month and exit.")
+    parser.add_argument("--refresh-current-month", action="store_true", help="Refetch the month containing --end-date even if state says it is done.")
     args = parser.parse_args()
 
     if args.state_path:
@@ -429,7 +448,7 @@ def main() -> int:
         raise SystemExit(f"Unsupported targets: {', '.join(unknown)}")
     RAW_ROOT.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    run_backfill(targets, start, end, args.delay_sec, args.jitter_sec, args.once)
+    run_backfill(targets, start, end, args.delay_sec, args.jitter_sec, args.once, refresh_current_month=bool(args.refresh_current_month))
     return 0
 
 

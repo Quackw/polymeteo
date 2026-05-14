@@ -24,6 +24,8 @@ YES leg:
 
 - model probability > YES market price by at least threshold.
 - `YES_ladder_hot` is a special shadow label from `forecast/no_avoid_engine_v2.py`: the observed max already touched the bucket and the market still prices it below the effective touched-bucket probability.
+- `YES_next_bucket_breakout` is the adjacent-bucket version: the station/proxy is pressing or has just touched the next whole degree before the market fully reprices. Helsinki EFHK May 12 is the reference case: `15°C` looked settled, then a late `16°C` proxy print created a short micro-ladder window before the market caught up.
+- If the touched bucket is not yet aligned with the settlement source, keep the candidate shadow/micro-only and carry a source-divergence warning.
 
 NO leg:
 

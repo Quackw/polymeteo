@@ -177,6 +177,22 @@ def _is_wellington_wind_cap(current: HourlyObservation) -> bool:
     )
 
 
+def _is_wellington_post_peak_cap_guard(current: HourlyObservation, previous_day_max: Optional[float]) -> bool:
+    if current.local_dt.hour < 15 or current.local_dt.hour > 17:
+        return False
+    if current.wind_speed_kt is None:
+        return False
+    strike = _next_integer_strike(current.temp_c)
+    if previous_day_max is not None and previous_day_max >= strike:
+        return False
+    wind_kmh = current.wind_speed_kt * KMH_PER_KT
+    return (
+        wind_kmh >= 25.0
+        and _is_northerly_or_nne(current.wind_dir_deg)
+        and current.cloud_cover_category in {"BKN", "OVC"}
+    )
+
+
 def _next_integer_strike(temp_c: float) -> float:
     return float(math.floor(float(temp_c)) + 1)
 
@@ -259,6 +275,47 @@ def replay_wind_cap(icao: str, hourly: list[HourlyObservation], daily: dict[str,
     return cards
 
 
+def replay_wellington_post_peak_cap_guard(
+    icao: str,
+    hourly: list[HourlyObservation],
+    daily: dict[str, float],
+    entry_price: float,
+) -> list[VirtualCard]:
+    cards: list[VirtualCard] = []
+    fired_dates: set[str] = set()
+    day_max_so_far: dict[str, float] = {}
+    for current in hourly:
+        previous_day_max = day_max_so_far.get(current.local_date)
+        day_max_so_far[current.local_date] = max(previous_day_max if previous_day_max is not None else current.temp_c, current.temp_c)
+        if current.local_date in fired_dates:
+            continue
+        if _is_wellington_post_peak_cap_guard(current, previous_day_max):
+            strike = _next_integer_strike(current.temp_c)
+            daily_tmax = daily.get(current.local_date)
+            win, pnl = _settle("BUY_NO", strike, daily_tmax, entry_price)
+            cards.append(
+                VirtualCard(
+                    strategy="Wellington Post-Peak Cap Guard",
+                    icao=icao,
+                    local_date=current.local_date,
+                    local_time=current.local_dt.strftime("%H:%M"),
+                    action="BUY_NO",
+                    strike=strike,
+                    entry_price=entry_price,
+                    current_temp=current.temp_c,
+                    daily_tmax=daily_tmax,
+                    win=win,
+                    pnl=pnl,
+                    reason=(
+                        "after 15:00 local: N/NNE wind >=25 km/h with BKN/OVC; "
+                        "skip if the next integer strike was already tagged earlier"
+                    ),
+                )
+            )
+            fired_dates.add(current.local_date)
+    return cards
+
+
 def _summarize(strategy_name: str, cards: list[VirtualCard], entry_price: float) -> dict[str, object]:
     settled = [card for card in cards if card.win is not None and card.pnl is not None]
     wins = sum(1 for card in settled if card.win)
@@ -294,6 +351,10 @@ def _format_card(card: VirtualCard) -> str:
 def _brutal_read(summary: dict[str, object]) -> str:
     strategy = str(summary["strategy"])
     losses = summary.get("loss_examples") or []
+    if strategy == "Wellington Post-Peak Cap Guard":
+        if not losses:
+            return "Clean guarded cap slice: post-peak cloud/wind cap held after the next integer had not yet been tagged."
+        return "Guard removes the early already-tagged failures, but remaining losses are late rebounds that still punch through the next integer."
     if strategy == "Wellington Wind Cap":
         if not losses:
             return "Clean cap filter in this archive slice: when it fired, N/NNE ventilation plus BKN/OVC usually killed the next integer breakout."
@@ -305,6 +366,13 @@ def _brutal_read(summary: dict[str, object]) -> str:
 
 def run_backtest(entry_price: float = DEFAULT_ENTRY_PRICE) -> list[dict[str, object]]:
     jobs = [
+        (
+            "NZWN",
+            "Wellington Post-Peak Cap Guard",
+            ANALYSIS_DIR / "NZWN_hourly_archive.csv",
+            ANALYSIS_DIR / "NZWN_daily_max_series.csv",
+            replay_wellington_post_peak_cap_guard,
+        ),
         (
             "NZWN",
             "Wellington Wind Cap",

@@ -24,6 +24,12 @@ AIRPORTS = {
     "UUWW": {"name": "Moscow (Vnukovo) 🇷🇺",  "lat": 55.5953, "lon": 37.2617, "radius_deg": 0.7},
     "LLBG": {"name": "Tel Aviv (Ben Gurion) 🇮🇱", "lat": 32.0055, "lon": 34.8854, "radius_deg": 0.5},
     "LTFM": {"name": "Istanbul (New Airport) 🇹🇷", "lat": 41.2753, "lon": 28.7519, "radius_deg": 0.7},
+    "RKPK": {"name": "Busan (Gimhae) 🇰🇷", "lat": 35.1795, "lon": 128.9382, "radius_deg": 1.0},
+    "NZWN": {"name": "Wellington (International) 🇳🇿", "lat": -41.3272, "lon": 174.8053, "radius_deg": 2.0},
+    "HKO":  {"name": "Hong Kong Observatory / urban HKO 🇭🇰", "lat": 22.3022, "lon": 114.1742, "radius_deg": 0.7},
+    "KLGA": {"name": "NYC LaGuardia 🇺🇸", "lat": 40.7769, "lon": -73.8740, "radius_deg": 0.6},
+    "KLAX": {"name": "Los Angeles LAX 🇺🇸", "lat": 33.9425, "lon": -118.4081, "radius_deg": 0.8},
+    "KSEA": {"name": "Seattle Sea-Tac 🇺🇸", "lat": 47.4502, "lon": -122.3088, "radius_deg": 0.8},
 }
 
 def fetch(url, timeout=15):

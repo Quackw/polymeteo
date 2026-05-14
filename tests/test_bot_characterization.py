@@ -231,6 +231,54 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertEqual(cfg["nearby_radius_deg"], 1.0)
         self.assertTrue(cfg.get("shadow_mode"))
 
+    def test_hong_kong_is_hko_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["HKO"]
+
+        self.assertTrue(pm.is_telegram_active_icao("HKO"))
+        self.assertFalse(pm.is_telegram_alert_icao("HKO"))
+        self.assertEqual(cfg["polymarket_city"], "hong-kong")
+        self.assertEqual(cfg["timezone"], "Asia/Hong_Kong")
+        self.assertEqual(cfg["cmd"], "hko")
+        self.assertEqual(cfg["support_hourly_icao"], "VHHH")
+        self.assertEqual(cfg["settlement_daily_id"], "HKO")
+        self.assertTrue(cfg.get("shadow_mode"))
+
+    def test_nyc_is_klga_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["KLGA"]
+
+        self.assertTrue(pm.is_telegram_active_icao("KLGA"))
+        self.assertFalse(pm.is_telegram_alert_icao("KLGA"))
+        self.assertEqual(cfg["polymarket_city"], "nyc")
+        self.assertEqual(cfg["timezone"], "America/New_York")
+        self.assertEqual(cfg["cmd"], "nyc")
+        self.assertEqual(cfg["wu_location"], "KLGA:9:US")
+        self.assertIn("KLGA", cfg["source_url"])
+        self.assertTrue(cfg.get("shadow_mode"))
+
+    def test_los_angeles_is_klax_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["KLAX"]
+
+        self.assertTrue(pm.is_telegram_active_icao("KLAX"))
+        self.assertFalse(pm.is_telegram_alert_icao("KLAX"))
+        self.assertEqual(cfg["polymarket_city"], "los-angeles")
+        self.assertEqual(cfg["timezone"], "America/Los_Angeles")
+        self.assertEqual(cfg["cmd"], "la")
+        self.assertEqual(cfg["wu_location"], "KLAX:9:US")
+        self.assertIn("KLAX", cfg["source_url"])
+        self.assertTrue(cfg.get("shadow_mode"))
+
+    def test_seattle_is_ksea_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["KSEA"]
+
+        self.assertTrue(pm.is_telegram_active_icao("KSEA"))
+        self.assertFalse(pm.is_telegram_alert_icao("KSEA"))
+        self.assertEqual(cfg["polymarket_city"], "seattle")
+        self.assertEqual(cfg["timezone"], "America/Los_Angeles")
+        self.assertEqual(cfg["cmd"], "sea")
+        self.assertEqual(cfg["wu_location"], "KSEA:9:US")
+        self.assertIn("KSEA", cfg["source_url"])
+        self.assertTrue(cfg.get("shadow_mode"))
+
     def test_station_timezone_mapping_covers_active_and_asian_expansion(self):
         for icao in pm.iter_ui_icaos():
             self.assertIn(icao, pm.ICAO_TIMEZONES)
@@ -239,9 +287,16 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertEqual(pm.ICAO_TIMEZONES["RJTT"], "Asia/Tokyo")
         self.assertEqual(pm.ICAO_TIMEZONES["RKSI"], "Asia/Seoul")
         self.assertEqual(pm.ICAO_TIMEZONES["RKPK"], "Asia/Seoul")
+        self.assertEqual(pm.ICAO_TIMEZONES["HKO"], "Asia/Hong_Kong")
+        self.assertEqual(pm.ICAO_TIMEZONES["KLGA"], "America/New_York")
+        self.assertEqual(pm.ICAO_TIMEZONES["KLAX"], "America/Los_Angeles")
+        self.assertEqual(pm.ICAO_TIMEZONES["KSEA"], "America/Los_Angeles")
+        self.assertEqual(pm.ICAO_TIMEZONES["KAUS"], "America/Chicago")
+        self.assertEqual(pm.ICAO_TIMEZONES["KDAL"], "America/Chicago")
+        self.assertEqual(pm.ICAO_TIMEZONES["LIMC"], "Europe/Rome")
         self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
 
-    def test_telegram_active_roster_keeps_all_15_city_buttons(self):
+    def test_telegram_active_roster_keeps_all_22_city_buttons(self):
         expected = (
             "LLBG",
             "LTFM",
@@ -252,6 +307,13 @@ class BotCharacterizationTests(unittest.TestCase):
             "RJTT",
             "RKSI",
             "RKPK",
+            "HKO",
+            "KLGA",
+            "KLAX",
+            "KSEA",
+            "KAUS",
+            "KDAL",
+            "LIMC",
             "EDDM",
             "LFPG",
             "EPWA",
@@ -262,14 +324,14 @@ class BotCharacterizationTests(unittest.TestCase):
 
         self.assertEqual(pm.TELEGRAM_ACTIVE_ICAOS, expected)
         self.assertEqual(tuple(pm.iter_ui_icaos()), expected)
-        self.assertEqual(len(pm.build_inline_city_rows()), 8)
+        self.assertEqual(len(pm.build_inline_city_rows()), 11)
         city_buttons = [
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Tokyo", "Seoul", "Busan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Tokyo", "Seoul", "Busan", "Hong Kong", "NYC", "LA", "Seattle", "Austin", "Dallas", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki"))
         ]
-        self.assertEqual(len(city_buttons), 15)
+        self.assertEqual(len(city_buttons), 22)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)
@@ -856,6 +918,18 @@ class BotCharacterizationTests(unittest.TestCase):
                 pm._quant_memory_context(icao, current_temp=18.0, target_strike=20.0),
                 icao,
             )
+
+    def test_backtest_snapshot_rows_cover_new_shadow_roster(self):
+        for icao in ("KAUS", "KDAL", "LIMC"):
+            with self.subTest(icao=icao):
+                row = pm.build_backtest_snapshot_row(icao)
+                self.assertEqual(row["icao"], icao)
+                self.assertEqual(row["local_date"], pm.get_station_local_day(icao)[0])
+                self.assertTrue(row["city"])
+                self.assertIn("signals", row)
+                self.assertIn("forecast", row)
+                self.assertIn("observed", row)
+                self.assertIn("market", row)
 
     def test_tier_one_quant_memory_zero_sample_is_visible_and_no_trade(self):
         original_state = pm.state.get("LTFM")

@@ -78,6 +78,10 @@ from project_config import (
     TELEGRAM_BOT_TOKEN,
     TELEGRAM_CHAT_ID,
     TELEGRAM_LISTENER_ENABLED,
+    SERVER_SAFE_COLLECTOR_ONLY,
+    SERVER_SAFE_DISABLE_STRATEGY_SURFACES,
+    SERVER_SAFE_HIDE_CITY_LIST,
+    SERVER_SAFE_MODE,
     WU_API_KEY,
     get_env,
     get_env_bool,
@@ -90,7 +94,11 @@ from project_runtime import (
     send_telegram,
     telegram_request,
 )
-from project_dry_run_recorder import record_trade_feed_dry_run
+if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    def record_trade_feed_dry_run(*_args, **_kwargs):
+        return {"status": "disabled", "reason": "server_safe_collector_only"}
+else:
+    from project_dry_run_recorder import record_trade_feed_dry_run
 from project_micro_live_entries import (
     append_micro_entry,
     format_micro_entry_confirmation,
@@ -114,7 +122,15 @@ OPERATOR_LESSON_LONDON_CLOUD_CAP_NOTE = (
     "сломали высокий morning anchor; верхние страйки нужно резать, если day_max "
     "сильно отстаёт от forecast."
 )
-from project_trade_feed import export_trade_feed
+if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    def export_trade_feed(*_args, **_kwargs):
+        return {
+            "status": "disabled",
+            "reason": "server_safe_collector_only",
+            "entries": [],
+        }
+else:
+    from project_trade_feed import export_trade_feed
 from project_resolution_guard import build_resolution_guard
 from forecast.project_historical_hint import build_historical_hint_summary
 from project_hot_market_alerts import (
@@ -126,7 +142,11 @@ from forecast.project_model_signal import build_model_signal_summary
 from forecast.project_range_hint import build_range_hint
 from forecast.herbie_model_voice import model_voice_context_for
 from forecast.herbie_risk_filter import risk_context_for as herbie_risk_context_for
-from forecast.today_strategy_desk import desk_context_for as today_strategy_desk_context_for
+if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    def today_strategy_desk_context_for(*_args, **_kwargs):
+        return {"mode": "server_safe_redacted"}
+else:
+    from forecast.today_strategy_desk import desk_context_for as today_strategy_desk_context_for
 from forecast.normal_bucket_probabilities import (
     bucket_probabilities_for_exact_strike,
     load_normal_error_calibration,
@@ -208,11 +228,36 @@ from project_explanations import (
     build_tomorrow_key_factors,
 )
 from forecast.project_tomorrow_narrative import build_tomorrow_narrative
-from project_paris_tmin_telegram import build_paris_tmin_telegram_card
+if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    def build_paris_tmin_telegram_card(*_args, **_kwargs):
+        return "Server-safe collector: market cards disabled."
+else:
+    from project_paris_tmin_telegram import build_paris_tmin_telegram_card
 from project_station_consensus import compute_station_consensus
 from project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history
 from monitoring.alignment_metrics import AlignmentMonitor
-from trading.decision_interface import TradingDecisionEngine, write_trading_consensus_dashboard
+if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    class _ServerSafeTradingDecision:
+        def to_snapshot(self):
+            return {
+                "action": "disabled",
+                "reason_codes": ["server_safe_collector_only"],
+            }
+
+    class TradingDecisionEngine:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def decide(self, *_args, **_kwargs):
+            return _ServerSafeTradingDecision()
+
+        def log_decision(self, *_args, **_kwargs):
+            return None
+
+    def write_trading_consensus_dashboard(*_args, **_kwargs):
+        return None
+else:
+    from trading.decision_interface import TradingDecisionEngine, write_trading_consensus_dashboard
 from bot_route_maps import (
     COMMAND_TO_ICAO,
     REPLY_BTN,
@@ -279,15 +324,37 @@ from text_formatters import (
     format_temperature_sources_line,
 )
 from forecast.project_regimes import compute_weather_regime
-from project_trading import (
-    compute_contract_edge,
-    compute_late_day_boundary_risk,
-    compute_market_edge_signal,
-    compute_temperature_market_opportunities,
-    compute_trade_decision,
-    parse_contract_key,
-    summarize_market_alignment,
-)
+if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    def parse_contract_key(value):
+        return str(value or "")
+
+    def compute_contract_edge(*_args, **_kwargs):
+        return {"edge_pct": 0.0, "contract_label": "", "server_safe_redacted": True}
+
+    def compute_late_day_boundary_risk(*_args, **_kwargs):
+        return {"status": "redacted", "server_safe_redacted": True}
+
+    def compute_market_edge_signal(*_args, **_kwargs):
+        return {"status": "redacted", "server_safe_redacted": True}
+
+    def compute_temperature_market_opportunities(*_args, **_kwargs):
+        return {"items": [], "server_safe_redacted": True}
+
+    def compute_trade_decision(*_args, **_kwargs):
+        return {"decision": "NO_TRADE", "reason": "server_safe_collector_only", "score": 0.0}
+
+    def summarize_market_alignment(*_args, **_kwargs):
+        return {"status": "redacted", "server_safe_redacted": True}
+else:
+    from project_trading import (
+        compute_contract_edge,
+        compute_late_day_boundary_risk,
+        compute_market_edge_signal,
+        compute_temperature_market_opportunities,
+        compute_trade_decision,
+        parse_contract_key,
+        summarize_market_alignment,
+    )
 try:
     from scripts.quant_memory_core import (
         STATION_PROFILES as QUANT_MEMORY_STATION_PROFILES,
@@ -304,13 +371,18 @@ except Exception:
 
     def simulate_monte_carlo_lite(**_kwargs):
         return {"available": False, "method": "monte_carlo_lite_unavailable"}
-from project_manual_trading_operator_console import log_operator_shadow_trade
+if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    def log_operator_shadow_trade(*_args, **_kwargs):
+        return {"status": "disabled", "reason": "server_safe_collector_only"}
+else:
+    from project_manual_trading_operator_console import log_operator_shadow_trade
 
 # ─────────────────────────────────────────────────────────
 # THREADING
 # ─────────────────────────────────────────────────────────
 _stats_log_lock = threading.Lock()
 _backtest_snapshot_lock = threading.Lock()
+_day_state_save_lock = threading.Lock()
 
 # ─────────────────────────────────────────────────────────
 # НАСТРОЙКИ
@@ -522,6 +594,189 @@ STATIONS = {
         "shadow_note":      "Busan/RKPK is a coastal airport onboarding city; Telegram trade alerts remain gated.",
         "volatility_note": "МОРСКОЙ РЕЖИМ: Gimhae/RKPK может быстро упираться в бриз, облака и влажную морскую массу.",
     },
+    "HKO": {
+        "name":       "Hong Kong 🇭🇰",
+        "cmd":        "hko",
+        "source":     "Hong Kong Observatory Daily Extract",
+        "source_url": "https://www.weather.gov.hk/en/cis/climat.htm",
+        "resolution_note": "🟡 Shadow-only: Polymarket resolves Hong Kong on HKO Daily Extract Absolute Daily Max; VHHH/HKA is support only.",
+        "settlement_daily_id": "HKO",
+        "support_hourly_icao": "VHHH",
+        "support_airport": "VHHH",
+        "lat": 22.3022, "lon": 114.1742,
+        "tz": "Asia/Hong_Kong",
+        "utc_offset": 8,
+        "peak_local": 14,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/VHHH.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/VHHH.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=VHHH&format=json",
+        "alert_thresholds": [20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5],
+        "polymarket_city": "hong-kong",
+        "nearby_radius_deg": 0.7,
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (240, 310),
+        "wind_cold_range":  (300, 60),
+        "uhi_correction":   1.2,
+        "shadow_mode":      True,
+        "shadow_note":      "Hong Kong/HKO is onboarded for source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "HKO URBAN SOURCE: settlement is urban Observatory Daily Extract; VHHH/HKA airport readings can diverge and must stay support-only.",
+    },
+    "KLGA": {
+        "name":       "NYC / LaGuardia 🇺🇸",
+        "cmd":        "nyc",
+        "source":     "Weather Underground (KLGA)",
+        "source_url": "https://www.wunderground.com/history/daily/us/ny/new-york-city/KLGA",
+        "resolution_note": "🟡 Shadow-only: Polymarket NYC resolves on WU LaGuardia/KLGA whole-degree Fahrenheit history.",
+        "wu_location": "KLGA:9:US",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 40.7769, "lon": -73.8740,
+        "tz": "America/New_York",
+        "utc_offset": -4,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KLGA.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/KLGA.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=KLGA&format=json",
+        "alert_thresholds": [-5.5, -4.5, -3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5],
+        "polymarket_city": "nyc",
+        "nearby_radius_deg": 0.6,
+        "wind_south_range": (140, 230),
+        "wind_west_range":  (240, 320),
+        "wind_cold_range":  (290, 70),
+        "uhi_correction":   0.8,
+        "shadow_mode":      True,
+        "shadow_note":      "NYC/KLGA is onboarded for Americas-window source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "NYC WINDOW: evening/night Kyiv coverage; KLGA sea-breeze, Hudson/East River flow, and urban heat can move late-day buckets.",
+    },
+    "KLAX": {
+        "name":       "Los Angeles / LAX 🇺🇸",
+        "cmd":        "la",
+        "source":     "Weather Underground (KLAX)",
+        "source_url": "https://www.wunderground.com/history/daily/us/ca/los-angeles/KLAX",
+        "resolution_note": "🟡 Shadow-only: Polymarket Los Angeles resolves on WU Los Angeles International/KLAX whole-degree Fahrenheit history.",
+        "wu_location": "KLAX:9:US",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 33.9425, "lon": -118.4081,
+        "tz": "America/Los_Angeles",
+        "utc_offset": -7,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KLAX.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/KLAX.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=KLAX&format=json",
+        "alert_thresholds": [-0.5, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5, 37.5, 38.5, 39.5, 40.5],
+        "polymarket_city": "los-angeles",
+        "nearby_radius_deg": 0.8,
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (230, 310),
+        "wind_cold_range":  (240, 330),
+        "uhi_correction":   0.3,
+        "shadow_mode":      True,
+        "shadow_note":      "Los Angeles/KLAX is onboarded for late-night Kyiv source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "PACIFIC NIGHT WINDOW: LA/KLAX is driven by marine layer, onshore flow, clearing timing, and basin-valley heat divergence.",
+    },
+    "KSEA": {
+        "name":       "Seattle / Sea-Tac 🇺🇸",
+        "cmd":        "sea",
+        "source":     "Weather Underground (KSEA)",
+        "source_url": "https://www.wunderground.com/history/daily/us/wa/seatac/KSEA",
+        "resolution_note": "🟡 Shadow-only: Polymarket Seattle resolves on WU Seattle-Tacoma/KSEA whole-degree Fahrenheit history.",
+        "wu_location": "KSEA:9:US",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 47.4502, "lon": -122.3088,
+        "tz": "America/Los_Angeles",
+        "utc_offset": -7,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KSEA.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/KSEA.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=KSEA&format=json",
+        "alert_thresholds": [-10.5, -9.5, -8.5, -7.5, -6.5, -5.5, -4.5, -3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5],
+        "polymarket_city": "seattle",
+        "nearby_radius_deg": 0.8,
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (230, 315),
+        "wind_cold_range":  (220, 330),
+        "uhi_correction":   0.2,
+        "shadow_mode":      True,
+        "shadow_note":      "Seattle/KSEA is onboarded for Pacific night-window source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "PACIFIC NIGHT WINDOW: Seattle/KSEA is driven by marine push, low clouds, rain timing, and Puget Sound convergence.",
+    },
+    "KAUS": {
+        "name":       "Austin / Bergstrom 🇺🇸",
+        "cmd":        "aus",
+        "source":     "Weather Underground (KAUS)",
+        "source_url": "https://www.wunderground.com/history/daily/us/tx/austin/KAUS",
+        "resolution_note": "🟡 Shadow-only: Polymarket Austin resolves on WU Austin-Bergstrom/KAUS whole-degree Fahrenheit history.",
+        "wu_location": "KAUS:9:US",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 30.1945, "lon": -97.6699,
+        "tz": "America/Chicago",
+        "utc_offset": -5,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KAUS.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/KAUS.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=KAUS&format=json",
+        "alert_thresholds": [45.5, 47.5, 49.5, 51.5, 53.5, 55.5, 57.5, 59.5, 61.5, 63.5, 65.5, 67.5, 69.5, 71.5, 73.5, 75.5, 77.5, 79.5, 81.5, 83.5, 85.5, 87.5, 89.5, 91.5, 93.5, 95.5, 97.5, 99.5],
+        "polymarket_city": "austin",
+        "nearby_radius_deg": 0.8,
+        "wind_south_range": (140, 230),
+        "wind_west_range":  (230, 315),
+        "wind_cold_range":  (300, 60),
+        "uhi_correction":   0.4,
+        "shadow_mode":      True,
+        "shadow_note":      "Austin/KAUS is onboarded for Central-US night-window source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "CENTRAL TEXAS WINDOW: Austin/KAUS is driven by dryline/cloud timing, southerly Gulf return flow, and convective outflow boundaries.",
+    },
+    "KDAL": {
+        "name":       "Dallas / Love Field 🇺🇸",
+        "cmd":        "dal",
+        "source":     "Weather Underground (KDAL)",
+        "source_url": "https://www.wunderground.com/history/daily/us/tx/dallas/KDAL",
+        "resolution_note": "🟡 Shadow-only: Polymarket Dallas resolves on WU Dallas Love Field/KDAL whole-degree Fahrenheit history.",
+        "wu_location": "KDAL:9:US",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 32.8471, "lon": -96.8518,
+        "tz": "America/Chicago",
+        "utc_offset": -5,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KDAL.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/KDAL.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=KDAL&format=json",
+        "alert_thresholds": [45.5, 47.5, 49.5, 51.5, 53.5, 55.5, 57.5, 59.5, 61.5, 63.5, 65.5, 67.5, 69.5, 71.5, 73.5, 75.5, 77.5, 79.5, 81.5, 83.5, 85.5, 87.5, 89.5, 91.5, 93.5, 95.5, 97.5, 99.5],
+        "polymarket_city": "dallas",
+        "nearby_radius_deg": 0.8,
+        "wind_south_range": (140, 230),
+        "wind_west_range":  (230, 315),
+        "wind_cold_range":  (300, 70),
+        "uhi_correction":   0.5,
+        "shadow_mode":      True,
+        "shadow_note":      "Dallas/KDAL is onboarded for Central-US night-window source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "NORTH TEXAS WINDOW: Dallas/KDAL is driven by dryline position, Gulf moisture, cloud debris, and thunderstorm/outflow timing.",
+    },
+    "LIMC": {
+        "name":       "Milan / Malpensa 🇮🇹",
+        "cmd":        "mil",
+        "source":     "Weather Underground (LIMC)",
+        "source_url": "https://www.wunderground.com/history/daily/it/milan/LIMC",
+        "resolution_note": "🟡 Shadow-only: recent Polymarket Milan pages point to Malpensa/LIMC, but older source hints mention Linate/LIML; keep source-conflict review before trading.",
+        "wu_location": "LIMC:9:IT",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 45.6306, "lon": 8.7281,
+        "tz": "Europe/Rome",
+        "utc_offset": 2,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/LIMC.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/LIMC.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=LIMC&format=json",
+        "alert_thresholds": [-5.5, -4.5, -3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5, 37.5, 38.5, 39.5, 40.5],
+        "polymarket_city": "milan",
+        "nearby_radius_deg": 0.8,
+        "wind_south_range": (120, 220),
+        "wind_west_range":  (230, 315),
+        "wind_cold_range":  (315, 90),
+        "uhi_correction":   0.2,
+        "shadow_mode":      True,
+        "shadow_note":      "Milan/LIMC is onboarded for Europe-day source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "PO VALLEY WINDOW: Milan/Malpensa is driven by Alpine foehn, low-cloud/fog burnoff, thunderstorms, and airport-vs-city gradients.",
+    },
     "EDDM": {
         "name":       "Munich 🇩🇪",
         "cmd":        "muc",
@@ -717,6 +972,13 @@ TELEGRAM_ACTIVE_ICAOS = (
     "RJTT",  # Tokyo
     "RKSI",  # Seoul: shadow-only onboarding, no trade alerts.
     "RKPK",  # Busan: shadow-only onboarding, no trade alerts.
+    "HKO",   # Hong Kong: active local shadow collection, no trade alerts.
+    "KLGA",  # NYC: Americas-window shadow collection, no trade alerts.
+    "KLAX",  # Los Angeles: Pacific night-window shadow collection, no trade alerts.
+    "KSEA",  # Seattle: Pacific night-window shadow collection, no trade alerts.
+    "KAUS",  # Austin: Central-US night-window shadow collection, no trade alerts.
+    "KDAL",  # Dallas: Central-US night-window shadow collection, no trade alerts.
+    "LIMC",  # Milan: Europe-day shadow collection, no trade alerts.
     "EDDM",  # Munich
     "LFPG",  # Paris
     "EPWA",  # Warsaw
@@ -742,6 +1004,13 @@ UI_CITY_LABELS = {
     "RJTT": "🇯🇵 Tokyo",
     "RKSI": "🇰🇷 Seoul",
     "RKPK": "🇰🇷 Busan",
+    "HKO": "🇭🇰 Hong Kong",
+    "KLGA": "🇺🇸 NYC",
+    "KLAX": "🇺🇸 LA",
+    "KSEA": "🇺🇸 Seattle",
+    "KAUS": "🇺🇸 Austin",
+    "KDAL": "🇺🇸 Dallas",
+    "LIMC": "🇮🇹 Milan",
     "EDDM": "🇩🇪 Munich",
     "LFPG": "🇫🇷 Paris",
     "EPWA": "🇵🇱 Warsaw",
@@ -757,6 +1026,24 @@ def iter_ui_icaos():
     return [icao for icao in UI_VISIBLE_ICAOS if icao in STATIONS]
 
 
+def public_station_label(icao):
+    code = str(icao or "").upper()
+    if SERVER_SAFE_HIDE_CITY_LIST:
+        try:
+            index = list(STATIONS).index(code) + 1
+        except ValueError:
+            return "Station"
+        return f"Station {index:02d}"
+    return UI_CITY_LABELS.get(code, STATIONS.get(code, {}).get("name", code))
+
+
+def public_station_name(icao):
+    code = str(icao or "").upper()
+    if SERVER_SAFE_HIDE_CITY_LIST:
+        return public_station_label(code)
+    return STATIONS.get(code, {}).get("name", code)
+
+
 def is_telegram_active_icao(icao):
     return str(icao or "").upper() in TELEGRAM_ACTIVE_ICAO_SET
 
@@ -767,9 +1054,9 @@ def is_telegram_alert_icao(icao):
 
 def build_telegram_city_pause_notice(icao):
     cfg = STATIONS.get(icao, {"name": icao})
-    active_cities = ", ".join(UI_CITY_LABELS.get(code, STATIONS[code]["name"]) for code in iter_ui_icaos())
+    active_cities = ", ".join(public_station_label(code) for code in iter_ui_icaos())
     return (
-        f"⏸ <b>{cfg['name']}</b> временно убран из Telegram-режима.\n"
+        f"⏸ <b>{public_station_name(icao)}</b> временно убран из Telegram-режима.\n"
         "Сбор данных и статистика по городу продолжаются в фоне.\n"
         f"В Telegram сейчас работаем только с: <b>{active_cities}</b>."
     )
@@ -783,11 +1070,13 @@ def send_city_tg(icao, msg, chat_id=None):
 
 
 def build_reply_keyboard_rows():
+    if SERVER_SAFE_COLLECTOR_ONLY:
+        return [[{"text": "📡 Collector status"}, {"text": "🔄 Refresh"}], [{"text": "➖ Скрыть меню"}]]
     rows = [[{"text": "🌅 Брифинг"}, {"text": "⏱ Окна"}]]
-    rows.append([{"text": "🌍 All active cities"}])
+    rows.append([{"text": "🌍 Active collectors" if SERVER_SAFE_HIDE_CITY_LIST else "🌍 All active cities"}])
     current_row = []
     for icao in iter_ui_icaos():
-        current_row.append({"text": UI_CITY_LABELS.get(icao, STATIONS[icao]["name"])})
+        current_row.append({"text": public_station_label(icao)})
         if len(current_row) == 2:
             rows.append(current_row)
             current_row = []
@@ -805,13 +1094,15 @@ def build_reply_keyboard_rows():
 
 
 def build_inline_city_rows(prefix=""):
+    if SERVER_SAFE_COLLECTOR_ONLY:
+        return []
     rows = []
     current_row = []
     for icao in iter_ui_icaos():
         cfg = STATIONS[icao]
         current_row.append(
             {
-                "text": UI_CITY_LABELS.get(icao, cfg["name"]),
+                "text": public_station_label(icao),
                 "callback_data": f"{prefix}{cfg['cmd']}",
             }
         )
@@ -1075,6 +1366,40 @@ def detect_outlier_models(model_maxes, icao=None):
     if len(model_maxes) < 3:
         confidence -= 10
     confidence = max(40, min(100, confidence))  # bounds: 40-100%
+
+    if SERVER_SAFE_COLLECTOR_ONLY:
+        signal_payload = {
+            "decision": "COLLECTOR_ONLY",
+            "decision_reason": "server_safe_mode_redacted",
+            "decision_score": None,
+            "edge_pct": None,
+            "contract_label": None,
+            "last_signal": {},
+            "best_signal": {},
+        }
+        city_label = public_station_label(icao)
+    else:
+        signal_payload = {
+            "decision": (st.get("last_decision_info") or {}).get("decision"),
+            "decision_reason": (st.get("last_decision_info") or {}).get("reason"),
+            "decision_score": _safe_round((st.get("last_decision_info") or {}).get("score"), 3),
+            "anti_upper_neighbor_guard_active": bool((st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_active")),
+            "anti_upper_neighbor_guard_level": (st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_level"),
+            "anti_upper_neighbor_guard_reason": (st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_reason"),
+            "contract_position": (st.get("last_decision_info") or {}).get("contract_position"),
+            "edge_pct": _safe_round((st.get("last_edge_info") or {}).get("edge_pct"), 4),
+            "contract_label": (st.get("last_edge_info") or {}).get("contract_label"),
+            "anomaly_rarity": (st.get("last_anomaly_info") or {}).get("rarity"),
+            "consensus_status": (st.get("last_consensus_info") or {}).get("status"),
+            "consensus_score": _safe_round((st.get("last_consensus_info") or {}).get("score"), 3),
+            "nowcast_status": (st.get("last_nowcast_info") or {}).get("status"),
+            "boundary_risk_status": (st.get("last_boundary_risk_info") or {}).get("status"),
+            "day_state": (st.get("last_day_state_info") or {}).get("state"),
+            "day_state_bias": (st.get("last_day_state_info") or {}).get("trading_bias"),
+            "last_signal": snapshot,
+            "best_signal": best_snapshot,
+        }
+        city_label = cfg.get("name")
 
     return {
         "reliable_forecast": reliable_forecast,
@@ -1454,79 +1779,81 @@ def _apply_saved_day_max_floor_to_state(icao, local_date=None):
 def save_day_state():
     """Сохраняет текущий day_max каждого города с датой — переживает рестарт."""
     try:
-        data = {}
-        for icao in STATIONS:
-            source_qc_info = state[icao].get("last_source_qc_info")
-            if isinstance(source_qc_info, dict):
-                source_qc_info = dict(source_qc_info)
-                model_maxes = state[icao].get("model_maxes") if isinstance(state[icao].get("model_maxes"), dict) else {}
-                valid_model_names = []
-                for model_name, model_value in model_maxes.items():
-                    try:
-                        if model_value is not None:
-                            float(model_value)
-                            valid_model_names.append(str(model_name))
-                    except Exception:
-                        continue
-                primary_forecast_loaded = state[icao].get("forecast_full") is not None
-                ensemble_loaded = bool(valid_model_names or state[icao].get("model_max_avg") is not None)
-                source_qc_info["primary_forecast_loaded"] = bool(primary_forecast_loaded)
-                source_qc_info["ensemble_loaded"] = bool(ensemble_loaded)
-                source_qc_info["forecast_loaded"] = bool(primary_forecast_loaded or ensemble_loaded)
-                source_qc_info["model_count"] = len(valid_model_names)
-                source_qc_info["model_names"] = sorted(valid_model_names)
-                source_qc_info["wu_present"] = state[icao].get("wu_temp") is not None
-                source_qc_info["pws_present"] = state[icao].get("pws_temp") is not None
-                if ensemble_loaded:
-                    stale_flags = [
-                        flag
-                        for flag in (source_qc_info.get("stale_flags") or [])
-                        if flag != "forecast_age_unknown"
-                    ]
-                    if state[icao].get("model_cycle_updated_at") is not None:
-                        stale_flags = [flag for flag in stale_flags if flag != "model_cycle_age_unknown"]
-                    source_qc_info["stale_flags"] = sorted(set(stale_flags))
-                state[icao]["last_source_qc_info"] = source_qc_info
-            dm   = state[icao].get("day_max")
-            date = state[icao].get("day_state_date")
-            if date is not None:
-                data[icao] = {
-                    "day_max": dm,
-                    "date": date,
-                    "day_max_time_local": state[icao].get("day_max_time_local"),
-                    "day_max_hour_local": state[icao].get("day_max_hour_local"),
-                    "peak_lock_first_local": state[icao].get("peak_lock_first_local"),
-                    "peak_lock_first_hour_local": state[icao].get("peak_lock_first_hour_local"),
-                    "day_max_time_unknown": state[icao].get("day_max_time_unknown", False),
-                    "last_good_metar": state[icao].get("last_good_metar"),
-                    "last_good_metar_raw": state[icao].get("last_good_metar_raw"),
-                    "last_good_metar_source": state[icao].get("last_good_metar_source"),
-                    "last_good_metar_at": state[icao].get("last_good_metar_at"),
-                    "last_day_state_info": state[icao].get("last_day_state_info"),
-                    "last_time_of_day_info": state[icao].get("last_time_of_day_info"),
-                    "last_source_qc_info": source_qc_info,
-                    "last_source_reliability_info": state[icao].get("last_source_reliability_info"),
-                    "last_max_alert_time": state[icao].get("last_max_alert_time", 0),
-                    "last_max_alert_key": state[icao].get("last_max_alert_key"),
-                    "last_max_alert_temp": state[icao].get("last_max_alert_temp"),
-                    "model_max_avg": state[icao].get("model_max_avg"),
-                    "model_max_range": state[icao].get("model_max_range"),
-                    "model_maxes": state[icao].get("model_maxes"),
-                    "model_maxes_tomorrow": state[icao].get("model_maxes_tomorrow"),
-                    "model_maxes_by_day": state[icao].get("model_maxes_by_day"),
-                    "model_cycle_updated_at": state[icao].get("model_cycle_updated_at"),
-                    "verification_counters": state[icao].get("verification_counters"),
-                    "last_verification_row_id": state[icao].get("last_verification_row_id"),
-                    "last_verification_date": state[icao].get("last_verification_date"),
-                }
-        data = _merge_saved_day_max_floor(data)
-        _update_day_max_floor_file(data)
-        safe_data = _json_safe(data)
-        tmp_file = str(DAY_STATE_FILE) + ".tmp"
-        with open(tmp_file, "w", encoding="utf-8") as f:
-            json.dump(safe_data, f, ensure_ascii=False, sort_keys=True)
-            f.write("\n")
-        os.replace(tmp_file, DAY_STATE_FILE)
+        with _day_state_save_lock:
+            data = {}
+            for icao in STATIONS:
+                source_qc_info = state[icao].get("last_source_qc_info")
+                if isinstance(source_qc_info, dict):
+                    source_qc_info = dict(source_qc_info)
+                    model_maxes = state[icao].get("model_maxes") if isinstance(state[icao].get("model_maxes"), dict) else {}
+                    valid_model_names = []
+                    for model_name, model_value in model_maxes.items():
+                        try:
+                            if model_value is not None:
+                                float(model_value)
+                                valid_model_names.append(str(model_name))
+                        except Exception:
+                            continue
+                    primary_forecast_loaded = state[icao].get("forecast_full") is not None
+                    ensemble_loaded = bool(valid_model_names or state[icao].get("model_max_avg") is not None)
+                    source_qc_info["primary_forecast_loaded"] = bool(primary_forecast_loaded)
+                    source_qc_info["ensemble_loaded"] = bool(ensemble_loaded)
+                    source_qc_info["forecast_loaded"] = bool(primary_forecast_loaded or ensemble_loaded)
+                    source_qc_info["model_count"] = len(valid_model_names)
+                    source_qc_info["model_names"] = sorted(valid_model_names)
+                    source_qc_info["wu_present"] = state[icao].get("wu_temp") is not None
+                    source_qc_info["pws_present"] = state[icao].get("pws_temp") is not None
+                    if ensemble_loaded:
+                        stale_flags = [
+                            flag
+                            for flag in (source_qc_info.get("stale_flags") or [])
+                            if flag != "forecast_age_unknown"
+                        ]
+                        if state[icao].get("model_cycle_updated_at") is not None:
+                            stale_flags = [flag for flag in stale_flags if flag != "model_cycle_age_unknown"]
+                        source_qc_info["stale_flags"] = sorted(set(stale_flags))
+                    state[icao]["last_source_qc_info"] = source_qc_info
+                dm   = state[icao].get("day_max")
+                date = state[icao].get("day_state_date")
+                if date is not None:
+                    data[icao] = {
+                        "day_max": dm,
+                        "date": date,
+                        "day_max_time_local": state[icao].get("day_max_time_local"),
+                        "day_max_hour_local": state[icao].get("day_max_hour_local"),
+                        "peak_lock_first_local": state[icao].get("peak_lock_first_local"),
+                        "peak_lock_first_hour_local": state[icao].get("peak_lock_first_hour_local"),
+                        "day_max_time_unknown": state[icao].get("day_max_time_unknown", False),
+                        "last_good_metar": state[icao].get("last_good_metar"),
+                        "last_good_metar_raw": state[icao].get("last_good_metar_raw"),
+                        "last_good_metar_source": state[icao].get("last_good_metar_source"),
+                        "last_good_metar_at": state[icao].get("last_good_metar_at"),
+                        "last_day_state_info": state[icao].get("last_day_state_info"),
+                        "last_time_of_day_info": state[icao].get("last_time_of_day_info"),
+                        "last_source_qc_info": source_qc_info,
+                        "last_source_reliability_info": state[icao].get("last_source_reliability_info"),
+                        "last_max_alert_time": state[icao].get("last_max_alert_time", 0),
+                        "last_max_alert_key": state[icao].get("last_max_alert_key"),
+                        "last_max_alert_temp": state[icao].get("last_max_alert_temp"),
+                        "model_max_avg": state[icao].get("model_max_avg"),
+                        "model_max_range": state[icao].get("model_max_range"),
+                        "model_maxes": state[icao].get("model_maxes"),
+                        "model_maxes_tomorrow": state[icao].get("model_maxes_tomorrow"),
+                        "model_maxes_by_day": state[icao].get("model_maxes_by_day"),
+                        "model_cycle_updated_at": state[icao].get("model_cycle_updated_at"),
+                        "verification_counters": state[icao].get("verification_counters"),
+                        "last_verification_row_id": state[icao].get("last_verification_row_id"),
+                        "last_verification_date": state[icao].get("last_verification_date"),
+                    }
+            data = _merge_saved_day_max_floor(data)
+            _update_day_max_floor_file(data)
+            safe_data = _json_safe(data)
+            DAY_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp_file = str(DAY_STATE_FILE) + f".{os.getpid()}.{threading.get_ident()}.tmp"
+            with open(tmp_file, "w", encoding="utf-8") as f:
+                json.dump(safe_data, f, ensure_ascii=False, sort_keys=True)
+                f.write("\n")
+            os.replace(tmp_file, DAY_STATE_FILE)
     except Exception as e:
         print(f"  [save_day_state] {e}")
 
@@ -2619,6 +2946,39 @@ def build_backtest_snapshot_row(icao, now_utc=None):
             source_reliability_info=st.get("last_source_reliability_info") or {},
             truth_contract=market_reference_state["truth_contract"],
         )
+    if SERVER_SAFE_COLLECTOR_ONLY:
+        city_label = public_station_label(icao)
+        signal_payload = {
+            "decision": "COLLECTOR_ONLY",
+            "decision_reason": "server_safe_mode_redacted",
+            "decision_score": None,
+            "edge_pct": None,
+            "contract_label": None,
+            "last_signal": {},
+            "best_signal": {},
+        }
+    else:
+        city_label = cfg.get("name")
+        signal_payload = {
+            "decision": (st.get("last_decision_info") or {}).get("decision"),
+            "decision_reason": (st.get("last_decision_info") or {}).get("reason"),
+            "decision_score": _safe_round((st.get("last_decision_info") or {}).get("score"), 3),
+            "anti_upper_neighbor_guard_active": bool((st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_active")),
+            "anti_upper_neighbor_guard_level": (st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_level"),
+            "anti_upper_neighbor_guard_reason": (st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_reason"),
+            "contract_position": (st.get("last_decision_info") or {}).get("contract_position"),
+            "edge_pct": _safe_round((st.get("last_edge_info") or {}).get("edge_pct"), 4),
+            "contract_label": (st.get("last_edge_info") or {}).get("contract_label"),
+            "anomaly_rarity": (st.get("last_anomaly_info") or {}).get("rarity"),
+            "consensus_status": (st.get("last_consensus_info") or {}).get("status"),
+            "consensus_score": _safe_round((st.get("last_consensus_info") or {}).get("score"), 3),
+            "nowcast_status": (st.get("last_nowcast_info") or {}).get("status"),
+            "boundary_risk_status": (st.get("last_boundary_risk_info") or {}).get("status"),
+            "day_state": (st.get("last_day_state_info") or {}).get("state"),
+            "day_state_bias": (st.get("last_day_state_info") or {}).get("trading_bias"),
+            "last_signal": snapshot,
+            "best_signal": best_snapshot,
+        }
 
     return {
         "schema_version": 1,
@@ -2626,7 +2986,7 @@ def build_backtest_snapshot_row(icao, now_utc=None):
         "local_date": local_now.strftime("%Y-%m-%d"),
         "local_time": local_now.strftime("%H:%M"),
         "icao": icao,
-        "city": cfg.get("name"),
+        "city": city_label,
         "station_tz": cfg.get("tz"),
         "metar": {
             "temp": _safe_round(current_temp, 1),
@@ -2684,26 +3044,7 @@ def build_backtest_snapshot_row(icao, now_utc=None):
             "market_leader": _json_safe(market_leader_info),
         },
         "raw_metar_touch": _json_safe(raw_metar_touch_info),
-        "signals": {
-            "decision": (st.get("last_decision_info") or {}).get("decision"),
-            "decision_reason": (st.get("last_decision_info") or {}).get("reason"),
-            "decision_score": _safe_round((st.get("last_decision_info") or {}).get("score"), 3),
-            "anti_upper_neighbor_guard_active": bool((st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_active")),
-            "anti_upper_neighbor_guard_level": (st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_level"),
-            "anti_upper_neighbor_guard_reason": (st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_reason"),
-            "contract_position": (st.get("last_decision_info") or {}).get("contract_position"),
-            "edge_pct": _safe_round((st.get("last_edge_info") or {}).get("edge_pct"), 4),
-            "contract_label": (st.get("last_edge_info") or {}).get("contract_label"),
-            "anomaly_rarity": (st.get("last_anomaly_info") or {}).get("rarity"),
-            "consensus_status": (st.get("last_consensus_info") or {}).get("status"),
-            "consensus_score": _safe_round((st.get("last_consensus_info") or {}).get("score"), 3),
-            "nowcast_status": (st.get("last_nowcast_info") or {}).get("status"),
-            "boundary_risk_status": (st.get("last_boundary_risk_info") or {}).get("status"),
-            "day_state": (st.get("last_day_state_info") or {}).get("state"),
-            "day_state_bias": (st.get("last_day_state_info") or {}).get("trading_bias"),
-            "last_signal": snapshot,
-            "best_signal": best_snapshot,
-        },
+        "signals": signal_payload,
         "weather_core": _json_safe(weather_core_snapshot),
         "source_qc": _json_safe(st.get("last_source_qc_info") or {}),
         "source_reliability": _json_safe(st.get("last_source_reliability_info") or {}),
@@ -3111,7 +3452,7 @@ stats_from_file = load_stats_log()
 for icao in STATIONS:
     if icao in stats_from_file:
         state[icao]["stats_log"] = stats_from_file[icao]
-        print(f"  📊 {icao}: загружено {len(stats_from_file[icao])} записей истории")
+        print(f"  📊 {public_station_label(icao)}: загружено {len(stats_from_file[icao])} записей истории")
 
 bot_state = {
     "offset":           0,
@@ -13664,7 +14005,16 @@ def main():
         poll_interval=POLL_INTERVAL,
     )
 
-    print("""
+    if SERVER_SAFE_HIDE_CITY_LIST:
+        print("""
+╔═══════════════════════════════════════════════════════════╗
+║  🌍 POLYMETEO SERVER COLLECTOR                           ║
+║  Collector-only runtime · city list redacted             ║
+║  Live weather / market snapshots · no strategy surfaces  ║
+╚═══════════════════════════════════════════════════════════╝
+""")
+    else:
+        print("""
 ╔═══════════════════════════════════════════════════════════╗
 ║  🌍 POLYMETEO UNIFIED v4.0                               ║
 ║  🇷🇺 Moscow (UUWW) · 🇮🇱 Tel Aviv (LLBG)                ║
@@ -13686,14 +14036,16 @@ def main():
 
     print("  🚀 Запускаю сервисы...")
     threading.Thread(target=healthcheck_monitor,   daemon=True).start()  # HEALTHCHECK
-    if TELEGRAM_LISTENER_ENABLED:
+    telegram_listener_enabled = TELEGRAM_LISTENER_ENABLED and not SERVER_SAFE_COLLECTOR_ONLY
+    if telegram_listener_enabled:
         threading.Thread(target=bot_listener, daemon=True).start()
     else:
-        print("  ℹ️ Telegram listener disabled for this instance (passive mode)")
+        print("  ℹ️ Telegram listener disabled for this instance (collector/passive mode)")
     threading.Thread(target=init_startup_warmup, daemon=True).start()  # FAST STARTUP WARMUP
     threading.Thread(target=init_heavy_data,    daemon=True).start()  # BACKGROUND LOAD
-    threading.Thread(target=auto_summary,       daemon=True).start()
-    threading.Thread(target=morning_briefing,   daemon=True).start()
+    if not SERVER_SAFE_COLLECTOR_ONLY:
+        threading.Thread(target=auto_summary,       daemon=True).start()
+        threading.Thread(target=morning_briefing,   daemon=True).start()
     threading.Thread(target=model_refresher,    daemon=True).start()
     # threading.Thread(target=odds_refresher,     daemon=True).start()  # disabled: quotes not needed
     threading.Thread(target=midnight_resetter,  daemon=True).start()
@@ -13704,11 +14056,14 @@ def main():
     threading.Thread(target=data_watchdog,        daemon=True).start()  # DATA WATCHDOG
     threading.Thread(target=startup_verification, daemon=True).start()  # STARTUP CHECK
     threading.Thread(target=utc_offset_updater,   daemon=True).start()  # DST UPDATER (PASS 10)
-    threading.Thread(target=edge_scanner,         daemon=True).start()  # EDGE ALERTS (1-10¢)
+    if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+        threading.Thread(target=edge_scanner,         daemon=True).start()  # EDGE ALERTS (1-10¢)
     threading.Thread(target=backtest_snapshot_logger, daemon=True).start()  # BACKTEST DATASET
-    scan_cheap_no_markets()  # disabled for now
+    if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+        scan_cheap_no_markets()  # disabled for now
 
-    send_reply_keyboard()   # постоянное меню внизу чата
+    if not SERVER_SAFE_COLLECTOR_ONLY:
+        send_reply_keyboard()   # постоянное меню внизу чата
     time.sleep(1)
 
     while True:
