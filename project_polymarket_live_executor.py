@@ -316,8 +316,11 @@ def _load_order_types() -> Dict[str, Any]:
         pass
     try:
         from py_clob_client.clob_types import OrderArgs, OrderType
-        from py_clob_client.constants import BUY
 
+        try:
+            from py_clob_client.constants import BUY
+        except Exception:
+            BUY = "BUY"
         return {"BUY": BUY, "OrderArgs": OrderArgs, "OrderType": OrderType}
     except Exception:
         return {"BUY": "BUY", "OrderArgs": None, "OrderType": None}
