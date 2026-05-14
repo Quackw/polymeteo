@@ -198,6 +198,49 @@ class CityTradeBaseAuditTests(TestCase):
 
         self.assertEqual(row["base_status"], "SHADOW_BASE_OK_FORWARD_REQUIRED")
 
+    def test_seoul_iem_aligned_shadow_still_requires_forward_collection(self):
+        row = classify_station(
+            icao="RKSI",
+            cfg={
+                "source_url": "https://www.wunderground.com/history/daily/kr/seoul/RKSI",
+                "polymarket_city": "seoul",
+                "shadow_mode": True,
+                "wu_location": "RKSI:9:KR",
+            },
+            active=("RKSI",),
+            alerts=(),
+            closeout_evidence_status="iem_aligned_seeded_forward_required:60/60;forward=0",
+            hourly_rows=100,
+            daily_rows=100,
+            forecast_error_rows=100,
+            runtime_snapshot_days=0,
+        )
+
+        self.assertEqual(row["base_status"], "SHADOW_BASE_OK_FORWARD_REQUIRED")
+        self.assertEqual(row["trade_use_now"], "do_not_trade_alerts_gated")
+        self.assertIn("missing_runtime_forward_snapshots", row["issues"])
+
+    def test_seoul_iem_review_is_not_reported_as_missing_proof(self):
+        row = classify_station(
+            icao="RKSI",
+            cfg={
+                "source_url": "https://www.wunderground.com/history/daily/kr/seoul/RKSI",
+                "polymarket_city": "seoul",
+                "shadow_mode": True,
+                "wu_location": "RKSI:9:KR",
+            },
+            active=("RKSI",),
+            alerts=(),
+            closeout_evidence_status="iem_review_required:110/130;forward=8",
+            hourly_rows=100,
+            daily_rows=100,
+            forecast_error_rows=100,
+            runtime_snapshot_days=8,
+        )
+
+        self.assertEqual(row["base_status"], "SHADOW_BASE_CLOSEOUT_REVIEW_REQUIRED")
+        self.assertEqual(row["trade_use_now"], "do_not_trade_alerts_gated")
+
     def test_seattle_wu_web_aligned_shadow_still_requires_forward_collection(self):
         row = classify_station(
             icao="KSEA",

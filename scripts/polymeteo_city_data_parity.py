@@ -54,6 +54,7 @@ CANONICAL_ARCHIVE_ALIASES = {
     "EGLC_hourly_archive.csv": "london_hourly_archive.csv",
     "EGLC_daily_max_series.csv": "london_daily_max_series.csv",
     "LFPG_hourly_archive.csv": "paris_lfpg_hourly_archive.csv",
+    "HKO_hourly_archive.csv": "VHHH_hourly_archive.csv",
 }
 
 LFPG_DAILY_SOURCE = ANALYSIS_DIR / "paris_tmax_daily_series.csv"

@@ -29,6 +29,7 @@ AUDIT_REPORT_PATH = ANALYSIS_DIR / "city_trade_base_audit.md"
 from scripts.sync_shadow_forward_snapshots import build_station_day_runtime_index
 
 CLOSEOUT_SHADOW_JOURNALS = {
+    "RKSI": ANALYSIS_DIR / "seoul_shadow_journal.csv",
     "RKPK": ANALYSIS_DIR / "busan_shadow_journal.csv",
     "NZWN": ANALYSIS_DIR / "wellington_shadow_journal.csv",
     "HKO": ANALYSIS_DIR / "hong_kong_shadow_journal.csv",
@@ -138,6 +139,18 @@ def summarize_closeout_shadow_journal(icao: str) -> str:
         if hko_sample:
             return f"hko_review_required:{hko_matches}/{hko_sample};hka={hka_matches}/{hka_sample};forward={len(forward_rows)}"
         return "hko_shadow_journal_missing"
+    if icao == "RKSI":
+        iem_matches, iem_sample, iem_rate = bool_rate(rows, "market_matches_iem_rksi")
+        forward_rows = [
+            row
+            for row in rows
+            if str(row.get("forecast_snapshot_status") or "") not in {"", "missing_forward_runtime_snapshot"}
+        ]
+        if iem_sample >= 30 and iem_rate >= 0.95:
+            return f"iem_aligned_seeded_forward_required:{iem_matches}/{iem_sample};forward={len(forward_rows)}"
+        if iem_sample:
+            return f"iem_review_required:{iem_matches}/{iem_sample};forward={len(forward_rows)}"
+        return "iem_shadow_journal_missing"
     web_matches, web_sample, web_rate = bool_rate(rows, "market_matches_wu_web_v1")
     iem_matches, iem_sample, iem_rate = bool_rate(rows, "wu_web_matches_iem")
     forward_rows = [
@@ -217,7 +230,12 @@ def classify_station(
         issues.append("missing_forecast_error_memory")
     elif forecast_error_rows < 30:
         issues.append("thin_forecast_error_memory")
-    if shadow and closeout_evidence_status.startswith(("wu_web_aligned_seeded_forward_required", "hko_aligned_seeded_forward_required")):
+    aligned_closeout_prefixes = (
+        "wu_web_aligned_seeded_forward_required",
+        "hko_aligned_seeded_forward_required",
+        "iem_aligned_seeded_forward_required",
+    )
+    if shadow and closeout_evidence_status.startswith(aligned_closeout_prefixes):
         if not runtime_snapshot_days:
             issues.append("missing_runtime_forward_snapshots")
         elif runtime_snapshot_days < 7:
@@ -244,9 +262,12 @@ def classify_station(
         base_status = "TRADE_ALERT_BASE_OK"
         next_action = "Keep normal production safeguards; this audit found no base mismatch."
     elif shadow:
-        if closeout_evidence_status.startswith(("wu_web_aligned_seeded_forward_required", "hko_aligned_seeded_forward_required")):
+        if closeout_evidence_status.startswith(aligned_closeout_prefixes):
             base_status = "SHADOW_BASE_OK_FORWARD_REQUIRED"
             next_action = "Keep alerts gated; collect forward shadow forecast/live/market snapshots."
+        elif closeout_evidence_status.startswith(("wu_web_review_required", "hko_review_required", "iem_review_required")):
+            base_status = "SHADOW_BASE_CLOSEOUT_REVIEW_REQUIRED"
+            next_action = "Keep alerts gated; closeout data exists but source/settlement alignment needs review."
         else:
             base_status = "SHADOW_BASE_NEEDS_CLOSEOUT_PROOF"
             next_action = "Keep alerts gated; build closeout evidence before any promotion review."
@@ -369,6 +390,7 @@ def render_report(rows: Sequence[Dict[str, Any]]) -> str:
     statuses = Counter(str(row.get("base_status") or "UNKNOWN") for row in rows)
     trade_enabled = [row["icao"] for row in rows if row.get("trade_alert_enabled") == "true"]
     shadow_ready = [row["icao"] for row in rows if row.get("base_status") == "SHADOW_BASE_OK_FORWARD_REQUIRED"]
+    shadow_review = [row["icao"] for row in rows if row.get("base_status") == "SHADOW_BASE_CLOSEOUT_REVIEW_REQUIRED"]
     shadow_needs = [row["icao"] for row in rows if row.get("base_status") == "SHADOW_BASE_NEEDS_CLOSEOUT_PROOF"]
     config_errors = [row for row in rows if row.get("base_status") == "BASE_CONFIG_ERROR"]
     warning_rows = [row for row in rows if row.get("base_status") != "BASE_CONFIG_ERROR" and str(row.get("issues") or "")]
@@ -382,6 +404,7 @@ def render_report(rows: Sequence[Dict[str, Any]]) -> str:
         f"- Status counts: `{json.dumps(dict(sorted(statuses.items())), ensure_ascii=False, sort_keys=True)}`.",
         f"- Trade-alert enabled bases: `{', '.join(trade_enabled) or 'none'}`.",
         f"- Shadow bases with closeout seeded: `{', '.join(shadow_ready) or 'none'}`.",
+        f"- Shadow bases with closeout review needed: `{', '.join(shadow_review) or 'none'}`.",
         f"- Shadow bases still needing closeout proof: `{', '.join(shadow_needs) or 'none'}`.",
         f"- Support-only alert-gated cities: `{', '.join(support_gated) or 'none'}`.",
         f"- Critical config/base errors: `{len(config_errors)}`.",
