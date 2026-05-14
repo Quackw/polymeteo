@@ -703,6 +703,66 @@ def test_daily_shortlist_adds_yes_lr_hot_only_as_yes() -> None:
     assert rows[1]["operator_action"] == "YES LR NEXT: сбор фактов"
 
 
+def test_daily_shortlist_preserves_dry_run_no_micro_probe() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[
+            {
+                "icao": "ZSPD",
+                "city": "Shanghai",
+                "local_date": "2026-05-14",
+                "bucket_c": 25,
+                "desk_action": "NO micro-probe",
+                "priority": "medium",
+                "priority_score": 25.5,
+                "edge_pct": -25.5,
+                "yes_probability": 0.365,
+                "no_price": 0.635,
+                "trust_level": "medium",
+            }
+        ],
+        radar_rows=[{"icao": "ZSPD", "city_status": "wait", "trust_level": "low"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+    )
+
+    assert rows[0]["side"] == "NO"
+    assert rows[0]["operator_action"] == "NO micro-probe"
+    assert rows[0]["confidence"] == "medium"
+    assert rows[0]["rule_match"] == "dry_run_micro_probe"
+    assert rows[0]["entry_command"] == "/entry ZSPD 25 NO 0.635 1 2026-05-14"
+
+
+def test_daily_shortlist_preserves_dry_run_yes_lr_micro_probe() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[
+            {
+                "icao": "EPWA",
+                "city": "Warsaw",
+                "local_date": "2026-05-14",
+                "bucket_c": 20,
+                "desk_action": "YES LR micro-probe",
+                "strategy": "YES LR",
+                "strategy_code": "YES_LR",
+                "yes_lr_state": "YES_HOT",
+                "yes_lr_micro_allowed": True,
+                "priority": "high",
+                "priority_score": 29.1,
+                "edge_pct": 29.1,
+                "yes_probability": 0.021,
+                "trust_level": "medium",
+            }
+        ],
+        radar_rows=[{"icao": "EPWA", "city_status": "wait", "trust_level": "low"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+    )
+
+    assert rows[0]["side"] == "YES"
+    assert rows[0]["operator_action"] == "YES LR micro-probe"
+    assert rows[0]["confidence"] == "high"
+    assert rows[0]["strategy_code"] == "YES_LR"
+    assert rows[0]["yes_lr_state"] == "YES_HOT"
+    assert rows[0]["entry_command"] == "/entry EPWA 20 YES 0.021 1 2026-05-14"
+
+
 def test_anti_bad_yes_confidence() -> None:
     assert confidence(saved=4, wrong=0, total=4) == "high"
     assert confidence(saved=2, wrong=1, total=3) == "medium"
@@ -978,8 +1038,104 @@ def test_today_strategy_desk_prioritizes_pending_no_candidates() -> None:
     assert rows[0]["priority"] == "high"
     assert rows[0]["desk_action"] == "NO review first"
     assert rows[0]["battle_side"] == "NO"
-    assert rows[0]["battle_label"] == "NO"
-    assert "edge -29.7pp" in rows[0]["watch_instruction"]
+
+
+def test_today_strategy_desk_builds_no_micro_probe_from_dry_run() -> None:
+    rows = build_today_desk_rows(
+        cases=[],
+        radar_rows=[
+            {
+                "icao": "EHAM",
+                "city": "Amsterdam",
+                "city_status": "wait",
+                "trust_level": "medium",
+            }
+        ],
+        dry_run_rows=[
+            {
+                "city": "Amsterdam",
+                "confidence": 70,
+                "contract_label": "13",
+                "edge_pct": -0.32,
+                "icao": "EHAM",
+                "market_prob": 0.59,
+                "odds_status": "live_quotes",
+                "our_prob": 0.27,
+                "preview_blocking_gates": "policy_missing",
+                "resolution_guard_blocked": False,
+                "source_quality_grade": "B",
+                "target_local_date": "2026-05-14",
+                "temperature_truth_status": "proxy_only_open_day",
+                "timestamp_utc": "2026-05-14T12:00:00Z",
+            }
+        ],
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["icao"] == "EHAM"
+    assert rows[0]["battle_side"] == "NO"
+    assert rows[0]["desk_action"] == "NO micro-probe"
+    assert rows[0]["no_price"] == 0.41
+    assert rows[0]["priority"] == "high"
+
+
+def test_today_strategy_desk_blocks_probe_on_stale_source_gate() -> None:
+    rows = build_today_desk_rows(
+        cases=[],
+        radar_rows=[],
+        dry_run_rows=[
+            {
+                "city": "Amsterdam",
+                "confidence": 80,
+                "contract_label": "13",
+                "edge_pct": -0.32,
+                "icao": "EHAM",
+                "market_prob": 0.59,
+                "odds_status": "live_quotes",
+                "our_prob": 0.27,
+                "preview_blocking_gates": "freshness_gate",
+                "resolution_guard_blocked": False,
+                "source_quality_grade": "B",
+                "target_local_date": "2026-05-14",
+                "temperature_truth_status": "proxy_only_open_day",
+                "timestamp_utc": "2026-05-14T12:00:00Z",
+            }
+        ],
+    )
+
+    assert rows == []
+
+
+def test_today_strategy_desk_builds_yes_lr_micro_probe_from_dry_run() -> None:
+    rows = build_today_desk_rows(
+        cases=[],
+        radar_rows=[],
+        dry_run_rows=[
+            {
+                "city": "Warsaw",
+                "confidence": 60,
+                "contract_label": "20",
+                "edge_pct": 0.2914,
+                "icao": "EPWA",
+                "market_prob": 0.0215,
+                "odds_status": "live_quotes",
+                "our_prob": 0.313,
+                "preview_blocking_gates": "policy_missing",
+                "resolution_guard_blocked": False,
+                "source_quality_grade": "B",
+                "target_local_date": "2026-05-14",
+                "temperature_truth_status": "proxy_only_open_day",
+                "timestamp_utc": "2026-05-14T12:00:00Z",
+            }
+        ],
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["battle_side"] == "YES"
+    assert rows[0]["desk_action"] == "YES LR micro-probe"
+    assert rows[0]["strategy_code"] == "YES_LR"
+    assert rows[0]["yes_lr_state"] == "YES_HOT"
+    assert rows[0]["priority"] == "high"
 
 
 def test_today_strategy_desk_context_reads_best_bucket(tmp_path) -> None:

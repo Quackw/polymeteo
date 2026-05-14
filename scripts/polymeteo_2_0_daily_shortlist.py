@@ -243,12 +243,37 @@ def classify_desk_row(
     edge = safe_float(row.get("edge_pct")) or 0.0
     no_price = safe_float(row.get("no_price"))
     yes_probability = safe_float(row.get("yes_probability"))
+    desk_action = str(row.get("desk_action") or row.get("operator_action") or "")
     model = row.get("model_context") if isinstance(row.get("model_context"), Mapping) else {}
     model_disagreement = str(model.get("model_disagreement_status") or "")
     city_status = str(city_radar.get("city_status") or row.get("city_status") or "")
     no_rule = no_rule_match(row, rules)
     avoid_rule = avoid_rule_match(row, rules)
     city_memory = usable_city_memory(row, memory_by_city)
+
+    if desk_action in {"NO micro-probe", "YES LR micro-probe"}:
+        is_yes = desk_action.startswith("YES")
+        side = "YES" if is_yes else "NO"
+        confidence = "high" if priority == "high" else "medium"
+        price_note = yes_probability if is_yes else no_price
+        return {
+            "side": side,
+            "operator_action": desk_action,
+            "confidence": confidence,
+            "rule_match": "dry_run_micro_probe",
+            "rule_beneficial_rate": None,
+            "memory_mode": None,
+            "memory_confidence": None,
+            "memory_saved": None,
+            "memory_wrong": None,
+            "memory_saved_rate": None,
+            "reason": (
+                f"current live quote micro-probe: edge {edge:.1f}pp; "
+                f"entry {pct(price_note)}; trust {row.get('trust_level') or 'n/a'}"
+            ),
+            "yes_probability": yes_probability,
+            "no_price": no_price,
+        }
 
     reason_parts: List[str] = []
     if edge:
@@ -339,6 +364,10 @@ def build_rows(
         city_radar = radar.get(icao, {})
         klass = classify_desk_row(row, city_radar=city_radar, rules=rules, memory_by_city=memory_by_city)
         window, regime = row_window_regime(row)
+        is_micro_probe = str(row.get("desk_action") or row.get("operator_action") or "") in {
+            "NO micro-probe",
+            "YES LR micro-probe",
+        }
         seen_cities.add(icao)
         seen_trade_keys.add((icao, row.get("local_date"), row.get("bucket_c"), "NO"))
         seen_trade_keys.add((icao, row.get("local_date"), row.get("bucket_c"), "WAIT"))
@@ -366,7 +395,15 @@ def build_rows(
                 "no_price": klass["no_price"],
                 "edge_pct": row.get("edge_pct"),
                 "city_status": city_radar.get("city_status") or row.get("city_status"),
-                "trust_level": city_radar.get("trust_level") or row.get("trust_level"),
+                "trust_level": (
+                    row.get("trust_level")
+                    if is_micro_probe and row.get("trust_level")
+                    else city_radar.get("trust_level") or row.get("trust_level")
+                ),
+                "strategy": row.get("strategy"),
+                "strategy_code": row.get("strategy_code"),
+                "yes_lr_state": row.get("yes_lr_state"),
+                "yes_lr_micro_allowed": row.get("yes_lr_micro_allowed"),
                 "reason": klass["reason"],
                 "polymarket_url": row.get("polymarket_url"),
             }

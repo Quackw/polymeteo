@@ -25,6 +25,7 @@ from core.time_oracle import TimeOracle  # noqa: E402
 
 CASE_STUDIES_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_no_case_studies.json"
 CITY_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "city_radar_today.json"
+DRY_RUN_SIGNAL_AUDIT_JSONL = BASE_DIR / "data" / "dry_run_signal_audit.jsonl"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strategy_desk.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strategy_desk.md"
 
@@ -77,6 +78,44 @@ def pct(value: Any) -> str:
     if abs(parsed) <= 1.0:
         parsed *= 100.0
     return f"{parsed:.1f}%"
+
+
+def as_probability(value: Any) -> Optional[float]:
+    parsed = safe_float(value)
+    if parsed is None:
+        return None
+    if parsed > 1.0 and parsed <= 100.0:
+        parsed /= 100.0
+    if not (0.0 <= parsed <= 1.0):
+        return None
+    return parsed
+
+
+def edge_to_pp(value: Any) -> Optional[float]:
+    parsed = safe_float(value)
+    if parsed is None:
+        return None
+    return parsed * 100.0 if abs(parsed) <= 1.0 else parsed
+
+
+def read_jsonl_rows(path: Path, *, limit: int = 2500) -> List[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    rows: List[Dict[str, Any]] = []
+    for line in lines[-limit:]:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
 
 
 def radar_index(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Mapping[str, Any]]:
@@ -149,14 +188,148 @@ def watch_instruction(case: Mapping[str, Any], radar: Mapping[str, Any]) -> str:
     return "; ".join(parts[:3])
 
 
+def dry_run_probe_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
+    return (
+        str(row.get("icao") or "").upper(),
+        str(row.get("target_local_date") or row.get("local_date") or ""),
+        str(row.get("contract_label") or row.get("bucket_c") or ""),
+    )
+
+
+def latest_dry_run_rows(rows: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    latest: Dict[tuple[str, str, str], Mapping[str, Any]] = {}
+    for row in rows:
+        key = dry_run_probe_key(row)
+        if not all(key):
+            continue
+        previous = latest.get(key)
+        if previous is None or str(row.get("timestamp_utc") or "") >= str(previous.get("timestamp_utc") or ""):
+            latest[key] = row
+    return list(latest.values())
+
+
+def dry_run_probe_candidate(
+    row: Mapping[str, Any],
+    *,
+    radar: Mapping[str, Mapping[str, Any]],
+    current_only: bool,
+) -> Optional[Dict[str, Any]]:
+    """Convert a fresh dry-run row into a small live-probe candidate.
+
+    This is deliberately narrower than the normal dry-run logic: it only
+    considers live-quoted current-day rows with usable source quality and a
+    sizeable market/model mismatch. It exists so the live bot can learn from
+    small real-money probes when the older NO case-study desk is empty.
+    """
+    icao = str(row.get("icao") or "").upper()
+    local_date = str(row.get("target_local_date") or row.get("local_date") or "").strip()
+    bucket = safe_float(row.get("contract_label") or row.get("bucket_c"))
+    market_prob = as_probability(row.get("market_prob"))
+    our_prob = as_probability(row.get("our_prob"))
+    edge_pp = edge_to_pp(row.get("edge_pct"))
+    if not icao or not local_date or bucket is None or market_prob is None or edge_pp is None:
+        return None
+    probe_identity = {"icao": icao, "local_date": local_date}
+    if current_only and not is_current_market_day(probe_identity):
+        return None
+    if str(row.get("odds_status") or "") != "live_quotes":
+        return None
+    if bool(row.get("resolution_guard_blocked")):
+        return None
+    if bool(row.get("market_reference_finalized")):
+        return None
+    if str(row.get("temperature_truth_status") or "") == "direct_observation":
+        return None
+    if str(row.get("source_quality_grade") or "").upper() not in {"A", "B"}:
+        return None
+    confidence = safe_float(row.get("confidence")) or 0.0
+    if confidence < 60.0:
+        return None
+
+    # Allow only true policy/shadow blockers for probe mode. Freshness,
+    # regime, source, and market-sanity blockers remain fail-closed.
+    blocking_gates = {
+        gate.strip()
+        for gate in str(row.get("preview_blocking_gates") or "").split(",")
+        if gate.strip()
+    }
+    allowed_gates = {"policy_missing", "shadow_only_policy"}
+    if blocking_gates and not blocking_gates.issubset(allowed_gates):
+        return None
+
+    side: Optional[str] = None
+    price: Optional[float] = None
+    operator_action = ""
+    priority = "medium"
+    if edge_pp <= -18.0 and 0.20 <= market_prob <= 0.88:
+        side = "NO"
+        price = round(1.0 - market_prob, 6)
+        operator_action = "NO micro-probe"
+        if abs(edge_pp) >= 28.0 and confidence >= 65.0:
+            priority = "high"
+    elif edge_pp >= 18.0 and 0.02 <= market_prob <= 0.35:
+        side = "YES"
+        price = round(market_prob, 6)
+        operator_action = "YES LR micro-probe"
+        if edge_pp >= 28.0 and confidence >= 60.0:
+            priority = "high"
+    else:
+        return None
+    if price is None or not (0.01 <= price <= 0.95):
+        return None
+
+    city_radar = radar.get(icao, {})
+    radar_trust = str(city_radar.get("trust_level") or "").lower()
+    probe_trust = radar_trust if radar_trust in {"high", "medium"} else "medium"
+    return {
+        "icao": icao,
+        "city": row.get("city") or city_radar.get("city") or icao,
+        "local_date": local_date,
+        "bucket_c": bucket,
+        "desk_action": operator_action,
+        "strategy": "YES LR" if side == "YES" else "NO micro-probe",
+        "strategy_code": "YES_LR" if side == "YES" else "NO_MICRO_PROBE",
+        "yes_lr_state": "YES_HOT" if side == "YES" else None,
+        "yes_lr_micro_allowed": side == "YES",
+        "priority": priority,
+        "priority_score": round(abs(edge_pp), 2),
+        "battle_side": side,
+        "battle_label": side,
+        "yes_probability": market_prob if side == "YES" else market_prob,
+        "no_price": price if side == "NO" else None,
+        "edge_pct": round(edge_pp, 2),
+        "city_status": city_radar.get("city_status") or "micro_probe",
+        "trust_level": probe_trust,
+        "no_wins": city_radar.get("no_wins", 0),
+        "no_losses": city_radar.get("no_losses", 0),
+        "model_context": {
+            "source": "dry_run_signal_audit",
+            "source_quality_grade": row.get("source_quality_grade"),
+            "temperature_decision_ladder": row.get("temperature_decision_ladder"),
+            "temperature_truth_status": row.get("temperature_truth_status"),
+            "preview_blocking_gates": sorted(blocking_gates),
+            "our_prob": our_prob,
+            "market_prob": market_prob,
+        },
+        "why_model_no": row.get("decision_reason"),
+        "watch_instruction": (
+            f"micro-probe: model {pct(our_prob)}, market {pct(market_prob)}, "
+            f"edge {edge_pp:.1f}pp, source {row.get('source_quality_grade')}"
+        ),
+        "polymarket_url": row.get("polymarket_url"),
+    }
+
+
 def build_rows(
     *,
     cases: Sequence[Mapping[str, Any]],
     radar_rows: Sequence[Mapping[str, Any]],
+    dry_run_rows: Sequence[Mapping[str, Any]] = (),
     current_only: bool = False,
 ) -> List[Dict[str, Any]]:
     radar = radar_index(radar_rows)
     output: List[Dict[str, Any]] = []
+    seen_trade_keys = set()
     for case in cases:
         if case.get("status") != "pending":
             continue
@@ -193,6 +366,21 @@ def build_rows(
                 "polymarket_url": case.get("polymarket_url"),
             }
         )
+        seen_trade_keys.add((icao, case.get("local_date"), case.get("bucket_c"), priority["battle_side"]))
+    for row in latest_dry_run_rows(dry_run_rows):
+        candidate = dry_run_probe_candidate(row, radar=radar, current_only=current_only)
+        if candidate is None:
+            continue
+        key = (
+            candidate.get("icao"),
+            candidate.get("local_date"),
+            candidate.get("bucket_c"),
+            candidate.get("battle_side"),
+        )
+        if key in seen_trade_keys:
+            continue
+        seen_trade_keys.add(key)
+        output.append(candidate)
     return sorted(
         output,
         key=lambda row: (
@@ -272,14 +460,17 @@ def run_today_strategy_desk(
     *,
     case_studies_json: Path = CASE_STUDIES_JSON,
     city_radar_json: Path = CITY_RADAR_JSON,
+    dry_run_signal_audit_jsonl: Path = DRY_RUN_SIGNAL_AUDIT_JSONL,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
 ) -> Dict[str, Any]:
     cases_payload = read_json(case_studies_json, {})
     radar_payload = read_json(city_radar_json, {})
+    dry_run_rows = read_jsonl_rows(dry_run_signal_audit_jsonl)
     rows = build_rows(
         cases=cases_payload.get("rows") if isinstance(cases_payload.get("rows"), list) else [],
         radar_rows=radar_payload.get("rows") if isinstance(radar_payload.get("rows"), list) else [],
+        dry_run_rows=dry_run_rows,
         current_only=True,
     )
     payload = {
@@ -289,6 +480,7 @@ def run_today_strategy_desk(
         "source_paths": {
             "case_studies": str(case_studies_json),
             "city_radar": str(city_radar_json),
+            "dry_run_signal_audit": str(dry_run_signal_audit_jsonl),
         },
         "summary": summarize(rows),
         "rows": rows,
