@@ -45,6 +45,11 @@ RECOMMENDATIONS: Dict[str, Dict[str, str]] = {
         "recommendation": "keep",
         "reason": "Делает разбор дневных кейсов после closeout.",
     },
+    "polymeteo-city-shadow-refresh": {
+        "group": "city_shadow_refresh",
+        "recommendation": "keep",
+        "reason": "Единый refresh-runner для shadow-городов вместо отдельных городских автоматизаций.",
+    },
     "polymeteo-intraday-auto-paper-hourly": {
         "group": "legacy_local_runtime",
         "recommendation": "review_or_pause",

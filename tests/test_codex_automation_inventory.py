@@ -42,3 +42,26 @@ def test_collect_automations_classifies_known_and_unknown(tmp_path: Path):
 
     assert by_id["polymeteo-morning-report"]["recommendation"] == "keep"
     assert by_id["new-job"]["recommendation"] == "review"
+
+
+def test_collect_automations_classifies_unified_city_shadow_refresh(tmp_path: Path):
+    path = tmp_path / "polymeteo-city-shadow-refresh"
+    path.mkdir()
+    (path / "automation.toml").write_text(
+        '\n'.join(
+            [
+                "version = 1",
+                'id = "polymeteo-city-shadow-refresh"',
+                'kind = "cron"',
+                'name = "City Shadow Refresh"',
+                'status = "ACTIVE"',
+                'rrule = "FREQ=DAILY"',
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    rows = collect_automations(tmp_path)
+
+    assert rows[0]["group"] == "city_shadow_refresh"
+    assert rows[0]["recommendation"] == "keep"
