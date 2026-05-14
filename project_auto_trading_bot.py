@@ -20,6 +20,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
+from core.time_oracle import TimeOracle
 from project_auto_paper_executor import (
     AUTO_PAPER_STATE_JSON,
     DAILY_SHORTLIST_JSON,
@@ -95,6 +96,43 @@ def parse_datetime_utc(value: Any) -> Optional[datetime]:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
+
+
+def current_market_local_date(icao: Any, *, now: Optional[datetime] = None) -> Optional[str]:
+    code = str(icao or "").strip().upper()
+    if not code:
+        return None
+    current = now or datetime.now(timezone.utc)
+    try:
+        return TimeOracle.get_local_time(code, now_utc=current).date().isoformat()
+    except Exception:
+        return None
+
+
+def market_date_blockers(order: Mapping[str, Any], *, now: Optional[datetime] = None) -> List[str]:
+    """Fail closed when a candidate is not for the station's current local day."""
+    icao = str(order.get("icao") or "").strip().upper()
+    local_date = str(order.get("local_date") or "").strip()
+    if not icao:
+        return ["missing_icao"]
+    if not local_date:
+        return ["missing_local_date"]
+
+    current_local_date = current_market_local_date(icao, now=now)
+    if current_local_date is None:
+        return [f"unknown_market_timezone:{icao}"]
+
+    try:
+        candidate_date = datetime.strptime(local_date, "%Y-%m-%d").date()
+        current_date = datetime.strptime(current_local_date, "%Y-%m-%d").date()
+    except ValueError:
+        return [f"invalid_local_date:{local_date}"]
+
+    if candidate_date < current_date:
+        return [f"expired_market:{local_date}<{current_local_date}"]
+    if candidate_date > current_date:
+        return [f"future_market:{local_date}>{current_local_date}"]
+    return []
 
 
 def bool_env(value: Any, *, default: bool = False) -> bool:
@@ -520,6 +558,7 @@ def live_order_blockers(
 
     if side not in set(config.allowed_sides):
         blockers.append(f"side_not_allowed:{side or 'missing'}")
+    blockers.extend(market_date_blockers(order, now=current))
     if confidence == "low":
         blockers.append("low_confidence")
     if config.live_require_high_priority and priority != "high":

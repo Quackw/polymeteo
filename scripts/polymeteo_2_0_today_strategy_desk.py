@@ -20,6 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from core.time_oracle import TimeOracle  # noqa: E402
 
 
 CASE_STUDIES_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_no_case_studies.json"
@@ -39,6 +40,24 @@ def read_json(path: Path, default: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         return default
+
+
+def current_market_local_date(icao: Any, *, now: Optional[datetime] = None) -> Optional[str]:
+    code = str(icao or "").strip().upper()
+    if not code:
+        return None
+    current = now or datetime.now(timezone.utc)
+    try:
+        return TimeOracle.get_local_time(code, now_utc=current).date().isoformat()
+    except Exception:
+        return None
+
+
+def is_current_market_day(row: Mapping[str, Any], *, now: Optional[datetime] = None) -> bool:
+    icao = row.get("icao")
+    local_date = str(row.get("local_date") or "").strip()
+    current_date = current_market_local_date(icao, now=now)
+    return bool(local_date and current_date and local_date == current_date)
 
 
 def safe_float(value: Any) -> Optional[float]:
@@ -141,6 +160,8 @@ def build_rows(
         if case.get("status") != "pending":
             continue
         if case.get("final_outcome") not in {"pending", None}:
+            continue
+        if not is_current_market_day(case):
             continue
         icao = str(case.get("icao") or "").upper()
         city_radar = radar.get(icao, {})

@@ -20,6 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from core.time_oracle import TimeOracle  # noqa: E402
 from scripts.polymeteo_2_0_no_strategy_replay import safe_float  # noqa: E402
 
 
@@ -43,6 +44,23 @@ def read_json(path: Path, default: Any) -> Any:
     except json.JSONDecodeError:
         return default
     return payload if isinstance(payload, type(default)) else default
+
+
+def current_market_local_date(icao: Any, *, now: Optional[datetime] = None) -> Optional[str]:
+    code = str(icao or "").strip().upper()
+    if not code:
+        return None
+    current = now or datetime.now(timezone.utc)
+    try:
+        return TimeOracle.get_local_time(code, now_utc=current).date().isoformat()
+    except Exception:
+        return None
+
+
+def is_current_market_day(row: Mapping[str, Any], *, now: Optional[datetime] = None) -> bool:
+    local_date = str(row.get("local_date") or "").strip()
+    current_date = current_market_local_date(row.get("icao"), now=now)
+    return bool(local_date and current_date and local_date == current_date)
 
 
 def pct(value: Any) -> str:
@@ -258,6 +276,8 @@ def build_rows(
     output: List[Dict[str, Any]] = []
     seen_cities = set()
     for row in desk_rows:
+        if not is_current_market_day(row):
+            continue
         icao = str(row.get("icao") or "").upper()
         city_radar = radar.get(icao, {})
         klass = classify_desk_row(row, city_radar=city_radar, rules=rules, memory_by_city=memory_by_city)

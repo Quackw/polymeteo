@@ -7,6 +7,7 @@ from pathlib import Path
 from project_auto_trading_bot import (
     AutoBotConfig,
     consecutive_real_loss_streak,
+    current_market_local_date,
     live_execution_info,
     live_order_blockers,
     run_auto_trading_bot,
@@ -49,6 +50,7 @@ def write_shortlist(path: Path) -> None:
 
 def write_live_ready_shortlist(path: Path) -> None:
     generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    shanghai_today = current_market_local_date("ZSPD") or datetime.now(timezone.utc).date().isoformat()
     payload = {
         "generated_at_utc": generated_at,
         "mode": "shadow_only",
@@ -60,7 +62,7 @@ def write_live_ready_shortlist(path: Path) -> None:
                 "confidence": "medium",
                 "edge_pct": -29.67,
                 "icao": "ZSPD",
-                "local_date": "2026-05-11",
+                "local_date": shanghai_today,
                 "no_price": 0.665,
                 "operator_action": "NO review",
                 "polymarket_url": "https://polymarket.com/event/test",
@@ -470,6 +472,48 @@ def test_auto_trading_bot_live_blocks_daily_budget(tmp_path: Path) -> None:
     assert payload["summary"]["blocked"] == 1
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
     assert "daily_budget" in order["execution"]["block_reason"]
+
+
+def test_auto_trading_bot_live_blocks_expired_market_date(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+    payload = json.loads(shortlist.read_text(encoding="utf-8"))
+    payload["rows"][0]["local_date"] = "2026-05-11"
+    shortlist.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    called = False
+
+    def fake_executor(_order, _config):
+        nonlocal called
+        called = True
+        return {"status": "live_submitted", "real_polymarket_order_sent": True}
+
+    result = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+    )
+
+    assert called is False
+    assert result["summary"]["blocked"] == 1
+    assert result["summary"]["live_orders"] == 0
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert "expired_market:2026-05-11" in order["execution"]["block_reason"]
 
 
 def test_auto_trading_bot_live_blocks_kill_switch(tmp_path: Path) -> None:
