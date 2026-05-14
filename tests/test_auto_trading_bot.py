@@ -135,6 +135,56 @@ def test_auto_trading_bot_live_mode_blocks_without_live_flags(tmp_path: Path) ->
     assert order["execution_status"] == "live_blocked"
     assert order["real_polymarket_order_sent"] is False
     assert "POLYMETEO_LIVE_TRADING_ENABLED" in order["execution"]["block_reason"]
+    state_payload = json.loads(state.read_text(encoding="utf-8"))
+    assert state_payload["seen_signal_keys"] == []
+
+
+def test_auto_trading_bot_retries_live_signal_after_infra_block(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+
+    first = run_auto_trading_bot(
+        config=live_config(tmp_path, mode="live", live_trading_enabled=False),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+    )
+    assert first["summary"]["blocked"] == 1
+
+    def fake_executor(order, _config):
+        return {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+            "request": {"stake_usd": order["stake_usd"]},
+            "polymarket_response": {"success": True, "status": "open", "orderID": "retry-order-1"},
+        }
+
+    second = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+    )
+
+    assert second["summary"]["live_orders"] == 1
+    state_payload = json.loads(state.read_text(encoding="utf-8"))
+    assert len(state_payload["seen_signal_keys"]) == 1
 
 
 def test_auto_trading_bot_disabled_does_nothing(tmp_path: Path) -> None:

@@ -927,6 +927,8 @@ def run_auto_trading_bot(
         shortlist_payload.get("generated_at_utc") if isinstance(shortlist_payload, Mapping) else None
     )
     seen = load_seen_keys(state_json)
+    working_seen = set(seen)
+    persist_seen = set(seen)
     ledger_rows = read_jsonl_rows(ledger_jsonl)
     loss_streak = live_loss_streak_guard_info(cfg, ledger_rows)
     if cfg.mode == "live" and loss_streak.get("tripped") and not cfg.live_kill_switch_path.exists():
@@ -944,7 +946,7 @@ def run_auto_trading_bot(
         write_json(report_json, report)
         return report
 
-    candidates, skipped = build_auto_paper_entries(rows, seen_keys=seen, generated_at_utc=generated_at)
+    candidates, skipped = build_auto_paper_entries(rows, seen_keys=working_seen, generated_at_utc=generated_at)
     candidates = [cap_order(row, cfg) for row in candidates if side_allowed(row, cfg)]
     limited = candidates[: max(0, int(cfg.max_orders_per_run))]
     overflow = candidates[len(limited) :]
@@ -1024,9 +1026,14 @@ def run_auto_trading_bot(
         append_jsonl(ledger_jsonl, ledger_row)
         ledger_rows.append(ledger_row)
         orders.append(ledger_row)
+        signal_key_value = ledger_row.get("auto_paper_signal_key")
+        if signal_key_value and (cfg.mode == "paper" or ledger_row["real_polymarket_order_sent"]):
+            persist_seen.add(str(signal_key_value))
 
-    # Mark signals as seen after they have been ledgered or intentionally blocked.
-    save_seen_keys(state_json, seen)
+    # Paper rows are training observations, so they are marked as seen. Live
+    # rows are marked only after a real Polymarket order was sent; infra or
+    # readiness blockers must not burn the signal before it can be retried.
+    save_seen_keys(state_json, persist_seen)
     report = {
         "generated_at_utc": generated_at,
         "mode": "auto_trading_bot",
