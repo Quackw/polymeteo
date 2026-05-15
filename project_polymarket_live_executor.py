@@ -113,7 +113,11 @@ def load_polymarket_executor_config(env: Optional[Mapping[str, str]] = None) -> 
 def sdk_status() -> Dict[str, Any]:
     v2 = importlib.util.find_spec("py_clob_client_v2") is not None
     legacy = importlib.util.find_spec("py_clob_client") is not None
-    selected = "py_clob_client_v2" if v2 else "py_clob_client" if legacy else None
+    # Prefer the official legacy SDK for live submission because API creds are
+    # derived through py_clob_client.client.ClobClient. v2 can remain installed
+    # for future tests, but mixing v2 order signing with legacy-derived creds
+    # has produced CLOB signer/API-key mismatches in production.
+    selected = "py_clob_client" if legacy else "py_clob_client_v2" if v2 else None
     return {"v2_available": v2, "legacy_available": legacy, "selected": selected, "available": bool(selected)}
 
 
@@ -307,13 +311,14 @@ def create_clob_client(config: Optional[PolymarketExecutorConfig] = None) -> Any
     )
 
 
-def _load_order_types() -> Dict[str, Any]:
-    try:
-        from py_clob_client_v2.clob_types import OrderArgsV2, OrderType
+def _load_order_types(*, use_v2: bool = False) -> Dict[str, Any]:
+    if use_v2:
+        try:
+            from py_clob_client_v2.clob_types import OrderArgsV2, OrderType
 
-        return {"BUY": "BUY", "OrderArgs": OrderArgsV2, "OrderType": OrderType}
-    except Exception:
-        pass
+            return {"BUY": "BUY", "OrderArgs": OrderArgsV2, "OrderType": OrderType}
+        except Exception:
+            pass
     try:
         from py_clob_client.clob_types import OrderArgs, OrderType
 
@@ -323,11 +328,18 @@ def _load_order_types() -> Dict[str, Any]:
             BUY = "BUY"
         return {"BUY": BUY, "OrderArgs": OrderArgs, "OrderType": OrderType}
     except Exception:
+        pass
+    try:
+        from py_clob_client_v2.clob_types import OrderArgsV2, OrderType
+
+        return {"BUY": "BUY", "OrderArgs": OrderArgsV2, "OrderType": OrderType}
+    except Exception:
         return {"BUY": "BUY", "OrderArgs": None, "OrderType": None}
 
 
 def submit_limit_buy_order(client: Any, request: Mapping[str, Any]) -> Dict[str, Any]:
-    types = _load_order_types()
+    client_module = str(getattr(client.__class__, "__module__", ""))
+    types = _load_order_types(use_v2=client_module.startswith("py_clob_client_v2"))
     order_args_cls = types["OrderArgs"]
     order_type_cls = types["OrderType"]
     side = types["BUY"]
