@@ -309,9 +309,9 @@ def create_clob_client(config: Optional[PolymarketExecutorConfig] = None) -> Any
 
 def _load_order_types() -> Dict[str, Any]:
     try:
-        from py_clob_client_v2 import BUY, OrderArgs, OrderType
+        from py_clob_client_v2.clob_types import OrderArgsV2, OrderType
 
-        return {"BUY": BUY, "OrderArgs": OrderArgs, "OrderType": OrderType}
+        return {"BUY": "BUY", "OrderArgs": OrderArgsV2, "OrderType": OrderType}
     except Exception:
         pass
     try:
