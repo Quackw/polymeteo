@@ -220,7 +220,7 @@ def build_live_order_request(
 
     requested_stake = safe_float(order.get("stake_usd")) or cfg.max_stake_usd
     stake = min(float(requested_stake), cfg.max_stake_usd)
-    size = round(stake / price, 6)
+    size = round(stake / price, 2)
     if size < cfg.min_size:
         raise PolymarketLiveNotReady(f"computed size {size} below min size {cfg.min_size}")
 

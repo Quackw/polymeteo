@@ -54,7 +54,7 @@ def test_build_live_order_request_rounds_limit_price_to_cents() -> None:
     request = build_live_order_request(order, config=PolymarketExecutorConfig(max_stake_usd=1.0))
 
     assert request["price"] == 0.65
-    assert request["size"] == 1.538462
+    assert request["size"] == 1.54
 
 
 def test_submit_limit_buy_order_with_fake_client() -> None:
