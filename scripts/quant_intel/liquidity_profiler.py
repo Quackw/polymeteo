@@ -55,7 +55,7 @@ DEFAULT_MARKET_QUOTE_POLL_TIMEOUT_SEC = 75.0
 MARKET_SNAPSHOT_FILE = data_file("market_snapshots.jsonl")
 
 TIMEZONE_GROUPS: Dict[str, Tuple[int, Tuple[str, ...]]] = {
-    "ASIAN_MORNING": (6, ("RJTT", "RKSI", "RKPK", "ZSPD")),
+    "ASIAN_MORNING": (6, ("RJTT", "RKSI", "RKPK", "ZSPD", "ZGSZ")),
     "SYNC_ZONE": (0, ("UUWW", "EFHK", "EPWA", "LLBG", "LTFM", "LTAC")),
     "EURO_LAG": (-2, ("EGLC", "LFPB", "EDDM", "EHAM", "LEMD")),
 }
@@ -66,16 +66,26 @@ CITY_SLUGS: Dict[str, str] = {
     "LTFM": "istanbul",
     "EGLC": "london",
     "ZSPD": "shanghai",
+    "ZGSZ": "shenzhen",
     "RJTT": "tokyo",
     "RKSI": "seoul",
     "RKPK": "busan",
+    "HKO": "hong-kong",
+    "KLGA": "new-york-city",
+    "KLAX": "los-angeles",
+    "KSEA": "seattle",
+    "KAUS": "austin",
+    "KDAL": "dallas",
+    "LIMC": "milan",
     "EDDM": "munich",
     "LFPB": "paris",
+    "LFPG": "paris",
     "EPWA": "warsaw",
     "EHAM": "amsterdam",
     "LEMD": "madrid",
     "LTAC": "ankara",
     "EFHK": "helsinki",
+    "NZWN": "wellington",
 }
 
 
