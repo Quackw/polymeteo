@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import math
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -220,7 +221,9 @@ def build_live_order_request(
 
     requested_stake = safe_float(order.get("stake_usd")) or cfg.max_stake_usd
     stake = min(float(requested_stake), cfg.max_stake_usd)
-    size = round(stake / price, 2)
+    # CLOB validation can reject orders whose rounded size makes notional dip
+    # just below the intended stake (for example 1.47 * 0.68 = 0.9996).
+    size = round(math.ceil((stake / price) * 100.0) / 100.0, 2)
     if size < cfg.min_size:
         raise PolymarketLiveNotReady(f"computed size {size} below min size {cfg.min_size}")
 
