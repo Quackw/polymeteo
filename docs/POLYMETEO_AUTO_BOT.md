@@ -32,7 +32,9 @@ and executes either a paper entry or a guarded live order.
 - `project_polymarket_live_executor.py` — guarded Polymarket CLOB live adapter.
 - `scripts/polymeteo_2_0_auto_trading_bot.py` — CLI runner.
 - `scripts/polymeteo_2_0_live_readiness.py` — live wallet/SDK readiness check.
-- `scripts/polymeteo_2_0_intraday_auto_paper.py` — daytime workflow.
+- `scripts/polymeteo_2_0_intraday_auto_paper.py` — explicit daytime paper workflow; it forces `mode=paper`.
+- `scripts/polymeteo_2_0_intraday_auto_live.py` — explicit daytime live workflow; it forces `mode=live` but still requires all live flags, readiness checks, and budget guards.
+- `scripts/polymeteo_2_0_intraday_auto_live_loop.py` — server loop for live auto-bot runs.
 - `data/auto_bot_orders.jsonl` — automatic bot ledger.
 - `data/micro_live_entries.jsonl` — paper/micro entries for replay.
 - `reports/analysis/polymeteo_2_0_auto_bot.json` — latest bot report.
@@ -49,10 +51,10 @@ and executes either a paper entry or a guarded live order.
 
 ## Why This Matters
 
-The user does not need to press buttons all day. The system can now collect a
-clean paper-trading dataset automatically while keeping real funds untouched.
-When enough closed paper/live-micro evidence exists, the same layer can be
-connected to a real Polymarket executor behind the live safety contract.
+The user does not need to press buttons all day. Paper and live loops are now
+separate entrypoints: paper collection stays forced-paper even if `.env` is
+live, while live execution runs through the explicit live loop and the live
+safety contract.
 
 ## Real Money Path
 

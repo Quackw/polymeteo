@@ -45,7 +45,8 @@ OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_autonomous_status.j
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_autonomous_status.md"
 DEFAULT_ENV_FILE = BASE_DIR / ".env"
 DEFAULT_MINUTE_SNAPSHOT_JSON = runtime_file("polymeteo_minute_state.json")
-DEFAULT_LOOP_JSONL = log_file("intraday_auto_paper_loop.jsonl")
+DEFAULT_PAPER_LOOP_JSONL = log_file("intraday_auto_paper_loop.jsonl")
+DEFAULT_LIVE_LOOP_JSONL = log_file("intraday_auto_live_loop.jsonl")
 LOOP_STALE_AFTER_MINUTES = 45
 
 SECRET_MARKERS = ("TOKEN", "KEY", "SECRET", "PASSPHRASE", "PRIVATE", "FUNDER", "ADDRESS")
@@ -447,7 +448,7 @@ def run_autonomous_status(
     *,
     env_file: Path = DEFAULT_ENV_FILE,
     minute_snapshot_json: Path = DEFAULT_MINUTE_SNAPSHOT_JSON,
-    loop_jsonl: Path = DEFAULT_LOOP_JSONL,
+    loop_jsonl: Optional[Path] = None,
     auto_bot_json: Path = AUTO_BOT_REPORT_JSON,
     live_readiness_json: Path = LIVE_READINESS_JSON,
     shortlist_json: Path = DAILY_SHORTLIST_JSON,
@@ -459,8 +460,12 @@ def run_autonomous_status(
 ) -> Dict[str, Any]:
     now_dt = datetime.now(timezone.utc)
     env = merged_env(env_file)
+    selected_loop_jsonl = loop_jsonl
+    if selected_loop_jsonl is None:
+        cfg = load_auto_bot_config(env)
+        selected_loop_jsonl = DEFAULT_LIVE_LOOP_JSONL if cfg.mode == "live" else DEFAULT_PAPER_LOOP_JSONL
     minute_snapshot = read_json(minute_snapshot_json, {})
-    loop_rows = read_jsonl_tail(loop_jsonl, limit=20)
+    loop_rows = read_jsonl_tail(selected_loop_jsonl, limit=20)
     auto_bot_payload = read_json(auto_bot_json, {})
     readiness_payload = read_json(live_readiness_json, {})
     shortlist_payload = read_json(shortlist_json, {})
@@ -504,7 +509,7 @@ def run_autonomous_status(
         "source_paths": {
             "env_file": str(env_file),
             "minute_snapshot": str(minute_snapshot_json),
-            "loop_log": str(loop_jsonl),
+            "loop_log": str(selected_loop_jsonl),
             "auto_bot": str(auto_bot_json),
             "live_readiness": str(live_readiness_json),
             "shortlist": str(shortlist_json),

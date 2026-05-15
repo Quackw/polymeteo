@@ -1,0 +1,18 @@
+[Unit]
+Description=Polymeteo Amsterdam Executor Live Auto-Bot Loop
+After=network-online.target polymeteo-executor.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/polymeteo_executor
+EnvironmentFile=/opt/polymeteo_executor/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/scripts/polymeteo_2_0_intraday_auto_live_loop.py --interval-seconds 900
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

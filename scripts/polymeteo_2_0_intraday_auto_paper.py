@@ -8,6 +8,7 @@ replay artifacts. It never places real orders and never changes live BUY/WAIT/NO
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import sys
 from datetime import datetime, timezone
@@ -30,8 +31,25 @@ def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def default_steps() -> list[Step]:
+def paper_auto_bot_config():
+    from project_auto_trading_bot import load_auto_bot_config
+
+    cfg = load_auto_bot_config()
+    return replace(
+        cfg,
+        mode="paper",
+        live_trading_enabled=False,
+        live_confirm="",
+    )
+
+
+def run_auto_trading_bot_paper() -> Mapping[str, Any]:
     from project_auto_trading_bot import run_auto_trading_bot
+
+    return run_auto_trading_bot(config=paper_auto_bot_config())
+
+
+def default_steps() -> list[Step]:
     from project_polymarket_live_executor import run_live_readiness_report
     from scripts.polymeteo_2_0_city_trust_radar import run_city_trust_radar
     from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist
@@ -46,11 +64,13 @@ def default_steps() -> list[Step]:
     from scripts.polymeteo_2_0_weatherbot_integration import run_weatherbot_integration
     from scripts.polymeteo_2_0_weatherbot_integration_closeout import run_weatherbot_integration_closeout
     from scripts.polymeteo_2_0_yes_ladder_candidates import run_yes_ladder_candidates
+    from scripts.polymeteo_2_0_yes_lr_replay import run_yes_lr_replay
 
     return [
         Step("herbie_risk_filter", run_herbie_risk_filter),
         Step("weatherbot_integration", run_weatherbot_integration),
         Step("yes_ladder_candidates", run_yes_ladder_candidates),
+        Step("yes_lr_replay", run_yes_lr_replay),
         Step("weatherbot_integration_closeout", run_weatherbot_integration_closeout),
         Step("no_avoid_closeout", run_no_avoid_closeout),
         Step("no_strategy_replay", run_no_strategy_replay),
@@ -60,7 +80,7 @@ def default_steps() -> list[Step]:
         Step("daily_shortlist", run_daily_shortlist),
         Step("live_readiness", run_live_readiness_report),
         Step("micro_live_replay", run_micro_live_replay),
-        Step("auto_trading_bot", run_auto_trading_bot),
+        Step("auto_trading_bot_paper", run_auto_trading_bot_paper),
         Step("today_desk_replay", run_today_desk_replay),
         Step("morning_strategy_risk_report", run_morning_strategy_risk_report),
     ]

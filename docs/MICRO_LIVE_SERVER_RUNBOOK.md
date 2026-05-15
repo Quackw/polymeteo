@@ -138,12 +138,24 @@ Expected safe outcomes:
 
 Any other error means stop and inspect before running again.
 
+## Live Loop Service
+
+The production auto-bot service must use the explicit live loop:
+
+```bash
+/opt/polymeteo/.venv/bin/python /opt/polymeteo/scripts/polymeteo_2_0_intraday_auto_live_loop.py --interval-seconds 900
+```
+
+Do not point the live service at `polymeteo_2_0_intraday_auto_paper_loop.py`.
+The paper loop is forced-paper and is only for shadow collection.
+
 ## What Gets Logged
 
 - `data/auto_bot_orders.jsonl`: every selected/blocked/submitted order.
 - `data/micro_live_entries.jsonl`: paper/manual entries for replay.
 - `reports/analysis/polymeteo_2_0_auto_bot.json`: latest auto-bot run.
 - `reports/analysis/polymeteo_live_readiness.md`: live readiness.
+- `logs/intraday_auto_live_loop.jsonl`: explicit live loop health log.
 
 ## Operating Rule
 
