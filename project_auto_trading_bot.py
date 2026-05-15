@@ -535,7 +535,7 @@ def live_order_blockers(
             f"{loss_streak.get('count')}>={loss_streak.get('limit')}"
         )
 
-    blockers.extend(runtime_health_blockers(config))
+    blockers.extend(runtime_health_blockers(config, order))
     if require_executor_ready:
         blockers.extend(live_executor_readiness_blockers())
 
@@ -608,8 +608,12 @@ def memory_trust_override_allowed(order: Mapping[str, Any], config: AutoBotConfi
     return saved >= 5 and saved_rate >= 0.50 and wrong <= max(1, saved // 4)
 
 
-def runtime_health_blockers(config: AutoBotConfig) -> List[str]:
-    """Fail closed for real-money mode when the runtime snapshot is not clean."""
+def runtime_health_blockers(config: AutoBotConfig, order: Optional[Mapping[str, Any]] = None) -> List[str]:
+    """Fail closed for real-money mode when runtime problems affect this order.
+
+    A partial/stale city should block its own live order, but it should not freeze
+    unrelated markets. Global source failures and alert states still fail closed.
+    """
     if not config.live_require_runtime_healthy:
         return []
     try:
@@ -623,8 +627,7 @@ def runtime_health_blockers(config: AutoBotConfig) -> List[str]:
 
     blockers: List[str] = []
     overall = str(snapshot.get("overall_status") or "unknown")
-    if overall != "healthy":
-        blockers.append(f"runtime_not_healthy:{overall}")
+    target_icao = str((order or {}).get("icao") or "").strip().upper()
 
     cycle = snapshot.get("cycle") if isinstance(snapshot.get("cycle"), Mapping) else {}
     cycle_age = cycle.get("cycle_age_seconds")
@@ -642,18 +645,25 @@ def runtime_health_blockers(config: AutoBotConfig) -> List[str]:
                 )
 
     issues = snapshot.get("issues") if isinstance(snapshot.get("issues"), Mapping) else {}
-    for key in (
-        "failed_cities",
-        "stale_cities",
-        "partial_cities",
-        "failed_sources",
-        "stale_sources",
-        "partial_sources",
-        "publish_blocked_cities",
-    ):
+    blocking_issue_seen = False
+    city_issue_keys = ("failed_cities", "stale_cities", "partial_cities", "publish_blocked_cities")
+    global_issue_keys = ("failed_sources", "stale_sources", "partial_sources")
+    for key in city_issue_keys:
+        values = [str(v).strip().upper() for v in (issues.get(key) or []) if str(v).strip()]
+        if values and (not target_icao or target_icao in values):
+            blockers.append(f"runtime_{key}:{','.join(values[:8])}")
+            blocking_issue_seen = True
+    for key in global_issue_keys:
         values = issues.get(key) or []
         if values:
             blockers.append(f"runtime_{key}:{','.join(str(v) for v in values[:8])}")
+            blocking_issue_seen = True
+    if overall == "alert":
+        blockers.append("runtime_not_healthy:alert")
+    elif overall not in {"healthy", "degraded"}:
+        blockers.append(f"runtime_not_healthy:{overall}")
+    elif overall == "degraded" and blocking_issue_seen:
+        blockers.append("runtime_not_healthy:degraded")
     if issues.get("cycle_missing"):
         blockers.append("runtime_cycle_missing")
     if issues.get("listener_stale"):

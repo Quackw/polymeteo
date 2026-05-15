@@ -704,3 +704,42 @@ def test_live_order_blockers_fail_closed_on_runtime_alert(monkeypatch, tmp_path:
 
     assert "runtime_not_healthy:alert" in blockers
     assert "runtime_failed_sources:forecast" in blockers
+
+
+def test_live_order_blockers_do_not_freeze_unrelated_city_partial(monkeypatch, tmp_path: Path) -> None:
+    import bot_minute_runtime
+
+    monkeypatch.setattr(
+        bot_minute_runtime,
+        "read_minute_runtime_snapshot",
+        lambda: {
+            "overall_status": "degraded",
+            "cycle": {"cycle_age_seconds": 20},
+            "issues": {"partial_cities": ["HKO"]},
+        },
+    )
+
+    blockers = live_order_blockers(
+        {
+            "side": "NO",
+            "icao": "NZWN",
+            "priority": "high",
+            "confidence": "medium",
+            "trust_level": "medium",
+            "edge_pct": -25,
+            "price": 0.4,
+            "stake_usd": 1,
+        },
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).isoformat(),
+        require_executor_ready=False,
+    )
+
+    assert "runtime_not_healthy:degraded" not in blockers
+    assert not any(blocker.startswith("runtime_partial_cities") for blocker in blockers)
