@@ -126,6 +126,7 @@ class RuntimeHealthTests(unittest.TestCase):
         self.assertEqual(pr._classify_endpoint("https://gamma-api.polymarket.com/events"), "polymarket")
         self.assertEqual(pr._classify_endpoint("https://api.telegram.org/bot123/getUpdates"), "telegram")
         self.assertEqual(pr._classify_endpoint("https://aviationweather.gov/api/data/metar"), "aviationweather")
+        self.assertEqual(pr._classify_endpoint("https://api.checkwx.com/metar/LLBG/decoded"), "checkwx")
 
     def test_network_snapshot_marks_endpoint_degraded_after_repeated_failures(self):
         for _ in range(3):

@@ -12883,7 +12883,7 @@ def summarize_runtime_network_health():
     snapshot = get_network_health_snapshot()
     degraded_lines = []
     now_ts = time.time()
-    non_critical_endpoints = {"weather-com"}
+    non_critical_endpoints = {"weather-com", "aviationweather", "checkwx", "api.checkwx.com"}
 
     for endpoint in snapshot.get("degraded", []):
         if endpoint in non_critical_endpoints:
@@ -12915,6 +12915,8 @@ def build_runtime_degraded_alert(network_health):
         "telegram": "Telegram",
         "polymarket": "Polymarket",
         "aviationweather": "AviationWeather",
+        "checkwx": "CheckWX",
+        "api.checkwx.com": "CheckWX",
         "noaa": "NOAA",
         "open-meteo": "Open-Meteo",
         "weather-com": "Weather.com",

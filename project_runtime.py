@@ -69,6 +69,8 @@ def _classify_endpoint(url: str) -> str:
         return "polymarket"
     if "aviationweather.gov" in host:
         return "aviationweather"
+    if "checkwx.com" in host:
+        return "checkwx"
     if "open-meteo.com" in host:
         return "open-meteo"
     if "weather.com" in host:

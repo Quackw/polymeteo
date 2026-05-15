@@ -6,6 +6,21 @@ from pathlib import Path
 
 
 class ProjectConfigEnvOverrideTests(unittest.TestCase):
+    def test_placeholder_optional_secret_is_empty(self):
+        import project_config
+
+        original_checkwx = os.environ.get("CHECKWX_API_KEY")
+        try:
+            os.environ["CHECKWX_API_KEY"] = "your-checkwx-api-key"
+            reloaded = importlib.reload(project_config)
+            self.assertEqual(reloaded.CHECKWX_API_KEY, "")
+        finally:
+            if original_checkwx is None:
+                os.environ.pop("CHECKWX_API_KEY", None)
+            else:
+                os.environ["CHECKWX_API_KEY"] = original_checkwx
+            importlib.reload(project_config)
+
     def test_polymeteo_env_file_override_is_used(self):
         import project_config
 

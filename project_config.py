@@ -33,6 +33,16 @@ def get_env(name: str, default: str = "") -> str:
     return os.getenv(name, default)
 
 
+def get_optional_secret(name: str, default: str = "") -> str:
+    value = get_env(name, default).strip()
+    normalized = value.lower()
+    if normalized in {"", "none", "null", "changeme", "change-me"}:
+        return ""
+    if normalized.startswith("your-") or normalized.startswith("replace-"):
+        return ""
+    return value
+
+
 def get_env_bool(name: str, default: bool = False) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -64,7 +74,7 @@ TRADING_TELEGRAM_BOT_TOKEN = get_env("TRADING_TELEGRAM_BOT_TOKEN")
 TRADING_TELEGRAM_CHAT_ID = get_env("TRADING_TELEGRAM_CHAT_ID")
 WU_API_KEY = get_env("WU_API_KEY")
 WU_HISTORY_API_KEY = get_env("WU_HISTORY_API_KEY", WU_API_KEY)
-CHECKWX_API_KEY = get_env("CHECKWX_API_KEY")
+CHECKWX_API_KEY = get_optional_secret("CHECKWX_API_KEY")
 PWS_ENABLED = get_env_bool("POLYMETEO_PWS_ENABLED", True)
 TELEGRAM_LISTENER_ENABLED = get_env_bool("POLYMETEO_ENABLE_TELEGRAM_LISTENER", True)
 DRY_RUN_SIGNAL_AUDIT_ENABLED = get_env_bool("POLYMETEO_DRY_RUN_SIGNAL_AUDIT_ENABLED", True)
