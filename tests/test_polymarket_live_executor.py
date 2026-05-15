@@ -39,6 +39,24 @@ def test_build_live_order_request_uses_no_token_and_caps_stake() -> None:
     assert request["size"] == 2.0
 
 
+def test_build_live_order_request_rounds_limit_price_to_cents() -> None:
+    order = {
+        "icao": "NZWN",
+        "city": "Wellington",
+        "local_date": "2026-05-16",
+        "bucket_c": 12,
+        "side": "NO",
+        "price": 0.645,
+        "stake_usd": 1,
+        "no_token_id": "no-token",
+    }
+
+    request = build_live_order_request(order, config=PolymarketExecutorConfig(max_stake_usd=1.0))
+
+    assert request["price"] == 0.65
+    assert request["size"] == 1.538462
+
+
 def test_submit_limit_buy_order_with_fake_client() -> None:
     class FakeClient:
         def __init__(self) -> None:

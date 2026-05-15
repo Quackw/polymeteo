@@ -199,7 +199,7 @@ def select_limit_price(order: Mapping[str, Any], quote: Any = None) -> float:
     for value in candidates:
         parsed = safe_float(value)
         if parsed is not None and 0.0 < parsed < 1.0:
-            return round(float(parsed), 6)
+            return round(float(parsed), 2)
     raise PolymarketLiveNotReady("missing valid limit price")
 
 
