@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from project_polymarket_live_executor import (
+    PolymarketLiveNotReady,
     PolymarketExecutorConfig,
     build_live_order_request,
     live_readiness,
@@ -29,7 +30,10 @@ def test_build_live_order_request_uses_no_token_and_caps_stake() -> None:
         "no_token_id": "no-token",
     }
 
-    request = build_live_order_request(order, config=PolymarketExecutorConfig(max_stake_usd=1.0))
+    request = build_live_order_request(
+        order,
+        config=PolymarketExecutorConfig(max_stake_usd=1.0, min_size=0.01),
+    )
 
     assert request["token_id"] == "no-token"
     assert request["side"] == "BUY"
@@ -51,7 +55,10 @@ def test_build_live_order_request_rounds_limit_price_to_cents() -> None:
         "no_token_id": "no-token",
     }
 
-    request = build_live_order_request(order, config=PolymarketExecutorConfig(max_stake_usd=1.0))
+    request = build_live_order_request(
+        order,
+        config=PolymarketExecutorConfig(max_stake_usd=1.0, min_size=0.01),
+    )
 
     assert request["price"] == 0.65
     assert request["size"] == 1.54
@@ -69,11 +76,34 @@ def test_build_live_order_request_rounds_size_up_to_keep_min_notional() -> None:
         "no_token_id": "no-token",
     }
 
-    request = build_live_order_request(order, config=PolymarketExecutorConfig(max_stake_usd=1.0))
+    request = build_live_order_request(
+        order,
+        config=PolymarketExecutorConfig(max_stake_usd=1.0, min_size=0.01),
+    )
 
     assert request["price"] == 0.68
     assert request["size"] == 1.48
     assert request["price"] * request["size"] >= 1.0
+
+
+def test_build_live_order_request_blocks_when_min_shares_exceed_stake() -> None:
+    order = {
+        "icao": "LTAC",
+        "city": "Ankara",
+        "local_date": "2026-05-16",
+        "bucket_c": 21,
+        "side": "NO",
+        "price": 0.595,
+        "stake_usd": 1,
+        "no_token_id": "no-token",
+    }
+
+    try:
+        build_live_order_request(order, config=PolymarketExecutorConfig(max_stake_usd=1.0, min_size=5.0))
+    except PolymarketLiveNotReady as exc:
+        assert "min_order_size_requires_stake" in str(exc)
+    else:
+        raise AssertionError("expected min-order-size block")
 
 
 def test_submit_limit_buy_order_with_fake_client() -> None:

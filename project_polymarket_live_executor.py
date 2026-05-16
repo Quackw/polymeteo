@@ -27,6 +27,7 @@ from project_trade_tickets import normalize_side, safe_float
 POLYMARKET_HOST = "https://clob.polymarket.com"
 POLYGON_CHAIN_ID = 137
 DEFAULT_SIGNATURE_TYPE = 3  # POLY_1271 / deposit wallet flow recommended by current docs.
+DEFAULT_MIN_ORDER_SIZE_SHARES = 5.0
 LIVE_READINESS_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_live_readiness.json"
 LIVE_READINESS_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_live_readiness.md"
 
@@ -106,7 +107,10 @@ def load_polymarket_executor_config(env: Optional[Mapping[str, str]] = None) -> 
         max_stake_usd=_float_env(source, "POLYMETEO_LIVE_MAX_STAKE_USD", 1.0),
         min_price=_float_env(source, "POLYMETEO_LIVE_MIN_PRICE", 0.01),
         max_price=_float_env(source, "POLYMETEO_LIVE_MAX_PRICE", 0.95),
-        min_size=_float_env(source, "POLYMETEO_LIVE_MIN_SIZE", 0.01),
+        min_size=max(
+            DEFAULT_MIN_ORDER_SIZE_SHARES,
+            _float_env(source, "POLYMETEO_LIVE_MIN_SIZE", DEFAULT_MIN_ORDER_SIZE_SHARES),
+        ),
         order_type=str(source.get("POLYMETEO_LIVE_ORDER_TYPE") or "GTC").upper(),
     )
 
@@ -221,9 +225,17 @@ def build_live_order_request(
 
     requested_stake = safe_float(order.get("stake_usd")) or cfg.max_stake_usd
     stake = min(float(requested_stake), cfg.max_stake_usd)
+    min_notional = round(price * cfg.min_size, 6)
+    if min_notional > stake:
+        raise PolymarketLiveNotReady(
+            "min_order_size_requires_stake:"
+            f"{min_notional:.2f}>{stake:.2f} at price {price:.2f} "
+            f"for {cfg.min_size:g} shares"
+        )
+
     # CLOB validation can reject orders whose rounded size makes notional dip
     # just below the intended stake (for example 1.47 * 0.68 = 0.9996).
-    size = round(math.ceil((stake / price) * 100.0) / 100.0, 2)
+    size = max(cfg.min_size, round(math.ceil((stake / price) * 100.0) / 100.0, 2))
     if size < cfg.min_size:
         raise PolymarketLiveNotReady(f"computed size {size} below min size {cfg.min_size}")
 

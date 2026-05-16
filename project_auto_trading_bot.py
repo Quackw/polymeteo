@@ -719,11 +719,18 @@ def execute_live_order(
         raise AutoBotLiveBlocked("POLYMETEO_LIVE_TRADING_CONFIRM is missing or invalid")
     if live_executor is None:
         try:
-            from project_polymarket_live_executor import execute_polymarket_live_order
+            from project_polymarket_live_executor import PolymarketLiveNotReady, execute_polymarket_live_order
         except Exception as exc:  # pragma: no cover - defensive import guard.
             raise AutoBotLiveBlocked(f"No live Polymarket executor adapter configured: {exc}") from exc
         live_executor = execute_polymarket_live_order
-    result = dict(live_executor(order, config))
+    else:
+        PolymarketLiveNotReady = None  # type: ignore[assignment]
+    try:
+        result = dict(live_executor(order, config))
+    except Exception as exc:
+        if PolymarketLiveNotReady is not None and isinstance(exc, PolymarketLiveNotReady):
+            raise AutoBotLiveBlocked(str(exc)) from exc
+        raise
     result.setdefault("execution_mode", "live")
     result.setdefault("real_polymarket_order_sent", True)
     execution_info = live_execution_info(result)
