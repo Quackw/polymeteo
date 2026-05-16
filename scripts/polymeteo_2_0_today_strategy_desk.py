@@ -25,9 +25,11 @@ from core.time_oracle import TimeOracle  # noqa: E402
 
 CASE_STUDIES_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_no_case_studies.json"
 CITY_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "city_radar_today.json"
+US_TRADING_PASSPORT_JSON = BASE_DIR / "reports" / "analysis" / "us_trading_passport.json"
 DRY_RUN_SIGNAL_AUDIT_JSONL = BASE_DIR / "data" / "dry_run_signal_audit.jsonl"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strategy_desk.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strategy_desk.md"
+US_ICAOS = {"KAUS", "KDAL", "KLAX", "KLGA", "KSEA"}
 
 
 def now_utc() -> str:
@@ -212,6 +214,7 @@ def dry_run_probe_candidate(
     row: Mapping[str, Any],
     *,
     radar: Mapping[str, Mapping[str, Any]],
+    us_passport: Mapping[str, Mapping[str, Any]],
     current_only: bool,
 ) -> Optional[Dict[str, Any]]:
     """Convert a fresh dry-run row into a small live-probe candidate.
@@ -277,6 +280,14 @@ def dry_run_probe_candidate(
         return None
     if price is None or not (0.01 <= price <= 0.95):
         return None
+    passport_row = us_passport.get(icao)
+    if icao in US_ICAOS:
+        if not passport_row:
+            return None
+        if side == "NO" and not bool(passport_row.get("live_no_micro_allowed")):
+            return None
+        if side == "YES" and not bool(passport_row.get("live_yes_lr_allowed")):
+            return None
 
     city_radar = radar.get(icao, {})
     radar_trust = str(city_radar.get("trust_level") or "").lower()
@@ -310,6 +321,7 @@ def dry_run_probe_candidate(
             "preview_blocking_gates": sorted(blocking_gates),
             "our_prob": our_prob,
             "market_prob": market_prob,
+            "us_trading_passport": passport_row.get("posture") if passport_row else None,
         },
         "why_model_no": row.get("decision_reason"),
         "watch_instruction": (
@@ -325,9 +337,11 @@ def build_rows(
     cases: Sequence[Mapping[str, Any]],
     radar_rows: Sequence[Mapping[str, Any]],
     dry_run_rows: Sequence[Mapping[str, Any]] = (),
+    us_passport_rows: Sequence[Mapping[str, Any]] = (),
     current_only: bool = False,
 ) -> List[Dict[str, Any]]:
     radar = radar_index(radar_rows)
+    us_passport = radar_index(us_passport_rows)
     output: List[Dict[str, Any]] = []
     seen_trade_keys = set()
     for case in cases:
@@ -368,7 +382,12 @@ def build_rows(
         )
         seen_trade_keys.add((icao, case.get("local_date"), case.get("bucket_c"), priority["battle_side"]))
     for row in latest_dry_run_rows(dry_run_rows):
-        candidate = dry_run_probe_candidate(row, radar=radar, current_only=current_only)
+        candidate = dry_run_probe_candidate(
+            row,
+            radar=radar,
+            us_passport=us_passport,
+            current_only=current_only,
+        )
         if candidate is None:
             continue
         key = (
@@ -460,17 +479,24 @@ def run_today_strategy_desk(
     *,
     case_studies_json: Path = CASE_STUDIES_JSON,
     city_radar_json: Path = CITY_RADAR_JSON,
+    us_trading_passport_json: Path = US_TRADING_PASSPORT_JSON,
     dry_run_signal_audit_jsonl: Path = DRY_RUN_SIGNAL_AUDIT_JSONL,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
 ) -> Dict[str, Any]:
     cases_payload = read_json(case_studies_json, {})
     radar_payload = read_json(city_radar_json, {})
+    us_passport_payload = read_json(us_trading_passport_json, {})
     dry_run_rows = read_jsonl_rows(dry_run_signal_audit_jsonl)
     rows = build_rows(
         cases=cases_payload.get("rows") if isinstance(cases_payload.get("rows"), list) else [],
         radar_rows=radar_payload.get("rows") if isinstance(radar_payload.get("rows"), list) else [],
         dry_run_rows=dry_run_rows,
+        us_passport_rows=(
+            us_passport_payload.get("rows")
+            if isinstance(us_passport_payload.get("rows"), list)
+            else []
+        ),
         current_only=True,
     )
     payload = {
@@ -480,6 +506,7 @@ def run_today_strategy_desk(
         "source_paths": {
             "case_studies": str(case_studies_json),
             "city_radar": str(city_radar_json),
+            "us_trading_passport": str(us_trading_passport_json),
             "dry_run_signal_audit": str(dry_run_signal_audit_jsonl),
         },
         "summary": summarize(rows),
