@@ -534,7 +534,10 @@ def live_min_order_notional_usd(price: float, config: AutoBotConfig) -> float:
     shares = max(0.0, float(config.live_min_order_size_shares or 0.0))
     if shares <= 0.0:
         return 0.0
-    return math.ceil(price * shares * 100.0) / 100.0
+    # The live executor submits CLOB limit prices on a cent tick. Size the stake
+    # against the next cent so 0.505 cannot become a $2.53 order at a $0.51 tick.
+    tick_price = math.ceil(price * 100.0 - 1e-9) / 100.0
+    return math.ceil(tick_price * shares * 100.0) / 100.0
 
 
 def cap_order(entry: Mapping[str, Any], config: AutoBotConfig) -> Dict[str, Any]:

@@ -523,7 +523,7 @@ def test_auto_trading_bot_live_bumps_stake_to_polymarket_min_size(tmp_path: Path
     )
 
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
-    assert order["stake_usd"] == 2.53
+    assert order["stake_usd"] == 2.55
     assert order["stake_tier"] == "base_min_size"
     assert "min_order_size:5@0.505" in order["stake_reason"]
     assert order["execution_status"] == "live_submitted"
@@ -576,7 +576,7 @@ def test_auto_trading_bot_live_blocks_when_min_size_exceeds_cap(tmp_path: Path) 
     assert called is False
     assert payload["summary"]["blocked"] == 1
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
-    assert "min_order_size_requires_stake:3.33>1.00" in order["execution"]["block_reason"]
+    assert "min_order_size_requires_stake:3.35>1.00" in order["execution"]["block_reason"]
 
 
 def test_auto_trading_bot_live_blocks_daily_budget(tmp_path: Path) -> None:
