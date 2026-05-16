@@ -41,6 +41,7 @@ AUTO_BOT_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_auto_b
 AUTO_BOT_KILL_SWITCH_PATH = data_file("auto_bot_kill_switch")
 MICRO_LIVE_REPLAY_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_micro_live_replay.json"
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
+NON_BLOCKING_PARTIAL_RUNTIME_SOURCES = {"forecast"}
 
 
 class AutoBotLiveBlocked(RuntimeError):
@@ -712,6 +713,12 @@ def runtime_health_blockers(config: AutoBotConfig, order: Optional[Mapping[str, 
             blocking_issue_seen = True
     for key in global_issue_keys:
         values = issues.get(key) or []
+        if key == "partial_sources":
+            values = [
+                value
+                for value in values
+                if str(value).strip() not in NON_BLOCKING_PARTIAL_RUNTIME_SOURCES
+            ]
         if values:
             blockers.append(f"runtime_{key}:{','.join(str(v) for v in values[:8])}")
             blocking_issue_seen = True
