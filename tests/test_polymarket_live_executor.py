@@ -89,6 +89,34 @@ def test_build_live_order_request_prefers_fresh_quote_ask_over_stale_order_price
 
     assert request["token_id"] == "stale-no-token"
     assert request["price"] == 0.51
+    assert request["stake_usd"] == 2.55
+    assert request["size"] >= 5.0
+
+
+def test_build_live_order_request_bumps_stake_when_fresh_quote_needs_more() -> None:
+    class Quote:
+        best_no_ask = 0.51
+        no_token_id = "fresh-no-token"
+
+    order = {
+        "icao": "NZWN",
+        "city": "Wellington",
+        "local_date": "2026-05-17",
+        "bucket_c": 14,
+        "side": "NO",
+        "price": 0.50,
+        "stake_usd": 2.50,
+        "no_token_id": "stale-no-token",
+    }
+
+    request = build_live_order_request(
+        order,
+        config=PolymarketExecutorConfig(max_stake_usd=3.0, min_size=5.0),
+        quote=Quote(),
+    )
+
+    assert request["price"] == 0.51
+    assert request["stake_usd"] == 2.55
     assert request["size"] >= 5.0
 
 

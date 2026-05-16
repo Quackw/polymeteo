@@ -242,6 +242,8 @@ def build_live_order_request(
     requested_stake = safe_float(order.get("stake_usd")) or cfg.max_stake_usd
     stake = min(float(requested_stake), cfg.max_stake_usd)
     min_notional = round(price * cfg.min_size, 6)
+    if min_notional > stake and min_notional <= cfg.max_stake_usd:
+        stake = min_notional
     if min_notional > stake:
         raise PolymarketLiveNotReady(
             "min_order_size_requires_stake:"
