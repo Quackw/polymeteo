@@ -162,3 +162,41 @@ def test_submit_limit_buy_order_with_fake_client() -> None:
     price = client.created["price"] if isinstance(client.created, dict) else client.created.price
     assert token_id == "token-1"
     assert price == 0.25
+
+
+def test_submit_limit_buy_order_maps_clob_create_reject_to_not_ready() -> None:
+    class FakeClient:
+        def create_order(self, _order_args, _options=None):
+            raise ValueError("Invalid order inputs")
+
+        def post_order(self, _signed_order, _order_type):
+            raise AssertionError("post_order should not be called")
+
+    try:
+        submit_limit_buy_order(
+            FakeClient(),
+            {"token_id": "token-1", "price": 0.25, "size": 5, "order_type": "GTC"},
+        )
+    except PolymarketLiveNotReady as exc:
+        assert "clob_create_order_rejected:ValueError:Invalid order inputs" in str(exc)
+    else:
+        raise AssertionError("expected create-order rejection to become PolymarketLiveNotReady")
+
+
+def test_submit_limit_buy_order_maps_clob_post_reject_to_not_ready() -> None:
+    class FakeClient:
+        def create_order(self, _order_args, _options=None):
+            return {"signed": True}
+
+        def post_order(self, _signed_order, _order_type):
+            raise RuntimeError("order_version_mismatch")
+
+    try:
+        submit_limit_buy_order(
+            FakeClient(),
+            {"token_id": "token-1", "price": 0.25, "size": 5, "order_type": "GTC"},
+        )
+    except PolymarketLiveNotReady as exc:
+        assert "clob_post_order_rejected:RuntimeError:order_version_mismatch" in str(exc)
+    else:
+        raise AssertionError("expected post-order rejection to become PolymarketLiveNotReady")

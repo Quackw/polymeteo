@@ -403,9 +403,19 @@ def submit_limit_buy_order(
             create_options = PartialCreateOrderOptions(neg_risk=cfg.neg_risk)
         except Exception:
             create_options = None
-        signed_order = client.create_order(order_args, create_options)
+        try:
+            signed_order = client.create_order(order_args, create_options)
+        except Exception as exc:
+            raise PolymarketLiveNotReady(
+                f"clob_create_order_rejected:{type(exc).__name__}:{str(exc)[:220]}"
+            ) from exc
         order_type = getattr(order_type_cls, str(request.get("order_type") or "GTC"), request.get("order_type"))
-        response = client.post_order(signed_order, order_type)
+        try:
+            response = client.post_order(signed_order, order_type)
+        except Exception as exc:
+            raise PolymarketLiveNotReady(
+                f"clob_post_order_rejected:{type(exc).__name__}:{str(exc)[:220]}"
+            ) from exc
         return dict(response or {})
 
     if hasattr(client, "create_and_post_order"):
