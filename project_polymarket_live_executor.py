@@ -26,7 +26,7 @@ from project_trade_tickets import normalize_side, safe_float
 
 POLYMARKET_HOST = "https://clob.polymarket.com"
 POLYGON_CHAIN_ID = 137
-DEFAULT_SIGNATURE_TYPE = 3  # POLY_1271 / deposit wallet flow recommended by current docs.
+DEFAULT_SIGNATURE_TYPE = 1  # POLY_PROXY / embedded wallet flow for hosted Polymarket accounts.
 DEFAULT_MIN_ORDER_SIZE_SHARES = 5.0
 LIVE_READINESS_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_live_readiness.json"
 LIVE_READINESS_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_live_readiness.md"
@@ -55,6 +55,7 @@ class PolymarketExecutorConfig:
     max_price: float = 0.95
     min_size: float = 0.01
     order_type: str = "GTC"
+    neg_risk: bool = True
 
 
 def now_utc() -> str:
@@ -80,6 +81,18 @@ def _int_env(source: Mapping[str, str], name: str, default: int) -> int:
     except ValueError:
         return default
     return parsed if parsed >= 0 else default
+
+
+def _bool_env(source: Mapping[str, str], name: str, default: bool) -> bool:
+    value = source.get(name)
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "y", "on"}:
+        return True
+    if text in {"0", "false", "no", "n", "off"}:
+        return False
+    return default
 
 
 def load_polymarket_executor_config(env: Optional[Mapping[str, str]] = None) -> PolymarketExecutorConfig:
@@ -112,6 +125,7 @@ def load_polymarket_executor_config(env: Optional[Mapping[str, str]] = None) -> 
             _float_env(source, "POLYMETEO_LIVE_MIN_SIZE", DEFAULT_MIN_ORDER_SIZE_SHARES),
         ),
         order_type=str(source.get("POLYMETEO_LIVE_ORDER_TYPE") or "GTC").upper(),
+        neg_risk=_bool_env(source, "POLYMETEO_POLYMARKET_NEG_RISK", True),
     )
 
 
@@ -196,11 +210,13 @@ def select_limit_price(order: Mapping[str, Any], quote: Any = None) -> float:
     side = normalize_side(order.get("side"))
     candidates = []
     if side == "NO":
-        candidates.extend([order.get("limit_price"), order.get("price"), order.get("no_price")])
+        candidates.append(order.get("limit_price"))
         candidates.extend([_quote_value(quote, "best_no_ask"), _quote_value(quote, "no_price")])
+        candidates.extend([order.get("price"), order.get("no_price")])
     else:
-        candidates.extend([order.get("limit_price"), order.get("price"), order.get("yes_price")])
+        candidates.append(order.get("limit_price"))
         candidates.extend([_quote_value(quote, "best_yes_ask"), _quote_value(quote, "yes_price")])
+        candidates.extend([order.get("price"), order.get("yes_price")])
     for value in candidates:
         parsed = safe_float(value)
         if parsed is not None and 0.0 < parsed < 1.0:
@@ -352,7 +368,13 @@ def _load_order_types(*, use_v2: bool = False) -> Dict[str, Any]:
         return {"BUY": "BUY", "OrderArgs": None, "OrderType": None}
 
 
-def submit_limit_buy_order(client: Any, request: Mapping[str, Any]) -> Dict[str, Any]:
+def submit_limit_buy_order(
+    client: Any,
+    request: Mapping[str, Any],
+    *,
+    config: Optional[PolymarketExecutorConfig] = None,
+) -> Dict[str, Any]:
+    cfg = config or PolymarketExecutorConfig()
     client_module = str(getattr(client.__class__, "__module__", ""))
     types = _load_order_types(use_v2=client_module.startswith("py_clob_client_v2"))
     order_args_cls = types["OrderArgs"]
@@ -374,7 +396,14 @@ def submit_limit_buy_order(client: Any, request: Mapping[str, Any]) -> Dict[str,
                 "side": side,
                 "token_id": str(request["token_id"]),
             }
-        signed_order = client.create_order(order_args)
+        create_options = None
+        try:
+            from py_clob_client.clob_types import PartialCreateOrderOptions
+
+            create_options = PartialCreateOrderOptions(neg_risk=cfg.neg_risk)
+        except Exception:
+            create_options = None
+        signed_order = client.create_order(order_args, create_options)
         order_type = getattr(order_type_cls, str(request.get("order_type") or "GTC"), request.get("order_type"))
         response = client.post_order(signed_order, order_type)
         return dict(response or {})
@@ -400,7 +429,7 @@ def execute_polymarket_live_order(
         quote = resolve_quote_for_order(order)
     request = build_live_order_request(order, config=cfg, quote=quote)
     clob_client = client or create_clob_client(cfg)
-    response = submit_limit_buy_order(clob_client, request)
+    response = submit_limit_buy_order(clob_client, request, config=cfg)
     return {
         "status": "live_submitted",
         "execution_mode": "live",

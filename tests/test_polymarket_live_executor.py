@@ -64,6 +64,34 @@ def test_build_live_order_request_rounds_limit_price_to_cents() -> None:
     assert request["size"] == 1.54
 
 
+def test_build_live_order_request_prefers_fresh_quote_ask_over_stale_order_price() -> None:
+    class Quote:
+        best_no_ask = 0.51
+        no_price = 0.49
+        no_token_id = "fresh-no-token"
+
+    order = {
+        "icao": "NZWN",
+        "city": "Wellington",
+        "local_date": "2026-05-17",
+        "bucket_c": 14,
+        "side": "NO",
+        "price": 0.485,
+        "stake_usd": 3,
+        "no_token_id": "stale-no-token",
+    }
+
+    request = build_live_order_request(
+        order,
+        config=PolymarketExecutorConfig(max_stake_usd=3.0, min_size=5.0),
+        quote=Quote(),
+    )
+
+    assert request["token_id"] == "stale-no-token"
+    assert request["price"] == 0.51
+    assert request["size"] >= 5.0
+
+
 def test_build_live_order_request_rounds_size_up_to_keep_min_notional() -> None:
     order = {
         "icao": "NZWN",
@@ -112,8 +140,9 @@ def test_submit_limit_buy_order_with_fake_client() -> None:
             self.created = None
             self.posted = None
 
-        def create_order(self, order_args):
+        def create_order(self, order_args, options=None):
             self.created = order_args
+            self.options = options
             return {"signed": True, "order_args": order_args}
 
         def post_order(self, signed_order, order_type):
@@ -124,6 +153,7 @@ def test_submit_limit_buy_order_with_fake_client() -> None:
     response = submit_limit_buy_order(
         client,
         {"token_id": "token-1", "price": 0.25, "size": 4, "order_type": "GTC"},
+        config=PolymarketExecutorConfig(neg_risk=True),
     )
 
     assert response["success"] is True
