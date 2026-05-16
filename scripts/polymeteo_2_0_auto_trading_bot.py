@@ -39,6 +39,7 @@ def main() -> int:
             live_max_stake_usd=cfg.live_max_stake_usd,
             live_base_stake_usd=cfg.live_base_stake_usd,
             live_strong_stake_usd=cfg.live_strong_stake_usd,
+            live_min_order_size_shares=cfg.live_min_order_size_shares,
             live_strong_edge_pct=cfg.live_strong_edge_pct,
             live_strong_priority_score=cfg.live_strong_priority_score,
             live_daily_budget_usd=cfg.live_daily_budget_usd,
@@ -52,6 +53,9 @@ def main() -> int:
             live_require_runtime_healthy=cfg.live_require_runtime_healthy,
             live_max_runtime_cycle_age_seconds=cfg.live_max_runtime_cycle_age_seconds,
             live_kill_switch_path=cfg.live_kill_switch_path,
+            live_loss_streak_stop_enabled=cfg.live_loss_streak_stop_enabled,
+            live_max_consecutive_real_losses=cfg.live_max_consecutive_real_losses,
+            live_loss_streak_report_path=cfg.live_loss_streak_report_path,
             notify_telegram_enabled=cfg.notify_telegram_enabled,
         )
 

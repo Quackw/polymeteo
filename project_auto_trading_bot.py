@@ -13,6 +13,7 @@ separate so live trading cannot be enabled accidentally.
 from __future__ import annotations
 
 import json
+import math
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -58,6 +59,7 @@ class AutoBotConfig:
     live_max_stake_usd: float = 2.0
     live_base_stake_usd: float = 1.0
     live_strong_stake_usd: float = 2.0
+    live_min_order_size_shares: float = 5.0
     live_strong_edge_pct: float = 25.0
     live_strong_priority_score: float = 35.0
     live_daily_budget_usd: float = 10.0
@@ -190,6 +192,14 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         live_max_stake_usd=float_env(source.get("POLYMETEO_LIVE_MAX_STAKE_USD"), default=2.0),
         live_base_stake_usd=float_env(source.get("POLYMETEO_LIVE_BASE_STAKE_USD"), default=1.0),
         live_strong_stake_usd=float_env(source.get("POLYMETEO_LIVE_STRONG_STAKE_USD"), default=2.0),
+        live_min_order_size_shares=max(
+            5.0,
+            float_env(
+                source.get("POLYMETEO_LIVE_MIN_ORDER_SIZE_SHARES")
+                or source.get("POLYMETEO_LIVE_MIN_SIZE"),
+                default=5.0,
+            ),
+        ),
         live_strong_edge_pct=float_env(source.get("POLYMETEO_LIVE_STRONG_EDGE_PCT"), default=25.0),
         live_strong_priority_score=float_env(
             source.get("POLYMETEO_LIVE_STRONG_PRIORITY_SCORE"),
@@ -480,16 +490,51 @@ def live_stake_tier(entry: Mapping[str, Any], config: AutoBotConfig) -> Dict[str
 
     can_be_strong = priority == "high" and trust != "low" and bool(strong_reasons)
     if can_be_strong:
-        return {
-            "tier": "strong",
-            "stake_usd": min(config.live_strong_stake_usd, config.live_max_stake_usd),
-            "reason": ",".join(strong_reasons[:3]),
-        }
+        tier = "strong"
+        stake = min(config.live_strong_stake_usd, config.live_max_stake_usd)
+        reason = ",".join(strong_reasons[:3])
+    else:
+        tier = "base"
+        stake = min(config.live_base_stake_usd, config.live_max_stake_usd)
+        reason = "base_micro_live"
+
+    price = live_entry_price(entry)
+    min_order_notional = live_min_order_notional_usd(price, config)
+    if min_order_notional and min_order_notional <= config.live_max_stake_usd:
+        bumped = max(stake, min_order_notional)
+        if bumped > stake:
+            stake = bumped
+            tier = f"{tier}_min_size"
+            reason = f"{reason},min_order_size:{config.live_min_order_size_shares:.0f}@{price:.3f}"
+
     return {
-        "tier": "base",
-        "stake_usd": min(config.live_base_stake_usd, config.live_max_stake_usd),
-        "reason": "base_micro_live",
+        "tier": tier,
+        "stake_usd": min(stake, config.live_max_stake_usd),
+        "reason": reason,
     }
+
+
+def live_entry_price(entry: Mapping[str, Any]) -> float:
+    side = str(entry.get("side") or "").strip().upper()
+    keys = ("price", "no_price") if side == "NO" else ("price", "yes_price")
+    for key in keys:
+        raw = entry.get(key)
+        try:
+            price = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if 0.0 < price < 1.0:
+            return price
+    return 0.0
+
+
+def live_min_order_notional_usd(price: float, config: AutoBotConfig) -> float:
+    if not (0.0 < price < 1.0):
+        return 0.0
+    shares = max(0.0, float(config.live_min_order_size_shares or 0.0))
+    if shares <= 0.0:
+        return 0.0
+    return math.ceil(price * shares * 100.0) / 100.0
 
 
 def cap_order(entry: Mapping[str, Any], config: AutoBotConfig) -> Dict[str, Any]:
@@ -554,7 +599,7 @@ def live_order_blockers(
     trust = str(order.get("trust_level") or "").strip().lower()
     side = str(order.get("side") or "").strip().upper()
     edge = float(order.get("edge_pct") or 0.0)
-    price = float(order.get("price") or 0.0)
+    price = live_entry_price(order)
 
     if side not in set(config.allowed_sides):
         blockers.append(f"side_not_allowed:{side or 'missing'}")
@@ -569,6 +614,15 @@ def live_order_blockers(
         blockers.append(f"edge_too_small:{edge:.2f}pp")
     if not (0.0 < price < 1.0):
         blockers.append("invalid_price")
+    else:
+        min_order_notional = live_min_order_notional_usd(price, config)
+        stake = float(order.get("stake_usd") or 0.0)
+        if min_order_notional and stake + 1e-9 < min_order_notional:
+            blockers.append(
+                "min_order_size_requires_stake:"
+                f"{min_order_notional:.2f}>{stake:.2f} "
+                f"at price {price:.2f} for {config.live_min_order_size_shares:.0f} shares"
+            )
 
     usage = live_budget_usage(ledger_rows, now=current)
     stake = float(order.get("stake_usd") or 0.0)
