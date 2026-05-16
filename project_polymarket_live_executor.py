@@ -132,11 +132,7 @@ def load_polymarket_executor_config(env: Optional[Mapping[str, str]] = None) -> 
 def sdk_status() -> Dict[str, Any]:
     v2 = importlib.util.find_spec("py_clob_client_v2") is not None
     legacy = importlib.util.find_spec("py_clob_client") is not None
-    # Prefer the official legacy SDK for live submission because API creds are
-    # derived through py_clob_client.client.ClobClient. v2 can remain installed
-    # for future tests, but mixing v2 order signing with legacy-derived creds
-    # has produced CLOB signer/API-key mismatches in production.
-    selected = "py_clob_client" if legacy else "py_clob_client_v2" if v2 else None
+    selected = "py_clob_client_v2" if v2 else "py_clob_client" if legacy else None
     return {"v2_available": v2, "legacy_available": legacy, "selected": selected, "available": bool(selected)}
 
 
@@ -398,9 +394,13 @@ def submit_limit_buy_order(
                 "side": side,
                 "token_id": str(request["token_id"]),
             }
+        use_v2 = client_module.startswith("py_clob_client_v2")
         create_options = None
         try:
-            from py_clob_client.clob_types import PartialCreateOrderOptions
+            if use_v2:
+                from py_clob_client_v2.clob_types import PartialCreateOrderOptions
+            else:
+                from py_clob_client.clob_types import PartialCreateOrderOptions
 
             create_options = PartialCreateOrderOptions(neg_risk=cfg.neg_risk)
         except Exception:
