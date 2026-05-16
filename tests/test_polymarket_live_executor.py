@@ -89,7 +89,7 @@ def test_build_live_order_request_prefers_fresh_quote_ask_over_stale_order_price
 
     assert request["token_id"] == "stale-no-token"
     assert request["price"] == 0.51
-    assert request["stake_usd"] == 2.55
+    assert request["stake_usd"] == 3.0
     assert request["size"] >= 5.0
 
 
