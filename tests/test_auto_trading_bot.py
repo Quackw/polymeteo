@@ -80,6 +80,53 @@ def write_live_ready_shortlist(path: Path) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def write_two_live_ready_shortlist(path: Path) -> None:
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    shanghai_today = current_market_local_date("ZSPD") or datetime.now(timezone.utc).date().isoformat()
+    paris_today = current_market_local_date("LFPG") or datetime.now(timezone.utc).date().isoformat()
+    payload = {
+        "generated_at_utc": generated_at,
+        "mode": "shadow_only",
+        "rows": [
+            {
+                "bucket_c": 27,
+                "city": "Shanghai",
+                "city_status": "search_no",
+                "confidence": "medium",
+                "edge_pct": -30.0,
+                "icao": "ZSPD",
+                "local_date": shanghai_today,
+                "no_price": 0.8,
+                "operator_action": "NO review",
+                "priority": "high",
+                "priority_score": 40.0,
+                "side": "NO",
+                "trust_level": "medium",
+                "yes_probability": 0.2,
+                "no_token_id": "blocked-no-token",
+            },
+            {
+                "bucket_c": 16,
+                "city": "Paris",
+                "city_status": "search_no",
+                "confidence": "medium",
+                "edge_pct": -25.0,
+                "icao": "LFPG",
+                "local_date": paris_today,
+                "no_price": 0.2,
+                "operator_action": "NO review",
+                "priority": "high",
+                "priority_score": 35.0,
+                "side": "NO",
+                "trust_level": "medium",
+                "yes_probability": 0.8,
+                "no_token_id": "tradable-no-token",
+            },
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
 def test_auto_trading_bot_paper_mode_records_micro_and_ledger(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"
@@ -323,6 +370,60 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
     assert entry["polymarket_order_status"] == "open"
     assert order["telegram_notification"] == {"ok": False, "status": "skipped_injected_live_executor"}
     assert payload["live_budget_usage"]["live_stake_total_usd"] == 2.0
+
+
+def test_auto_trading_bot_live_scans_next_candidate_after_quote_local_block(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_two_live_ready_shortlist(shortlist)
+    submitted = []
+
+    def fake_executor(order, _config):
+        submitted.append(order["icao"])
+        return {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+            "request": {"stake_usd": order["stake_usd"]},
+            "polymarket_response": {"success": True, "status": "open", "orderID": "fallback-order-1"},
+        }
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_stake_usd=3,
+            live_base_stake_usd=1,
+            live_strong_stake_usd=3,
+            live_daily_budget_usd=10,
+            live_max_orders_per_day=8,
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+            live_min_order_size_shares=5,
+            max_orders_per_run=1,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+    )
+
+    rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+    assert submitted == ["LFPG"]
+    assert payload["summary"]["selected"] == 2
+    assert payload["summary"]["blocked"] == 1
+    assert payload["summary"]["live_orders"] == 1
+    assert rows[0]["icao"] == "ZSPD"
+    assert rows[0]["execution_status"] == "live_blocked"
+    assert "min_order_size_requires_stake" in rows[0]["execution"]["block_reason"]
+    assert rows[1]["icao"] == "LFPG"
+    assert rows[1]["execution_status"] == "live_submitted"
 
 
 def test_auto_trading_bot_live_sends_best_effort_telegram_notification(tmp_path: Path) -> None:

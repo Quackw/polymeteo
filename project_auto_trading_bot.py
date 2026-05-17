@@ -42,6 +42,29 @@ AUTO_BOT_KILL_SWITCH_PATH = data_file("auto_bot_kill_switch")
 MICRO_LIVE_REPLAY_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_micro_live_replay.json"
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
 NON_BLOCKING_PARTIAL_RUNTIME_SOURCES = {"forecast"}
+LIVE_CANDIDATE_FAILOVER_REASONS = (
+    "limit price ",
+    "min_order_size_requires_stake:",
+    "missing valid limit price",
+    "missing yes_token_id",
+    "missing no_token_id",
+    "missing city slug",
+    "missing local_date or bucket_c",
+    "computed size ",
+)
+LIVE_FAILOVER_STOP_REASONS = (
+    "POLYMETEO_LIVE_TRADING_ENABLED",
+    "POLYMETEO_LIVE_TRADING_CONFIRM",
+    "kill_switch_exists:",
+    "consecutive_real_live_losses:",
+    "runtime_",
+    "live_readiness:",
+    "daily_order_limit:",
+    "daily_budget:",
+    "total_budget:",
+    "clob_create_order_rejected:",
+    "clob_post_order_rejected:",
+)
 
 
 class AutoBotLiveBlocked(RuntimeError):
@@ -806,6 +829,16 @@ def execute_live_order(
     return result
 
 
+def live_block_allows_next_candidate(reason: Any) -> bool:
+    """Return true when a live block is local to this candidate's quote/market."""
+    text = str(reason or "")
+    if not text:
+        return False
+    if any(marker in text for marker in LIVE_FAILOVER_STOP_REASONS):
+        return False
+    return any(marker in text for marker in LIVE_CANDIDATE_FAILOVER_REASONS)
+
+
 def record_auto_live_micro_entry(
     order: Mapping[str, Any],
     execution: Mapping[str, Any],
@@ -1029,8 +1062,15 @@ def run_auto_trading_bot(
 
     candidates, skipped = build_auto_paper_entries(rows, seen_keys=working_seen, generated_at_utc=generated_at)
     candidates = [cap_order(row, cfg) for row in candidates if side_allowed(row, cfg)]
-    limited = candidates[: max(0, int(cfg.max_orders_per_run))]
-    overflow = candidates[len(limited) :]
+    max_orders = max(0, int(cfg.max_orders_per_run))
+    if cfg.mode == "live":
+        # Live mode should keep scanning the ranked shortlist until it either
+        # sends the allowed number of real orders or hits a global safety block.
+        limited = candidates if max_orders > 0 else []
+        overflow = candidates if max_orders <= 0 else []
+    else:
+        limited = candidates[:max_orders]
+        overflow = candidates[len(limited) :]
     skipped.extend(
         {
             "icao": row.get("icao"),
@@ -1045,7 +1085,32 @@ def run_auto_trading_bot(
     orders: List[Dict[str, Any]] = []
     executed = 0
     blocked = 0
-    for order in limited:
+    stop_live_scan = False
+    for index, order in enumerate(limited):
+        if cfg.mode == "live" and executed >= max_orders:
+            skipped.extend(
+                {
+                    "icao": row.get("icao"),
+                    "local_date": row.get("local_date"),
+                    "bucket_c": row.get("bucket_c"),
+                    "side": row.get("side"),
+                    "reason": "max_orders_per_run",
+                }
+                for row in limited[index:]
+            )
+            break
+        if stop_live_scan:
+            skipped.extend(
+                {
+                    "icao": row.get("icao"),
+                    "local_date": row.get("local_date"),
+                    "bucket_c": row.get("bucket_c"),
+                    "side": row.get("side"),
+                    "reason": "live_global_block",
+                }
+                for row in limited[index:]
+            )
+            break
         ledger_row = dict(order)
         ledger_row["ledger_timestamp_utc"] = generated_at
         ledger_row["auto_bot_schema_version"] = 1
@@ -1110,6 +1175,12 @@ def run_auto_trading_bot(
         signal_key_value = ledger_row.get("auto_paper_signal_key")
         if signal_key_value and (cfg.mode == "paper" or ledger_row["real_polymarket_order_sent"]):
             persist_seen.add(str(signal_key_value))
+        if (
+            cfg.mode == "live"
+            and ledger_row["execution_status"] == "live_blocked"
+            and not live_block_allows_next_candidate(execution.get("block_reason"))
+        ):
+            stop_live_scan = True
 
     # Paper rows are training observations, so they are marked as seen. Live
     # rows are marked only after a real Polymarket order was sent; infra or
@@ -1155,7 +1226,7 @@ def run_auto_trading_bot(
             "entries": str(entries_jsonl),
         },
         "summary": {
-            "selected": len(limited),
+            "selected": len(orders),
             "executed": executed,
             "blocked": blocked,
             "skipped": len(skipped),
