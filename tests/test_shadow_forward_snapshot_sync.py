@@ -5,10 +5,17 @@ import tempfile
 from pathlib import Path
 from unittest import TestCase
 
-from scripts.sync_shadow_forward_snapshots import apply_runtime_forward_snapshots_to_rows
+from scripts.sync_shadow_forward_snapshots import JOURNALS, apply_runtime_forward_snapshots_to_rows
 
 
 class ShadowForwardSnapshotSyncTests(TestCase):
+    def test_central_sync_covers_recent_shadow_cities(self) -> None:
+        labels = {binding.label: binding.station for binding in JOURNALS}
+
+        self.assertEqual(labels["austin"], "KAUS")
+        self.assertEqual(labels["dallas"], "KDAL")
+        self.assertEqual(labels["milan"], "LIMC")
+
     def test_runtime_snapshot_updates_existing_closeout_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             snapshot_dir = Path(tmp)
