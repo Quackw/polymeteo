@@ -452,7 +452,8 @@ def good_trade_detector(
     no_wins = int(trust.get("no_wins") or 0) if trust else 0
     no_losses = int(trust.get("no_losses") or 0) if trust else 0
     no_candidates = int(trust.get("no_candidates") or 0) if trust else 0
-    if side == "NO" and no_candidates >= 3 and no_wins <= no_losses:
+    no_closed = no_wins + no_losses
+    if side == "NO" and no_closed >= GOOD_TRADE_MIN_CITY_CLOSED_FOR_BLOCK and no_wins <= no_losses:
         blockers.append(f"city_no_record_not_positive:{icao}:{no_wins}w:{no_losses}l")
     elif side == "NO" and no_candidates > 0:
         warnings.append(f"city_no_record:{icao}:{no_wins}w:{no_losses}l")
