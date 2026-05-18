@@ -8,6 +8,7 @@ from project_auto_trading_bot import (
     AutoBotConfig,
     consecutive_real_loss_streak,
     current_market_local_date,
+    good_trade_detector,
     live_execution_info,
     live_order_blockers,
     run_auto_trading_bot,
@@ -383,6 +384,86 @@ def test_live_order_blockers_keep_research_micro_probe_shadow_only(tmp_path: Pat
     assert "research_micro_probe_live_disabled" not in override_blockers
 
 
+def test_good_trade_detector_blocks_yes_lr_until_branch_proves_itself() -> None:
+    verdict = good_trade_detector(
+        {
+            "bucket_c": 23,
+            "city": "Busan",
+            "confidence": "high",
+            "edge_pct": 20.0,
+            "icao": "RKPK",
+            "local_date": current_market_local_date("RKPK"),
+            "operator_action": "YES LR NEXT",
+            "price": 0.12,
+            "priority": "high",
+            "rule_match": "yes_lr_next",
+            "side": "YES",
+            "trust_level": "medium",
+        }
+    )
+
+    assert verdict["status"] == "block"
+    assert "unproven_live_branch:yes_next_bucket_breakout" in verdict["blockers"]
+
+
+def test_good_trade_detector_allows_promising_no_family() -> None:
+    verdict = good_trade_detector(
+        {
+            "bucket_c": 27,
+            "city": "Shanghai",
+            "confidence": "medium",
+            "edge_pct": -29.67,
+            "icao": "ZSPD",
+            "local_date": current_market_local_date("ZSPD"),
+            "no_price": 0.665,
+            "operator_action": "NO review",
+            "price": 0.665,
+            "priority": "high",
+            "priority_score": 36.67,
+            "side": "NO",
+            "trust_level": "medium",
+        }
+    )
+
+    assert verdict["status"] == "pass"
+    assert verdict["branch"] == "no_tail_overpriced"
+    assert verdict["evidence"]["branch"]["closed"] >= 10
+
+
+def test_live_order_blockers_fail_unknown_good_trade_family(tmp_path: Path) -> None:
+    order = {
+        "bucket_c": 16,
+        "city": "Paris",
+        "confidence": "high",
+        "edge_pct": 20.0,
+        "icao": "LFPG",
+        "local_date": current_market_local_date("LFPG"),
+        "operator_action": "custom manual impulse",
+        "price": 0.40,
+        "priority": "high",
+        "priority_score": 39.9,
+        "side": "NO",
+        "stake_usd": 2.0,
+        "trust_level": "medium",
+    }
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert "good_trade_detector:unknown_signal_family" in blockers
+
+
 def test_live_order_blockers_allow_only_strong_medium_priority(tmp_path: Path) -> None:
     base_order = {
         "bucket_c": 16,
@@ -472,6 +553,8 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
     order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
     assert order["execution_status"] == "live_submitted"
     assert order["real_polymarket_order_sent"] is True
+    assert order["good_trade_detector"]["status"] == "pass"
+    assert order["good_trade_detector"]["branch"] == "no_tail_overpriced"
     entry = json.loads(entries.read_text(encoding="utf-8").splitlines()[0])
     assert entry["mode"] == "auto_bot_live"
     assert entry["real_polymarket_order_sent"] is True

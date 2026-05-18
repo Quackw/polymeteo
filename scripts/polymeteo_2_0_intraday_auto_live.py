@@ -85,11 +85,13 @@ def live_loop_steps() -> list[Step]:
     """
     from project_polymarket_live_executor import run_live_readiness_report
     from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist
+    from scripts.polymeteo_2_0_micro_live_replay import run_micro_live_replay
 
     return [
         Step("daily_shortlist", run_daily_shortlist),
         Step("live_readiness", run_live_readiness_report),
         Step("auto_trading_bot_live", run_auto_trading_bot_live),
+        Step("micro_live_replay", run_micro_live_replay),
     ]
 
 

@@ -208,6 +208,7 @@ def test_intraday_auto_live_loop_uses_minimal_steps() -> None:
         "daily_shortlist",
         "live_readiness",
         "auto_trading_bot_live",
+        "micro_live_replay",
     ]
 
 

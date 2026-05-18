@@ -40,8 +40,12 @@ AUTO_BOT_LEDGER_JSONL = data_file("auto_bot_orders.jsonl")
 AUTO_BOT_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_auto_bot.json"
 AUTO_BOT_KILL_SWITCH_PATH = data_file("auto_bot_kill_switch")
 MICRO_LIVE_REPLAY_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_micro_live_replay.json"
+STRATEGY_SCOREBOARD_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_strategy_scoreboard.json"
+CITY_MATURITY_JSON = BASE_DIR / "reports" / "analysis" / "city_maturity_report.json"
+CITY_TRUST_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_city_trust_radar.json"
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
 NON_BLOCKING_PARTIAL_RUNTIME_SOURCES = {"forecast"}
+GOOD_TRADE_FAILOVER_PREFIX = "good_trade_detector:"
 LIVE_CANDIDATE_FAILOVER_REASONS = (
     "limit price ",
     "min_order_size_requires_stake:",
@@ -51,6 +55,7 @@ LIVE_CANDIDATE_FAILOVER_REASONS = (
     "missing city slug",
     "missing local_date or bucket_c",
     "computed size ",
+    GOOD_TRADE_FAILOVER_PREFIX,
 )
 LIVE_FAILOVER_STOP_REASONS = (
     "POLYMETEO_LIVE_TRADING_ENABLED",
@@ -65,6 +70,11 @@ LIVE_FAILOVER_STOP_REASONS = (
     "clob_create_order_rejected:",
     "clob_post_order_rejected:",
 )
+GOOD_TRADE_LIVE_BRANCHES = {"no_tail_overpriced", "avoid_bad_yes"}
+GOOD_TRADE_MIN_BRANCH_CLOSED = 10
+GOOD_TRADE_MIN_BRANCH_WIN_RATE = 0.68
+GOOD_TRADE_MIN_CITY_CLOSED_FOR_BLOCK = 3
+GOOD_TRADE_MIN_CITY_WIN_RATE = 0.55
 
 
 class AutoBotLiveBlocked(RuntimeError):
@@ -297,6 +307,199 @@ def read_jsonl_rows(path: Path) -> List[Dict[str, Any]]:
         if isinstance(payload, dict):
             rows.append(payload)
     return rows
+
+
+def _safe_float(value: Any, *, default: float = 0.0) -> float:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def _rows_by_icao(payload: Any) -> Dict[str, Mapping[str, Any]]:
+    rows = payload.get("rows") if isinstance(payload, Mapping) else []
+    output: Dict[str, Mapping[str, Any]] = {}
+    if not isinstance(rows, list):
+        return output
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao:
+            output[icao] = row
+    return output
+
+
+def _branch_for_live_trade(order: Mapping[str, Any]) -> Optional[str]:
+    side = str(order.get("side") or "").strip().upper()
+    rule = str(order.get("rule_match") or "").strip().lower()
+    action = str(order.get("operator_action") or "").strip().lower()
+    strategy = str(order.get("strategy_code") or "").strip().lower()
+    reason = str(order.get("reason") or "").strip().lower()
+    text = " ".join(part for part in (rule, action, strategy, reason) if part)
+
+    if rule == "dry_run_micro_probe" or "micro-probe" in text or "micro_probe" in text:
+        return "research_micro_probe"
+    if side == "YES":
+        if "touched" in text or "yes_hot" in text or "yes_ladder" in text:
+            return "yes_touched_bucket"
+        if "next" in text or "breakout" in text or strategy == "yes_lr":
+            return "yes_next_bucket_breakout"
+        return "yes_unproven"
+    if side != "NO":
+        return None
+    if (
+        rule in {"city_avoid_memory", "anti_bad_yes_city_memory"}
+        or "city memory" in text
+        or "avoid bad yes" in text
+        or "avoid_yes" in text
+    ):
+        return "avoid_bad_yes"
+    if "upper_neighbor" in text or "upper-neighbor" in text or "tail" in text:
+        return "no_tail_overpriced"
+    if "no review" in text or _safe_float(order.get("edge_pct")) < 0:
+        return "no_tail_overpriced"
+    return None
+
+
+def _branch_stats_from_scoreboard(scoreboard_json: Path) -> Dict[str, Mapping[str, Any]]:
+    payload = read_json(scoreboard_json, {})
+    summary = payload.get("summary") if isinstance(payload, Mapping) else {}
+    by_branch = summary.get("by_branch") if isinstance(summary, Mapping) else {}
+    return by_branch if isinstance(by_branch, dict) else {}
+
+
+def _branch_city_stats(branch: Mapping[str, Any], icao: str) -> Optional[Mapping[str, Any]]:
+    cities = branch.get("top_cities") if isinstance(branch, Mapping) else []
+    if not isinstance(cities, list):
+        return None
+    for row in cities:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("icao") or "").strip().upper() == icao:
+            return row
+    return None
+
+
+def good_trade_detector(
+    order: Mapping[str, Any],
+    *,
+    scoreboard_json: Path = STRATEGY_SCOREBOARD_JSON,
+    maturity_json: Path = CITY_MATURITY_JSON,
+    trust_radar_json: Path = CITY_TRUST_RADAR_JSON,
+) -> Dict[str, Any]:
+    """Explain whether a live candidate belongs to a historically tradable class.
+
+    This is an evidence gate, not another weather forecast. It asks: do we know
+    this signal family, has that family worked in closed replay, and is the city
+    evidence obviously hostile? Unknown or research-only classes stay shadow.
+    """
+    icao = str(order.get("icao") or "").strip().upper()
+    side = str(order.get("side") or "").strip().upper()
+    branch_name = _branch_for_live_trade(order)
+    blockers: List[str] = []
+    warnings: List[str] = []
+    branch_payload: Mapping[str, Any] = {}
+    city_branch_payload: Optional[Mapping[str, Any]] = None
+
+    if branch_name is None:
+        blockers.append("unknown_signal_family")
+    elif branch_name == "research_micro_probe":
+        blockers.append("research_micro_probe")
+    elif branch_name not in GOOD_TRADE_LIVE_BRANCHES:
+        blockers.append(f"unproven_live_branch:{branch_name}")
+
+    branch_stats = _branch_stats_from_scoreboard(scoreboard_json)
+    if branch_name and branch_name in branch_stats:
+        branch_payload = branch_stats[branch_name]
+        closed = int(branch_payload.get("closed") or 0)
+        win_rate = _safe_float(branch_payload.get("win_rate"))
+        avg_pnl = _safe_float(branch_payload.get("avg_sanity_pnl_per_closed"))
+        verdict = str(branch_payload.get("verdict") or "")
+        if branch_name in GOOD_TRADE_LIVE_BRANCHES:
+            if closed < GOOD_TRADE_MIN_BRANCH_CLOSED:
+                blockers.append(f"branch_sample_too_small:{branch_name}:{closed}")
+            if win_rate < GOOD_TRADE_MIN_BRANCH_WIN_RATE:
+                blockers.append(f"branch_win_rate_too_low:{branch_name}:{win_rate:.3f}")
+            if avg_pnl <= 0:
+                blockers.append(f"branch_avg_pnl_not_positive:{branch_name}:{avg_pnl:.2f}")
+            if verdict and verdict != "promising_shadow":
+                blockers.append(f"branch_verdict_not_promising:{branch_name}:{verdict}")
+        city_branch_payload = _branch_city_stats(branch_payload, icao)
+        if city_branch_payload:
+            city_closed = int(city_branch_payload.get("closed") or 0)
+            city_win_rate = _safe_float(city_branch_payload.get("win_rate"))
+            city_pnl = _safe_float(city_branch_payload.get("sanity_pnl_per_100_total"))
+            if city_closed >= GOOD_TRADE_MIN_CITY_CLOSED_FOR_BLOCK and (
+                city_win_rate < GOOD_TRADE_MIN_CITY_WIN_RATE or city_pnl <= 0
+            ):
+                blockers.append(
+                    "city_branch_evidence_bad:"
+                    f"{icao}:{branch_name}:{city_closed}closed:{city_win_rate:.3f}wr:{city_pnl:.2f}pnl"
+                )
+        elif icao:
+            warnings.append(f"city_branch_sample_missing:{icao}:{branch_name}")
+    elif branch_name in GOOD_TRADE_LIVE_BRANCHES:
+        warnings.append(f"scoreboard_missing_branch:{branch_name};fallback_rule_evidence")
+
+    maturity = _rows_by_icao(read_json(maturity_json, {})).get(icao, {}) if icao else {}
+    readiness = str(maturity.get("trade_readiness") or "")
+    if readiness and readiness != "live_micro_allowed_by_current_guardrails":
+        warnings.append(f"maturity_not_live_base:{readiness}")
+
+    trust = _rows_by_icao(read_json(trust_radar_json, {})).get(icao, {}) if icao else {}
+    no_wins = int(trust.get("no_wins") or 0) if trust else 0
+    no_losses = int(trust.get("no_losses") or 0) if trust else 0
+    no_candidates = int(trust.get("no_candidates") or 0) if trust else 0
+    if side == "NO" and no_candidates >= 3 and no_wins <= no_losses:
+        blockers.append(f"city_no_record_not_positive:{icao}:{no_wins}w:{no_losses}l")
+    elif side == "NO" and no_candidates > 0:
+        warnings.append(f"city_no_record:{icao}:{no_wins}w:{no_losses}l")
+
+    status = "pass" if not blockers else "block"
+    return {
+        "status": status,
+        "branch": branch_name,
+        "side": side,
+        "icao": icao,
+        "blockers": blockers,
+        "warnings": warnings,
+        "evidence": {
+            "branch": {
+                "closed": branch_payload.get("closed"),
+                "win_rate": branch_payload.get("win_rate"),
+                "avg_sanity_pnl_per_closed": branch_payload.get("avg_sanity_pnl_per_closed"),
+                "verdict": branch_payload.get("verdict"),
+            }
+            if branch_payload
+            else {},
+            "city_branch": dict(city_branch_payload) if city_branch_payload else {},
+            "maturity": {
+                "trade_readiness": maturity.get("trade_readiness"),
+                "maturity_stage": maturity.get("maturity_stage"),
+                "base_status": maturity.get("base_status"),
+            }
+            if maturity
+            else {},
+            "city_trust": {
+                "city_status": trust.get("city_status"),
+                "trust_level": trust.get("trust_level"),
+                "no_candidates": trust.get("no_candidates"),
+                "no_wins": trust.get("no_wins"),
+                "no_losses": trust.get("no_losses"),
+                "saved_yes_losses": trust.get("saved_yes_losses"),
+                "missed_yes_winners": trust.get("missed_yes_winners"),
+            }
+            if trust
+            else {},
+        },
+    }
+
+
+def good_trade_blockers(order: Mapping[str, Any]) -> List[str]:
+    verdict = good_trade_detector(order)
+    return [f"{GOOD_TRADE_FAILOVER_PREFIX}{item}" for item in verdict.get("blockers") or []]
 
 
 def is_live_ledger_row(row: Mapping[str, Any]) -> bool:
@@ -649,6 +852,7 @@ def live_order_blockers(
         and (rule_match == "dry_run_micro_probe" or "micro-probe" in operator_action)
     ):
         blockers.append("research_micro_probe_live_disabled")
+    blockers.extend(good_trade_blockers(order))
     if confidence == "low":
         blockers.append("low_confidence")
     strong_medium_priority = (
@@ -1144,6 +1348,8 @@ def run_auto_trading_bot(
         ledger_row = dict(order)
         ledger_row["ledger_timestamp_utc"] = generated_at
         ledger_row["auto_bot_schema_version"] = 1
+        if cfg.mode == "live":
+            ledger_row["good_trade_detector"] = good_trade_detector(order)
         try:
             if cfg.mode == "paper":
                 execution = execute_paper_order(order, entries_jsonl=entries_jsonl)
@@ -1264,6 +1470,18 @@ def run_auto_trading_bot(
             "skipped": len(skipped),
             "paper_orders": sum(1 for row in orders if row.get("execution_status") == "paper_recorded"),
             "live_orders": sum(1 for row in orders if row.get("real_polymarket_order_sent")),
+            "good_trade_detector_pass": sum(
+                1
+                for row in orders
+                if isinstance(row.get("good_trade_detector"), Mapping)
+                and row["good_trade_detector"].get("status") == "pass"
+            ),
+            "good_trade_detector_block": sum(
+                1
+                for row in orders
+                if isinstance(row.get("good_trade_detector"), Mapping)
+                and row["good_trade_detector"].get("status") == "block"
+            ),
         },
         "live_loss_streak": live_loss_streak_guard_info(cfg, ledger_rows),
         "live_budget_usage": live_budget_usage(ledger_rows, now=parse_datetime_utc(generated_at)),

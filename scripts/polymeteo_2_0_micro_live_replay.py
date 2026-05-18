@@ -101,6 +101,31 @@ def _is_closeout_eligible(row: Mapping[str, Any], *, reference_date: str) -> boo
     return bool(local_date) and local_date < reference_date
 
 
+def is_real_live_entry(row: Mapping[str, Any]) -> bool:
+    if row.get("paper_execution") is True or row.get("no_auto_execution") is True:
+        return False
+    if row.get("real_polymarket_order_sent") is True:
+        return True
+    return str(row.get("mode") or "").lower() in {"auto_bot_live", "manual_live", "live"}
+
+
+def compact_trade_row(row: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "icao": row.get("icao"),
+        "city": row.get("city") or row.get("icao"),
+        "local_date": row.get("local_date"),
+        "bucket_c": row.get("bucket_c"),
+        "side": row.get("side"),
+        "price": row.get("price"),
+        "stake_usd": row.get("stake_usd"),
+        "timestamp_utc": row.get("timestamp_utc"),
+        "micro_outcome": row.get("micro_outcome"),
+        "pnl_usd": row.get("pnl_usd"),
+        "polymarket_order_status": row.get("polymarket_order_status"),
+        "polymarket_order_status_raw": row.get("polymarket_order_status_raw"),
+    }
+
+
 def trade_pnl(side: Any, price: Any, stake: Any, settlement_yes: Optional[bool]) -> Optional[float]:
     if settlement_yes is None:
         return None
@@ -183,6 +208,19 @@ def summarize(
     stake_values = [safe_float(row.get("stake_usd")) or 0.0 for row in closed if safe_float(row.get("stake_usd")) is not None]
     by_side = Counter(str(row.get("side") or "").upper() for row in unique_rows)
     by_outcome = Counter(str(row.get("micro_outcome") or "") for row in unique_rows)
+    real_live = [row for row in unique_rows if is_real_live_entry(row)]
+    real_live_closed = [
+        row for row in real_live if row.get("micro_outcome") in {"YES_win", "YES_lose", "NO_win", "NO_lose"}
+    ]
+    real_live_open = [
+        row for row in real_live if row.get("micro_outcome") in {"pending", "missing_closeout"}
+    ]
+    real_live_pnl = round(sum(safe_float(row.get("pnl_usd")) or 0.0 for row in real_live_closed), 2)
+    real_live_closed_stake = round(sum(safe_float(row.get("stake_usd")) or 0.0 for row in real_live_closed), 2)
+    real_live_open_stake = round(sum(safe_float(row.get("stake_usd")) or 0.0 for row in real_live_open), 2)
+    real_live_filled = [
+        row for row in real_live if str(row.get("polymarket_order_status") or "").lower() == "filled"
+    ]
     open_entries = [
         {
             "icao": row.get("icao"),
@@ -212,6 +250,28 @@ def summarize(
         }
         for row in closed
     ]
+    real_live_by_city: Dict[str, Dict[str, Any]] = {}
+    real_live_grouped: Dict[str, List[Mapping[str, Any]]] = defaultdict(list)
+    for row in real_live:
+        real_live_grouped[str(row.get("icao") or "").upper()].append(row)
+    for icao, values in real_live_grouped.items():
+        city_closed = [
+            row for row in values if row.get("micro_outcome") in {"YES_win", "YES_lose", "NO_win", "NO_lose"}
+        ]
+        city_open = [row for row in values if row.get("micro_outcome") in {"pending", "missing_closeout"}]
+        city_pnl = sum(safe_float(row.get("pnl_usd")) or 0.0 for row in city_closed)
+        city_stake = sum(safe_float(row.get("stake_usd")) or 0.0 for row in city_closed)
+        real_live_by_city[icao] = {
+            "entries": len(values),
+            "closed": len(city_closed),
+            "open": len(city_open),
+            "pnl_usd": round(city_pnl, 2),
+            "roi_on_stake": round(city_pnl / city_stake, 4) if city_stake else None,
+            "by_outcome": dict(Counter(str(row.get("micro_outcome") or "") for row in values)),
+            "by_polymarket_order_status": dict(
+                Counter(str(row.get("polymarket_order_status") or "unknown") for row in values)
+            ),
+        }
     by_city: Dict[str, Dict[str, Any]] = {}
     grouped: Dict[str, List[Mapping[str, Any]]] = defaultdict(list)
     for row in unique_rows:
@@ -241,6 +301,34 @@ def summarize(
         "by_side": dict(by_side),
         "by_outcome": dict(by_outcome),
         "by_city": by_city,
+        "real_live": {
+            "entries": len(real_live),
+            "closed": len(real_live_closed),
+            "open": len(real_live_open),
+            "filled": len(real_live_filled),
+            "closed_stake_usd": real_live_closed_stake,
+            "open_stake_usd": real_live_open_stake,
+            "total_pnl_usd": real_live_pnl,
+            "roi_on_closed_stake": round(real_live_pnl / real_live_closed_stake, 4)
+            if real_live_closed_stake
+            else None,
+            "worst_case_open_pnl_usd": round(-real_live_open_stake, 2),
+            "by_outcome": dict(Counter(str(row.get("micro_outcome") or "") for row in real_live)),
+            "by_polymarket_order_status": dict(
+                Counter(str(row.get("polymarket_order_status") or "unknown") for row in real_live)
+            ),
+            "by_execution_status": dict(
+                Counter(str(row.get("execution_status") or "unknown") for row in real_live)
+            ),
+            "by_city": real_live_by_city,
+            "open_entries": [compact_trade_row(row) for row in real_live_open[:20]],
+            "recent_closed_entries": [compact_trade_row(row) for row in real_live_closed[-20:]],
+            "closeout_gap_entries": [
+                compact_trade_row(row)
+                for row in real_live
+                if row.get("micro_outcome") == "missing_closeout"
+            ][:20],
+        },
         "open_entries": open_entries[:20],
         "recent_closed_entries": closed_entries[-20:],
         "quality": {
@@ -282,9 +370,46 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- ROI on stake: **{pct(summary.get('roi_on_stake'))}**",
         f"- Outcomes: `{summary.get('by_outcome', {})}`",
         "",
-        "## Data Quality",
+        "## Real Live Orders",
         "",
     ]
+    real_live = summary.get("real_live") if isinstance(summary.get("real_live"), Mapping) else {}
+    if real_live:
+        lines.extend(
+            [
+                f"- Real live entries: **{real_live.get('entries', 0)}**",
+                f"- Closed: **{real_live.get('closed', 0)}**",
+                f"- Open / missing closeout: **{real_live.get('open', 0)}**",
+                f"- Filled: **{real_live.get('filled', 0)}**",
+                f"- Closed stake: **{money(real_live.get('closed_stake_usd'))}**",
+                f"- Real live PnL: **{money(real_live.get('total_pnl_usd'))}**",
+                f"- ROI on closed stake: **{pct(real_live.get('roi_on_closed_stake'))}**",
+                f"- Open stake: **{money(real_live.get('open_stake_usd'))}**",
+                f"- Worst-case open PnL: **{money(real_live.get('worst_case_open_pnl_usd'))}**",
+                f"- Outcomes: `{real_live.get('by_outcome', {})}`",
+                f"- CLOB statuses: `{real_live.get('by_polymarket_order_status', {})}`",
+                "",
+                "| City | Date | Bucket | Side | Price | Stake | Outcome | PnL | CLOB |",
+                "|---|---|---:|---|---:|---:|---|---:|---|",
+            ]
+        )
+        for row in real_live.get("recent_closed_entries") or []:
+            lines.append(
+                f"| {row.get('city')} / {row.get('icao')} | {row.get('local_date')} | {row.get('bucket_c')} | "
+                f"{row.get('side')} | {pct(row.get('price'))} | {money(row.get('stake_usd'))} | "
+                f"{row.get('micro_outcome')} | {money(row.get('pnl_usd'))} | {row.get('polymarket_order_status')} |"
+            )
+        if not real_live.get("recent_closed_entries"):
+            lines.append("| — | — | — | — | — | — | нет закрытых real-live входов | — | — |")
+        lines.append("")
+    else:
+        lines.extend(["- Real live entries: **0**", ""])
+    lines.extend(
+        [
+        "## Data Quality",
+        "",
+        ]
+    )
     quality = summary.get("quality") if isinstance(summary.get("quality"), Mapping) else {}
     if quality:
         lines.extend(

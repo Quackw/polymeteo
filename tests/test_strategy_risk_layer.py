@@ -1326,3 +1326,54 @@ def test_micro_live_replay_keeps_current_day_pending() -> None:
     assert summary["pending"] == 1
     assert summary["open_entries"][0]["status"] == "pending"
     assert trade_pnl("NO", 0.65, 2, False) == 1.08
+
+
+def test_micro_live_replay_splits_real_live_pnl() -> None:
+    closeouts = closeout_index(
+        [
+            {
+                "icao": "ZSPD",
+                "date_local": "2026-05-08",
+                "day_max": 19.2,
+                "has_day_max": True,
+                "audit_status": "finalized",
+            }
+        ]
+    )
+    rows = close_micro_live_rows(
+        [
+            {
+                "timestamp_utc": "2026-05-08T08:00:00+00:00",
+                "icao": "ZSPD",
+                "local_date": "2026-05-08",
+                "bucket_c": 19,
+                "side": "NO",
+                "price": 0.5,
+                "stake_usd": 2,
+                "real_polymarket_order_sent": True,
+                "polymarket_order_status": "filled",
+                "execution_status": "live_submitted",
+            },
+            {
+                "timestamp_utc": "2026-05-08T08:10:00+00:00",
+                "icao": "ZSPD",
+                "local_date": "2026-05-08",
+                "bucket_c": 20,
+                "side": "NO",
+                "price": 0.65,
+                "stake_usd": 2,
+                "paper_execution": True,
+                "real_polymarket_order_sent": False,
+            },
+        ],
+        closeouts=closeouts,
+        reference_date="2026-05-11",
+    )
+
+    summary = summarize_micro_live_rows(rows, reference_date="2026-05-11")
+
+    assert summary["closed"] == 2
+    assert summary["real_live"]["entries"] == 1
+    assert summary["real_live"]["closed"] == 1
+    assert summary["real_live"]["filled"] == 1
+    assert summary["real_live"]["total_pnl_usd"] == -2
