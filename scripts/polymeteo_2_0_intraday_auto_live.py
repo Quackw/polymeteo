@@ -77,17 +77,23 @@ def default_steps() -> list[Step]:
 
 
 def live_loop_steps() -> list[Step]:
-    """Minimal recurring live loop steps for the small Amsterdam executor.
+    """Recurring live loop steps for the small Amsterdam executor.
 
     The full intraday report is intentionally heavier and remains available for
-    manual runs. The systemd autobot loop should stay lean: refresh the current
-    shortlist, verify live readiness, then let the guarded executor decide.
+    manual runs. The systemd autobot loop keeps only the current signal sources
+    needed for live selection: refresh city trust/risk context, rebuild today's
+    strategy desk, refresh the shortlist, verify live readiness, then let the
+    guarded executor decide.
     """
     from project_polymarket_live_executor import run_live_readiness_report
+    from scripts.polymeteo_2_0_city_trust_radar import run_city_trust_radar
     from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist
     from scripts.polymeteo_2_0_micro_live_replay import run_micro_live_replay
+    from scripts.polymeteo_2_0_today_strategy_desk import run_today_strategy_desk
 
     return [
+        Step("city_trust_radar", run_city_trust_radar),
+        Step("today_strategy_desk", run_today_strategy_desk),
         Step("daily_shortlist", run_daily_shortlist),
         Step("live_readiness", run_live_readiness_report),
         Step("auto_trading_bot_live", run_auto_trading_bot_live),

@@ -205,6 +205,8 @@ def test_intraday_auto_live_runner_accepts_injected_steps(tmp_path: Path) -> Non
 
 def test_intraday_auto_live_loop_uses_minimal_steps() -> None:
     assert [step.name for step in live_loop_steps()] == [
+        "city_trust_radar",
+        "today_strategy_desk",
         "daily_shortlist",
         "live_readiness",
         "auto_trading_bot_live",
