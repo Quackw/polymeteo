@@ -327,6 +327,62 @@ def test_live_memory_mode_can_bypass_generic_low_trust_guard(tmp_path: Path) -> 
     assert "low_trust" not in blockers
 
 
+def test_live_order_blockers_keep_research_micro_probe_shadow_only(tmp_path: Path) -> None:
+    order = {
+        "bucket_c": 16,
+        "city": "Paris",
+        "confidence": "high",
+        "edge_pct": -39.9,
+        "icao": "LFPG",
+        "local_date": current_market_local_date("LFPG"),
+        "no_price": 0.40,
+        "operator_action": "NO micro-probe",
+        "price": 0.40,
+        "priority": "high",
+        "priority_score": 39.9,
+        "rule_match": "dry_run_micro_probe",
+        "side": "NO",
+        "stake_usd": 2.0,
+        "trust_level": "medium",
+    }
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=generated_at,
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert "research_micro_probe_live_disabled" in blockers
+
+    override_blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_allow_research_micro_probe=True,
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=generated_at,
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert "research_micro_probe_live_disabled" not in override_blockers
+
+
 def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"

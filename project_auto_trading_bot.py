@@ -94,6 +94,7 @@ class AutoBotConfig:
     live_require_high_priority: bool = True
     live_allow_low_trust: bool = False
     live_allow_memory_trust_override: bool = True
+    live_allow_research_micro_probe: bool = False
     live_require_runtime_healthy: bool = True
     live_max_runtime_cycle_age_seconds: int = 180
     live_kill_switch_path: Path = AUTO_BOT_KILL_SWITCH_PATH
@@ -239,6 +240,10 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         live_allow_memory_trust_override=bool_env(
             source.get("POLYMETEO_LIVE_ALLOW_MEMORY_TRUST_OVERRIDE"),
             default=True,
+        ),
+        live_allow_research_micro_probe=bool_env(
+            source.get("POLYMETEO_LIVE_ALLOW_RESEARCH_MICRO_PROBE"),
+            default=False,
         ),
         live_require_runtime_healthy=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_RUNTIME_HEALTHY"), default=True),
         live_max_runtime_cycle_age_seconds=int_env(
@@ -624,6 +629,8 @@ def live_order_blockers(
     priority = str(order.get("priority") or "").strip().lower()
     confidence = str(order.get("confidence") or "").strip().lower()
     trust = str(order.get("trust_level") or "").strip().lower()
+    rule_match = str(order.get("rule_match") or "").strip()
+    operator_action = str(order.get("operator_action") or "").strip().lower()
     side = str(order.get("side") or "").strip().upper()
     edge = float(order.get("edge_pct") or 0.0)
     price = live_entry_price(order)
@@ -631,6 +638,11 @@ def live_order_blockers(
     if side not in set(config.allowed_sides):
         blockers.append(f"side_not_allowed:{side or 'missing'}")
     blockers.extend(market_date_blockers(order, now=current))
+    if (
+        not config.live_allow_research_micro_probe
+        and (rule_match == "dry_run_micro_probe" or "micro-probe" in operator_action)
+    ):
+        blockers.append("research_micro_probe_live_disabled")
     if confidence == "low":
         blockers.append("low_confidence")
     if config.live_require_high_priority and priority != "high":
@@ -1211,6 +1223,7 @@ def run_auto_trading_bot(
             "live_require_high_priority": cfg.live_require_high_priority,
             "live_allow_low_trust": cfg.live_allow_low_trust,
             "live_allow_memory_trust_override": cfg.live_allow_memory_trust_override,
+            "live_allow_research_micro_probe": cfg.live_allow_research_micro_probe,
             "live_require_runtime_healthy": cfg.live_require_runtime_healthy,
             "live_max_runtime_cycle_age_seconds": cfg.live_max_runtime_cycle_age_seconds,
             "live_kill_switch_path": str(cfg.live_kill_switch_path),
