@@ -120,6 +120,34 @@ def test_build_live_order_request_bumps_stake_when_fresh_quote_needs_more() -> N
     assert request["size"] >= 5.0
 
 
+def test_build_live_order_request_blocks_large_fresh_price_drift() -> None:
+    class Quote:
+        best_no_ask = 0.59
+        no_token_id = "fresh-no-token"
+
+    order = {
+        "icao": "LTAC",
+        "city": "Ankara",
+        "local_date": "2026-05-17",
+        "bucket_c": 18,
+        "side": "NO",
+        "price": 0.535,
+        "stake_usd": 3,
+        "no_token_id": "stale-no-token",
+    }
+
+    try:
+        build_live_order_request(
+            order,
+            config=PolymarketExecutorConfig(max_stake_usd=3.0, min_size=5.0),
+            quote=Quote(),
+        )
+    except PolymarketLiveNotReady as exc:
+        assert "fresh_price_drift:0.59>0.54+0.04" in str(exc)
+    else:  # pragma: no cover - assertion style for older pytest.
+        raise AssertionError("expected fresh price drift to block the order")
+
+
 def test_build_live_order_request_rounds_size_up_to_keep_min_notional() -> None:
     order = {
         "icao": "NZWN",

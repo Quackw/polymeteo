@@ -383,6 +383,58 @@ def test_live_order_blockers_keep_research_micro_probe_shadow_only(tmp_path: Pat
     assert "research_micro_probe_live_disabled" not in override_blockers
 
 
+def test_live_order_blockers_allow_only_strong_medium_priority(tmp_path: Path) -> None:
+    base_order = {
+        "bucket_c": 16,
+        "city": "Paris",
+        "confidence": "high",
+        "edge_pct": -32.0,
+        "icao": "LFPG",
+        "local_date": current_market_local_date("LFPG"),
+        "no_price": 0.40,
+        "operator_action": "NO review",
+        "price": 0.40,
+        "priority": "medium",
+        "priority_score": 38.0,
+        "rule_match": "city_avoid_memory",
+        "side": "NO",
+        "stake_usd": 2.0,
+        "trust_level": "medium",
+    }
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    cfg = live_config(
+        tmp_path,
+        mode="live",
+        live_trading_enabled=True,
+        live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+        live_require_runtime_healthy=False,
+    )
+
+    blockers = live_order_blockers(
+        base_order,
+        config=cfg,
+        ledger_rows=[],
+        shortlist_generated_at_utc=generated_at,
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert not any(blocker.startswith("priority_not_high") for blocker in blockers)
+    assert "medium_priority_not_strong" not in blockers
+
+    weak_order = dict(base_order, edge_pct=-18.0, priority_score=24.0)
+    weak_blockers = live_order_blockers(
+        weak_order,
+        config=cfg,
+        ledger_rows=[],
+        shortlist_generated_at_utc=generated_at,
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert "priority_not_high:medium" in weak_blockers
+
+
 def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"

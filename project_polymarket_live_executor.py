@@ -54,6 +54,7 @@ class PolymarketExecutorConfig:
     min_price: float = 0.01
     max_price: float = 0.95
     min_size: float = 0.01
+    max_fresh_price_drift: float = 0.04
     order_type: str = "GTC"
     neg_risk: bool = True
 
@@ -124,6 +125,7 @@ def load_polymarket_executor_config(env: Optional[Mapping[str, str]] = None) -> 
             DEFAULT_MIN_ORDER_SIZE_SHARES,
             _float_env(source, "POLYMETEO_LIVE_MIN_SIZE", DEFAULT_MIN_ORDER_SIZE_SHARES),
         ),
+        max_fresh_price_drift=_float_env(source, "POLYMETEO_LIVE_MAX_FRESH_PRICE_DRIFT", 0.04),
         order_type=str(source.get("POLYMETEO_LIVE_ORDER_TYPE") or "GTC").upper(),
         neg_risk=_bool_env(source, "POLYMETEO_POLYMARKET_NEG_RISK", True),
     )
@@ -170,6 +172,7 @@ def live_readiness(config: Optional[PolymarketExecutorConfig] = None) -> Dict[st
             "min_price": cfg.min_price,
             "max_price": cfg.max_price,
             "min_size": cfg.min_size,
+            "max_fresh_price_drift": cfg.max_fresh_price_drift,
             "order_type": cfg.order_type,
             "has_private_key": bool(cfg.private_key),
             "has_api_key": bool(cfg.api_key),
@@ -232,6 +235,13 @@ def build_live_order_request(
         raise PolymarketLiveNotReady("order side must be YES or NO")
     token_id = select_token_id(order, quote=quote)
     price = select_limit_price(order, quote=quote)
+    if quote is not None:
+        stale_price = select_limit_price(order, quote=None)
+        if price > stale_price + cfg.max_fresh_price_drift:
+            raise PolymarketLiveNotReady(
+                "fresh_price_drift:"
+                f"{price:.2f}>{stale_price:.2f}+{cfg.max_fresh_price_drift:.2f}"
+            )
     if price < cfg.min_price or price > cfg.max_price:
         raise PolymarketLiveNotReady(f"limit price {price} outside allowed range {cfg.min_price}-{cfg.max_price}")
 

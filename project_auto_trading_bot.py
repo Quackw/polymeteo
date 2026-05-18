@@ -92,6 +92,7 @@ class AutoBotConfig:
     live_max_signal_age_minutes: int = 30
     live_min_abs_edge_pct: float = 15.0
     live_require_high_priority: bool = True
+    live_allow_strong_medium_priority: bool = True
     live_allow_low_trust: bool = False
     live_allow_memory_trust_override: bool = True
     live_allow_research_micro_probe: bool = False
@@ -236,6 +237,10 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         live_max_signal_age_minutes=int_env(source.get("POLYMETEO_LIVE_MAX_SIGNAL_AGE_MINUTES"), default=30),
         live_min_abs_edge_pct=float_env(source.get("POLYMETEO_LIVE_MIN_ABS_EDGE_PCT"), default=15.0),
         live_require_high_priority=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_HIGH_PRIORITY"), default=True),
+        live_allow_strong_medium_priority=bool_env(
+            source.get("POLYMETEO_LIVE_ALLOW_STRONG_MEDIUM_PRIORITY"),
+            default=True,
+        ),
         live_allow_low_trust=bool_env(source.get("POLYMETEO_LIVE_ALLOW_LOW_TRUST"), default=False),
         live_allow_memory_trust_override=bool_env(
             source.get("POLYMETEO_LIVE_ALLOW_MEMORY_TRUST_OVERRIDE"),
@@ -627,6 +632,7 @@ def live_order_blockers(
             )
 
     priority = str(order.get("priority") or "").strip().lower()
+    priority_score = float(order.get("priority_score") or 0.0)
     confidence = str(order.get("confidence") or "").strip().lower()
     trust = str(order.get("trust_level") or "").strip().lower()
     rule_match = str(order.get("rule_match") or "").strip()
@@ -645,8 +651,20 @@ def live_order_blockers(
         blockers.append("research_micro_probe_live_disabled")
     if confidence == "low":
         blockers.append("low_confidence")
-    if config.live_require_high_priority and priority != "high":
+    strong_medium_priority = (
+        config.live_allow_strong_medium_priority
+        and priority == "medium"
+        and confidence == "high"
+        and trust in {"medium", "high"}
+        and abs(edge) >= config.live_strong_edge_pct
+        and priority_score >= config.live_strong_priority_score
+    )
+    if config.live_require_high_priority and priority != "high" and not strong_medium_priority:
         blockers.append(f"priority_not_high:{priority or 'missing'}")
+    elif not config.live_require_high_priority and priority not in {"high", "medium"}:
+        blockers.append(f"priority_too_low:{priority or 'missing'}")
+    elif priority == "medium" and not strong_medium_priority:
+        blockers.append("medium_priority_not_strong")
     if not config.live_allow_low_trust and trust == "low" and not memory_trust_override_allowed(order, config):
         blockers.append("low_trust")
     if abs(edge) < config.live_min_abs_edge_pct:
@@ -1221,6 +1239,7 @@ def run_auto_trading_bot(
             "live_max_signal_age_minutes": cfg.live_max_signal_age_minutes,
             "live_min_abs_edge_pct": cfg.live_min_abs_edge_pct,
             "live_require_high_priority": cfg.live_require_high_priority,
+            "live_allow_strong_medium_priority": cfg.live_allow_strong_medium_priority,
             "live_allow_low_trust": cfg.live_allow_low_trust,
             "live_allow_memory_trust_override": cfg.live_allow_memory_trust_override,
             "live_allow_research_micro_probe": cfg.live_allow_research_micro_probe,
