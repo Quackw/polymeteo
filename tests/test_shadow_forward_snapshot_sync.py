@@ -5,16 +5,26 @@ import tempfile
 from pathlib import Path
 from unittest import TestCase
 
+from scripts.audit_city_trade_bases import read_runtime_assignments
 from scripts.sync_shadow_forward_snapshots import JOURNALS, apply_runtime_forward_snapshots_to_rows
 
 
 class ShadowForwardSnapshotSyncTests(TestCase):
+    def test_central_sync_covers_all_shadow_mode_stations(self) -> None:
+        stations = read_runtime_assignments().get("STATIONS") or {}
+        shadow_stations = {icao for icao, cfg in stations.items() if cfg.get("shadow_mode")}
+        synced_stations = {binding.station for binding in JOURNALS}
+
+        self.assertFalse(shadow_stations - synced_stations)
+
     def test_central_sync_covers_recent_shadow_cities(self) -> None:
         labels = {binding.label: binding.station for binding in JOURNALS}
 
         self.assertEqual(labels["austin"], "KAUS")
         self.assertEqual(labels["dallas"], "KDAL")
         self.assertEqual(labels["milan"], "LIMC")
+        self.assertEqual(labels["seoul"], "RKSI")
+        self.assertEqual(labels["shenzhen"], "ZGSZ")
 
     def test_runtime_snapshot_updates_existing_closeout_row(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

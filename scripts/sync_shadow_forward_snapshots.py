@@ -51,6 +51,8 @@ JOURNALS: tuple[JournalBinding, ...] = (
     JournalBinding("milan", "LIMC", "Milan", "scripts.update_milan_shadow_journal"),
     JournalBinding("nyc", "KLGA", "New York City", "scripts.update_nyc_shadow_journal"),
     JournalBinding("seattle", "KSEA", "Seattle", "scripts.update_seattle_shadow_journal"),
+    JournalBinding("seoul", "RKSI", "Seoul", "scripts.update_seoul_shadow_journal"),
+    JournalBinding("shenzhen", "ZGSZ", "Shenzhen", "scripts.update_shenzhen_shadow_journal"),
     JournalBinding("wellington", "NZWN", "Wellington", "scripts.update_wellington_shadow_journal"),
 )
 

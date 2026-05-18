@@ -30,6 +30,7 @@ from scripts.sync_shadow_forward_snapshots import build_station_day_runtime_inde
 
 CLOSEOUT_SHADOW_JOURNALS = {
     "RKSI": ANALYSIS_DIR / "seoul_shadow_journal.csv",
+    "ZGSZ": ANALYSIS_DIR / "shenzhen_shadow_journal.csv",
     "RKPK": ANALYSIS_DIR / "busan_shadow_journal.csv",
     "NZWN": ANALYSIS_DIR / "wellington_shadow_journal.csv",
     "HKO": ANALYSIS_DIR / "hong_kong_shadow_journal.csv",
