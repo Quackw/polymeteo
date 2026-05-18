@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from project_auto_paper_executor import run_auto_paper_executor
-from scripts.polymeteo_2_0_intraday_auto_live import live_auto_bot_config, run_intraday_auto_live
+from scripts.polymeteo_2_0_intraday_auto_live import live_auto_bot_config, live_loop_steps, run_intraday_auto_live
 from scripts.polymeteo_2_0_intraday_auto_paper import paper_auto_bot_config, run_intraday_auto_paper
 from scripts.polymeteo_2_0_strategy_risk_nightly import Step
 
@@ -201,6 +201,14 @@ def test_intraday_auto_live_runner_accepts_injected_steps(tmp_path: Path) -> Non
     assert payload["summary"]["status"] == "ok"
     assert payload["summary"]["ok"] == 1
     assert "auto_trading_bot_live" in (tmp_path / "live_run.md").read_text(encoding="utf-8")
+
+
+def test_intraday_auto_live_loop_uses_minimal_steps() -> None:
+    assert [step.name for step in live_loop_steps()] == [
+        "daily_shortlist",
+        "live_readiness",
+        "auto_trading_bot_live",
+    ]
 
 
 def test_intraday_auto_configs_have_explicit_modes(monkeypatch) -> None:

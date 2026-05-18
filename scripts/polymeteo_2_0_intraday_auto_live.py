@@ -76,6 +76,23 @@ def default_steps() -> list[Step]:
     ]
 
 
+def live_loop_steps() -> list[Step]:
+    """Minimal recurring live loop steps for the small Amsterdam executor.
+
+    The full intraday report is intentionally heavier and remains available for
+    manual runs. The systemd autobot loop should stay lean: refresh the current
+    shortlist, verify live readiness, then let the guarded executor decide.
+    """
+    from project_polymarket_live_executor import run_live_readiness_report
+    from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist
+
+    return [
+        Step("daily_shortlist", run_daily_shortlist),
+        Step("live_readiness", run_live_readiness_report),
+        Step("auto_trading_bot_live", run_auto_trading_bot_live),
+    ]
+
+
 def render_markdown(payload: Mapping[str, Any]) -> str:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     lines = [

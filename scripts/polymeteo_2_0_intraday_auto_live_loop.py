@@ -16,7 +16,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import log_file  # noqa: E402
-from scripts.polymeteo_2_0_intraday_auto_live import run_intraday_auto_live  # noqa: E402
+from scripts.polymeteo_2_0_intraday_auto_live import live_loop_steps, run_intraday_auto_live  # noqa: E402
 
 
 DEFAULT_INTERVAL_SECONDS = 15 * 60
@@ -36,7 +36,7 @@ def append_loop_log(path: Path, row: Mapping[str, Any]) -> None:
 def run_once(*, log_jsonl: Path = DEFAULT_LOOP_LOG_JSONL) -> dict[str, Any]:
     started = time.perf_counter()
     try:
-        payload = run_intraday_auto_live()
+        payload = run_intraday_auto_live(steps=live_loop_steps())
         summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
         row = {
             "timestamp_utc": now_utc(),
