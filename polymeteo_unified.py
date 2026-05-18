@@ -992,6 +992,10 @@ TELEGRAM_ALERT_ICAOS = (
     "LLBG",  # Tel Aviv
     "LTFM",  # Istanbul
     "UUWW",  # Moscow
+    "ZSPD",  # Shanghai: mature support city, NO/avoid evidence promoted to guarded live alerts.
+    "RJTT",  # Tokyo: mature support city, NO/avoid evidence promoted to guarded live alerts.
+    "LEMD",  # Madrid: mature support city, strongest NO/avoid evidence in support set.
+    "EPWA",  # Warsaw: mature support city, guarded NO/avoid live expansion.
 )
 TELEGRAM_ALERT_ICAO_SET = frozenset(TELEGRAM_ALERT_ICAOS)
 
