@@ -2,7 +2,7 @@
 """Guarded Polymarket live execution adapter for Polymeteo.
 
 This module is intentionally narrow: it converts an already-approved
-Polymeteo auto-bot order into a Polymarket CLOB limit BUY order. It never
+Polymeteo auto-bot order into a Polymarket CLOB limit order. It never
 decides what to trade. It only performs readiness checks, resolves the market
 token, builds a bounded order request, and submits through the official
 Polymarket Python CLOB SDK when all live safety flags are present.
@@ -355,53 +355,58 @@ def _load_order_types(*, use_v2: bool = False) -> Dict[str, Any]:
         try:
             from py_clob_client_v2.clob_types import OrderArgsV2, OrderType
 
-            return {"BUY": "BUY", "OrderArgs": OrderArgsV2, "OrderType": OrderType}
+            return {"BUY": "BUY", "SELL": "SELL", "OrderArgs": OrderArgsV2, "OrderType": OrderType}
         except Exception:
             pass
     try:
         from py_clob_client.clob_types import OrderArgs, OrderType
 
         try:
-            from py_clob_client.constants import BUY
+            from py_clob_client.constants import BUY, SELL
         except Exception:
             BUY = "BUY"
-        return {"BUY": BUY, "OrderArgs": OrderArgs, "OrderType": OrderType}
+            SELL = "SELL"
+        return {"BUY": BUY, "SELL": SELL, "OrderArgs": OrderArgs, "OrderType": OrderType}
     except Exception:
         pass
     try:
         from py_clob_client_v2.clob_types import OrderArgsV2, OrderType
 
-        return {"BUY": "BUY", "OrderArgs": OrderArgsV2, "OrderType": OrderType}
+        return {"BUY": "BUY", "SELL": "SELL", "OrderArgs": OrderArgsV2, "OrderType": OrderType}
     except Exception:
-        return {"BUY": "BUY", "OrderArgs": None, "OrderType": None}
+        return {"BUY": "BUY", "SELL": "SELL", "OrderArgs": None, "OrderType": None}
 
 
-def submit_limit_buy_order(
+def submit_limit_order(
     client: Any,
     request: Mapping[str, Any],
     *,
     config: Optional[PolymarketExecutorConfig] = None,
+    side: Optional[str] = None,
 ) -> Dict[str, Any]:
     cfg = config or PolymarketExecutorConfig()
     client_module = str(getattr(client.__class__, "__module__", ""))
     types = _load_order_types(use_v2=client_module.startswith("py_clob_client_v2"))
     order_args_cls = types["OrderArgs"]
     order_type_cls = types["OrderType"]
-    side = types["BUY"]
+    requested_side = str(side or request.get("side") or "BUY").upper()
+    if requested_side not in {"BUY", "SELL"}:
+        raise PolymarketLiveNotReady(f"unsupported CLOB order side: {requested_side}")
+    clob_side = types[requested_side]
 
     if hasattr(client, "create_order") and hasattr(client, "post_order"):
         if order_args_cls is not None:
             order_args = order_args_cls(
                 price=float(request["price"]),
                 size=float(request["size"]),
-                side=side,
+                side=clob_side,
                 token_id=str(request["token_id"]),
             )
         else:
             order_args = {
                 "price": float(request["price"]),
                 "size": float(request["size"]),
-                "side": side,
+                "side": clob_side,
                 "token_id": str(request["token_id"]),
             }
         use_v2 = client_module.startswith("py_clob_client_v2")
@@ -437,6 +442,15 @@ def submit_limit_buy_order(
     raise PolymarketLiveNotReady("CLOB client does not expose a supported order submission method")
 
 
+def submit_limit_buy_order(
+    client: Any,
+    request: Mapping[str, Any],
+    *,
+    config: Optional[PolymarketExecutorConfig] = None,
+) -> Dict[str, Any]:
+    return submit_limit_order(client, request, config=config, side="BUY")
+
+
 def execute_polymarket_live_order(
     order: Mapping[str, Any],
     _auto_bot_config: Any = None,
@@ -451,7 +465,7 @@ def execute_polymarket_live_order(
         quote = resolve_quote_for_order(order)
     request = build_live_order_request(order, config=cfg, quote=quote)
     clob_client = client or create_clob_client(cfg)
-    response = submit_limit_buy_order(clob_client, request, config=cfg)
+    response = submit_limit_order(clob_client, request, config=cfg)
     return {
         "status": "live_submitted",
         "execution_mode": "live",

@@ -6,6 +6,7 @@ from project_polymarket_live_executor import (
     build_live_order_request,
     live_readiness,
     submit_limit_buy_order,
+    submit_limit_order,
 )
 
 
@@ -218,6 +219,48 @@ def test_submit_limit_buy_order_with_fake_client() -> None:
     price = client.created["price"] if isinstance(client.created, dict) else client.created.price
     assert token_id == "token-1"
     assert price == 0.25
+
+
+def test_submit_limit_order_can_submit_sell_with_fake_client() -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.created = None
+            self.posted = None
+
+        def create_order(self, order_args, options=None):
+            self.created = order_args
+            self.options = options
+            return {"signed": True, "order_args": order_args}
+
+        def post_order(self, signed_order, order_type):
+            self.posted = (signed_order, order_type)
+            return {"success": True, "orderID": "order-2", "status": "open"}
+
+    client = FakeClient()
+    response = submit_limit_order(
+        client,
+        {"token_id": "token-1", "price": 0.31, "size": 5, "side": "SELL", "order_type": "GTC"},
+        config=PolymarketExecutorConfig(neg_risk=True),
+    )
+
+    assert response["success"] is True
+    assert response["orderID"] == "order-2"
+    side = client.created["side"] if isinstance(client.created, dict) else client.created.side
+    token_id = client.created["token_id"] if isinstance(client.created, dict) else client.created.token_id
+    assert side == "SELL"
+    assert token_id == "token-1"
+
+
+def test_submit_limit_order_rejects_unknown_clob_side() -> None:
+    class FakeClient:
+        pass
+
+    try:
+        submit_limit_order(FakeClient(), {"token_id": "token-1", "price": 0.25, "size": 5, "side": "SHORT"})
+    except PolymarketLiveNotReady as exc:
+        assert "unsupported CLOB order side: SHORT" in str(exc)
+    else:
+        raise AssertionError("expected unsupported side to be blocked")
 
 
 def test_submit_limit_buy_order_maps_clob_create_reject_to_not_ready() -> None:
