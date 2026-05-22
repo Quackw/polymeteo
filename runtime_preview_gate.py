@@ -285,6 +285,118 @@ def _history_sort_key(row: Dict[str, object]) -> str:
     return str(row.get("cycle_at_utc") or row.get("updated_at_utc") or "")
 
 
+def _fallback_policy_reason(maturity_row: Dict[str, str]) -> Tuple[str, str, str, str]:
+    decision = str(maturity_row.get("decision") or "").strip()
+    stage = str(maturity_row.get("maturity_stage") or "").strip()
+    readiness = str(maturity_row.get("trade_readiness") or "").strip()
+    remaining = str(maturity_row.get("remaining_forward_days") or "").strip()
+
+    if readiness == "live_micro_allowed_by_current_guardrails":
+        return (
+            "needs_review",
+            "preview_candidate",
+            "policy_artifact_gap",
+            "preview gate needs review: city is live-micro mature, but nightly policy rows are missing",
+        )
+    if decision == "PROMOTION_REVIEW":
+        return (
+            "needs_review",
+            "preview_candidate",
+            "promotion_review_required",
+            "preview gate needs review: city passed forward floor, but promotion review has not been applied to policy rows",
+        )
+    if "closeout" in stage or decision == "BLOCK_CLOSEOUT_REVIEW":
+        return (
+            "block_preview",
+            "blocked",
+            "closeout_review_required",
+            "preview gate blocked: settlement/source closeout review is still required for this city",
+        )
+    if remaining and remaining not in {"0", "0.0"}:
+        return (
+            "block_preview",
+            "blocked",
+            "forward_collection_required",
+            f"preview gate blocked: city needs {remaining} more forward snapshot day(s)",
+        )
+    if decision.startswith("HOLD_WEAK_EDGE"):
+        return (
+            "block_preview",
+            "blocked",
+            "weak_edge_review_required",
+            "preview gate blocked: forward floor is met but closed NO/avoid evidence is not yet strong enough",
+        )
+    if decision.startswith("HOLD_SUPPORT") or "support" in stage:
+        return (
+            "block_preview",
+            "blocked",
+            "support_only_policy",
+            "preview gate blocked: city is support-only and not a trading base",
+        )
+    return (
+        "block_preview",
+        "blocked",
+        "maturity_policy_block",
+        "preview gate blocked: city has maturity coverage but is not approved for preview/live action",
+    )
+
+
+def _maturity_fallback_row(
+    *,
+    icao: str,
+    city: str,
+    decision: str,
+    decision_reason: str,
+    edge_pct: Optional[float],
+    contract_label: Optional[str],
+    confidence: Optional[float],
+    maturity_row: Dict[str, str],
+    evaluated_at_utc: str,
+) -> Dict[str, object]:
+    preview_verdict, preview_status, blocking_gates, blocking_reason = _fallback_policy_reason(maturity_row)
+    threshold_mode = "preview" if preview_verdict == "needs_review" else "shadow"
+    row = {
+        "icao": icao,
+        "city": city,
+        "signal_time_utc": "",
+        "signal_signature": _signal_signature(decision, contract_label),
+        "decision": decision,
+        "decision_reason": decision_reason,
+        "contract_label": contract_label or "",
+        "edge_pct": edge_pct,
+        "confidence": confidence,
+        "signal_confidence": confidence,
+        "gate_confidence": confidence,
+        "confidence_threshold": _confidence_threshold_for_mode(threshold_mode),
+        "confidence_margin": "",
+        "threshold_mode": threshold_mode,
+        "preview_verdict": preview_verdict,
+        "preview_status": preview_status,
+        "requested_mode": threshold_mode,
+        "allowed_mode": "shadow",
+        "blocked": True,
+        "nightly_zone": "amber" if preview_verdict == "needs_review" else "red",
+        "action_candidate": maturity_row.get("decision") or maturity_row.get("maturity_stage") or "",
+        "ops_tag": "promotion-review" if preview_verdict == "needs_review" else "maturity-block",
+        "evidence_state": maturity_row.get("maturity_stage") or "",
+        "latest_verification_quality": "",
+        "freshness_band": "",
+        "market_window_band": "",
+        "timing_status": "",
+        "peak_timing_error_h": "",
+        "blocking_gates": blocking_gates,
+        "blocking_reason": blocking_reason,
+        "updated_at_utc": evaluated_at_utc,
+    }
+    if confidence is not None and row["confidence_threshold"] not in (None, ""):
+        row["confidence_margin"] = round(confidence - float(row["confidence_threshold"]), 2)
+    row["preview_pressure_class"] = _preview_pressure_class(row)
+    row["preview_subset_candidate"] = "false"
+    row["preview_subset_reason"] = ""
+    row["state_fingerprint"] = _state_fingerprint(row)
+    return row
+
+
 def _missing_policy_row(
     *,
     icao: str,
@@ -345,6 +457,9 @@ def evaluate_runtime_preview_rows(
     city_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "city_status_matrix.csv")}
     readiness_rows = load_csv_rows(report_dir / "confidence_activation_readiness.csv")
     reliability_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "source_city_reliability.csv")}
+    maturity_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "city_promotion_review.csv")}
+    if not maturity_rows:
+        maturity_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "city_maturity_report.csv")}
     runtime_snapshot = load_json(repo_root / "runtime" / "polymeteo_minute_state.json")
     source_statuses = runtime_snapshot.get("sources") or {}
     runtime_issues = runtime_snapshot.get("issues") or {}
@@ -371,6 +486,22 @@ def evaluate_runtime_preview_rows(
         positioning_row = positioning_rows.get(icao)
         city_row = city_rows.get(icao)
         if not positioning_row or not city_row or not readiness_rows:
+            maturity_row = maturity_rows.get(icao)
+            if maturity_row and readiness_rows:
+                rows.append(
+                    _maturity_fallback_row(
+                        icao=icao,
+                        city=city,
+                        decision=decision,
+                        decision_reason=decision_reason,
+                        edge_pct=edge_pct,
+                        contract_label=contract_label,
+                        confidence=confidence,
+                        maturity_row=maturity_row,
+                        evaluated_at_utc=evaluated_at_utc,
+                    )
+                )
+                continue
             rows.append(
                 _missing_policy_row(
                     icao=icao,
@@ -404,8 +535,13 @@ def evaluate_runtime_preview_rows(
         if gate_confidence is not None and confidence_threshold is not None:
             confidence_margin = round(gate_confidence - confidence_threshold, 2)
         if preview_verdict == "block_preview" and not blocking_reason:
-            blocking_gates = blocking_gates or "shadow_only_policy"
-            blocking_reason = "preview gate blocked: nightly policy keeps this city in shadow-only mode"
+            maturity_row = maturity_rows.get(icao, {})
+            if maturity_row.get("trade_readiness") == "live_micro_allowed_by_current_guardrails":
+                blocking_gates = blocking_gates or "no_current_action_signal"
+                blocking_reason = "city is live-micro eligible, but current runtime decision has no YES/NO action signal"
+            else:
+                blocking_gates = blocking_gates or "shadow_only_policy"
+                blocking_reason = "preview gate blocked: nightly policy keeps this city in shadow-only mode"
         row = {
             "icao": icao,
             "city": city,
@@ -442,6 +578,13 @@ def evaluate_runtime_preview_rows(
             "blocking_reason": blocking_reason,
             "updated_at_utc": evaluated_at_utc,
         }
+        maturity_row = maturity_rows.get(icao, {})
+        if (
+            maturity_row.get("trade_readiness") == "live_micro_allowed_by_current_guardrails"
+            and str(row.get("blocking_gates") or "") == "shadow_only_policy"
+        ):
+            row["blocking_gates"] = "no_current_action_signal"
+            row["blocking_reason"] = "city is live-micro eligible, but current runtime decision has no YES/NO action signal"
         row["preview_pressure_class"] = _preview_pressure_class(row)
         subset_reason = _preview_subset_candidate_reason(row)
         row["preview_subset_candidate"] = "true" if subset_reason else "false"

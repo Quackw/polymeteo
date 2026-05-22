@@ -2,6 +2,7 @@ from forecast.ensemble_registry import (
     coverage_status,
     expected_active_models,
     missing_expected_models,
+    source_passport_summary,
 )
 from scripts.polymeteo_2_0_ensemble_registry import build_registry_rows
 
@@ -23,6 +24,12 @@ def test_expected_active_models_include_regional_only_where_needed():
         "ecmwf_ifs025",
         "icon_seamless",
         "cma_grapes_global",
+    ]
+    assert expected_active_models("RKSI") == [
+        "gfs_seamless",
+        "ecmwf_ifs025",
+        "icon_seamless",
+        "kma_ldps",
     ]
 
 
@@ -58,3 +65,12 @@ def test_build_registry_rows_from_snapshots():
     assert rows[0]["coverage_status"] == "complete"
     assert rows[0]["observed_active_count"] == 4
     assert rows[0]["missing_expected_models"] == ""
+    assert rows[0]["source_passport_region"] == "china"
+    assert "meteoblue_multimodel" in rows[0]["commercial_sanity_sources"]
+
+
+def test_source_passport_summary_exposes_expansion_contract():
+    summary = source_passport_summary("LFPB")
+    assert summary["region"] == "europe"
+    assert "arome_france" in summary["open_meteo_expansion_models"]
+    assert "meteomatics_mix" in summary["commercial_sanity_sources"]

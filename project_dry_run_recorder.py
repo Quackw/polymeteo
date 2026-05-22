@@ -7,9 +7,10 @@ does not relax preview, source, or settlement gates.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Iterable, Mapping, Optional
 
 from project_config import (
     DRY_RUN_LEDGER_ENABLED,
@@ -114,6 +115,54 @@ def _contract_strike(contract_label: Any) -> Optional[float]:
     if parsed is None:
         return None
     return float(parsed[1])
+
+
+def _contract_bucket_values(contract_label: Any) -> list[int]:
+    text = str(contract_label or "").strip()
+    if not text:
+        return []
+    range_text = re.sub(r"(?<=\d)\s*[-–]\s*(?=\d)", " to ", text)
+    numbers = [int(float(match)) for match in re.findall(r"(?<!\d)-?\d+(?:\.\d+)?", range_text)]
+    if not numbers:
+        return []
+    if "-" in text and len(numbers) >= 2:
+        lo, hi = sorted((numbers[0], numbers[1]))
+        if hi - lo <= 5:
+            return list(range(lo, hi + 1))
+    return [numbers[0]]
+
+
+def _market_unit_from_odds(live_odds: Mapping[str, Any]) -> str:
+    labels = " ".join(str(label) for label in live_odds)
+    return "F" if "°F" in labels or "F" in labels else "C"
+
+
+def _market_bucket_for_temp_c(value: Any, unit: str) -> Optional[int]:
+    temp_c = _safe_float(value)
+    if temp_c is None:
+        return None
+    if unit == "F":
+        return int(round(temp_c * 9.0 / 5.0 + 32.0))
+    return int(round(temp_c))
+
+
+def _relevant_market_buckets(city_row: Mapping[str, Any], live_odds: Mapping[str, Any]) -> set[int]:
+    unit = _market_unit_from_odds(live_odds)
+    targets: set[int] = set()
+    for key in (
+        "day_max",
+        "current_temp",
+        "predicted_max",
+        "temperature_truth_max_c",
+        "market_reference_max_c",
+        "wu_history_summary_max_c",
+        "next_level_target_c",
+    ):
+        bucket = _market_bucket_for_temp_c(city_row.get(key), unit)
+        if bucket is None:
+            continue
+        targets.update({bucket - 1, bucket, bucket + 1})
+    return targets
 
 
 def _audit_row(city_row: Mapping[str, Any], generated_at_utc: Optional[str]) -> Dict[str, Any]:
@@ -223,6 +272,7 @@ def _feature_row(city_row: Mapping[str, Any], generated_at_utc: Optional[str]) -
         "contract_label": contract_label,
         "contract_operator": contract_operator,
         "strike_c": strike,
+        "market_bucket_values": _contract_bucket_values(contract_label),
         "edge_pct": _safe_float(city_row.get("edge_pct")),
         "market_prob": _normalize_probability(city_row.get("market_prob")),
         "our_prob": _normalize_probability(city_row.get("our_prob")),
@@ -253,6 +303,43 @@ def _feature_row(city_row: Mapping[str, Any], generated_at_utc: Optional[str]) -
     }
 
 
+def _market_coverage_feature_rows(city_row: Mapping[str, Any], generated_at_utc: Optional[str]) -> list[Dict[str, Any]]:
+    live_odds = city_row.get("live_odds")
+    if not isinstance(live_odds, Mapping) or not live_odds:
+        return []
+    relevant = _relevant_market_buckets(city_row, live_odds)
+    if not relevant:
+        return []
+
+    base = _feature_row(city_row, generated_at_utc)
+    rows: list[Dict[str, Any]] = []
+    for label, raw_price in sorted(live_odds.items(), key=lambda item: str(item[0])):
+        market_prob = _normalize_probability(raw_price)
+        if market_prob is None:
+            continue
+        bucket_values = _contract_bucket_values(label)
+        if not bucket_values or relevant.isdisjoint(bucket_values):
+            continue
+        row = dict(base)
+        parsed = parse_contract_key(label)
+        row.update(
+            {
+                "contract_label": str(label),
+                "contract_operator": parsed[0] if parsed else None,
+                "strike_c": float(parsed[1]) if parsed else float(bucket_values[0]),
+                "market_bucket_values": bucket_values,
+                "market_prob": market_prob,
+                "our_prob": None,
+                "edge_pct": None,
+                "decision": "MARKET_COVERAGE",
+                "decision_reason": "actual/current/predicted bucket plus nearest neighbors quote coverage",
+                "dry_run_source": "trade_feed_market_coverage",
+            }
+        )
+        rows.append(row)
+    return rows
+
+
 def _feature_key(row: Mapping[str, Any]) -> str:
     probs = row.get("bucket_probs") if isinstance(row.get("bucket_probs"), Mapping) else {}
     return "|".join(
@@ -261,6 +348,8 @@ def _feature_key(row: Mapping[str, Any]) -> str:
             str(row.get("icao") or ""),
             str(row.get("decision") or ""),
             str(row.get("contract_label") or ""),
+            ",".join(str(value) for value in row.get("market_bucket_values") or []),
+            str(row.get("dry_run_source") or ""),
             _round_for_key(row.get("edge_pct"), 2),
             _round_for_key(row.get("forecast_max_c"), 2),
             _round_for_key(row.get("day_max_c"), 2),
@@ -393,14 +482,23 @@ def record_trade_feed_dry_run(
                 signal_rows += 1
 
         if feature_log_enabled:
-            feature_row = _feature_row(city_row, generated_at)
-            latest_features_by_icao[icao] = feature_row
-            edge = _safe_float(feature_row.get("edge_pct")) or 0.0
-            if abs(edge) >= float(feature_min_abs_edge):
+            feature_candidates = [_feature_row(city_row, generated_at)]
+            feature_candidates.extend(_market_coverage_feature_rows(city_row, generated_at))
+            latest_features_by_icao[icao] = feature_candidates[0]
+            for feature_row in feature_candidates:
+                edge = _safe_float(feature_row.get("edge_pct"))
+                if edge is None and feature_row.get("dry_run_source") != "trade_feed_market_coverage":
+                    edge = 0.0
+                if (
+                    feature_row.get("dry_run_source") != "trade_feed_market_coverage"
+                    and abs(float(edge or 0.0)) < float(feature_min_abs_edge)
+                ):
+                    continue
                 key = _feature_key(feature_row)
-                if last_feature_keys.get(icao) != key:
+                state_key = f"{icao}|{feature_row.get('dry_run_source') or ''}|{feature_row.get('contract_label') or ''}"
+                if last_feature_keys.get(state_key) != key:
                     _append_jsonl(feature_log_path, feature_row)
-                    last_feature_keys[icao] = key
+                    last_feature_keys[state_key] = key
                     feature_rows += 1
 
         if ledger_enabled:

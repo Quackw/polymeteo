@@ -25,6 +25,7 @@ AIRPORTS = {
     "LLBG": {"name": "Tel Aviv (Ben Gurion) 🇮🇱", "lat": 32.0055, "lon": 34.8854, "radius_deg": 0.5},
     "LTFM": {"name": "Istanbul (New Airport) 🇹🇷", "lat": 41.2753, "lon": 28.7519, "radius_deg": 0.7},
     "RKPK": {"name": "Busan (Gimhae) 🇰🇷", "lat": 35.1795, "lon": 128.9382, "radius_deg": 1.0},
+    "ZGSZ": {"name": "Shenzhen (Bao'an) 🇨🇳", "lat": 22.6393, "lon": 113.8107, "radius_deg": 0.8},
     "NZWN": {"name": "Wellington (International) 🇳🇿", "lat": -41.3272, "lon": 174.8053, "radius_deg": 2.0},
     "HKO":  {"name": "Hong Kong Observatory / urban HKO 🇭🇰", "lat": 22.3022, "lon": 114.1742, "radius_deg": 0.7},
     "KLGA": {"name": "NYC LaGuardia 🇺🇸", "lat": 40.7769, "lon": -73.8740, "radius_deg": 0.6},

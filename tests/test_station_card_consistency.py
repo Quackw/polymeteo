@@ -53,7 +53,7 @@ class StationCardConsistencyTests(unittest.TestCase):
         self._patch("get_daily_forecast", lambda icao, day=0: {"precip_prob": 0, "precip_sum": 0})
         self._patch("estimate_solar_radiation", lambda *args, **kwargs: 650)
         self._patch("detect_outlier_models", lambda model_maxes, icao: {"reliable_forecast": 21.6, "outliers": {}})
-        self._patch("rounding_risk_str", lambda ref_t, thrs: "")
+        self._patch("rounding_risk_str", lambda ref_t, thrs, icao=None: "")
         self._patch("detect_fog", lambda d, icao: (None, 0.0, "", False))
         self._patch("analyze_cape", lambda cape, lifted_index: (None, 0.0, ""))
         self._patch("analyze_cloud_type", lambda low, mid, high, cover: (None, 0.0, ""))
@@ -83,6 +83,21 @@ class StationCardConsistencyTests(unittest.TestCase):
             "select_forecast_method",
             lambda *args, **kwargs: {"method": "MODEL_BLEND", "forecast": 22.0, "confidence": 85},
         )
+        self._patch(
+            "_resolve_live_gamma_anchor",
+            lambda icao, target_local_date_iso, fd: {
+                "anchor_tmax": None,
+                "anchor_source": "test",
+                "anchor_status": "not_available",
+                "target_local_date": target_local_date_iso,
+                "historical_anchor_allowed": False,
+            },
+        )
+        self._patch(
+            "_quant_memory_context",
+            lambda *args, **kwargs: {"probability_pct": None, "total_similar_days": 0},
+        )
+        self._patch("simulate_monte_carlo_lite", lambda *args, **kwargs: {"available": False})
         # These tests exercise card/snapshot consistency with synthetic station
         # state. Keep them detached from the live runtime monotonic day-max floor,
         # otherwise today's persisted bot state leaks into deterministic fixtures.

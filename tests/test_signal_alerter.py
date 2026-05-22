@@ -309,6 +309,20 @@ class SignalAlerterThermalBreakoutTests(unittest.TestCase):
         self.assertEqual(merged["target_strike"], 22.0)
         self.assertEqual(merged["live_odds"], {"≥22°C": 0.01})
 
+    def test_signal_context_preserves_fahrenheit_contract_label(self):
+        merged = signal_alerter._merge_station_and_signal_context(
+            {"day_max": 18.0},
+            {
+                "icao": "KSEA",
+                "contract_label": "≥58°F",
+                "market_prob": 0.96,
+                "our_prob": 0.91,
+            },
+        )
+
+        self.assertEqual(merged["target_strike"], 58.0)
+        self.assertEqual(merged["live_odds"], {"≥58°F": 0.96})
+
     def test_exact_bucket_watch_surfaces_entered_bucket_when_upper_is_capped(self):
         signal_alerter.TimeOracle.temporal_gate = lambda *_args, **_kwargs: {
             "passed": True,

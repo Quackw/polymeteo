@@ -3,12 +3,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence
 
+from forecast.source_passports import (
+    COMMERCIAL_SANITY_SOURCES,
+    source_passport_for_station,
+)
 
 ACTIVE_GLOBAL_MODELS = ("gfs_seamless", "ecmwf_ifs025", "icon_seamless")
 
 ACTIVE_REGIONAL_MODELS: Mapping[str, Sequence[str]] = {
     "RJTT": ("jma_msm",),
     "ZSPD": ("cma_grapes_global",),
+    "RKSI": ("kma_ldps",),
+    "RKPK": ("kma_ldps",),
 }
 
 CANDIDATE_MODELS = (
@@ -17,7 +23,17 @@ CANDIDATE_MODELS = (
     "ecmwf_aifs_ens",
     "hrrr",
     "rap",
-    "meteoblue_multimodel",
+    "nam",
+    "nbm",
+    "arpege_global",
+    "arome_france",
+    "ukmo_global",
+    "dwd_icon_eu",
+    "jma_msm",
+    "kma_ldps",
+    "cma_grapes_global",
+    "bom_access_global",
+    *COMMERCIAL_SANITY_SOURCES,
 )
 
 MODEL_DISPLAY_NAMES: Mapping[str, str] = {
@@ -31,7 +47,19 @@ MODEL_DISPLAY_NAMES: Mapping[str, str] = {
     "ecmwf_aifs_ens": "ECMWF AIFS ensemble",
     "hrrr": "HRRR",
     "rap": "RAP",
+    "nam": "NAM",
+    "nbm": "NBM",
+    "arpege_global": "ARPEGE",
+    "arome_france": "AROME",
+    "ukmo_global": "UKMO",
+    "dwd_icon_eu": "DWD ICON-EU",
+    "kma_ldps": "KMA LDPS",
+    "bom_access_global": "BOM ACCESS",
     "meteoblue_multimodel": "Meteoblue multimodel",
+    "meteomatics_mix": "Meteomatics mix",
+    "foreca_blend": "Foreca blend",
+    "visual_crossing_blend": "Visual Crossing blend",
+    "tomorrow_io_blend": "Tomorrow.io blend",
 }
 
 
@@ -46,9 +74,23 @@ class EnsembleRegistryEntry:
 
 def expected_active_models(icao: str) -> List[str]:
     station = str(icao or "").upper()
-    models = list(ACTIVE_GLOBAL_MODELS)
+    passport = source_passport_for_station(station)
+    models = list(passport.required_forecast_models or ACTIVE_GLOBAL_MODELS)
     models.extend(ACTIVE_REGIONAL_MODELS.get(station, ()))
-    return models
+    if station in {"RKSI", "RKPK"} and "kma_ldps" not in models:
+        models.append("kma_ldps")
+    seen = set()
+    result: List[str] = []
+    for model in models:
+        if model not in seen:
+            result.append(model)
+            seen.add(model)
+    return result
+
+
+def source_passport_summary(icao: str) -> Dict[str, object]:
+    passport = source_passport_for_station(icao)
+    return passport.to_dict()
 
 
 def model_display_name(model_id: str) -> str:
@@ -70,13 +112,17 @@ def registry_entries_for_station(icao: str) -> List[EnsembleRegistryEntry]:
             )
         )
     for model_id in CANDIDATE_MODELS:
+        if model_id in expected_active_models(station):
+            continue
+        role = "commercial_sanity" if model_id in COMMERCIAL_SANITY_SOURCES else "candidate"
+        source_stack = "commercial_sanity_shadow" if role == "commercial_sanity" else "open_meteo_expansion_shadow"
         entries.append(
             EnsembleRegistryEntry(
                 model_id=model_id,
                 display_name=model_display_name(model_id),
-                role="candidate",
+                role=role,
                 status="candidate",
-                source_stack="herbie_xarray_shadow",
+                source_stack=source_stack,
             )
         )
     return entries

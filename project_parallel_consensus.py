@@ -15,6 +15,11 @@ from pathlib import Path
 from statistics import mean
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from evidence.project_model_weighting_engine import load_model_weights
+from forecast.source_passports import (
+    source_passport_for_station,
+    source_weight_multipliers,
+)
 from project_backtest_verification import load_source_verification_rows
 from project_paths import BASE_DIR, data_file
 
@@ -40,6 +45,8 @@ MODEL_WEIGHTS = {
     "cma": 0.14,
 }
 
+_MODEL_WEIGHTS_CACHE: Dict[str, Any] = {"path": None, "mtime": None, "payload": {}}
+
 
 def _safe_float(value: Any) -> Optional[float]:
     if value in (None, "", "?"):
@@ -64,15 +71,72 @@ def _bounded(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
-def _model_weight(name: str) -> float:
+def _canonical_model_family(name: str) -> str:
+    key = str(name or "").lower()
+    aliases = {
+        "ecmwf": "ecmwf_ifs025",
+        "ifs": "ecmwf_ifs025",
+        "aifs": "ecmwf_ifs025",
+        "gfs": "gfs_seamless",
+        "gefs": "gfs_seamless",
+        "icon": "icon_seamless",
+        "meteoblue": "meteoblue",
+        "jma": "jma_msm",
+        "msm": "jma_msm",
+        "cma": "cma_grapes_global",
+        "grapes": "cma_grapes_global",
+        "ukmo": "ukmo_global",
+        "metoffice": "ukmo_global",
+        "arpege": "arpege_global",
+        "gem": "gem_global",
+        "hrrr": "hrrr",
+        "nam": "nam",
+    }
+    for token, family in aliases.items():
+        if token in key:
+            return family
+    return key
+
+
+def _model_weight(
+    name: str,
+    station_weights: Optional[Mapping[str, Any]] = None,
+    source_multipliers: Optional[Mapping[str, Any]] = None,
+) -> float:
+    family = _canonical_model_family(name)
+    multiplier = 1.0
+    if isinstance(source_multipliers, Mapping):
+        direct_multiplier = _safe_float(source_multipliers.get(family))
+        if direct_multiplier is not None and direct_multiplier > 0:
+            multiplier = direct_multiplier
+        else:
+            for weight_name, weight in source_multipliers.items():
+                if _canonical_model_family(str(weight_name)) == family:
+                    parsed = _safe_float(weight)
+                    if parsed is not None and parsed > 0:
+                        multiplier = parsed
+                        break
+    if isinstance(station_weights, Mapping):
+        direct = _safe_float(station_weights.get(family))
+        if direct is not None and direct > 0:
+            return direct * multiplier
+        for weight_name, weight in station_weights.items():
+            if _canonical_model_family(str(weight_name)) == family:
+                parsed = _safe_float(weight)
+                if parsed is not None and parsed > 0:
+                    return parsed * multiplier
     key = str(name or "").lower()
     for token, weight in MODEL_WEIGHTS.items():
         if token in key:
-            return weight
-    return 0.10
+            return weight * multiplier
+    return 0.10 * multiplier
 
 
-def _model_pairs(model_maxes: Any) -> List[Tuple[str, float]]:
+def _model_pairs(
+    model_maxes: Any,
+    station_weights: Optional[Mapping[str, Any]] = None,
+    source_multipliers: Optional[Mapping[str, Any]] = None,
+) -> List[Tuple[str, float]]:
     if not isinstance(model_maxes, Mapping):
         return []
     pairs: List[Tuple[str, float]] = []
@@ -82,20 +146,92 @@ def _model_pairs(model_maxes: Any) -> List[Tuple[str, float]]:
         if number is None or not clean_name:
             continue
         pairs.append((clean_name, round(number, 2)))
-    pairs.sort(key=lambda item: (-_model_weight(item[0]), item[0]))
+    pairs.sort(key=lambda item: (-_model_weight(item[0], station_weights, source_multipliers), item[0]))
     return pairs
 
 
-def _weighted_mean(pairs: Iterable[Tuple[str, float]]) -> Optional[float]:
+def _weighted_mean(
+    pairs: Iterable[Tuple[str, float]],
+    station_weights: Optional[Mapping[str, Any]] = None,
+    source_multipliers: Optional[Mapping[str, Any]] = None,
+) -> Optional[float]:
     weighted_total = 0.0
     weight_total = 0.0
     for name, value in pairs:
-        weight = _model_weight(name)
+        weight = _model_weight(name, station_weights, source_multipliers)
         weighted_total += float(value) * weight
         weight_total += weight
     if weight_total <= 0:
         return None
     return weighted_total / weight_total
+
+
+def _cached_model_weights() -> Dict[str, Any]:
+    path = str(BASE_DIR / "data" / "model_weights.json")
+    try:
+        mtime = Path(path).stat().st_mtime
+    except OSError:
+        return {}
+    if _MODEL_WEIGHTS_CACHE.get("path") != path or _MODEL_WEIGHTS_CACHE.get("mtime") != mtime:
+        _MODEL_WEIGHTS_CACHE.update({"path": path, "mtime": mtime, "payload": load_model_weights(Path(path))})
+    return dict(_MODEL_WEIGHTS_CACHE.get("payload") or {})
+
+
+def _station_weight_record(station: str, model_weights_artifact: Optional[Mapping[str, Any]] = None) -> Mapping[str, Any]:
+    artifact = model_weights_artifact if isinstance(model_weights_artifact, Mapping) else _cached_model_weights()
+    stations = artifact.get("stations") if isinstance(artifact.get("stations"), Mapping) else {}
+    record = stations.get(str(station or "").strip().upper()) if isinstance(stations, Mapping) else {}
+    return record if isinstance(record, Mapping) else {}
+
+
+def _regime_weight_profile(
+    *,
+    regime: str,
+    model_spread: Optional[float],
+    factors: Mapping[str, Any],
+    day_state_info: Mapping[str, Any],
+    nowcast_info: Mapping[str, Any],
+) -> Dict[str, Any]:
+    state = str(day_state_info.get("state") or "").upper()
+    post_peak = bool(factors.get("past_peak") or factors.get("peak_locked") or state in {"PEAK_LOCKED", "STALLING"})
+    fast_warm_hint = bool(_safe_float(factors.get("clear_morning_bonus")) or str(regime) == "clear_warming")
+    constrained = regime in {"cloud_limited", "sea_breeze_limited", "convective_cap"} or str(nowcast_info.get("status") or "").lower() in {"watch", "risk", "alert"}
+    final_weight = 0.70
+    intraday_weight = 0.30
+    if post_peak:
+        final_weight = 0.35
+        intraday_weight = 0.65
+    elif fast_warm_hint:
+        final_weight = 0.55
+        intraday_weight = 0.45
+    elif constrained:
+        final_weight = 0.60
+        intraday_weight = 0.40
+    if model_spread is not None and model_spread >= 2.0:
+        final_weight -= 0.10
+        intraday_weight += 0.10
+    final_weight = _bounded(final_weight, 0.20, 0.85)
+    intraday_weight = _bounded(intraday_weight, 0.15, 0.80)
+    total = final_weight + intraday_weight
+    final_weight = final_weight / total
+    intraday_weight = intraday_weight / total
+    enabled_labels = []
+    if post_peak:
+        enabled_labels.append("post_peak_upper_NO")
+    if post_peak or state == "PEAK_LOCKED":
+        enabled_labels.append("confirmed_bucket_lag")
+    if fast_warm_hint and not constrained:
+        enabled_labels.append("fast_warm_breakout_touch_exit")
+    return {
+        "regime": regime,
+        "final_max_weight": round(final_weight, 3),
+        "intraday_thermal_weight": round(intraday_weight, 3),
+        "post_peak": post_peak,
+        "fast_warm_hint": fast_warm_hint,
+        "constrained_weather": constrained,
+        "model_spread_c": _round(model_spread, 2),
+        "enabled_shadow_labels": enabled_labels,
+    }
 
 
 def _spread(values: List[float]) -> Optional[float]:
@@ -179,6 +315,8 @@ def build_parallel_consensus(
     station_bias_c: Any = 0.0,
     current_temp: Any = None,
     day_max: Any = None,
+    model_weights_artifact: Optional[Mapping[str, Any]] = None,
+    dynamic_weight_mode: str = "advisory",
 ) -> Dict[str, Any]:
     """Build a transparent, shadow-only consensus Tmax forecast.
 
@@ -190,12 +328,25 @@ def build_parallel_consensus(
     nowcast_info = dict(nowcast_info or {})
     day_state_info = dict(day_state_info or {})
     source_reliability_info = dict(source_reliability_info or {})
+    inferred_regime = _infer_regime(factors, day_state_info, nowcast_info)
+    source_passport = source_passport_for_station(station).to_dict()
+    source_multipliers = source_weight_multipliers(station, inferred_regime)
 
     primary = _safe_float(primary_max)
     primary_conf = _safe_float(primary_confidence)
-    pairs = _model_pairs(model_maxes)
+    station_record = _station_weight_record(station, model_weights_artifact)
+    station_weights = station_record.get("weights") if isinstance(station_record.get("weights"), Mapping) else {}
+    station_weights = station_weights if isinstance(station_weights, Mapping) and station_weights else {}
+    dynamic_weights_available = bool(station_weights) and not bool(station_record.get("fallback_required"))
+    pairs = _model_pairs(model_maxes, station_weights if dynamic_weight_mode == "blend" and dynamic_weights_available else None)
+    passport_pairs = _model_pairs(model_maxes, source_multipliers=source_multipliers)
     model_values = [value for _, value in pairs]
-    raw_model_consensus = _weighted_mean(pairs)
+    raw_model_consensus = _weighted_mean(
+        pairs,
+        station_weights if dynamic_weight_mode == "blend" and dynamic_weights_available else None,
+    )
+    dynamic_weighted_consensus = _weighted_mean(pairs, station_weights) if dynamic_weights_available else None
+    source_passport_weighted_consensus = _weighted_mean(passport_pairs, source_multipliers=source_multipliers)
     if raw_model_consensus is None:
         raw_model_consensus = _safe_float(model_avg)
         if raw_model_consensus is not None:
@@ -213,6 +364,16 @@ def build_parallel_consensus(
         reason_codes.append("limited_model_inputs")
     elif len(pairs) >= 3:
         reason_codes.append("multi_model_cluster")
+    if source_passport:
+        reason_codes.append("source_passport_advisory")
+    if dynamic_weights_available:
+        reason_codes.append(
+            "dynamic_model_weights_blended" if dynamic_weight_mode == "blend" else "dynamic_model_weights_advisory"
+        )
+    elif station_record:
+        reason_codes.append("dynamic_model_weights_fallback")
+    else:
+        reason_codes.append("dynamic_model_weights_missing")
 
     model_spread = _spread(model_values)
     cluster_spread = _spread(cluster_values)
@@ -322,6 +483,29 @@ def build_parallel_consensus(
     raw_cluster_max = max(cluster_values) if cluster_values else raw_model_consensus
     raw_cluster_mean = mean(cluster_values) if cluster_values else raw_model_consensus
 
+    regime_profile = _regime_weight_profile(
+        regime=inferred_regime,
+        model_spread=model_spread,
+        factors=factors,
+        day_state_info=day_state_info,
+        nowcast_info=nowcast_info,
+    )
+    final_max_ensemble = {
+        "forecast_max_c": _round(adjusted, 1),
+        "confidence": round(_bounded(confidence, 5.0, 98.0), 1),
+        "model_spread_c": _round(model_spread, 1),
+        "weight_mode": "dynamic_blend" if dynamic_weight_mode == "blend" and dynamic_weights_available else "static_plus_dynamic_advisory",
+        "dynamic_weighted_consensus_c": _round(dynamic_weighted_consensus, 1),
+        "source_passport_weighted_consensus_c": _round(source_passport_weighted_consensus, 1),
+    }
+    intraday_thermal_ensemble = {
+        "actual_floor_c": _round(observed_floor, 1),
+        "thermal_weight": regime_profile["intraday_thermal_weight"],
+        "final_model_weight": regime_profile["final_max_weight"],
+        "regime": regime_profile["regime"],
+        "enabled_shadow_labels": list(regime_profile["enabled_shadow_labels"]),
+        "required_gates": ["actual_temp_fresh", "source_pass", "market_price_fresh", "token_available"],
+    }
     return {
         "version": CONSENSUS_VERSION,
         "station": station,
@@ -333,10 +517,43 @@ def build_parallel_consensus(
         "raw_cluster_mean": _round(raw_cluster_mean, 1),
         "alignment_with_primary": _alignment(delta_vs_primary),
         "delta_vs_primary": _round(delta_vs_primary, 1),
-        "consensus_regime": _infer_regime(factors, day_state_info, nowcast_info),
+        "consensus_regime": regime_profile["regime"],
         "consensus_quality_flag": quality_flag,
         "reason_codes": sorted(set(reason_codes)),
         "supporting_models": supporting_models,
+        "dynamic_model_weights": {
+            "mode": dynamic_weight_mode,
+            "available": dynamic_weights_available,
+            "quality_flag": station_record.get("quality_flag") if station_record else "missing",
+            "fallback_required": bool(station_record.get("fallback_required")) if station_record else True,
+            "weights": {str(key): _round(value, 6) for key, value in dict(station_weights).items()},
+            "dynamic_weighted_consensus": _round(dynamic_weighted_consensus, 1),
+        },
+        "source_passport": source_passport,
+        "source_passport_consensus": {
+            "mode": "advisory",
+            "source_passport_weighted_consensus": _round(source_passport_weighted_consensus, 1),
+            "weight_multipliers": {str(key): _round(value, 3) for key, value in source_multipliers.items()},
+            "required_forecast_models": list(source_passport.get("required_forecast_models") or []),
+            "open_meteo_expansion_models": list(source_passport.get("open_meteo_expansion_models") or []),
+            "commercial_sanity_sources": list(source_passport.get("commercial_sanity_sources") or []),
+            "actual_sources": list(source_passport.get("actual_sources") or []),
+        },
+        "regime_weight_profile": regime_profile,
+        "forecast_tasks": {
+            "final_max_ensemble": final_max_ensemble,
+            "intraday_thermal_ensemble": intraday_thermal_ensemble,
+        },
+        "trade_gate_inputs": {
+            "actual_temp_freshness_required": True,
+            "thermal_phase": regime_profile["regime"],
+            "model_spread_c": _round(model_spread, 1),
+            "market_price_required": True,
+            "allowed_signal_classes": list(regime_profile["enabled_shadow_labels"]),
+            "source_passport_status": source_passport.get("status"),
+            "actual_source_policy": source_passport.get("source_policy"),
+            "required_forecast_models": list(source_passport.get("required_forecast_models") or []),
+        },
         "adjustment_summary": {
             "local_adjustment_c": round(local_adjustment, 2),
             "station_bias_adjustment_c": round(bias_adjustment, 2),

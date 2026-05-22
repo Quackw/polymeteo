@@ -61,6 +61,66 @@ class ParallelConsensusTests(unittest.TestCase):
         self.assertEqual(info["consensus_max"], 23.0)
         self.assertIn("actual_max_floor_active", info["reason_codes"])
 
+    def test_dynamic_weights_are_exposed_as_advisory_without_overriding_consensus(self):
+        info = build_parallel_consensus(
+            station="LLBG",
+            primary_max=25.0,
+            model_maxes={
+                "ecmwf_ifs025": 24.0,
+                "gfs_seamless": 28.0,
+                "icon_seamless": 24.0,
+            },
+            model_weights_artifact={
+                "stations": {
+                    "LLBG": {
+                        "weights": {"ecmwf_ifs025": 0.8, "gfs_seamless": 0.1, "icon_seamless": 0.1},
+                        "fallback_required": False,
+                        "quality_flag": "weighted_consensus_candidate",
+                    }
+                }
+            },
+        )
+
+        self.assertIn("dynamic_model_weights_advisory", info["reason_codes"])
+        self.assertTrue(info["dynamic_model_weights"]["available"])
+        self.assertAlmostEqual(info["dynamic_model_weights"]["dynamic_weighted_consensus"], 24.4, places=1)
+        self.assertNotEqual(info["raw_model_consensus"], info["dynamic_model_weights"]["dynamic_weighted_consensus"])
+
+    def test_regime_profile_splits_final_and_intraday_tasks(self):
+        info = build_parallel_consensus(
+            station="LLBG",
+            primary_max=23.0,
+            model_maxes={"ecmwf_ifs025": 22.8, "gfs_seamless": 23.0, "icon_seamless": 23.1},
+            factors={"past_peak": True, "peak_locked": True},
+            day_state_info={"state": "PEAK_LOCKED"},
+            current_temp=23.0,
+            day_max=23.0,
+        )
+
+        tasks = info["forecast_tasks"]
+        self.assertLess(tasks["final_max_ensemble"]["confidence"], 99)
+        self.assertGreater(tasks["intraday_thermal_ensemble"]["thermal_weight"], 0.5)
+        self.assertIn("post_peak_upper_NO", tasks["intraday_thermal_ensemble"]["enabled_shadow_labels"])
+        self.assertTrue(info["trade_gate_inputs"]["actual_temp_freshness_required"])
+
+    def test_source_passport_is_exposed_as_advisory_consensus(self):
+        info = build_parallel_consensus(
+            station="LFPB",
+            primary_max=20.0,
+            model_maxes={
+                "ecmwf_ifs025": 20.0,
+                "gfs_seamless": 21.0,
+                "arome_france": 20.2,
+            },
+            factors={"past_peak": True},
+        )
+
+        self.assertIn("source_passport_advisory", info["reason_codes"])
+        self.assertEqual(info["source_passport"]["region"], "europe")
+        self.assertIn("LFPB official station/METAR", info["source_passport_consensus"]["actual_sources"])
+        self.assertIsNotNone(info["source_passport_consensus"]["source_passport_weighted_consensus"])
+        self.assertEqual(info["trade_gate_inputs"]["actual_source_policy"], "actual_first_then_model_then_market")
+
     def test_history_append_and_load_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "consensus.jsonl"

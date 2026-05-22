@@ -530,7 +530,8 @@ def run_optional_analysis_block(
 
 
 def build_source_freshness_outputs(repo_root: Path, runtime_snapshot: Dict[str, object]) -> Dict[str, Path]:
-    day_state = load_json_file(repo_root / "day_state.json")
+    canonical_day_state = repo_root / "data" / "day_state.json"
+    day_state = load_json_file(canonical_day_state if canonical_day_state.exists() else repo_root / "day_state.json")
     local_rows = build_local_signal_rows(day_state)
     runtime_sources = read_runtime_sources(runtime_snapshot)
     matrix_rows = [derive_row_for_spec(spec, runtime_sources, day_state, local_rows) for spec in FRESHNESS_SOURCE_SPECS]

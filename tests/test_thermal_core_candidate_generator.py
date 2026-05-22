@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from scripts.thermal_core_candidate_generator import build_candidates
+
+
+CURRENT = datetime(2026, 5, 21, 9, 0, tzinfo=timezone.utc)
+
+
+def write_day_state(path: Path, icao: str = "LLBG") -> None:
+    path.write_text(json.dumps({icao: {"last_source_qc_info": {"quality": "B"}}}), encoding="utf-8")
+
+
+def base_row(**kwargs):
+    row = {
+        "city": "Tel Aviv",
+        "icao": "LLBG",
+        "target_local_date": "2026-05-21",
+        "timestamp_utc": "2026-05-21T06:00:00Z",
+        "current_temp_c": 25.0,
+        "day_max_c": 25.0,
+        "actual_temp_age_min": 20,
+        "model_max_avg_c": 25.0,
+        "strike_c": 25.0,
+        "market_prob": 0.4,
+        "edge_pct": 15.0,
+    }
+    row.update(kwargs)
+    return row
+
+
+def test_generator_creates_post_peak_upper_no(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state)
+    rows = [
+        base_row(timestamp_utc="2026-05-21T05:00:00Z", current_temp_c=24, day_max_c=24, strike_c=26, market_prob=0.45),
+        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=25, day_max_c=25, strike_c=26, market_prob=0.45),
+        base_row(timestamp_utc="2026-05-21T07:30:00Z", current_temp_c=24, day_max_c=25, strike_c=26, market_prob=0.45),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    post_peak = next(row for row in candidates if row["thermal_core_label"] == "post_peak_upper_NO")
+    assert post_peak["side"] == "NO"
+    assert post_peak["scanner_live_eligible"] is False
+    assert post_peak["shadow_closeout_side"] == "NO"
+
+
+def test_generator_creates_confirmed_bucket_lag(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state)
+    rows = [
+        base_row(timestamp_utc="2026-05-21T05:00:00Z", current_temp_c=24, day_max_c=24, strike_c=25, market_prob=0.42),
+        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=25, day_max_c=25, strike_c=25, market_prob=0.42),
+        base_row(timestamp_utc="2026-05-21T07:30:00Z", current_temp_c=24, day_max_c=25, strike_c=25, market_prob=0.42),
+        base_row(timestamp_utc="2026-05-21T07:30:00Z", current_temp_c=24, day_max_c=25, strike_c=26, market_prob=0.30),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    confirmed = next(row for row in candidates if row["thermal_core_label"] == "confirmed_bucket_lag")
+    assert confirmed["side"] == "YES"
+    assert confirmed["strategy_code"] == "THERMAL_CORE_confirmed_bucket_lag"
+    assert confirmed["thermal_core_upper_neighbor_yes_probability"] == 0.3
+
+
+def test_generator_forces_actual_bucket_quote_scan_when_missing(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state)
+    rows = [
+        base_row(timestamp_utc="2026-05-21T05:00:00Z", current_temp_c=24, day_max_c=24, strike_c=26, market_prob=0.32),
+        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=25, day_max_c=25, strike_c=26, market_prob=0.32),
+        base_row(timestamp_utc="2026-05-21T07:30:00Z", current_temp_c=24, day_max_c=25, strike_c=26, market_prob=0.32),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    forced = next(row for row in candidates if row.get("thermal_core_forced_actual_bucket_quote_scan"))
+    assert forced["thermal_core_label"] == "confirmed_bucket_lag"
+    assert forced["side"] == "YES"
+    assert forced["bucket_c"] == 25.0
+    assert forced["thermal_core_upper_neighbor_yes_probability"] == 0.32
+
+
+def test_generator_forces_actual_bucket_quote_scan_with_no_market_rows(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state, icao="KLGA")
+    rows = [
+        base_row(
+            city="NYC",
+            icao="KLGA",
+            timestamp_utc="2026-05-21T08:00:00Z",
+            current_temp_c=15.6,
+            day_max_c=15.6,
+            strike_c=None,
+            market_prob=None,
+        )
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    forced = next(row for row in candidates if row.get("thermal_core_forced_actual_bucket_quote_scan"))
+    assert forced["thermal_core_label"] == "confirmed_bucket_lag"
+    assert forced["side"] == "YES"
+    assert forced["bucket_unit"] == "F"
+    assert forced["bucket_c"] == 60.0
+
+
+def test_generator_creates_fast_warm_breakout_before_stall(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state)
+    rows = [
+        base_row(timestamp_utc="2026-05-21T05:00:00Z", current_temp_c=20, day_max_c=20, strike_c=24, market_prob=0.2),
+        base_row(timestamp_utc="2026-05-21T05:30:00Z", current_temp_c=22, day_max_c=22, strike_c=24, market_prob=0.2),
+        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=23.2, day_max_c=23.2, strike_c=24, market_prob=0.2),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    assert any(row["thermal_core_label"] == "fast_warm_breakout" for row in candidates)
+    fast = next(row for row in candidates if row["thermal_core_label"] == "fast_warm_breakout")
+    assert fast["side"] == "YES"
+    assert fast["thermal_core_warm_rate_60m_c_h"] >= 3.0
+
+
+def test_generator_creates_pre_peak_stall_upper_no_before_price_runs_away(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state)
+    rows = [
+        base_row(timestamp_utc="2026-05-21T07:00:00Z", current_temp_c=23.8, day_max_c=23.8, strike_c=25, market_prob=0.32),
+        base_row(timestamp_utc="2026-05-21T07:45:00Z", current_temp_c=24.0, day_max_c=24.0, strike_c=25, market_prob=0.32),
+        base_row(timestamp_utc="2026-05-21T08:30:00Z", current_temp_c=24.1, day_max_c=24.1, strike_c=25, market_prob=0.32),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    pre_peak = next(row for row in candidates if row["thermal_core_label"] == "pre_peak_stall_upper_NO")
+    assert pre_peak["side"] == "NO"
+    assert pre_peak["scanner_live_eligible"] is False
+    assert pre_peak["thermal_core_trade_permission"] == "shadow_priority"

@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+mkdir -p logs runtime
+
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+fi
+
+export POLYMETEO_AUTO_BOT_ENABLED="${POLYMETEO_AUTO_BOT_ENABLED:-true}"
+export POLYMETEO_AUTO_BOT_MODE=live
+export POLYMETEO_AUTO_BOT_ALLOWED_SIDES=NO
+export POLYMETEO_AUTO_BOT_MAX_ORDERS_PER_RUN="${POLYMETEO_AUTO_BOT_MAX_ORDERS_PER_RUN:-1}"
+export POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM="${POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM:-false}"
+
+export POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO=true
+export POLYMETEO_LIVE_TRADING_ENABLED=true
+export POLYMETEO_LIVE_TRADING_CONFIRM=I_ACCEPT_REAL_MONEY_RISK
+export POLYMETEO_LIVE_MAX_STAKE_USD="${POLYMETEO_LIVE_MAX_STAKE_USD:-1}"
+export POLYMETEO_LIVE_BASE_STAKE_USD="${POLYMETEO_LIVE_BASE_STAKE_USD:-1}"
+export POLYMETEO_LIVE_STRONG_STAKE_USD="${POLYMETEO_LIVE_STRONG_STAKE_USD:-1}"
+export POLYMETEO_LIVE_DAILY_BUDGET_USD="${POLYMETEO_LIVE_DAILY_BUDGET_USD:-10}"
+export POLYMETEO_LIVE_TOTAL_BUDGET_USD="${POLYMETEO_LIVE_TOTAL_BUDGET_USD:-20}"
+export POLYMETEO_LIVE_MAX_ORDERS_PER_DAY="${POLYMETEO_LIVE_MAX_ORDERS_PER_DAY:-10}"
+export POLYMETEO_LIVE_REQUIRE_HIGH_PRIORITY=true
+export POLYMETEO_LIVE_ALLOW_RESEARCH_MICRO_PROBE=false
+export POLYMETEO_LIVE_LOSS_STREAK_STOP_ENABLED=false
+
+interval="${POLYMETEO_THERMAL_CORE_LIVE_MICRO_INTERVAL_SEC:-60}"
+python_bin="${POLYMETEO_PYTHON_BIN:-$PWD/.venv/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="${POLYMETEO_PYTHON_BIN:-python3}"
+fi
+while true; do
+  cycle_ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  {
+    echo "$cycle_ts thermal_core_live_micro_cycle_start"
+    "$python_bin" scripts/thermal_core_candidate_generator.py
+    "$python_bin" scripts/thermal_core_quote_enricher.py
+    "$python_bin" scripts/thermal_core_live_review.py
+    "$python_bin" scripts/thermal_core_active_window_audit.py
+    "$python_bin" scripts/thermal_core_live_corridor.py
+    "$python_bin" scripts/thermal_core_city_profile_audit.py
+    "$python_bin" scripts/thermal_core_market_lag_detector.py
+    "$python_bin" scripts/thermal_core_paper_order_simulator.py
+    "$python_bin" scripts/thermal_core_paper_order_closeout.py
+    "$python_bin" scripts/post_peak_temporal_safety_audit.py
+    "$python_bin" scripts/thermal_core_early_entry_audit.py
+    "$python_bin" scripts/thermal_core_blocker_audit.py
+    "$python_bin" scripts/polymarket_weather_topology_watchdog.py
+    "$python_bin" scripts/source_thermal_movement_audit.py
+    "$python_bin" scripts/source_response_integrity_audit.py
+    "$python_bin" scripts/polymeteo_2_0_daily_shortlist.py
+    "$python_bin" scripts/polymeteo_2_0_live_readiness.py
+    "$python_bin" scripts/polymeteo_2_0_auto_trading_bot.py
+    echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
+  } >> logs/thermal_core_live_micro_runner.log 2>&1
+  sleep "$interval"
+done

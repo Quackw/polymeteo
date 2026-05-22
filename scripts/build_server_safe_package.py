@@ -46,6 +46,8 @@ ALLOWLIST: tuple[str, ...] = (
     "project_explanations.py",
     "project_station_consensus.py",
     "project_parallel_consensus.py",
+    "evidence/project_model_performance_analyzer.py",
+    "evidence/project_model_weighting_engine.py",
     "evidence/project_source_qc.py",
     "bot_*.py",
     "bot_minute_runtime.py",
@@ -128,6 +130,8 @@ POLYMETEO_HIDE_CITY_LIST=1
 POLYMETEO_COLLECTOR_ONLY=1
 POLYMETEO_DISABLE_STRATEGY_SURFACES=1
 POLYMETEO_ENABLE_TELEGRAM_LISTENER=0
+POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=0
+POLYMETEO_TELEGRAM_MUTE=1
 POLYMETEO_MORNING_SUMMARY_ENABLED=0
 POLYMETEO_MORNING_CITY_BRIEFS_ENABLED=0
 POLYMETEO_DRY_RUN_SIGNAL_AUDIT_ENABLED=0

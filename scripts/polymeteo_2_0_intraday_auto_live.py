@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,8 +29,11 @@ def now_utc() -> str:
 
 def live_auto_bot_config():
     from project_auto_trading_bot import load_auto_bot_config
+    from scripts.polymeteo_autonomous_status import DEFAULT_ENV_FILE, parse_env_file
 
-    cfg = load_auto_bot_config()
+    env = dict(parse_env_file(DEFAULT_ENV_FILE))
+    env.update(os.environ)
+    cfg = load_auto_bot_config(env)
     return replace(cfg, mode="live")
 
 
@@ -39,8 +43,17 @@ def run_auto_trading_bot_live() -> Mapping[str, Any]:
     return run_auto_trading_bot(config=live_auto_bot_config())
 
 
+def run_live_order_fill_alert_watcher() -> Mapping[str, Any]:
+    from project_auto_trading_bot import run_live_order_fill_alert_watcher
+
+    return run_live_order_fill_alert_watcher(config=live_auto_bot_config())
+
+
 def default_steps() -> list[Step]:
     from project_polymarket_live_executor import run_live_readiness_report
+    from scripts.live_trade_autopsy import run_live_trade_autopsy
+    from scripts.polymarket_account_position_importer import run_import as run_account_position_import
+    from scripts.polymarket_position_signal_join import run_position_signal_join
     from scripts.polymeteo_2_0_city_trust_radar import run_city_trust_radar
     from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist
     from scripts.polymeteo_2_0_herbie_risk_filter import run_herbie_risk_filter
@@ -55,6 +68,28 @@ def default_steps() -> list[Step]:
     from scripts.polymeteo_2_0_weatherbot_integration_closeout import run_weatherbot_integration_closeout
     from scripts.polymeteo_2_0_yes_ladder_candidates import run_yes_ladder_candidates
     from scripts.polymeteo_2_0_yes_lr_replay import run_yes_lr_replay
+    from scripts.all_city_no_probe_scanner import run_all_city_no_probe_scanner
+    from scripts.decision_coverage_audit import run_decision_coverage_audit
+    from scripts.edge_radar_closeout_monitor import run_edge_radar_closeout_monitor
+    from scripts.edge_radar_regime_miner import main as run_edge_radar_regime_miner
+    from scripts.edge_radar_watchlist_candidates import run_edge_radar_watchlist_candidates
+    from scripts.no_candidate_feed_watchdog import run_no_candidate_feed_watchdog
+    from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog
+    from scripts.post_peak_temporal_safety_audit import run_post_peak_temporal_safety_audit
+    from scripts.polymeteo_shadow_learning_firehose import run_shadow_learning_firehose
+    from scripts.promotion_matrix_live_gate_audit import run_promotion_matrix_live_gate_audit
+    from scripts.safety_recovery_audit import run_safety_recovery_audit
+    from scripts.source_response_integrity_audit import run_source_response_integrity_audit
+    from scripts.source_thermal_movement_audit import run_audit as run_source_thermal_movement_audit
+    from scripts.thermal_core_active_window_audit import run_thermal_core_active_window_audit
+    from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator
+    from scripts.thermal_core_city_profile_audit import run_thermal_core_city_profile_audit
+    from scripts.thermal_core_live_corridor import run_thermal_core_live_corridor
+    from scripts.thermal_core_live_review import run_thermal_core_live_review
+    from scripts.thermal_core_market_lag_detector import run_thermal_core_market_lag_detector
+    from scripts.thermal_core_paper_order_closeout import run_thermal_core_paper_order_closeout
+    from scripts.thermal_core_paper_order_simulator import run_thermal_core_paper_order_simulator
+    from scripts.thermal_core_quote_enricher import run_thermal_core_quote_enricher
 
     return [
         Step("herbie_risk_filter", run_herbie_risk_filter),
@@ -67,10 +102,36 @@ def default_steps() -> list[Step]:
         Step("strategy_scoreboard", run_strategy_scoreboard),
         Step("city_trust_radar", run_city_trust_radar),
         Step("today_strategy_desk", run_today_strategy_desk),
+        Step("thermal_core_candidate_generator", run_thermal_core_candidate_generator),
+        Step("thermal_core_quote_enricher", run_thermal_core_quote_enricher),
+        Step("thermal_core_live_review", run_thermal_core_live_review),
+        Step("thermal_core_active_window_audit", run_thermal_core_active_window_audit),
+        Step("thermal_core_live_corridor", run_thermal_core_live_corridor),
+        Step("thermal_core_city_profile_audit", run_thermal_core_city_profile_audit),
+        Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
+        Step("thermal_core_paper_order_simulator", run_thermal_core_paper_order_simulator),
+        Step("thermal_core_paper_order_closeout", run_thermal_core_paper_order_closeout),
+        Step("post_peak_temporal_safety_audit", run_post_peak_temporal_safety_audit),
+        Step("all_city_no_probe_scanner", run_all_city_no_probe_scanner),
+        Step("edge_radar_regime_miner", run_edge_radar_regime_miner),
+        Step("edge_radar_watchlist_candidates", run_edge_radar_watchlist_candidates),
         Step("daily_shortlist", run_daily_shortlist),
+        Step("promotion_matrix_live_gate_audit", run_promotion_matrix_live_gate_audit),
+        Step("polymarket_weather_topology_watchdog", run_polymarket_weather_topology_watchdog),
+        Step("source_thermal_movement_audit", run_source_thermal_movement_audit),
+        Step("source_response_integrity_audit", run_source_response_integrity_audit),
+        Step("no_candidate_feed_watchdog", run_no_candidate_feed_watchdog),
         Step("live_readiness", run_live_readiness_report),
         Step("micro_live_replay", run_micro_live_replay),
+        Step("polymarket_account_position_import", run_account_position_import),
+        Step("live_trade_autopsy", run_live_trade_autopsy),
+        Step("position_signal_join", run_position_signal_join),
         Step("auto_trading_bot_live", run_auto_trading_bot_live),
+        Step("live_order_fill_alert_watcher", run_live_order_fill_alert_watcher),
+        Step("safety_recovery_audit", run_safety_recovery_audit),
+        Step("shadow_learning_firehose", run_shadow_learning_firehose),
+        Step("edge_radar_closeout_monitor", run_edge_radar_closeout_monitor),
+        Step("decision_coverage_audit", run_decision_coverage_audit),
         Step("today_desk_replay", run_today_desk_replay),
         Step("morning_strategy_risk_report", run_morning_strategy_risk_report),
     ]
@@ -86,18 +147,77 @@ def live_loop_steps() -> list[Step]:
     guarded executor decide.
     """
     from project_polymarket_live_executor import run_live_readiness_report
+    from scripts.live_trade_autopsy import run_live_trade_autopsy
+    from scripts.build_city_promotion_review import build_outputs as run_city_promotion_review
     from scripts.polymeteo_2_0_city_trust_radar import run_city_trust_radar
     from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist
     from scripts.polymeteo_2_0_micro_live_replay import run_micro_live_replay
     from scripts.polymeteo_2_0_today_strategy_desk import run_today_strategy_desk
+    from scripts.polymeteo_promotion_decision_review import build_rows as build_promotion_decision_rows
+    from scripts.polymeteo_promotion_decision_review import write_outputs as write_promotion_decision_outputs
+    from scripts.all_city_no_probe_scanner import run_all_city_no_probe_scanner
+    from scripts.decision_coverage_audit import run_decision_coverage_audit
+    from scripts.edge_radar_closeout_monitor import run_edge_radar_closeout_monitor
+    from scripts.edge_radar_regime_miner import main as run_edge_radar_regime_miner
+    from scripts.edge_radar_watchlist_candidates import run_edge_radar_watchlist_candidates
+    from scripts.no_candidate_feed_watchdog import run_no_candidate_feed_watchdog
+    from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog
+    from scripts.post_peak_temporal_safety_audit import run_post_peak_temporal_safety_audit
+    from scripts.polymeteo_shadow_learning_firehose import run_shadow_learning_firehose
+    from scripts.polymarket_account_position_importer import run_import as run_account_position_import
+    from scripts.polymarket_position_signal_join import run_position_signal_join
+    from scripts.promotion_matrix_live_gate_audit import run_promotion_matrix_live_gate_audit
+    from scripts.safety_recovery_audit import run_safety_recovery_audit
+    from scripts.source_response_integrity_audit import run_source_response_integrity_audit
+    from scripts.source_thermal_movement_audit import run_audit as run_source_thermal_movement_audit
+    from scripts.thermal_core_active_window_audit import run_thermal_core_active_window_audit
+    from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator
+    from scripts.thermal_core_city_profile_audit import run_thermal_core_city_profile_audit
+    from scripts.thermal_core_live_corridor import run_thermal_core_live_corridor
+    from scripts.thermal_core_live_review import run_thermal_core_live_review
+    from scripts.thermal_core_market_lag_detector import run_thermal_core_market_lag_detector
+    from scripts.thermal_core_paper_order_closeout import run_thermal_core_paper_order_closeout
+    from scripts.thermal_core_paper_order_simulator import run_thermal_core_paper_order_simulator
+    from scripts.thermal_core_quote_enricher import run_thermal_core_quote_enricher
+
+    def run_promotion_decision_review():
+        return write_promotion_decision_outputs(build_promotion_decision_rows())
 
     return [
         Step("city_trust_radar", run_city_trust_radar),
+        Step("city_promotion_review", run_city_promotion_review),
+        Step("promotion_decision_review", run_promotion_decision_review),
         Step("today_strategy_desk", run_today_strategy_desk),
+        Step("thermal_core_candidate_generator", run_thermal_core_candidate_generator),
+        Step("thermal_core_quote_enricher", run_thermal_core_quote_enricher),
+        Step("thermal_core_live_review", run_thermal_core_live_review),
+        Step("thermal_core_active_window_audit", run_thermal_core_active_window_audit),
+        Step("thermal_core_live_corridor", run_thermal_core_live_corridor),
+        Step("thermal_core_city_profile_audit", run_thermal_core_city_profile_audit),
+        Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
+        Step("thermal_core_paper_order_simulator", run_thermal_core_paper_order_simulator),
+        Step("thermal_core_paper_order_closeout", run_thermal_core_paper_order_closeout),
+        Step("post_peak_temporal_safety_audit", run_post_peak_temporal_safety_audit),
+        Step("all_city_no_probe_scanner", run_all_city_no_probe_scanner),
+        Step("edge_radar_regime_miner", run_edge_radar_regime_miner),
+        Step("edge_radar_watchlist_candidates", run_edge_radar_watchlist_candidates),
         Step("daily_shortlist", run_daily_shortlist),
+        Step("promotion_matrix_live_gate_audit", run_promotion_matrix_live_gate_audit),
+        Step("polymarket_weather_topology_watchdog", run_polymarket_weather_topology_watchdog),
+        Step("source_thermal_movement_audit", run_source_thermal_movement_audit),
+        Step("source_response_integrity_audit", run_source_response_integrity_audit),
+        Step("no_candidate_feed_watchdog", run_no_candidate_feed_watchdog),
         Step("live_readiness", run_live_readiness_report),
         Step("auto_trading_bot_live", run_auto_trading_bot_live),
+        Step("live_order_fill_alert_watcher", run_live_order_fill_alert_watcher),
+        Step("polymarket_account_position_import", run_account_position_import),
+        Step("shadow_learning_firehose", run_shadow_learning_firehose),
+        Step("edge_radar_closeout_monitor", run_edge_radar_closeout_monitor),
+        Step("decision_coverage_audit", run_decision_coverage_audit),
         Step("micro_live_replay", run_micro_live_replay),
+        Step("live_trade_autopsy", run_live_trade_autopsy),
+        Step("position_signal_join", run_position_signal_join),
+        Step("safety_recovery_audit", run_safety_recovery_audit),
     ]
 
 

@@ -1,47 +1,119 @@
 # 01 File Inventory
 
-- Generated UTC: `2026-04-28T09:42:23.856628+00:00`
-- Tracked files: `457`
-- Ignored local/runtime entries visible: `39`
+- Generated UTC: `2026-05-19T09:16:18.106919+00:00`
+- Tracked files: `866`
+- Ignored local/runtime entries visible: `1216`
 
 ## Directory Map
 
-- `analysis/`: `1` tracked files, `69` bytes, purposes={'other': 1}, runtime_like=0
-- `config/`: `3` tracked files, `16386` bytes, purposes={'config': 3}, runtime_like=0
-- `docs/`: `14` tracked files, `45017` bytes, purposes={'docs': 14}, runtime_like=0
+- `analysis/`: `30` tracked files, `548597` bytes, purposes={'code': 29, 'other': 1}, runtime_like=0
+- `config/`: `4` tracked files, `18864` bytes, purposes={'config': 4}, runtime_like=0
+- `core/`: `3` tracked files, `12844` bytes, purposes={'code': 3}, runtime_like=0
+- `db/`: `4` tracked files, `39434` bytes, purposes={'code': 4}, runtime_like=0
+- `docs/`: `46` tracked files, `238839` bytes, purposes={'docs': 46}, runtime_like=0
+- `evidence/`: `22` tracked files, `463982` bytes, purposes={'code': 22}, runtime_like=0
+- `forecast/`: `39` tracked files, `436870` bytes, purposes={'code': 39}, runtime_like=0
+- `gates/`: `4` tracked files, `74609` bytes, purposes={'code': 4}, runtime_like=0
+- `legacy/`: `1` tracked files, `7554` bytes, purposes={'code': 1}, runtime_like=0
+- `local_artifacts/`: `3` tracked files, `2213` bytes, purposes={'docs': 3}, runtime_like=3
+- `market/`: `9` tracked files, `121752` bytes, purposes={'code': 9}, runtime_like=0
 - `models/`: `6` tracked files, `47224` bytes, purposes={'config': 5, 'model_metadata': 1}, runtime_like=0
-- `monitoring/`: `1` tracked files, `479` bytes, purposes={'docs': 1}, runtime_like=1
-- `ops/`: `14` tracked files, `14631` bytes, purposes={'docs': 2, 'ops': 12}, runtime_like=0
-- `root/`: `189` tracked files, `3678918` bytes, purposes={'other': 3, 'docs': 18, 'code': 158, 'ops': 6, 'config': 3, 'data': 1}, runtime_like=1
-- `scripts/`: `93` tracked files, `1788482` bytes, purposes={'code': 93}, runtime_like=0
-- `tests/`: `136` tracked files, `887590` bytes, purposes={'test': 136}, runtime_like=0
+- `monitoring/`: `3` tracked files, `46924` bytes, purposes={'docs': 1, 'code': 2}, runtime_like=3
+- `ops/`: `16` tracked files, `15986` bytes, purposes={'docs': 2, 'ops': 14}, runtime_like=0
+- `reports/`: `54` tracked files, `3694237` bytes, purposes={'docs': 42, 'data': 3, 'config': 9}, runtime_like=54
+- `root/`: `114` tracked files, `2672350` bytes, purposes={'other': 6, 'docs': 19, 'ops': 6, 'code': 79, 'config': 3, 'data': 1}, runtime_like=0
+- `scripts/`: `250` tracked files, `4079910` bytes, purposes={'code': 250}, runtime_like=0
+- `tests/`: `254` tracked files, `1576277` bytes, purposes={'test': 254}, runtime_like=0
+- `trading/`: `4` tracked files, `25136` bytes, purposes={'code': 4}, runtime_like=0
 
 ## `analysis/`
 
-- `analysis/requirements-ltac.txt` — 69 bytes — other
+- `analysis/__init__.py` — 61 bytes — code
+- `analysis/analyze_bias.py` — 5196 bytes — code
+- `analysis/decision_lab.py` — 13627 bytes — code
+- `analysis/nothing_happens_report.py` — 12457 bytes — code
+- `analysis/project_autonomous_hardening_guardrails_freeze.py` — 15405 bytes — code
+- `analysis/project_autonomous_system_cartography_audit.py` — 16266 bytes — code
+- `analysis/project_card_clarity_audit.py` — 12580 bytes — code
+- `analysis/project_data_pipeline_speed_audit.py` — 7921 bytes — code
+- `analysis/project_evidence_flywheel_audit_pack.py` — 10888 bytes — code
+- `analysis/project_external_vendor_probe.py` — 12670 bytes — code
+- `analysis/project_green_cities_night_sweep.py` — 30642 bytes — code
+- `analysis/project_istanbul_free_ensemble_sources.py` — 51967 bytes — code
+- `analysis/project_istanbul_model_calibration.py` — 19551 bytes — code
+- `analysis/project_london_dual_temperature_ensemble.py` — 35182 bytes — code
+- `analysis/project_london_eglc_readiness_blueprint.py` — 39110 bytes — code
+- `analysis/project_london_evidence_autorun.py` — 9930 bytes — code
+- `analysis/project_london_settlement_evidence_factory.py` — 40603 bytes — code
+- `analysis/project_metoffice_london_probe.py` — 13377 bytes — code
+- `analysis/project_network_readiness_completion.py` — 55557 bytes — code
+- `analysis/project_network_readiness_repair_v3.py` — 45798 bytes — code
+- `analysis/project_night_low_temperature.py` — 12368 bytes — code
+- `analysis/project_night_paris_quality_pack.py` — 17487 bytes — code
+- `analysis/project_source_quota_guard.py` — 6334 bytes — code
+- `analysis/project_source_runtime_preflight_diff.py` — 16314 bytes — code
+- `analysis/project_unfinished_algorithm_audit.py` — 6817 bytes — code
+- `analysis/pws_correlation_test.py` — 6721 bytes — code
+- `analysis/requirements-ltac.txt` — 156 bytes — other
+- `analysis/weather_market_backtest.py` — 16304 bytes — code
+- `analysis/weather_market_model_join.py` — 8648 bytes — code
+- `analysis/weather_market_research.py` — 8660 bytes — code
 
 ## `config/`
 
 - `config/ltac_data_contracts.yaml` — 15428 bytes — config
 - `config/ltac_dns_resolver.json` — 462 bytes — config
 - `config/ltac_dns_resolver_test_unreachable.json` — 496 bytes — config
+- `config/root_python_allowlist.txt` — 2478 bytes — config
 
 ## `docs/`
 
 - `docs/AUDIT_2026-04-09.md` — 1641 bytes — docs
+- `docs/AUTONOMOUS_SERVER_OPERATIONS.md` — 3188 bytes — docs
+- `docs/AUTONOMOUS_TRADING_STRATEGY.md` — 11755 bytes — docs
+- `docs/BUSAN_RKPK_CITY_PASSPORT.md` — 3394 bytes — docs
+- `docs/CITY_ONBOARDING_TEMPLATE.md` — 12652 bytes — docs
+- `docs/DEPLOYMENT_CLEANUP_REPORT.md` — 2919 bytes — docs
+- `docs/EXTERNAL_WORKSPACE_POLICY.md` — 2219 bytes — docs
 - `docs/GITHUB_MAIN_SYNC_RUNTIME_HYGIENE_TZ.md` — 1157 bytes — docs
 - `docs/INTRADAY_MARKET_CASES.md` — 3003 bytes — docs
+- `docs/LIVE_FILE_MANIFEST.md` — 2073 bytes — docs
+- `docs/LIVE_SYSTEM_CONTRACT.md` — 1733 bytes — docs
 - `docs/LOCAL_PROJECT_STRUCTURE.md` — 2190 bytes — docs
 - `docs/LOCAL_PROJECT_STRUCTURE_TZ.md` — 2034 bytes — docs
-- `docs/POLYMETEO_DEPLOYMENT_WORKFLOW.md` — 11419 bytes — docs
+- `docs/MICRO_LIVE_SERVER_RUNBOOK.md` — 4975 bytes — docs
+- `docs/MODEL_GOVERNANCE.md` — 1359 bytes — docs
+- `docs/POLYMETEO_2_0_PLAN.md` — 25501 bytes — docs
+- `docs/POLYMETEO_2_0_STRATEGY_RISK_LAYER.md` — 6006 bytes — docs
+- `docs/POLYMETEO_AUTO_BOT.md` — 3750 bytes — docs
+- `docs/POLYMETEO_DEPLOYMENT_WORKFLOW.md` — 11542 bytes — docs
 - `docs/POLYTRADE_BOT_PLAN_2026-04-11.md` — 958 bytes — docs
 - `docs/PROJECT_HOUSEKEEPING_TZ.md` — 1627 bytes — docs
-- `docs/PROJECT_STRUCTURE_MAP.md` — 2436 bytes — docs
-- `docs/ROOT_MODULE_MIGRATION_PLAN.md` — 1816 bytes — docs
+- `docs/PROJECT_REVIEW_READINESS.md` — 2579 bytes — docs
+- `docs/PROJECT_STRUCTURE_MAP.md` — 11553 bytes — docs
+- `docs/ROOT_MODULE_MIGRATION_PLAN.md` — 2192 bytes — docs
+- `docs/SERVER_LOCAL_SPLIT.md` — 2350 bytes — docs
+- `docs/SERVER_PARITY_CHECKLIST.md` — 3257 bytes — docs
 - `docs/WEATHER_DECISION_ROADMAP_2026-04-09.md` — 5474 bytes — docs
-- `docs/weather_market_backtest.md` — 3859 bytes — docs
+- `docs/WORKSPACE_ORDER.md` — 2868 bytes — docs
+- `docs/YES_LR_STRATEGY.md` — 1869 bytes — docs
+- `docs/audit_project_map.md` — 8115 bytes — docs
+- `docs/audit_report.md` — 20907 bytes — docs
+- `docs/data_contracts_audit.md` — 8657 bytes — docs
+- `docs/data_sync_plan.md` — 11918 bytes — docs
+- `docs/deploy_alignment_report.md` — 11312 bytes — docs
+- `docs/design_benchmark_weatherbots.md` — 2512 bytes — docs
+- `docs/ensemble_deb_notes.md` — 1231 bytes — docs
+- `docs/env_staging_template.md` — 5778 bytes — docs
+- `docs/external_ideas_vs_polymeteo.md` — 1286 bytes — docs
+- `docs/ladder_rules.md` — 1811 bytes — docs
+- `docs/no_avoid_strategy_v2.md` — 2238 bytes — docs
+- `docs/research/README.md` — 2153 bytes — docs
+- `docs/risk_budget_policy.md` — 682 bytes — docs
+- `docs/staging_env_plan.md` — 11069 bytes — docs
+- `docs/weather_market_backtest.md` — 3960 bytes — docs
 - `docs/weather_market_model_join.md` — 3223 bytes — docs
-- `docs/weather_market_research.md` — 4180 bytes — docs
+- `docs/weather_market_research.md` — 4169 bytes — docs
 
 ## `models/metadata/`
 
@@ -55,6 +127,8 @@
 ## `monitoring/`
 
 - `monitoring/README.md` — 479 bytes — docs runtime-like
+- `monitoring/alignment_metrics.py` — 16123 bytes — code runtime-like
+- `monitoring/data_continuity_guard.py` — 30322 bytes — code runtime-like
 
 ## `ops/`
 
@@ -65,9 +139,11 @@
 - `ops/ltac/systemd/ltac-healthcheck.timer` — 177 bytes — ops
 - `ops/ltac/systemd/ltac-nowcast.service` — 456 bytes — ops
 - `ops/ltac/systemd/ltac-nowcast.timer` — 369 bytes — ops
-- `ops/polymeteo/systemd/README.md` — 8112 bytes — docs
+- `ops/polymeteo/systemd/README.md` — 8422 bytes — docs
 - `ops/polymeteo/systemd/common.env.example` — 169 bytes — ops
+- `ops/polymeteo/systemd/polymeteo-autobot.service` — 496 bytes — ops
 - `ops/polymeteo/systemd/polymeteo-bot.service` — 357 bytes — ops
+- `ops/polymeteo/systemd/polymeteo-executor-autobot.service` — 549 bytes — ops
 - `ops/polymeteo/systemd/polymeteo-prod.service` — 772 bytes — ops
 - `ops/polymeteo/systemd/polymeteo-staging.service` — 793 bytes — ops
 - `ops/polymeteo/systemd/prod.env.example` — 446 bytes — ops
@@ -75,48 +151,84 @@
 
 ## `scripts/`
 
+- `scripts/anti_upper_neighbor_audit.py` — 15952 bytes — code
+- `scripts/archive_runtime_artifacts.py` — 3560 bytes — code
+- `scripts/asian_history_scraper.py` — 17743 bytes — code
+- `scripts/audit_city_trade_bases.py` — 19658 bytes — code
+- `scripts/audit_codex_automations.py` — 9624 bytes — code
+- `scripts/audit_live_anchor_integrity.py` — 8371 bytes — code
+- `scripts/audit_runtime_artifacts.py` — 7787 bytes — code
+- `scripts/backtest_engine.py` — 17490 bytes — code
+- `scripts/build_austin_readiness.py` — 17763 bytes — code
 - `scripts/build_backtest_operations.py` — 642 bytes — code
-- `scripts/build_backtest_runtime_guard.py` — 512 bytes — code
-- `scripts/build_city_promotion_engine.py` — 538 bytes — code
-- `scripts/build_ecmwf_ai_benchmark.py` — 656 bytes — code
-- `scripts/build_ecmwf_ai_deepening.py` — 640 bytes — code
+- `scripts/build_backtest_runtime_guard.py` — 518 bytes — code
+- `scripts/build_busan_readiness.py` — 28217 bytes — code
+- `scripts/build_city_maturity_report.py` — 10770 bytes — code
+- `scripts/build_city_promotion_engine.py` — 547 bytes — code
+- `scripts/build_city_promotion_review.py` — 14645 bytes — code
+- `scripts/build_dallas_readiness.py` — 17747 bytes — code
+- `scripts/build_ecmwf_ai_benchmark.py` — 665 bytes — code
+- `scripts/build_ecmwf_ai_deepening.py` — 649 bytes — code
 - `scripts/build_final_card_cleanup.py` — 19237 bytes — code
 - `scripts/build_final_card_flow_audit.py` — 9932 bytes — code
-- `scripts/build_global_card_audit.py` — 27364 bytes — code
-- `scripts/build_green_cities_night_sweep.py` — 601 bytes — code
-- `scripts/build_historical_hint_audit.py` — 1991 bytes — code
-- `scripts/build_llbg_autonomous_watch.py` — 700 bytes — code
-- `scripts/build_llbg_bucket_calibration.py` — 751 bytes — code
-- `scripts/build_llbg_consensus_benchmark.py` — 750 bytes — code
-- `scripts/build_llbg_hourly_archive.py` — 1328 bytes — code
-- `scripts/build_llbg_nightly_quality_pack.py` — 745 bytes — code
-- `scripts/build_llbg_source_reliability.py` — 778 bytes — code
-- `scripts/build_llbg_timing_audit.py` — 695 bytes — code
+- `scripts/build_global_card_audit.py` — 30386 bytes — code
+- `scripts/build_green_cities_night_sweep.py` — 610 bytes — code
+- `scripts/build_historical_hint_audit.py` — 2000 bytes — code
+- `scripts/build_hong_kong_readiness.py` — 19145 bytes — code
+- `scripts/build_llbg_autonomous_watch.py` — 709 bytes — code
+- `scripts/build_llbg_bucket_calibration.py` — 759 bytes — code
+- `scripts/build_llbg_consensus_benchmark.py` — 759 bytes — code
+- `scripts/build_llbg_hourly_archive.py` — 1336 bytes — code
+- `scripts/build_llbg_nightly_quality_pack.py` — 754 bytes — code
+- `scripts/build_llbg_source_reliability.py` — 786 bytes — code
+- `scripts/build_llbg_timing_audit.py` — 704 bytes — code
 - `scripts/build_london_archive_readiness.py` — 21713 bytes — code
 - `scripts/build_london_bucket_settlement.py` — 31134 bytes — code
 - `scripts/build_london_operational_watch.py` — 13561 bytes — code
 - `scripts/build_london_truth_path_root_cause.py` — 29866 bytes — code
-- `scripts/build_market_edge_study.py` — 418 bytes — code
-- `scripts/build_market_repricing_reports.py` — 450 bytes — code
-- `scripts/build_moscow_archive_readiness.py` — 38794 bytes — code
+- `scripts/build_los_angeles_readiness.py` — 18026 bytes — code
+- `scripts/build_market_edge_study.py` — 424 bytes — code
+- `scripts/build_market_repricing_reports.py` — 457 bytes — code
+- `scripts/build_milan_readiness.py` — 17926 bytes — code
+- `scripts/build_moscow_archive_readiness.py` — 38803 bytes — code
 - `scripts/build_moscow_live_archive_status.py` — 7006 bytes — code
 - `scripts/build_moscow_shadow_role_decision.py` — 30663 bytes — code
 - `scripts/build_nightly_decision_pipeline.py` — 415 bytes — code
+- `scripts/build_nyc_readiness.py` — 17681 bytes — code
 - `scripts/build_operator_console_product.py` — 643 bytes — code
 - `scripts/build_operator_dashboard.py` — 535 bytes — code
 - `scripts/build_peak_timing_rca.py` — 22953 bytes — code
 - `scripts/build_reasoning_confidence_audit.py` — 20820 bytes — code
+- `scripts/build_seattle_readiness.py` — 18029 bytes — code
+- `scripts/build_server_safe_package.py` — 8065 bytes — code
 - `scripts/build_settlement_intelligence.py` — 564 bytes — code
-- `scripts/build_shadow_action_guardrails.py` — 638 bytes — code
+- `scripts/build_shadow_action_guardrails.py` — 644 bytes — code
 - `scripts/build_signal_quality_audit.py` — 409 bytes — code
-- `scripts/build_signal_stability_audit.py` — 21803 bytes — code
+- `scripts/build_signal_stability_audit.py` — 21821 bytes — code
 - `scripts/build_source_freshness_reports.py` — 24598 bytes — code
-- `scripts/build_support_layer_shadow_review.py` — 12964 bytes — code
-- `scripts/build_threshold_positioning_policy.py` — 521 bytes — code
+- `scripts/build_support_layer_shadow_review.py` — 12982 bytes — code
+- `scripts/build_threshold_positioning_policy.py` — 527 bytes — code
 - `scripts/build_trading_console.py` — 538 bytes — code
+- `scripts/build_wellington_readiness.py` — 25451 bytes — code
 - `scripts/build_wu_resolution_audit.py` — 1468 bytes — code
-- `scripts/fetch_ecmwf_ai_shadow_cache.py` — 14682 bytes — code
+- `scripts/calculate_weights.py` — 10228 bytes — code
+- `scripts/card_signal_scoreboard.py` — 17237 bytes — code
+- `scripts/check_freshness.py` — 6261 bytes — code
+- `scripts/city_temperature_logic_audit.py` — 11112 bytes — code
+- `scripts/data_retention_job.py` — 7545 bytes — code
+- `scripts/export_operator_lessons.py` — 1296 bytes — code
+- `scripts/fetch_ecmwf_ai_shadow_cache.py` — 14691 bytes — code
 - `scripts/fetch_ltfm_iem_slow.py` — 4942 bytes — code
+- `scripts/full_project_audit.py` — 35758 bytes — code
+- `scripts/gamma_anchor.py` — 9280 bytes — code
+- `scripts/iem_asos_apply_auto_merge.py` — 13784 bytes — code
+- `scripts/iem_asos_backfill_audit.py` — 16995 bytes — code
+- `scripts/iem_asos_backfill_fetcher.py` — 13980 bytes — code
+- `scripts/iem_asos_dry_run_merge_plan.py` — 12402 bytes — code
+- `scripts/iem_asos_false_data_guard.py` — 9179 bytes — code
+- `scripts/iem_asos_materialize_shadow.py` — 14933 bytes — code
+- `scripts/iem_asos_review_items.py` — 9233 bytes — code
+- `scripts/iem_asos_shadow_compare.py` — 14154 bytes — code
 - `scripts/local_project_structure_audit.py` — 9547 bytes — code
 - `scripts/ltac_contract_layer.py` — 45617 bytes — code
 - `scripts/ltac_dns_layer.py` — 9139 bytes — code
@@ -141,50 +253,187 @@
 - `scripts/ltac_signal_enrichment_study.py` — 47870 bytes — code
 - `scripts/ltac_tmax_analysis.py` — 65351 bytes — code
 - `scripts/ltac_today_nowcast.py` — 60781 bytes — code
+- `scripts/market_scanner.py` — 11035 bytes — code
+- `scripts/monte_carlo_lite.py` — 10179 bytes — code
+- `scripts/night_audit.py` — 7668 bytes — code
+- `scripts/open_meteo_previous_runs_backfill.py` — 13747 bytes — code
+- `scripts/operator_daily_market_report.py` — 16718 bytes — code
+- `scripts/pnl_grader.py` — 12734 bytes — code
+- `scripts/polymarket_derive_api_credentials.py` — 7741 bytes — code
+- `scripts/polymeteo_2_0_anti_bad_yes_performance.py` — 7932 bytes — code
+- `scripts/polymeteo_2_0_auto_paper_executor.py` — 1035 bytes — code
+- `scripts/polymeteo_2_0_auto_trading_bot.py` — 3389 bytes — code
+- `scripts/polymeteo_2_0_bma_lite_weights.py` — 17224 bytes — code
+- `scripts/polymeteo_2_0_bucket_probabilities.py` — 10990 bytes — code
+- `scripts/polymeteo_2_0_city_trust_radar.py` — 12737 bytes — code
+- `scripts/polymeteo_2_0_daily_shortlist.py` — 24518 bytes — code
+- `scripts/polymeteo_2_0_edge_scoreboard.py` — 20598 bytes — code
+- `scripts/polymeteo_2_0_edge_shadow.py` — 19106 bytes — code
+- `scripts/polymeteo_2_0_ensemble_registry.py` — 9860 bytes — code
+- `scripts/polymeteo_2_0_herbie_bias_correction.py` — 27169 bytes — code
+- `scripts/polymeteo_2_0_herbie_bias_matrix.py` — 7581 bytes — code
+- `scripts/polymeteo_2_0_herbie_bucket_probabilities.py` — 12606 bytes — code
+- `scripts/polymeteo_2_0_herbie_historical_backfill.py` — 27086 bytes — code
+- `scripts/polymeteo_2_0_herbie_model_compare.py` — 16192 bytes — code
+- `scripts/polymeteo_2_0_herbie_probability_scoreboard.py` — 15258 bytes — code
+- `scripts/polymeteo_2_0_herbie_probe.py` — 21511 bytes — code
+- `scripts/polymeteo_2_0_herbie_risk_filter.py` — 14233 bytes — code
+- `scripts/polymeteo_2_0_herbie_t_window_scoreboard.py` — 23075 bytes — code
+- `scripts/polymeteo_2_0_herbie_tmax_shadow.py` — 24756 bytes — code
+- `scripts/polymeteo_2_0_herbie_trust_table.py` — 24301 bytes — code
+- `scripts/polymeteo_2_0_historical_no_avoid_miner.py` — 25425 bytes — code
+- `scripts/polymeteo_2_0_historical_no_avoid_validation.py` — 16314 bytes — code
+- `scripts/polymeteo_2_0_historical_replay.py` — 32893 bytes — code
+- `scripts/polymeteo_2_0_intraday_auto_live.py` — 7898 bytes — code
+- `scripts/polymeteo_2_0_intraday_auto_live_loop.py` — 3517 bytes — code
+- `scripts/polymeteo_2_0_intraday_auto_paper.py` — 7604 bytes — code
+- `scripts/polymeteo_2_0_intraday_auto_paper_loop.py` — 3476 bytes — code
+- `scripts/polymeteo_2_0_live_readiness.py` — 1752 bytes — code
+- `scripts/polymeteo_2_0_micro_live_replay.py` — 22261 bytes — code
+- `scripts/polymeteo_2_0_model_readiness.py` — 16903 bytes — code
+- `scripts/polymeteo_2_0_morning_strategy_risk_report.py` — 14061 bytes — code
+- `scripts/polymeteo_2_0_no_avoid_candidate_history.py` — 11167 bytes — code
+- `scripts/polymeteo_2_0_no_avoid_closeout.py` — 18699 bytes — code
+- `scripts/polymeteo_2_0_no_avoid_regime_repetition.py` — 14736 bytes — code
+- `scripts/polymeteo_2_0_no_avoid_replay.py` — 19777 bytes — code
+- `scripts/polymeteo_2_0_no_case_studies.py` — 10208 bytes — code
+- `scripts/polymeteo_2_0_no_strategy_replay.py` — 17090 bytes — code
+- `scripts/polymeteo_2_0_strategy_branch_report.py` — 34151 bytes — code
+- `scripts/polymeteo_2_0_strategy_risk_consistency.py` — 6380 bytes — code
+- `scripts/polymeteo_2_0_strategy_risk_nightly.py` — 10669 bytes — code
+- `scripts/polymeteo_2_0_strategy_scoreboard.py` — 19758 bytes — code
+- `scripts/polymeteo_2_0_today_desk_replay.py` — 18366 bytes — code
+- `scripts/polymeteo_2_0_today_strategy_desk.py` — 19873 bytes — code
+- `scripts/polymeteo_2_0_tooling_readiness.py` — 20621 bytes — code
+- `scripts/polymeteo_2_0_weatherbot_integration.py` — 10995 bytes — code
+- `scripts/polymeteo_2_0_weatherbot_integration_closeout.py` — 16187 bytes — code
+- `scripts/polymeteo_2_0_yes_ladder_candidates.py` — 17787 bytes — code
+- `scripts/polymeteo_2_0_yes_lr_replay.py` — 18800 bytes — code
+- `scripts/polymeteo_autonomous_status.py` — 24571 bytes — code
 - `scripts/polymeteo_backtest_post_analysis.py` — 62006 bytes — code
 - `scripts/polymeteo_bias_decomposition.py` — 6901 bytes — code
 - `scripts/polymeteo_city_confidence_analysis.py` — 19668 bytes — code
+- `scripts/polymeteo_city_data_parity.py` — 9530 bytes — code
 - `scripts/polymeteo_city_decision_grade.py` — 33997 bytes — code
 - `scripts/polymeteo_city_error_typology.py` — 16347 bytes — code
 - `scripts/polymeteo_city_quality_analysis.py` — 34560 bytes — code
 - `scripts/polymeteo_city_quality_decision_grade.py` — 25029 bytes — code
 - `scripts/polymeteo_city_rollout_priority.py` — 11579 bytes — code
 - `scripts/polymeteo_decision_quality_dashboard.py` — 8996 bytes — code
+- `scripts/polymeteo_deploy_smoke.sh` — 1591 bytes — code
 - `scripts/polymeteo_discrepancy_resolution_audit.py` — 41389 bytes — code
+- `scripts/polymeteo_exact_bucket_reliability.py` — 22043 bytes — code
 - `scripts/polymeteo_floor_policy_only_replay.py` — 23062 bytes — code
 - `scripts/polymeteo_hard_negative_analysis.py` — 6896 bytes — code
 - `scripts/polymeteo_hardened_floor_policy_resolution.py` — 50444 bytes — code
 - `scripts/polymeteo_minute_runtime_check.py` — 1601 bytes — code
 - `scripts/polymeteo_run_foreground.sh` — 500 bytes — code
+- `scripts/polymeteo_server_parity_sync.sh` — 3807 bytes — code
 - `scripts/polymeteo_source_action_plan.py` — 27785 bytes — code
 - `scripts/polymeteo_source_live_pipeline_debug.py` — 21688 bytes — code
 - `scripts/polymeteo_source_reliability_diagnostics.py` — 22844 bytes — code
-- `scripts/polymeteo_source_upgrade_package.py` — 123132 bytes — code
+- `scripts/polymeteo_source_upgrade_package.py` — 123362 bytes — code
 - `scripts/polymeteo_stability_over_time.py` — 9471 bytes — code
 - `scripts/polymeteo_temperature_calibration_analysis.py` — 37173 bytes — code
 - `scripts/polymeteo_temperature_calibration_backtest.py` — 50142 bytes — code
 - `scripts/polymeteo_temperature_shadow_forensics.py` — 17435 bytes — code
 - `scripts/polymeteo_temperature_shadow_replay.py` — 15408 bytes — code
 - `scripts/polymeteo_temperature_targeted_backtest.py` — 52093 bytes — code
-- `scripts/project_structure_guard.py` — 8364 bytes — code
+- `scripts/polymeteo_us_trading_passport.py` — 10633 bytes — code
+- `scripts/polymeteo_weather_core_scoreboard.py` — 31169 bytes — code
+- `scripts/post_mortem.py` — 22507 bytes — code
+- `scripts/probe_austin_wu_web_settlement.py` — 15178 bytes — code
+- `scripts/probe_busan_wu_web_settlement.py` — 13146 bytes — code
+- `scripts/probe_dallas_wu_web_settlement.py` — 15178 bytes — code
+- `scripts/probe_los_angeles_wu_web_settlement.py` — 15199 bytes — code
+- `scripts/probe_milan_wu_web_settlement.py` — 16019 bytes — code
+- `scripts/probe_nyc_wu_web_settlement.py` — 15179 bytes — code
+- `scripts/probe_seattle_wu_web_settlement.py` — 15195 bytes — code
+- `scripts/probe_shenzhen_wu_web_settlement.py` — 18829 bytes — code
+- `scripts/probe_wellington_wu_web_settlement.py` — 13911 bytes — code
+- `scripts/project_quality_gate.sh` — 1667 bytes — code
+- `scripts/project_structure_guard.py` — 11454 bytes — code
+- `scripts/qrf_feature_logger.py` — 21385 bytes — code
+- `scripts/quant_intel/__init__.py` — 64 bytes — code
+- `scripts/quant_intel/liquidity_profiler.py` — 42672 bytes — code
+- `scripts/quant_intel/reversal_scanner.py` — 9613 bytes — code
+- `scripts/quant_memory_core.py` — 48389 bytes — code
+- `scripts/raw_metar_touch_audit.py` — 11982 bytes — code
+- `scripts/recalibrate_weights.py` — 4496 bytes — code
+- `scripts/refresh_austin_market_history.py` — 13983 bytes — code
+- `scripts/refresh_austin_shadow_pack.py` — 7634 bytes — code
+- `scripts/refresh_busan_market_history.py` — 12564 bytes — code
+- `scripts/refresh_dallas_market_history.py` — 13979 bytes — code
+- `scripts/refresh_dallas_shadow_pack.py` — 7634 bytes — code
+- `scripts/refresh_hong_kong_hko_history.py` — 17956 bytes — code
+- `scripts/refresh_hong_kong_market_history.py` — 14001 bytes — code
+- `scripts/refresh_hong_kong_shadow_pack.py` — 7999 bytes — code
+- `scripts/refresh_los_angeles_market_history.py` — 14028 bytes — code
+- `scripts/refresh_los_angeles_shadow_pack.py` — 7658 bytes — code
+- `scripts/refresh_milan_market_history.py` — 14002 bytes — code
+- `scripts/refresh_milan_shadow_pack.py` — 7622 bytes — code
+- `scripts/refresh_nyc_market_history.py` — 13936 bytes — code
+- `scripts/refresh_nyc_shadow_pack.py` — 7598 bytes — code
+- `scripts/refresh_seattle_market_history.py` — 14008 bytes — code
+- `scripts/refresh_seattle_shadow_pack.py` — 7646 bytes — code
+- `scripts/refresh_wellington_market_history.py` — 13234 bytes — code
+- `scripts/restart_bot.sh` — 944 bytes — code
 - `scripts/root_module_domain_audit.py` — 9872 bytes — code
+- `scripts/run_polymeteo2_conda_herbie.sh` — 416 bytes — code
+- `scripts/run_polymeteo2_python.sh` — 184 bytes — code
+- `scripts/run_polymeteo_unified.sh` — 128 bytes — code
+- `scripts/signal_alerter.py` — 91413 bytes — code
+- `scripts/start_alerter.sh` — 1382 bytes — code
+- `scripts/sync_shadow_forward_snapshots.py` — 15764 bytes — code
+- `scripts/trade_ledger.py` — 8129 bytes — code
+- `scripts/update_austin_shadow_journal.py` — 13420 bytes — code
+- `scripts/update_busan_shadow_journal.py` — 14126 bytes — code
+- `scripts/update_dallas_shadow_journal.py` — 13420 bytes — code
+- `scripts/update_hong_kong_shadow_journal.py` — 15569 bytes — code
+- `scripts/update_los_angeles_shadow_journal.py` — 13444 bytes — code
+- `scripts/update_milan_shadow_journal.py` — 13604 bytes — code
+- `scripts/update_nyc_shadow_journal.py` — 13394 bytes — code
+- `scripts/update_seattle_shadow_journal.py` — 13432 bytes — code
+- `scripts/update_seoul_shadow_journal.py` — 12156 bytes — code
+- `scripts/update_shenzhen_shadow_journal.py` — 14084 bytes — code
+- `scripts/update_wellington_shadow_journal.py` — 14202 bytes — code
+- `scripts/verify_data_flow.py` — 2067 bytes — code
+- `scripts/weather_core_bias_corrections.py` — 13981 bytes — code
+- `scripts/weather_core_calibration_report.py` — 7522 bytes — code
+- `scripts/weather_core_feature_logger.py` — 17306 bytes — code
 
 ## `tests/`
 
 - `tests/test_active_trading_watchlist.py` — 14405 bytes — test
+- `tests/test_alignment_metrics.py` — 4449 bytes — test
 - `tests/test_ankara_manual_pilot_policy.py` — 2856 bytes — test
 - `tests/test_ankara_pilot_log.py` — 3654 bytes — test
 - `tests/test_ankara_recent_archive_repair.py` — 886 bytes — test
 - `tests/test_ankara_settlement_refresh.py` — 3288 bytes — test
+- `tests/test_anti_upper_neighbor_audit.py` — 3644 bytes — test
+- `tests/test_archive_runtime_artifacts.py` — 1390 bytes — test
+- `tests/test_austin_market_history_refresh.py` — 2090 bytes — test
+- `tests/test_austin_readiness.py` — 1666 bytes — test
+- `tests/test_austin_wu_web_settlement.py` — 1478 bytes — test
+- `tests/test_auto_paper_executor.py` — 8094 bytes — test
+- `tests/test_auto_trading_bot.py` — 40566 bytes — test
+- `tests/test_autonomous_status.py` — 5509 bytes — test
 - `tests/test_backtest_operations.py` — 7249 bytes — test
-- `tests/test_backtest_runtime_guard.py` — 7468 bytes — test
+- `tests/test_backtest_runtime_guard.py` — 7474 bytes — test
 - `tests/test_backtest_verification.py` — 3458 bytes — test
-- `tests/test_bot_characterization.py` — 12243 bytes — test
-- `tests/test_card_flow_rollout.py` — 5569 bytes — test
+- `tests/test_bot_characterization.py` — 73726 bytes — test
+- `tests/test_bucket_probability_surface.py` — 1262 bytes — test
+- `tests/test_busan_readiness.py` — 5903 bytes — test
+- `tests/test_busan_shadow_journal.py` — 3578 bytes — test
+- `tests/test_card_flow_rollout.py` — 5336 bytes — test
+- `tests/test_card_signal_scoreboard.py` — 3640 bytes — test
+- `tests/test_chaos_resilience.py` — 6778 bytes — test
 - `tests/test_city_confidence_analysis.py` — 3322 bytes — test
 - `tests/test_city_decision_grade.py` — 3875 bytes — test
 - `tests/test_city_error_typology.py` — 4647 bytes — test
-- `tests/test_city_promotion_engine.py` — 6589 bytes — test
+- `tests/test_city_maturity_report.py` — 2026 bytes — test
+- `tests/test_city_promotion_engine.py` — 6598 bytes — test
+- `tests/test_city_promotion_review.py` — 3806 bytes — test
 - `tests/test_city_quality_analysis.py` — 3977 bytes — test
 - `tests/test_city_reply_context.py` — 2956 bytes — test
 - `tests/test_city_reply_detailed_presenter.py` — 13273 bytes — test
@@ -192,126 +441,228 @@
 - `tests/test_city_reply_presenter.py` — 22673 bytes — test
 - `tests/test_city_reply_semantic_adapter.py` — 2194 bytes — test
 - `tests/test_city_rollout_priority.py` — 3253 bytes — test
+- `tests/test_city_temperature_logic_audit.py` — 1854 bytes — test
+- `tests/test_city_trade_base_audit.py` — 10871 bytes — test
+- `tests/test_city_trust_radar.py` — 1341 bytes — test
 - `tests/test_cloud_timing.py` — 2997 bytes — test
-- `tests/test_confidence_calibration.py` — 2754 bytes — test
-- `tests/test_confidence_calibration_v3.py` — 2377 bytes — test
-- `tests/test_decision_lab.py` — 4709 bytes — test
+- `tests/test_codex_automation_inventory.py` — 1930 bytes — test
+- `tests/test_confidence_calibration.py` — 2763 bytes — test
+- `tests/test_confidence_calibration_v3.py` — 2386 bytes — test
+- `tests/test_dallas_market_history_refresh.py` — 2092 bytes — test
+- `tests/test_dallas_readiness.py` — 1666 bytes — test
+- `tests/test_dallas_wu_web_settlement.py` — 1480 bytes — test
+- `tests/test_data_continuity_guard.py` — 7492 bytes — test
+- `tests/test_data_retention_job.py` — 3060 bytes — test
+- `tests/test_decision_lab.py` — 4718 bytes — test
 - `tests/test_decision_quality_dashboard.py` — 2001 bytes — test
 - `tests/test_discrepancy_resolution_audit.py` — 4205 bytes — test
-- `tests/test_ecmwf_ai_benchmark.py` — 5853 bytes — test
-- `tests/test_ecmwf_ai_deepening.py` — 6742 bytes — test
+- `tests/test_dry_run_recorder.py` — 4992 bytes — test
+- `tests/test_ecmwf_ai_benchmark.py` — 5862 bytes — test
+- `tests/test_ecmwf_ai_deepening.py` — 6751 bytes — test
+- `tests/test_ensemble_deb_engine.py` — 755 bytes — test
 - `tests/test_evidence_reports.py` — 5722 bytes — test
-- `tests/test_external_vendor_probe.py` — 3223 bytes — test
+- `tests/test_exact_bucket_reliability.py` — 5781 bytes — test
+- `tests/test_external_vendor_probe.py` — 3655 bytes — test
 - `tests/test_fix_next_cities.py` — 4883 bytes — test
 - `tests/test_floor_policy_only_replay.py` — 5085 bytes — test
-- `tests/test_green_cities_night_sweep.py` — 2700 bytes — test
+- `tests/test_gamma_anchor.py` — 5047 bytes — test
+- `tests/test_global_card_audit.py` — 875 bytes — test
+- `tests/test_green_cities_night_sweep.py` — 2709 bytes — test
 - `tests/test_hardened_floor_policy_resolution.py` — 3300 bytes — test
-- `tests/test_historical_hint.py` — 6235 bytes — test
+- `tests/test_herbie_model_voice.py` — 2571 bytes — test
+- `tests/test_herbie_risk_filter.py` — 4765 bytes — test
+- `tests/test_historical_hint.py` — 6244 bytes — test
+- `tests/test_hong_kong_hko_history.py` — 2052 bytes — test
+- `tests/test_hong_kong_market_history_refresh.py` — 2780 bytes — test
+- `tests/test_hong_kong_readiness.py` — 2066 bytes — test
 - `tests/test_hot_market_alerts.py` — 9740 bytes — test
-- `tests/test_istanbul_free_ensemble_sources.py` — 1844 bytes — test
-- `tests/test_istanbul_model_calibration.py` — 4822 bytes — test
-- `tests/test_llbg_autonomous_watch.py` — 2890 bytes — test
-- `tests/test_llbg_bucket_calibration.py` — 6018 bytes — test
-- `tests/test_llbg_consensus_benchmark.py` — 9082 bytes — test
-- `tests/test_llbg_hourly_archive.py` — 5398 bytes — test
-- `tests/test_llbg_nightly_quality_pack.py` — 2943 bytes — test
-- `tests/test_llbg_source_reliability.py` — 2824 bytes — test
-- `tests/test_llbg_timing_audit.py` — 2319 bytes — test
-- `tests/test_local_project_structure.py` — 2290 bytes — test
+- `tests/test_iem_asos_apply_auto_merge.py` — 5791 bytes — test
+- `tests/test_iem_asos_backfill_audit.py` — 5071 bytes — test
+- `tests/test_iem_asos_backfill_fetcher.py` — 5713 bytes — test
+- `tests/test_iem_asos_dry_run_merge_plan.py` — 3950 bytes — test
+- `tests/test_iem_asos_false_data_guard.py` — 2470 bytes — test
+- `tests/test_iem_asos_materialize_shadow.py` — 4483 bytes — test
+- `tests/test_iem_asos_review_items.py` — 1373 bytes — test
+- `tests/test_iem_asos_shadow_compare.py` — 5671 bytes — test
+- `tests/test_istanbul_free_ensemble_sources.py` — 1853 bytes — test
+- `tests/test_istanbul_model_calibration.py` — 4831 bytes — test
+- `tests/test_kelly_ladder_sizer.py` — 899 bytes — test
+- `tests/test_llbg_autonomous_watch.py` — 2899 bytes — test
+- `tests/test_llbg_bucket_calibration.py` — 6026 bytes — test
+- `tests/test_llbg_consensus_benchmark.py` — 9091 bytes — test
+- `tests/test_llbg_hourly_archive.py` — 5407 bytes — test
+- `tests/test_llbg_nightly_quality_pack.py` — 2952 bytes — test
+- `tests/test_llbg_source_reliability.py` — 2832 bytes — test
+- `tests/test_llbg_timing_audit.py` — 2337 bytes — test
+- `tests/test_local_project_structure.py` — 2356 bytes — test
 - `tests/test_london_archive_readiness.py` — 2830 bytes — test
 - `tests/test_london_bucket_settlement.py` — 2421 bytes — test
-- `tests/test_london_dual_temperature_ensemble.py` — 3784 bytes — test
-- `tests/test_london_eglc_readiness_blueprint.py` — 1962 bytes — test
-- `tests/test_london_evidence_autorun.py` — 4416 bytes — test
+- `tests/test_london_dual_temperature_ensemble.py` — 3798 bytes — test
+- `tests/test_london_eglc_readiness_blueprint.py` — 1976 bytes — test
+- `tests/test_london_evidence_autorun.py` — 4430 bytes — test
 - `tests/test_london_operational_watch.py` — 1962 bytes — test
-- `tests/test_london_settlement_evidence_factory.py` — 6195 bytes — test
+- `tests/test_london_settlement_evidence_factory.py` — 6209 bytes — test
 - `tests/test_london_truth_path_root_cause.py` — 2058 bytes — test
+- `tests/test_los_angeles_market_history_refresh.py` — 2109 bytes — test
+- `tests/test_los_angeles_readiness.py` — 1735 bytes — test
+- `tests/test_los_angeles_wu_web_settlement.py` — 1497 bytes — test
 - `tests/test_ltac_operational_readiness.py` — 8498 bytes — test
 - `tests/test_ltac_provider.py` — 12795 bytes — test
-- `tests/test_ltac_recent_sources.py` — 10706 bytes — test
-- `tests/test_market_edge_study.py` — 1594 bytes — test
-- `tests/test_market_evidence_factory.py` — 7477 bytes — test
-- `tests/test_market_repricing.py` — 2033 bytes — test
-- `tests/test_minute_runtime_health.py` — 59844 bytes — test
-- `tests/test_model_blending_lab.py` — 2825 bytes — test
-- `tests/test_model_blending_walkforward.py` — 4709 bytes — test
-- `tests/test_model_signal_layer.py` — 4162 bytes — test
+- `tests/test_ltac_recent_sources.py` — 10727 bytes — test
+- `tests/test_manual_trading_operator_console.py` — 12184 bytes — test
+- `tests/test_market_edge_study.py` — 1607 bytes — test
+- `tests/test_market_evidence_factory.py` — 7484 bytes — test
+- `tests/test_market_repricing.py` — 2039 bytes — test
+- `tests/test_milan_market_history_refresh.py` — 2067 bytes — test
+- `tests/test_milan_readiness.py` — 1732 bytes — test
+- `tests/test_milan_wu_web_settlement.py` — 1710 bytes — test
+- `tests/test_minute_runtime_health.py` — 62647 bytes — test
+- `tests/test_model_blending_lab.py` — 2834 bytes — test
+- `tests/test_model_blending_walkforward.py` — 4718 bytes — test
+- `tests/test_model_performance_analyzer.py` — 6352 bytes — test
+- `tests/test_model_signal_layer.py` — 4171 bytes — test
+- `tests/test_model_weighting_engine.py` — 5716 bytes — test
 - `tests/test_monitoring.py` — 9517 bytes — test
+- `tests/test_monte_carlo_lite.py` — 3978 bytes — test
+- `tests/test_morning_briefing_config.py` — 4273 bytes — test
 - `tests/test_moscow_live_archive.py` — 3407 bytes — test
-- `tests/test_network_readiness_completion.py` — 10821 bytes — test
-- `tests/test_network_readiness_repair_v3.py` — 9164 bytes — test
+- `tests/test_nearby_stations.py` — 3961 bytes — test
+- `tests/test_network_readiness_completion.py` — 11041 bytes — test
+- `tests/test_network_readiness_repair_v3.py` — 9383 bytes — test
 - `tests/test_night_evidence_autopilot.py` — 4553 bytes — test
-- `tests/test_night_low_temperature.py` — 6200 bytes — test
-- `tests/test_night_paris_quality_pack.py` — 4550 bytes — test
+- `tests/test_night_low_temperature.py` — 6209 bytes — test
+- `tests/test_night_paris_quality_pack.py` — 4559 bytes — test
 - `tests/test_nightly_decision.py` — 2410 bytes — test
 - `tests/test_nightly_system_audit.py` — 9539 bytes — test
-- `tests/test_nothing_happens_report.py` — 2773 bytes — test
-- `tests/test_operational_maturity.py` — 6029 bytes — test
-- `tests/test_operator_console_product.py` — 8056 bytes — test
+- `tests/test_no_avoid_engine_v2.py` — 4171 bytes — test
+- `tests/test_normal_bucket_probabilities.py` — 1584 bytes — test
+- `tests/test_nothing_happens_report.py` — 2787 bytes — test
+- `tests/test_nyc_market_history_refresh.py` — 2096 bytes — test
+- `tests/test_nyc_readiness.py` — 1660 bytes — test
+- `tests/test_nyc_wu_web_settlement.py` — 1458 bytes — test
+- `tests/test_open_meteo_previous_runs_backfill.py` — 728 bytes — test
+- `tests/test_operational_maturity.py` — 6038 bytes — test
+- `tests/test_operator_console_product.py` — 8771 bytes — test
+- `tests/test_operator_daily_market_report.py` — 2844 bytes — test
 - `tests/test_operator_dashboard.py` — 5162 bytes — test
+- `tests/test_operator_lessons.py` — 1923 bytes — test
+- `tests/test_operator_lessons_parser.py` — 1075 bytes — test
+- `tests/test_parallel_consensus.py` — 4395 bytes — test
 - `tests/test_paris_dual_readiness.py` — 6908 bytes — test
 - `tests/test_paris_tmin_evidence_refresh.py` — 3049 bytes — test
 - `tests/test_paris_tmin_forecast_calibration.py` — 3411 bytes — test
 - `tests/test_paris_tmin_market.py` — 5232 bytes — test
 - `tests/test_paris_tmin_market_intelligence.py` — 3915 bytes — test
-- `tests/test_paris_tmin_menu_routing.py` — 348 bytes — test
+- `tests/test_paris_tmin_menu_routing.py` — 632 bytes — test
 - `tests/test_paris_tmin_settlement_verification.py` — 3809 bytes — test
 - `tests/test_paris_tmin_telegram.py` — 10101 bytes — test
-- `tests/test_polymarket_client.py` — 2702 bytes — test
-- `tests/test_polymarket_monitor.py` — 1030 bytes — test
+- `tests/test_polymarket_client.py` — 2708 bytes — test
+- `tests/test_polymarket_live_executor.py` — 9460 bytes — test
+- `tests/test_polymarket_monitor.py` — 1046 bytes — test
+- `tests/test_polymeteo_2_0_bma_lite_weights.py` — 6681 bytes — test
+- `tests/test_polymeteo_2_0_edge_scoreboard.py` — 2584 bytes — test
+- `tests/test_polymeteo_2_0_edge_shadow.py` — 3292 bytes — test
+- `tests/test_polymeteo_2_0_ensemble_registry.py` — 1885 bytes — test
+- `tests/test_polymeteo_2_0_herbie_bias_correction.py` — 8946 bytes — test
+- `tests/test_polymeteo_2_0_herbie_bucket_probabilities.py` — 4111 bytes — test
+- `tests/test_polymeteo_2_0_herbie_historical_backfill.py` — 8562 bytes — test
+- `tests/test_polymeteo_2_0_herbie_model_compare.py` — 2735 bytes — test
+- `tests/test_polymeteo_2_0_herbie_probability_scoreboard.py` — 6207 bytes — test
+- `tests/test_polymeteo_2_0_herbie_probe.py` — 1743 bytes — test
+- `tests/test_polymeteo_2_0_herbie_t_window_scoreboard.py` — 7522 bytes — test
+- `tests/test_polymeteo_2_0_herbie_tmax_shadow.py` — 5542 bytes — test
+- `tests/test_polymeteo_2_0_herbie_trust_table.py` — 8282 bytes — test
+- `tests/test_polymeteo_2_0_historical_replay.py` — 4966 bytes — test
+- `tests/test_polymeteo_2_0_model_readiness.py` — 2952 bytes — test
+- `tests/test_polymeteo_2_0_strategy_branch_report.py` — 4790 bytes — test
+- `tests/test_polymeteo_2_0_tooling_readiness.py` — 2088 bytes — test
+- `tests/test_polymeteo_2_0_yes_lr_replay.py` — 4197 bytes — test
 - `tests/test_polymeteo_backtest_post_analysis.py` — 8186 bytes — test
-- `tests/test_product_control_layer.py` — 7921 bytes — test
-- `tests/test_project_config_env_override.py` — 1412 bytes — test
+- `tests/test_product_control_layer.py` — 13216 bytes — test
+- `tests/test_project_config_env_override.py` — 1999 bytes — test
 - `tests/test_project_paths_overrides.py` — 1631 bytes — test
-- `tests/test_project_runtime.py` — 590 bytes — test
-- `tests/test_project_structure_guard.py` — 1694 bytes — test
-- `tests/test_range_hint_layer.py` — 5022 bytes — test
+- `tests/test_project_runtime.py` — 1317 bytes — test
+- `tests/test_project_structure_guard.py` — 2736 bytes — test
+- `tests/test_qrf_feature_logger.py` — 8108 bytes — test
+- `tests/test_quant_intel.py` — 10724 bytes — test
+- `tests/test_quant_memory_core.py` — 10053 bytes — test
+- `tests/test_range_hint_layer.py` — 5031 bytes — test
+- `tests/test_raw_metar_touch_audit.py` — 3262 bytes — test
+- `tests/test_recalibrate_weights.py` — 3987 bytes — test
 - `tests/test_resolution_guard.py` — 3400 bytes — test
 - `tests/test_root_module_domain_audit.py` — 1177 bytes — test
-- `tests/test_runtime_health.py` — 50733 bytes — test
-- `tests/test_runtime_preview_gate.py` — 14279 bytes — test
-- `tests/test_scene_markers.py` — 2426 bytes — test
+- `tests/test_runtime_artifact_audit.py` — 1032 bytes — test
+- `tests/test_runtime_health.py` — 54650 bytes — test
+- `tests/test_runtime_preview_gate.py` — 18791 bytes — test
+- `tests/test_scene_markers.py` — 2435 bytes — test
+- `tests/test_seattle_market_history_refresh.py` — 2101 bytes — test
+- `tests/test_seattle_readiness.py` — 1736 bytes — test
+- `tests/test_seattle_wu_web_settlement.py` — 1476 bytes — test
+- `tests/test_seoul_shadow_onboarding.py` — 1054 bytes — test
+- `tests/test_server_safe_package.py` — 2994 bytes — test
 - `tests/test_settlement_intelligence.py` — 6937 bytes — test
-- `tests/test_settlement_passports.py` — 3580 bytes — test
-- `tests/test_shadow_action_guardrails.py` — 8646 bytes — test
+- `tests/test_settlement_passports.py` — 3589 bytes — test
+- `tests/test_shadow_action_guardrails.py` — 8652 bytes — test
 - `tests/test_shadow_challenger.py` — 1823 bytes — test
+- `tests/test_shadow_forward_snapshot_sync.py` — 5417 bytes — test
+- `tests/test_shadow_watch_scoreboard.py` — 12618 bytes — test
+- `tests/test_signal_alerter.py` — 55052 bytes — test
 - `tests/test_signal_quality.py` — 1831 bytes — test
 - `tests/test_source_action_plan.py` — 1277 bytes — test
-- `tests/test_source_backtest.py` — 4362 bytes — test
-- `tests/test_source_candidates.py` — 898 bytes — test
-- `tests/test_source_daily_digest.py` — 7753 bytes — test
-- `tests/test_source_health.py` — 2370 bytes — test
+- `tests/test_source_backtest.py` — 4371 bytes — test
+- `tests/test_source_candidates.py` — 907 bytes — test
+- `tests/test_source_daily_digest.py` — 7762 bytes — test
+- `tests/test_source_health.py` — 2379 bytes — test
 - `tests/test_source_live_pipeline_debug.py` — 1314 bytes — test
-- `tests/test_source_monitor.py` — 2600 bytes — test
-- `tests/test_source_pilot_eval.py` — 594 bytes — test
-- `tests/test_source_qc.py` — 7484 bytes — test
+- `tests/test_source_monitor.py` — 2609 bytes — test
+- `tests/test_source_pilot_eval.py` — 612 bytes — test
+- `tests/test_source_qc.py` — 9214 bytes — test
+- `tests/test_source_quota_guard.py` — 2879 bytes — test
 - `tests/test_source_reliability.py` — 6099 bytes — test
 - `tests/test_source_reliability_diagnostics.py` — 2087 bytes — test
-- `tests/test_source_speci_auto_pilot.py` — 2033 bytes — test
-- `tests/test_source_stratification.py` — 3091 bytes — test
-- `tests/test_source_verification.py` — 12733 bytes — test
-- `tests/test_station_card_consistency.py` — 21189 bytes — test
-- `tests/test_system_source_reliability_hardening.py` — 7760 bytes — test
-- `tests/test_telegram_weather_card.py` — 32860 bytes — test
+- `tests/test_source_runtime_preflight_diff.py` — 2559 bytes — test
+- `tests/test_source_speci_auto_pilot.py` — 2042 bytes — test
+- `tests/test_source_stratification.py` — 3100 bytes — test
+- `tests/test_source_verification.py` — 14325 bytes — test
+- `tests/test_station_card_consistency.py` — 21950 bytes — test
+- `tests/test_strategy_risk_layer.py` — 46118 bytes — test
+- `tests/test_strategy_scoreboard.py` — 2329 bytes — test
+- `tests/test_system_source_reliability_hardening.py` — 11401 bytes — test
+- `tests/test_telegram_weather_card.py` — 30574 bytes — test
 - `tests/test_temperature_calibration_analysis.py` — 4574 bytes — test
 - `tests/test_temperature_calibration_backtest.py` — 7889 bytes — test
 - `tests/test_temperature_shadow_forensics.py` — 3006 bytes — test
 - `tests/test_temperature_shadow_replay.py` — 4013 bytes — test
 - `tests/test_temperature_truth.py` — 11184 bytes — test
-- `tests/test_threshold_policy.py` — 6077 bytes — test
-- `tests/test_tomorrow_narrative_card.py` — 3750 bytes — test
+- `tests/test_temporal_gate.py` — 3313 bytes — test
+- `tests/test_threshold_policy.py` — 6828 bytes — test
+- `tests/test_tomorrow_narrative_card.py` — 3759 bytes — test
 - `tests/test_trade_feed.py` — 7821 bytes — test
-- `tests/test_trading.py` — 12989 bytes — test
-- `tests/test_trading_console.py` — 9399 bytes — test
-- `tests/test_weather_math.py` — 56345 bytes — test
-- `tests/test_weather_nuance_pack.py` — 4769 bytes — test
+- `tests/test_trade_tickets.py` — 2442 bytes — test
+- `tests/test_trading.py` — 16675 bytes — test
+- `tests/test_trading_console.py` — 11637 bytes — test
+- `tests/test_trading_decision_engine.py` — 6353 bytes — test
+- `tests/test_trading_integration.py` — 4388 bytes — test
+- `tests/test_weather_core_bias_corrections.py` — 3521 bytes — test
+- `tests/test_weather_core_calibration_report.py` — 2563 bytes — test
+- `tests/test_weather_core_feature_logger.py` — 5631 bytes — test
+- `tests/test_weather_core_scoreboard.py` — 8346 bytes — test
+- `tests/test_weather_market_backtest_paths.py` — 832 bytes — test
+- `tests/test_weather_math.py` — 56514 bytes — test
+- `tests/test_weather_nuance_pack.py` — 4778 bytes — test
 - `tests/test_weather_parsing.py` — 812 bytes — test
+- `tests/test_weatherbot_integration_closeout.py` — 3224 bytes — test
+- `tests/test_weatherbot_integration_shadow.py` — 3134 bytes — test
+- `tests/test_wellington_market_history_refresh.py` — 2846 bytes — test
+- `tests/test_wellington_readiness.py` — 4380 bytes — test
+- `tests/test_wellington_shadow_journal.py` — 3606 bytes — test
 - `tests/test_wu_history_confirm.py` — 6456 bytes — test
+- `tests/test_yes_ladder_candidates.py` — 5204 bytes — test
 
 ## Root Files
 
-- `.env.example` — 491 bytes — other
-- `.gitignore` — 948 bytes — other
+- `.env.example` — 3186 bytes — other
+- `.gitignore` — 1308 bytes — other
 - `ARCH_TAGS.md` — 731 bytes — docs
 - `BOT_OVERVIEW.md` — 4194 bytes — docs
 - `CLAUDE.md` — 3719 bytes — docs
@@ -319,21 +670,20 @@
 - `LEGACY_AND_RESEARCH.md` — 949 bytes — docs
 - `OPERATIONS.md` — 2591 bytes — docs
 - `POLYMARKET_GUIDE.md` — 8277 bytes — docs
-- `README.md` — 1958 bytes — docs
+- `PROJECT_STATE.md` — 17172 bytes — docs
+- `README.md` — 4627 bytes — docs
 - `TELEGRAM_OUTPUT.md` — 894 bytes — docs
 - `TRADE_SURFACES.md` — 964 bytes — docs
 - `agent_control_plane.md` — 1039 bytes — docs
-- `analyze_bias.py` — 5196 bytes — code
 - `auto_restart.sh` — 113 bytes — ops
 - `backtest.py` — 9976 bytes — code
-- `backtest_results.json` — 2859 bytes — config runtime-like
-- `bot_minute_runtime.py` — 47401 bytes — code
-- `bot_route_maps.py` — 3768 bytes — code
+- `bot_minute_runtime.py` — 47452 bytes — code
+- `bot_route_maps.py` — 5117 bytes — code
 - `bot_runtime_helpers.py` — 2812 bytes — code
 - `bot_supervisor.sh` — 905 bytes — ops
 - `card_pipeline_diagram.md` — 532 bytes — docs
-- `card_renderers.py` — 24004 bytes — code
-- `check_health.sh` — 5513 bytes — ops
+- `card_renderers.py` — 24439 bytes — code
+- `check_health.sh` — 11913 bytes — ops
 - `city_reply_context.py` — 12803 bytes — code
 - `city_reply_detailed_presenter.py` — 14705 bytes — code
 - `city_reply_payload.py` — 6939 bytes — code
@@ -341,98 +691,49 @@
 - `city_reply_semantic_adapter.py` — 4250 bytes — code
 - `com.polymeteo.monitor.plist` — 791 bytes — config
 - `contour_status_report.md` — 2352 bytes — docs
-- `decision_lab.py` — 13627 bytes — code
 - `edge_finder.py` — 10444 bytes — code
+- `environment.yml` — 1769 bytes — config
 - `integration_status_matrix.csv` — 2549 bytes — data
 - `integration_status_report.md` — 1521 bytes — docs
 - `ltac_canonical_surface.py` — 5253 bytes — code
-- `ltac_provider.py` — 12258 bytes — code
+- `ltac_provider.py` — 12792 bytes — code
 - `ltac_status.py` — 3320 bytes — code
-- `market_provider.py` — 2231 bytes — code
 - `model_champion_config.md` — 1002 bytes — docs
-- `monitor_llbg.py` — 48476 bytes — code
-- `monitor_ltac.py` — 22963 bytes — code
-- `monitor_ltfm.py` — 24286 bytes — code
+- `monitor_llbg.py` — 48485 bytes — code
+- `monitor_ltac.py` — 22972 bytes — code
+- `monitor_ltfm.py` — 24295 bytes — code
 - `monitoring_plan.md` — 1358 bytes — docs
 - `multi_monitor.py` — 9385 bytes — code
-- `nearby_stations.py` — 10279 bytes — code
-- `night_runner.py` — 6060 bytes — code
-- `nothing_happens_report.py` — 12465 bytes — code
+- `night_runner.py` — 24107 bytes — code
 - `phase3_status_report.md` — 3212 bytes — docs
-- `polymarket_monitor.py` — 12458 bytes — code
-- `polymarket_scanner.py` — 10580 bytes — code
-- `polymarket_weather_probe.py` — 1732 bytes — code
-- `polymeteo_unified.py` — 460641 bytes — code
-- `polytrade_bot.py` — 7554 bytes — code
-- `project_active_trading_watchlist.py` — 36685 bytes — code
-- `project_airport_live.py` — 6483 bytes — code
-- `project_airport_truth.py` — 9767 bytes — code
+- `polymeteo_unified.py` — 644731 bytes — code
+- `project_active_trading_watchlist.py` — 36719 bytes — code
 - `project_ankara_manual_pilot_policy.py` — 15448 bytes — code
 - `project_ankara_pilot_log.py` — 11716 bytes — code
 - `project_ankara_recent_archive_repair.py` — 7924 bytes — code
-- `project_ankara_settlement_refresh.py` — 15699 bytes — code
-- `project_anomalies.py` — 3617 bytes — code
-- `project_atmosphere_emoji.py` — 5749 bytes — code
-- `project_autonomous_hardening_guardrails_freeze.py` — 10095 bytes — code
-- `project_autonomous_system_cartography_audit.py` — 11280 bytes — code
+- `project_ankara_settlement_refresh.py` — 15706 bytes — code
+- `project_auto_paper_executor.py` — 10020 bytes — code
+- `project_auto_trading_bot.py` — 63734 bytes — code
 - `project_backtest_operations.py` — 25659 bytes — code
-- `project_backtest_runtime_guard.py` — 16137 bytes — code
-- `project_backtest_verification.py` — 6745 bytes — code
-- `project_card_clarity_audit.py` — 10162 bytes — code
-- `project_city_promotion_engine.py` — 24080 bytes — code
+- `project_backtest_verification.py` — 6754 bytes — code
 - `project_cloud_timing.py` — 14851 bytes — code
-- `project_confidence.py` — 9527 bytes — code
-- `project_confidence_calibration.py` — 11971 bytes — code
-- `project_confidence_calibration_v3.py` — 5428 bytes — code
-- `project_config.py` — 1644 bytes — code
-- `project_data_pipeline_speed_audit.py` — 7382 bytes — code
-- `project_day_state.py` — 13312 bytes — code
-- `project_early_warning.py` — 6143 bytes — code
-- `project_ecmwf_ai_benchmark.py` — 29509 bytes — code
-- `project_ecmwf_ai_deepening.py` — 45168 bytes — code
-- `project_evidence_flywheel_audit_pack.py` — 10719 bytes — code
+- `project_config.py` — 3415 bytes — code
+- `project_dry_run_recorder.py` — 18338 bytes — code
 - `project_evidence_reports.py` — 20990 bytes — code
-- `project_explanations.py` — 45473 bytes — code
-- `project_external_vendor_probe.py` — 12329 bytes — code
-- `project_fix_next_cities.py` — 19254 bytes — code
-- `project_forecast_data.py` — 4239 bytes — code
-- `project_forecast_engine.py` — 17328 bytes — code
-- `project_forecast_safety.py` — 10762 bytes — code
-- `project_green_cities_night_sweep.py` — 30608 bytes — code
-- `project_historical_hint.py` — 19968 bytes — code
-- `project_hot_market_alerts.py` — 28013 bytes — code
-- `project_istanbul_free_ensemble_sources.py` — 51920 bytes — code
-- `project_istanbul_model_calibration.py` — 19517 bytes — code
-- `project_llbg_autonomous_watch.py` — 30772 bytes — code
-- `project_llbg_bucket_calibration.py` — 28520 bytes — code
-- `project_llbg_consensus_benchmark.py` — 34460 bytes — code
-- `project_llbg_hourly_archive.py` — 30451 bytes — code
-- `project_llbg_nightly_quality_pack.py` — 28397 bytes — code
-- `project_llbg_source_reliability.py` — 34195 bytes — code
-- `project_llbg_timing_audit.py` — 31872 bytes — code
-- `project_london_dual_temperature_ensemble.py` — 35101 bytes — code
-- `project_london_eglc_readiness_blueprint.py` — 38993 bytes — code
-- `project_london_evidence_autorun.py` — 9878 bytes — code
-- `project_london_settlement_evidence_factory.py` — 40498 bytes — code
-- `project_market_edge_study.py` — 21859 bytes — code
-- `project_market_evidence_factory.py` — 29561 bytes — code
-- `project_market_repricing.py` — 36615 bytes — code
-- `project_model_blending_lab.py` — 16756 bytes — code
-- `project_model_blending_walkforward.py` — 16412 bytes — code
-- `project_model_signal.py` — 10800 bytes — code
+- `project_explanations.py` — 45482 bytes — code
+- `project_fix_next_cities.py` — 19261 bytes — code
+- `project_hot_market_alerts.py` — 28022 bytes — code
+- `project_manual_trading_operator_console.py` — 23174 bytes — code
+- `project_micro_live_entries.py` — 6256 bytes — code
 - `project_monitoring.py` — 19805 bytes — code
 - `project_moscow_live_archive.py` — 8720 bytes — code
-- `project_network_readiness_completion.py` — 55531 bytes — code
-- `project_network_readiness_repair_v3.py` — 45764 bytes — code
-- `project_night_evidence_autopilot.py` — 37453 bytes — code
-- `project_night_low_temperature.py` — 12368 bytes — code
-- `project_night_paris_quality_pack.py` — 17438 bytes — code
-- `project_nightly_decision.py` — 20769 bytes — code
-- `project_nightly_system_audit.py` — 35819 bytes — code
-- `project_nowcast.py` — 14538 bytes — code
-- `project_operational_maturity.py` — 51002 bytes — code
-- `project_operator_console_product.py` — 26330 bytes — code
+- `project_night_evidence_autopilot.py` — 37469 bytes — code
+- `project_nightly_decision.py` — 20776 bytes — code
+- `project_nightly_system_audit.py` — 35853 bytes — code
+- `project_operator_console_product.py` — 27459 bytes — code
 - `project_operator_dashboard.py` — 19239 bytes — code
+- `project_operator_report.py` — 5783 bytes — code
+- `project_parallel_consensus.py` — 24683 bytes — code
 - `project_paris_dual_readiness.py` — 70729 bytes — code
 - `project_paris_tmin_evidence_refresh.py` — 14821 bytes — code
 - `project_paris_tmin_forecast_calibration.py` — 16420 bytes — code
@@ -442,108 +743,1318 @@
 - `project_paris_tmin_telegram.py` — 44039 bytes — code
 - `project_paths.py` — 1126 bytes — code
 - `project_performance.py` — 7494 bytes — code
-- `project_polymarket_client.py` — 6451 bytes — code
+- `project_polymarket_live_executor.py` — 19718 bytes — code
 - `project_post_analysis.py` — 9796 bytes — code
-- `project_product_control_layer.py` — 23139 bytes — code
-- `project_range_hint.py` — 10575 bytes — code
-- `project_regimes.py` — 8605 bytes — code
+- `project_product_control_layer.py` — 33426 bytes — code
 - `project_resolution_guard.py` — 6374 bytes — code
-- `project_runtime.py` — 9975 bytes — code
-- `project_satellite.py` — 4926 bytes — code
-- `project_scene_markers.py` — 6145 bytes — code
+- `project_runtime.py` — 11592 bytes — code
 - `project_settlement_intelligence.py` — 20802 bytes — code
-- `project_settlement_passports.py` — 13616 bytes — code
-- `project_shadow_action_guardrails.py` — 33344 bytes — code
 - `project_shadow_challenger.py` — 11783 bytes — code
-- `project_signal_quality.py` — 27885 bytes — code
-- `project_source_backtest.py` — 9608 bytes — code
-- `project_source_candidates.py` — 7173 bytes — code
-- `project_source_daily_digest.py` — 31872 bytes — code
-- `project_source_health.py` — 3621 bytes — code
-- `project_source_monitor.py` — 12759 bytes — code
-- `project_source_pilot_eval.py` — 1171 bytes — code
-- `project_source_qc.py` — 39049 bytes — code
+- `project_shadow_watch_scoreboard.py` — 35611 bytes — code
+- `project_signal_quality.py` — 27892 bytes — code
 - `project_source_reliability.py` — 20697 bytes — code
-- `project_source_runtime_preflight_diff.py` — 13676 bytes — code
-- `project_source_speci_auto_pilot.py` — 9753 bytes — code
-- `project_source_stratification.py` — 12408 bytes — code
-- `project_source_verification.py` — 22538 bytes — code
+- `project_source_verification.py` — 24431 bytes — code
 - `project_station_consensus.py` — 6445 bytes — code
 - `project_support_layer_rollout.py` — 3706 bytes — code
-- `project_system_source_reliability_hardening.py` — 68617 bytes — code
-- `project_taf.py` — 8757 bytes — code
-- `project_temperature_trajectory.py` — 5053 bytes — code
+- `project_system_source_reliability_hardening.py` — 76954 bytes — code
 - `project_temperature_truth.py` — 42456 bytes — code
-- `project_threshold_policy.py` — 24376 bytes — code
-- `project_tomorrow_narrative.py` — 25425 bytes — code
-- `project_trade_feed.py` — 20402 bytes — code
-- `project_trading.py` — 24519 bytes — code
-- `project_trading_console.py` — 22357 bytes — code
-- `project_upstream_metar.py` — 6277 bytes — code
-- `project_weather.py` — 2355 bytes — code
-- `project_weather_nuance_pack.py` — 37134 bytes — code
-- `project_weather_scene_narrative.py` — 13263 bytes — code
+- `project_trade_feed.py` — 22326 bytes — code
+- `project_trade_tickets.py` — 6212 bytes — code
+- `project_trading.py` — 26588 bytes — code
+- `project_trading_console.py` — 24381 bytes — code
 - `project_wu_history_confirm.py` — 22763 bytes — code
-- `pws_correlation_test.py` — 6721 bytes — code
-- `requirements.txt` — 14 bytes — other
+- `pytest.ini` — 162 bytes — other
+- `requirements-live-trading.txt` — 131 bytes — other
+- `requirements-polymeteo2.txt` — 326 bytes — other
+- `requirements.txt` — 159 bytes — other
 - `restart_bot.sh` — 143 bytes — ops
 - `run_bot.sh` — 1850 bytes — ops
-- `runtime_preview_gate.py` — 38561 bytes — code
-- `station_provider.py` — 4475 bytes — code
-- `stations_db.json` — 9930 bytes — config
-- `stations_db.py` — 18365 bytes — code
+- `runtime_preview_gate.py` — 57061 bytes — code
+- `stations_db.json` — 10634 bytes — config
 - `stop_bot.sh` — 1684 bytes — ops
-- `telegram_weather_card.py` — 149411 bytes — code
+- `telegram_weather_card.py` — 206457 bytes — code
 - `text_formatters.py` — 14571 bytes — code
 - `trading_strategy.md` — 17087 bytes — docs
-- `weather_market_backtest.py` — 15783 bytes — code
-- `weather_market_model_join.py` — 8648 bytes — code
-- `weather_market_research.py` — 8553 bytes — code
 
 ## Ignored Runtime / Local Entries
 
-- `.DS_Store` — other
 - `.env` — other
-- `.pycache` — other
-- `.pycache_local` — other
-- `.pycache_tmp` — other
+- `.pytest_cache` — other
 - `.venv-ltac` — other
 - `.venv_ecmwf_ai` — other
 - `.venv_ltac` — other
-- `bot.log` — other
+- `__pycache__` — other
+- `analysis/__pycache__` — other
+- `archive` — other
+- `backtest_results.json` — config
+- `backups` — other
 - `bot_restart.log` — other
+- `compatibility` — other
+- `config/sniper_windows.json` — config
+- `core/__pycache__` — other
 - `data-passive` — other
 - `data` — other
 - `day_state.json` — config
-- `day_state.json.bak_20260426_1518_daymax_restore` — other
-- `day_state.json.bak_20260426_1525_daymax_restore_after_stop` — other
-- `day_state.json.bak_20260426_1530_daymax_restore_final` — other
-- `day_state.json.bak_20260426_1535_daymax_restore_pre_guarded_restart` — other
-- `day_state.json.bak_20260426_1540_daymax_floor_seed` — other
+- `day_state_floor.json` — config
+- `db/__pycache__` — other
+- `dist/server_safe_collector.tar.gz` — other
+- `dist/server_safe_collector/.env.server-safe.example` — other
+- `dist/server_safe_collector/compatibility` — other
+- `dist/server_safe_collector/config/ltac_dns_resolver.json` — config
+- `dist/server_safe_collector/config/ltac_dns_resolver_test_unreachable.json` — config
+- `dist/server_safe_collector/config/sniper_windows.json` — config
+- `dist/server_safe_collector/monitoring/live_status.csv` — data
+- `dist/server_safe_collector/monitoring/live_status.json` — config
+- `dist/server_safe_collector/monitoring/nightly_status.csv` — data
+- `dist/server_safe_collector/monitoring/nightly_status.json` — config
+- `dist/server_safe_collector/schemas` — other
+- `docs/research/papers` — docs
+- `evidence/__pycache__` — other
 - `external` — other
+- `forecast/__pycache__` — other
 - `forecast_history.json` — config
-- `local_artifacts` — other
+- `gates/__pycache__` — other
+- `legacy/__pycache__` — other
+- `local_artifacts/inbox_20260428` — other
 - `logs-passive` — other
 - `logs` — other
-- `models/.DS_Store` — other
+- `market/__pycache__` — other
 - `models/checkpoints` — other
+- `monitoring/__pycache__` — other
 - `monitoring/live_status.csv` — data
 - `monitoring/live_status.json` — config
 - `monitoring/nightly_status.csv` — data
 - `monitoring/nightly_status.json` — config
 - `monitoring/summary.md` — docs
 - `nearby_stations_result.json` — config
-- `night_runner.log` — other
-- `ops/.DS_Store` — ops
-- `ops/ltac/.DS_Store` — ops
-- `polymeteo.log` — other
-- `reports` — other
+- `reports/analysis/EDDM_daily_max_series.csv` — data
+- `reports/analysis/EDDM_forecast_error_memory.csv` — data
+- `reports/analysis/EDDM_hourly_archive.csv` — data
+- `reports/analysis/EFHK_daily_max_series.csv` — data
+- `reports/analysis/EFHK_forecast_error_memory.csv` — data
+- `reports/analysis/EFHK_hourly_archive.csv` — data
+- `reports/analysis/EGLC_daily_max_series.csv` — data
+- `reports/analysis/EGLC_forecast_error_memory.csv` — data
+- `reports/analysis/EGLC_hourly_archive.csv` — data
+- `reports/analysis/EHAM_daily_max_series.csv` — data
+- `reports/analysis/EHAM_forecast_error_memory.csv` — data
+- `reports/analysis/EHAM_hourly_archive.csv` — data
+- `reports/analysis/EPWA_daily_max_series.csv` — data
+- `reports/analysis/EPWA_forecast_error_memory.csv` — data
+- `reports/analysis/EPWA_hourly_archive.csv` — data
+- `reports/analysis/HKA_daily_max_series.csv` — data
+- `reports/analysis/HKO_daily_max_series.csv` — data
+- `reports/analysis/HKO_forecast_error_memory.csv` — data
+- `reports/analysis/HKO_hourly_archive.csv` — data
+- `reports/analysis/KAUS_daily_max_series.csv` — data
+- `reports/analysis/KAUS_forecast_error_memory.csv` — data
+- `reports/analysis/KAUS_hourly_archive.csv` — data
+- `reports/analysis/KDAL_daily_max_series.csv` — data
+- `reports/analysis/KDAL_forecast_error_memory.csv` — data
+- `reports/analysis/KDAL_hourly_archive.csv` — data
+- `reports/analysis/KLAX_daily_max_series.csv` — data
+- `reports/analysis/KLAX_forecast_error_memory.csv` — data
+- `reports/analysis/KLAX_hourly_archive.csv` — data
+- `reports/analysis/KLGA_daily_max_series.csv` — data
+- `reports/analysis/KLGA_forecast_error_memory.csv` — data
+- `reports/analysis/KLGA_hourly_archive.csv` — data
+- `reports/analysis/KSEA_daily_max_series.csv` — data
+- `reports/analysis/KSEA_forecast_error_memory.csv` — data
+- `reports/analysis/KSEA_hourly_archive.csv` — data
+- `reports/analysis/LEMD_daily_max_series.csv` — data
+- `reports/analysis/LEMD_forecast_error_memory.csv` — data
+- `reports/analysis/LEMD_hourly_archive.csv` — data
+- `reports/analysis/LFPB_forecast_error_memory.csv` — data
+- `reports/analysis/LFPG_daily_max_series.csv` — data
+- `reports/analysis/LFPG_forecast_error_memory.csv` — data
+- `reports/analysis/LFPG_hourly_archive.csv` — data
+- `reports/analysis/LIMC_daily_max_series.csv` — data
+- `reports/analysis/LIMC_forecast_error_memory.csv` — data
+- `reports/analysis/LIMC_hourly_archive.csv` — data
+- `reports/analysis/LLBG_daily_max_series.csv` — data
+- `reports/analysis/LLBG_forecast_error_memory.csv` — data
+- `reports/analysis/LTAC_daily_max_series.csv` — data
+- `reports/analysis/LTAC_forecast_error_memory.csv` — data
+- `reports/analysis/LTAC_hourly_archive.csv` — data
+- `reports/analysis/LTFM_daily_max_series.csv` — data
+- `reports/analysis/LTFM_forecast_error_memory.csv` — data
+- `reports/analysis/LTFM_hourly_archive.csv` — data
+- `reports/analysis/NZWN_daily_max_series.csv` — data
+- `reports/analysis/NZWN_forecast_error_memory.csv` — data
+- `reports/analysis/NZWN_hourly_archive.csv` — data
+- `reports/analysis/RJTT_daily_max_series.csv` — data
+- `reports/analysis/RJTT_forecast_error_memory.csv` — data
+- `reports/analysis/RJTT_hourly_archive.csv` — data
+- `reports/analysis/RKPK_daily_max_series.csv` — data
+- `reports/analysis/RKPK_forecast_error_memory.csv` — data
+- `reports/analysis/RKPK_hourly_archive.csv` — data
+- `reports/analysis/RKSI_daily_max_series.csv` — data
+- `reports/analysis/RKSI_forecast_error_memory.csv` — data
+- `reports/analysis/RKSI_hourly_archive.csv` — data
+- `reports/analysis/UUWW_daily_max_series.csv` — data
+- `reports/analysis/UUWW_forecast_error_memory.csv` — data
+- `reports/analysis/UUWW_hourly_archive.csv` — data
+- `reports/analysis/VHHH_daily_max_series.csv` — data
+- `reports/analysis/VHHH_hourly_archive.csv` — data
+- `reports/analysis/ZGSZ_daily_max_series.csv` — data
+- `reports/analysis/ZGSZ_forecast_error_memory.csv` — data
+- `reports/analysis/ZGSZ_hourly_archive.csv` — data
+- `reports/analysis/ZSPD_daily_max_series.csv` — data
+- `reports/analysis/ZSPD_forecast_error_memory.csv` — data
+- `reports/analysis/ZSPD_hourly_archive.csv` — data
+- `reports/analysis/active_trading_action_plan.csv` — data
+- `reports/analysis/active_trading_action_plan.md` — docs
+- `reports/analysis/active_trading_alert_timing.md` — docs
+- `reports/analysis/active_trading_status.md` — docs
+- `reports/analysis/active_trading_support_noise.md` — docs
+- `reports/analysis/active_trading_truth_alignment.csv` — data
+- `reports/analysis/active_trading_watchlist.md` — docs
+- `reports/analysis/alert_latency_audit.md` — docs
+- `reports/analysis/alert_state_recovery.md` — docs
+- `reports/analysis/alert_timing_contract.md` — docs
+- `reports/analysis/ankara_blockers.csv` — data
+- `reports/analysis/ankara_blockers.md` — docs
+- `reports/analysis/ankara_manual_pilot_decision.json` — config
+- `reports/analysis/ankara_manual_pilot_go_no_go_checklist.md` — docs
+- `reports/analysis/ankara_manual_pilot_risk_rules.csv` — data
+- `reports/analysis/ankara_manual_pilot_sizing_policy.md` — docs
+- `reports/analysis/ankara_mismatch_casebook.csv` — data
+- `reports/analysis/ankara_pilot_log.csv` — data
+- `reports/analysis/ankara_pilot_log_summary.md` — docs
+- `reports/analysis/ankara_pilot_log_template.md` — docs
+- `reports/analysis/ankara_pilot_promotion_gate.md` — docs
+- `reports/analysis/ankara_readiness_matrix.csv` — data
+- `reports/analysis/ankara_recent_ltac_archive_repair.md` — docs
+- `reports/analysis/ankara_settlement_contract.md` — docs
+- `reports/analysis/ankara_settlement_refresh_status.md` — docs
+- `reports/analysis/ankara_settlement_verification.csv` — data
+- `reports/analysis/ankara_settlement_verification.md` — docs
+- `reports/analysis/ankara_unified_readiness_passport.md` — docs
+- `reports/analysis/anomaly_guard_cases.csv` — data
+- `reports/analysis/anomaly_manipulation_guard.md` — docs
+- `reports/analysis/anti_upper_neighbor_audit.md` — docs
+- `reports/analysis/anti_upper_neighbor_audit_latest.json` — config
+- `reports/analysis/austin_local_shadow_refresh.md` — docs
+- `reports/analysis/austin_market_history_refresh.csv` — data
+- `reports/analysis/austin_market_history_refresh.md` — docs
+- `reports/analysis/austin_nearby_candidates.csv` — data
+- `reports/analysis/austin_readiness_passport.md` — docs
+- `reports/analysis/austin_shadow_journal.csv` — data
+- `reports/analysis/austin_shadow_journal.md` — docs
+- `reports/analysis/austin_shadow_upgrade_plan.csv` — data
+- `reports/analysis/austin_wu_web_settlement_probe.csv` — data
+- `reports/analysis/austin_wu_web_settlement_probe.md` — docs
+- `reports/analysis/autonomous_hardening_baseline_hashes.csv` — data
+- `reports/analysis/autonomous_hardening_baseline_healthcheck.txt` — other
+- `reports/analysis/autonomous_hardening_baseline_runtime_health.md` — docs
+- `reports/analysis/autonomous_hardening_execution_manifest.md` — docs
+- `reports/analysis/autonomous_hardening_guardrails_check.md` — docs
+- `reports/analysis/autonomous_hardening_morning_operator_summary.md` — docs
+- `reports/analysis/autonomous_hardening_postfix_healthcheck.txt` — other
+- `reports/analysis/autonomous_hardening_product_control_layer_run.json` — config
+- `reports/analysis/autonomous_hardening_source_reliability_run.json` — config
+- `reports/analysis/autonomous_product_hardening_night_tz.md` — docs
+- `reports/analysis/backtest_city_dashboard.csv` — data
+- `reports/analysis/backtest_closeout_accumulator.csv` — data
+- `reports/analysis/backtest_freshness_audit.md` — docs
+- `reports/analysis/backtest_guardrails.md` — docs
+- `reports/analysis/backtest_lineage_audit.csv` — data
+- `reports/analysis/backtest_operations_plan.md` — docs
+- `reports/analysis/backtest_promotion_criteria.csv` — data
+- `reports/analysis/backtest_runtime_guard.csv` — data
+- `reports/analysis/backtest_runtime_guard.md` — docs
+- `reports/analysis/backtest_support_audit.md` — docs
+- `reports/analysis/blocked_action_log.csv` — data
+- `reports/analysis/busan_market_history_refresh.csv` — data
+- `reports/analysis/busan_market_history_refresh.md` — docs
+- `reports/analysis/busan_nearby_candidates.csv` — data
+- `reports/analysis/busan_readiness_passport.md` — docs
+- `reports/analysis/busan_settlement_alignment.csv` — data
+- `reports/analysis/busan_shadow_journal.csv` — data
+- `reports/analysis/busan_shadow_journal.md` — docs
+- `reports/analysis/busan_shadow_upgrade_plan.csv` — data
+- `reports/analysis/busan_wu_iem_recent_comparison.csv` — data
+- `reports/analysis/busan_wu_web_settlement_probe.csv` — data
+- `reports/analysis/busan_wu_web_settlement_probe.md` — docs
+- `reports/analysis/cache_ttl_candidate_plan.md` — docs
+- `reports/analysis/canary_entry_conditions.md` — docs
+- `reports/analysis/card_before_after_examples.md` — docs
+- `reports/analysis/card_city_final_validation_matrix.csv` — data
+- `reports/analysis/card_city_validation_matrix.csv` — data
+- `reports/analysis/card_clarity_audit.md` — docs
+- `reports/analysis/card_confidence_wording_rules.md` — docs
+- `reports/analysis/card_conflict_rules.md` — docs
+- `reports/analysis/card_logic_conflict_matrix.csv` — data
+- `reports/analysis/card_placeholder_cleanup_rules.md` — docs
+- `reports/analysis/card_repetition_cleanup_matrix.csv` — data
+- `reports/analysis/card_signal_scoreboard.csv` — data
+- `reports/analysis/card_signal_scoreboard.md` — docs
+- `reports/analysis/card_signal_scoreboard_latest.json` — config
+- `reports/analysis/card_temperature_range_language.md` — docs
+- `reports/analysis/card_tone_confidence_rules.md` — docs
+- `reports/analysis/card_user_misread_risks.csv` — data
+- `reports/analysis/city_data_completeness_matrix.csv` — data
+- `reports/analysis/city_data_completeness_summary.md` — docs
+- `reports/analysis/city_edge_ranking.csv` — data
+- `reports/analysis/city_group_consistency.md` — docs
+- `reports/analysis/city_hist_pattern_map.md` — docs
+- `reports/analysis/city_maturity_report.csv` — data
+- `reports/analysis/city_maturity_report.json` — config
+- `reports/analysis/city_maturity_report.md` — docs
+- `reports/analysis/city_narrative_adaptation.md` — docs
+- `reports/analysis/city_promotion_matrix.csv` — data
+- `reports/analysis/city_promotion_review.csv` — data
+- `reports/analysis/city_promotion_review.json` — config
+- `reports/analysis/city_promotion_review.md` — docs
+- `reports/analysis/city_radar_today.json` — config
+- `reports/analysis/city_radar_today.md` — docs
+- `reports/analysis/city_reasoning_patterns.md` — docs
+- `reports/analysis/city_regime_reliability.csv` — data
+- `reports/analysis/city_settlement_passports.md` — docs
+- `reports/analysis/city_settlement_profile.csv` — data
+- `reports/analysis/city_status_matrix.csv` — data
+- `reports/analysis/city_temperature_logic_audit.csv` — data
+- `reports/analysis/city_temperature_logic_audit.md` — docs
+- `reports/analysis/city_trade_base_audit.csv` — data
+- `reports/analysis/city_trade_base_audit.md` — docs
+- `reports/analysis/city_upgrade_blockers.md` — docs
+- `reports/analysis/city_weather_profiles.md` — docs
+- `reports/analysis/clob_snapshot_integrity_audit.md` — docs
+- `reports/analysis/clob_snapshot_integrity_matrix.csv` — data
+- `reports/analysis/cloud_timing_cases.csv` — data
+- `reports/analysis/cloud_timing_layer.md` — docs
+- `reports/analysis/code_mess_inventory.md` — docs
+- `reports/analysis/codex_automation_inventory.json` — config
+- `reports/analysis/codex_automation_inventory.md` — docs
+- `reports/analysis/confidence_activation_readiness.csv` — data
+- `reports/analysis/confidence_calibration_activation_criteria.md` — docs
+- `reports/analysis/confidence_calibration_report.md` — docs
+- `reports/analysis/confidence_calibration_rollout_plan.md` — docs
+- `reports/analysis/confidence_calibration_summary.csv` — data
+- `reports/analysis/confidence_calibration_v3_preview.csv` — data
+- `reports/analysis/confidence_calibration_v3_preview.md` — docs
+- `reports/analysis/confidence_honesty_calibration.md` — docs
+- `reports/analysis/confidence_misfit_register.md` — docs
+- `reports/analysis/conservative_mode_policy.md` — docs
+- `reports/analysis/current_positioning_matrix.csv` — data
+- `reports/analysis/daily_operator_lesson_draft_2026-05-06.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-07.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-08.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-09.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-10.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-11.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-12.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-13.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-14.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-15.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-16.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-16_concise.md` — docs
+- `reports/analysis/daily_operator_lesson_draft_2026-05-18_concise.md` — docs
+- `reports/analysis/daily_report_ru_2026-05-08.md` — docs
+- `reports/analysis/dallas_local_shadow_refresh.md` — docs
+- `reports/analysis/dallas_market_history_refresh.csv` — data
+- `reports/analysis/dallas_market_history_refresh.md` — docs
+- `reports/analysis/dallas_nearby_candidates.csv` — data
+- `reports/analysis/dallas_readiness_passport.md` — docs
+- `reports/analysis/dallas_shadow_journal.csv` — data
+- `reports/analysis/dallas_shadow_journal.md` — docs
+- `reports/analysis/dallas_shadow_upgrade_plan.csv` — data
+- `reports/analysis/dallas_wu_web_settlement_probe.csv` — data
+- `reports/analysis/dallas_wu_web_settlement_probe.md` — docs
+- `reports/analysis/data_continuity_guard.md` — docs
+- `reports/analysis/data_pipeline_latency_matrix.csv` — data
+- `reports/analysis/data_retention_external_latest.json` — config
+- `reports/analysis/day_max_regression_cases.csv` — data
+- `reports/analysis/decision_gate_spec.md` — docs
+- `reports/analysis/decision_lab_output.csv` — data
+- `reports/analysis/decision_lab_report.md` — docs
+- `reports/analysis/decision_log.md` — docs
+- `reports/analysis/dewpoint_humidity_gate.md` — docs
+- `reports/analysis/do_not_touch_registry.csv` — data
+- `reports/analysis/do_not_touch_registry.md` — docs
+- `reports/analysis/ecmwf_ai_benchmark_spec.md` — docs
+- `reports/analysis/ecmwf_ai_integration_notes.md` — docs
+- `reports/analysis/ecmwf_ai_shadow_report.md` — docs
+- `reports/analysis/ecmwf_ai_station_matrix.csv` — data
+- `reports/analysis/ecmwf_ai_vs_internal_leadlag.md` — docs
+- `reports/analysis/ecmwf_aifs_ens_comparison.csv` — data
+- `reports/analysis/ecmwf_aifs_single_comparison.csv` — data
+- `reports/analysis/ecmwf_benchmark_deepening_spec.md` — docs
+- `reports/analysis/ecmwf_calibration_report.md` — docs
+- `reports/analysis/ecmwf_decision_usefulness_matrix.csv` — data
+- `reports/analysis/ecmwf_deepening_shadow_report.md` — docs
+- `reports/analysis/ecmwf_ens_coverage_report.csv` — data
+- `reports/analysis/ecmwf_leadlag_deep_dive.md` — docs
+- `reports/analysis/ecmwf_regime_scorecards.csv` — data
+- `reports/analysis/edge_hypothesis.md` — docs
+- `reports/analysis/edge_score_city_ranking.csv` — data
+- `reports/analysis/edge_score_v1.md` — docs
+- `reports/analysis/evidence_flywheel_status.md` — docs
+- `reports/analysis/evidence_maturity_roadmap.md` — docs
+- `reports/analysis/exact_bucket_reliability.csv` — data
+- `reports/analysis/exact_bucket_reliability.md` — docs
+- `reports/analysis/exact_bucket_reliability_latest.json` — config
+- `reports/analysis/external_benchmark_board.md` — docs
+- `reports/analysis/external_vendor_api_probe.csv` — data
+- `reports/analysis/external_vendor_api_probe.json` — config
+- `reports/analysis/external_vendor_api_probe.md` — docs
+- `reports/analysis/final_card_before_after_examples.md` — docs
+- `reports/analysis/final_card_cleanup_report.md` — docs
+- `reports/analysis/final_card_flow.md` — docs
+- `reports/analysis/final_card_flow_matrix.csv` — data
+- `reports/analysis/fix_next_cities_evidence.md` — docs
+- `reports/analysis/fix_next_cities_latency.csv` — data
+- `reports/analysis/fix_next_city_actions.md` — docs
+- `reports/analysis/fix_next_city_transitions.md` — docs
+- `reports/analysis/freshness_sla_spec.md` — docs
+- `reports/analysis/global_card_audit_report.md` — docs
+- `reports/analysis/hard_max_alert_alignment.md` — docs
+- `reports/analysis/hard_max_alert_cases.csv` — data
+- `reports/analysis/historical_hint_calibration.md` — docs
+- `reports/analysis/historical_hint_cases.csv` — data
+- `reports/analysis/hong_kong_hko_hka_source_comparison.csv` — data
+- `reports/analysis/hong_kong_local_shadow_refresh.md` — docs
+- `reports/analysis/hong_kong_market_history_refresh.csv` — data
+- `reports/analysis/hong_kong_market_history_refresh.md` — docs
+- `reports/analysis/hong_kong_nearby_candidates.csv` — data
+- `reports/analysis/hong_kong_readiness_passport.md` — docs
+- `reports/analysis/hong_kong_shadow_journal.csv` — data
+- `reports/analysis/hong_kong_shadow_journal.md` — docs
+- `reports/analysis/hong_kong_shadow_upgrade_plan.csv` — data
+- `reports/analysis/hong_kong_source_audit.md` — docs
+- `reports/analysis/hot_market_alert_design.md` — docs
+- `reports/analysis/hot_market_city_map.csv` — data
+- `reports/analysis/iem_asos_archive_audit.csv` — data
+- `reports/analysis/iem_asos_archive_audit.md` — docs
+- `reports/analysis/iem_asos_auto_merge_report.csv` — data
+- `reports/analysis/iem_asos_auto_merge_report.md` — docs
+- `reports/analysis/iem_asos_backfill_plan.csv` — data
+- `reports/analysis/iem_asos_dry_run_daily_merge_plan.csv` — data
+- `reports/analysis/iem_asos_dry_run_hourly_merge_plan.csv` — data
+- `reports/analysis/iem_asos_dry_run_merge_plan.md` — docs
+- `reports/analysis/iem_asos_false_data_guard.csv` — data
+- `reports/analysis/iem_asos_false_data_guard.md` — docs
+- `reports/analysis/iem_asos_fetch_manifest.csv` — data
+- `reports/analysis/iem_asos_fetch_manifest.md` — docs
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-10.csv` — data
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12.csv` — data
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12.md` — docs
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12_exec.csv` — data
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12_exec.md` — docs
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12_exec_all.csv` — data
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12_exec_all.md` — docs
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12_may_dry.csv` — data
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12_may_dry.md` — docs
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12_may_exec.csv` — data
+- `reports/analysis/iem_asos_fetch_manifest_2026-05-12_may_exec.md` — docs
+- `reports/analysis/iem_asos_materialize_summary.csv` — data
+- `reports/analysis/iem_asos_materialize_summary.md` — docs
+- `reports/analysis/iem_asos_merge_candidate_daily.csv` — data
+- `reports/analysis/iem_asos_review_items.csv` — data
+- `reports/analysis/iem_asos_review_items.md` — docs
+- `reports/analysis/iem_asos_shadow_compare.csv` — data
+- `reports/analysis/iem_asos_shadow_compare.md` — docs
+- `reports/analysis/iem_asos_shadow_daily_preview.csv` — data
+- `reports/analysis/iem_asos_shadow_hourly_preview.csv` — data
+- `reports/analysis/incident_noaa_metar_root_cause.md` — docs
+- `reports/analysis/incident_noaa_metar_timeline.csv` — data
+- `reports/analysis/istanbul_archive_quality_summary.md` — docs
+- `reports/analysis/istanbul_archive_readiness.md` — docs
+- `reports/analysis/istanbul_daily_max_series.csv` — data
+- `reports/analysis/istanbul_hourly_archive.csv` — data
+- `reports/analysis/istanbul_model_calibration.csv` — data
+- `reports/analysis/istanbul_model_calibration_readiness.md` — docs
+- `reports/analysis/istanbul_model_calibration_summary.md` — docs
+- `reports/analysis/istanbul_model_corrections.csv` — data
+- `reports/analysis/istanbul_model_decision.md` — docs
+- `reports/analysis/istanbul_role_decision.md` — docs
+- `reports/analysis/istanbul_settlement_notes.md` — docs
+- `reports/analysis/istanbul_tmin_archive.csv` — data
+- `reports/analysis/laddering_cases.md` — docs
+- `reports/analysis/late_day_bias_review.md` — docs
+- `reports/analysis/lead_lag_market_edge_study.md` — docs
+- `reports/analysis/live_trade_autopsy.json` — config
+- `reports/analysis/live_trade_autopsy.md` — docs
+- `reports/analysis/llbg_alert_lag_metrics.csv` — data
+- `reports/analysis/llbg_boundary_day_review.md` — docs
+- `reports/analysis/llbg_bucket_policy.md` — docs
+- `reports/analysis/llbg_consensus_benchmark.csv` — data
+- `reports/analysis/llbg_consensus_benchmark.md` — docs
+- `reports/analysis/llbg_consensus_recommendation.md` — docs
+- `reports/analysis/llbg_current_gate_status.md` — docs
+- `reports/analysis/llbg_daily_max_reconstruction.csv` — data
+- `reports/analysis/llbg_divergence_map.md` — docs
+- `reports/analysis/llbg_drift_check.csv` — data
+- `reports/analysis/llbg_hourly_archive.csv` — data
+- `reports/analysis/llbg_hourly_archive_notes.md` — docs
+- `reports/analysis/llbg_layer_scorecard.csv` — data
+- `reports/analysis/llbg_max_timeline.csv` — data
+- `reports/analysis/llbg_model_comparison.md` — docs
+- `reports/analysis/llbg_operational_recommendation.md` — docs
+- `reports/analysis/llbg_peak_timing_compare.csv` — data
+- `reports/analysis/llbg_policy_recommendation.md` — docs
+- `reports/analysis/llbg_promotion_boundary_check.md` — docs
+- `reports/analysis/llbg_quality_summary.md` — docs
+- `reports/analysis/llbg_rollout_decision.json` — config
+- `reports/analysis/llbg_rollout_gates.csv` — data
+- `reports/analysis/llbg_rollout_plan.md` — docs
+- `reports/analysis/llbg_rollout_risks.md` — docs
+- `reports/analysis/llbg_rollout_summary.md` — docs
+- `reports/analysis/llbg_settlement_crosscheck.csv` — data
+- `reports/analysis/llbg_shadow_calibration.csv` — data
+- `reports/analysis/llbg_source_map.md` — docs
+- `reports/analysis/llbg_source_reliability_report.md` — docs
+- `reports/analysis/llbg_source_reliability_scores.csv` — data
+- `reports/analysis/llbg_timing_audit.md` — docs
+- `reports/analysis/llbg_timing_recommendation.md` — docs
+- `reports/analysis/local_project_structure_audit.csv` — data
+- `reports/analysis/local_project_structure_audit.md` — docs
+- `reports/analysis/local_storage_repair_20260512.md` — docs
+- `reports/analysis/london` — other
+- `reports/analysis/london_archive_quality_summary.md` — docs
+- `reports/analysis/london_archive_readiness.md` — docs
+- `reports/analysis/london_bucket_policy.md` — docs
+- `reports/analysis/london_bucket_policy_cases.csv` — data
+- `reports/analysis/london_bucket_settlement_recommendation.md` — docs
+- `reports/analysis/london_daily_max_notes.md` — docs
+- `reports/analysis/london_daily_max_reconstruction.csv` — data
+- `reports/analysis/london_daily_max_series.csv` — data
+- `reports/analysis/london_dual_temperature_archive.csv` — data
+- `reports/analysis/london_dual_temperature_decision.json` — config
+- `reports/analysis/london_dual_temperature_operator_plan.md` — docs
+- `reports/analysis/london_dual_temperature_quality.md` — docs
+- `reports/analysis/london_dual_temperature_settlement_status.md` — docs
+- `reports/analysis/london_error_register.md` — docs
+- `reports/analysis/london_hourly_archive.csv` — data
+- `reports/analysis/london_hourly_archive_notes.md` — docs
+- `reports/analysis/london_market_readiness.md` — docs
+- `reports/analysis/london_mismatch_casebook.csv` — data
+- `reports/analysis/london_operational_watch.csv` — data
+- `reports/analysis/london_operational_watch.md` — docs
+- `reports/analysis/london_promotion_gate.md` — docs
+- `reports/analysis/london_root_cause_investigation.csv` — data
+- `reports/analysis/london_root_cause_investigation.md` — docs
+- `reports/analysis/london_settlement_crosscheck.csv` — data
+- `reports/analysis/london_settlement_crosscheck.md` — docs
+- `reports/analysis/london_settlement_gate_completion.md` — docs
+- `reports/analysis/london_source_snapshot.md` — docs
+- `reports/analysis/london_station_candidate_comparison.csv` — data
+- `reports/analysis/london_tmax_tmin_logic_guardrails.md` — docs
+- `reports/analysis/london_tmax_tmin_new_sources_roadmap.md` — docs
+- `reports/analysis/london_tmin_daily_series.csv` — data
+- `reports/analysis/london_trading_gate_decision.md` — docs
+- `reports/analysis/london_truth_path_actions.md` — docs
+- `reports/analysis/london_truth_path_cases.csv` — data
+- `reports/analysis/london_truth_path_root_cause.md` — docs
+- `reports/analysis/london_truth_path_timeline_2026-04-22.csv` — data
+- `reports/analysis/london_truth_path_timeline_2026-04-23.csv` — data
+- `reports/analysis/los_angeles_local_shadow_refresh.md` — docs
+- `reports/analysis/los_angeles_market_history_refresh.csv` — data
+- `reports/analysis/los_angeles_market_history_refresh.md` — docs
+- `reports/analysis/los_angeles_nearby_candidates.csv` — data
+- `reports/analysis/los_angeles_readiness_passport.md` — docs
+- `reports/analysis/los_angeles_shadow_journal.csv` — data
+- `reports/analysis/los_angeles_shadow_journal.md` — docs
+- `reports/analysis/los_angeles_shadow_upgrade_plan.csv` — data
+- `reports/analysis/los_angeles_wu_web_settlement_probe.csv` — data
+- `reports/analysis/los_angeles_wu_web_settlement_probe.md` — docs
+- `reports/analysis/ltac_ablation_study.md` — docs
+- `reports/analysis/ltac_analog_days_report.md` — docs
+- `reports/analysis/ltac_benchmark_report.md` — docs
+- `reports/analysis/ltac_bias_report.md` — docs
+- `reports/analysis/ltac_day_type_report.md` — docs
+- `reports/analysis/ltac_enrichment_before_after.md` — docs
+- `reports/analysis/ltac_enrichment_candidates_report.md` — docs
+- `reports/analysis/ltac_enrichment_keep_drop.md` — docs
+- `reports/analysis/ltac_error_taxonomy_report.md` — docs
+- `reports/analysis/ltac_feature_analysis_update.md` — docs
+- `reports/analysis/ltac_feature_interaction_report.md` — docs
+- `reports/analysis/ltac_forecast_calibration_report.md` — docs
+- `reports/analysis/ltac_forecast_stability_report.md` — docs
+- `reports/analysis/ltac_interval_calibration.md` — docs
+- `reports/analysis/ltac_intraday_rolling_evaluation.md` — docs
+- `reports/analysis/ltac_live_backtest_consistency.md` — docs
+- `reports/analysis/ltac_model_14_comparison.md` — docs
+- `reports/analysis/ltac_model_comparison.md` — docs
+- `reports/analysis/ltac_postnoon_peak_evaluation.md` — docs
+- `reports/analysis/ltac_revision_quality_report.md` — docs
+- `reports/analysis/market_edge_city_regime_matrix.csv` — data
+- `reports/analysis/market_edge_five_minute_windows.csv` — data
+- `reports/analysis/market_edge_timeline.csv` — data
+- `reports/analysis/market_evidence_factory.md` — docs
+- `reports/analysis/market_evidence_factory_audit.md` — docs
+- `reports/analysis/market_evidence_snapshot.csv` — data
+- `reports/analysis/market_reaction_analysis.md` — docs
+- `reports/analysis/market_repricing_timeline.csv` — data
+- `reports/analysis/market_resolution_incident_2026-04-22.md` — docs
+- `reports/analysis/metar_fallback_logic_patch.md` — docs
+- `reports/analysis/metar_forced_failover_report.md` — docs
+- `reports/analysis/metar_forced_failover_result.json` — config
+- `reports/analysis/micro_live_closeout_resolver.json` — config
+- `reports/analysis/micro_live_closeout_resolver.md` — docs
+- `reports/analysis/milan_local_shadow_refresh.md` — docs
+- `reports/analysis/milan_market_history_refresh.csv` — data
+- `reports/analysis/milan_market_history_refresh.md` — docs
+- `reports/analysis/milan_nearby_candidates.csv` — data
+- `reports/analysis/milan_readiness_passport.md` — docs
+- `reports/analysis/milan_shadow_journal.csv` — data
+- `reports/analysis/milan_shadow_journal.md` — docs
+- `reports/analysis/milan_shadow_upgrade_plan.csv` — data
+- `reports/analysis/milan_wu_web_settlement_probe.csv` — data
+- `reports/analysis/milan_wu_web_settlement_probe.md` — docs
+- `reports/analysis/mismatch_registry_v2.md` — docs
+- `reports/analysis/missing_learning_fields.md` — docs
+- `reports/analysis/model_agreement_audit.md` — docs
+- `reports/analysis/model_blending_cases.csv` — data
+- `reports/analysis/model_blending_city_matrix.csv` — data
+- `reports/analysis/model_blending_lab.md` — docs
+- `reports/analysis/model_blending_rollout_recommendation.md` — docs
+- `reports/analysis/model_blending_shadow_audit.md` — docs
+- `reports/analysis/model_blending_walkforward.csv` — data
+- `reports/analysis/model_blending_walkforward.md` — docs
+- `reports/analysis/model_blending_walkforward_scorecard.csv` — data
+- `reports/analysis/model_layer_review.md` — docs
+- `reports/analysis/model_signal_layer.csv` — data
+- `reports/analysis/model_signal_layer.md` — docs
+- `reports/analysis/model_vs_reality_coverage.csv` — data
+- `reports/analysis/model_weights_recalibration_2026-05-12.json` — config
+- `reports/analysis/model_weights_recalibration_latest.json` — config
+- `reports/analysis/model_weights_recalibration_shadow_latest.json` — config
+- `reports/analysis/model_weights_shadow.json` — config
+- `reports/analysis/moisture_gate_cases.csv` — data
+- `reports/analysis/monetization_activation_plan.md` — docs
+- `reports/analysis/monetization_evidence_status.md` — docs
+- `reports/analysis/morning_exec_summary.md` — docs
+- `reports/analysis/moscow_archive_gap_audit.csv` — data
+- `reports/analysis/moscow_archive_gap_audit.md` — docs
+- `reports/analysis/moscow_archive_quality_summary.md` — docs
+- `reports/analysis/moscow_archive_readiness.md` — docs
+- `reports/analysis/moscow_backfill_candidate_eval.csv` — data
+- `reports/analysis/moscow_backfill_plan.csv` — data
+- `reports/analysis/moscow_backfill_plan.md` — docs
+- `reports/analysis/moscow_backfill_quality.md` — docs
+- `reports/analysis/moscow_backfilled_archive_shadow.csv` — data
+- `reports/analysis/moscow_daily_max_notes.md` — docs
+- `reports/analysis/moscow_daily_max_series.csv` — data
+- `reports/analysis/moscow_hourly_archive.csv` — data
+- `reports/analysis/moscow_hourly_archive_notes.md` — docs
+- `reports/analysis/moscow_live_archive_status.csv` — data
+- `reports/analysis/moscow_live_archive_status.md` — docs
+- `reports/analysis/moscow_readiness_update.md` — docs
+- `reports/analysis/moscow_role_decision_lite.md` — docs
+- `reports/analysis/moscow_seasonal_calibration.md` — docs
+- `reports/analysis/moscow_shadow_calibration.csv` — data
+- `reports/analysis/moscow_shadow_calibration_summary.md` — docs
+- `reports/analysis/moscow_source_snapshot.md` — docs
+- `reports/analysis/moscow_timing_lite_summary.md` — docs
+- `reports/analysis/narrative_card_before_after.md` — docs
+- `reports/analysis/narrative_card_system.md` — docs
+- `reports/analysis/narrative_card_templates.md` — docs
+- `reports/analysis/network_city_readiness_matrix.csv` — data
+- `reports/analysis/network_city_readiness_summary.md` — docs
+- `reports/analysis/network_guardrails_check.csv` — data
+- `reports/analysis/network_guardrails_check.md` — docs
+- `reports/analysis/network_health_summary.md` — docs
+- `reports/analysis/network_readiness_execution_manifest.md` — docs
+- `reports/analysis/network_readiness_final_operator_summary.md` — docs
+- `reports/analysis/network_repair_v3_guardrails.csv` — data
+- `reports/analysis/network_repair_v3_status_matrix.csv` — data
+- `reports/analysis/network_repair_v3_summary.md` — docs
+- `reports/analysis/network_trading_readiness_ladder.csv` — data
+- `reports/analysis/network_trading_readiness_ladder.md` — docs
+- `reports/analysis/night_autopilot_charter.md` — docs
+- `reports/analysis/night_low_temperature_market_analysis.md` — docs
+- `reports/analysis/night_min_truth_floor_design.md` — docs
+- `reports/analysis/night_paris_low_temperature_plan.md` — docs
+- `reports/analysis/night_paris_shadow_baseline.csv` — data
+- `reports/analysis/night_paris_variable_matrix.csv` — data
+- `reports/analysis/nightly_action_map.csv` — data
+- `reports/analysis/nightly_alert_timing.md` — docs
+- `reports/analysis/nightly_artifact_integrity_check.csv` — data
+- `reports/analysis/nightly_cases.csv` — data
+- `reports/analysis/nightly_integration_changelog.md` — docs
+- `reports/analysis/nightly_latency_audit.md` — docs
+- `reports/analysis/nightly_package_run_report.md` — docs
+- `reports/analysis/nightly_support_noise.md` — docs
+- `reports/analysis/nightly_system_summary.md` — docs
+- `reports/analysis/nightly_temperature_quality_report.md` — docs
+- `reports/analysis/nightly_truth_divergence.md` — docs
+- `reports/analysis/nightly_weather_edge_brief.md` — docs
+- `reports/analysis/nyc_local_shadow_refresh.md` — docs
+- `reports/analysis/nyc_market_history_refresh.csv` — data
+- `reports/analysis/nyc_market_history_refresh.md` — docs
+- `reports/analysis/nyc_nearby_candidates.csv` — data
+- `reports/analysis/nyc_readiness_passport.md` — docs
+- `reports/analysis/nyc_shadow_journal.csv` — data
+- `reports/analysis/nyc_shadow_journal.md` — docs
+- `reports/analysis/nyc_shadow_upgrade_plan.csv` — data
+- `reports/analysis/nyc_wu_web_settlement_probe.csv` — data
+- `reports/analysis/nyc_wu_web_settlement_probe.md` — docs
+- `reports/analysis/odds_reliability_audit.md` — docs
+- `reports/analysis/operator_brief_style_guide.md` — docs
+- `reports/analysis/operator_city_panel.csv` — data
+- `reports/analysis/operator_console_daily_summary.md` — docs
+- `reports/analysis/operator_daily_market_report.md` — docs
+- `reports/analysis/operator_daily_market_report_latest.json` — config
+- `reports/analysis/operator_dashboard_spec.md` — docs
+- `reports/analysis/operator_lesson_2026-05-15_hko_tokyo.md` — docs
+- `reports/analysis/operator_lesson_casebook.json` — config
+- `reports/analysis/operator_lesson_casebook.md` — docs
+- `reports/analysis/operator_priority_queue.md` — docs
+- `reports/analysis/operator_recommendation_surface.md` — docs
+- `reports/analysis/p0_city_dossiers.md` — docs
+- `reports/analysis/p0_city_priority_table.csv` — data
+- `reports/analysis/p0_nowcast_verification_report.md` — docs
+- `reports/analysis/p0_nowcast_verification_summary.csv` — data
+- `reports/analysis/paris_dual_readiness_matrix.csv` — data
+- `reports/analysis/paris_dual_readiness_passport.md` — docs
+- `reports/analysis/paris_lfpb_archive_build_notes.md` — docs
+- `reports/analysis/paris_lfpb_archive_quality.md` — docs
+- `reports/analysis/paris_lfpb_hourly_archive_full.csv` — data
+- `reports/analysis/paris_lfpg_hourly_archive.csv` — data
+- `reports/analysis/paris_model_calibration_comparison.md` — docs
+- `reports/analysis/paris_night_type_classification.csv` — data
+- `reports/analysis/paris_night_type_stats.md` — docs
+- `reports/analysis/paris_radiation_cooling_stats.csv` — data
+- `reports/analysis/paris_settlement_progress.md` — docs
+- `reports/analysis/paris_station_delta_lfpg_vs_lfpb.md` — docs
+- `reports/analysis/paris_tmax_bucket_mapping.md` — docs
+- `reports/analysis/paris_tmax_daily_series.csv` — data
+- `reports/analysis/paris_tmax_day_regime_classification.csv` — data
+- `reports/analysis/paris_tmax_model_calibration.csv` — data
+- `reports/analysis/paris_tmax_model_calibration_summary.md` — docs
+- `reports/analysis/paris_tmax_regime_stats.md` — docs
+- `reports/analysis/paris_tmax_seasonal_stats.md` — docs
+- `reports/analysis/paris_tmax_settlement_contract.md` — docs
+- `reports/analysis/paris_tmax_settlement_router.csv` — data
+- `reports/analysis/paris_tmax_settlement_router.md` — docs
+- `reports/analysis/paris_tmax_settlement_verification.csv` — data
+- `reports/analysis/paris_tmax_source_aligned_daily_series.csv` — data
+- `reports/analysis/paris_tmax_source_aware_model_calibration.csv` — data
+- `reports/analysis/paris_tmax_source_aware_model_calibration.md` — docs
+- `reports/analysis/paris_tmax_station_switch_cases.csv` — data
+- `reports/analysis/paris_tmin_archive.csv` — data
+- `reports/analysis/paris_tmin_archive_extended.csv` — data
+- `reports/analysis/paris_tmin_archive_notes.md` — docs
+- `reports/analysis/paris_tmin_archive_quality.md` — docs
+- `reports/analysis/paris_tmin_bucket_analysis.md` — docs
+- `reports/analysis/paris_tmin_closeout_log.csv` — data
+- `reports/analysis/paris_tmin_current_market_edge.md` — docs
+- `reports/analysis/paris_tmin_ecmwf_calibration.csv` — data
+- `reports/analysis/paris_tmin_edge_patterns.md` — docs
+- `reports/analysis/paris_tmin_evidence_refresh_status.md` — docs
+- `reports/analysis/paris_tmin_gfs_calibration.csv` — data
+- `reports/analysis/paris_tmin_market_bias_analysis.md` — docs
+- `reports/analysis/paris_tmin_market_bias_profile.csv` — data
+- `reports/analysis/paris_tmin_market_bias_summary.md` — docs
+- `reports/analysis/paris_tmin_market_history.csv` — data
+- `reports/analysis/paris_tmin_market_odds_history.csv` — data
+- `reports/analysis/paris_tmin_model_calibration.csv` — data
+- `reports/analysis/paris_tmin_model_calibration_extended.md` — docs
+- `reports/analysis/paris_tmin_model_calibration_matrix.csv` — data
+- `reports/analysis/paris_tmin_model_calibration_summary.md` — docs
+- `reports/analysis/paris_tmin_model_corrections.csv` — data
+- `reports/analysis/paris_tmin_model_decision.md` — docs
+- `reports/analysis/paris_tmin_monitoring_loop.md` — docs
+- `reports/analysis/paris_tmin_night_type_monthly_stats.csv` — data
+- `reports/analysis/paris_tmin_nightly_log.csv` — data
+- `reports/analysis/paris_tmin_operational_verdict.md` — docs
+- `reports/analysis/paris_tmin_rcp_seasonal_stats.md` — docs
+- `reports/analysis/paris_tmin_seasonal_calibration.md` — docs
+- `reports/analysis/paris_tmin_settlement_contract.md` — docs
+- `reports/analysis/paris_tmin_settlement_verdict.md` — docs
+- `reports/analysis/paris_tmin_settlement_verification.csv` — data
+- `reports/analysis/paris_tmin_trading_rules_v1.md` — docs
+- `reports/analysis/paris_tmin_trading_rules_v2.md` — docs
+- `reports/analysis/paris_uhi_delta_notes.md` — docs
+- `reports/analysis/peak_timing_chain_comparison.csv` — data
+- `reports/analysis/peak_timing_root_cause.md` — docs
+- `reports/analysis/peak_timing_root_cause_note.md` — docs
+- `reports/analysis/peak_timing_station_comparison.csv` — data
+- `reports/analysis/peak_timing_station_traces.md` — docs
+- `reports/analysis/peak_timing_trace_efhk.csv` — data
+- `reports/analysis/peak_timing_trace_lfpg.csv` — data
+- `reports/analysis/peak_timing_trace_ltfm.csv` — data
+- `reports/analysis/peak_timing_trace_uuww.csv` — data
+- `reports/analysis/peak_timing_verification_report.md` — docs
+- `reports/analysis/peak_timing_verification_summary.csv` — data
+- `reports/analysis/policy_gate_report.md` — docs
+- `reports/analysis/polymarket_readiness_framework.md` — docs
+- `reports/analysis/polymarket_weather_whales_2026_05_12.json` — config
+- `reports/analysis/polymarket_weather_whales_2026_05_12.md` — docs
+- `reports/analysis/polymeteo_2_0_anti_bad_yes_performance.json` — config
+- `reports/analysis/polymeteo_2_0_anti_bad_yes_performance.md` — docs
+- `reports/analysis/polymeteo_2_0_auto_bot.json` — config
+- `reports/analysis/polymeteo_2_0_auto_paper_executor.json` — config
+- `reports/analysis/polymeteo_2_0_bma_lite_weights.csv` — data
+- `reports/analysis/polymeteo_2_0_bma_lite_weights.json` — config
+- `reports/analysis/polymeteo_2_0_bma_lite_weights.md` — docs
+- `reports/analysis/polymeteo_2_0_bucket_probabilities_shadow.csv` — data
+- `reports/analysis/polymeteo_2_0_bucket_probabilities_shadow.json` — config
+- `reports/analysis/polymeteo_2_0_bucket_probabilities_shadow.md` — docs
+- `reports/analysis/polymeteo_2_0_city_trust_radar.json` — config
+- `reports/analysis/polymeteo_2_0_city_trust_radar.md` — docs
+- `reports/analysis/polymeteo_2_0_daily_shortlist.json` — config
+- `reports/analysis/polymeteo_2_0_daily_shortlist.md` — docs
+- `reports/analysis/polymeteo_2_0_edge_scoreboard.csv` — data
+- `reports/analysis/polymeteo_2_0_edge_scoreboard.json` — config
+- `reports/analysis/polymeteo_2_0_edge_scoreboard.md` — docs
+- `reports/analysis/polymeteo_2_0_edge_shadow.csv` — data
+- `reports/analysis/polymeteo_2_0_edge_shadow.json` — config
+- `reports/analysis/polymeteo_2_0_edge_shadow.md` — docs
+- `reports/analysis/polymeteo_2_0_ensemble_registry.csv` — data
+- `reports/analysis/polymeteo_2_0_ensemble_registry.json` — config
+- `reports/analysis/polymeteo_2_0_ensemble_registry.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_bias_correction.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_bias_correction.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_bias_correction.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_bias_matrix.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_bias_matrix.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_conda_gefs6_fxx72_allcities.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_conda_gefs6_fxx72_allcities.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_conda_gefs6_fxx72_allcities.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_conda_gfs_fxx72_allcities.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_conda_gfs_fxx72_allcities.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_conda_gfs_fxx72_allcities.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_latest.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_latest.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_latest.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_historical_backfill.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_model_compare.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_model_compare.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_model_compare.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_model_compare_gfs_vs_gefs6_fxx72_allcities.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_model_compare_gfs_vs_gefs6_fxx72_allcities.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_model_compare_gfs_vs_gefs6_fxx72_allcities.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard_conda_gefs6_fxx72_allcities.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard_conda_gefs6_fxx72_allcities.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard_conda_gefs6_fxx72_allcities.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard_conda_gfs_fxx72_allcities.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard_conda_gfs_fxx72_allcities.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_probability_scoreboard_conda_gfs_fxx72_allcities.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_probe_latest.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_probe_latest.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_probe_latest.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_risk_filter.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_risk_filter.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_t_window_scoreboard.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_t_window_scoreboard.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_t_window_scoreboard.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_fxx72_allcities.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_fxx72_allcities.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_fxx72_allcities.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_fxx72_ltac.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_fxx72_ltac.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_fxx72_ltac.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_gefs6_fxx72_allcities.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_gefs6_fxx72_allcities.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_gefs6_fxx72_allcities.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_probe.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_probe.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_conda_probe.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_latest.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_latest.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_tmax_shadow_latest.md` — docs
+- `reports/analysis/polymeteo_2_0_herbie_trust_table.csv` — data
+- `reports/analysis/polymeteo_2_0_herbie_trust_table.json` — config
+- `reports/analysis/polymeteo_2_0_herbie_trust_table.md` — docs
+- `reports/analysis/polymeteo_2_0_historical_no_avoid_miner.json` — config
+- `reports/analysis/polymeteo_2_0_historical_no_avoid_miner.md` — docs
+- `reports/analysis/polymeteo_2_0_historical_no_avoid_validation.json` — config
+- `reports/analysis/polymeteo_2_0_historical_no_avoid_validation.md` — docs
+- `reports/analysis/polymeteo_2_0_historical_replay_latest.csv` — data
+- `reports/analysis/polymeteo_2_0_historical_replay_latest.json` — config
+- `reports/analysis/polymeteo_2_0_historical_replay_latest.md` — docs
+- `reports/analysis/polymeteo_2_0_intraday_auto_live_run.json` — config
+- `reports/analysis/polymeteo_2_0_intraday_auto_live_run.md` — docs
+- `reports/analysis/polymeteo_2_0_intraday_auto_paper_run.json` — config
+- `reports/analysis/polymeteo_2_0_intraday_auto_paper_run.md` — docs
+- `reports/analysis/polymeteo_2_0_micro_live_replay.json` — config
+- `reports/analysis/polymeteo_2_0_micro_live_replay.md` — docs
+- `reports/analysis/polymeteo_2_0_model_readiness.csv` — data
+- `reports/analysis/polymeteo_2_0_model_readiness.json` — config
+- `reports/analysis/polymeteo_2_0_model_readiness.md` — docs
+- `reports/analysis/polymeteo_2_0_morning_strategy_risk_report.json` — config
+- `reports/analysis/polymeteo_2_0_morning_strategy_risk_report.md` — docs
+- `reports/analysis/polymeteo_2_0_no_avoid_candidate_history.json` — config
+- `reports/analysis/polymeteo_2_0_no_avoid_candidate_history.md` — docs
+- `reports/analysis/polymeteo_2_0_no_avoid_closeout.json` — config
+- `reports/analysis/polymeteo_2_0_no_avoid_closeout.md` — docs
+- `reports/analysis/polymeteo_2_0_no_avoid_regime_repetition.json` — config
+- `reports/analysis/polymeteo_2_0_no_avoid_regime_repetition.md` — docs
+- `reports/analysis/polymeteo_2_0_no_avoid_replay.json` — config
+- `reports/analysis/polymeteo_2_0_no_avoid_replay.md` — docs
+- `reports/analysis/polymeteo_2_0_no_case_studies.json` — config
+- `reports/analysis/polymeteo_2_0_no_case_studies.md` — docs
+- `reports/analysis/polymeteo_2_0_no_strategy_replay.json` — config
+- `reports/analysis/polymeteo_2_0_no_strategy_replay.md` — docs
+- `reports/analysis/polymeteo_2_0_strategy_branch_report.json` — config
+- `reports/analysis/polymeteo_2_0_strategy_branch_report.md` — docs
+- `reports/analysis/polymeteo_2_0_strategy_risk_consistency.json` — config
+- `reports/analysis/polymeteo_2_0_strategy_risk_consistency.md` — docs
+- `reports/analysis/polymeteo_2_0_strategy_risk_nightly_run.json` — config
+- `reports/analysis/polymeteo_2_0_strategy_risk_nightly_run.md` — docs
+- `reports/analysis/polymeteo_2_0_strategy_scoreboard.json` — config
+- `reports/analysis/polymeteo_2_0_strategy_scoreboard.md` — docs
+- `reports/analysis/polymeteo_2_0_today_desk_replay.json` — config
+- `reports/analysis/polymeteo_2_0_today_desk_replay.md` — docs
+- `reports/analysis/polymeteo_2_0_today_strategy_desk.json` — config
+- `reports/analysis/polymeteo_2_0_today_strategy_desk.md` — docs
+- `reports/analysis/polymeteo_2_0_tooling_readiness.csv` — data
+- `reports/analysis/polymeteo_2_0_tooling_readiness.json` — config
+- `reports/analysis/polymeteo_2_0_tooling_readiness.md` — docs
+- `reports/analysis/polymeteo_2_0_warming_speed_city_matrix.csv` — data
+- `reports/analysis/polymeteo_2_0_warming_speed_daily.csv` — data
+- `reports/analysis/polymeteo_2_0_warming_speed_research.json` — config
+- `reports/analysis/polymeteo_2_0_warming_speed_research.md` — docs
+- `reports/analysis/polymeteo_2_0_weatherbot_integration_closeout.json` — config
+- `reports/analysis/polymeteo_2_0_weatherbot_integration_closeout.md` — docs
+- `reports/analysis/polymeteo_2_0_weatherbot_integration_shadow.json` — config
+- `reports/analysis/polymeteo_2_0_weatherbot_integration_shadow.md` — docs
+- `reports/analysis/polymeteo_2_0_yes_ladder_candidates.json` — config
+- `reports/analysis/polymeteo_2_0_yes_ladder_candidates.md` — docs
+- `reports/analysis/polymeteo_2_0_yes_lr_radar.json` — config
+- `reports/analysis/polymeteo_2_0_yes_lr_radar.md` — docs
+- `reports/analysis/polymeteo_2_0_yes_lr_replay.csv` — data
+- `reports/analysis/polymeteo_2_0_yes_lr_replay.json` — config
+- `reports/analysis/polymeteo_2_0_yes_lr_replay.md` — docs
+- `reports/analysis/polymeteo_autonomous_status.json` — config
+- `reports/analysis/polymeteo_autonomous_status.md` — docs
+- `reports/analysis/polymeteo_backtest_aggregate_metrics.csv` — data
+- `reports/analysis/polymeteo_backtest_failure_cases.csv` — data
+- `reports/analysis/polymeteo_backtest_post_analysis.md` — docs
+- `reports/analysis/polymeteo_bias_decomposition.csv` — data
+- `reports/analysis/polymeteo_bias_decomposition.md` — docs
+- `reports/analysis/polymeteo_city_confidence_analysis.md` — docs
+- `reports/analysis/polymeteo_city_confidence_buckets.csv` — data
+- `reports/analysis/polymeteo_city_confidence_summary.csv` — data
+- `reports/analysis/polymeteo_city_decision_grade.md` — docs
+- `reports/analysis/polymeteo_city_decision_grade_ci.csv` — data
+- `reports/analysis/polymeteo_city_decision_grade_summary.csv` — data
+- `reports/analysis/polymeteo_city_disposition_table.csv` — data
+- `reports/analysis/polymeteo_city_error_typology.csv` — data
+- `reports/analysis/polymeteo_city_error_typology.md` — docs
+- `reports/analysis/polymeteo_city_quality_analysis.md` — docs
+- `reports/analysis/polymeteo_city_quality_segments.csv` — data
+- `reports/analysis/polymeteo_city_quality_summary.csv` — data
+- `reports/analysis/polymeteo_city_rollout_priority.csv` — data
+- `reports/analysis/polymeteo_city_rollout_priority.md` — docs
+- `reports/analysis/polymeteo_conflict_register_enhanced.csv` — data
+- `reports/analysis/polymeteo_decision_quality_dashboard.csv` — data
+- `reports/analysis/polymeteo_decision_quality_dashboard.md` — docs
+- `reports/analysis/polymeteo_deep_audit_analysis.md` — docs
+- `reports/analysis/polymeteo_deployment_checkpoint_2026-05-14.md` — docs
+- `reports/analysis/polymeteo_discrepancy_resolution_audit.md` — docs
+- `reports/analysis/polymeteo_floor_decision_state_table.csv` — data
+- `reports/analysis/polymeteo_floor_failure_state_table.csv` — data
+- `reports/analysis/polymeteo_floor_failure_taxonomy_table.csv` — data
+- `reports/analysis/polymeteo_floor_hotspot_case_table.csv` — data
+- `reports/analysis/polymeteo_floor_hotspot_delta_table.csv` — data
+- `reports/analysis/polymeteo_floor_policy_only_replay.md` — docs
+- `reports/analysis/polymeteo_floor_policy_only_replay_failures.csv` — data
+- `reports/analysis/polymeteo_floor_policy_only_replay_summary.csv` — data
+- `reports/analysis/polymeteo_floor_unblock_criteria_table.csv` — data
+- `reports/analysis/polymeteo_gate_refinement_table.csv` — data
+- `reports/analysis/polymeteo_hard_negative_analysis.csv` — data
+- `reports/analysis/polymeteo_hard_negative_analysis.md` — docs
+- `reports/analysis/polymeteo_hardened_floor_policy_resolution.md` — docs
+- `reports/analysis/polymeteo_inconsistency_register.csv` — data
+- `reports/analysis/polymeteo_live_readiness.json` — config
+- `reports/analysis/polymeteo_live_readiness.md` — docs
+- `reports/analysis/polymeteo_observed_floor_case_table.csv` — data
+- `reports/analysis/polymeteo_overnight_market_model_report_2026-05-15.json` — config
+- `reports/analysis/polymeteo_overnight_market_model_report_2026-05-15.md` — docs
+- `reports/analysis/polymeteo_overnight_weather_herald_report_2026-05-16.md` — docs
+- `reports/analysis/polymeteo_signal_policy_proof_table.csv` — data
+- `reports/analysis/polymeteo_source_action_matrix.csv` — data
+- `reports/analysis/polymeteo_source_action_plan.md` — docs
+- `reports/analysis/polymeteo_source_priority_ladder.csv` — data
+- `reports/analysis/polymeteo_source_reliability_diagnostics.md` — docs
+- `reports/analysis/polymeteo_source_reliability_source_coverage.csv` — data
+- `reports/analysis/polymeteo_source_reliability_summary.csv` — data
+- `reports/analysis/polymeteo_source_remediation_plan.csv` — data
+- `reports/analysis/polymeteo_stability_over_time.csv` — data
+- `reports/analysis/polymeteo_stability_over_time.md` — docs
+- `reports/analysis/polymeteo_station_correction_eligibility_table.csv` — data
+- `reports/analysis/polymeteo_system_consistency_audit.csv` — data
+- `reports/analysis/polymeteo_system_consistency_audit.json` — config
+- `reports/analysis/polymeteo_system_consistency_audit.md` — docs
+- `reports/analysis/polymeteo_temperature_calibration_decomposition.csv` — data
+- `reports/analysis/polymeteo_temperature_calibration_metrics.csv` — data
+- `reports/analysis/polymeteo_temperature_calibration_pass.md` — docs
+- `reports/analysis/polymeteo_temperature_intervention_comparison.csv` — data
+- `reports/analysis/polymeteo_temperature_shadow_forensics.md` — docs
+- `reports/analysis/polymeteo_temperature_shadow_forensics_cases.csv` — data
+- `reports/analysis/polymeteo_temperature_shadow_forensics_summary.csv` — data
+- `reports/analysis/polymeteo_temperature_shadow_replay.md` — docs
+- `reports/analysis/polymeteo_temperature_shadow_replay_folds.csv` — data
+- `reports/analysis/polymeteo_temperature_shadow_replay_summary.csv` — data
+- `reports/analysis/polymeteo_temperature_targeted_backtest.md` — docs
+- `reports/analysis/polymeteo_temperature_targeted_interventions.csv` — data
+- `reports/analysis/polymeteo_temperature_targeted_metrics.csv` — data
+- `reports/analysis/polymeteo_usefulness_ranking_table.csv` — data
+- `reports/analysis/polymeteo_walk_forward_validation_gate.md` — docs
+- `reports/analysis/preconfirmation_rules.md` — docs
+- `reports/analysis/preview_decision_timeline.csv` — data
+- `reports/analysis/preview_decision_timeline.md` — docs
+- `reports/analysis/preview_gate_history.csv` — data
+- `reports/analysis/preview_gate_log.csv` — data
+- `reports/analysis/preview_gate_rollup.json` — config
+- `reports/analysis/preview_gate_stats.md` — docs
+- `reports/analysis/preview_subset_candidates.csv` — data
+- `reports/analysis/preview_subset_candidates.md` — docs
+- `reports/analysis/product_backlog_queue.csv` — data
+- `reports/analysis/product_control_layer_summary.md` — docs
+- `reports/analysis/product_priorities_today.md` — docs
+- `reports/analysis/project_structure_guard.csv` — data
+- `reports/analysis/project_structure_guard.md` — docs
+- `reports/analysis/promotion_criteria_matrix.csv` — data
+- `reports/analysis/promotion_engine_spec.md` — docs
+- `reports/analysis/promotion_thresholds.md` — docs
+- `reports/analysis/qrf_feature_log_report.md` — docs
+- `reports/analysis/qrf_feature_log_shadow.jsonl` — data
+- `reports/analysis/qrf_feature_log_shadow.md` — docs
+- `reports/analysis/qrf_feature_log_shadow_2026-05-01_2026-05-07.csv` — data
+- `reports/analysis/qrf_feature_log_shadow_2026-05-01_2026-05-07.md` — docs
+- `reports/analysis/qrf_feature_log_shadow_2026-05-08.jsonl` — data
+- `reports/analysis/qrf_feature_log_shadow_2026-05-08_report.json` — config
+- `reports/analysis/qrf_feature_log_shadow_2026-05-09.jsonl` — data
+- `reports/analysis/qrf_feature_log_shadow_2026-05-09_report.md` — docs
+- `reports/analysis/qrf_feature_log_shadow_2026-05-10.jsonl` — data
+- `reports/analysis/qrf_feature_log_shadow_2026-05-10_report.md` — docs
+- `reports/analysis/qrf_feature_log_shadow_2026-05-12.jsonl` — data
+- `reports/analysis/qrf_feature_log_shadow_2026-05-12.md` — docs
+- `reports/analysis/range_hint_layer.csv` — data
+- `reports/analysis/range_hint_layer.md` — docs
+- `reports/analysis/range_hint_layer_review.md` — docs
+- `reports/analysis/raw_metar_touch_audit.md` — docs
+- `reports/analysis/raw_metar_touch_audit_2026-05-01_2026-05-07.csv` — data
+- `reports/analysis/raw_metar_touch_audit_2026-05-01_2026-05-07.json` — config
+- `reports/analysis/raw_metar_touch_audit_latest.json` — config
+- `reports/analysis/reasoning_confidence_calibration.md` — docs
+- `reports/analysis/reasoning_confidence_cases.csv` — data
+- `reports/analysis/reliability_gate_matrix.csv` — data
+- `reports/analysis/reliability_gate_summary.md` — docs
+- `reports/analysis/repair_queue.md` — docs
+- `reports/analysis/repricing_casebook.md` — docs
+- `reports/analysis/restart_recovery_matrix.csv` — data
+- `reports/analysis/rollout_checklist.md` — docs
+- `reports/analysis/rollout_gate_decisions.md` — docs
+- `reports/analysis/root_module_domain_audit.csv` — data
+- `reports/analysis/root_module_domain_audit.md` — docs
+- `reports/analysis/runtime_artifact_audit.csv` — data
+- `reports/analysis/runtime_artifact_audit.md` — docs
+- `reports/analysis/runtime_bugfix_report.md` — docs
+- `reports/analysis/runtime_health_truthfulness_audit.md` — docs
+- `reports/analysis/runtime_hidden_source_issues.csv` — data
+- `reports/analysis/runtime_source_status_report.md` — docs
+- `reports/analysis/runtime_source_status_snapshot.md` — docs
+- `reports/analysis/runtime_speed_profile.md` — docs
+- `reports/analysis/runtime_truth_recovery_audit.md` — docs
+- `reports/analysis/safe_archive_candidates.md` — docs
+- `reports/analysis/seattle_local_shadow_refresh.md` — docs
+- `reports/analysis/seattle_market_history_refresh.csv` — data
+- `reports/analysis/seattle_market_history_refresh.md` — docs
+- `reports/analysis/seattle_nearby_candidates.csv` — data
+- `reports/analysis/seattle_readiness_passport.md` — docs
+- `reports/analysis/seattle_shadow_journal.csv` — data
+- `reports/analysis/seattle_shadow_journal.md` — docs
+- `reports/analysis/seattle_shadow_upgrade_plan.csv` — data
+- `reports/analysis/seattle_wu_web_settlement_probe.csv` — data
+- `reports/analysis/seattle_wu_web_settlement_probe.md` — docs
+- `reports/analysis/seoul_shadow_journal.csv` — data
+- `reports/analysis/seoul_shadow_journal.md` — docs
+- `reports/analysis/server_parity_check_2026-05-12.md` — docs
+- `reports/analysis/settlement_alignment.csv` — data
+- `reports/analysis/settlement_alignment_report.md` — docs
+- `reports/analysis/settlement_evidence_factory.md` — docs
+- `reports/analysis/settlement_evidence_freshness_matrix.csv` — data
+- `reports/analysis/settlement_evidence_freshness_summary.md` — docs
+- `reports/analysis/settlement_evidence_ledger.csv` — data
+- `reports/analysis/settlement_intelligence_map.md` — docs
+- `reports/analysis/settlement_passport_blockers.csv` — data
+- `reports/analysis/settlement_risk_buckets.md` — docs
+- `reports/analysis/settlement_station_matrix.csv` — data
+- `reports/analysis/settlement_verification_audit.md` — docs
+- `reports/analysis/shadow_action_guardrails.md` — docs
+- `reports/analysis/shadow_cases.csv` — data
+- `reports/analysis/shadow_evaluation_report.md` — docs
+- `reports/analysis/shadow_forward_snapshot_sync.md` — docs
+- `reports/analysis/shadow_metrics.csv` — data
+- `reports/analysis/shadow_mode_policy.md` — docs
+- `reports/analysis/shadow_model_weights.json` — config
+- `reports/analysis/shadow_model_weights_recalibration_latest.json` — config
+- `reports/analysis/shadow_rollout_plan.md` — docs
+- `reports/analysis/shenzhen_local_shadow_refresh.md` — docs
+- `reports/analysis/shenzhen_market_history_refresh.csv` — data
+- `reports/analysis/shenzhen_market_history_refresh.md` — docs
+- `reports/analysis/shenzhen_nearby_candidates.csv` — data
+- `reports/analysis/shenzhen_readiness_passport.md` — docs
+- `reports/analysis/shenzhen_shadow_journal.csv` — data
+- `reports/analysis/shenzhen_shadow_journal.md` — docs
+- `reports/analysis/shenzhen_shadow_upgrade_plan.csv` — data
+- `reports/analysis/shenzhen_wu_source_conflict.md` — docs
+- `reports/analysis/shenzhen_wu_web_settlement_probe.csv` — data
+- `reports/analysis/shenzhen_wu_web_settlement_probe.md` — docs
+- `reports/analysis/signal_drift_cases.md` — docs
+- `reports/analysis/signal_quality_audit.md` — docs
+- `reports/analysis/signal_quality_city_matrix.csv` — data
+- `reports/analysis/signal_quality_metrics.csv` — data
+- `reports/analysis/signal_quality_ranking.csv` — data
+- `reports/analysis/signal_stability_by_city.csv` — data
+- `reports/analysis/signal_stability_by_city.md` — docs
+- `reports/analysis/signal_vs_market_leadlag.md` — docs
+- `reports/analysis/source_alerts_daily.csv` — data
+- `reports/analysis/source_auth_audit.md` — docs
+- `reports/analysis/source_auth_matrix.csv` — data
+- `reports/analysis/source_backtest_summary.csv` — data
+- `reports/analysis/source_calibration_movement.csv` — data
+- `reports/analysis/source_candidate_matrix.csv` — data
+- `reports/analysis/source_city_reliability.csv` — data
+- `reports/analysis/source_city_support_trend.csv` — data
+- `reports/analysis/source_city_watchlist.csv` — data
+- `reports/analysis/source_closeout_audit_report.md` — docs
+- `reports/analysis/source_closeout_audit_summary.csv` — data
+- `reports/analysis/source_failure_ledger_summary.md` — docs
+- `reports/analysis/source_freshness_matrix.csv` — data
+- `reports/analysis/source_health_policy.md` — docs
+- `reports/analysis/source_health_table.csv` — data
+- `reports/analysis/source_health_table.md` — docs
+- `reports/analysis/source_health_upgrade_plan.md` — docs
+- `reports/analysis/source_live_pipeline_debug_report.md` — docs
+- `reports/analysis/source_live_pipeline_diagnostics.csv` — data
+- `reports/analysis/source_live_row_path_matrix.csv` — data
+- `reports/analysis/source_live_verification_monitor.md` — docs
+- `reports/analysis/source_local_conflict_report.md` — docs
+- `reports/analysis/source_local_conflict_summary.csv` — data
+- `reports/analysis/source_pilot_evaluation.csv` — data
+- `reports/analysis/source_preflight_matrix.csv` — data
+- `reports/analysis/source_preflight_summary.md` — docs
+- `reports/analysis/source_quality_daily_report.md` — docs
+- `reports/analysis/source_regime_reliability.csv` — data
+- `reports/analysis/source_role_split.csv` — data
+- `reports/analysis/source_role_split.md` — docs
+- `reports/analysis/source_runtime_preflight_diff.md` — docs
+- `reports/analysis/source_sparse_field_monitor.csv` — data
+- `reports/analysis/source_speci_auto_pilot.csv` — data
+- `reports/analysis/source_speci_auto_pilot.md` — docs
+- `reports/analysis/source_speci_auto_reeval_plan.md` — docs
+- `reports/analysis/source_speci_auto_success_metrics.csv` — data
+- `reports/analysis/source_stress_test_matrix.csv` — data
+- `reports/analysis/source_stress_test_report.md` — docs
+- `reports/analysis/source_upgrade_matrix_v2.csv` — data
+- `reports/analysis/source_verification_completeness.csv` — data
+- `reports/analysis/source_verification_completeness_report.md` — docs
+- `reports/analysis/source_verification_daily_trend.csv` — data
+- `reports/analysis/source_verification_grade_daily.csv` — data
+- `reports/analysis/stage_progress_matrix.csv` — data
+- `reports/analysis/stale_artifact_audit.csv` — data
+- `reports/analysis/stale_handling_patch.md` — docs
+- `reports/analysis/support_maturity_map.md` — docs
+- `reports/analysis/system_coverage_matrix.csv` — data
+- `reports/analysis/system_data_pipeline_audit_2026-04-27.md` — docs
+- `reports/analysis/system_hardening_10_block_audit.md` — docs
+- `reports/analysis/system_hardening_10_block_matrix.csv` — data
+- `reports/analysis/system_health_surface.md` — docs
+- `reports/analysis/system_module_map.md` — docs
+- `reports/analysis/system_stack_scan_report.md` — docs
+- `reports/analysis/telegram_weather_card_examples.md` — docs
+- `reports/analysis/telegram_weather_card_full_examples.md` — docs
+- `reports/analysis/telegram_weather_card_rules.md` — docs
+- `reports/analysis/telegram_weather_card_schema.json` — config
+- `reports/analysis/telegram_weather_card_short_examples.md` — docs
+- `reports/analysis/telegram_weather_card_spec.md` — docs
+- `reports/analysis/temperature_decision_ladder.csv` — data
+- `reports/analysis/temperature_decision_ladder.md` — docs
+- `reports/analysis/temperature_regression_audit.csv` — data
+- `reports/analysis/temperature_regression_audit.md` — docs
+- `reports/analysis/temperature_role_split.md` — docs
+- `reports/analysis/temperature_safety_dashboard.csv` — data
+- `reports/analysis/temperature_safety_dashboard.md` — docs
+- `reports/analysis/temperature_truth_contract.md` — docs
+- `reports/analysis/temperature_truth_contract_matrix.csv` — data
+- `reports/analysis/threshold_positioning_matrix.csv` — data
+- `reports/analysis/threshold_positioning_policy.md` — docs
+- `reports/analysis/tmax_tmin_contract_split.md` — docs
+- `reports/analysis/trade_eligibility_rules.csv` — data
+- `reports/analysis/trade_no_go_conditions.md` — docs
+- `reports/analysis/trading_console_city_matrix.csv` — data
+- `reports/analysis/trading_console_spec.md` — docs
+- `reports/analysis/trading_priority_board.md` — docs
+- `reports/analysis/trend_change_log.md` — docs
+- `reports/analysis/truth_floor_design.md` — docs
+- `reports/analysis/unfinished_algorithm_audit.csv` — data
+- `reports/analysis/unfinished_algorithm_audit.md` — docs
+- `reports/analysis/us_no_trade_filter_audit_2026-05-16.json` — config
+- `reports/analysis/us_no_trade_filter_audit_2026-05-16.md` — docs
+- `reports/analysis/us_trading_passport.json` — config
+- `reports/analysis/us_trading_passport.md` — docs
+- `reports/analysis/verification_learning_coverage.csv` — data
+- `reports/analysis/verification_learning_coverage.md` — docs
+- `reports/analysis/verification_principles.md` — docs
+- `reports/analysis/verification_scenario_library.md` — docs
+- `reports/analysis/verification_scenario_matrix.csv` — data
+- `reports/analysis/verify_fix_report.md` — docs
+- `reports/analysis/watchdog_degradation_policy.md` — docs
+- `reports/analysis/weather_core_bias_corrections.json` — config
+- `reports/analysis/weather_core_bias_corrections.md` — docs
+- `reports/analysis/weather_core_bma_lite_weights_shadow.json` — config
+- `reports/analysis/weather_core_calibration.md` — docs
+- `reports/analysis/weather_core_calibration_latest.json` — config
+- `reports/analysis/weather_core_feature_log_report.md` — docs
+- `reports/analysis/weather_core_method_weights.json` — config
+- `reports/analysis/weather_core_scoreboard.csv` — data
+- `reports/analysis/weather_core_scoreboard.md` — docs
+- `reports/analysis/weather_core_scoreboard_latest.json` — config
+- `reports/analysis/weather_core_scoreboard_shadow.csv` — data
+- `reports/analysis/weather_core_scoreboard_shadow.json` — config
+- `reports/analysis/weather_core_scoreboard_shadow.md` — docs
+- `reports/analysis/weather_edge_spec.md` — docs
+- `reports/analysis/weather_nuance_completion_audit.md` — docs
+- `reports/analysis/weather_nuance_completion_matrix.csv` — data
+- `reports/analysis/weather_scene_taxonomy.md` — docs
+- `reports/analysis/wellington_market_history_refresh.csv` — data
+- `reports/analysis/wellington_market_history_refresh.md` — docs
+- `reports/analysis/wellington_nearby_candidates.csv` — data
+- `reports/analysis/wellington_readiness_passport.md` — docs
+- `reports/analysis/wellington_shadow_journal.csv` — data
+- `reports/analysis/wellington_shadow_journal.md` — docs
+- `reports/analysis/wellington_shadow_upgrade_plan.csv` — data
+- `reports/analysis/wellington_wu_iem_recent_comparison.csv` — data
+- `reports/analysis/wellington_wu_web_settlement_probe.csv` — data
+- `reports/analysis/wellington_wu_web_settlement_probe.md` — docs
+- `reports/analysis/why_not_trade_reasons.csv` — data
+- `reports/analysis/wind_role_cases.csv` — data
+- `reports/analysis/wind_role_classifier.md` — docs
+- `reports/analysis/wu_resolution_audit_matrix.csv` — data
+- `reports/analysis/wu_resolution_audit_report.md` — docs
+- `reports/architecture/data_layout_b1_migration_manifest.json` — config
+- `reports/architecture/data_layout_migration_log.jsonl` — data
+- `reports/architecture/data_layout_phase_a_compatibility_layer.md` — docs
+- `reports/architecture/data_layout_phase_b_apply_manifest.json` — config
+- `reports/architecture/data_layout_phase_b_dry_run_manifest.json` — config
+- `reports/architecture/data_layout_phase_b_post_apply_manifest.json` — config
+- `reports/architecture/data_layout_phase_b_rollout_plan.md` — docs
+- `reports/architecture/data_layout_shadow_consistency.csv` — data
+- `reports/architecture/data_layout_shadow_refresh_manifest.json` — config
+- `reports/architecture/data_layout_shadow_refresh_status.md` — docs
+- `reports/architecture/post_runtime_audit_communication_escalation_matrix.md` — docs
+- `reports/architecture/post_runtime_audit_final_acceptance_gates.md` — docs
+- `reports/architecture/post_runtime_audit_master_timeline_status.md` — docs
+- `reports/architecture/post_runtime_audit_operations_appendix.md` — docs
+- `reports/architecture/post_runtime_audit_resource_budget.md` — docs
+- `reports/architecture/post_runtime_audit_risk_matrix.md` — docs
+- `reports/architecture/runtime_artifact_inventory.md` — docs
+- `reports/architecture/runtime_data_contract_risk_report.md` — docs
+- `reports/architecture/runtime_data_contract_risk_report_appendix.md` — docs
+- `reports/architecture/runtime_producer_consumer_map.md` — docs
+- `reports/architecture/runtime_safe_next_moves.md` — docs
+- `reports/architecture/target_data_layout_recommendation.md` — docs
+- `reports/architecture/trading_bot_phase_d_signoff.md` — docs
+- `reports/architecture/trading_readiness_next_moves_tz.md` — docs
+- `reports/archive/london` — other
+- `reports/briefs` — other
+- `reports/calibration` — other
+- `reports/cards` — other
+- `reports/contracts` — other
+- `reports/coverage` — other
+- `reports/data_contracts_reference.md` — docs
+- `reports/data_quality` — other
+- `reports/deliverables_checklist_status.md` — docs
+- `reports/ensemble/free_sources` — other
+- `reports/ensemble/london` — other
+- `reports/go_live_checklist.md` — docs
+- `reports/ltac_operational_nowcast.md` — docs
+- `reports/ltac_project_summary.md` — docs
+- `reports/ltac_tmax_analysis.md` — docs
+- `reports/ltac_today_nowcast_2026-04-16.md` — docs
+- `reports/ltac_today_nowcast_2026-04-17.md` — docs
+- `reports/market` — other
+- `reports/migration_log.txt` — other
+- `reports/nightly` — other
+- `reports/operational` — other
+- `reports/phase_a_completion_report.md` — docs
+- `reports/phase_b_completion_report.md` — docs
+- `reports/phase_c_completion_report.md` — docs
+- `reports/phase_d_completion_report.md` — docs
+- `reports/settlement` — other
+- `reports/status` — other
+- `reports/tests` — other
+- `reports/trading_readiness` — other
 - `runtime-passive` — other
 - `runtime` — other
+- `schemas` — other
+- `scripts/__pycache__` — code
+- `scripts/quant_intel/__pycache__` — code
+- `tests/__pycache__` — test
 - `trader` — other
+- `trading/__pycache__` — other
+- `"\320\223\320\236\320\240\320\236\320\224\320\220.rtf"` — other
+- `"\320\242\320\227 \320\275\320\260 \320\260\320\275\320\276\320\274\320\260\320\273\320\270\321\216 .rtf"` — other
 
 ## Runtime Data In Tracked Code
 
 - WATCH: tracked files that look runtime-like:
-- `backtest_results.json` — config
+- `local_artifacts/README.md` — docs
+- `local_artifacts/external_manifest.md` — docs
+- `local_artifacts/trader_manifest.md` — docs
 - `monitoring/README.md` — docs
+- `monitoring/alignment_metrics.py` — code
+- `monitoring/data_continuity_guard.py` — code
+- `reports/analysis/metoffice_quota_assessment.md` — docs
+- `reports/analysis/parallel_consensus_verification_rows.csv` — data
+- `reports/analysis/parallel_consensus_verification_summary.md` — docs
+- `reports/analysis/source_repair_status_2026-04-28.md` — docs
+- `reports/architecture/heavy_tail_verdict.md` — docs
+- `reports/architecture/no_break_migration_matrix.csv` — data
+- `reports/architecture/no_break_migration_matrix.md` — docs
+- `reports/architecture/project_inventory_v2.md` — docs
+- `reports/architecture/safe_cleanup_plan.md` — docs
+- `reports/architecture/safe_deletion_list.md` — docs
+- `reports/archive/README.md` — docs
+- `reports/audit/01_file_inventory.md` — docs
+- `reports/audit/02_code_health.md` — docs
+- `reports/audit/03_test_coverage.md` — docs
+- `reports/audit/04_dependencies.md` — docs
+- `reports/audit/05_documentation.md` — docs
+- `reports/audit/06_production_readiness.md` — docs
+- `reports/audit/07_cleanup_plan.md` — docs
+- `reports/audit/08_gap_analysis.md` — docs
+- `reports/audit/09_final_summary.md` — docs
+- `reports/audit/10_preview_gate_analysis.md` — docs
+- `reports/audit/11_tech_debt.md` — docs
+- `reports/audit/README.md` — docs
+- `reports/consensus_engine_design.md` — docs
+- `reports/consensus_engine_rollout_notes.md` — docs
+- `reports/consensus_engine_runtime_fields.md` — docs
+- `reports/consensus_engine_verification_plan.md` — docs
+- `reports/current/README.md` — docs
+- `reports/decision_rules_flowchart.md` — docs
+- `reports/ensemble/expansion/README.md` — docs
+- `reports/ensemble/expansion/comparison_matrix_2026-04-28.csv` — data
+- `reports/ensemble/expansion/dwd_icon_london_2026-04-28.json` — config
+- `reports/ensemble/expansion/dwd_icon_stats_2026-04-28.md` — docs
+- `reports/ensemble/expansion/free_source_expansion_verdict_2026-04-28.md` — docs
+- `reports/ensemble/expansion/knmi_amsterdam_2026-04-28.json` — config
+- `reports/ensemble/expansion/knmi_stats_2026-04-28.md` — docs
+- `reports/ensemble/expansion/meteo_france_paris_2026-04-28.json` — config
+- `reports/ensemble/expansion/meteo_france_stats_2026-04-28.md` — docs
+- `reports/ensemble/expansion/meteoblue_multimodel_2026-04-28.json` — config
+- `reports/ensemble/expansion/meteoblue_stats_2026-04-28.md` — docs
+- `reports/ensemble/expansion/msc_geomet_istanbul_2026-04-28.json` — config
+- `reports/ensemble/expansion/msc_geomet_stats_2026-04-28.md` — docs
+- `reports/ensemble/expansion/phase2_probe_manifest_2026-04-28.json` — config
+- `reports/ensemble/expansion/smhi_global_2026-04-28.json` — config
+- `reports/ensemble/expansion/smhi_stats_2026-04-28.md` — docs
+- `reports/ensemble/expansion/uk_metoffice_london_2026-04-28.json` — config
+- `reports/ensemble/expansion/uk_metoffice_sitespecific_london_2026-04-28.json` — config
+- `reports/ensemble/expansion/uk_metoffice_sitespecific_stats_2026-04-28.md` — docs
+- `reports/ensemble/expansion/uk_metoffice_stats_2026-04-28.md` — docs
+- `reports/index.md` — docs
+- `reports/monitoring_runbook.md` — docs
+- `reports/phase2_integration_spec.md` — docs
+- `reports/rollout_gates_summary.md` — docs
+- `reports/trading_bot_readiness.md` — docs

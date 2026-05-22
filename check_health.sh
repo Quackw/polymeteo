@@ -10,7 +10,9 @@ TRADE_SIGNAL_FILE="$RUNTIME_DIR/polytrade_signals.json"
 PREVIEW_GATE_FILE="$SCRIPT_DIR/reports/analysis/preview_gate_log.csv"
 
 find_bot_pids() {
-    ps aux 2>/dev/null | awk '/[Pp]ython/ && /polymeteo_unified\.py/ {print $2}'
+    ps -Ao pid=,comm=,args= 2>/dev/null \
+        | awk '$2 !~ /^(SCREEN|login|zsh|bash|sh|rg|awk|ps)$/ && $0 ~ /(^|[ \/])polymeteo_unified\.py([[:space:]]|$)/ {print $1}' \
+        | sort -u
 }
 
 kill0_state() {
@@ -189,7 +191,7 @@ fi
 
 DETAILED_STATUS=0
 set +e
-python3 - "$MINUTE_STATE_FILE" "$TRADE_SIGNAL_FILE" "$PREVIEW_GATE_FILE" <<'PY'
+python3 - "$MINUTE_STATE_FILE" "$TRADE_SIGNAL_FILE" "$PREVIEW_GATE_FILE" "$PROCESS_OK" "$PROCESS_COUNT" "$HEARTBEAT_OWNER_RUNNING" <<'PY'
 import csv
 import json
 import sys
@@ -231,7 +233,25 @@ def max_status(current, candidate):
 minute_path = Path(sys.argv[1])
 trade_path = Path(sys.argv[2])
 preview_path = Path(sys.argv[3])
+process_ok = str(sys.argv[4]).lower() == "true"
+process_count = int(sys.argv[5] or 0)
+heartbeat_owner_running = str(sys.argv[6]).lower()
 status = 0
+
+if not process_ok:
+    print("Runtime process: CRITICAL not running")
+    status = max_status(status, 2)
+elif process_count != 1:
+    print(f"Runtime process: CRITICAL process_count={process_count}")
+    status = max_status(status, 2)
+elif heartbeat_owner_running == "false":
+    print("Runtime process: CRITICAL heartbeat owner is not running")
+    status = max_status(status, 2)
+elif heartbeat_owner_running == "unknown":
+    print("Runtime process: DEGRADED heartbeat owner cannot be verified")
+    status = max_status(status, 1)
+else:
+    print("Runtime process: OK")
 
 minute = load_json(minute_path)
 if not minute:
@@ -243,21 +263,54 @@ elif minute.get("_load_error"):
 else:
     overall = minute.get("overall_status") or "unknown"
     print(f"Minute runtime JSON: {overall}")
+    issues = minute.get("issues") if isinstance(minute.get("issues"), dict) else {}
+    publish_blocked = set(str(item).upper() for item in (issues.get("publish_blocked_cities") or []))
+    failed_cities = set(str(item).upper() for item in (issues.get("failed_cities") or []))
+    stale_cities = set(str(item).upper() for item in (issues.get("stale_cities") or []))
+    failed_sources = set(str(item) for item in (issues.get("failed_sources") or []))
+    stale_sources = set(str(item) for item in (issues.get("stale_sources") or []))
+    hko_passport_only = (
+        overall == "alert"
+        and publish_blocked
+        and publish_blocked <= {"HKO"}
+        and not failed_cities
+        and not stale_cities
+        and not failed_sources
+        and not stale_sources
+    )
+    noncritical_source_only = (
+        overall == "alert"
+        and not publish_blocked
+        and not failed_cities
+        and not stale_cities
+        and (failed_sources or stale_sources)
+        and (failed_sources | stale_sources) <= {"taf_fetch", "forecast", "models", "satellite", "odds"}
+    )
     if overall in {"down", "alert", "critical"}:
-        status = max_status(status, 2)
+        if hko_passport_only:
+            print("Minute runtime JSON: DEGRADED HKO passport isolation only")
+            status = max_status(status, 1)
+        elif noncritical_source_only:
+            print("Minute runtime JSON: DEGRADED non-critical forecast/source issue only")
+            status = max_status(status, 1)
+        else:
+            status = max_status(status, 2)
     elif overall not in {"healthy", "ok"}:
         status = max_status(status, 1)
 
     sources = minute.get("sources") or {}
-    telegram = sources.get("telegram_listener") or {}
-    tg_health = telegram.get("health_state") or "unknown"
-    tg_status = telegram.get("status") or "unknown"
-    tg_age = telegram.get("age_seconds")
-    print(f"Telegram listener: {tg_status}/{tg_health} age={tg_age if tg_age is not None else '?'}s")
-    if tg_health == "down" or tg_status in {"failed", "down"}:
-        status = max_status(status, 2)
-    elif tg_health != "healthy" or (isinstance(tg_age, (int, float)) and tg_age > 300):
-        status = max_status(status, 1)
+    telegram = sources.get("telegram_listener")
+    if telegram:
+        tg_health = telegram.get("health_state") or "unknown"
+        tg_status = telegram.get("status") or "unknown"
+        tg_age = telegram.get("age_seconds")
+        print(f"Telegram listener: {tg_status}/{tg_health} age={tg_age if tg_age is not None else '?'}s")
+        if tg_health == "down" or tg_status in {"failed", "down"}:
+            status = max_status(status, 2)
+        elif tg_health != "healthy" or (isinstance(tg_age, (int, float)) and tg_age > 300):
+            status = max_status(status, 1)
+    else:
+        print("Telegram listener: disabled/not reported")
 
     metar = sources.get("metar_pipeline") or {}
     metar_health = metar.get("health_state") or "unknown"

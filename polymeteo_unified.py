@@ -8,7 +8,7 @@ ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Teleg
 ║   Moscow (UUWW) · Tel Aviv (LLBG) · Istanbul (LTFM)         ║
 ║   London (EGLC) · Shanghai (ZSPD) · Tokyo (RJTT)            ║
 ║   Seoul (RKSI, shadow) · Busan (RKPK, shadow)               ║
-║   Munich (EDDM) · Paris (LFPG) · Warsaw (EPWA)              ║
+║   Munich (EDDM) · Paris (LFPB) · Warsaw (EPWA)              ║
 ║   Amsterdam (EHAM) · Madrid (LEMD) · Ankara (LTAC)          ║
 ║   Helsinki (EFHK)                                           ║
 ╚══════════════════════════════════════════════════════════════╝
@@ -32,7 +32,7 @@ ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Teleg
   /seo       — Seoul (RKSI) статус + прогноз
   /bus       — Busan (RKPK) статус + прогноз
   /muc       — Munich (EDDM) статус + прогноз
-  /par       — Paris (LFPG) статус + прогноз
+  /par       — Paris (LFPB) статус + прогноз
   /war       — Warsaw (EPWA) статус + прогноз
   /ams       — Amsterdam (EHAM) статус + прогноз
   /mad       — Madrid (LEMD) статус + прогноз
@@ -54,6 +54,7 @@ ARCH_ROLE: canonical live runtime for forecasts, verification capture, and Teleg
 
 import urllib.request
 import copy
+import hashlib
 import re
 import time
 import json
@@ -91,8 +92,10 @@ from project_runtime import (
     fetch_text,
     get_network_health_snapshot,
     log_event,
+    log_event_throttled,
     send_telegram,
     telegram_request,
+    telegram_outbound_enabled,
 )
 if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     def record_trade_feed_dry_run(*_args, **_kwargs):
@@ -521,6 +524,32 @@ STATIONS = {
         "wind_cold_range":  (310, 50),    # NW/N/NE - cold Siberian air (wraparound at 0°)
         "uhi_correction":   1.0,          # megacity, significant UHI
     },
+    "ZGSZ": {
+        "name":       "Shenzhen / Bao'an 🇨🇳",
+        "cmd":        "szx",
+        "source":     "Weather Underground (ZGSZ)",
+        "source_url": "https://www.wunderground.com/history/daily/cn/shenzhen/ZGSZ",
+        "resolution_note": "🟡 Shadow-only: Polymarket Shenzhen resolves on WU Shenzhen Bao'an/ZGSZ whole-degree Celsius history.",
+        "wu_location": "ZGSZ:9:CN",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 22.6393, "lon": 113.8107,
+        "tz": "Asia/Shanghai",
+        "utc_offset": 8,
+        "peak_local": 14,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/ZGSZ.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/ZGSZ.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=ZGSZ&format=json",
+        "alert_thresholds": [20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5],
+        "polymarket_city": "shenzhen",
+        "nearby_radius_deg": 0.8,
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (240, 310),
+        "wind_cold_range":  (300, 60),
+        "uhi_correction":   0.6,
+        "shadow_mode":      True,
+        "shadow_note":      "Shenzhen/ZGSZ is onboarded for Pearl River Delta source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "PEARL RIVER DELTA: Shenzhen/ZGSZ can diverge from Hong Kong/HKO via sea-breeze timing, cloud/rain bands, and airport-vs-urban source differences.",
+    },
     "RJTT": {
         "name":       "Tokyo 🇯🇵",
         "cmd":        "tky",
@@ -627,6 +656,7 @@ STATIONS = {
         "source":     "Weather Underground (KLGA)",
         "source_url": "https://www.wunderground.com/history/daily/us/ny/new-york-city/KLGA",
         "resolution_note": "🟡 Shadow-only: Polymarket NYC resolves on WU LaGuardia/KLGA whole-degree Fahrenheit history.",
+        "market_temperature_unit": "F",
         "wu_location": "KLGA:9:US",
         "wu_api_key":  WU_API_KEY,
         "lat": 40.7769, "lon": -73.8740,
@@ -653,6 +683,7 @@ STATIONS = {
         "source":     "Weather Underground (KLAX)",
         "source_url": "https://www.wunderground.com/history/daily/us/ca/los-angeles/KLAX",
         "resolution_note": "🟡 Shadow-only: Polymarket Los Angeles resolves on WU Los Angeles International/KLAX whole-degree Fahrenheit history.",
+        "market_temperature_unit": "F",
         "wu_location": "KLAX:9:US",
         "wu_api_key":  WU_API_KEY,
         "lat": 33.9425, "lon": -118.4081,
@@ -679,6 +710,7 @@ STATIONS = {
         "source":     "Weather Underground (KSEA)",
         "source_url": "https://www.wunderground.com/history/daily/us/wa/seatac/KSEA",
         "resolution_note": "🟡 Shadow-only: Polymarket Seattle resolves on WU Seattle-Tacoma/KSEA whole-degree Fahrenheit history.",
+        "market_temperature_unit": "F",
         "wu_location": "KSEA:9:US",
         "wu_api_key":  WU_API_KEY,
         "lat": 47.4502, "lon": -122.3088,
@@ -705,6 +737,7 @@ STATIONS = {
         "source":     "Weather Underground (KAUS)",
         "source_url": "https://www.wunderground.com/history/daily/us/tx/austin/KAUS",
         "resolution_note": "🟡 Shadow-only: Polymarket Austin resolves on WU Austin-Bergstrom/KAUS whole-degree Fahrenheit history.",
+        "market_temperature_unit": "F",
         "wu_location": "KAUS:9:US",
         "wu_api_key":  WU_API_KEY,
         "lat": 30.1945, "lon": -97.6699,
@@ -731,6 +764,7 @@ STATIONS = {
         "source":     "Weather Underground (KDAL)",
         "source_url": "https://www.wunderground.com/history/daily/us/tx/dallas/KDAL",
         "resolution_note": "🟡 Shadow-only: Polymarket Dallas resolves on WU Dallas Love Field/KDAL whole-degree Fahrenheit history.",
+        "market_temperature_unit": "F",
         "wu_location": "KDAL:9:US",
         "wu_api_key":  WU_API_KEY,
         "lat": 32.8471, "lon": -96.8518,
@@ -799,21 +833,21 @@ STATIONS = {
         "wind_cold_range":  (315, 90),   # N/NW/NE - холодный альпийский воздух (wraparound at 0°)
         "uhi_correction":   0.8,         # средний город, но альпийский климат
     },
-    "LFPG": {
+    "LFPB": {
         "name":       "Paris 🇫🇷",
         "cmd":        "par",
-        "source":     "Weather Underground (LFPG)",
-        "source_url": "https://www.wunderground.com/history/daily/fr/paris/LFPG",
-        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / LFPG",
-        "wu_location": "LFPG:9:FR",
+        "source":     "Weather Underground (LFPB)",
+        "source_url": "https://www.wunderground.com/history/daily/fr/bonneuil-en-france/LFPB",
+        "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / LFPB Paris-Le Bourget",
+        "wu_location": "LFPB:9:FR",
         "wu_api_key":  WU_API_KEY,
-        "lat": 48.87, "lon": 2.55,
+        "lat": 48.9694, "lon": 2.4414,
         "tz": "Europe/Paris",
         "utc_offset": 2,
         "peak_local": 14,
-        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/LFPG.TXT",
-        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/LFPG.TXT",
-        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=LFPG&format=json",
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/LFPB.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/LFPB.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=LFPB&format=json",
         "alert_thresholds": [2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5],
         "polymarket_city": "paris",
         "wind_south_range": (135, 225),  # южный ветер - теплый воздух
@@ -969,6 +1003,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "LTAC",  # Ankara: visible in bot, but market alerts stay gated below.
     "EGLC",  # London: visible in bot as guarded/watch, alerts stay gated below.
     "ZSPD",  # Shanghai
+    "ZGSZ",  # Shenzhen: Pearl River Delta shadow collection, no trade alerts.
     "RJTT",  # Tokyo
     "RKSI",  # Seoul: shadow-only onboarding, no trade alerts.
     "RKPK",  # Busan: shadow-only onboarding, no trade alerts.
@@ -980,11 +1015,12 @@ TELEGRAM_ACTIVE_ICAOS = (
     "KDAL",  # Dallas: Central-US night-window shadow collection, no trade alerts.
     "LIMC",  # Milan: Europe-day shadow collection, no trade alerts.
     "EDDM",  # Munich
-    "LFPG",  # Paris
+    "LFPB",  # Paris / Le Bourget
     "EPWA",  # Warsaw
     "EHAM",  # Amsterdam
     "LEMD",  # Madrid
     "EFHK",  # Helsinki
+    "NZWN",  # Wellington: NZ shadow collection, no trade alerts.
 )
 TELEGRAM_ACTIVE_ICAO_SET = frozenset(TELEGRAM_ACTIVE_ICAOS)
 UI_VISIBLE_ICAOS = TELEGRAM_ACTIVE_ICAOS
@@ -1005,6 +1041,7 @@ UI_CITY_LABELS = {
     "LTFM": "🇹🇷 Istanbul",
     "EGLC": "🇬🇧 London",
     "ZSPD": "🇨🇳 Shanghai",
+    "ZGSZ": "🇨🇳 Shenzhen",
     "RJTT": "🇯🇵 Tokyo",
     "RKSI": "🇰🇷 Seoul",
     "RKPK": "🇰🇷 Busan",
@@ -1016,7 +1053,7 @@ UI_CITY_LABELS = {
     "KDAL": "🇺🇸 Dallas",
     "LIMC": "🇮🇹 Milan",
     "EDDM": "🇩🇪 Munich",
-    "LFPG": "🇫🇷 Paris",
+    "LFPB": "🇫🇷 Paris",
     "EPWA": "🇵🇱 Warsaw",
     "EHAM": "🇳🇱 Amsterdam",
     "LEMD": "🇪🇸 Madrid",
@@ -1024,6 +1061,29 @@ UI_CITY_LABELS = {
     "EFHK": "🇫🇮 Helsinki",
     "NZWN": "🇳🇿 Wellington",
 }
+
+STATION_LEGACY_ALIASES = {
+    "LFPB": ("LFPG",),  # Paris moved to Le Bourget; keep old CDG-keyed local memory readable.
+}
+
+
+def station_storage_keys(icao):
+    code = str(icao or "").upper()
+    return (code, *STATION_LEGACY_ALIASES.get(code, ()))
+
+
+def with_legacy_station_aliases(data):
+    if not isinstance(data, dict):
+        return data
+    merged = dict(data)
+    for canonical, aliases in STATION_LEGACY_ALIASES.items():
+        if canonical in merged:
+            continue
+        for alias in aliases:
+            if alias in merged:
+                merged[canonical] = merged[alias]
+                break
+    return merged
 
 
 def iter_ui_icaos():
@@ -1056,6 +1116,60 @@ def is_telegram_alert_icao(icao):
     return str(icao or "").upper() in TELEGRAM_ALERT_ICAO_SET
 
 
+CITY_TG_DEDUPE_TTL_SEC = 900
+CITY_TG_DEDUPE_FILE = data_file("telegram_city_alert_dedupe.json")
+_city_tg_dedupe_lock = threading.Lock()
+PRECONFIRMATION_OPERATOR_COOLDOWN_SEC = 7200
+PRECONFIRMATION_MIN_THRESHOLD_SCORE = 65.0
+WEATHER_CHANGE_ALERT_COOLDOWN_SEC = 7200
+WEATHER_CHANGE_ACTIVE_LOCAL_HOURS = (8.0, 17.5)
+WEATHER_CHANGE_PRECIP_TOKENS = ("RA", "DZ", "SN", "SHRA", "TSRA", "FZRA", "RASN", "GR", "GS")
+
+
+def _city_tg_alert_hash(icao, msg):
+    normalized = "\n".join(str(msg or "").replace("\r\n", "\n").splitlines()).strip()
+    payload = f"{str(icao or '').upper()}|{normalized}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
+
+
+def _should_suppress_city_tg_duplicate(
+    icao,
+    msg,
+    *,
+    now_ts=None,
+    path=CITY_TG_DEDUPE_FILE,
+    ttl_sec=CITY_TG_DEDUPE_TTL_SEC,
+):
+    now_ts = time.time() if now_ts is None else float(now_ts)
+    code = str(icao or "").upper()
+    alert_hash = _city_tg_alert_hash(code, msg)
+    with _city_tg_dedupe_lock:
+        data = _read_json_dict(path)
+        city = data.get(code)
+        if not isinstance(city, dict):
+            city = {}
+        recent = city.get("recent")
+        if not isinstance(recent, dict):
+            recent = {}
+        recent = {
+            str(key): float(value or 0.0)
+            for key, value in recent.items()
+            if now_ts - float(value or 0.0) < ttl_sec
+        }
+        last_ts = recent.get(alert_hash)
+        if last_ts is not None and now_ts - float(last_ts) < ttl_sec:
+            city["recent"] = recent
+            data[code] = city
+            _write_json_atomic(path, data)
+            return True
+
+        recent[alert_hash] = now_ts
+        city["recent"] = recent
+        data[code] = city
+        _write_json_atomic(path, data)
+        return False
+
+
 def build_telegram_city_pause_notice(icao):
     cfg = STATIONS.get(icao, {"name": icao})
     active_cities = ", ".join(public_station_label(code) for code in iter_ui_icaos())
@@ -1069,8 +1183,107 @@ def build_telegram_city_pause_notice(icao):
 def send_city_tg(icao, msg, chat_id=None):
     if not is_telegram_alert_icao(icao):
         return False
+    if chat_id is None and _should_suppress_city_tg_duplicate(icao, msg):
+        print(f"  🔁 {icao} duplicate Telegram city alert suppressed")
+        return False
     send_tg(msg, chat_id=chat_id)
     return True
+
+
+def _station_local_hour_now(icao):
+    cfg = STATIONS.get(str(icao or "").upper()) or {}
+    local_now = datetime.now(timezone.utc) + timedelta(hours=float(cfg.get("utc_offset") or 0))
+    return local_now.hour + local_now.minute / 60.0
+
+
+def _operator_alert_city_allowed(icao):
+    code = str(icao or "").upper()
+    cfg = STATIONS.get(code) or {}
+    return bool(is_telegram_alert_icao(code) and not cfg.get("shadow_mode"))
+
+
+def _weather_change_window_open(icao, *, local_hour=None):
+    hour = _safe_float_or_none(local_hour)
+    if hour is None:
+        hour = _station_local_hour_now(icao)
+    start, end = WEATHER_CHANGE_ACTIVE_LOCAL_HOURS
+    return start <= float(hour) <= end
+
+
+def _metar_fresh_enough_for_operator_alert(icao, max_age_min=25):
+    st = state.get(str(icao or "").upper()) or {}
+    age = _safe_float_or_none(st.get("metar_age_min"))
+    return age is None or age <= max_age_min
+
+
+def _weather_operator_alert_allowed(icao, alert_kind, *, now_ts=None, local_hour=None, cooldown_sec=WEATHER_CHANGE_ALERT_COOLDOWN_SEC):
+    if not _operator_alert_city_allowed(icao):
+        return False
+    if not _weather_change_window_open(icao, local_hour=local_hour):
+        return False
+    if not _metar_fresh_enough_for_operator_alert(icao):
+        return False
+    st = state.get(str(icao or "").upper()) or {}
+    sent_at = st.get("last_weather_alert_ts")
+    if not isinstance(sent_at, dict):
+        sent_at = {}
+    now_ts = time.time() if now_ts is None else float(now_ts)
+    last_ts = float(sent_at.get(str(alert_kind)) or 0.0)
+    return now_ts - last_ts >= float(cooldown_sec)
+
+
+def _mark_weather_operator_alert_sent(icao, alert_kind, *, now_ts=None):
+    st = state.get(str(icao or "").upper()) or {}
+    sent_at = st.get("last_weather_alert_ts")
+    if not isinstance(sent_at, dict):
+        sent_at = {}
+    sent_at[str(alert_kind)] = time.time() if now_ts is None else float(now_ts)
+    st["last_weather_alert_ts"] = sent_at
+
+
+def _phenomena_has_precip(phenomena):
+    raw = " ".join(str(item or "").upper() for item in (phenomena or []))
+    return any(token in raw for token in WEATHER_CHANGE_PRECIP_TOKENS)
+
+
+def _preconfirmation_operator_alert_allowed(icao, hot_signal):
+    if not _operator_alert_city_allowed(icao):
+        return False
+    signal = dict(hot_signal or {})
+    if signal.get("pre_alert_state") in {None, "none"}:
+        return False
+    local_hour = _safe_float_or_none(signal.get("local_hour"))
+    if not _weather_change_window_open(icao, local_hour=local_hour):
+        return False
+    if str(signal.get("confidence_band") or "").lower() == "low":
+        return False
+    if str(signal.get("odds_status") or "").strip() not in {"live_quotes", "unknown", ""}:
+        return False
+    score = _safe_float_or_none(signal.get("threshold_pressure_score")) or 0.0
+    tier = str(signal.get("hot_market_tier") or "").lower()
+    return tier == "hot" or score >= PRECONFIRMATION_MIN_THRESHOLD_SCORE
+
+
+def _day_max_operator_alert_allowed(icao, old_max, new_max, *, local_hour=None):
+    if not _operator_alert_city_allowed(icao):
+        return False
+    if not _weather_change_window_open(icao, local_hour=local_hour):
+        return False
+    if not _metar_fresh_enough_for_operator_alert(icao):
+        return False
+    old_value = _safe_float_or_none(old_max)
+    new_value = _safe_float_or_none(new_max)
+    if old_value is None or new_value is None:
+        return False
+    jump_c = new_value - old_value
+    if jump_c < 0.5:
+        return False
+    if get_outcome(old_value, icao) != get_outcome(new_value, icao):
+        return True
+    boundary_distance = _distance_to_market_boundary(new_value, icao)
+    if boundary_distance is not None and boundary_distance < 0.35:
+        return True
+    return jump_c >= 1.0
 
 
 def build_reply_keyboard_rows():
@@ -1371,40 +1584,6 @@ def detect_outlier_models(model_maxes, icao=None):
         confidence -= 10
     confidence = max(40, min(100, confidence))  # bounds: 40-100%
 
-    if SERVER_SAFE_COLLECTOR_ONLY:
-        signal_payload = {
-            "decision": "COLLECTOR_ONLY",
-            "decision_reason": "server_safe_mode_redacted",
-            "decision_score": None,
-            "edge_pct": None,
-            "contract_label": None,
-            "last_signal": {},
-            "best_signal": {},
-        }
-        city_label = public_station_label(icao)
-    else:
-        signal_payload = {
-            "decision": (st.get("last_decision_info") or {}).get("decision"),
-            "decision_reason": (st.get("last_decision_info") or {}).get("reason"),
-            "decision_score": _safe_round((st.get("last_decision_info") or {}).get("score"), 3),
-            "anti_upper_neighbor_guard_active": bool((st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_active")),
-            "anti_upper_neighbor_guard_level": (st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_level"),
-            "anti_upper_neighbor_guard_reason": (st.get("last_decision_info") or {}).get("anti_upper_neighbor_guard_reason"),
-            "contract_position": (st.get("last_decision_info") or {}).get("contract_position"),
-            "edge_pct": _safe_round((st.get("last_edge_info") or {}).get("edge_pct"), 4),
-            "contract_label": (st.get("last_edge_info") or {}).get("contract_label"),
-            "anomaly_rarity": (st.get("last_anomaly_info") or {}).get("rarity"),
-            "consensus_status": (st.get("last_consensus_info") or {}).get("status"),
-            "consensus_score": _safe_round((st.get("last_consensus_info") or {}).get("score"), 3),
-            "nowcast_status": (st.get("last_nowcast_info") or {}).get("status"),
-            "boundary_risk_status": (st.get("last_boundary_risk_info") or {}).get("status"),
-            "day_state": (st.get("last_day_state_info") or {}).get("state"),
-            "day_state_bias": (st.get("last_day_state_info") or {}).get("trading_bias"),
-            "last_signal": snapshot,
-            "best_signal": best_snapshot,
-        }
-        city_label = cfg.get("name")
-
     return {
         "reliable_forecast": reliable_forecast,
         "full_forecast": full_forecast,
@@ -1544,6 +1723,7 @@ STATS_FILE     = data_file("forecast_history.json")
 DAY_STATE_FILE = data_file("day_state.json")
 DAY_STATE_FLOOR_FILE = data_file("day_state_floor.json")
 DAY_STATE_REGRESSION_AUDIT_FILE = data_file("day_max_regression_audit.jsonl")
+DAY_MAX_ALERT_DEDUPE_FILE = data_file("day_max_alert_dedupe.json")
 CHAT_STATE_FILE = data_file("telegram_chat_ids.json")
 BACKTEST_SNAPSHOT_DIR = data_file("backtest_snapshots")
 EXACT_BUCKET_RELIABILITY_FILE = BASE_DIR / "reports" / "analysis" / "exact_bucket_reliability_latest.json"
@@ -1618,6 +1798,77 @@ def _read_json_dict(path):
         return {}
 
 
+def _write_json_atomic(path, data):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_file = str(path) + f".{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp_file, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp_file, path)
+        return True
+    except Exception as e:
+        print(f"  [json save {path}] {e}")
+        return False
+
+
+def _day_max_alert_semantic_key(icao, local_date, alert_temp, truth_contract=None):
+    truth_contract = truth_contract or {}
+    canonical_max_c = _float_or_none(truth_contract.get("canonical_max_c"))
+    truth_bucket = get_outcome(canonical_max_c, icao) if canonical_max_c is not None else "unknown"
+    status = truth_contract.get("alert_status") or "unknown"
+    return f"{str(icao or '').upper()}|{local_date}|{float(alert_temp):.1f}|{truth_bucket}|{status}"
+
+
+def _load_day_max_alert_dedupe(path=DAY_MAX_ALERT_DEDUPE_FILE):
+    data = _read_json_dict(path)
+    return data if isinstance(data, dict) else {}
+
+
+def _write_day_max_alert_dedupe(data, path=DAY_MAX_ALERT_DEDUPE_FILE):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_file = str(path) + f".{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp_file, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp_file, path)
+        return True
+    except Exception as e:
+        print(f"  [day_max_alert_dedupe save] {e}")
+        return False
+
+
+def _day_max_alert_already_sent(icao, local_date, *keys, path=DAY_MAX_ALERT_DEDUPE_FILE):
+    code = str(icao or "").upper()
+    data = _load_day_max_alert_dedupe(path)
+    city = data.get(code)
+    if not isinstance(city, dict) or city.get("date") != local_date:
+        return False
+    sent_keys = city.get("sent_keys")
+    if not isinstance(sent_keys, dict):
+        return False
+    return any(key and key in sent_keys for key in keys)
+
+
+def _mark_day_max_alert_sent(icao, local_date, *keys, path=DAY_MAX_ALERT_DEDUPE_FILE, sent_at=None):
+    code = str(icao or "").upper()
+    sent_at = time.time() if sent_at is None else sent_at
+    data = _load_day_max_alert_dedupe(path)
+    city = data.get(code)
+    if not isinstance(city, dict) or city.get("date") != local_date:
+        city = {"date": local_date, "sent_keys": {}}
+    sent_keys = city.get("sent_keys")
+    if not isinstance(sent_keys, dict):
+        sent_keys = {}
+    for key in keys:
+        if key:
+            sent_keys[str(key)] = sent_at
+    city["sent_keys"] = sent_keys
+    data[code] = city
+    return _write_day_max_alert_dedupe(data, path)
+
+
 def _exact_bucket_reliability_for_city(icao):
     code = str(icao or "").strip().upper()
     if not code:
@@ -1646,7 +1897,11 @@ def _best_saved_day_max_row(icao, local_date=None):
     best = None
     best_max = None
     for saved_data in (_read_json_dict(DAY_STATE_FILE), _read_json_dict(DAY_STATE_FLOOR_FILE)):
-        saved = saved_data.get(icao)
+        saved = None
+        for storage_key in station_storage_keys(icao):
+            saved = saved_data.get(storage_key)
+            if isinstance(saved, dict):
+                break
         if not isinstance(saved, dict):
             continue
         if local_date is not None and saved.get("date") != local_date:
@@ -1838,7 +2093,14 @@ def save_day_state():
                         "last_source_reliability_info": state[icao].get("last_source_reliability_info"),
                         "last_max_alert_time": state[icao].get("last_max_alert_time", 0),
                         "last_max_alert_key": state[icao].get("last_max_alert_key"),
+                        "last_max_alert_semantic_key": state[icao].get("last_max_alert_semantic_key"),
                         "last_max_alert_temp": state[icao].get("last_max_alert_temp"),
+                        "last_pre_alert_state": state[icao].get("last_pre_alert_state"),
+                        "last_pre_alert_signature": state[icao].get("last_pre_alert_signature"),
+                        "last_pre_alert_ts": state[icao].get("last_pre_alert_ts", 0),
+                        "last_pre_alert_stable_key": state[icao].get("last_pre_alert_stable_key"),
+                        "last_pre_alert_sent_keys": state[icao].get("last_pre_alert_sent_keys") or {},
+                        "last_weather_alert_ts": state[icao].get("last_weather_alert_ts") or {},
                         "model_max_avg": state[icao].get("model_max_avg"),
                         "model_max_range": state[icao].get("model_max_range"),
                         "model_maxes": state[icao].get("model_maxes"),
@@ -1865,7 +2127,7 @@ def load_day_state():
     """Загружает сохранённый day_max при старте — используется как нижняя граница."""
     try:
         with open(DAY_STATE_FILE, 'r') as f:
-            return json.load(f)
+            return with_legacy_station_aliases(json.load(f))
     except:
         return {}
 
@@ -1888,7 +2150,7 @@ def load_stats_log():
     try:
         with open(STATS_FILE, 'r', encoding='utf-8') as f:
             data = json.load(f)
-        return data
+        return with_legacy_station_aliases(data)
     except FileNotFoundError:
         return {}
     except Exception as e:
@@ -2058,6 +2320,141 @@ def _market_label_target_value(label):
         return None
 
 
+def _station_market_unit(icao):
+    cfg = STATIONS.get(str(icao or "").upper()) or {}
+    unit = str(cfg.get("market_temperature_unit") or "").strip().upper()
+    if unit in {"F", "FAHRENHEIT"}:
+        return "F"
+    if unit in {"C", "CELSIUS"}:
+        return "C"
+    resolution_note = str(cfg.get("resolution_note") or "").lower()
+    return "F" if "fahrenheit" in resolution_note else "C"
+
+
+def _c_to_f(value):
+    number = _safe_float_or_none(value)
+    if number is None:
+        return None
+    return number * 9.0 / 5.0 + 32.0
+
+
+def _station_market_value_from_c(icao, value_c):
+    number = _safe_float_or_none(value_c)
+    if number is None:
+        return None
+    if _station_market_unit(icao) == "F":
+        return _c_to_f(number)
+    return float(number)
+
+
+def _format_market_value(value, icao, *, decimals=0):
+    number = _safe_float_or_none(value)
+    unit = _station_market_unit(icao)
+    if number is None:
+        return "?"
+    if decimals:
+        return f"{number:.{decimals}f}°{unit}"
+    return f"{int(round(number))}°{unit}"
+
+
+def _parse_market_bucket_label(label):
+    text = str(label or "").strip()
+    if not text:
+        return None
+    unit = "F" if "°F" in text or text.upper().endswith("F") else "C" if "°C" in text else None
+    raw = (
+        text.replace("°F", "")
+        .replace("°C", "")
+        .replace("F", "")
+        .replace("C", "")
+        .strip()
+    )
+    range_match = re.search(r"(-?\d+(?:[.,]\d+)?)\s*-\s*(\d+(?:[.,]\d+)?)", raw)
+    if range_match:
+        return {
+            "operator": "range",
+            "low": float(range_match.group(1).replace(",", ".")),
+            "high": float(range_match.group(2).replace(",", ".")),
+            "unit": unit,
+        }
+    numbers = [float(match.replace(",", ".")) for match in re.findall(r"-?\d+(?:[.,]\d+)?", raw)]
+    if not numbers:
+        return None
+    if raw.startswith(("≥", ">=")):
+        return {"operator": "exceed", "low": numbers[0], "high": None, "unit": unit}
+    if raw.startswith(("≤", "<=")):
+        return {"operator": "below", "low": None, "high": numbers[0], "unit": unit}
+    return {"operator": "exact", "low": numbers[0], "high": numbers[0], "unit": unit}
+
+
+def _market_bucket_contains_value(parsed, value):
+    number = _safe_float_or_none(value)
+    if parsed is None or number is None:
+        return False
+    operator = parsed.get("operator")
+    low = _safe_float_or_none(parsed.get("low"))
+    high = _safe_float_or_none(parsed.get("high"))
+    rounded = round_half_up(number)
+    if operator == "exceed":
+        return low is not None and rounded >= low
+    if operator == "below":
+        return high is not None and rounded <= high
+    if operator == "range":
+        return low is not None and high is not None and low <= rounded <= high
+    return low is not None and rounded == low
+
+
+def _format_market_label(label, icao):
+    text = str(label or "").strip()
+    if not text:
+        return "?"
+    if "°C" in text or "°F" in text:
+        return text
+    return f"{text}°{_station_market_unit(icao)}"
+
+
+def _format_market_outcome_from_c(value_c, icao, *, live_odds=None):
+    market_value = _station_market_value_from_c(icao, value_c)
+    if market_value is None:
+        return "?"
+    odds = live_odds if isinstance(live_odds, dict) else (state.get(icao, {}).get("live_odds") or {})
+    for label in odds:
+        parsed = _parse_market_bucket_label(label)
+        if _market_bucket_contains_value(parsed, market_value):
+            return _format_market_label(label, icao)
+    return _format_market_value(round_half_up(market_value), icao)
+
+
+def _distance_to_market_boundary(value_c, icao):
+    market_value = _station_market_value_from_c(icao, value_c)
+    if market_value is None:
+        return None
+    rounded = round_half_up(market_value)
+    return min(
+        abs(float(market_value) - (float(rounded) - 0.5)),
+        abs((float(rounded) + 0.5) - float(market_value)),
+    )
+
+
+def _market_odds_price_for_outcome(odds, outcome, icao):
+    if not isinstance(odds, dict):
+        return None, None
+    formatted_outcome = _format_market_label(outcome, icao)
+    raw_outcome = str(outcome or "").strip()
+    candidates = {
+        raw_outcome,
+        raw_outcome.replace("°F", "").replace("°C", ""),
+        formatted_outcome,
+        formatted_outcome.replace("°F", "").replace("°C", ""),
+    }
+    for key, price in odds.items():
+        key_text = str(key or "").strip()
+        formatted_key = _format_market_label(key_text, icao)
+        if key_text in candidates or formatted_key in candidates:
+            return key_text, price
+    return None, None
+
+
 def _market_implied_for_target(live_odds, target_strike):
     target = _safe_float_or_none(target_strike)
     if target is None or not isinstance(live_odds, dict) or not live_odds:
@@ -2083,23 +2480,38 @@ def _market_implied_for_target(live_odds, target_strike):
     return exact_match
 
 
-def _market_leader_bucket_context(live_odds, *, reference_bucket=None, min_probability=0.85):
+def _market_leader_bucket_context(
+    live_odds,
+    *,
+    reference_bucket=None,
+    reference_value=None,
+    icao=None,
+    min_probability=0.85,
+):
     if not isinstance(live_odds, dict) or not live_odds:
         return {}
 
     best = None
     for label, raw_prob in live_odds.items():
+        parsed_label = _parse_market_bucket_label(label)
         parsed = parse_contract_key(label)
         prob = _safe_float_or_none(raw_prob)
-        if parsed is None or prob is None:
+        if prob is None:
             continue
         if abs(prob) > 1.0:
             prob = prob / 100.0
-        operator, bucket = parsed
+        if parsed_label is not None:
+            operator = parsed_label["operator"]
+            bucket = parsed_label.get("low") if parsed_label.get("low") is not None else parsed_label.get("high")
+        elif parsed is not None:
+            operator, bucket = parsed
+        else:
+            continue
         candidate = {
             "label": str(label).strip(),
             "operator": operator,
             "bucket": float(bucket),
+            "parsed_label": parsed_label,
             "probability": max(0.0, min(1.0, float(prob))),
         }
         if best is None or candidate["probability"] > best["probability"]:
@@ -2109,9 +2521,15 @@ def _market_leader_bucket_context(live_odds, *, reference_bucket=None, min_proba
         return {}
 
     ref = _safe_float_or_none(reference_bucket)
+    ref_value = _safe_float_or_none(reference_value)
     mismatch = False
-    if ref is not None and best["probability"] >= float(min_probability):
-        if best["operator"] == "exact":
+    if ref_value is None and icao:
+        ref_value = _station_market_value_from_c(icao, ref)
+    if (ref is not None or ref_value is not None) and best["probability"] >= float(min_probability):
+        parsed_label = best.get("parsed_label")
+        if parsed_label is not None and ref_value is not None:
+            mismatch = not _market_bucket_contains_value(parsed_label, ref_value)
+        elif best["operator"] == "exact":
             mismatch = abs(best["bucket"] - ref) >= 0.5
         elif best["operator"] == "exceed":
             mismatch = ref < best["bucket"]
@@ -2119,6 +2537,8 @@ def _market_leader_bucket_context(live_odds, *, reference_bucket=None, min_proba
             mismatch = ref > best["bucket"]
 
     best["reference_bucket"] = ref
+    best["reference_value"] = ref_value
+    best["reference_unit"] = _station_market_unit(icao) if icao else "C"
     best["mismatch"] = bool(mismatch)
     return best
 
@@ -2130,10 +2550,13 @@ def _market_leader_compact_note(market_reference_state):
         return ""
     label = str(leader.get("label") or "?").strip()
     prob = _safe_float_or_none(leader.get("probability"))
-    ref = _safe_float_or_none(market_reference.get("market_reference_bucket"))
+    ref_value = _safe_float_or_none(leader.get("reference_value"))
+    ref_bucket = _safe_float_or_none(market_reference.get("market_reference_bucket"))
+    ref = ref_value if ref_value is not None else ref_bucket
+    unit = str(leader.get("reference_unit") or "C").upper()
     prob_text = f" {prob * 100:.0f}%" if prob is not None else ""
-    ref_text = f"{int(round(ref))}°C" if ref is not None else "WU?"
-    label_text = label if "°C" in label else f"{label}°C"
+    ref_text = f"{int(round(ref))}°{unit}" if ref is not None else "WU?"
+    label_text = label if "°C" in label or "°F" in label else f"{label}°{unit}"
     return f"⚠️ рынок {label_text}{prob_text}, WU {ref_text}"
 
 
@@ -2443,6 +2866,12 @@ def _build_weather_core_snapshot(
             for key, value in (model_maxes or {}).items()
             if value is not None
         },
+        "dynamic_model_weights": parallel_consensus_info.get("dynamic_model_weights"),
+        "source_passport": parallel_consensus_info.get("source_passport"),
+        "source_passport_consensus": parallel_consensus_info.get("source_passport_consensus"),
+        "regime_weight_profile": parallel_consensus_info.get("regime_weight_profile"),
+        "forecast_tasks": parallel_consensus_info.get("forecast_tasks"),
+        "trade_gate_inputs": parallel_consensus_info.get("trade_gate_inputs"),
         "day_state": day_state_info.get("state"),
         "day_state_bias": day_state_info.get("trading_bias"),
         "time_segment": time_segment,
@@ -2617,6 +3046,8 @@ def _current_market_reference_state(icao, *, current_temp=None, day_max=None):
     market_leader = _market_leader_bucket_context(
         st.get("live_odds") or {},
         reference_bucket=market_reference.get("market_reference_bucket"),
+        reference_value=_station_market_value_from_c(icao, market_reference.get("market_reference_max_c")),
+        icao=icao,
     )
     reference_temp = market_reference.get("market_reference_max_c")
     if reference_temp is None:
@@ -2631,12 +3062,40 @@ def _current_market_reference_state(icao, *, current_temp=None, day_max=None):
     }
 
 
-def _market_reference_compact_note(market_reference_state, *, day_max=None):
+def _station_truth_compact_note(icao, truth_contract, *, proxy_max_c=None):
+    mode = str((truth_contract or {}).get("resolution_mode") or "")
+    if mode != "wu_daily_history_finalized":
+        return None
+    ladder = str((truth_contract or {}).get("decision_ladder") or "")
+    alert_status = str((truth_contract or {}).get("alert_status") or "")
+    divergence_status = str((truth_contract or {}).get("source_divergence_status") or "")
+    proxy_max = _safe_float_or_none(proxy_max_c if proxy_max_c is not None else truth_contract.get("proxy_max_c"))
+    settlement_max = _safe_float_or_none(truth_contract.get("settlement_source_max_c"))
+    canonical_max = _safe_float_or_none(truth_contract.get("canonical_max_c"))
+    if ladder == "blocked_by_source_mismatch":
+        proxy_text = _format_market_value(_station_market_value_from_c(icao, proxy_max), icao, decimals=1)
+        settlement_text = _format_market_value(_station_market_value_from_c(icao, settlement_max), icao, decimals=1)
+        return f"⚠️ mismatch {proxy_text} / рынок {settlement_text}"
+    if alert_status == "pending_settlement_confirmation":
+        return f"🧭 рынок {_format_market_value(_station_market_value_from_c(icao, settlement_max), icao, decimals=1)} (pending)"
+    if alert_status == "proxy_observation_only":
+        return "🧭 рынок ждёт confirm"
+    if alert_status == "market_confirmed_max":
+        return f"🧭 резолв {_format_market_value(_station_market_value_from_c(icao, canonical_max), icao, decimals=1)}"
+    if divergence_status:
+        return "⚠️ source review"
+    return None
+
+
+def _market_reference_compact_note(market_reference_state, *, day_max=None, icao=None):
     market_reference = (market_reference_state or {}).get("market_reference") or {}
     truth_contract = (market_reference_state or {}).get("truth_contract") or {}
     truth_note = build_temperature_truth_note(truth_contract, proxy_max_c=day_max)
     parts = []
-    if truth_note:
+    station_truth_note = _station_truth_compact_note(icao, truth_contract, proxy_max_c=day_max) if icao else None
+    if station_truth_note:
+        parts.append(station_truth_note)
+    elif truth_note:
         parts.append(truth_note["compact"])
     market_leader_note = _market_leader_compact_note(market_reference_state)
     if market_leader_note:
@@ -2686,12 +3145,26 @@ def _emit_preconfirmation_alert_if_needed(icao, *, hot_signal=None):
 
     current_state = str(hot_signal.get("pre_alert_state") or "none")
     current_signature = hot_signal.get("pre_alert_signature")
+    local_day, _ = get_station_local_day(icao)
+    next_level = _safe_round(hot_signal.get("next_level_c"), 1)
+    # PRE-ALERT is an operator nudge, not a tick-by-tick feed. Keep the key
+    # intentionally broad so noisy state/signature changes cannot repeat the
+    # same city/day/level card.
+    stable_key = f"{local_day}|pre_alert|{next_level if next_level is not None else 'na'}"
+    sent_keys = st.get("last_pre_alert_sent_keys")
+    if not isinstance(sent_keys, dict):
+        sent_keys = {}
+    sent_keys = {str(k): float(v or 0.0) for k, v in sent_keys.items() if str(k).startswith(f"{local_day}|")}
+    st["last_pre_alert_sent_keys"] = sent_keys
+    now_ts = time.time()
+    city_cooldown_ok = not last_alert_ts or now_ts - float(last_alert_ts or 0.0) >= PRECONFIRMATION_OPERATOR_COOLDOWN_SEC
+    stable_key_already_sent = stable_key in sent_keys or st.get("last_pre_alert_stable_key") == stable_key
     if should_emit_preconfirmation_alert(
         previous_signature,
         previous_state,
         hot_signal,
         last_alert_ts=last_alert_ts,
-    ):
+    ) and city_cooldown_ok and not stable_key_already_sent and _preconfirmation_operator_alert_allowed(icao, hot_signal):
         payload = build_preconfirmation_alert_payload(
             city=cfg["name"],
             signal=hot_signal,
@@ -2708,7 +3181,11 @@ def _emit_preconfirmation_alert_if_needed(icao, *, hot_signal=None):
                     ]
                 ),
             )
-            st["last_pre_alert_ts"] = time.time()
+            st["last_pre_alert_ts"] = now_ts
+            st["last_pre_alert_stable_key"] = stable_key
+            sent_keys[stable_key] = now_ts
+            st["last_pre_alert_sent_keys"] = sent_keys
+            save_day_state()
 
     if current_state == "none":
         st["last_pre_alert_state"] = "none"
@@ -3389,6 +3866,7 @@ state = {icao: {
     "last_alert_stale":   0,    # time.time() последнего алерта "METAR устарел" (кулдаун)
     "last_max_alert_time": 0,    # persistent cooldown for "new day max" alerts
     "last_max_alert_key": None,  # local_date|temp key to suppress restart duplicates
+    "last_max_alert_semantic_key": None,
     "last_max_alert_temp": None,
     # ── Систематическая коррекция ──────────────────────────
     "systematic_bias":    0.0,  # rolling mean error за 10 дней (добавляется к predicted_max)
@@ -3434,6 +3912,9 @@ state = {icao: {
     "last_pre_alert_state": None,
     "last_pre_alert_signature": None,
     "last_pre_alert_ts": 0.0,
+    "last_pre_alert_stable_key": None,
+    "last_pre_alert_sent_keys": {},
+    "last_weather_alert_ts": {},
     "last_hot_market_signal": None,
     "decision_timeline": [],
     "runtime_last_attempt_at": None,
@@ -3559,7 +4040,13 @@ def reset_station_day_tracking(icao, local_today=None, persist=True):
     st["decision_timeline"] = []
     st["last_max_alert_time"] = 0
     st["last_max_alert_key"] = None
+    st["last_max_alert_semantic_key"] = None
     st["last_max_alert_temp"] = None
+    st["last_pre_alert_state"] = None
+    st["last_pre_alert_signature"] = None
+    st["last_pre_alert_ts"] = 0.0
+    st["last_pre_alert_stable_key"] = None
+    st["last_pre_alert_sent_keys"] = {}
 
     if persist:
         save_day_state()
@@ -3839,6 +4326,15 @@ def split_telegram_message(text, limit=3900):
     return parts
 
 def send_tg(msg, chat_id=None):
+    if not telegram_outbound_enabled():
+        log_event_throttled(
+            "UnifiedTG",
+            "send_tg suppressed: telegram_outbound_disabled",
+            throttle_key="UnifiedTG:telegram:send_tg:suppressed:telegram_outbound_disabled",
+            window_sec=3600,
+        )
+        return
+
     if chat_id:
         target_chats = [str(chat_id)]
     else:
@@ -4766,19 +5262,7 @@ def send_menu(chat_id=None):
         # Риск .5
         thrs    = cfg["alert_thresholds"]
         ref_t   = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
-        nearest = min(thrs, key=lambda x: abs(ref_t - x))
-        dist    = abs(ref_t - nearest)
-        r_ref = round_half_up(ref_t)
-        frac_ref = ref_t - int(ref_t)
-        bnd = int(ref_t) + 0.5
-        mgn = (bnd - ref_t) if frac_ref < 0.5 else (ref_t - bnd)
-        flt = (r_ref + 1) if frac_ref < 0.5 else (r_ref - 1)
-        if mgn < 0.3:
-            dist_str = f"🚨 {outcome_label}: {r_ref}°C | -{mgn:.1f}°C до смены на {flt}°C"
-        elif mgn < 0.6:
-            dist_str = f"⚠️ {outcome_label}: {r_ref}°C | запас {mgn:.1f}°C"
-        else:
-            dist_str = f"✅ {outcome_label}: {r_ref}°C | запас {mgn:.1f}°C"
+        dist_str = rounding_risk_str(ref_t, thrs, icao) if ref_t is not None else "?"
 
         # До закрытия
         local_now = now_utc + timedelta(hours=cfg["utc_offset"])
@@ -4793,7 +5277,7 @@ def send_menu(chat_id=None):
             close_str = f"⏰ {h_cl}ч {m_cl:02d}м до закрытия"
 
         dm_str = f"MAX <b>{dm:.1f}°C</b>" if dm is not None else "MAX —"
-        dm_str += _market_reference_compact_note(market_reference_state, day_max=dm)
+        dm_str += _market_reference_compact_note(market_reference_state, day_max=dm, icao=icao)
 
         # Два прогноза: модель
         model_avg = st.get("model_max_avg")
@@ -7278,7 +7762,21 @@ def init_day_max(icao):
                 state[icao].get("last_max_alert_time", 0),
             ) or 0
             state[icao]["last_max_alert_key"] = saved.get("last_max_alert_key")
+            state[icao]["last_max_alert_semantic_key"] = saved.get("last_max_alert_semantic_key")
             state[icao]["last_max_alert_temp"] = saved.get("last_max_alert_temp")
+            state[icao]["last_pre_alert_state"] = saved.get("last_pre_alert_state")
+            state[icao]["last_pre_alert_signature"] = saved.get("last_pre_alert_signature")
+            state[icao]["last_pre_alert_ts"] = saved.get(
+                "last_pre_alert_ts",
+                state[icao].get("last_pre_alert_ts", 0),
+            ) or 0
+            state[icao]["last_pre_alert_stable_key"] = saved.get("last_pre_alert_stable_key")
+            saved_pre_alert_sent_keys = saved.get("last_pre_alert_sent_keys")
+            if isinstance(saved_pre_alert_sent_keys, dict):
+                state[icao]["last_pre_alert_sent_keys"] = saved_pre_alert_sent_keys
+            saved_weather_alert_ts = saved.get("last_weather_alert_ts")
+            if isinstance(saved_weather_alert_ts, dict):
+                state[icao]["last_weather_alert_ts"] = saved_weather_alert_ts
             saved_max = saved.get("day_max")
             if saved_max is not None:
                 current = state[icao].get("day_max") or 0
@@ -7607,6 +8105,15 @@ def load_all_forecasts():
             success_cities.append(icao)
         else:
             failed_cities.append(icao)
+    if failed_cities:
+        retry_failed = []
+        for icao in list(failed_cities):
+            load_full_forecast(icao)
+            if state[icao].get("forecast_full") is not None:
+                success_cities.append(icao)
+            else:
+                retry_failed.append(icao)
+        failed_cities = retry_failed
     if success_cities and failed_cities:
         mark_source_partial(
             bot_state,
@@ -8932,6 +9439,8 @@ def format_forecast_section(forecast_choice, icao, model_maxes, outlier_info, ho
 def get_outcome(temp, icao):
     """Возвращает исход (может быть диапазон или точное значение)."""
     if temp is None: return "?"
+    if _station_market_unit(icao) == "F":
+        return _format_market_outcome_from_c(temp, icao)
     r = round_half_up(temp)
     cfg = STATIONS[icao]
     thresholds = sorted(cfg["alert_thresholds"])
@@ -8941,7 +9450,7 @@ def get_outcome(temp, icao):
     if r >= max_val: return f"≥{max_val}°C"
     return f"{r}°C"
 
-def rounding_risk_str(ref_temp, thresholds):
+def rounding_risk_str(ref_temp, thresholds, icao=None):
     """
     Объясняет риск округления простым языком.
     ref_temp — прогнозируемый MAX.
@@ -8952,6 +9461,32 @@ def rounding_risk_str(ref_temp, thresholds):
       "🚨 14.7°C → Исход: 15°C  (до смены на 14°C: -0.2°C)"
       "✅ 14.2°C → Исход: 14°C  (запас 0.3°C)"
     """
+    if icao and _station_market_unit(icao) == "F":
+        market_value = _station_market_value_from_c(icao, ref_temp)
+        if market_value is None:
+            return "?"
+        r = round_half_up(market_value)
+        lower_boundary = r - 0.5
+        upper_boundary = r + 0.5
+        dist_to_lower = market_value - lower_boundary
+        dist_to_upper = upper_boundary - market_value
+        if dist_to_lower <= dist_to_upper:
+            margin = dist_to_lower
+            flip_to = r - 1
+            direction = "-"
+        else:
+            margin = dist_to_upper
+            flip_to = r + 1
+            direction = "+"
+        outcome = _format_market_outcome_from_c(ref_temp, icao)
+        current_text = _format_market_value(market_value, icao, decimals=1)
+        flip_text = _format_market_value(flip_to, icao)
+        if margin < 0.3:
+            return f"🚨 {current_text} → Исход: <b>{outcome}</b>  (до смены на {flip_text}: {direction}{margin:.1f}°F)"
+        if margin < 0.6:
+            return f"⚠️ {current_text} → Исход: <b>{outcome}</b>  (запас {margin:.1f}°F)"
+        return f"✅ {current_text} → Исход: <b>{outcome}</b>  (запас {margin:.1f}°F)"
+
     r = round_half_up(ref_temp)
     lower_boundary = r - 0.5
     upper_boundary = r + 0.5
@@ -8972,6 +9507,161 @@ def rounding_risk_str(ref_temp, thresholds):
     elif margin < 0.6:
         return f"⚠️ {ref_temp:.1f}°C → Исход: <b>{r}°C</b>  (запас {margin:.1f}°C)"
     return f"✅ {ref_temp:.1f}°C → Исход: <b>{r}°C</b>  (запас {margin:.1f}°C)"
+
+
+_PHYSICS_PRECIP_TOKENS = ("TS", "SHRA", "RA", "DZ", "SN", "FZRA", "RASN", "GR", "GS")
+
+
+def _physics_phenomena_text(phenomena):
+    return " ".join(str(item or "").upper() for item in (phenomena or []))
+
+
+def _physics_taf_wind_line(taf, metar):
+    wind_groups = list((taf or {}).get("wind_groups") or [])
+    if wind_groups:
+        return "TAF: " + "; ".join(str(item) for item in wind_groups[:2])
+    return "METAR: " + wind_human((metar or {}).get("wind_dir"), (metar or {}).get("wind_kt"), (metar or {}).get("wind_gust"))
+
+
+def _physics_dew_line(spread):
+    gap = _safe_float_or_none(spread)
+    if gap is None:
+        return "ΔT T-Td: нет точки росы, термодинамику читаем по влажности/облакам."
+    if gap < 2.0:
+        meaning = "воздух почти насыщен, быстрый прогрев хрупкий"
+    elif gap < 5.0:
+        meaning = "влажно, часть энергии уйдёт в испарение"
+    elif gap < 9.0:
+        meaning = "умеренный запас, прогрев возможен без большого ускорения"
+    else:
+        meaning = "сухой воздух, потенциал быстрого прогрева выше"
+    return f"ΔT T-Td: {gap:.1f}°C — {meaning}."
+
+
+def _physics_surface_line(fh, fd, metar, taf):
+    precip_now = _safe_float_or_none((fh or {}).get("precip"))
+    precip_prob = _safe_float_or_none((fd or {}).get("precip_prob"))
+    precip_sum = _safe_float_or_none((fd or {}).get("precip_sum"))
+    raw = _physics_phenomena_text((metar or {}).get("phenomena"))
+    raw += " " + _physics_phenomena_text((taf or {}).get("phenomena"))
+    has_code = any(token in raw for token in _PHYSICS_PRECIP_TOKENS)
+    if has_code or (precip_now is not None and precip_now > 0.05):
+        return "Поверхность: latent heat trap активен — осадки/мокрый фон могут съесть утренний прогрев."
+    if precip_prob is not None and precip_prob >= 55:
+        amount = f", {precip_sum:.1f} мм" if precip_sum is not None and precip_sum > 0 else ""
+        return f"Поверхность: latent heat trap возможен — риск осадков {precip_prob:.0f}%{amount}; верх дня надо читать осторожно."
+    return "Поверхность: явного осадочного тормоза сейчас не видно."
+
+
+def _physics_cloud_line(fh, metar):
+    cover = _safe_float_or_none((fh or {}).get("cloud_cover"))
+    low = _safe_float_or_none((fh or {}).get("cloud_low"))
+    sky = " ".join(str(code or "").upper() for code in (metar or {}).get("sky", []))
+    if low is not None and low >= 65:
+        return f"Небо: низкая облачность {low:.0f}% — главный тормоз инсоляции."
+    if cover is None:
+        if "OVC" in sky or "BKN" in sky:
+            return "Небо: METAR даёт BKN/OVC — есть риск блокировки солнца и редких окон."
+        if "SCT" in sky:
+            return "Небо: SCT — возможны солнечные окна и короткие температурные прострелы."
+        return "Небо: облачность неполная, ждём следующий forecast/METAR."
+    if cover <= 20:
+        return f"Небо: {cover:.0f}% — солнце почти открыто, радиационный риск вверх."
+    if cover <= 50:
+        return f"Небо: {cover:.0f}% — прогрев рабочий, но с окнами/паузами."
+    if cover <= 80:
+        return f"Небо: {cover:.0f}% — облака режут ход, но возможен прострел через окна."
+    return f"Небо: {cover:.0f}% — солнце в основном заблокировано."
+
+
+def _physics_rounding_line(icao, ref_temp):
+    distance = _distance_to_market_boundary(ref_temp, icao)
+    market_value = _station_market_value_from_c(icao, ref_temp)
+    unit = _station_market_unit(icao)
+    if distance is None or market_value is None:
+        return "Граница .5: нет опорной температуры для оценки."
+    value_text = _format_market_value(market_value, icao, decimals=1)
+    if distance < 0.25:
+        return f"Граница .5: {value_text}, до переворота всего {distance:.2f}°{unit} — высокий риск округления."
+    if distance < 0.50:
+        return f"Граница .5: {value_text}, запас {distance:.2f}°{unit} — следим за одним спайком."
+    return f"Граница .5: {value_text}, запас {distance:.2f}°{unit} — округление не главный риск."
+
+
+def _physics_target_range_line(icao, temp, day_max, forecast_max, fh, fd):
+    values = [_safe_float_or_none(value) for value in (temp, day_max, forecast_max)]
+    values = [value for value in values if value is not None]
+    if not values:
+        return None
+    observed = max([value for value in (_safe_float_or_none(temp), _safe_float_or_none(day_max)) if value is not None] or values)
+    center = _safe_float_or_none(forecast_max)
+    if center is None:
+        center = observed
+    spread = 0.7
+    cloud = _safe_float_or_none((fh or {}).get("cloud_cover"))
+    precip_prob = _safe_float_or_none((fd or {}).get("precip_prob"))
+    if cloud is not None and cloud >= 65:
+        spread += 0.3
+    if precip_prob is not None and precip_prob >= 50:
+        spread += 0.3
+    low_c = max(observed, min(center - spread, center))
+    high_c = max(low_c + 0.2, center + spread)
+    low_f = _c_to_f(low_c)
+    high_f = _c_to_f(high_c)
+    if low_f is None or high_f is None:
+        return f"Целевой диапазон max: {low_c:.1f}–{high_c:.1f}°C."
+    return f"Целевой диапазон max: {low_c:.1f}–{high_c:.1f}°C ({low_f:.0f}–{high_f:.0f}°F)."
+
+
+def build_physics_taf_brief(icao, *, temp, day_max, forecast_max, spread, metar, taf, fh, fd, sea_breeze_risk=None, sea_breeze_desc=None):
+    """Read-only physics layer for the city card. It explains weather risk; it never grants trading permission."""
+    ref_temp = _safe_float_or_none(forecast_max)
+    if ref_temp is None:
+        ref_temp = _safe_float_or_none(day_max)
+    if ref_temp is None:
+        ref_temp = _safe_float_or_none(temp)
+
+    wind_line = _physics_taf_wind_line(taf, metar)
+    if str(sea_breeze_risk or "").lower() == "high" and sea_breeze_desc:
+        wind_line = f"{wind_line}; {sea_breeze_desc}"
+
+    lines = [
+        _physics_dew_line(spread),
+        f"Ветер/адвекция: {wind_line}.",
+        _physics_surface_line(fh, fd, metar, taf),
+        _physics_cloud_line(fh, metar),
+    ]
+    if ref_temp is not None:
+        lines.append(_physics_rounding_line(icao, ref_temp))
+    range_line = _physics_target_range_line(icao, temp, day_max, forecast_max, fh, fd)
+    if range_line:
+        lines.append(range_line)
+
+    risk_score = 0
+    gap = _safe_float_or_none(spread)
+    cloud = _safe_float_or_none((fh or {}).get("cloud_cover"))
+    precip_prob = _safe_float_or_none((fd or {}).get("precip_prob"))
+    if gap is not None and gap < 5:
+        risk_score += 1
+    if cloud is not None and cloud >= 60:
+        risk_score += 1
+    if precip_prob is not None and precip_prob >= 50:
+        risk_score += 1
+    boundary_distance = _distance_to_market_boundary(ref_temp, icao) if ref_temp is not None else None
+    if boundary_distance is not None and boundary_distance < 0.35:
+        risk_score += 1
+
+    if risk_score >= 3:
+        verdict = "ВЕРДИКТ: верх хрупкий; без подтверждения METAR/WU лучше WAIT."
+    elif risk_score == 2:
+        verdict = "ВЕРДИКТ: сценарий рабочий, но один погодный фактор может перевернуть бакет."
+    elif risk_score == 1:
+        verdict = "ВЕРДИКТ: базовый ход нормальный; главный риск держим на контроле."
+    else:
+        verdict = "ВЕРДИКТ: физика дня не спорит с обычным прогревом."
+    lines.append(verdict)
+    return lines
+
 
 # ─────────────────────────────────────────────────────────
 # ФОРМАТИРОВАНИЕ СООБЩЕНИЙ
@@ -9016,15 +9706,13 @@ def station_one_liner(icao):
 
     thrs    = cfg["alert_thresholds"]
     ref_t   = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
-    nearest = min(thrs, key=lambda x: abs(ref_t - x))
-    dist    = abs(ref_t - nearest)
-    dist_str = rounding_risk_str(ref_t, thrs)
+    dist_str = rounding_risk_str(ref_t, thrs, icao)
 
     lt = local_time_str(icao)
     return (
         f"{cfg['name']} 🕐{lt} | T=<b>{temp:.1f}°C</b>{age}"
         + (f" MAX={dm:.1f}°C" if dm is not None else "")
-        + _market_reference_compact_note(market_reference_state, day_max=dm)
+        + _market_reference_compact_note(market_reference_state, day_max=dm, icao=icao)
         + f" → <b>{out}</b> (прогноз: {pr_out})"
         + f"\n   {ph} | 💨 {wind} | {dist_str}"
     )
@@ -9489,10 +10177,11 @@ def build_station_analysis(icao, detailed=False):
     market_reference_state = _current_market_reference_state(icao, current_temp=temp, day_max=dm)
     thrs    = cfg["alert_thresholds"]
     ref_t   = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
-    nearest = min(thrs, key=lambda x: abs(ref_t - x))
-    dist    = abs(ref_t - nearest)
-    b, a    = int(nearest - 0.5), int(nearest + 0.5)
-    dist_str = rounding_risk_str(ref_t, thrs)
+    dist = _distance_to_market_boundary(ref_t, icao) if _station_market_unit(icao) == "F" else None
+    if dist is None:
+        nearest = min(thrs, key=lambda x: abs(ref_t - x))
+        dist = abs(ref_t - nearest)
+    dist_str = rounding_risk_str(ref_t, thrs, icao)
 
     # Твое время и местное время города
     user_time = (datetime.now(timezone.utc) + timedelta(hours=USER_UTC_OFFSET)).strftime("%H:%M")
@@ -9978,6 +10667,19 @@ def build_station_analysis(icao, detailed=False):
         edge_info=edge_info,
     )
     last_decision_info = st.get("last_decision_info") or {}
+    physics_taf_brief = build_physics_taf_brief(
+        icao,
+        temp=temp,
+        day_max=day_max_observed,
+        forecast_max=temperature_contract.get("display_tmax"),
+        spread=spread,
+        metar=d,
+        taf=taf,
+        fh=fh,
+        fd=fd,
+        sea_breeze_risk=sb_risk,
+        sea_breeze_desc=sb_desc,
+    )
     weather_snapshot = {
         "city_name": cfg["name"],
         "icao": icao,
@@ -10004,6 +10706,7 @@ def build_station_analysis(icao, detailed=False):
         "temperature_trend_3h_c_per_h": temp_trend_3h,
         "day_max_c": day_max_observed,
         "forecast_max_c": temperature_contract["display_tmax"],
+        "physics_taf_brief": physics_taf_brief,
         "weather_core": _json_safe(st.get("last_weather_core") or {}),
         "model_max_avg": st.get("model_max_avg"),
         "model_max_range": list(st.get("model_max_range") or []) if st.get("model_max_range") else None,
@@ -12433,24 +13136,38 @@ def build_morning_forecast(icao):
         outcome  = get_outcome(final_pred, icao)
         # Дистанция до порога
         thrs    = cfg["alert_thresholds"]
-        nearest = min(thrs, key=lambda x: abs(final_pred - x))
-        dist    = abs(final_pred - nearest)
-        b, a    = int(nearest - 0.5), int(nearest + 0.5)
+        dist = _distance_to_market_boundary(final_pred, icao) if _station_market_unit(icao) == "F" else None
+        if dist is None:
+            nearest = min(thrs, key=lambda x: abs(final_pred - x))
+            dist = abs(final_pred - nearest)
 
         lines.append(f"  🎯 <b>{final_pred:.1f}°C → {outcome}</b>{pen_str}")
 
         if dist < 0.5:
-            wu_out = round_half_up(final_pred)
-            flip   = wu_out + 1 if (final_pred - int(final_pred)) < 0.5 else wu_out - 1
-            mgn    = abs(final_pred - (int(final_pred) + 0.5))
-            lines.append(f"  🎲 <b>ЗОНА РИСКА!</b> {final_pred:.1f}°C → WU покажет <b>{wu_out}°C</b>")
-            lines.append(f"  До смены на {flip}°C: всего {mgn:.1f}°C — жди последних 2 часов")
+            market_value = _station_market_value_from_c(icao, final_pred)
+            if _station_market_unit(icao) == "F" and market_value is not None:
+                wu_out = _format_market_outcome_from_c(final_pred, icao)
+                flip = round_half_up(market_value) + (1 if market_value - int(market_value) < 0.5 else -1)
+                mgn = abs(market_value - (int(market_value) + 0.5))
+                lines.append(f"  🎲 <b>ЗОНА РИСКА!</b> {market_value:.1f}°F → WU покажет <b>{wu_out}</b>")
+                lines.append(f"  До смены на {_format_market_value(flip, icao)}: всего {mgn:.1f}°F — жди последних 2 часов")
+            else:
+                wu_out = round_half_up(final_pred)
+                flip   = wu_out + 1 if (final_pred - int(final_pred)) < 0.5 else wu_out - 1
+                mgn    = abs(final_pred - (int(final_pred) + 0.5))
+                lines.append(f"  🎲 <b>ЗОНА РИСКА!</b> {final_pred:.1f}°C → WU покажет <b>{wu_out}°C</b>")
+                lines.append(f"  До смены на {flip}°C: всего {mgn:.1f}°C — жди последних 2 часов")
         elif dist < 1.0:
-            wu_out = round_half_up(final_pred)
-            mgn    = abs(final_pred - (int(final_pred) + 0.5))
-            lines.append(f"  ⚠️ {final_pred:.1f}°C → Исход: <b>{wu_out}°C</b>  (запас {mgn:.1f}°C — следи за динамикой)")
+            market_value = _station_market_value_from_c(icao, final_pred)
+            if _station_market_unit(icao) == "F" and market_value is not None:
+                lines.append(f"  ⚠️ {market_value:.1f}°F → Исход: <b>{outcome}</b>  (запас {dist:.1f}°F — следи за динамикой)")
+            else:
+                wu_out = round_half_up(final_pred)
+                mgn    = abs(final_pred - (int(final_pred) + 0.5))
+                lines.append(f"  ⚠️ {final_pred:.1f}°C → Исход: <b>{wu_out}°C</b>  (запас {mgn:.1f}°C — следи за динамикой)")
         else:
-            lines.append(f"  ✅ Далеко от порога ({dist:.1f}°C) — прогноз устойчивый")
+            unit = "°F" if _station_market_unit(icao) == "F" else "°C"
+            lines.append(f"  ✅ Далеко от порога ({dist:.1f}{unit}) — прогноз устойчивый")
 
     # ── КЛЮЧЕВЫЕ РИСКИ ──
     risks = []
@@ -12511,16 +13228,17 @@ def build_morning_forecast(icao):
     # ── КОТИРОВКИ ──
     odds = get_odds(icao)
     if odds and final_pred:
-        our_key  = get_outcome(final_pred, icao).replace("°C", "")
-        market_p = odds.get(our_key)
+        outcome = get_outcome(final_pred, icao)
+        our_key, market_p = _market_odds_price_for_outcome(odds, outcome, icao)
         if market_p is not None:
+            display_key = _format_market_label(our_key, icao)
             lines.append("")
             if market_p < 0.25:
-                lines.append(f"💹 <b>ЭДЖ:</b> рынок {our_key}°C = {market_p:.0%}, наш прогноз → туда!")
+                lines.append(f"💹 <b>ЭДЖ:</b> рынок {display_key} = {market_p:.0%}, наш прогноз → туда!")
             elif market_p > 0.75:
-                lines.append(f"⚠️ Рынок перегрет ({our_key}°C = {market_p:.0%}) — осторожно")
+                lines.append(f"⚠️ Рынок перегрет ({display_key} = {market_p:.0%}) — осторожно")
             else:
-                lines.append(f"💰 Рынок: {our_key}°C = {market_p:.0%}")
+                lines.append(f"💰 Рынок: {display_key} = {market_p:.0%}")
 
     return "\n".join(l for l in lines if l is not None)
 
@@ -12568,6 +13286,10 @@ def morning_briefing():
 
 def startup_verification():
     """Проверяем старт после первичной загрузки, не пугая незавершёнными моделями."""
+    if not telegram_outbound_enabled():
+        log_event("UnifiedTG", "startup verification skipped: telegram_outbound_disabled")
+        return
+
     time.sleep(180)
     deadline = time.time() + 9 * 60
     while time.time() < deadline:
@@ -12867,6 +13589,40 @@ WATCHDOG_SOURCE_LABELS = {
 }
 
 
+WATCHDOG_TELEGRAM_SOURCE_MIN_AGE_SEC = {
+    "forecast": 4 * 3600,
+    "models": 2 * 3600,
+    "odds": 3600,
+    "metar_pipeline": 900,
+}
+WATCHDOG_TELEGRAM_SOURCE_ALLOWED = set(WATCHDOG_TELEGRAM_SOURCE_MIN_AGE_SEC)
+
+
+def should_send_watchdog_source_telegram(source_name, source_row):
+    """Keep operator Telegram quiet: source minutiae stay in runtime logs."""
+    source_name = str(source_name or "")
+    source_row = dict(source_row or {})
+    if source_name not in WATCHDOG_TELEGRAM_SOURCE_ALLOWED:
+        return False
+    if is_non_critical_source(source_name):
+        return False
+
+    status = str(source_row.get("status") or "unknown")
+    health_state = str(source_row.get("health_state") or "unknown")
+    age = _float_or_none(source_row.get("age_seconds")) or 0.0
+    min_age = float(WATCHDOG_TELEGRAM_SOURCE_MIN_AGE_SEC.get(source_name) or 3600)
+
+    if source_name == "metar_pipeline":
+        return status == "failed" or (health_state == "down" and age >= min_age)
+    if source_name == "odds":
+        return status == "failed" or (status == "stale" and age >= min_age)
+    if source_name == "models":
+        return status == "failed" or (status == "stale" and age >= min_age)
+    if source_name == "forecast":
+        return status == "failed" or (status == "stale" and age >= min_age)
+    return False
+
+
 def load_telegram_offset():
     try:
         raw = TELEGRAM_OFFSET_FILE.read_text(encoding="utf-8").strip()
@@ -13160,10 +13916,12 @@ def data_watchdog():
                     continue
                 if is_non_critical_source(source_name):
                     continue
+                source_row = (minute_snapshot.get("sources") or {}).get(source_name, {})
+                if not should_send_watchdog_source_telegram(source_name, source_row):
+                    continue
                 alert_key = f"source:{source_name}"
                 if not should_emit_runtime_alert(bot_state, alert_key):
                     continue
-                source_row = (minute_snapshot.get("sources") or {}).get(source_name, {})
                 send_tg(format_watchdog_source_alert(WATCHDOG_SOURCE_LABELS[source_name], source_row))
 
             for icao in minute_issues.get("publish_blocked_cities", []):
@@ -13427,9 +14185,16 @@ def poll_station(icao):
     if st["prev_wind_label"] is not None and st["prev_wind_label"] != wind_label:
         old_type = "горячий" if "горячий" in st["prev_wind_label"] else "морской" if "морской" in st["prev_wind_label"] else "другой"
         new_type = "горячий" if "горячий" in wind_label else "морской" if "морской" in wind_label else "другой"
-        last_wind_alert = st.get("last_wind_alert_time", 0)
-        if old_type != new_type and time.time() - last_wind_alert > 1200:
-            st["last_wind_alert_time"] = time.time()
+        wind_speed = _safe_float_or_none(d.get("wind_kt")) or 0.0
+        wind_gust = _safe_float_or_none(d.get("wind_gust")) or 0.0
+        local_hour_for_weather_alert = (datetime.now(timezone.utc) + timedelta(hours=cfg["utc_offset"])).hour
+        if (
+            old_type != new_type
+            and new_type != "другой"
+            and (wind_speed >= 14 or wind_gust >= 22)
+            and _weather_operator_alert_allowed(icao, "wind_regime", local_hour=local_hour_for_weather_alert)
+        ):
+            _mark_weather_operator_alert_sent(icao, "wind_regime")
             send_city_tg(
                 icao,
                 f"🌪️ <b>{cfg['name']} | ВЕТЕР ИЗМЕНИЛСЯ</b>\n"
@@ -13439,23 +14204,19 @@ def poll_station(icao):
     st["prev_wind_label"] = wind_label
 
     # Алерт: ОСАДКИ НАЧАЛИСЬ/ЗАКОНЧИЛИСЬ (кулдаун 30 минут)
-    has_rain = bool(d.get("phenomena"))
+    has_rain = _phenomena_has_precip(d.get("phenomena"))
     if st["prev_has_rain"] is not None and st["prev_has_rain"] != has_rain:
-        last_rain_alert = st.get("last_rain_alert_time", 0)
-        if time.time() - last_rain_alert > 1800:
-            st["last_rain_alert_time"] = time.time()
+        local_hour_for_weather_alert = (datetime.now(timezone.utc) + timedelta(hours=cfg["utc_offset"])).hour
+        if _weather_operator_alert_allowed(icao, "precip_start", local_hour=local_hour_for_weather_alert):
             if has_rain:
+                _mark_weather_operator_alert_sent(icao, "precip_start")
                 send_city_tg(
                     icao,
                     f"🌧️ <b>{cfg['name']} | ОСАДКИ НАЧАЛИСЬ</b>\n"
                     f"Температура упадёт на 2°C — проверь ставку"
                 )
             else:
-                send_city_tg(
-                    icao,
-                    f"☀️ <b>{cfg['name']} | ОСАДКИ ЗАКОНЧИЛИСЬ</b>\n"
-                    f"Температура может вырасти — следи за MAX"
-                )
+                print(f"  🌤 {icao} precip ended; Telegram weather-change alert suppressed")
     st["prev_has_rain"] = has_rain
 
     # Перед проверкой нового MAX поднимаем in-memory state до уже сохранённого
@@ -13477,9 +14238,18 @@ def poll_station(icao):
         last_max_alert = st.get("last_max_alert_time", 0)
         alert_temp = round(float(temp), 1)
         alert_key = f"{local_today_for_floor}|{alert_temp:.1f}"
-        already_sent_same_max = st.get("last_max_alert_key") == alert_key
+        persisted_alert_key = f"{str(icao).upper()}|{alert_key}"
+        already_sent_same_max = (
+            st.get("last_max_alert_key") == alert_key
+            or _day_max_alert_already_sent(
+                icao,
+                local_today_for_floor,
+                persisted_alert_key,
+            )
+        )
         if (old_max is not None
                 and temp - old_max >= 0.5
+                and _day_max_operator_alert_allowed(icao, old_max, temp, local_hour=st.get("day_max_hour_local"))
                 and not already_sent_same_max
                 and time.time() - last_max_alert > 600):
             # Пересчитываем прогноз уже после обновления day_max,
@@ -13514,6 +14284,23 @@ def poll_station(icao):
                 current_temp=temp,
             )
             st["last_temperature_truth_contract"] = truth_contract
+            semantic_alert_key = _day_max_alert_semantic_key(
+                icao,
+                local_today_for_floor,
+                alert_temp,
+                truth_contract,
+            )
+            semantic_duplicate = (
+                st.get("last_max_alert_semantic_key") == semantic_alert_key
+                or _day_max_alert_already_sent(
+                    icao,
+                    local_today_for_floor,
+                    persisted_alert_key,
+                    semantic_alert_key,
+                )
+            )
+            if semantic_duplicate:
+                print(f"  🔁 {icao} duplicate day max alert suppressed: {semantic_alert_key}")
             alert_forecast = max(
                 v for v in [
                     get_forecast_value(icao),
@@ -13521,7 +14308,11 @@ def poll_station(icao):
                     temp,
                 ] if v is not None
             )
-            if resolution_guard.get("alert_allowed") and truth_contract.get("hard_max_alert_allowed"):
+            if (
+                not semantic_duplicate
+                and resolution_guard.get("alert_allowed")
+                and truth_contract.get("hard_max_alert_allowed")
+            ):
                 set_forecast_decision(
                     icao,
                     alert_forecast,
@@ -13548,10 +14339,22 @@ def poll_station(icao):
                 else:
                     adj_str = ""
 
-            if resolution_guard.get("alert_allowed") and truth_contract.get("hard_max_alert_allowed"):
+            if (
+                not semantic_duplicate
+                and resolution_guard.get("alert_allowed")
+                and truth_contract.get("hard_max_alert_allowed")
+            ):
                 st["last_max_alert_time"] = time.time()
                 st["last_max_alert_key"] = alert_key
+                st["last_max_alert_semantic_key"] = semantic_alert_key
                 st["last_max_alert_temp"] = alert_temp
+                _mark_day_max_alert_sent(
+                    icao,
+                    local_today_for_floor,
+                    persisted_alert_key,
+                    semantic_alert_key,
+                    sent_at=st["last_max_alert_time"],
+                )
                 # Persist the alert key before sending. If the process restarts after
                 # Telegram delivery, the same confirmed max will not be announced twice.
                 save_day_state()
@@ -13564,7 +14367,7 @@ def poll_station(icao):
                     f"алерт: <b>{truth_contract.get('alert_status')}</b>"
                     + model_str + adj_str
                 )
-            else:
+            elif not semantic_duplicate:
                 print(
                     f"  🛑 {icao} provisional MAX alert suppressed: "
                     f"{resolution_guard.get('reason') or truth_contract.get('reason')} "
@@ -13642,10 +14445,14 @@ def print_console():
         thrs = cfg["alert_thresholds"]
         ref_t = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
         if ref_t is not None:
-            nearest = min(thrs, key=lambda x: abs(ref_t - x))
-            dist = abs(ref_t - nearest)
-            dist_str = f"{dist:.2f}°C"
-            warn = " 🚨" if dist < 0.4 else ""
+            if _station_market_unit(icao) == "F":
+                dist = _distance_to_market_boundary(ref_t, icao)
+                dist_str = f"{dist:.2f}°F" if dist is not None else "—"
+            else:
+                nearest = min(thrs, key=lambda x: abs(ref_t - x))
+                dist = abs(ref_t - nearest)
+                dist_str = f"{dist:.2f}°C"
+            warn = " 🚨" if dist is not None and dist < 0.4 else ""
         else:
             dist_str = "—"
             warn = ""
@@ -13653,7 +14460,7 @@ def print_console():
         dm_str  = f"{dm:.1f}°C" if dm is not None else "—"
         age_str = f" ({st['metar_age_min']}мин)" if st["metar_age_min"] is not None else ""
         src_str = "✅AVX" if d.get("source") == "AviationWX" else "⚠️NOAA"
-        market_note = _market_reference_compact_note(market_reference_state, day_max=dm)
+        market_note = _market_reference_compact_note(market_reference_state, day_max=dm, icao=icao)
         print(f"  {cfg['name']} | T={temp_str}{age_str} {src_str}  MAX={dm_str}{market_note}  {ph}")
         print(f"    → {outcome_label}: {out}  Прогноз MAX: {pr}  До .5: {dist_str}{warn}")
     print("═"*60)
@@ -13693,7 +14500,7 @@ def _estimate_p_yes(icao, key):
 
 def _send_edge_alert(icao, alerts):
     """Форматирует и отправляет EDGE алерт в Telegram."""
-    if not is_telegram_active_icao(icao):
+    if not _operator_alert_city_allowed(icao):
         return
     cfg = STATIONS[icao]
     st  = state[icao]
@@ -13756,11 +14563,11 @@ def edge_scanner():
     Cooldown: 30 минут на один контракт.
     """
     SCAN_INTERVAL = 300   # 5 минут
-    COOLDOWN      = 1800  # 30 минут на контракт
+    COOLDOWN      = 3600  # 60 минут на контракт
     MIN_MKT       = 0.01  # 1¢
     MAX_MKT       = 0.10  # 10¢
     MIN_P         = 0.50  # наш минимальный порог
-    MIN_EDGE      = 0.40  # минимальный разрыв
+    MIN_EDGE      = 0.50  # минимальный разрыв
 
     time.sleep(90)  # ждём пока загрузятся данные при старте
 
@@ -13769,7 +14576,7 @@ def edge_scanner():
             now_utc = datetime.now(timezone.utc)
             total_alerts = 0
 
-            for icao in iter_ui_icaos():
+            for icao in TELEGRAM_ALERT_ICAOS:
                 cfg  = STATIONS[icao]
                 st   = state[icao]
 
@@ -14062,10 +14869,10 @@ def main():
     threading.Thread(target=data_watchdog,        daemon=True).start()  # DATA WATCHDOG
     threading.Thread(target=startup_verification, daemon=True).start()  # STARTUP CHECK
     threading.Thread(target=utc_offset_updater,   daemon=True).start()  # DST UPDATER (PASS 10)
-    if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES and not SERVER_SAFE_COLLECTOR_ONLY:
         threading.Thread(target=edge_scanner,         daemon=True).start()  # EDGE ALERTS (1-10¢)
     threading.Thread(target=backtest_snapshot_logger, daemon=True).start()  # BACKTEST DATASET
-    if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
+    if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES and not SERVER_SAFE_COLLECTOR_ONLY:
         scan_cheap_no_markets()  # disabled for now
 
     if not SERVER_SAFE_COLLECTOR_ONLY:
@@ -14078,7 +14885,11 @@ def main():
         updated_cities = []
         partial_cities = []
         failed_cities = []
-        for icao in _ordered_station_poll_icaos():
+        try:
+            safe_preview_refresh_every = max(1, int(get_env("POLYMETEO_SAFE_PREVIEW_REFRESH_EVERY_CITIES", "6")))
+        except Exception:
+            safe_preview_refresh_every = 6
+        for poll_index, icao in enumerate(_ordered_station_poll_icaos(), start=1):
             result = poll_station(icao) or {}
             status = result.get("status")
             if status == "fresh":
@@ -14087,6 +14898,16 @@ def main():
                 partial_cities.append(icao)
             else:
                 failed_cities.append(icao)
+            if SERVER_SAFE_COLLECTOR_ONLY and poll_index % safe_preview_refresh_every == 0:
+                try:
+                    export_trade_feed(STATIONS, state, refresh_settlement=False)
+                except Exception as exc:
+                    log_event_throttled(
+                        "TradeFeedPreview",
+                        "safe collector partial refresh skipped",
+                        detail=f"{type(exc).__name__}: {exc}",
+                        min_interval_sec=300,
+                    )
             time.sleep(0.5)
 
         finish_cycle(

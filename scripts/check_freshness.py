@@ -18,8 +18,8 @@ MISSING = "[KEY NOT FOUND]"
 
 
 DEFAULT_STATE_PATHS = (
-    BASE_DIR / "day_state.json",
     BASE_DIR / "data" / "day_state.json",
+    BASE_DIR / "day_state.json",
     BASE_DIR / "data" / "state" / "day_state.jsonl",
 )
 

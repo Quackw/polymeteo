@@ -39,7 +39,7 @@ CITY_ORDER = [
     "LTAC",
     "EDDM",
     "EGLC",
-    "LFPG",
+    "LFPB",
     "LEMD",
 ]
 
@@ -51,7 +51,7 @@ CITY_NAMES = {
     "ZSPD": "Shanghai",
     "RJTT": "Tokyo",
     "EDDM": "Munich",
-    "LFPG": "Paris",
+    "LFPB": "Paris",
     "EPWA": "Warsaw",
     "EHAM": "Amsterdam",
     "LEMD": "Madrid",

@@ -235,6 +235,35 @@ def summarize_loop(loop_rows: Sequence[Mapping[str, Any]], *, now: Optional[date
     }
 
 
+def loop_health_for_path(path: Path, *, now: datetime) -> dict[str, Any]:
+    """Return a small freshness summary for one loop log candidate."""
+    rows = read_jsonl_tail(path, limit=20)
+    summary = summarize_loop(rows, now=now)
+    summary["path"] = str(path)
+    summary["rows"] = len(rows)
+    return summary
+
+
+def select_loop_log(env: Mapping[str, str], *, now: datetime) -> tuple[Path, dict[str, Any]]:
+    """Choose the active auto-bot loop log without being fooled by base mode.
+
+    Deployments can intentionally keep `POLYMETEO_AUTO_BOT_MODE=paper` in the
+    base env while systemd runs the explicit live-loop wrapper. In that case the
+    monitor must follow the fresh live-loop log instead of reporting the stale
+    paper-loop as a blocker.
+    """
+    cfg = load_auto_bot_config(env)
+    preferred = DEFAULT_LIVE_LOOP_JSONL if cfg.mode == "live" else DEFAULT_PAPER_LOOP_JSONL
+    alternate = DEFAULT_PAPER_LOOP_JSONL if preferred == DEFAULT_LIVE_LOOP_JSONL else DEFAULT_LIVE_LOOP_JSONL
+    preferred_summary = loop_health_for_path(preferred, now=now)
+    alternate_summary = loop_health_for_path(alternate, now=now)
+    if preferred_summary.get("status") == "healthy":
+        return preferred, {"selection_reason": "preferred_mode", "candidates": [preferred_summary, alternate_summary]}
+    if alternate_summary.get("status") == "healthy":
+        return alternate, {"selection_reason": "fresh_alternate_loop", "candidates": [preferred_summary, alternate_summary]}
+    return preferred, {"selection_reason": "preferred_mode_stale", "candidates": [preferred_summary, alternate_summary]}
+
+
 def summarize_shortlist(payload: Mapping[str, Any]) -> dict[str, Any]:
     rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
     mapped_rows = [row for row in rows if isinstance(row, Mapping)]
@@ -461,9 +490,9 @@ def run_autonomous_status(
     now_dt = datetime.now(timezone.utc)
     env = merged_env(env_file)
     selected_loop_jsonl = loop_jsonl
+    loop_selection: dict[str, Any] = {}
     if selected_loop_jsonl is None:
-        cfg = load_auto_bot_config(env)
-        selected_loop_jsonl = DEFAULT_LIVE_LOOP_JSONL if cfg.mode == "live" else DEFAULT_PAPER_LOOP_JSONL
+        selected_loop_jsonl, loop_selection = select_loop_log(env, now=now_dt)
     minute_snapshot = read_json(minute_snapshot_json, {})
     loop_rows = read_jsonl_tail(selected_loop_jsonl, limit=20)
     auto_bot_payload = read_json(auto_bot_json, {})
@@ -475,7 +504,10 @@ def run_autonomous_status(
 
     components = {
         "runtime": summarize_minute_runtime(minute_snapshot if isinstance(minute_snapshot, Mapping) else {}),
-        "autobot_loop": summarize_loop(loop_rows, now=now_dt),
+        "autobot_loop": {
+            **summarize_loop(loop_rows, now=now_dt),
+            "selection": loop_selection,
+        },
         "auto_bot": summarize_auto_bot(auto_bot_payload if isinstance(auto_bot_payload, Mapping) else {}),
         "live": live_component(
             env=env,

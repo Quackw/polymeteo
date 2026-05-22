@@ -742,3 +742,16 @@ class TelegramWeatherCardTests(unittest.TestCase):
 
         self.assertIn("TEST STATUS", text)
         self.assertIn("Погода: бакет", text)
+
+    def test_station_snapshot_renderer_shows_physics_taf_brief(self):
+        snapshot = dict(get_example_weather_card_snapshots()[0])
+        snapshot["physics_taf_brief"] = [
+            "ΔT T-Td: 4.0°C — влажно, часть энергии уйдёт в испарение.",
+            "ВЕРДИКТ: верх хрупкий; без подтверждения METAR/WU лучше WAIT.",
+        ]
+
+        text = render_station_snapshot_card(snapshot, mode="standard")
+
+        self.assertIn("ФИЗИКА ДНЯ / TAF", text)
+        self.assertIn("ΔT T-Td: 4.0°C", text)
+        self.assertIn("ВЕРДИКТ: верх хрупкий", text)

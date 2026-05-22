@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -13,10 +14,11 @@ from project_config import (
     TRADING_TELEGRAM_BOT_TOKEN,
     TRADING_TELEGRAM_CHAT_ID,
 )
-from project_paths import log_file
+from project_paths import log_file, runtime_file
 
 
 RUNTIME_LOG = log_file("runtime.log")
+TELEGRAM_OUTBOUND_KILL_SWITCH = runtime_file("telegram_outbound_disabled")
 _log_state_lock = threading.Lock()
 _network_state_lock = threading.Lock()
 _last_log_by_key = {}
@@ -31,6 +33,26 @@ TELEGRAM_SUPPRESSED_ALERT_PATTERNS = (
     "SOURCE DISAGREEMENT: WU vs METAR",
     "market edge скрыт",
 )
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return bool(default)
+    normalized = str(raw).strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return bool(default)
+
+
+def telegram_outbound_enabled() -> bool:
+    """Return false when Telegram chat output is intentionally muted."""
+    if TELEGRAM_OUTBOUND_KILL_SWITCH.exists():
+        return False
+    muted = _env_bool("POLYMETEO_TELEGRAM_MUTE", False)
+    return _env_bool("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", not muted)
 
 
 def log_event(source: str, message: str, detail: Optional[str] = None) -> None:
@@ -285,7 +307,12 @@ def telegram_request_with_token(
 
 def telegram_message_block_reason(method: str, params: Optional[Dict]) -> Optional[str]:
     """Hard stop for legacy push-alert spam before it reaches Telegram."""
-    if str(method or "") != "sendMessage" or not isinstance(params, dict):
+    method_name = str(method or "")
+    if not telegram_outbound_enabled() and method_name != "getUpdates":
+        return "telegram_outbound_disabled"
+    if method_name != "sendMessage":
+        return None
+    if not isinstance(params, dict):
         return None
     text = str(params.get("text") or "")
     if not text:

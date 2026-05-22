@@ -81,14 +81,58 @@ class RecalibrateWeightsTests(unittest.TestCase):
         self.assertEqual(artifact["station_count"], 0)
         self.assertEqual(artifact["stations"], {})
 
+    def test_recalibration_can_cover_runtime_cities_with_fallback_records(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            source = root / "source_verification.jsonl"
+            runtime = root / "runtime.json"
+            output = root / "data" / "model_weights.json"
+            report = root / "reports" / "model_weights_recalibration_latest.json"
+            source.write_text(
+                json.dumps(
+                    {
+                        "icao": "LLBG",
+                        "date_local": _date(0),
+                        "issued_at_utc": _iso(0),
+                        "model_errors": {"ecmwf_ifs025": 0.6, "gfs_seamless": 1.4},
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            runtime.write_text(json.dumps({"cities": {"LLBG": {}, "ZSPD": {}, "RKSI": {}}}), encoding="utf-8")
+
+            result = run_model_weight_recalibration(
+                source_path=source,
+                output_path=output,
+                report_path=report,
+                include_runtime_stations=True,
+                runtime_state_path=runtime,
+            )
+            artifact = json.loads(output.read_text(encoding="utf-8"))
+
+        self.assertEqual(result["runtime_target_station_count"], 3)
+        self.assertEqual(artifact["station_count"], 3)
+        self.assertIn("ZSPD", artifact["stations"])
+        self.assertTrue(artifact["stations"]["ZSPD"]["fallback_required"])
+        self.assertEqual(artifact["stations"]["ZSPD"]["reason_codes"], ["runtime_city_without_model_level_history"])
+
     def test_night_runner_recalibration_maintenance_is_fail_open(self):
         with patch(
-            "scripts.recalibrate_weights.run_model_weight_recalibration",
-            return_value={"status": "weights_ready", "station_count": 1, "fallback_station_count": 0},
+            "scripts.nightly_model_weight_refresh.run_nightly_model_weight_refresh",
+            return_value={
+                "status": "pass",
+                "summary": {
+                    "runtime_city_count": 1,
+                    "dynamic_weighted_cities": 1,
+                    "dynamic_fallback_cities": 0,
+                    "dynamic_missing_cities": 0,
+                },
+            },
         ), patch("night_runner.log_event"):
             self.assertTrue(night_runner.run_model_weight_recalibration_maintenance())
 
-        with patch("scripts.recalibrate_weights.run_model_weight_recalibration", side_effect=RuntimeError("boom")), patch("night_runner.log_event"):
+        with patch("scripts.nightly_model_weight_refresh.run_nightly_model_weight_refresh", side_effect=RuntimeError("boom")), patch("night_runner.log_event"):
             self.assertFalse(night_runner.run_model_weight_recalibration_maintenance())
 
 

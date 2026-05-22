@@ -4,26 +4,25 @@
 
 | Компонент | Статус | Риски | Приоритет |
 |-----------|--------|-------|-----------|
-| Главный бот | WATCH | Монолит; health отдельно OK если check_health PASS | P1 |
+| Главный бот | WORKING | Монолит; health отдельно OK если check_health PASS | P1 |
 | LTAC контракт | PRESENT | Есть отдельные contracts/config/model metadata; LTAC forecast stale warnings возможны runtime-level | P1 |
-| Тесты | FAIL | Ran 726 | P0 |
-| Зависимости | WATCH | main requirements минимальны; LTAC deps частично отдельные | P1 |
-| Документация | OK | Docs=32 | P2 |
+| Тесты | PASS | Ran 1138 | P1 |
+| Зависимости | OK | main requirements минимальны; LTAC deps частично отдельные | P1 |
+| Документация | OK | Docs=65 | P2 |
 | Мониторинг | WATCH | Проверить summary/live/nightly freshness | P1 |
 | Деплой | OK | systemd templates present; path relies on symlink | P2 |
 | Ensemble integration | PARTIAL | Code present; production edge gate requires generated evidence | P1 |
 
 ## P0 (критично, сломает прод)
 
-1. Разобрать failing unittest и не деплоить до зелёного full test run.
+- None.
 
 ## P1 (высокий риск)
 
 1. Документировать недостающие env vars в `.env.example`.
-2. Свести `requirements.txt` и `analysis/requirements-ltac.txt`; добавить недостающие runtime/model deps.
-3. Закрыть London WU/EGLC settlement mismatch before any real London trading.
-4. Paris Tmin не повышать до trading-ready без settlement ≥7/10 и CLOB ≥10 unique snapshots.
-5. Разобрать monitoring freshness/degraded status and preview gate blocks.
+2. Закрыть London WU/EGLC settlement mismatch before any real London trading.
+3. Paris Tmin не повышать до trading-ready без settlement ≥7/10 и CLOB ≥10 unique snapshots.
+4. Разобрать monitoring freshness/degraded status and preview gate blocks.
 
 ## P2 (улучшения)
 
@@ -37,7 +36,7 @@
 
 ## Verdict
 
-Нельзя деплоить как production trading версию до закрытия P0; минимально нужно сделать full test green и убрать import/runtime blockers.
+Можно деплоить как runtime/monitoring версию при условии: не включать auto-trading и не повышать gated города без evidence gates.
 
 ## Evidence Links
 

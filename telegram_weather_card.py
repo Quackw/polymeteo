@@ -3214,6 +3214,19 @@ def _physics_profile(snapshot: Dict[str, Any]) -> str:
     return _as_text(str(profile or "нейтральный профиль"))
 
 
+def _physics_taf_brief_lines(snapshot: Dict[str, Any]) -> List[str]:
+    raw = snapshot.get("physics_taf_brief")
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        items = [line.strip() for line in raw.splitlines()]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(line or "").strip() for line in raw]
+    else:
+        return []
+    return [_as_text(line) for line in items if line][:7]
+
+
 def _current_weather_scene_line(snapshot: Dict[str, Any]) -> str:
     parts: List[str] = []
 
@@ -3934,6 +3947,10 @@ def _render_structured_quant_weather_card(snapshot: Dict[str, Any]) -> str:
     physics = _physics_profile(snapshot)
     if physics and physics != "нейтральный профиль":
         lines.append(f"• Физика: {physics}")
+    physics_taf_brief = _physics_taf_brief_lines(snapshot)
+    if physics_taf_brief:
+        lines.extend(["", "🧪 ФИЗИКА ДНЯ / TAF"])
+        lines.extend(f"• {line}" for line in physics_taf_brief)
     if scenario_center_line:
         lines.append(scenario_center_line)
     if truth_status_line:

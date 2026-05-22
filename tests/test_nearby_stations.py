@@ -77,3 +77,13 @@ class NearbyStationsTests(TestCase):
         self.assertEqual(db_cfg["timezone"], "America/Los_Angeles")
         self.assertEqual(db_cfg["resolution_source"], "Weather Underground daily history / KSEA")
         self.assertEqual(get_station("seattle")[0], "Seattle")
+
+    def test_shenzhen_zgsz_station_db_lookup_is_configured(self):
+        cfg = AIRPORTS["ZGSZ"]
+        city, db_cfg = get_by_icao("ZGSZ")
+
+        self.assertTrue(cfg["name"].startswith("Shenzhen"))
+        self.assertEqual(city, "Shenzhen")
+        self.assertEqual(db_cfg["timezone"], "Asia/Shanghai")
+        self.assertEqual(db_cfg["resolution_source"], "Weather Underground daily history / ZGSZ")
+        self.assertEqual(get_station("shenzhen")[0], "Shenzhen")

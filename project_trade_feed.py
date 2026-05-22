@@ -230,6 +230,11 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
         "odds_updated_at": station_state.get("odds_updated_at").isoformat(timespec="seconds") if station_state.get("odds_updated_at") else None,
         "odds_context_updated_at": station_state.get("odds_context_updated_at").isoformat(timespec="seconds") if station_state.get("odds_context_updated_at") else None,
         "odds_live_quote_count": len(station_state.get("live_odds") or {}),
+        "live_odds": {
+            str(key): _safe_float(value)
+            for key, value in (station_state.get("live_odds") or {}).items()
+            if _safe_float(value) is not None
+        },
         "odds_secondary_context_available": bool(station_state.get("odds_context_quotes")),
         "preview_verdict": gate_row.get("preview_verdict"),
         "preview_status": gate_row.get("preview_status"),
@@ -308,12 +313,13 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
     }
 
 
-def export_trade_feed(stations: Dict, state: Dict) -> Dict:
-    try:
-        refresh_wu_history_confirm_cache(stations=stations, state=state)
-    except Exception:
-        # Settlement-source confirmation must never break the canonical live export path.
-        pass
+def export_trade_feed(stations: Dict, state: Dict, *, refresh_settlement: bool = True) -> Dict:
+    if refresh_settlement:
+        try:
+            refresh_wu_history_confirm_cache(stations=stations, state=state)
+        except Exception:
+            # Settlement-source confirmation must never break the canonical live export path.
+            pass
     gate_outputs = write_runtime_preview_gate_outputs(stations=stations, state=state)
     preview_rows = gate_outputs.get("rows_by_icao") or {}
     cities: List[Dict] = []

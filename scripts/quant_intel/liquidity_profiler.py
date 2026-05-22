@@ -33,6 +33,7 @@ from market.project_polymarket_client import (
     PolymarketOutcome,
     decode_gamma_events,
     extract_weather_snapshot,
+    extract_visible_event_slugs_from_weather_page,
     make_weather_slug,
     normalize_temperature_outcome,
 )
@@ -49,6 +50,7 @@ except Exception:  # pragma: no cover - keeps standalone execution resilient.
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 GAMMA_API_BASE = "https://gamma-api.polymarket.com"
 CLOB_API_BASE = "https://clob.polymarket.com"
+WEATHER_HIGH_TEMPERATURE_PAGE = "https://polymarket.com/weather/high-temperature"
 DEFAULT_MARKET_POLL_INTERVAL_SEC = 15.0
 DEFAULT_MARKET_SNAPSHOT_INTERVAL_SEC = 600.0
 DEFAULT_MARKET_QUOTE_POLL_TIMEOUT_SEC = 75.0
@@ -463,7 +465,10 @@ def fetch_current_open_market(
     for target_date in candidates:
         snapshot = fetch_gamma_market_snapshot(icao=icao, city_slug=city_slug, target_date=target_date, fetcher=fetcher)
         last_snapshot = snapshot
-        if snapshot.ok and snapshot.closed is not True and snapshot.active is not False:
+        # Event-level active/closed flags are no longer reliable enough to be
+        # the final market blocker. Child-market/token gates are enforced when
+        # resolving executable quotes.
+        if snapshot.ok:
             return snapshot
     return last_snapshot or QuantMarketSnapshot(
         icao=icao,
@@ -486,6 +491,16 @@ def _date_match_tokens(target: date) -> Tuple[str, ...]:
 
 def _event_slug(event: Mapping[str, Any]) -> str:
     return str(event.get("slug") or event.get("eventSlug") or event.get("ticker") or "").strip()
+
+
+def _slug_matches_city_date(slug: str, *, city_slug: str, target_date: date) -> bool:
+    expected = make_weather_slug_for_kind(city_slug, target_date)
+    if slug == expected:
+        return True
+    haystack = str(slug or "").lower()
+    city_ok = city_slug.lower() in haystack or city_slug.lower().replace("-", " ") in haystack
+    month_day_year = target_date.strftime("%B").lower(), str(target_date.day), str(target_date.year)
+    return city_ok and all(token in haystack for token in month_day_year)
 
 
 def _event_tag_slugs(event: Mapping[str, Any]) -> Tuple[str, ...]:
@@ -567,6 +582,27 @@ async def discover_gamma_weather_event(
 ) -> Tuple[Optional[dict], str, Optional[str]]:
     """Discover active weather event dynamically via Gamma /events, then fallback by generated slug."""
     kind = normalize_market_kind(market_kind)
+    raw, _, page_error = await async_fetch_text_with_backoff(
+        WEATHER_HIGH_TEMPERATURE_PAGE,
+        proxy=proxy,
+        fetcher=fetcher,
+        max_attempts=2,
+    )
+    if raw:
+        visible_slugs = [
+            slug
+            for slug in extract_visible_event_slugs_from_weather_page(raw)
+            if _slug_matches_city_date(slug, city_slug=city_slug, target_date=target_date)
+        ]
+        for visible_slug in visible_slugs:
+            url = f"{GAMMA_API_BASE}/events/slug/{urllib.parse.quote(visible_slug, safe='')}"
+            event_raw, _, error = await async_fetch_text_with_backoff(url, proxy=proxy, fetcher=fetcher)
+            if error:
+                continue
+            for event in _extract_events_from_raw(event_raw):
+                if event_matches_city_date(event, city_slug=city_slug, target_date=target_date, market_kind=kind):
+                    return event, _event_slug(event) or visible_slug, None
+
     descriptor = "highest"
     query = urllib.parse.quote(f"{descriptor} temperature {city_slug.replace('-', ' ')}", safe="")
     urls = []
@@ -578,7 +614,7 @@ async def discover_gamma_weather_event(
         ]
     )
 
-    last_error = None
+    last_error = page_error
     for url in urls:
         raw, _, error = await async_fetch_text_with_backoff(url, proxy=proxy, fetcher=fetcher)
         if error:
@@ -592,8 +628,11 @@ async def discover_gamma_weather_event(
         if matches:
             return matches[0], _event_slug(matches[0]) or make_weather_slug_for_kind(city_slug, target_date, kind), None
     fallback_slug = make_weather_slug_for_kind(city_slug, target_date, kind)
-    fallback_url = f"{GAMMA_API_BASE}/events?slug={urllib.parse.quote(fallback_slug, safe='')}"
+    fallback_url = f"{GAMMA_API_BASE}/events/slug/{urllib.parse.quote(fallback_slug, safe='')}"
     raw, _, error = await async_fetch_text_with_backoff(fallback_url, proxy=proxy, fetcher=fetcher)
+    if error:
+        legacy_url = f"{GAMMA_API_BASE}/events?slug={urllib.parse.quote(fallback_slug, safe='')}"
+        raw, _, error = await async_fetch_text_with_backoff(legacy_url, proxy=proxy, fetcher=fetcher)
     if error:
         return None, fallback_slug, error or last_error or "event_not_found"
     events = _extract_events_from_raw(raw)
@@ -605,6 +644,20 @@ async def discover_gamma_weather_event(
         if "lowest-temperature" not in haystack and "low-temperature" not in haystack and "lowest" not in haystack:
             return event, fallback_slug, None
     return None, fallback_slug, "event_not_found"
+
+
+def child_market_accepts_orders(market: Mapping[str, Any]) -> bool:
+    """Use child-market state as the final topology gate, not event.closed."""
+    for key in ("active",):
+        if market.get(key) is False:
+            return False
+    for key in ("closed", "archived"):
+        if market.get(key) is True:
+            return False
+    for key in ("acceptingOrders", "accepting_orders", "orderbookEnabled", "enableOrderBook", "enable_order_book"):
+        if key in market and market.get(key) is False:
+            return False
+    return True
 
 
 def _market_matches_target_strike(market: Mapping[str, Any], target_strike: float) -> Tuple[bool, str]:
@@ -635,6 +688,8 @@ def extract_target_quote_from_event(
         markets = []
     for market in markets:
         if not isinstance(market, dict):
+            continue
+        if not child_market_accepts_orders(market):
             continue
         matches, _ = _market_matches_target_strike(market, target_strike)
         if not matches:

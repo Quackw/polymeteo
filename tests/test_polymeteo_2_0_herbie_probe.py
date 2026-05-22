@@ -38,7 +38,7 @@ def test_parse_csv_ints_ignores_empty_chunks():
 def test_default_city_codes_include_next_shadow_pilots():
     codes = parse_csv_strings(DEFAULT_CITY_CODES)
     assert {"EGLC", "EHAM", "ZSPD", "RJTT", "RKSI", "LTFM", "EPWA"}.issubset(codes)
-    assert {"EDDM", "EFHK", "LEMD", "LFPG", "LLBG", "LTAC", "UUWW"}.issubset(codes)
+    assert {"EDDM", "EFHK", "LEMD", "LFPB", "LLBG", "LTAC", "UUWW"}.issubset(codes)
 
 
 def test_city_rows_from_probe_repeats_metadata_for_pilot_cities():

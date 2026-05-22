@@ -24,7 +24,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from market.project_polymarket_client import fetch_weather_event, normalize_temperature_outcome
-from project_paths import BASE_DIR
+from project_paths import BASE_DIR, data_file
 
 
 DEFAULT_ACTIVE_CITY_SLUGS = {
@@ -120,7 +120,7 @@ def _latest_forecast_from_history(icao: str) -> Optional[ForecastPoint]:
 
 
 def _latest_forecast_from_day_state(icao: str) -> Optional[ForecastPoint]:
-    path = BASE_DIR / "day_state.json"
+    path = data_file("day_state.json")
     payload = _read_json(path)
     if not isinstance(payload, Mapping) or not isinstance(payload.get(icao), Mapping):
         return None

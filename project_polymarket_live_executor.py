@@ -476,6 +476,44 @@ def execute_polymarket_live_order(
     }
 
 
+def fetch_polymarket_order_status(
+    order_id: str,
+    *,
+    config: Optional[PolymarketExecutorConfig] = None,
+    client: Any = None,
+) -> Dict[str, Any]:
+    """Fetch a submitted CLOB order status by id using the installed SDK shape."""
+    order_id_text = str(order_id or "").strip()
+    if not order_id_text:
+        raise PolymarketLiveNotReady("missing order_id for status check")
+    clob_client = client or create_clob_client(config)
+    response: Any
+    if hasattr(clob_client, "get_order"):
+        response = clob_client.get_order(order_id_text)
+    elif hasattr(clob_client, "get_order_by_id"):
+        response = clob_client.get_order_by_id(order_id_text)
+    elif hasattr(clob_client, "get_orders"):
+        try:
+            response = clob_client.get_orders({"id": order_id_text})
+        except TypeError:
+            response = clob_client.get_orders()
+        if isinstance(response, list):
+            response = next(
+                (
+                    item
+                    for item in response
+                    if str((item or {}).get("orderID") or (item or {}).get("orderId") or (item or {}).get("id") or "")
+                    == order_id_text
+                ),
+                {},
+            )
+    else:
+        raise PolymarketLiveNotReady("CLOB client does not expose an order status method")
+    payload = dict(response or {}) if isinstance(response, Mapping) else {"raw_response": response}
+    payload.setdefault("orderID", order_id_text)
+    return payload
+
+
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")

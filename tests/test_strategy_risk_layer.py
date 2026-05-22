@@ -731,6 +731,312 @@ def test_daily_shortlist_preserves_dry_run_no_micro_probe() -> None:
     assert rows[0]["entry_command"] == "/entry ZSPD 25 NO 0.635 1 2026-05-14"
 
 
+def test_daily_shortlist_adds_all_city_no_probe_candidate() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[],
+        radar_rows=[{"icao": "ZSPD", "city": "Shanghai", "city_status": "wait", "trust_level": "medium"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        all_city_no_probe_rows=[
+            {
+                "icao": "ZSPD",
+                "city": "Shanghai",
+                "local_date": "2026-05-20",
+                "bucket_c": 26.0,
+                "side": "NO",
+                "operator_action": "NO all-city probe",
+                "confidence": "medium",
+                "priority": "medium",
+                "priority_score": 45.0,
+                "rule_match": "dry_run_micro_probe",
+                "yes_probability": 0.555,
+                "no_price": 0.445,
+                "edge_pct": -45.0,
+                "trust_level": "medium",
+                "scanner_live_eligible": True,
+            }
+        ],
+    )
+
+    assert rows[0]["side"] == "NO"
+    assert rows[0]["operator_action"] == "NO all-city probe"
+    assert rows[0]["source"] == "all_city_no_probe_scanner"
+    assert rows[0]["entry_command"] == "/entry ZSPD 26.0 NO 0.445 1 2026-05-20"
+
+
+def test_daily_shortlist_adds_all_city_no_probe_even_when_desk_row_is_wait() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[
+            {
+                "icao": "LLBG",
+                "city": "Tel Aviv",
+                "local_date": "2026-05-20",
+                "bucket_c": 26.0,
+                "priority": "low",
+                "priority_score": 5.0,
+                "edge_pct": -5.0,
+                "yes_probability": 0.95,
+                "no_price": 0.05,
+            }
+        ],
+        radar_rows=[{"icao": "LLBG", "city": "Tel Aviv", "city_status": "wait", "trust_level": "medium"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        all_city_no_probe_rows=[
+            {
+                "icao": "LLBG",
+                "city": "Tel Aviv",
+                "local_date": "2026-05-20",
+                "bucket_c": 26.0,
+                "side": "NO",
+                "operator_action": "NO all-city probe",
+                "confidence": "medium",
+                "priority": "medium",
+                "priority_score": 69.0,
+                "rule_match": "dry_run_micro_probe",
+                "yes_probability": 0.963,
+                "no_price": 0.037,
+                "edge_pct": -69.0,
+                "trust_level": "medium",
+                "scanner_live_eligible": True,
+            }
+        ],
+    )
+
+    assert sorted(row["side"] for row in rows) == ["DO_NOT_TOUCH", "NO"]
+    probe = next(row for row in rows if row.get("source") == "all_city_no_probe_scanner")
+    assert probe["entry_command"] == "/entry LLBG 26.0 NO 0.037 1 2026-05-20"
+
+
+def test_daily_shortlist_marks_edge_radar_watchlist_without_changing_side() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[
+            {
+                "icao": "LFPG",
+                "city": "Paris",
+                "local_date": "2026-05-20",
+                "bucket_c": 24,
+                "desk_action": "NO micro-probe",
+                "priority": "medium",
+                "priority_score": 61.0,
+                "edge_pct": -61.0,
+                "yes_probability": 0.96,
+                "no_price": 0.04,
+                "trust_level": "medium",
+            }
+        ],
+        radar_rows=[{"icao": "LFPG", "city": "Paris", "city_status": "wait", "trust_level": "medium"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        edge_radar_regime_payload={
+            "regime_rows": [
+                {
+                    "recommendation": "shadow_watchlist",
+                    "strategy": "cheap_tail_NO",
+                    "scope": "city_edge_market",
+                    "icao": "LFPG",
+                    "city": "Paris",
+                    "edge_band": "edge_-80_to_-60pp",
+                    "market_prob_band": "market_95_100",
+                    "boundary_band": "all_boundaries",
+                    "confidence_band": "all_confidence",
+                    "closed": 5,
+                    "win_rate": 0.8,
+                }
+            ]
+        },
+    )
+
+    assert rows[0]["side"] == "NO"
+    assert rows[0]["operator_action"] == "NO micro-probe"
+    assert rows[0]["edge_radar_watchlist"] is True
+    assert rows[0]["edge_radar_recommendation"] == "shadow_watchlist"
+    assert rows[0]["edge_radar_labels"] == [
+        "cheap_tail_NO|city_edge_market|edge_-80_to_-60pp|market_95_100|all_boundaries|all_confidence"
+    ]
+
+
+def test_daily_shortlist_adds_edge_radar_bucket_watch_as_wait_only() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[],
+        radar_rows=[{"icao": "LFPG", "city": "Paris", "city_status": "wait", "trust_level": "medium"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        edge_radar_watchlist_rows=[
+            {
+                "icao": "LFPG",
+                "city": "Paris",
+                "local_date": "2026-05-20",
+                "bucket_c": 20,
+                "side": "WAIT",
+                "shadow_closeout_side": "NO",
+                "operator_action": "EDGE RADAR bucket watch",
+                "confidence": "medium",
+                "priority": "edge_radar_watchlist",
+                "edge_pct": -22.1,
+                "yes_probability": 0.455,
+                "no_price": 0.545,
+                "edge_radar_watchlist": True,
+                "edge_radar_recommendation": "shadow_watchlist",
+                "edge_radar_labels": ["boundary_rounding_trap|city"],
+            }
+        ],
+    )
+
+    assert rows[0]["side"] == "WAIT"
+    assert rows[0]["bucket_c"] == 20
+    assert rows[0]["entry_command"] is None
+    assert rows[0]["shadow_closeout_side"] == "NO"
+    assert rows[0]["edge_radar_watchlist"] is True
+
+
+def test_daily_shortlist_adds_thermal_core_candidate() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[],
+        radar_rows=[{"icao": "LLBG", "city": "Tel Aviv", "city_status": "wait", "trust_level": "medium"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        thermal_core_candidate_rows=[
+            {
+                "icao": "LLBG",
+                "city": "Tel Aviv",
+                "local_date": "2026-05-21",
+                "bucket_c": 27,
+                "side": "NO",
+                "operator_action": "THERMAL CORE post_peak_upper_NO",
+                "confidence": "medium",
+                "priority": "high",
+                "priority_score": 72,
+                "rule_match": "thermal_core_post_peak_upper_NO",
+                "yes_probability": 0.72,
+                "no_price": 0.28,
+                "edge_pct": -31,
+                "thermal_core_label": "post_peak_upper_NO",
+                "scanner_live_eligible": False,
+                "no_auto_execution": True,
+            }
+        ],
+    )
+
+    assert rows[0]["side"] == "NO"
+    assert rows[0]["source"] == "thermal_core_candidate_generator"
+    assert rows[0]["entry_command"] == "/entry LLBG 27 NO 0.280 1 2026-05-21"
+    assert rows[0]["thermal_core_label"] == "post_peak_upper_NO"
+
+
+def test_daily_shortlist_promotes_thermal_core_operator_review_over_shadow_candidate() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[],
+        radar_rows=[{"icao": "LEMD", "city": "Madrid", "city_status": "wait", "trust_level": "medium"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        thermal_core_candidate_rows=[
+            {
+                "icao": "LEMD",
+                "city": "Madrid",
+                "local_date": "2026-05-21",
+                "bucket_c": 32,
+                "side": "NO",
+                "operator_action": "THERMAL CORE post_peak_upper_NO",
+                "confidence": "medium",
+                "priority": "medium",
+                "priority_score": 48,
+                "rule_match": "thermal_core_post_peak_upper_NO",
+                "yes_probability": 0.49,
+                "no_price": 0.51,
+                "thermal_core_label": "post_peak_upper_NO",
+            }
+        ],
+        thermal_core_live_review_rows=[
+            {
+                "icao": "LEMD",
+                "city": "Madrid",
+                "local_date": "2026-05-21",
+                "bucket_c": 32,
+                "side": "NO",
+                "operator_action": "old",
+                "confidence": "medium",
+                "priority": "medium",
+                "priority_score": 93,
+                "rule_match": "thermal_core_post_peak_upper_NO",
+                "yes_probability": 0.51,
+                "no_price": 0.54,
+                "thermal_core_label": "post_peak_upper_NO",
+                "thermal_core_live_review_verdict": "operator_review",
+                "thermal_core_live_review_reason": "candidate can be manually reviewed",
+            }
+        ],
+    )
+
+    assert len([row for row in rows if row.get("icao") == "LEMD" and row.get("bucket_c") == 32]) == 1
+    row = rows[0]
+    assert row["source"] == "thermal_core_live_review"
+    assert row["operator_action"] == "THERMAL CORE OPERATOR REVIEW"
+    assert row["confidence"] == "high"
+    assert row["priority"] == "high"
+
+
+def test_daily_shortlist_promotes_thermal_core_live_corridor_over_review() -> None:
+    rows = build_daily_shortlist_rows(
+        desk_rows=[],
+        radar_rows=[{"icao": "LEMD", "city": "Madrid", "city_status": "wait", "trust_level": "medium"}],
+        validation_payload={"rulebook": {"context_rules": []}},
+        thermal_core_candidate_rows=[
+            {
+                "icao": "LEMD",
+                "city": "Madrid",
+                "local_date": "2026-05-21",
+                "bucket_c": 32,
+                "side": "NO",
+                "operator_action": "THERMAL CORE post_peak_upper_NO",
+                "confidence": "medium",
+                "priority": "medium",
+                "priority_score": 48,
+                "rule_match": "thermal_core_post_peak_upper_NO",
+                "yes_probability": 0.82,
+                "no_price": 0.18,
+                "thermal_core_label": "post_peak_upper_NO",
+            }
+        ],
+        thermal_core_live_review_rows=[
+            {
+                "icao": "LEMD",
+                "city": "Madrid",
+                "local_date": "2026-05-21",
+                "bucket_c": 32,
+                "side": "NO",
+                "priority_score": 72,
+                "rule_match": "thermal_core_post_peak_upper_NO",
+                "yes_probability": 0.82,
+                "no_price": 0.18,
+                "thermal_core_label": "post_peak_upper_NO",
+                "thermal_core_live_review_verdict": "operator_review",
+            }
+        ],
+        thermal_core_live_corridor_rows=[
+            {
+                "icao": "LEMD",
+                "city": "Madrid",
+                "local_date": "2026-05-21",
+                "bucket_c": 32,
+                "side": "NO",
+                "priority_score": 82,
+                "thermal_core_corridor_score": 82,
+                "thermal_core_corridor_decision": "pass_live_corridor",
+                "thermal_core_corridor_permission": "live_micro_candidate",
+                "thermal_core_corridor_price": 0.18,
+                "thermal_core_corridor_reason": "post-peak upper NO",
+                "scanner_live_eligible": True,
+                "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+                "yes_probability": 0.82,
+                "no_price": 0.18,
+                "thermal_core_label": "post_peak_upper_NO",
+            }
+        ],
+    )
+
+    assert len([row for row in rows if row.get("icao") == "LEMD" and row.get("bucket_c") == 32]) == 1
+    row = rows[0]
+    assert row["source"] == "thermal_core_live_corridor"
+    assert row["operator_action"] == "THERMAL CORE live corridor: post-peak upper NO"
+    assert row["scanner_live_eligible"] is True
+    assert row["entry_command"] == "/entry LEMD 32 NO 0.180 1 2026-05-21"
+
+
 def test_daily_shortlist_preserves_dry_run_yes_lr_micro_probe() -> None:
     rows = build_daily_shortlist_rows(
         desk_rows=[

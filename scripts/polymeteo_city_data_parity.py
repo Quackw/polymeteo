@@ -30,7 +30,7 @@ ACTIVE_ICAOS = (
     "RKSI",
     "RKPK",
     "EDDM",
-    "LFPG",
+    "LFPB",
     "EPWA",
     "EHAM",
     "LEMD",
@@ -53,13 +53,14 @@ CANONICAL_ARCHIVE_ALIASES = {
     "LTFM_daily_max_series.csv": "istanbul_daily_max_series.csv",
     "EGLC_hourly_archive.csv": "london_hourly_archive.csv",
     "EGLC_daily_max_series.csv": "london_daily_max_series.csv",
+    "LFPB_hourly_archive.csv": "paris_lfpb_hourly_archive_full.csv",
     "LFPG_hourly_archive.csv": "paris_lfpg_hourly_archive.csv",
     "HKO_hourly_archive.csv": "VHHH_hourly_archive.csv",
 }
 
-LFPG_DAILY_SOURCE = ANALYSIS_DIR / "paris_tmax_daily_series.csv"
-LFPG_DAILY_TARGET = ANALYSIS_DIR / "LFPG_daily_max_series.csv"
-LFPG_ERROR_TARGET = ANALYSIS_DIR / "LFPG_forecast_error_memory.csv"
+PARIS_DAILY_SOURCE = ANALYSIS_DIR / "paris_tmax_daily_series.csv"
+PARIS_DAILY_TARGET = ANALYSIS_DIR / "LFPB_daily_max_series.csv"
+PARIS_ERROR_TARGET = ANALYSIS_DIR / "LFPB_forecast_error_memory.csv"
 
 
 def _read_rows(path: Path) -> list[dict[str, str]]:
@@ -108,25 +109,25 @@ def ensure_symlink(target_name: str, source_name: str, *, fix: bool) -> str:
     return "would_create"
 
 
-def build_lfpg_daily_and_error(*, fix: bool) -> dict[str, Any]:
-    rows = _read_rows(LFPG_DAILY_SOURCE)
+def build_paris_lfpb_daily_and_error(*, fix: bool) -> dict[str, Any]:
+    rows = _read_rows(PARIS_DAILY_SOURCE)
     daily_rows: list[dict[str, Any]] = []
     error_rows: list[dict[str, Any]] = []
 
     for row in rows:
         local_date = str(row.get("date") or row.get("local_date") or "").strip()
-        tmax = _safe_float(row.get("tmax_lfpg"))
+        tmax = _safe_float(row.get("tmax_lfpb"))
         if not local_date or tmax is None:
             continue
         daily_rows.append(
             {
-                "icao": "LFPG",
-                "city": "Paris CDG",
+                "icao": "LFPB",
+                "city": "Paris Le Bourget",
                 "local_date": local_date,
                 "daily_max_c": _fmt(tmax),
                 "daily_max_time_local": row.get("hour_of_max_local") or "",
                 "observation_count": row.get("n_obs_in_window") or "",
-                "source": "paris_tmax_daily_series:tmax_lfpg",
+                "source": "paris_tmax_daily_series:tmax_lfpb",
                 "anchor_tmax_c": _fmt(row.get("anchor_tmax_c")),
                 "forecast_error_c": _fmt(
                     None
@@ -146,7 +147,7 @@ def build_lfpg_daily_and_error(*, fix: bool) -> dict[str, Any]:
         if anchor is not None:
             error_rows.append(
                 {
-                    "icao": "LFPG",
+                    "icao": "LFPB",
                     "local_date": local_date,
                     "anchor_tmax_c": _fmt(anchor),
                     "actual_wu_tmax_c": _fmt(tmax),
@@ -162,7 +163,7 @@ def build_lfpg_daily_and_error(*, fix: bool) -> dict[str, Any]:
 
     if fix:
         _write_rows(
-            LFPG_DAILY_TARGET,
+            PARIS_DAILY_TARGET,
             daily_rows,
             [
                 "icao",
@@ -183,7 +184,7 @@ def build_lfpg_daily_and_error(*, fix: bool) -> dict[str, Any]:
             ],
         )
         _write_rows(
-            LFPG_ERROR_TARGET,
+            PARIS_ERROR_TARGET,
             error_rows,
             [
                 "icao",
@@ -243,7 +244,7 @@ def build_matrix() -> list[dict[str, Any]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Normalize active-city data artifact names and report parity.")
-    parser.add_argument("--fix", action="store_true", help="Create canonical symlinks and LFPG derived files.")
+    parser.add_argument("--fix", action="store_true", help="Create canonical symlinks and Paris/LFPB derived files.")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
@@ -256,17 +257,17 @@ def main() -> int:
                 "status": ensure_symlink(target_name, source_name, fix=args.fix),
             }
         )
-    lfpg = build_lfpg_daily_and_error(fix=args.fix)
+    paris_lfpb = build_paris_lfpb_daily_and_error(fix=args.fix)
     matrix = build_matrix()
 
-    payload = {"fix": args.fix, "actions": actions, "lfpg": lfpg, "matrix": matrix}
+    payload = {"fix": args.fix, "actions": actions, "paris_lfpb": paris_lfpb, "matrix": matrix}
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
     else:
         print("actions")
         for action in actions:
             print(f"- {action['target']} <- {action['source']}: {action['status']}")
-        print(f"LFPG daily rows={lfpg['daily_rows']} error rows={lfpg['error_rows']}")
+        print(f"LFPB daily rows={paris_lfpb['daily_rows']} error rows={paris_lfpb['error_rows']}")
         print("matrix")
         for row in matrix:
             print(

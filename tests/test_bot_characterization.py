@@ -25,6 +25,119 @@ class BotCharacterizationTests(unittest.TestCase):
         self.original_functions.setdefault(name, getattr(pm, name))
         setattr(pm, name, replacement)
 
+    def test_day_max_alert_dedupe_persists_semantic_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "day_max_alert_dedupe.json"
+            contract = {
+                "canonical_max_c": 27.0,
+                "alert_status": "market_confirmed_max",
+            }
+            semantic_key = pm._day_max_alert_semantic_key(
+                "LLBG",
+                "2026-05-19",
+                27.0,
+                contract,
+            )
+            basic_key = "LLBG|2026-05-19|27.0"
+
+            self.assertFalse(
+                pm._day_max_alert_already_sent(
+                    "LLBG",
+                    "2026-05-19",
+                    basic_key,
+                    semantic_key,
+                    path=path,
+                )
+            )
+
+            self.assertTrue(
+                pm._mark_day_max_alert_sent(
+                    "LLBG",
+                    "2026-05-19",
+                    basic_key,
+                    semantic_key,
+                    path=path,
+                    sent_at=123.0,
+                )
+            )
+            self.assertTrue(
+                pm._day_max_alert_already_sent(
+                    "LLBG",
+                    "2026-05-19",
+                    basic_key,
+                    semantic_key,
+                    path=path,
+                )
+            )
+            self.assertFalse(
+                pm._day_max_alert_already_sent(
+                    "LLBG",
+                    "2026-05-20",
+                    basic_key,
+                    semantic_key,
+                    path=path,
+                )
+            )
+
+    def test_city_telegram_dedupe_suppresses_exact_auto_card_repeats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "telegram_city_alert_dedupe.json"
+            msg = "📈 <b>Tel Aviv | НОВЫЙ ДНЕВНОЙ MAX</b>\nT = 27.0°C"
+
+            self.assertFalse(
+                pm._should_suppress_city_tg_duplicate(
+                    "LLBG",
+                    msg,
+                    now_ts=1000.0,
+                    path=path,
+                    ttl_sec=900,
+                )
+            )
+            self.assertTrue(
+                pm._should_suppress_city_tg_duplicate(
+                    "LLBG",
+                    msg,
+                    now_ts=1001.0,
+                    path=path,
+                    ttl_sec=900,
+                )
+            )
+            self.assertFalse(
+                pm._should_suppress_city_tg_duplicate(
+                    "LLBG",
+                    msg,
+                    now_ts=2001.0,
+                    path=path,
+                    ttl_sec=900,
+                )
+            )
+
+    def test_watchdog_source_telegram_filters_noisy_transients(self):
+        self.assertFalse(
+            pm.should_send_watchdog_source_telegram(
+                "taf_fetch",
+                {"status": "failed", "health_state": "down", "age_seconds": 6},
+            )
+        )
+        self.assertFalse(
+            pm.should_send_watchdog_source_telegram(
+                "forecast",
+                {"status": "stale", "health_state": "degraded", "age_seconds": 3 * 3600},
+            )
+        )
+        self.assertFalse(
+            pm.should_send_watchdog_source_telegram(
+                "forecast",
+                {"status": "stale", "health_state": "degraded", "age_seconds": 5 * 3600},
+            )
+        )
+        self.assertTrue(
+            pm.should_send_watchdog_source_telegram(
+                "metar_pipeline",
+                {"status": "failed", "health_state": "down", "age_seconds": 30},
+            )
+        )
+
     def test_start_command_shows_menu_and_reply_keyboard(self):
         calls = []
         self._patch("send_menu", lambda chat_id=None: calls.append(("menu", chat_id)))
@@ -41,6 +154,59 @@ class BotCharacterizationTests(unittest.TestCase):
         pm.handle_command("chat-1", "📈 решения")
 
         self.assertEqual(calls, [("", "chat-1", "performance")])
+
+    def test_all_visible_city_reply_buttons_route_to_their_city_cards(self):
+        calls = []
+        self._patch("send_station_analysis_card", lambda icao, chat_id=None, detailed=False: calls.append((icao, chat_id, detailed)))
+
+        for icao in pm.iter_ui_icaos():
+            pm.handle_command("chat-1", pm.public_station_label(icao))
+
+        self.assertEqual(
+            calls,
+            [(icao, "chat-1", False) for icao in pm.iter_ui_icaos()],
+        )
+
+    def test_seoul_alias_commands_route_to_station_analysis_card(self):
+        calls = []
+        self._patch("send_station_analysis_card", lambda icao, chat_id=None, detailed=False: calls.append((icao, chat_id, detailed)))
+
+        pm.handle_command("chat-1", "/seo")
+        pm.handle_command("chat-1", "/seoul")
+        pm.handle_command("chat-1", "/rksi")
+
+        self.assertEqual(calls, [("RKSI", "chat-1", False), ("RKSI", "chat-1", False), ("RKSI", "chat-1", False)])
+
+    def test_wellington_alias_commands_route_to_station_analysis_card(self):
+        calls = []
+        self._patch("send_station_analysis_card", lambda icao, chat_id=None, detailed=False: calls.append((icao, chat_id, detailed)))
+
+        pm.handle_command("chat-1", "/wel")
+        pm.handle_command("chat-1", "/wellington")
+        pm.handle_command("chat-1", "/nzwn")
+
+        self.assertEqual(calls, [("NZWN", "chat-1", False), ("NZWN", "chat-1", False), ("NZWN", "chat-1", False)])
+
+    def test_physics_taf_brief_flags_cloud_humidity_and_boundary(self):
+        brief = pm.build_physics_taf_brief(
+            "LLBG",
+            temp=28.8,
+            day_max=29.0,
+            forecast_max=29.4,
+            spread=3.2,
+            metar={"wind_dir": 270, "wind_kt": 12, "sky": ["BKN030"], "phenomena": []},
+            taf={"wind_groups": ["BASE: западный, 12 kt"], "phenomena": ["TEMPO: дождь"]},
+            fh={"cloud_cover": 72, "cloud_low": 20, "precip": 0},
+            fd={"precip_prob": 65, "precip_sum": 1.2},
+        )
+
+        text = "\n".join(brief)
+
+        self.assertIn("ΔT T-Td: 3.2°C", text)
+        self.assertIn("latent heat trap", text)
+        self.assertIn("прострел", text)
+        self.assertIn("Граница .5", text)
+        self.assertIn("ВЕРДИКТ: верх хрупкий", text)
 
     def test_analysis_reply_button_opens_full_summary(self):
         calls = []
@@ -279,6 +445,18 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertIn("KSEA", cfg["source_url"])
         self.assertTrue(cfg.get("shadow_mode"))
 
+    def test_shenzhen_is_zgsz_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["ZGSZ"]
+
+        self.assertTrue(pm.is_telegram_active_icao("ZGSZ"))
+        self.assertFalse(pm.is_telegram_alert_icao("ZGSZ"))
+        self.assertEqual(cfg["polymarket_city"], "shenzhen")
+        self.assertEqual(cfg["timezone"], "Asia/Shanghai")
+        self.assertEqual(cfg["cmd"], "szx")
+        self.assertEqual(cfg["wu_location"], "ZGSZ:9:CN")
+        self.assertIn("ZGSZ", cfg["source_url"])
+        self.assertTrue(cfg.get("shadow_mode"))
+
     def test_station_timezone_mapping_covers_active_and_asian_expansion(self):
         for icao in pm.iter_ui_icaos():
             self.assertIn(icao, pm.ICAO_TIMEZONES)
@@ -296,7 +474,34 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertEqual(pm.ICAO_TIMEZONES["LIMC"], "Europe/Rome")
         self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
 
-    def test_telegram_active_roster_keeps_all_22_city_buttons(self):
+    def test_us_market_buckets_render_as_fahrenheit_not_celsius(self):
+        live_odds = {"≤39": 0.001, "56-57°F": 0.0155, "≥58": 0.9745}
+
+        self.assertEqual(pm._station_market_unit("KSEA"), "F")
+        self.assertEqual(
+            pm._format_market_outcome_from_c(13.3, "KSEA", live_odds=live_odds),
+            "56-57°F",
+        )
+        leader = pm._market_leader_bucket_context(
+            live_odds,
+            reference_value=pm._station_market_value_from_c("KSEA", 13.3),
+            icao="KSEA",
+        )
+        note = pm._market_leader_compact_note({
+            "market_reference": {"market_reference_bucket": 13},
+            "market_leader": leader,
+        })
+
+        self.assertIn("≥58°F", note)
+        self.assertIn("WU 56°F", note)
+        self.assertNotIn("≥58°C", note)
+        risk_line = pm.rounding_risk_str(13.3, pm.STATIONS["KSEA"]["alert_thresholds"], "KSEA")
+        self.assertIn("°F", risk_line)
+        self.assertNotIn("°C", risk_line)
+        key, price = pm._market_odds_price_for_outcome(live_odds, "≥58°F", "KSEA")
+        self.assertEqual((key, price), ("≥58", 0.9745))
+
+    def test_telegram_active_roster_keeps_all_24_city_buttons(self):
         expected = (
             "LLBG",
             "LTFM",
@@ -304,6 +509,7 @@ class BotCharacterizationTests(unittest.TestCase):
             "LTAC",
             "EGLC",
             "ZSPD",
+            "ZGSZ",
             "RJTT",
             "RKSI",
             "RKPK",
@@ -315,23 +521,24 @@ class BotCharacterizationTests(unittest.TestCase):
             "KDAL",
             "LIMC",
             "EDDM",
-            "LFPG",
+            "LFPB",
             "EPWA",
             "EHAM",
             "LEMD",
             "EFHK",
+            "NZWN",
         )
 
         self.assertEqual(pm.TELEGRAM_ACTIVE_ICAOS, expected)
         self.assertEqual(tuple(pm.iter_ui_icaos()), expected)
-        self.assertEqual(len(pm.build_inline_city_rows()), 11)
+        self.assertEqual(len(pm.build_inline_city_rows()), 12)
         city_buttons = [
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Tokyo", "Seoul", "Busan", "Hong Kong", "NYC", "LA", "Seattle", "Austin", "Dallas", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Tokyo", "Seoul", "Busan", "Hong Kong", "NYC", "LA", "Seattle", "Austin", "Dallas", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington"))
         ]
-        self.assertEqual(len(city_buttons), 22)
+        self.assertEqual(len(city_buttons), 24)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)
@@ -392,6 +599,103 @@ class BotCharacterizationTests(unittest.TestCase):
             sent_messages,
             [("PM compact=True", "chat-1"), ("PM compact=False", "chat-1")],
         )
+
+    def test_preconfirmation_alert_suppresses_same_city_level_spam(self):
+        original_state = copy.deepcopy(pm.state["LEMD"])
+        sent_messages = []
+        signal = {
+            "pre_alert_state": "likely_flip_soon",
+            "pre_alert_signature": "noisy-sig-1",
+            "pre_alert_line": "Предварительный сигнал.",
+            "current_temp_c": 21.0,
+            "day_max_c": 21.0,
+            "next_level_c": 22.0,
+            "truth_status": "display_only",
+            "alert_status": "proxy_observation_only",
+            "hot_market_tier": "hot",
+            "threshold_pressure_score": 72.0,
+            "confidence_band": "high",
+            "odds_status": "live_quotes",
+            "local_hour": 13.0,
+        }
+        self._patch("send_city_tg", lambda icao, msg: sent_messages.append((icao, msg)))
+        self._patch("save_day_state", lambda: None)
+        self._patch("get_station_local_day", lambda icao: ("2026-05-18", 2))
+        try:
+            pm.state["LEMD"].update({
+                "last_pre_alert_state": "none",
+                "last_pre_alert_signature": None,
+                "last_pre_alert_ts": 0.0,
+                "last_pre_alert_sent_keys": {},
+            })
+
+            pm._emit_preconfirmation_alert_if_needed("LEMD", hot_signal=dict(signal))
+            noisy_same_level = dict(signal)
+            noisy_same_level["pre_alert_signature"] = "noisy-sig-2"
+            pm._emit_preconfirmation_alert_if_needed("LEMD", hot_signal=noisy_same_level)
+            noisy_same_level["pre_alert_state"] = "candidate_max"
+            noisy_same_level["pre_alert_signature"] = "candidate-max-same-level"
+            pm._emit_preconfirmation_alert_if_needed("LEMD", hot_signal=noisy_same_level)
+        finally:
+            pm.state["LEMD"] = original_state
+
+        self.assertEqual(len(sent_messages), 1)
+        self.assertEqual(sent_messages[0][0], "LEMD")
+
+    def test_preconfirmation_alert_suppresses_warm_operator_noise(self):
+        original_state = copy.deepcopy(pm.state["LEMD"])
+        sent_messages = []
+        signal = {
+            "pre_alert_state": "approaching_max",
+            "pre_alert_signature": "warm-sig",
+            "pre_alert_line": "Warm signal.",
+            "current_temp_c": 21.0,
+            "day_max_c": 21.0,
+            "next_level_c": 22.0,
+            "truth_status": "display_only",
+            "alert_status": "proxy_observation_only",
+            "hot_market_tier": "warm",
+            "threshold_pressure_score": 48.0,
+            "confidence_band": "medium",
+            "odds_status": "live_quotes",
+            "local_hour": 13.0,
+        }
+        self._patch("send_city_tg", lambda icao, msg: sent_messages.append((icao, msg)))
+        self._patch("save_day_state", lambda: None)
+        self._patch("get_station_local_day", lambda icao: ("2026-05-18", 2))
+        try:
+            pm.state["LEMD"].update({
+                "last_pre_alert_state": "none",
+                "last_pre_alert_signature": None,
+                "last_pre_alert_ts": 0.0,
+                "last_pre_alert_sent_keys": {},
+            })
+
+            pm._emit_preconfirmation_alert_if_needed("LEMD", hot_signal=dict(signal))
+        finally:
+            pm.state["LEMD"] = original_state
+
+        self.assertEqual(sent_messages, [])
+
+    def test_weather_change_alerts_ignore_non_precip_phenomena(self):
+        self.assertFalse(pm._phenomena_has_precip(["BR"]))
+        self.assertFalse(pm._phenomena_has_precip(["HZ"]))
+        self.assertTrue(pm._phenomena_has_precip(["-RA"]))
+        self.assertTrue(pm._phenomena_has_precip(["TSRA"]))
+
+    def test_day_max_operator_alert_requires_bucket_boundary_or_big_jump(self):
+        self.assertFalse(pm._day_max_operator_alert_allowed("LEMD", 24.0, 24.49, local_hour=13.0))
+        self.assertTrue(pm._day_max_operator_alert_allowed("LEMD", 24.1, 24.6, local_hour=13.0))
+        self.assertTrue(pm._day_max_operator_alert_allowed("LEMD", 24.0, 25.0, local_hour=13.0))
+        self.assertFalse(pm._day_max_operator_alert_allowed("NZWN", 14.0, 15.0, local_hour=13.0))
+
+    def test_edge_alerts_do_not_emit_for_shadow_active_cities(self):
+        sent_messages = []
+        self._patch("send_tg", lambda msg, chat_id=None: sent_messages.append((msg, chat_id)))
+
+        pm._send_edge_alert("NZWN", [("15", 0.1, 0.7, 0.6, "test")])
+
+        self.assertEqual(sent_messages, [])
 
     def test_polymarket_opportunities_show_market_reference_for_wu_city(self):
         original_state = pm.state.get("EGLC")

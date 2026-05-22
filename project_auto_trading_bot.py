@@ -16,7 +16,7 @@ import json
 import math
 import os
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from html import escape
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
@@ -34,10 +34,13 @@ from project_auto_paper_executor import (
 )
 from project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL, append_micro_entry
 from project_paths import BASE_DIR, data_file
+from project_thermal_core import thermal_core_live_blockers
 
 
 AUTO_BOT_LEDGER_JSONL = data_file("auto_bot_orders.jsonl")
 AUTO_BOT_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_auto_bot.json"
+AUTO_BOT_FILL_ALERT_STATE_JSON = data_file("auto_bot_fill_alert_state.json")
+AUTO_BOT_FILL_ALERT_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_fill_alerts.json"
 AUTO_BOT_KILL_SWITCH_PATH = data_file("auto_bot_kill_switch")
 MICRO_LIVE_REPLAY_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_micro_live_replay.json"
 STRATEGY_SCOREBOARD_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_strategy_scoreboard.json"
@@ -47,6 +50,8 @@ LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
 NON_BLOCKING_PARTIAL_RUNTIME_SOURCES = {"forecast"}
 GOOD_TRADE_FAILOVER_PREFIX = "good_trade_detector:"
 LIVE_CANDIDATE_FAILOVER_REASONS = (
+    "live_only_thermal_core_post_peak_upper_NO",
+    "fresh_price_drift:",
     "limit price ",
     "min_order_size_requires_stake:",
     "missing valid limit price",
@@ -70,11 +75,20 @@ LIVE_FAILOVER_STOP_REASONS = (
     "clob_create_order_rejected:",
     "clob_post_order_rejected:",
 )
-GOOD_TRADE_LIVE_BRANCHES = {"no_tail_overpriced", "avoid_bad_yes"}
+# Only classes that directly prove a tradable order may pass live.
+# `avoid_bad_yes` is valuable, but it is a veto/filter: it says "do not buy
+# this YES", not "buy NO".
+GOOD_TRADE_LIVE_BRANCHES = {"no_tail_overpriced"}
 GOOD_TRADE_MIN_BRANCH_CLOSED = 10
 GOOD_TRADE_MIN_BRANCH_WIN_RATE = 0.68
 GOOD_TRADE_MIN_CITY_CLOSED_FOR_BLOCK = 3
 GOOD_TRADE_MIN_CITY_WIN_RATE = 0.55
+GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_EDGE = 60.0
+GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_PRICE = 0.01
+GOOD_TRADE_CONTROLLED_ALL_CITY_MAX_PRICE = 0.12
+THERMAL_CORE_POST_PEAK_ONLY_BLOCKER = "live_only_thermal_core_post_peak_upper_NO"
+GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C = 2.5
+GOOD_TRADE_WARN_MODEL_SPREAD_C = 1.8
 
 
 class AutoBotLiveBlocked(RuntimeError):
@@ -106,17 +120,23 @@ class AutoBotConfig:
     live_allow_low_trust: bool = False
     live_allow_memory_trust_override: bool = True
     live_allow_research_micro_probe: bool = False
+    live_research_probe_min_edge_pct: float = 40.0
+    live_research_probe_max_price: float = 0.55
     live_require_runtime_healthy: bool = True
     live_max_runtime_cycle_age_seconds: int = 180
     live_kill_switch_path: Path = AUTO_BOT_KILL_SWITCH_PATH
     live_loss_streak_stop_enabled: bool = True
     live_max_consecutive_real_losses: int = 5
     live_loss_streak_report_path: Path = MICRO_LIVE_REPLAY_JSON
+    live_autopsy_no_go_enabled: bool = True
+    live_autopsy_report_path: Path = MICRO_LIVE_REPLAY_JSON
+    live_only_thermal_core_post_peak_no: bool = False
     notify_telegram_enabled: bool = True
 
 
 LiveExecutor = Callable[[Mapping[str, Any], AutoBotConfig], Mapping[str, Any]]
 TelegramNotifier = Callable[[str], Mapping[str, Any]]
+OrderStatusFetcher = Callable[[str], Mapping[str, Any]]
 
 
 def now_utc() -> str:
@@ -260,6 +280,14 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
             source.get("POLYMETEO_LIVE_ALLOW_RESEARCH_MICRO_PROBE"),
             default=False,
         ),
+        live_research_probe_min_edge_pct=float_env(
+            source.get("POLYMETEO_LIVE_RESEARCH_PROBE_MIN_EDGE_PCT"),
+            default=40.0,
+        ),
+        live_research_probe_max_price=float_env(
+            source.get("POLYMETEO_LIVE_RESEARCH_PROBE_MAX_PRICE"),
+            default=0.55,
+        ),
         live_require_runtime_healthy=bool_env(source.get("POLYMETEO_LIVE_REQUIRE_RUNTIME_HEALTHY"), default=True),
         live_max_runtime_cycle_age_seconds=int_env(
             source.get("POLYMETEO_LIVE_MAX_RUNTIME_CYCLE_AGE_SECONDS"),
@@ -278,6 +306,19 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
         ),
         live_loss_streak_report_path=Path(
             source.get("POLYMETEO_LIVE_LOSS_STREAK_REPORT_PATH") or MICRO_LIVE_REPLAY_JSON
+        ),
+        live_autopsy_no_go_enabled=bool_env(
+            source.get("POLYMETEO_LIVE_AUTOPSY_NO_GO_ENABLED"),
+            default=True,
+        ),
+        live_autopsy_report_path=Path(
+            source.get("POLYMETEO_LIVE_AUTOPSY_REPORT_PATH")
+            or source.get("POLYMETEO_LIVE_LOSS_STREAK_REPORT_PATH")
+            or MICRO_LIVE_REPLAY_JSON
+        ),
+        live_only_thermal_core_post_peak_no=bool_env(
+            source.get("POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO"),
+            default=False,
         ),
         notify_telegram_enabled=bool_env(source.get("POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM"), default=True),
     )
@@ -317,6 +358,13 @@ def _safe_float(value: Any, *, default: float = 0.0) -> float:
     return parsed if math.isfinite(parsed) else default
 
 
+def _safe_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    text = str(value or "").strip().lower()
+    return text in {"1", "true", "yes", "y", "on"}
+
+
 def _rows_by_icao(payload: Any) -> Dict[str, Mapping[str, Any]]:
     rows = payload.get("rows") if isinstance(payload, Mapping) else []
     output: Dict[str, Mapping[str, Any]] = {}
@@ -337,8 +385,17 @@ def _branch_for_live_trade(order: Mapping[str, Any]) -> Optional[str]:
     action = str(order.get("operator_action") or "").strip().lower()
     strategy = str(order.get("strategy_code") or "").strip().lower()
     reason = str(order.get("reason") or "").strip().lower()
+    source = str(order.get("source") or "").strip().lower()
     text = " ".join(part for part in (rule, action, strategy, reason) if part)
 
+    if is_thermal_core_post_peak_upper_no(order):
+        return "no_tail_overpriced"
+    if side == "NO" and (
+        strategy == "no_all_city_probe"
+        or source == "all_city_no_probe_scanner"
+        or "all-city controlled no probe" in text
+    ):
+        return "controlled_all_city_no"
     if rule == "dry_run_micro_probe" or "micro-probe" in text or "micro_probe" in text:
         return "research_micro_probe"
     if side == "YES":
@@ -361,6 +418,42 @@ def _branch_for_live_trade(order: Mapping[str, Any]) -> Optional[str]:
     if "no review" in text or _safe_float(order.get("edge_pct")) < 0:
         return "no_tail_overpriced"
     return None
+
+
+def is_thermal_core_post_peak_upper_no(order: Mapping[str, Any]) -> bool:
+    return (
+        str(order.get("side") or "").strip().upper() == "NO"
+        and str(order.get("source") or "").strip() == "thermal_core_live_corridor"
+        and str(order.get("thermal_core_corridor_decision") or "") == "pass_live_corridor"
+        and str(order.get("thermal_core_label") or "") == "post_peak_upper_NO"
+    )
+
+
+def model_spread_from_order(order: Mapping[str, Any]) -> Optional[float]:
+    for key in (
+        "model_spread_c",
+        "thermal_core_model_spread_c",
+        "ensemble_model_spread_c",
+        "consensus_spread",
+    ):
+        value = _safe_float(order.get(key), default=None)
+        if value is not None:
+            return value
+    return None
+
+
+def model_spread_gate(order: Mapping[str, Any]) -> tuple[List[str], List[str]]:
+    """Require ensemble agreement for any final live thermal-core candidate."""
+    if not is_thermal_core_post_peak_upper_no(order):
+        return [], []
+    spread = model_spread_from_order(order)
+    if spread is None:
+        return ["model_spread_unavailable_for_live"], []
+    if spread >= GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C:
+        return [f"model_spread_too_wide:{spread:.2f}c>{GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C:.2f}c"], []
+    if spread >= GOOD_TRADE_WARN_MODEL_SPREAD_C:
+        return [], [f"model_spread_wide_warning:{spread:.2f}c"]
+    return [], []
 
 
 def _branch_stats_from_scoreboard(scoreboard_json: Path) -> Dict[str, Mapping[str, Any]]:
@@ -388,6 +481,9 @@ def good_trade_detector(
     scoreboard_json: Path = STRATEGY_SCOREBOARD_JSON,
     maturity_json: Path = CITY_MATURITY_JSON,
     trust_radar_json: Path = CITY_TRUST_RADAR_JSON,
+    allow_research_micro_probe: bool = False,
+    research_probe_min_edge_pct: float = 40.0,
+    research_probe_max_price: float = 0.55,
 ) -> Dict[str, Any]:
     """Explain whether a live candidate belongs to a historically tradable class.
 
@@ -397,16 +493,59 @@ def good_trade_detector(
     """
     icao = str(order.get("icao") or "").strip().upper()
     side = str(order.get("side") or "").strip().upper()
+    edge = abs(_safe_float(order.get("edge_pct")))
+    price = live_entry_price(order)
+    confidence = str(order.get("confidence") or "").strip().lower()
+    trust_level = str(order.get("trust_level") or "").strip().lower()
     branch_name = _branch_for_live_trade(order)
     blockers: List[str] = []
     warnings: List[str] = []
     branch_payload: Mapping[str, Any] = {}
     city_branch_payload: Optional[Mapping[str, Any]] = None
+    blockers.extend(thermal_core_live_blockers(order))
+    spread_blockers, spread_warnings = model_spread_gate(order)
+    blockers.extend(spread_blockers)
+    warnings.extend(spread_warnings)
 
     if branch_name is None:
         blockers.append("unknown_signal_family")
     elif branch_name == "research_micro_probe":
-        blockers.append("research_micro_probe")
+        if not allow_research_micro_probe:
+            blockers.append("research_micro_probe")
+        else:
+            if side != "NO":
+                blockers.append("research_probe_side_not_no")
+            if edge < research_probe_min_edge_pct:
+                blockers.append(f"research_probe_edge_too_small:{edge:.2f}pp")
+            if price <= 0.0 or price > research_probe_max_price:
+                blockers.append(f"research_probe_price_too_high:{price:.3f}>{research_probe_max_price:.3f}")
+            if confidence not in {"medium", "high"}:
+                blockers.append(f"research_probe_confidence_too_low:{confidence or 'missing'}")
+            if trust_level not in {"medium", "high"}:
+                blockers.append(f"research_probe_trust_too_low:{trust_level or 'missing'}")
+    elif branch_name == "controlled_all_city_no":
+        blockers.append("controlled_all_city_shadow_until_closed_edge_review")
+        max_price = min(GOOD_TRADE_CONTROLLED_ALL_CITY_MAX_PRICE, max(research_probe_max_price, 0.0))
+        min_edge = max(GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_EDGE, research_probe_min_edge_pct)
+        if side != "NO":
+            blockers.append("controlled_all_city_side_not_no")
+        if edge < min_edge:
+            blockers.append(f"controlled_all_city_edge_too_small:{edge:.2f}pp<{min_edge:.2f}pp")
+        if price < GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_PRICE:
+            blockers.append(
+                "controlled_all_city_price_below_tick:"
+                f"{price:.3f}<{GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_PRICE:.3f}"
+            )
+        elif price > max_price:
+            blockers.append(f"controlled_all_city_price_too_high:{price:.3f}>{max_price:.3f}")
+        if confidence not in {"medium", "high"}:
+            blockers.append(f"controlled_all_city_confidence_too_low:{confidence or 'missing'}")
+        if trust_level not in {"medium", "high"}:
+            blockers.append(f"controlled_all_city_trust_too_low:{trust_level or 'missing'}")
+        if not _safe_bool(order.get("scanner_live_eligible")):
+            blockers.append("controlled_all_city_scanner_not_live_eligible")
+    elif branch_name == "avoid_bad_yes":
+        blockers.append("avoid_bad_yes_filter_only")
     elif branch_name not in GOOD_TRADE_LIVE_BRANCHES:
         blockers.append(f"unproven_live_branch:{branch_name}")
 
@@ -462,6 +601,19 @@ def good_trade_detector(
     return {
         "status": status,
         "branch": branch_name,
+        "operator_trade_class": (
+            "NO_upper_neighbor_overpriced"
+            if branch_name == "no_tail_overpriced"
+            else "NO_upper_neighbor_overpriced"
+            if branch_name == "controlled_all_city_no" and not blockers
+            else "controlled_all_city_no_probe"
+            if branch_name == "controlled_all_city_no"
+            else "research_micro_probe_live_controlled"
+            if branch_name == "research_micro_probe" and allow_research_micro_probe
+            else "avoid_bad_yes_filter_only"
+            if branch_name == "avoid_bad_yes"
+            else branch_name
+        ),
         "side": side,
         "icao": icao,
         "blockers": blockers,
@@ -498,14 +650,35 @@ def good_trade_detector(
     }
 
 
-def good_trade_blockers(order: Mapping[str, Any]) -> List[str]:
-    verdict = good_trade_detector(order)
+def good_trade_blockers(order: Mapping[str, Any], *, config: AutoBotConfig | None = None) -> List[str]:
+    verdict = good_trade_detector(
+        order,
+        allow_research_micro_probe=bool(config and config.live_allow_research_micro_probe),
+        research_probe_min_edge_pct=(
+            config.live_research_probe_min_edge_pct if config else 40.0
+        ),
+        research_probe_max_price=(
+            config.live_research_probe_max_price if config else 0.55
+        ),
+    )
     return [f"{GOOD_TRADE_FAILOVER_PREFIX}{item}" for item in verdict.get("blockers") or []]
 
 
 def is_live_ledger_row(row: Mapping[str, Any]) -> bool:
     execution = row.get("execution") if isinstance(row.get("execution"), Mapping) else {}
     return bool(row.get("real_polymarket_order_sent") or execution.get("real_polymarket_order_sent"))
+
+
+def live_seen_signal_keys(rows: Sequence[Mapping[str, Any]]) -> set[str]:
+    """Return signal keys that already produced a real live Polymarket order."""
+    keys: set[str] = set()
+    for row in rows:
+        if not is_live_ledger_row(row):
+            continue
+        key = row.get("auto_paper_signal_key")
+        if key:
+            keys.add(str(key))
+    return keys
 
 
 def live_budget_usage(rows: Sequence[Mapping[str, Any]], *, now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -673,6 +846,97 @@ def live_loss_streak_guard_info(
         and int(info.get("count") or 0) >= config.live_max_consecutive_real_losses
     )
     return info
+
+
+def _parse_local_market_date(value: Any) -> Optional[date]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text).date()
+    except ValueError:
+        return None
+
+
+def _autopsy_replay_rows(path: Path) -> List[Mapping[str, Any]]:
+    payload = read_json(path, {})
+    rows = payload.get("rows") if isinstance(payload, Mapping) else []
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, Mapping)]
+
+
+def live_autopsy_no_go_blockers(order: Mapping[str, Any], config: AutoBotConfig) -> List[str]:
+    """Turn post-trade autopsy lessons into narrow live loss brakes."""
+    if not config.live_autopsy_no_go_enabled:
+        return []
+
+    blockers: List[str] = []
+    branch_name = _branch_for_live_trade(order)
+    side = str(order.get("side") or "").strip().upper()
+    icao = str(order.get("icao") or "").strip().upper()
+    local_date = _parse_local_market_date(order.get("local_date"))
+    bucket = _safe_float(order.get("bucket_c"))
+    price = live_entry_price(order)
+    priority = str(order.get("priority") or "").strip().lower()
+    trust = str(order.get("trust_level") or "").strip().lower()
+    confidence = str(order.get("confidence") or "").strip().lower()
+    city_status = str(order.get("city_status") or "").strip().lower()
+    rule_beneficial_rate = order.get("rule_beneficial_rate")
+
+    if branch_name == "research_micro_probe":
+        blockers.append("autopsy_no_go:micro_probe_shadow_only")
+
+    if side == "NO" and price >= 0.75:
+        blockers.append("autopsy_no_go:very_expensive_no")
+    elif side == "NO" and price >= 0.60 and (
+        branch_name == "research_micro_probe"
+        or priority != "high"
+        or trust == "low"
+        or confidence == "low"
+    ):
+        blockers.append("autopsy_no_go:expensive_no_needs_high_trust")
+
+    if (
+        branch_name != "controlled_all_city_no"
+        and city_status in {"wait", "micro_probe", "shadow_collecting", "shadow_collecting_forward"}
+    ):
+        blockers.append(f"autopsy_no_go:city_status_{city_status}_not_live")
+
+    if rule_beneficial_rate is not None and _safe_float(rule_beneficial_rate) <= 0.50:
+        blockers.append("autopsy_no_go:weak_city_memory_rate")
+
+    rows = _autopsy_replay_rows(config.live_autopsy_report_path)
+    for row in rows:
+        row_icao = str(row.get("icao") or "").strip().upper()
+        row_side = str(row.get("side") or "").strip().upper()
+        if row_icao != icao or row_side != side:
+            continue
+        outcome = str(row.get("micro_outcome") or "")
+        row_date = _parse_local_market_date(row.get("local_date"))
+        if outcome in {"NO_lose", "YES_lose"} and local_date and row_date:
+            age_days = (local_date - row_date).days
+            if 0 < age_days <= 2:
+                blockers.append(f"autopsy_no_go:same_city_side_recent_loss_{age_days}d")
+                break
+
+    for row in rows:
+        row_icao = str(row.get("icao") or "").strip().upper()
+        row_side = str(row.get("side") or "").strip().upper()
+        row_date = _parse_local_market_date(row.get("local_date"))
+        row_bucket = _safe_float(row.get("bucket_c"))
+        outcome = str(row.get("micro_outcome") or "")
+        if (
+            outcome == "missing_closeout"
+            and row_icao == icao
+            and row_side == side
+            and row_date == local_date
+            and abs(row_bucket - bucket) < 1e-9
+        ):
+            blockers.append("autopsy_no_go:missing_closeout_same_signal")
+            break
+
+    return sorted(set(blockers))
 
 
 def write_loss_streak_kill_switch(
@@ -844,16 +1108,18 @@ def live_order_blockers(
     side = str(order.get("side") or "").strip().upper()
     edge = float(order.get("edge_pct") or 0.0)
     price = live_entry_price(order)
+    branch_name = _branch_for_live_trade(order)
 
     if side not in set(config.allowed_sides):
         blockers.append(f"side_not_allowed:{side or 'missing'}")
+    if config.live_only_thermal_core_post_peak_no and not is_thermal_core_post_peak_upper_no(order):
+        blockers.append(THERMAL_CORE_POST_PEAK_ONLY_BLOCKER)
     blockers.extend(market_date_blockers(order, now=current))
-    if (
-        not config.live_allow_research_micro_probe
-        and (rule_match == "dry_run_micro_probe" or "micro-probe" in operator_action)
-    ):
+    is_research_probe = branch_name == "research_micro_probe"
+    if not config.live_allow_research_micro_probe and is_research_probe:
         blockers.append("research_micro_probe_live_disabled")
-    blockers.extend(good_trade_blockers(order))
+    blockers.extend(live_autopsy_no_go_blockers(order, config))
+    blockers.extend(good_trade_blockers(order, config=config))
     if confidence == "low":
         blockers.append("low_confidence")
     strong_medium_priority = (
@@ -864,11 +1130,42 @@ def live_order_blockers(
         and abs(edge) >= config.live_strong_edge_pct
         and priority_score >= config.live_strong_priority_score
     )
-    if config.live_require_high_priority and priority != "high" and not strong_medium_priority:
+    strong_research_probe_priority = (
+        config.live_allow_research_micro_probe
+        and is_research_probe
+        and side == "NO"
+        and priority == "medium"
+        and confidence in {"medium", "high"}
+        and trust in {"medium", "high"}
+        and abs(edge) >= config.live_research_probe_min_edge_pct
+        and 0.0 < price <= config.live_research_probe_max_price
+    )
+    controlled_all_city_priority = (
+        branch_name == "controlled_all_city_no"
+        and side == "NO"
+        and priority == "medium"
+        and confidence in {"medium", "high"}
+        and trust in {"medium", "high"}
+        and abs(edge) >= max(GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_EDGE, config.live_research_probe_min_edge_pct)
+        and GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_PRICE <= price <= GOOD_TRADE_CONTROLLED_ALL_CITY_MAX_PRICE
+        and _safe_bool(order.get("scanner_live_eligible"))
+    )
+    if (
+        config.live_require_high_priority
+        and priority != "high"
+        and not strong_medium_priority
+        and not strong_research_probe_priority
+        and not controlled_all_city_priority
+    ):
         blockers.append(f"priority_not_high:{priority or 'missing'}")
     elif not config.live_require_high_priority and priority not in {"high", "medium"}:
         blockers.append(f"priority_too_low:{priority or 'missing'}")
-    elif priority == "medium" and not strong_medium_priority:
+    elif (
+        priority == "medium"
+        and not strong_medium_priority
+        and not strong_research_probe_priority
+        and not controlled_all_city_priority
+    ):
         blockers.append("medium_priority_not_strong")
     if not config.live_allow_low_trust and trust == "low" and not memory_trust_override_allowed(order, config):
         blockers.append("low_trust")
@@ -1175,7 +1472,18 @@ def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str,
     icao = str(order.get("icao") or "").upper()
     local_date = str(order.get("local_date") or "?")
     bucket = order.get("bucket_c")
-    bucket_text = f"{float(bucket):.0f}°C" if isinstance(bucket, (int, float)) else str(bucket or "?")
+    bucket_label = first_text(
+        order.get("contract_label"),
+        order.get("market_contract_label"),
+        order.get("market_contract_label_at_log"),
+        order.get("bucket_label"),
+    )
+    if bucket_label:
+        bucket_text = bucket_label
+    else:
+        unit = str(order.get("bucket_unit") or order.get("temperature_unit") or "C").upper()
+        unit_suffix = "°F" if unit in {"F", "FAHRENHEIT"} else "°C"
+        bucket_text = f"{float(bucket):.0f}{unit_suffix}" if isinstance(bucket, (int, float)) else str(bucket or "?")
     execution = nested_mapping(order, "execution")
     request = nested_mapping(execution, "request")
     execution_info = live_execution_info(execution if execution else order)
@@ -1257,6 +1565,207 @@ def send_live_order_notification(
     return {"status": "sent" if ok else "failed", "ok": ok}
 
 
+def live_order_id_from_row(row: Mapping[str, Any]) -> str:
+    execution = nested_mapping(row, "execution")
+    execution_info = live_execution_info(execution if execution else row)
+    return first_text(
+        row.get("polymarket_order_id"),
+        row.get("order_id"),
+        execution_info.get("order_id"),
+    )
+
+
+def is_live_order_fill_watch_candidate(row: Mapping[str, Any]) -> bool:
+    if not is_live_ledger_row(row):
+        return False
+    if not live_order_id_from_row(row):
+        return False
+    execution = nested_mapping(row, "execution")
+    status = live_execution_info(execution if execution else row)["status"]
+    return status not in {"rejected"}
+
+
+def format_live_order_filled_notification(
+    order: Mapping[str, Any],
+    status_payload: Mapping[str, Any],
+) -> str:
+    side = str(order.get("side") or "?").upper()
+    city = str(order.get("city") or order.get("icao") or "?")
+    icao = str(order.get("icao") or "").upper()
+    local_date = str(order.get("local_date") or "?")
+    bucket = order.get("bucket_c")
+    bucket_label = first_text(
+        order.get("contract_label"),
+        order.get("market_contract_label"),
+        order.get("market_contract_label_at_log"),
+        order.get("bucket_label"),
+    )
+    if not bucket_label:
+        unit = str(order.get("bucket_unit") or order.get("temperature_unit") or "C").upper()
+        unit_suffix = "°F" if unit in {"F", "FAHRENHEIT"} else "°C"
+        bucket_label = f"{float(bucket):.0f}{unit_suffix}" if isinstance(bucket, (int, float)) else str(bucket or "?")
+    order_id = live_order_id_from_row(order)
+    execution = nested_mapping(order, "execution")
+    request = nested_mapping(execution, "request")
+    stake = float(request.get("stake_usd") or order.get("stake_usd") or 0.0)
+    price = float(request.get("price") or order.get("price") or order.get("no_price") or order.get("yes_price") or 0.0)
+    raw_status = live_execution_info(status_payload)["raw_status"] or str(status_payload.get("status") or "filled")
+    url = str(order.get("polymarket_url") or "").strip()
+    lines = [
+        "✅ <b>LIVE ордер ИСПОЛНЕН</b>",
+        f"order_id: <code>{escape(order_id[:80])}</code> · CLOB: <b>{escape(raw_status[:80])}</b>",
+        f"{escape(side)} {escape(city)} {escape(icao)} · {escape(bucket_label)} · {escape(local_date)}",
+        f"Исполнено под контроль: ставка <b>${stake:.2f}</b> · лимит/цена <b>{price:.3f}</b>",
+    ]
+    if url:
+        lines.append(escape(url))
+    return "\n".join(lines)
+
+
+def send_live_order_filled_notification(
+    order: Mapping[str, Any],
+    status_payload: Mapping[str, Any],
+    *,
+    config: AutoBotConfig,
+    telegram_notifier: Optional[TelegramNotifier] = None,
+) -> Dict[str, Any]:
+    if not config.notify_telegram_enabled:
+        return {"status": "disabled", "ok": False}
+    message = format_live_order_filled_notification(order, status_payload)
+    try:
+        if telegram_notifier is not None:
+            payload = telegram_notifier(message)
+        else:
+            from project_config import (  # noqa: WPS433 - keep tests and imports offline-safe.
+                TELEGRAM_BOT_TOKEN,
+                TELEGRAM_CHAT_ID,
+                TRADING_TELEGRAM_BOT_TOKEN,
+                TRADING_TELEGRAM_CHAT_ID,
+            )
+            from project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
+
+            if TRADING_TELEGRAM_BOT_TOKEN and TRADING_TELEGRAM_CHAT_ID:
+                payload = send_trading_telegram(message, source="AutoBotFillTG")
+            elif TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+                payload = send_telegram(message, source="AutoBotFillTG")
+            else:
+                return {"status": "skipped_missing_telegram_credentials", "ok": False}
+    except Exception as exc:  # pragma: no cover - defensive notification guard.
+        return {"status": "error", "ok": False, "error_type": type(exc).__name__, "error": str(exc)}
+    ok = bool(isinstance(payload, Mapping) and payload.get("ok"))
+    return {"status": "sent" if ok else "failed", "ok": ok}
+
+
+def _load_fill_alert_state(path: Path) -> Dict[str, Any]:
+    payload = read_json(path, {})
+    if not isinstance(payload, Mapping):
+        payload = {}
+    notified = payload.get("notified_filled_order_ids")
+    if isinstance(notified, list):
+        notified_ids = [str(item) for item in notified if str(item).strip()]
+    elif isinstance(notified, Mapping):
+        notified_ids = [str(item) for item in notified.keys() if str(item).strip()]
+    else:
+        notified_ids = []
+    return {"notified_filled_order_ids": notified_ids}
+
+
+def run_live_order_fill_alert_watcher(
+    *,
+    config: Optional[AutoBotConfig] = None,
+    ledger_jsonl: Path = AUTO_BOT_LEDGER_JSONL,
+    state_json: Path = AUTO_BOT_FILL_ALERT_STATE_JSON,
+    report_json: Path = AUTO_BOT_FILL_ALERT_REPORT_JSON,
+    status_fetcher: Optional[OrderStatusFetcher] = None,
+    telegram_notifier: Optional[TelegramNotifier] = None,
+) -> Dict[str, Any]:
+    """Notify Telegram when a real Polymarket order becomes filled."""
+    cfg = config or load_auto_bot_config()
+    generated_at = now_utc()
+    ledger_rows = read_jsonl_rows(ledger_jsonl)
+    state = _load_fill_alert_state(state_json)
+    notified_ids = set(state["notified_filled_order_ids"])
+    checked: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    fills_notified = 0
+
+    if status_fetcher is None:
+        from project_polymarket_live_executor import fetch_polymarket_order_status  # noqa: WPS433
+
+        status_fetcher = fetch_polymarket_order_status
+
+    for row in ledger_rows:
+        if not isinstance(row, Mapping) or not is_live_order_fill_watch_candidate(row):
+            continue
+        order_id = live_order_id_from_row(row)
+        if order_id in notified_ids:
+            continue
+        execution = nested_mapping(row, "execution")
+        current_status = live_execution_info(execution if execution else row)["status"]
+        status_payload: Mapping[str, Any]
+        if current_status == "filled":
+            status_payload = execution if execution else row
+        else:
+            try:
+                status_payload = dict(status_fetcher(order_id))
+            except Exception as exc:
+                errors.append(
+                    {
+                        "order_id": order_id,
+                        "status": "status_fetch_error",
+                        "error_type": type(exc).__name__,
+                        "error": str(exc)[:300],
+                    }
+                )
+                continue
+        normalized = live_execution_info(status_payload)["status"]
+        checked.append(
+            {
+                "order_id": order_id,
+                "icao": row.get("icao"),
+                "status": normalized,
+                "raw_status": live_execution_info(status_payload)["raw_status"],
+            }
+        )
+        if normalized != "filled":
+            continue
+        notification = send_live_order_filled_notification(
+            row,
+            status_payload,
+            config=cfg,
+            telegram_notifier=telegram_notifier,
+        )
+        checked[-1]["telegram_notification"] = notification
+        if notification.get("ok"):
+            notified_ids.add(order_id)
+            fills_notified += 1
+
+    state_payload = {
+        "updated_at_utc": generated_at,
+        "notified_filled_order_ids": sorted(notified_ids),
+    }
+    write_json(state_json, state_payload)
+    report = {
+        "generated_at_utc": generated_at,
+        "schema_version": 1,
+        "mode": "live_order_fill_alert_watcher",
+        "source_paths": {
+            "ledger": str(ledger_jsonl),
+            "state": str(state_json),
+        },
+        "summary": {
+            "live_orders_seen": sum(1 for row in ledger_rows if isinstance(row, Mapping) and is_live_ledger_row(row)),
+            "checked": len(checked),
+            "fills_notified": fills_notified,
+            "errors": len(errors),
+        },
+        "checked": checked[-100:],
+        "errors": errors[-50:],
+    }
+    write_json(report_json, report)
+    return report
+
+
 def run_auto_trading_bot(
     *,
     config: Optional[AutoBotConfig] = None,
@@ -1275,10 +1784,11 @@ def run_auto_trading_bot(
     shortlist_generated_at = (
         shortlist_payload.get("generated_at_utc") if isinstance(shortlist_payload, Mapping) else None
     )
-    seen = load_seen_keys(state_json)
-    working_seen = set(seen)
-    persist_seen = set(seen)
     ledger_rows = read_jsonl_rows(ledger_jsonl)
+    seen = load_seen_keys(state_json)
+    seen_for_selection = live_seen_signal_keys(ledger_rows) if cfg.mode == "live" else seen
+    working_seen = set(seen_for_selection)
+    persist_seen = set(seen)
     loss_streak = live_loss_streak_guard_info(cfg, ledger_rows)
     if cfg.mode == "live" and loss_streak.get("tripped") and not cfg.live_kill_switch_path.exists():
         write_loss_streak_kill_switch(cfg, loss_streak, timestamp_utc=generated_at)
@@ -1297,6 +1807,20 @@ def run_auto_trading_bot(
 
     candidates, skipped = build_auto_paper_entries(rows, seen_keys=working_seen, generated_at_utc=generated_at)
     candidates = [cap_order(row, cfg) for row in candidates if side_allowed(row, cfg)]
+    if cfg.mode == "live" and cfg.live_only_thermal_core_post_peak_no:
+        rejected = [row for row in candidates if not is_thermal_core_post_peak_upper_no(row)]
+        candidates = [row for row in candidates if is_thermal_core_post_peak_upper_no(row)]
+        skipped.extend(
+            {
+                "icao": row.get("icao"),
+                "local_date": row.get("local_date"),
+                "bucket_c": row.get("bucket_c"),
+                "side": row.get("side"),
+                "source": row.get("source"),
+                "reason": THERMAL_CORE_POST_PEAK_ONLY_BLOCKER,
+            }
+            for row in rejected
+        )
     max_orders = max(0, int(cfg.max_orders_per_run))
     if cfg.mode == "live":
         # Live mode should keep scanning the ranked shortlist until it either
@@ -1350,7 +1874,12 @@ def run_auto_trading_bot(
         ledger_row["ledger_timestamp_utc"] = generated_at
         ledger_row["auto_bot_schema_version"] = 1
         if cfg.mode == "live":
-            ledger_row["good_trade_detector"] = good_trade_detector(order)
+            ledger_row["good_trade_detector"] = good_trade_detector(
+                order,
+                allow_research_micro_probe=cfg.live_allow_research_micro_probe,
+                research_probe_min_edge_pct=cfg.live_research_probe_min_edge_pct,
+                research_probe_max_price=cfg.live_research_probe_max_price,
+            )
         try:
             if cfg.mode == "paper":
                 execution = execute_paper_order(order, entries_jsonl=entries_jsonl)
@@ -1450,6 +1979,8 @@ def run_auto_trading_bot(
             "live_allow_low_trust": cfg.live_allow_low_trust,
             "live_allow_memory_trust_override": cfg.live_allow_memory_trust_override,
             "live_allow_research_micro_probe": cfg.live_allow_research_micro_probe,
+            "live_research_probe_min_edge_pct": cfg.live_research_probe_min_edge_pct,
+            "live_research_probe_max_price": cfg.live_research_probe_max_price,
             "live_require_runtime_healthy": cfg.live_require_runtime_healthy,
             "live_max_runtime_cycle_age_seconds": cfg.live_max_runtime_cycle_age_seconds,
             "live_kill_switch_path": str(cfg.live_kill_switch_path),
@@ -1457,6 +1988,9 @@ def run_auto_trading_bot(
             "live_loss_streak_stop_enabled": cfg.live_loss_streak_stop_enabled,
             "live_max_consecutive_real_losses": cfg.live_max_consecutive_real_losses,
             "live_loss_streak_report_path": str(cfg.live_loss_streak_report_path),
+            "live_autopsy_no_go_enabled": cfg.live_autopsy_no_go_enabled,
+            "live_autopsy_report_path": str(cfg.live_autopsy_report_path),
+            "live_only_thermal_core_post_peak_no": cfg.live_only_thermal_core_post_peak_no,
         },
         "source_paths": {
             "daily_shortlist": str(shortlist_json),

@@ -4,6 +4,7 @@ from project_polymarket_live_executor import (
     PolymarketLiveNotReady,
     PolymarketExecutorConfig,
     build_live_order_request,
+    fetch_polymarket_order_status,
     live_readiness,
     submit_limit_buy_order,
     submit_limit_order,
@@ -17,6 +18,17 @@ def test_live_readiness_reports_missing_credentials_and_sdk() -> None:
     assert "POLYMETEO_POLYMARKET_PRIVATE_KEY" in payload["missing"]
     assert "POLYMETEO_POLYMARKET_API_KEY" in payload["missing"]
     assert payload["safe_public_config"]["has_private_key"] is False
+
+
+def test_fetch_polymarket_order_status_uses_get_order_client_shape() -> None:
+    class FakeClient:
+        def get_order(self, order_id):
+            return {"orderID": order_id, "status": "matched"}
+
+    payload = fetch_polymarket_order_status("order-1", client=FakeClient())
+
+    assert payload["orderID"] == "order-1"
+    assert payload["status"] == "matched"
 
 
 def test_build_live_order_request_uses_no_token_and_caps_stake() -> None:

@@ -27,6 +27,7 @@ from forecast.ensemble_registry import (  # noqa: E402
     missing_expected_models,
     model_display_name,
     observed_model_values,
+    source_passport_summary,
 )
 from project_paths import BASE_DIR  # noqa: E402
 
@@ -102,6 +103,7 @@ def build_registry_rows(snapshots: Iterable[Mapping[str, Any]]) -> List[Dict[str
     for icao in sorted(set(station_snapshot_count) | set(station_models)):
         observed = sorted(station_models.get(icao, {}).keys())
         expected = expected_active_models(icao)
+        passport = source_passport_summary(icao)
         missing = missing_expected_models(icao, observed)
         model_stats = {
             model_id: _model_stats(values)
@@ -118,6 +120,11 @@ def build_registry_rows(snapshots: Iterable[Mapping[str, Any]]) -> List[Dict[str
                 "observed_total_count": len(observed),
                 "coverage_status": coverage_status(icao, observed),
                 "expected_active_models": ",".join(expected),
+                "source_passport_region": passport.get("region", ""),
+                "source_passport_status": passport.get("status", ""),
+                "open_meteo_expansion_models": ",".join(passport.get("open_meteo_expansion_models") or []),
+                "commercial_sanity_sources": ",".join(passport.get("commercial_sanity_sources") or []),
+                "actual_sources": "; ".join(passport.get("actual_sources") or []),
                 "observed_models": ",".join(observed),
                 "missing_expected_models": ",".join(missing),
                 "candidate_models": ",".join(CANDIDATE_MODELS),
@@ -139,6 +146,10 @@ def write_csv(rows: List[Mapping[str, Any]], path: Path) -> None:
         "observed_active_count",
         "observed_total_count",
         "expected_active_models",
+        "source_passport_region",
+        "source_passport_status",
+        "open_meteo_expansion_models",
+        "commercial_sanity_sources",
         "observed_models",
         "missing_expected_models",
         "candidate_models",
@@ -197,21 +208,24 @@ def write_markdown(rows: List[Mapping[str, Any]], path: Path, source_paths: List
         "- Global baseline: GFS, ECMWF IFS, ICON",
         "- Regional additions: JMA MSM for Tokyo/RJTT, CMA GRAPES for Shanghai/ZSPD",
         "- Expansion candidates: GEFS, ECMWF AIFS single, ECMWF AIFS ensemble, HRRR, RAP, Meteoblue multimodel",
+        "- Source passport: active actual source, Open-Meteo expansion stack, commercial sanity blend, and regional priorities.",
         "",
         "## City Coverage",
         "",
-        "| City | ICAO | Status | Active observed | Expected | Missing |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| City | ICAO | Status | Region | Active observed | Expected | Missing | Expansion |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in rows:
         lines.append(
-            "| {city} | `{icao}` | {status} | {observed} | {expected} | {missing} |".format(
+            "| {city} | `{icao}` | {status} | {region} | {observed} | {expected} | {missing} | {expansion} |".format(
                 city=row.get("city") or row.get("icao"),
                 icao=row.get("icao"),
                 status=row.get("coverage_status"),
+                region=row.get("source_passport_region") or "",
                 observed=_display_models(str(row.get("observed_models") or "")),
                 expected=_display_models(str(row.get("expected_active_models") or "")),
                 missing=_display_models(str(row.get("missing_expected_models") or "")),
+                expansion=_display_models(str(row.get("open_meteo_expansion_models") or "")),
             )
         )
 

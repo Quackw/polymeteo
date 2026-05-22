@@ -2,10 +2,19 @@ import os
 import unittest
 
 from project_paths import DATA_DIR, DOCS_DIR, LOGS_DIR, RUNTIME_DIR, data_file
-from project_runtime import telegram_message_block_reason
+from project_runtime import TELEGRAM_OUTBOUND_KILL_SWITCH, telegram_message_block_reason, telegram_outbound_enabled
 
 
 class ProjectPathsTests(unittest.TestCase):
+    def setUp(self):
+        self._telegram_kill_switch_was_enabled = TELEGRAM_OUTBOUND_KILL_SWITCH.exists()
+        TELEGRAM_OUTBOUND_KILL_SWITCH.unlink(missing_ok=True)
+
+    def tearDown(self):
+        TELEGRAM_OUTBOUND_KILL_SWITCH.unlink(missing_ok=True)
+        if self._telegram_kill_switch_was_enabled:
+            TELEGRAM_OUTBOUND_KILL_SWITCH.touch()
+
     def test_runtime_directories_exist(self):
         self.assertTrue(DATA_DIR.exists())
         self.assertTrue(DOCS_DIR.exists())
@@ -17,21 +26,84 @@ class ProjectPathsTests(unittest.TestCase):
         self.assertEqual(target.parent, DATA_DIR)
 
     def test_legacy_temperature_step_alerts_are_blocked_before_telegram(self):
-        reason = telegram_message_block_reason(
-            "sendMessage",
-            {"text": "🌡 [Мадрид] Температура изменилась!\n📈 Текущая: 15.0°C"},
-        )
+        old_value = os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED")
+        os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = "true"
+        try:
+            reason = telegram_message_block_reason(
+                "sendMessage",
+                {"text": "🌡 [Мадрид] Температура изменилась!\n📈 Текущая: 15.0°C"},
+            )
+        finally:
+            if old_value is None:
+                os.environ.pop("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = old_value
 
         self.assertIsNotNone(reason)
         self.assertIn("legacy_alert", reason)
 
     def test_regular_station_cards_are_not_blocked(self):
-        reason = telegram_message_block_reason(
-            "sendMessage",
-            {"text": "Madrid 🇪🇸 (LEMD)\n📊 ТОРГОВЫЙ СИГНАЛ\n• Цель рынка: ≥19.0°C"},
-        )
+        old_value = os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED")
+        os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = "true"
+        try:
+            reason = telegram_message_block_reason(
+                "sendMessage",
+                {"text": "Madrid 🇪🇸 (LEMD)\n📊 ТОРГОВЫЙ СИГНАЛ\n• Цель рынка: ≥19.0°C"},
+            )
+        finally:
+            if old_value is None:
+                os.environ.pop("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = old_value
 
         self.assertIsNone(reason)
+
+    def test_telegram_outbound_mute_blocks_all_outbound_methods(self):
+        old_value = os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED")
+        os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = "false"
+        try:
+            methods = ("sendMessage", "editMessageText", "sendPhoto", "answerCallbackQuery")
+            reasons = [
+                telegram_message_block_reason(method, {"text": "Madrid 🇪🇸 (LEMD)\nкарточка"})
+                for method in methods
+            ]
+        finally:
+            if old_value is None:
+                os.environ.pop("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = old_value
+
+        self.assertEqual(reasons, ["telegram_outbound_disabled"] * 4)
+
+    def test_telegram_outbound_mute_does_not_block_polling(self):
+        old_value = os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED")
+        os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = "false"
+        try:
+            reason = telegram_message_block_reason("getUpdates", {})
+        finally:
+            if old_value is None:
+                os.environ.pop("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = old_value
+
+        self.assertIsNone(reason)
+
+    def test_telegram_outbound_kill_switch_overrides_env(self):
+        old_value = os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED")
+        os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = "true"
+        TELEGRAM_OUTBOUND_KILL_SWITCH.touch()
+        try:
+            self.assertFalse(telegram_outbound_enabled())
+            self.assertEqual(
+                telegram_message_block_reason("sendMessage", {"text": "Madrid card"}),
+                "telegram_outbound_disabled",
+            )
+        finally:
+            TELEGRAM_OUTBOUND_KILL_SWITCH.unlink(missing_ok=True)
+            if old_value is None:
+                os.environ.pop("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = old_value
 
 
 if __name__ == "__main__":

@@ -79,6 +79,7 @@ project_trade_feed.py
 project_trade_tickets.py
 project_trading.py
 project_trading_console.py
+project_thermal_core.py
 project_wu_history_confirm.py
 runtime_preview_gate.py
 telegram_weather_card.py

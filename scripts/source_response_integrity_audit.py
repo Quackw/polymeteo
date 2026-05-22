@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""Audit source freshness, temperature movement, and market linkage per city.
+
+Read-only. This script does not touch live flags and never places orders.
+It exists to catch quiet mismatches: stale state files, transport-fresh but
+signal-stale observations, missing actual-bucket scans, and topology gaps.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+REPORT_DIR = BASE_DIR / "reports" / "analysis"
+CANONICAL_DAY_STATE = BASE_DIR / "data" / "day_state.json"
+LEGACY_DAY_STATE = BASE_DIR / "day_state.json"
+RUNTIME_STATE = BASE_DIR / "runtime" / "polymeteo_minute_state.json"
+SOURCE_THERMAL_CSV = REPORT_DIR / "source_thermal_movement_audit.csv"
+TOPOLOGY_CSV = REPORT_DIR / "polymarket_weather_topology_watchdog.csv"
+PREVIEW_CSV = REPORT_DIR / "preview_gate_log.csv"
+
+OUT_JSON = REPORT_DIR / "source_response_integrity_audit.json"
+OUT_CSV = REPORT_DIR / "source_response_integrity_audit.csv"
+OUT_MD = REPORT_DIR / "source_response_integrity_audit.md"
+
+CITY_QC_STALE_WARNING_MIN = 45
+CITY_QC_STALE_CRITICAL_MIN = 90
+OBS_STALE_WARNING_MIN = 25
+OBS_STALE_CRITICAL_MIN = 45
+RUNTIME_STALE_WARNING_MIN = 20
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def parse_dt(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def age_minutes(value: Any, *, now: datetime) -> float | None:
+    dt = parse_dt(value)
+    if dt is None:
+        return None
+    return round(max(0.0, (now - dt).total_seconds() / 60.0), 2)
+
+
+def safe_float(value: Any) -> float | None:
+    if value in (None, "", "n/a"):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def read_json(path: Path, default: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def read_csv(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def join_flags(*values: Any) -> str:
+    flags: list[str] = []
+    for value in values:
+        if isinstance(value, list):
+            flags.extend(str(item) for item in value if str(item))
+        elif isinstance(value, str):
+            flags.extend(item for item in value.split("|") if item)
+    return "|".join(sorted(dict.fromkeys(flags)))
+
+
+def latest_topology_by_icao(rows: Iterable[Mapping[str, str]], local_date: str | None) -> dict[str, Mapping[str, str]]:
+    out: dict[str, Mapping[str, str]] = {}
+    for row in rows:
+        icao = str(row.get("icao") or "").upper()
+        if not icao:
+            continue
+        if local_date and row.get("local_date") != local_date:
+            continue
+        previous = out.get(icao)
+        if previous is None or int(row.get("open_child_market_count") or 0) > int(previous.get("open_child_market_count") or 0):
+            out[icao] = row
+    return out
+
+
+def row_status(issue_severity: Counter[str]) -> str:
+    if issue_severity.get("critical"):
+        return "critical"
+    if issue_severity.get("warning"):
+        return "warning"
+    return "ok"
+
+
+def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
+    issues: list[tuple[str, str]] = []
+
+    if not row.get("canonical_present"):
+        issues.append(("critical", "missing_canonical_day_state"))
+    if row.get("legacy_state_conflict"):
+        issues.append(("warning", "legacy_root_day_state_is_stale_or_divergent"))
+    if (row.get("runtime_age_min") or 0) >= RUNTIME_STALE_WARNING_MIN:
+        issues.append(("critical", "runtime_snapshot_stale"))
+    if row.get("city_qc_age_min") is None:
+        issues.append(("critical", "missing_city_qc_cycle"))
+    elif row["city_qc_age_min"] >= CITY_QC_STALE_CRITICAL_MIN:
+        issues.append(("critical", "city_qc_stale_over_90m"))
+    elif row["city_qc_age_min"] >= CITY_QC_STALE_WARNING_MIN:
+        issues.append(("warning", "city_qc_stale_over_45m"))
+
+    if row.get("fastest_obs_age_min") is None:
+        issues.append(("warning", "missing_obs_age"))
+    elif row["fastest_obs_age_min"] >= OBS_STALE_CRITICAL_MIN:
+        issues.append(("critical", "obs_signal_stale_over_45m"))
+    elif row["fastest_obs_age_min"] >= OBS_STALE_WARNING_MIN:
+        issues.append(("warning", "obs_signal_stale_over_25m"))
+
+    if row.get("source_grade") in {"D", "F"}:
+        issues.append(("critical", f"weak_source_grade_{row.get('source_grade')}"))
+    elif row.get("source_grade") == "C":
+        issues.append(("warning", "medium_source_grade_C"))
+
+    flags = str(row.get("source_flags") or "")
+    if "source_conflict" in flags or "nowcast_conflict" in flags or "closeout_mode" in flags:
+        issues.append(("warning", "source_conflict_or_closeout_flag"))
+
+    quote_scan_coverage_present = bool(str(row.get("scanned_strikes") or "").strip())
+    if row.get("topology_status") in {"", None, "missing"} and not quote_scan_coverage_present:
+        issues.append(("critical", "missing_market_topology"))
+    if int(row.get("open_child_market_count") or 0) == 0 and not quote_scan_coverage_present:
+        issues.append(("warning", "no_open_child_markets"))
+
+    if row.get("actual_bucket") in (None, "") and row.get("thermal_opportunity") == "no_actual_bucket":
+        issues.append(("critical", "actual_bucket_missing"))
+    elif row.get("actual_bucket_scanned") is False:
+        issues.append(("critical", "actual_bucket_not_scanned"))
+
+    if row.get("preview_verdict") == "needs_review":
+        issues.append(("warning", "preview_needs_review"))
+    elif row.get("preview_verdict") == "block_preview":
+        issues.append(("warning", "preview_blocked"))
+
+    severity = Counter(level for level, _ in issues)
+    return row_status(severity), [name for _, name in issues]
+
+
+def build_payload(now: datetime | None = None) -> dict[str, Any]:
+    now = now or utc_now()
+    canonical = read_json(CANONICAL_DAY_STATE, {})
+    legacy = read_json(LEGACY_DAY_STATE, {})
+    runtime = read_json(RUNTIME_STATE, {})
+    thermal_rows = {str(row.get("icao") or "").upper(): row for row in read_csv(SOURCE_THERMAL_CSV)}
+    preview_rows = {str(row.get("icao") or "").upper(): row for row in read_csv(PREVIEW_CSV)}
+    local_date = None
+    for station in canonical.values():
+        if isinstance(station, Mapping) and station.get("date"):
+            local_date = str(station.get("date"))
+            break
+    topology_rows = latest_topology_by_icao(read_csv(TOPOLOGY_CSV), local_date)
+
+    runtime_generated_at = runtime.get("generated_at")
+    runtime_age = age_minutes(runtime_generated_at, now=now)
+    runtime_cycle = runtime.get("cycle") if isinstance(runtime.get("cycle"), Mapping) else {}
+
+    rows: list[dict[str, Any]] = []
+    all_icaos = sorted(
+        {
+            *[str(key).upper() for key in canonical.keys()],
+            *[str(key).upper() for key in thermal_rows.keys()],
+            *[str(key).upper() for key in topology_rows.keys()],
+            *[str(key).upper() for key in preview_rows.keys()],
+        }
+    )
+
+    for icao in all_icaos:
+        state = canonical.get(icao) if isinstance(canonical, Mapping) else {}
+        state = state if isinstance(state, Mapping) else {}
+        legacy_state = legacy.get(icao) if isinstance(legacy, Mapping) else {}
+        legacy_state = legacy_state if isinstance(legacy_state, Mapping) else {}
+        qc = state.get("last_source_qc_info") if isinstance(state.get("last_source_qc_info"), Mapping) else {}
+        day_info = state.get("last_day_state_info") if isinstance(state.get("last_day_state_info"), Mapping) else {}
+        thermal = thermal_rows.get(icao, {})
+        topology = topology_rows.get(icao, {})
+        preview = preview_rows.get(icao, {})
+        scanned_strikes_text = str(thermal.get("scanned_strikes") or "")
+        quote_scan_count = len([item for item in scanned_strikes_text.split("|") if item])
+        topology_status_raw = str(topology.get("topology_status") or "missing")
+        open_child_market_count_raw = int(topology.get("open_child_market_count") or 0)
+        if quote_scan_count and topology_status_raw in {"missing", "vanished_or_404", "fetch_failed"}:
+            topology_status = "quote_rows_present"
+            open_child_market_count = quote_scan_count
+        else:
+            topology_status = topology_status_raw
+            open_child_market_count = open_child_market_count_raw
+
+        metar_age = safe_float(qc.get("metar_age_min"))
+        wu_age = safe_float(qc.get("wu_age_min")) if qc.get("wu_present") else None
+        pws_age = safe_float(qc.get("pws_age_min")) if qc.get("pws_present") else None
+        obs_candidates = [value for value in (metar_age, wu_age, pws_age) if value is not None]
+        fastest_obs_age = min(obs_candidates) if obs_candidates else None
+        fastest_obs_source = ""
+        if fastest_obs_age is not None:
+            if wu_age == fastest_obs_age:
+                fastest_obs_source = "wu"
+            elif pws_age == fastest_obs_age:
+                fastest_obs_source = "pws"
+            else:
+                fastest_obs_source = "metar"
+
+        legacy_conflict = False
+        if legacy_state:
+            legacy_conflict = (
+                str(legacy_state.get("date") or "") != str(state.get("date") or "")
+                or safe_float(legacy_state.get("day_max")) != safe_float(state.get("day_max"))
+            )
+
+        row: dict[str, Any] = {
+            "icao": icao,
+            "city": thermal.get("city") or preview.get("city") or topology.get("city") or icao,
+            "canonical_present": bool(state),
+            "canonical_date": state.get("date"),
+            "legacy_date": legacy_state.get("date"),
+            "legacy_state_conflict": legacy_conflict,
+            "runtime_generated_at": runtime_generated_at,
+            "runtime_age_min": runtime_age,
+            "runtime_cycle_status": runtime_cycle.get("cycle_status"),
+            "runtime_updated_this_cycle": icao in set(runtime_cycle.get("updated_cities") or []),
+            "city_qc_cycle_utc": qc.get("cycle_utc"),
+            "city_qc_age_min": age_minutes(qc.get("cycle_utc"), now=now),
+            "source_grade": qc.get("source_quality_grade") or thermal.get("source_grade"),
+            "source_flags": join_flags(qc.get("source_conflict_flags"), qc.get("stale_flags"), thermal.get("source_flags")),
+            "metar_age_min": metar_age,
+            "wu_age_min": wu_age,
+            "pws_age_min": pws_age,
+            "fastest_obs_source": fastest_obs_source,
+            "fastest_obs_age_min": fastest_obs_age,
+            "day_max_c": safe_float(state.get("day_max")) if state else safe_float(thermal.get("day_max_c")),
+            "day_max_time_local": state.get("day_max_time_local") or thermal.get("peak_local"),
+            "day_state": day_info.get("state") or thermal.get("day_state"),
+            "temperature_phase": day_info.get("temperature_phase") or thermal.get("temperature_phase"),
+            "trading_bias": day_info.get("trading_bias") or thermal.get("trading_bias"),
+            "thermal_movement": thermal.get("movement_status"),
+            "warm60_c_h": safe_float(thermal.get("warm60_c_h")),
+            "stall_h": safe_float(thermal.get("stall_h")),
+            "actual_bucket": thermal.get("actual_bucket"),
+            "scanned_strikes": scanned_strikes_text,
+            "actual_bucket_scanned": str(thermal.get("actual_bucket_scanned") or "").lower() == "true"
+            if thermal
+            else None,
+            "thermal_opportunity": thermal.get("opportunity_class"),
+            "thermal_issues": thermal.get("issues"),
+            "thermal_next_action": thermal.get("next_action"),
+            "topology_status": topology_status,
+            "open_child_market_count": open_child_market_count,
+            "event_closed": topology.get("event_closed"),
+            "unit": topology.get("unit"),
+            "preview_verdict": preview.get("preview_verdict"),
+            "preview_action_candidate": preview.get("action_candidate"),
+            "preview_blocking_reason": preview.get("blocking_reason"),
+        }
+        status, issues = classify_row(row)
+        row["status"] = status
+        row["issues"] = "|".join(issues)
+        if "actual_bucket_missing" in issues:
+            row["next_action"] = "restore actual bucket/temperature trace before any trade decision"
+        elif "actual_bucket_not_scanned" in issues:
+            row["next_action"] = "scan actual bucket plus nearest upper/lower before any trade decision"
+        elif "runtime_snapshot_stale" in issues:
+            row["next_action"] = "restart or repair main runtime loop; keep live disabled"
+        elif "weak_source_grade_D" in issues or "weak_source_grade_F" in issues:
+            row["next_action"] = "block live; resolve source quality/conflict first"
+        elif issues:
+            row["next_action"] = "review source and scan coverage before promotion"
+        else:
+            row["next_action"] = "ok"
+        rows.append(row)
+
+    status_counts = Counter(row["status"] for row in rows)
+    issue_counts: Counter[str] = Counter()
+    for row in rows:
+        for issue in str(row.get("issues") or "").split("|"):
+            if issue:
+                issue_counts[issue] += 1
+
+    return {
+        "generated_at_utc": now.isoformat(),
+        "mode": "source_response_integrity_audit_read_only",
+        "source_paths": {
+            "canonical_day_state": str(CANONICAL_DAY_STATE),
+            "legacy_day_state": str(LEGACY_DAY_STATE),
+            "runtime_state": str(RUNTIME_STATE),
+            "source_thermal": str(SOURCE_THERMAL_CSV),
+            "topology": str(TOPOLOGY_CSV),
+            "preview": str(PREVIEW_CSV),
+        },
+        "summary": {
+            "cities": len(rows),
+            "status_counts": dict(status_counts),
+            "issue_counts": dict(issue_counts),
+            "runtime_age_min": runtime_age,
+            "runtime_cycle_status": runtime_cycle.get("cycle_status"),
+            "legacy_state_conflicts": sum(1 for row in rows if row.get("legacy_state_conflict")),
+            "actual_bucket_not_scanned": issue_counts.get("actual_bucket_not_scanned", 0),
+            "weak_source_rows": issue_counts.get("weak_source_grade_D", 0) + issue_counts.get("weak_source_grade_F", 0),
+        },
+        "rows": rows,
+    }
+
+
+def write_csv(path: Path, rows: list[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "status",
+        "icao",
+        "city",
+        "canonical_date",
+        "source_grade",
+        "fastest_obs_source",
+        "fastest_obs_age_min",
+        "city_qc_age_min",
+        "day_max_c",
+        "day_state",
+        "temperature_phase",
+        "thermal_movement",
+        "actual_bucket",
+        "scanned_strikes",
+        "actual_bucket_scanned",
+        "topology_status",
+        "open_child_market_count",
+        "preview_verdict",
+        "issues",
+        "next_action",
+    ]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row.get(key, "") for key in fieldnames})
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") or {}
+    rows = payload.get("rows") or []
+    lines = [
+        "# Source Response Integrity Audit",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Read-only audit: source quality, signal age, temperature movement, market topology, and scan coverage.",
+        "",
+        "## Summary",
+        "",
+        f"- Cities: **{summary.get('cities')}**",
+        f"- Status counts: `{summary.get('status_counts')}`",
+        f"- Runtime age: **{summary.get('runtime_age_min')} min** (`{summary.get('runtime_cycle_status')}`)",
+        f"- Legacy root day_state conflicts: **{summary.get('legacy_state_conflicts')}**",
+        f"- Actual bucket not scanned: **{summary.get('actual_bucket_not_scanned')}**",
+        f"- Issue counts: `{summary.get('issue_counts')}`",
+        "",
+        "## City Rows",
+        "",
+        "| Status | City | Source | Obs age | QC age | Move | Max | Scanned | Topology | Preview | Issues | Next action |",
+        "|---|---|---|---:|---:|---|---:|---|---|---|---|---|",
+    ]
+    def sort_key(row: Mapping[str, Any]) -> tuple[int, str]:
+        rank = {"critical": 0, "warning": 1, "ok": 2}.get(str(row.get("status")), 3)
+        return (rank, str(row.get("icao") or ""))
+
+    for row in sorted(rows, key=sort_key):
+        lines.append(
+            f"| `{row.get('status')}` | {row.get('city')} `{row.get('icao')}` | "
+            f"{row.get('source_grade') or ''}/{row.get('fastest_obs_source') or ''} | "
+            f"{row.get('fastest_obs_age_min') if row.get('fastest_obs_age_min') is not None else ''} | "
+            f"{row.get('city_qc_age_min') if row.get('city_qc_age_min') is not None else ''} | "
+            f"{row.get('thermal_movement') or row.get('day_state') or ''} | "
+            f"{row.get('day_max_c') if row.get('day_max_c') is not None else ''} | "
+            f"{row.get('scanned_strikes') or ''} | "
+            f"{row.get('topology_status')}:{row.get('open_child_market_count')} | "
+            f"{row.get('preview_verdict') or ''} | "
+            f"{row.get('issues') or ''} | "
+            f"{row.get('next_action') or ''} |"
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def run_source_response_integrity_audit(
+    *,
+    output_json: Path = OUT_JSON,
+    output_csv: Path = OUT_CSV,
+    output_md: Path = OUT_MD,
+) -> dict[str, Any]:
+    payload = build_payload()
+    write_json(output_json, payload)
+    write_csv(output_csv, payload["rows"])
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    return payload
+
+
+def main() -> int:
+    payload = run_source_response_integrity_audit()
+    summary = payload["summary"]
+    print(
+        "source_response_integrity_audit "
+        f"cities={summary['cities']} "
+        f"status_counts={summary['status_counts']} "
+        f"actual_bucket_not_scanned={summary['actual_bucket_not_scanned']} "
+        f"report={OUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

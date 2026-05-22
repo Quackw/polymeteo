@@ -1,0 +1,318 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.source_thermal_movement_audit import build_payload, run_audit
+
+
+def write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+
+def test_audit_flags_missing_confirmed_bucket_scan(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "RKSI",
+                "city": "Seoul",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T06:00:00Z",
+                "current_temp_c": 18.0,
+                "day_max_c": 18.0,
+                "strike_c": 21,
+                "market_prob": 0.30,
+            },
+            {
+                "icao": "RKSI",
+                "city": "Seoul",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T07:00:00Z",
+                "current_temp_c": 19.0,
+                "day_max_c": 19.0,
+                "strike_c": 21,
+                "market_prob": 0.25,
+            },
+            {
+                "icao": "RKSI",
+                "city": "Seoul",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T08:30:00Z",
+                "current_temp_c": 20.0,
+                "day_max_c": 20.0,
+                "strike_c": 21,
+                "market_prob": 0.05,
+            },
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "RKSI": {
+                    "date": "2026-05-21",
+                    "last_day_state_info": {
+                        "state": "STALLING",
+                        "temperature_phase": "past_peak",
+                        "trading_bias": "avoid_upper_tail",
+                    },
+                    "last_source_qc_info": {"source_quality_grade": "C", "source_conflict_flags": []},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(json.dumps({"rows": [{"icao": "RKSI", "topology_status": "ok"}]}), encoding="utf-8")
+
+    payload = build_payload(local_date="2026-05-21", feature_log_jsonl=features, day_state_json=day_state, topology_json=topology)
+    row = payload["rows"][0]
+
+    assert row["actual_bucket"] == 20
+    assert row["actual_bucket_scanned"] is False
+    assert row["opportunity_class"] == "missing_confirmed_bucket_quote_scan"
+    assert "actual_bucket_not_scanned" in row["issues"]
+
+
+def test_audit_uses_quote_enricher_rows_for_actual_bucket_scan(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    quote_enricher = tmp_path / "quote_enricher.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "RKSI",
+                "city": "Seoul",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T08:30:00Z",
+                "current_temp_c": 20.0,
+                "day_max_c": 20.0,
+                "strike_c": 21,
+                "market_prob": 0.05,
+            },
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "RKSI": {
+                    "date": "2026-05-21",
+                    "last_day_state_info": {
+                        "state": "STALLING",
+                        "temperature_phase": "past_peak",
+                        "trading_bias": "avoid_upper_tail",
+                    },
+                    "last_source_qc_info": {"source_quality_grade": "C", "source_conflict_flags": []},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(json.dumps({"rows": [{"icao": "RKSI", "topology_status": "ok"}]}), encoding="utf-8")
+    quote_enricher.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "RKSI",
+                        "city": "Seoul",
+                        "local_date": "2026-05-21",
+                        "bucket_c": 20,
+                        "fresh_yes_price": 0.24,
+                        "quote_updated_at_utc": "2026-05-21T08:31:00Z",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        local_date="2026-05-21",
+        feature_log_jsonl=features,
+        day_state_json=day_state,
+        topology_json=topology,
+        quote_enricher_json=quote_enricher,
+    )
+    row = payload["rows"][0]
+
+    assert row["actual_bucket"] == 20
+    assert row["actual_bucket_scanned"] is True
+    assert "actual_bucket_not_scanned" not in row["issues"]
+
+
+def test_audit_detects_confirmed_bucket_lag_candidate(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "ZSPD",
+                "city": "Shanghai",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T02:00:00Z",
+                "current_temp_c": 24.0,
+                "day_max_c": 24.0,
+                "strike_c": 25,
+                "market_prob": 0.25,
+            },
+            {
+                "icao": "ZSPD",
+                "city": "Shanghai",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T03:00:00Z",
+                "current_temp_c": 25.0,
+                "day_max_c": 25.0,
+                "strike_c": 25,
+                "market_prob": 0.55,
+            },
+            {
+                "icao": "ZSPD",
+                "city": "Shanghai",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T04:00:00Z",
+                "current_temp_c": 23.0,
+                "day_max_c": 25.0,
+                "strike_c": 25,
+                "market_prob": 0.65,
+            },
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "ZSPD": {
+                    "date": "2026-05-21",
+                    "last_day_state_info": {"state": "STALLING", "temperature_phase": "past_peak"},
+                    "last_source_qc_info": {"source_quality_grade": "B"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(json.dumps({"rows": [{"icao": "ZSPD", "topology_status": "ok"}]}), encoding="utf-8")
+
+    payload = build_payload(local_date="2026-05-21", feature_log_jsonl=features, day_state_json=day_state, topology_json=topology)
+    row = payload["rows"][0]
+
+    assert row["actual_bucket"] == 25
+    assert row["actual_bucket_scanned"] is True
+    assert row["opportunity_class"] == "confirmed_bucket_lag_candidate"
+    assert row["next_action"] == "operator_review_yes_current_bucket"
+
+
+def test_audit_treats_open_ended_bucket_as_actual_scan(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "RJTT",
+                "city": "Tokyo",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T07:00:00Z",
+                "current_temp_c": 23.0,
+                "day_max_c": 24.0,
+                "contract_label": "≥23",
+                "market_bucket_values": [23],
+                "market_prob": 0.99,
+            },
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "RJTT": {
+                    "date": "2026-05-21",
+                    "last_day_state_info": {"state": "PEAK_LOCKED", "temperature_phase": "past_peak"},
+                    "last_source_qc_info": {"source_quality_grade": "C"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(json.dumps({"rows": [{"icao": "RJTT", "topology_status": "ok"}]}), encoding="utf-8")
+
+    payload = build_payload(local_date="2026-05-21", feature_log_jsonl=features, day_state_json=day_state, topology_json=topology)
+    row = payload["rows"][0]
+
+    assert row["actual_bucket"] == 24
+    assert row["actual_bucket_scanned"] is True
+    assert "actual_bucket_not_scanned" not in row["issues"]
+    assert row["opportunity_class"] == "confirmed_bucket_seen_late"
+
+
+def test_audit_prefers_quote_rows_over_stale_topology_failure(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "LFPB",
+                "city": "Paris",
+                "target_local_date": "2026-05-21",
+                "timestamp_utc": "2026-05-21T13:00:00Z",
+                "current_temp_c": 24.0,
+                "day_max_c": 24.0,
+                "strike_c": 24,
+                "market_prob": 0.72,
+            },
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "LFPB": {
+                    "date": "2026-05-21",
+                    "last_day_state_info": {"state": "STALLING", "temperature_phase": "past_peak"},
+                    "last_source_qc_info": {"source_quality_grade": "C"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(json.dumps({"rows": [{"icao": "LFPB", "topology_status": "fetch_failed"}]}), encoding="utf-8")
+
+    payload = build_payload(local_date="2026-05-21", feature_log_jsonl=features, day_state_json=day_state, topology_json=topology)
+    row = payload["rows"][0]
+
+    assert row["actual_bucket_scanned"] is True
+    assert "market_topology_unavailable" not in row["issues"]
+    assert payload["summary"]["market_topology_unavailable"] == 0
+
+
+def test_run_audit_writes_outputs(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    out_json = tmp_path / "out.json"
+    out_csv = tmp_path / "out.csv"
+    out_md = tmp_path / "out.md"
+    write_jsonl(features, [])
+    day_state.write_text(json.dumps({"LLBG": {"date": "2026-05-21"}}), encoding="utf-8")
+    topology.write_text(json.dumps({"rows": []}), encoding="utf-8")
+
+    payload = run_audit(
+        local_date="2026-05-21",
+        feature_log_jsonl=features,
+        day_state_json=day_state,
+        topology_json=topology,
+        output_json=out_json,
+        output_csv=out_csv,
+        output_md=out_md,
+    )
+
+    assert payload["summary"]["city_count"] == 1
+    assert out_json.exists()
+    assert out_csv.exists()
+    assert out_md.exists()

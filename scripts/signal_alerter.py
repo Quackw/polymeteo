@@ -35,6 +35,7 @@ from project_config import (  # noqa: E402
     TRADING_TELEGRAM_CHAT_ID,
 )
 from project_paths import BASE_DIR, DATA_DIR, RUNTIME_DIR  # noqa: E402
+from project_runtime import telegram_outbound_enabled  # noqa: E402
 from core.time_oracle import TimeOracle  # noqa: E402
 
 
@@ -227,10 +228,7 @@ def _merge_station_and_signal_context(
         label = signal_context.get("contract_label")
         market_prob = signal_context.get("market_prob")
         if label not in (None, "") and market_prob not in (None, ""):
-            label_text = str(label).strip()
-            if "°C" not in label_text:
-                label_text = f"{label_text}°C"
-            merged["live_odds"] = {label_text: market_prob}
+            merged["live_odds"] = {_ensure_market_label_unit(label): market_prob}
     merged["signal_context"] = dict(signal_context)
     return merged
 
@@ -617,6 +615,17 @@ def _numeric_outcome(value: Any) -> Optional[float]:
     return _safe_float(match.group(0))
 
 
+def _ensure_market_label_unit(label: Any) -> str:
+    text = str(label or "").strip()
+    if not text:
+        return "—"
+    if "°C" in text or "°F" in text:
+        return text
+    if re.search(r"(?i)(^|[^A-ZА-Я])\d+(?:\.\d+)?\s*[CF](?:\b|$)", text):
+        return text
+    return f"{text}°C"
+
+
 def _market_target(station_payload: Mapping[str, Any]) -> tuple[Optional[float], str]:
     """Pick the highest-probability numeric market bucket from persisted odds."""
     candidates = []
@@ -635,7 +644,7 @@ def _market_target(station_payload: Mapping[str, Any]) -> tuple[Optional[float],
         return None, "—"
 
     _price, target, label = max(candidates, key=lambda row: row[0])
-    return target, label if "°C" in label else f"{label}°C"
+    return target, _ensure_market_label_unit(label)
 
 
 def _market_target_with_price(station_payload: Mapping[str, Any]) -> tuple[Optional[float], str, Optional[float]]:
@@ -656,7 +665,7 @@ def _market_target_with_price(station_payload: Mapping[str, Any]) -> tuple[Optio
         return None, "—", None
 
     price, target, label = max(candidates, key=lambda row: row[0])
-    return target, label if "°C" in label else f"{label}°C", price
+    return target, _ensure_market_label_unit(label), price
 
 
 def _percent_value(value: Any) -> Optional[float]:
@@ -717,8 +726,7 @@ def _market_price_for_target(station_payload: Mapping[str, Any], target: Optiona
             if outcome_target is None or price_value is None:
                 continue
             if abs(float(outcome_target) - float(target)) <= 0.05:
-                label = str(outcome)
-                return price_value, label if "°C" in label else f"{label}°C"
+                return price_value, _ensure_market_label_unit(outcome)
     return None, "—"
 
 
@@ -1668,13 +1676,16 @@ def _telegram_credentials(args: argparse.Namespace) -> tuple[str, str]:
 
 
 def _send_telegram(message: str, *, token: str, chat_id: str, dry_run: bool) -> bool:
-    if any(pattern in str(message or "") for pattern in LEGACY_TELEGRAM_SPAM_PATTERNS):
-        _log_manual_silent("telegram_suppressed legacy_alert_spam")
-        return False
     if dry_run:
         print("[DRY-RUN] Telegram alert:")
         print(message)
         return True
+    if not telegram_outbound_enabled():
+        _log_manual_silent("telegram_suppressed outbound_disabled")
+        return False
+    if any(pattern in str(message or "") for pattern in LEGACY_TELEGRAM_SPAM_PATTERNS):
+        _log_manual_silent("telegram_suppressed legacy_alert_spam")
+        return False
     if not token or not chat_id:
         print("[ERROR] Telegram credentials missing: set TELEGRAM_BOT_TOKEN and ADMIN_CHAT_ID, or pass --token/--chat-id.")
         return False

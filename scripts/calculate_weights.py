@@ -26,13 +26,13 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from evidence.project_model_performance_analyzer import normalize_model_family
-from project_paths import BASE_DIR
+from project_paths import BASE_DIR, data_file
 
 
 SOURCE_PATH = BASE_DIR / "data" / "source_verification.jsonl"
 OUTPUT_PATH = BASE_DIR / "data" / "model_weights.json"
 FORECAST_HISTORY_PATH = BASE_DIR / "forecast_history.json"
-DAY_STATE_PATH = BASE_DIR / "day_state.json"
+DAY_STATE_PATH = data_file("day_state.json")
 
 DEFAULT_CORE_MODELS = ("ecmwf_ifs025", "gfs_seamless", "icon_seamless")
 DEFAULT_WINDOW_DAYS = 7

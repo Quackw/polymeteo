@@ -89,26 +89,55 @@ def run_data_retention_maintenance():
 
 
 def run_model_weight_recalibration_maintenance():
-    """Recalculate shadow BMA-lite model weights without affecting live trades."""
+    """Refresh dynamic model weights and prove coverage before live can trust them."""
     try:
-        from scripts.recalibrate_weights import run_model_weight_recalibration
+        from scripts.nightly_model_weight_refresh import run_nightly_model_weight_refresh
 
-        result = run_model_weight_recalibration()
+        result = run_nightly_model_weight_refresh()
+        summary = result.get("summary") if isinstance(result.get("summary"), dict) else {}
         print(
-            "  ⚖️ model weights recalibration: "
-            f"status={result.get('status')} stations={result.get('station_count')} "
-            f"fallback={result.get('fallback_station_count')}"
+            "  ⚖️ model weights refresh: "
+            f"status={result.get('status')} cities={summary.get('runtime_city_count')} "
+            f"weighted={summary.get('dynamic_weighted_cities')} "
+            f"fallback={summary.get('dynamic_fallback_cities')} "
+            f"missing={summary.get('dynamic_missing_cities')}"
         )
         log_event(
             "NightRunner",
-            "model weights recalibration "
-            f"status={result.get('status')} stations={result.get('station_count')} "
-            f"fallback={result.get('fallback_station_count')}",
+            "model weights refresh "
+            f"status={result.get('status')} cities={summary.get('runtime_city_count')} "
+            f"weighted={summary.get('dynamic_weighted_cities')} "
+            f"fallback={summary.get('dynamic_fallback_cities')} "
+            f"missing={summary.get('dynamic_missing_cities')}",
+        )
+        return result.get("status") == "pass"
+    except Exception as e:
+        log_event("NightRunner", f"model weights refresh failed: {e}")
+        print(f"  ⚠️ model weights refresh skipped: {e}")
+        return False
+
+
+def run_source_passport_audit_maintenance():
+    """Refresh source-passport coverage for runtime cities."""
+    try:
+        from scripts.source_passport_audit import run_source_passport_audit
+
+        result = run_source_passport_audit()
+        print(
+            "  🧭 source passport audit: "
+            f"cities={result.get('city_count')} "
+            f"missing_required={result.get('missing_required_model_city_count')}"
+        )
+        log_event(
+            "NightRunner",
+            "source passport audit "
+            f"cities={result.get('city_count')} "
+            f"missing_required={result.get('missing_required_model_city_count')}",
         )
         return True
     except Exception as e:
-        log_event("NightRunner", f"model weights recalibration failed: {e}")
-        print(f"  ⚠️ model weights recalibration skipped: {e}")
+        log_event("NightRunner", f"source passport audit failed: {e}")
+        print(f"  ⚠️ source passport audit skipped: {e}")
         return False
 
 
@@ -529,6 +558,7 @@ def night_sequence():
 
     # 6. Shadow model learning artifacts. These are reports/logs only.
     run_model_weight_recalibration_maintenance()
+    run_source_passport_audit_maintenance()
     run_weather_core_feature_logging_maintenance()
     run_qrf_feature_logging_maintenance()
     run_weather_core_scoreboard_maintenance()

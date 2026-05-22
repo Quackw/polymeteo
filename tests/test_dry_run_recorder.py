@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_dry_run_recorder import record_trade_feed_dry_run
+from project_dry_run_recorder import _contract_bucket_values, record_trade_feed_dry_run
 from scripts.pnl_grader import _contract_yes_resolved
 
 
@@ -96,11 +96,46 @@ class DryRunRecorderTests(unittest.TestCase):
             self.assertEqual(summary["ledger_rows"], 0)
             self.assertEqual(audit_rows[0]["decision"], "NO_TRADE")
 
+    def test_live_odds_write_actual_and_neighbor_coverage_rows(self):
+        feed = self._feed(decision="NO_TRADE", edge=0.0)
+        feed["cities"][0].update(
+            {
+                "current_temp": 23.1,
+                "day_max": 24.0,
+                "predicted_max": 24.7,
+                "contract_label": "30",
+                "market_prob": 0.02,
+                "live_odds": {"23": 0.05, "24": 0.42, "25": 0.28, "26": 0.08, "30": 0.01},
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            summary = record_trade_feed_dry_run(
+                feed,
+                state_path=root / "state.json",
+                signal_audit_path=root / "dry_run_signal_audit.jsonl",
+                feature_log_path=root / "dry_run_feature_log.jsonl",
+                operator_report_path=root / "dry_run_operator_report.md",
+                ledger_path=root / "dry_run_ledger.jsonl",
+            )
+            rows = [json.loads(line) for line in (root / "dry_run_feature_log.jsonl").read_text().splitlines()]
+
+            coverage = [row for row in rows if row.get("dry_run_source") == "trade_feed_market_coverage"]
+            self.assertGreaterEqual(summary["feature_log_rows"], 4)
+            self.assertEqual({row["contract_label"] for row in coverage}, {"23", "24", "25", "26"})
+            self.assertTrue(any(24 in row.get("market_bucket_values", []) for row in coverage))
+            self.assertFalse(any(row["contract_label"] == "30" for row in coverage))
+
     def test_contract_resolution_supports_exact_and_tails(self):
         self.assertTrue(_contract_yes_resolved(25.2, 25.0, "25"))
         self.assertFalse(_contract_yes_resolved(24.4, 25.0, "25"))
         self.assertTrue(_contract_yes_resolved(25.0, 24.0, "≥24"))
         self.assertTrue(_contract_yes_resolved(18.0, 20.0, "≤20"))
+
+    def test_contract_bucket_values_support_us_ranges(self):
+        self.assertEqual(_contract_bucket_values("62-63°F"), [62, 63])
+        self.assertEqual(_contract_bucket_values("66-67°F"), [66, 67])
+        self.assertEqual(_contract_bucket_values("≥72°F"), [72])
 
 
 if __name__ == "__main__":

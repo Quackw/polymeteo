@@ -100,6 +100,9 @@ def run_steps(
 
 
 def default_steps() -> List[Step]:
+    from scripts.live_trade_autopsy import run_live_trade_autopsy
+    from scripts.polymarket_account_position_importer import run_import as run_account_position_import
+    from scripts.polymarket_position_signal_join import run_position_signal_join
     from scripts.polymeteo_2_0_anti_bad_yes_performance import run_anti_bad_yes_performance
     from scripts.polymeteo_2_0_bma_lite_weights import run_bma_lite_weights
     from scripts.polymeteo_2_0_city_trust_radar import run_city_trust_radar
@@ -160,6 +163,9 @@ def default_steps() -> List[Step]:
         Step("auto_trading_bot", run_auto_trading_bot),
         Step("today_desk_replay", run_today_desk_replay),
         Step("micro_live_replay", run_micro_live_replay),
+        Step("polymarket_account_position_import", run_account_position_import),
+        Step("live_trade_autopsy", run_live_trade_autopsy),
+        Step("position_signal_join", run_position_signal_join),
         Step("morning_strategy_risk_report", run_morning_strategy_risk_report),
     ]
 

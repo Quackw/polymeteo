@@ -29,6 +29,7 @@ MICRO_LIVE_REPLAY_JSON = ANALYSIS_DIR / "polymeteo_2_0_micro_live_replay.json"
 OUTPUT_JSON = ANALYSIS_DIR / "city_promotion_review.json"
 OUTPUT_CSV = ANALYSIS_DIR / "city_promotion_review.csv"
 OUTPUT_MD = ANALYSIS_DIR / "city_promotion_review.md"
+FOCUS_PROMOTION_ICAOS = ("HKO", "KAUS", "KDAL", "KLAX", "KLGA", "KSEA", "LIMC", "NZWN", "RKPK", "RKSI", "ZGSZ")
 
 CSV_FIELDS = [
     "icao",
@@ -244,6 +245,15 @@ def render_markdown(rows: Sequence[Mapping[str, Any]], *, generated_at: str) -> 
         "Read-only report: no alert, execution, or live permission changes.",
         "",
         f"- Decisions: `{json.dumps(dict(sorted(counts.items())), ensure_ascii=False, sort_keys=True)}`.",
+        "- Current live-micro base: `{}`.".format(
+            ", ".join(
+                str(row.get("icao"))
+                for row in rows
+                if row.get("trade_readiness") == "live_micro_allowed_by_current_guardrails"
+            )
+            or "none"
+        ),
+        "- Focus review set: `{}`.".format(", ".join(FOCUS_PROMOTION_ICAOS)),
         "",
         "## Promotion Candidates",
         "",
@@ -304,6 +314,12 @@ def build_outputs(
 ) -> Dict[str, Any]:
     rows = build_review_rows()
     generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    live_micro_allowed = [
+        str(row.get("icao"))
+        for row in rows
+        if row.get("trade_readiness") == "live_micro_allowed_by_current_guardrails"
+    ]
+    focus_rows = [row for row in rows if str(row.get("icao") or "") in FOCUS_PROMOTION_ICAOS]
     payload = {
         "generated_at_utc": generated_at,
         "mode": "read_only_city_promotion_review",
@@ -318,6 +334,14 @@ def build_outputs(
             "promotion_review": sum(1 for row in rows if row.get("decision") == "PROMOTION_REVIEW"),
             "hold_forward": sum(1 for row in rows if row.get("decision") == "HOLD_FORWARD"),
             "blocked": sum(1 for row in rows if str(row.get("decision") or "").startswith("BLOCK")),
+            "live_micro_allowed_icaos": live_micro_allowed,
+            "focus_promotion_icaos": list(FOCUS_PROMOTION_ICAOS),
+            "focus_promotion_review": [
+                row.get("icao") for row in focus_rows if row.get("decision") == "PROMOTION_REVIEW"
+            ],
+            "focus_blocked": [
+                row.get("icao") for row in focus_rows if str(row.get("decision") or "").startswith("BLOCK")
+            ],
         },
         "rows": rows,
     }

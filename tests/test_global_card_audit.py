@@ -20,7 +20,7 @@ class GlobalCardAuditTests(unittest.TestCase):
         ):
             rows = _build_supported_city_snapshots()
 
-        self.assertTrue(any(row["icao"] == "LFPG" for row in rows))
+        self.assertTrue(any(row["icao"] == "LFPB" for row in rows))
 
 
 if __name__ == "__main__":

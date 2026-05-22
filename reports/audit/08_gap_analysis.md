@@ -3,25 +3,21 @@
 ## Implemented / Present Signals
 
 - `Ensemble sources`: `PRESENT`
-  - `project_istanbul_free_ensemble_sources.py`
-  - `project_london_dual_temperature_ensemble.py`
-  - `project_ecmwf_ai_benchmark.py`
+  - `analysis/project_istanbul_free_ensemble_sources.py`
+  - `analysis/project_london_dual_temperature_ensemble.py`
 - `GribStream integration`: `PRESENT`
-  - `project_istanbul_free_ensemble_sources.py`
+  - `analysis/project_istanbul_free_ensemble_sources.py`
 - `London EGLC readiness`: `PRESENT`
-  - `project_london_eglc_readiness_blueprint.py`
-  - `project_london_settlement_evidence_factory.py`
+  - `analysis/project_london_eglc_readiness_blueprint.py`
+  - `analysis/project_london_settlement_evidence_factory.py`
 - `Paris Tmin settlement`: `PRESENT`
   - `project_paris_tmin_settlement_verification.py`
   - `project_paris_tmin_evidence_refresh.py`
 - `Trading gate logic`: `PRESENT`
   - `runtime_preview_gate.py`
   - `project_product_control_layer.py`
-  - `project_network_readiness_repair_v3.py`
-- `Morning Brief v2`: `PRESENT`
-  - `project_weather_scene_narrative.py`
-  - `project_scene_markers.py`
-  - `project_atmosphere_emoji.py`
+  - `analysis/project_network_readiness_repair_v3.py`
+- `Morning Brief v2`: `MISSING`
 - `System Source Reliability Hardening`: `PRESENT`
   - `project_system_source_reliability_hardening.py`
 - `Paris Tmin CLOB Backfill`: `PRESENT`

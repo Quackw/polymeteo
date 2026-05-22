@@ -86,6 +86,214 @@ def test_auto_paper_executor_selects_only_safe_no_rows(tmp_path: Path) -> None:
     assert payload["summary"]["skipped_reasons"]["yes_auto_paper_disabled"] == 1
 
 
+def test_auto_paper_executor_selects_all_city_no_probe_rows(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    report = tmp_path / "report.json"
+    payload = {
+        "generated_at_utc": "2026-05-20T09:32:47+00:00",
+        "mode": "shadow_only",
+        "rows": [
+            {
+                "bucket_c": 27,
+                "city": "Shanghai",
+                "city_status": "all_city_no_probe",
+                "confidence": "medium",
+                "edge_pct": -81.7,
+                "icao": "ZSPD",
+                "local_date": "2026-05-20",
+                "no_price": 0.04,
+                "operator_action": "NO all-city probe",
+                "priority": "medium",
+                "priority_score": 81.7,
+                "quote_status": "fresh",
+                "rule_match": "dry_run_micro_probe",
+                "scanner_live_eligible": True,
+                "side": "NO",
+                "source": "all_city_no_probe_scanner",
+                "strategy_code": "NO_ALL_CITY_PROBE",
+                "trust_level": "medium",
+            },
+            {
+                "bucket_c": 21,
+                "city": "Seoul",
+                "city_status": "all_city_no_probe",
+                "confidence": "medium",
+                "edge_pct": -80.9,
+                "icao": "RKSI",
+                "local_date": "2026-05-20",
+                "no_price": 0.003,
+                "operator_action": "NO all-city probe",
+                "priority": "medium",
+                "priority_score": 80.9,
+                "rule_match": "dry_run_micro_probe",
+                "side": "NO",
+                "source": "all_city_no_probe_scanner",
+                "trust_level": "medium",
+            },
+        ],
+    }
+    shortlist.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_auto_paper_executor(
+        shortlist_json=shortlist,
+        state_json=state,
+        report_json=report,
+        append=False,
+    )
+
+    assert result["summary"]["selected"] == 1
+    assert result["entries"][0]["auto_paper_reason"] == "all_city_no_probe"
+    assert result["entries"][0]["side"] == "NO"
+    assert result["entries"][0]["price"] == 0.04
+    assert result["entries"][0]["source"] == "all_city_no_probe_scanner"
+    assert result["entries"][0]["entry_source"] == "auto_paper_executor"
+    assert result["entries"][0]["strategy_code"] == "NO_ALL_CITY_PROBE"
+    assert result["entries"][0]["scanner_live_eligible"] is True
+
+
+def test_auto_paper_executor_selects_thermal_core_live_corridor_rows(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    report = tmp_path / "report.json"
+    payload = {
+        "generated_at_utc": "2026-05-21T09:32:47+00:00",
+        "mode": "shadow_only",
+        "rows": [
+            {
+                "bucket_c": 32,
+                "city": "Madrid",
+                "confidence": "high",
+                "edge_pct": -82.0,
+                "icao": "LEMD",
+                "local_date": "2026-05-21",
+                "model_spread_c": 0.6,
+                "model_spread_gate_status": "pass",
+                "model_spread_context_icao": "LEMD",
+                "no_price": 0.18,
+                "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+                "priority": "high",
+                "priority_score": 82.0,
+                "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+                "scanner_live_eligible": True,
+                "side": "NO",
+                "source": "thermal_core_live_corridor",
+                "strategy_code": "THERMAL_CORE_LIVE_CORRIDOR",
+                "thermal_core_corridor_decision": "pass_live_corridor",
+                "thermal_core_corridor_permission": "live_micro_candidate",
+                "thermal_core_label": "post_peak_upper_NO",
+                "trust_level": "medium",
+            }
+        ],
+    }
+    shortlist.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_auto_paper_executor(
+        shortlist_json=shortlist,
+        state_json=state,
+        report_json=report,
+        append=False,
+    )
+
+    assert result["summary"]["selected"] == 1
+    assert result["entries"][0]["auto_paper_reason"] == "thermal_core_live_corridor_post_peak_upper_no"
+    assert result["entries"][0]["source"] == "thermal_core_live_corridor"
+    assert result["entries"][0]["thermal_core_corridor_decision"] == "pass_live_corridor"
+    assert result["entries"][0]["model_spread_c"] == 0.6
+    assert result["entries"][0]["model_spread_gate_status"] == "pass"
+    assert result["entries"][0]["model_spread_context_icao"] == "LEMD"
+
+
+def test_auto_paper_executor_selects_confirmed_bucket_lag_live_corridor_rows(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    report = tmp_path / "report.json"
+    payload = {
+        "generated_at_utc": "2026-05-21T09:32:47+00:00",
+        "mode": "shadow_only",
+        "rows": [
+            {
+                "bucket_c": 20,
+                "city": "Seoul",
+                "confidence": "high",
+                "edge_pct": 31.0,
+                "icao": "RKSI",
+                "local_date": "2026-05-21",
+                "model_spread_c": 0.7,
+                "model_spread_gate_status": "pass",
+                "operator_action": "THERMAL CORE live corridor: printed bucket lag YES",
+                "priority": "high",
+                "priority_score": 38.0,
+                "rule_match": "thermal_core_live_corridor_confirmed_bucket_lag",
+                "scanner_live_eligible": True,
+                "side": "YES",
+                "source": "thermal_core_live_corridor",
+                "strategy_code": "THERMAL_CORE_LIVE_CORRIDOR",
+                "thermal_core_corridor_decision": "pass_live_corridor",
+                "thermal_core_corridor_permission": "live_micro_candidate",
+                "thermal_core_label": "confirmed_bucket_lag",
+                "trust_level": "medium",
+                "yes_price": 0.24,
+                "yes_probability": 0.24,
+            }
+        ],
+    }
+    shortlist.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_auto_paper_executor(
+        shortlist_json=shortlist,
+        state_json=state,
+        report_json=report,
+        append=False,
+    )
+
+    assert result["summary"]["selected"] == 1
+    assert result["entries"][0]["auto_paper_reason"] == "thermal_core_live_corridor_confirmed_bucket_lag"
+    assert result["entries"][0]["side"] == "YES"
+    assert result["entries"][0]["price"] == 0.24
+    assert result["entries"][0]["thermal_core_label"] == "confirmed_bucket_lag"
+
+
+def test_auto_paper_executor_skips_raw_thermal_core_no_auto_execution_rows(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    report = tmp_path / "report.json"
+    payload = {
+        "generated_at_utc": "2026-05-21T09:32:47+00:00",
+        "mode": "shadow_only",
+        "rows": [
+            {
+                "bucket_c": 24,
+                "city": "Warsaw",
+                "confidence": "high",
+                "edge_pct": -75.0,
+                "icao": "EPWA",
+                "local_date": "2026-05-21",
+                "no_auto_execution": True,
+                "no_price": 0.18,
+                "operator_action": "THERMAL CORE candidate",
+                "priority": "high",
+                "scanner_live_eligible": True,
+                "side": "NO",
+                "source": "thermal_core_candidate_generator",
+                "thermal_core_label": "post_peak_upper_NO",
+                "trust_level": "medium",
+            }
+        ],
+    }
+    shortlist.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_auto_paper_executor(
+        shortlist_json=shortlist,
+        state_json=state,
+        report_json=report,
+        append=False,
+    )
+
+    assert result["summary"]["selected"] == 0
+    assert result["summary"]["skipped_reasons"]["no_auto_execution"] == 1
+
+
 def test_auto_paper_executor_deduplicates_seen_signals(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"
@@ -171,6 +379,44 @@ def test_auto_paper_executor_allows_only_yes_lr_hot(tmp_path: Path) -> None:
     assert result["summary"]["skipped_reasons"]["yes_auto_paper_disabled"] == 1
 
 
+def test_auto_paper_executor_blocks_yes_lr_hot_when_actual_is_stale(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    report = tmp_path / "report.json"
+    payload = {
+        "generated_at_utc": "2026-05-13T09:32:47+00:00",
+        "mode": "shadow_only",
+        "rows": [
+            {
+                "bucket_c": 22,
+                "city": "Busan",
+                "confidence": "high",
+                "edge_pct": 18.0,
+                "icao": "RKPK",
+                "local_date": "2026-05-13",
+                "operator_action": "YES LR HOT",
+                "priority": "high",
+                "side": "YES",
+                "strategy_code": "YES_LR",
+                "thermal_core_label": "actual_temp_stale_for_live",
+                "yes_lr_state": "YES_HOT",
+                "yes_probability": 0.24,
+            }
+        ],
+    }
+    shortlist.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_auto_paper_executor(
+        shortlist_json=shortlist,
+        state_json=state,
+        report_json=report,
+        append=False,
+    )
+
+    assert result["summary"]["selected"] == 0
+    assert result["summary"]["skipped_reasons"]["actual_temp_stale_for_live"] == 1
+
+
 def test_intraday_auto_paper_runner_accepts_injected_steps(tmp_path: Path) -> None:
     def ok_step() -> dict:
         return {"summary": {"selected": 1}}
@@ -206,11 +452,39 @@ def test_intraday_auto_live_runner_accepts_injected_steps(tmp_path: Path) -> Non
 def test_intraday_auto_live_loop_uses_minimal_steps() -> None:
     assert [step.name for step in live_loop_steps()] == [
         "city_trust_radar",
+        "city_promotion_review",
+        "promotion_decision_review",
         "today_strategy_desk",
+        "thermal_core_candidate_generator",
+        "thermal_core_quote_enricher",
+        "thermal_core_live_review",
+        "thermal_core_active_window_audit",
+        "thermal_core_live_corridor",
+        "thermal_core_city_profile_audit",
+        "thermal_core_market_lag_detector",
+        "thermal_core_paper_order_simulator",
+        "thermal_core_paper_order_closeout",
+        "post_peak_temporal_safety_audit",
+        "all_city_no_probe_scanner",
+        "edge_radar_regime_miner",
+        "edge_radar_watchlist_candidates",
         "daily_shortlist",
+        "promotion_matrix_live_gate_audit",
+        "polymarket_weather_topology_watchdog",
+        "source_thermal_movement_audit",
+        "source_response_integrity_audit",
+        "no_candidate_feed_watchdog",
         "live_readiness",
         "auto_trading_bot_live",
+        "live_order_fill_alert_watcher",
+        "polymarket_account_position_import",
+        "shadow_learning_firehose",
+        "edge_radar_closeout_monitor",
+        "decision_coverage_audit",
         "micro_live_replay",
+        "live_trade_autopsy",
+        "position_signal_join",
+        "safety_recovery_audit",
     ]
 
 

@@ -15,10 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from project_paths import data_file
 from project_config import CHECKWX_API_KEY
 
 RUNTIME_PATH = ROOT / "runtime" / "polymeteo_minute_state.json"
-DAY_STATE_PATH = ROOT / "day_state.json"
+DAY_STATE_PATH = data_file("day_state.json")
 OUT_DIR = ROOT / "reports" / "analysis"
 
 

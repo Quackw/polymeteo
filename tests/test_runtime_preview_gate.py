@@ -105,6 +105,112 @@ class RuntimePreviewGateTests(unittest.TestCase):
             self.assertEqual(row["preview_verdict"], "block_preview")
             self.assertIn("policy rows are missing", row["blocking_reason"])
 
+    def test_write_runtime_preview_gate_outputs_uses_maturity_when_policy_rows_lag(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_root = Path(tmpdir)
+            analysis_dir = repo_root / "reports" / "analysis"
+            runtime_dir = repo_root / "runtime"
+            analysis_dir.mkdir(parents=True)
+            runtime_dir.mkdir(parents=True)
+            (analysis_dir / "confidence_activation_readiness.csv").write_text(
+                "current_value,metric_name,passes,rollout_stage,status,threshold_value\n"
+                "ready,stage_verdict,True,preview,ready,all criteria must pass\n"
+                "blocked,stage_verdict,False,guarded_live,blocked,all criteria must pass\n",
+                encoding="utf-8",
+            )
+            (analysis_dir / "city_promotion_review.csv").write_text(
+                "icao,city,decision,maturity_stage,trade_readiness,remaining_forward_days\n"
+                "KLGA,NYC / LaGuardia,PROMOTION_REVIEW,shadow_collecting_forward,not_for_live_yet,0\n"
+                "KSEA,Seattle,HOLD_FORWARD,shadow_collecting_forward,not_for_live_yet,1\n",
+                encoding="utf-8",
+            )
+
+            result = write_runtime_preview_gate_outputs(
+                stations={"KLGA": {"name": "NYC / LaGuardia"}, "KSEA": {"name": "Seattle"}},
+                state={
+                    "KLGA": {
+                        "last_decision_info": {"decision": "NO_TRADE", "reason": "no edge"},
+                        "last_signal_snapshot": {"decision": "NO_TRADE", "confidence": 75},
+                    },
+                    "KSEA": {
+                        "last_decision_info": {"decision": "NO_TRADE", "reason": "no edge"},
+                        "last_signal_snapshot": {"decision": "NO_TRADE", "confidence": 62},
+                    },
+                },
+                repo_root=repo_root,
+            )
+
+            klga = result["rows_by_icao"]["KLGA"]
+            self.assertEqual(klga["preview_verdict"], "needs_review")
+            self.assertIn("promotion review", klga["blocking_reason"])
+            self.assertNotIn("policy rows are missing", klga["blocking_reason"])
+
+            ksea = result["rows_by_icao"]["KSEA"]
+            self.assertEqual(ksea["preview_verdict"], "block_preview")
+            self.assertIn("forward snapshot", ksea["blocking_reason"])
+            self.assertNotIn("policy rows are missing", ksea["blocking_reason"])
+
+    def test_live_micro_base_without_action_is_not_reported_as_shadow_only_policy(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_root = Path(tmpdir)
+            analysis_dir = repo_root / "reports" / "analysis"
+            runtime_dir = repo_root / "runtime"
+            analysis_dir.mkdir(parents=True)
+            runtime_dir.mkdir(parents=True)
+            (analysis_dir / "current_positioning_matrix.csv").write_text(
+                "icao,city,nightly_zone,decision,confidence,freshness_band,edge_profile,signal_led_days,market_led_days,five_minute_reprice_windows,late_day_bias,day_state,live_window_status,timing_status,peak_timing_error_h,ops_tag,evidence_state,latest_verification_quality,market_window_band\n"
+                "LLBG,Tel Aviv,,NO_TRADE,72,fresh,market_faster,0,0,0,open,STALLING,tight_execution_window,stable,1.4,watch,verified,B,open\n",
+                encoding="utf-8",
+            )
+            (analysis_dir / "city_status_matrix.csv").write_text(
+                "icao,city,zone,actionability,latest_market_verdict,ops_tag,evidence_state,latest_verification_quality,timing_status\n"
+                "LLBG,Tel Aviv,,,simultaneous move,watch,verified,B,stable\n",
+                encoding="utf-8",
+            )
+            (analysis_dir / "confidence_activation_readiness.csv").write_text(
+                "current_value,metric_name,passes,rollout_stage,status,threshold_value\n"
+                "ready,stage_verdict,True,preview,ready,all criteria must pass\n",
+                encoding="utf-8",
+            )
+            (analysis_dir / "source_city_reliability.csv").write_text(
+                "icao,weak_sample_flag\nLLBG,False\n",
+                encoding="utf-8",
+            )
+            (analysis_dir / "city_promotion_review.csv").write_text(
+                "icao,city,decision,maturity_stage,trade_readiness,remaining_forward_days\n"
+                "LLBG,Tel Aviv,KEEP_LIVE_BASE,trade_base_ready,live_micro_allowed_by_current_guardrails,0\n",
+                encoding="utf-8",
+            )
+            (runtime_dir / "polymeteo_minute_state.json").write_text(
+                """
+                {
+                  "sources": {
+                    "metar_pipeline": {"status": "fresh", "health_state": "healthy", "current_mode": "noaa_primary"},
+                    "odds": {"status": "fresh", "health_state": "healthy"}
+                  },
+                  "issues": {"listener_stale": false, "stale_sources": [], "stale_cities": []}
+                }
+                """,
+                encoding="utf-8",
+            )
+
+            result = write_runtime_preview_gate_outputs(
+                stations={"LLBG": {"name": "Tel Aviv"}},
+                state={
+                    "LLBG": {
+                        "last_decision_info": {"decision": "NO_TRADE", "reason": "no edge"},
+                        "last_signal_snapshot": {"decision": "NO_TRADE", "confidence": 72},
+                    }
+                },
+                repo_root=repo_root,
+            )
+
+            row = result["rows_by_icao"]["LLBG"]
+            self.assertEqual(row["preview_verdict"], "block_preview")
+            self.assertEqual(row["blocking_gates"], "no_current_action_signal")
+            self.assertIn("live-micro eligible", row["blocking_reason"])
+            self.assertNotIn("shadow-only", row["blocking_reason"])
+
     def test_preview_gate_history_migrates_old_schema(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             history_path = Path(tmpdir) / "preview_gate_history.csv"

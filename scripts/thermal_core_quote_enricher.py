@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""Attach fresh Polymarket quotes to thermal-core candidates.
+
+Read-only. Fetches Gamma/CLOB data for candidates produced by
+thermal_core_candidate_generator and marks which ones are reviewable.
+It does not place orders and does not change live flags.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+from project_paths import runtime_file  # noqa: E402
+from scripts.quant_intel.liquidity_profiler import CITY_SLUGS, fetch_live_market_quote, safe_float  # noqa: E402
+
+
+INPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generator.json"
+RUNTIME_TRADE_FEED_JSON = runtime_file("polytrade_signals.json")
+OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.json"
+OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.md"
+def env_int(name: str, default: int) -> int:
+    try:
+        parsed = int(str(os.getenv(name, "")).strip())
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
+
+
+DEFAULT_MAX_ROWS = env_int("POLYMETEO_THERMAL_CORE_QUOTE_MAX_ROWS", 48)
+MAX_NO_REVIEW_PRICE = 0.55
+MAX_YES_REVIEW_PRICE = 0.35
+MAX_CONFIRMED_LAG_REVIEW_PRICE = 0.35
+MAX_FAST_WARM_TOUCH_ENTRY_PRICE = 0.12
+MIN_FAST_WARM_60M_RATE_C_H = 3.0
+MIN_PRICE = 0.01
+
+QuoteFetcher = Callable[..., Awaitable[Any]]
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+    return payload if isinstance(payload, type(default)) else default
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def quote_field(quote: Any, name: str) -> Any:
+    return quote.get(name) if isinstance(quote, Mapping) else getattr(quote, name, None)
+
+
+def quote_error(quote: Any) -> Optional[str]:
+    value = quote_field(quote, "error")
+    return str(value) if value else None
+
+
+def quote_ok(quote: Any) -> bool:
+    return bool(quote_field(quote, "ok")) or str(quote_field(quote, "status") or "") in {
+        "ok",
+        "runtime_live_odds",
+    }
+
+
+def bucket_label_matches(label: Any, bucket: Any) -> bool:
+    bucket_value = safe_float(bucket)
+    if bucket_value is None:
+        return False
+    text = str(label or "").strip().replace("°F", "").replace("°C", "").replace(" ", "")
+    if not text:
+        return False
+    try:
+        if text.startswith(("≥", ">=")):
+            return bucket_value >= float(text.lstrip("≥>="))
+        if text.startswith(("≤", "<=")):
+            return bucket_value <= float(text.lstrip("≤<="))
+        if "-" in text:
+            low, high = text.split("-", 1)
+            return float(low) <= bucket_value <= float(high)
+        return round(float(text)) == round(bucket_value)
+    except (TypeError, ValueError):
+        return False
+
+
+def runtime_live_odds_quote(
+    candidate: Mapping[str, Any],
+    *,
+    runtime_path: Path = RUNTIME_TRADE_FEED_JSON,
+    fallback_error: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    payload = read_json(runtime_path, {})
+    rows = payload.get("cities") if isinstance(payload.get("cities"), list) else []
+    icao = str(candidate.get("icao") or "").upper()
+    for city in rows:
+        if str(city.get("icao") or "").upper() != icao:
+            continue
+        live_odds = city.get("live_odds") if isinstance(city.get("live_odds"), Mapping) else {}
+        for label, yes_price in live_odds.items():
+            yes = safe_float(yes_price)
+            if yes is None or not bucket_label_matches(label, candidate.get("bucket_c")):
+                continue
+            return {
+                "ok": True,
+                "status": "runtime_live_odds",
+                "event_url": candidate.get("polymarket_url"),
+                "yes_token_id": None,
+                "no_token_id": None,
+                "best_yes_ask": round(yes, 6),
+                "best_no_ask": round(max(0.0, 1.0 - yes), 6),
+                "yes_price": round(yes, 6),
+                "no_price": round(max(0.0, 1.0 - yes), 6),
+                "source": "runtime_polytrade_signals_live_odds",
+                "topology_error": fallback_error,
+                "updated_at_utc": city.get("updated_at_utc") or payload.get("generated_at_utc"),
+            }
+    return None
+
+
+def price_for_side(candidate: Mapping[str, Any], quote: Any) -> Optional[float]:
+    side = str(candidate.get("side") or "").upper()
+    if side == "NO":
+        price = safe_float(quote_field(quote, "best_no_ask"))
+        if price is None:
+            price = safe_float(quote_field(quote, "no_price"))
+    else:
+        price = safe_float(quote_field(quote, "best_yes_ask"))
+        if price is None:
+            price = safe_float(quote_field(quote, "yes_price"))
+    if price is not None and 0.0 < price < 1.0:
+        return round(price, 6)
+    return None
+
+
+def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any) -> tuple[bool, str]:
+    side = str(candidate.get("side") or "").upper()
+    label = str(candidate.get("thermal_core_label") or "")
+    if not quote_ok(quote):
+        return False, quote_error(quote) or "quote_unavailable"
+    if not quote_field(quote, "yes_token_id") or not quote_field(quote, "no_token_id"):
+        topology_error = quote_field(quote, "topology_error")
+        return False, f"missing_token_id:{topology_error}" if topology_error else "missing_token_id"
+    if price is None:
+        return False, "missing_fresh_side_price"
+    if price < MIN_PRICE:
+        return False, f"price_below_tick:{price:.3f}<{MIN_PRICE:.3f}"
+    if side == "NO":
+        if label not in {"post_peak_upper_NO", "pre_peak_stall_upper_NO"}:
+            return False, f"no_label_not_live_reviewable:{label}"
+        if price > MAX_NO_REVIEW_PRICE:
+            return False, f"no_price_above_review_cap:{price:.3f}>{MAX_NO_REVIEW_PRICE:.3f}"
+        if label == "pre_peak_stall_upper_NO":
+            return True, "fresh_pre_peak_stall_upper_no_shadow_review"
+        return True, "fresh_post_peak_upper_no_review"
+    if side == "YES":
+        if label == "fast_warm_breakout":
+            warm60 = safe_float(candidate.get("thermal_core_warm_rate_60m_c_h")) or 0.0
+            current_bucket = safe_float(candidate.get("current_market_bucket"))
+            bucket = safe_float(candidate.get("bucket_c"))
+            thermal_class = str(candidate.get("thermal_core_class") or "")
+            if "post_peak_stall" in thermal_class:
+                return False, "yes_fast_warm_touch_blocked_post_peak_stall"
+            if warm60 < MIN_FAST_WARM_60M_RATE_C_H:
+                return False, f"yes_fast_warm_touch_warm_rate_low:{warm60:.3f}"
+            if current_bucket is not None and bucket is not None and bucket > current_bucket + 1.05:
+                return False, "yes_fast_warm_touch_not_next_bucket"
+            if price <= MAX_FAST_WARM_TOUCH_ENTRY_PRICE:
+                return True, "fresh_fast_warm_touch_exit_review"
+            return False, (
+                f"yes_fast_warm_touch_price_above_cap:"
+                f"{price:.3f}>{MAX_FAST_WARM_TOUCH_ENTRY_PRICE:.3f}"
+            )
+        if label == "confirmed_bucket_lag":
+            actual_bucket = safe_float(candidate.get("actual_market_bucket"))
+            current_bucket = safe_float(candidate.get("current_market_bucket"))
+            bucket = safe_float(candidate.get("bucket_c"))
+            upper_yes = safe_float(candidate.get("thermal_core_upper_neighbor_yes_probability"))
+            if bucket is None or actual_bucket is None or round(bucket) != round(actual_bucket):
+                return False, "confirmed_lag_actual_bucket_not_printed"
+            if current_bucket is not None and round(current_bucket) < round(bucket):
+                return False, "confirmed_lag_current_bucket_below_target"
+            if upper_yes is None or upper_yes < 0.20:
+                return False, "confirmed_lag_missing_overpriced_upper_neighbor"
+            if price <= MAX_CONFIRMED_LAG_REVIEW_PRICE:
+                return True, "fresh_confirmed_bucket_lag_review"
+            return False, (
+                f"confirmed_lag_yes_price_above_review_cap:"
+                f"{price:.3f}>{MAX_CONFIRMED_LAG_REVIEW_PRICE:.3f}"
+            )
+        # Other YES branches still require closeout proof; keep as priority shadow.
+        if price > MAX_YES_REVIEW_PRICE:
+            return False, f"yes_price_above_shadow_cap:{price:.3f}>{MAX_YES_REVIEW_PRICE:.3f}"
+        return False, f"yes_{label}_shadow_only"
+    return False, f"side_not_reviewable:{side or 'missing'}"
+
+
+async def enrich_candidates(
+    candidates: Sequence[Mapping[str, Any]],
+    *,
+    max_rows: int = DEFAULT_MAX_ROWS,
+    quote_fetcher: QuoteFetcher = fetch_live_market_quote,
+) -> List[Dict[str, Any]]:
+    enriched: List[Dict[str, Any]] = []
+    for source in candidates[:max_rows]:
+        row = dict(source)
+        icao = str(row.get("icao") or "").upper()
+        city_slug = CITY_SLUGS.get(icao)
+        if not city_slug:
+            row.update(
+                {
+                    "quote_status": "unavailable",
+                    "quote_error": f"missing_city_slug:{icao}",
+                    "fresh_price": None,
+                    "scanner_live_eligible": False,
+                    "scanner_block_reason": f"missing_city_slug:{icao}",
+                }
+            )
+            enriched.append(row)
+            continue
+        try:
+            quote = await quote_fetcher(
+                icao=icao,
+                city_slug=city_slug,
+                target_local_date=row.get("local_date"),
+                target_strike=row.get("bucket_c"),
+                market_kind="tmax",
+            )
+        except Exception as exc:  # pragma: no cover - network guard.
+            quote = runtime_live_odds_quote(row) or {
+                "status": "error",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+        fallback_error = quote_error(quote)
+        if not quote_ok(quote) or price_for_side(row, quote) is None:
+            quote = runtime_live_odds_quote(row, fallback_error=fallback_error) or quote
+        price = price_for_side(row, quote)
+        reviewable, reason = review_gate(row, price, quote)
+        row.update(
+            {
+                "quote_status": quote_field(quote, "status"),
+                "quote_error": quote_error(quote),
+                "quote_updated_at_utc": quote_field(quote, "updated_at_utc"),
+                "polymarket_url": quote_field(quote, "event_url") or row.get("polymarket_url"),
+                "condition_id": quote_field(quote, "condition_id"),
+                "yes_token_id": quote_field(quote, "yes_token_id"),
+                "no_token_id": quote_field(quote, "no_token_id"),
+                "fresh_yes_price": quote_field(quote, "best_yes_ask") or quote_field(quote, "yes_price"),
+                "fresh_no_price": quote_field(quote, "best_no_ask") or quote_field(quote, "no_price"),
+                "fresh_price": price,
+                "price": price if price is not None else row.get("price"),
+                "yes_probability": (
+                    quote_field(quote, "best_yes_ask")
+                    or quote_field(quote, "yes_price")
+                    or row.get("yes_probability")
+                ),
+                "no_price": (
+                    quote_field(quote, "best_no_ask")
+                    or quote_field(quote, "no_price")
+                    or row.get("no_price")
+                ),
+                "liquidity": quote_field(quote, "liquidity"),
+                "pool_size": quote_field(quote, "pool_size"),
+                "no_pool_size": quote_field(quote, "no_pool_size"),
+                "quote_source": quote_field(quote, "source"),
+                "scanner_live_eligible": False,
+                "thermal_core_review_eligible": reviewable,
+                "thermal_core_review_reason": reason,
+                "scanner_block_reason": (
+                    "thermal_core_requires_manual_live_promotion"
+                    if reviewable
+                    else reason
+                ),
+                "source": "thermal_core_quote_enricher",
+            }
+        )
+        enriched.append(row)
+    return enriched
+
+
+def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    return {
+        "rows": len(rows),
+        "review_eligible": sum(1 for row in rows if row.get("thermal_core_review_eligible")),
+        "by_label": {
+            label: sum(1 for row in rows if row.get("thermal_core_label") == label)
+            for label in sorted({str(row.get("thermal_core_label") or "unknown") for row in rows})
+        },
+        "by_side": {
+            side: sum(1 for row in rows if row.get("side") == side)
+            for side in sorted({str(row.get("side") or "unknown") for row in rows})
+        },
+        "quote_errors": sum(1 for row in rows if row.get("quote_error") or row.get("quote_status") != "ok"),
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    lines = [
+        "# Thermal Core Quote Enricher",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only quote/review enrichment**. No orders, no live flags.",
+        "",
+        "## Summary",
+        "",
+        f"- Rows: **{payload.get('summary', {}).get('rows')}**",
+        f"- Review eligible: **{payload.get('summary', {}).get('review_eligible')}**",
+        f"- By label: `{payload.get('summary', {}).get('by_label')}`",
+        "",
+        "| Review | Class | Side | City | Bucket | Fresh price | YES | NO | Reason |",
+        "|---|---|---|---|---:|---:|---:|---:|---|",
+    ]
+    for row in payload.get("rows") or []:
+        lines.append(
+            f"| {row.get('thermal_core_review_eligible')} | {row.get('thermal_core_label')} | "
+            f"{row.get('side')} | {row.get('city')} / {row.get('icao')} | {row.get('bucket_c')} | "
+            f"{row.get('fresh_price')} | {row.get('fresh_yes_price')} | {row.get('fresh_no_price')} | "
+            f"{row.get('thermal_core_review_reason') or row.get('scanner_block_reason')} |"
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def build_payload(
+    *,
+    input_json: Path = INPUT_JSON,
+    max_rows: int = DEFAULT_MAX_ROWS,
+) -> Dict[str, Any]:
+    payload = read_json(input_json, {})
+    candidates = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    rows = asyncio.run(enrich_candidates(candidates, max_rows=max_rows))
+    return {
+        "generated_at_utc": now_utc(),
+        "mode": "thermal_core_quote_enricher",
+        "schema_version": 1,
+        "source_paths": {
+            "thermal_core_candidate_generator": str(input_json),
+        },
+        "summary": summarize(rows),
+        "rows": rows,
+    }
+
+
+def run_thermal_core_quote_enricher(
+    *,
+    input_json: Path = INPUT_JSON,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    max_rows: int = DEFAULT_MAX_ROWS,
+) -> Dict[str, Any]:
+    payload = build_payload(input_json=input_json, max_rows=max_rows)
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    return payload
+
+
+def main() -> int:
+    payload = run_thermal_core_quote_enricher()
+    summary = payload.get("summary") or {}
+    print(
+        "thermal_core_quote_enricher "
+        f"rows={summary.get('rows')} "
+        f"review_eligible={summary.get('review_eligible')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

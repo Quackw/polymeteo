@@ -21,12 +21,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_paths import BASE_DIR, LOGS_DIR
+from project_paths import LOGS_DIR, data_file
 
 
 RUNTIME_LOG = LOGS_DIR / "runtime.log"
 BOT_MANUAL_LOG = LOGS_DIR / "bot_manual.log"
-DAY_STATE_PATH = BASE_DIR / "day_state.json"
+DAY_STATE_PATH = data_file("day_state.json")
 ERROR_MARKERS = ("ERROR", "Exception", "Traceback", "CRITICAL")
 FALLBACK_MARKERS = (
     "NOAA txt",

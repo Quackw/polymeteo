@@ -28,7 +28,7 @@ CITY_META: Dict[str, Dict[str, Any]] = {
     "ZSPD": {"city_name": "Shanghai", "utc_offset": 8, "sunrise": "05:16", "sunset": "18:28", "solar_peak": "11:52", "local_time": "14:52"},
     "RJTT": {"city_name": "Tokyo", "utc_offset": 9, "sunrise": "05:01", "sunset": "18:14", "solar_peak": "11:37", "local_time": "15:52"},
     "EDDM": {"city_name": "Munich", "utc_offset": 2, "sunrise": "06:10", "sunset": "20:15", "solar_peak": "13:12", "local_time": "08:52"},
-    "LFPG": {"city_name": "Paris", "utc_offset": 2, "sunrise": "06:43", "sunset": "20:44", "solar_peak": "13:43", "local_time": "08:52"},
+    "LFPB": {"city_name": "Paris", "utc_offset": 2, "sunrise": "06:43", "sunset": "20:44", "solar_peak": "13:43", "local_time": "08:52"},
     "EPWA": {"city_name": "Warsaw", "utc_offset": 2, "sunrise": "05:31", "sunset": "19:50", "solar_peak": "12:40", "local_time": "08:52"},
     "EHAM": {"city_name": "Amsterdam", "utc_offset": 2, "sunrise": "06:29", "sunset": "20:41", "solar_peak": "13:35", "local_time": "08:52"},
     "LEMD": {"city_name": "Madrid", "utc_offset": 2, "sunrise": "07:12", "sunset": "20:49", "solar_peak": "14:00", "local_time": "08:52"},
@@ -46,7 +46,7 @@ BEFORE_EXAMPLES = {
         "title": "Moscow: облачный день звучал местами слишком ровно",
         "before": """<b>Что дальше</b>\nПотолок ещё не выбран, но текущие тормозы держат день тяжёлым для добора.\n\n<b>Что мешает прогреву</b>\n• низкая облачность держит аэропорт прохладнее\n• солнце работает слабо\n• воздух слишком влажный\n\n<b>Вывод</b>\nДень выглядит плоским и тяжёлым для дальнейшего роста. Следующий уровень пока не подтверждён. Уверенность ограниченная (63%).""",
     },
-    "LFPG": {
+    "LFPB": {
         "title": "Paris: low confidence day звучал гладко, но не достаточно мягко",
         "before": """<b>Что дальше</b>\nПотолок ещё не выбран, но текущие тормозы держат день тяжёлым для добора.\n\n<b>Что помогает прогреву</b>\n• Явных драйверов сильного прогрева сейчас почти нет.\n\n<b>Вывод</b>\nОсадки и облачность сейчас прижимают дневной ход. Следующий уровень пока не подтверждён. Уверенность ограниченная (58%). Аэропорт лучше читать с подтверждением.""",
     },
@@ -217,7 +217,7 @@ def _build_supported_city_snapshots() -> List[Dict[str, Any]]:
         post_peak,
         low_conf_sensor,
         _clone(clean_strong, "EDDM", local_time="08:52", utc_offset=2),
-        _clone(rainy, "LFPG"),
+        _clone(rainy, "LFPB"),
         mixed_city,
         caution_sensor,
         clean_strong,
@@ -232,7 +232,7 @@ def _build_representative_scenarios() -> List[Dict[str, Any]]:
     examples = {snap["icao"]: snap for snap in get_example_weather_card_snapshots()}
     extra = [
         _clone(_pick_example(examples, "EFHK"), "EFHK", city_name="Helsinki Near-Cap Lab", confidence=72),
-        _clone(_pick_example(examples, "LFPB", "LFPG"), "LFPG", city_name="Paris Low-Confidence Lab"),
+        _clone(_pick_example(examples, "LFPB", "LFPG"), "LFPB", city_name="Paris Low-Confidence Lab"),
         _clone(_pick_example(examples, "LLBG"), "LLBG", city_name="Tel Aviv Sensor-Cool Lab", airport_consensus_status="local_cool_bias", sea_breeze_risk="high"),
         _clone(_pick_example(examples, "LTFM"), "LTFM", city_name="Istanbul Wind-Limit Lab", wind_kt=21, wind_gust_kt=30, confidence=58),
         _clone(_pick_example(examples, "UUWW"), "UUWW", city_name="Moscow Cloud-Block Lab", sun_status="blocked", sun_efficiency=0.15, sun_shortwave_wm2=110, cloud_cover_pct=96, cloud_low_pct=85),

@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Sequence
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import data_file
+
 SOURCE_VERIFICATION_PATH = REPO_ROOT / "data" / "source_verification.jsonl"
-DAY_STATE_PATH = REPO_ROOT / "day_state.json"
+DAY_STATE_PATH = data_file("day_state.json")
 LIVE_MONITOR_PATH = REPO_ROOT / "reports" / "analysis" / "source_live_verification_monitor.md"
 BOT_LOG_PATH = REPO_ROOT / "bot.log"
 MINUTE_STATE_PATH = REPO_ROOT / "runtime" / "polymeteo_minute_state.json"

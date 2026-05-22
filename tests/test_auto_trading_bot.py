@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from project_auto_trading_bot import (
     AutoBotConfig,
+    THERMAL_CORE_POST_PEAK_ONLY_BLOCKER,
     consecutive_real_loss_streak,
     current_market_local_date,
     good_trade_detector,
     live_execution_info,
+    live_block_allows_next_candidate,
     live_order_blockers,
     run_auto_trading_bot,
+    run_live_order_fill_alert_watcher,
 )
 
 
@@ -384,6 +387,157 @@ def test_live_order_blockers_keep_research_micro_probe_shadow_only(tmp_path: Pat
     assert "research_micro_probe_live_disabled" not in override_blockers
 
 
+def test_live_order_blockers_allow_controlled_no_research_probe(tmp_path: Path) -> None:
+    order = {
+        "bucket_c": 26,
+        "city": "Shanghai",
+        "confidence": "medium",
+        "edge_pct": -45.0,
+        "icao": "ZSPD",
+        "local_date": current_market_local_date("ZSPD"),
+        "no_price": 0.445,
+        "operator_action": "NO micro-probe",
+        "price": 0.445,
+        "priority": "medium",
+        "priority_score": 45.0,
+        "rule_match": "dry_run_micro_probe",
+        "side": "NO",
+        "stake_usd": 2.25,
+        "trust_level": "medium",
+    }
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_allow_research_micro_probe=True,
+            live_research_probe_min_edge_pct=40.0,
+            live_research_probe_max_price=0.55,
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert "research_micro_probe_live_disabled" not in blockers
+    assert "good_trade_detector:research_micro_probe" not in blockers
+    assert "medium_priority_not_strong" not in blockers
+
+
+def test_live_order_blockers_keep_strong_all_city_no_probe_shadow_only(tmp_path: Path) -> None:
+    order = {
+        "bucket_c": 26,
+        "city": "Tel Aviv",
+        "confidence": "medium",
+        "edge_pct": -69.3,
+        "icao": "LLBG",
+        "local_date": current_market_local_date("LLBG"),
+        "no_price": 0.037,
+        "operator_action": "NO all-city probe",
+        "price": 0.037,
+        "priority": "medium",
+        "priority_score": 69.3,
+        "rule_match": "dry_run_micro_probe",
+        "scanner_live_eligible": True,
+        "side": "NO",
+        "source": "all_city_no_probe_scanner",
+        "stake_usd": 1.0,
+        "strategy_code": "NO_ALL_CITY_PROBE",
+        "trust_level": "medium",
+    }
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert "research_micro_probe_live_disabled" not in blockers
+    assert "good_trade_detector:research_micro_probe" not in blockers
+    assert "good_trade_detector:controlled_all_city_shadow_until_closed_edge_review" in blockers
+
+
+def test_live_order_blockers_apply_autopsy_no_go_rules_to_bad_probe(tmp_path: Path) -> None:
+    replay = tmp_path / "micro_live_replay.json"
+    current_limo_date = current_market_local_date("LIMC")
+    recent_limo_loss_date = (
+        datetime.fromisoformat(current_limo_date).date() - timedelta(days=1)
+    ).isoformat()
+    replay.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "LIMC",
+                        "local_date": recent_limo_loss_date,
+                        "bucket_c": 22,
+                        "side": "NO",
+                        "micro_outcome": "NO_lose",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    order = {
+        "bucket_c": 22,
+        "city": "Milan",
+        "city_status": "wait",
+        "confidence": "medium",
+        "edge_pct": -65.0,
+        "icao": "LIMC",
+        "local_date": current_limo_date,
+        "no_price": 0.64,
+        "operator_action": "NO micro-probe",
+        "price": 0.64,
+        "priority": "medium",
+        "priority_score": 65.0,
+        "rule_match": "dry_run_micro_probe",
+        "side": "NO",
+        "trust_level": "medium",
+    }
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_allow_research_micro_probe=True,
+            live_require_runtime_healthy=False,
+            live_autopsy_report_path=replay,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        now=datetime.now(timezone.utc),
+        require_executor_ready=False,
+    )
+
+    assert "autopsy_no_go:micro_probe_shadow_only" in blockers
+    assert "autopsy_no_go:expensive_no_needs_high_trust" in blockers
+    assert "autopsy_no_go:city_status_wait_not_live" in blockers
+    assert any(item.startswith("autopsy_no_go:same_city_side_recent_loss_") for item in blockers)
+
+
+def test_fresh_price_drift_scans_next_candidate() -> None:
+    assert live_block_allows_next_candidate("fresh_price_drift:1.00>0.45+0.04")
+
+
 def test_good_trade_detector_blocks_yes_lr_until_branch_proves_itself() -> None:
     verdict = good_trade_detector(
         {
@@ -404,6 +558,30 @@ def test_good_trade_detector_blocks_yes_lr_until_branch_proves_itself() -> None:
 
     assert verdict["status"] == "block"
     assert "unproven_live_branch:yes_next_bucket_breakout" in verdict["blockers"]
+
+
+def test_good_trade_detector_treats_avoid_yes_as_filter_not_order_permission() -> None:
+    verdict = good_trade_detector(
+        {
+            "bucket_c": 21,
+            "city": "Seoul",
+            "confidence": "high",
+            "edge_pct": -22.0,
+            "icao": "RKSI",
+            "local_date": current_market_local_date("RKSI"),
+            "operator_action": "NO review: city memory",
+            "price": 0.50,
+            "priority": "high",
+            "rule_match": "city_avoid_memory",
+            "side": "NO",
+            "trust_level": "medium",
+        }
+    )
+
+    assert verdict["status"] == "block"
+    assert verdict["branch"] == "avoid_bad_yes"
+    assert verdict["operator_trade_class"] == "avoid_bad_yes_filter_only"
+    assert "avoid_bad_yes_filter_only" in verdict["blockers"]
 
 
 def test_good_trade_detector_allows_promising_no_family() -> None:
@@ -428,6 +606,66 @@ def test_good_trade_detector_allows_promising_no_family() -> None:
     assert verdict["status"] == "pass"
     assert verdict["branch"] == "no_tail_overpriced"
     assert verdict["evidence"]["branch"]["closed"] >= 10
+
+
+def test_good_trade_detector_keeps_strong_all_city_no_probe_shadow_until_review() -> None:
+    verdict = good_trade_detector(
+        {
+            "bucket_c": 26,
+            "city": "Tel Aviv",
+            "confidence": "medium",
+            "edge_pct": -69.3,
+            "icao": "LLBG",
+            "local_date": current_market_local_date("LLBG"),
+            "no_price": 0.037,
+            "operator_action": "NO all-city probe",
+            "price": 0.037,
+            "priority": "medium",
+            "priority_score": 69.3,
+            "rule_match": "dry_run_micro_probe",
+            "scanner_live_eligible": True,
+            "side": "NO",
+            "source": "all_city_no_probe_scanner",
+            "strategy_code": "NO_ALL_CITY_PROBE",
+            "trust_level": "medium",
+        }
+    )
+
+    assert verdict["status"] == "block"
+    assert verdict["branch"] == "controlled_all_city_no"
+    assert verdict["operator_trade_class"] == "controlled_all_city_no_probe"
+    assert "controlled_all_city_shadow_until_closed_edge_review" in verdict["blockers"]
+
+
+def test_good_trade_detector_blocks_all_city_no_probe_that_is_not_clean() -> None:
+    verdict = good_trade_detector(
+        {
+            "bucket_c": 26,
+            "city": "Tel Aviv",
+            "confidence": "medium",
+            "edge_pct": -50.0,
+            "icao": "LLBG",
+            "local_date": current_market_local_date("LLBG"),
+            "no_price": 0.20,
+            "operator_action": "NO all-city probe",
+            "price": 0.20,
+            "priority": "medium",
+            "priority_score": 50.0,
+            "rule_match": "dry_run_micro_probe",
+            "scanner_live_eligible": False,
+            "side": "NO",
+            "source": "all_city_no_probe_scanner",
+            "strategy_code": "NO_ALL_CITY_PROBE",
+            "trust_level": "medium",
+        }
+    )
+
+    assert verdict["status"] == "block"
+    assert verdict["branch"] == "controlled_all_city_no"
+    assert verdict["operator_trade_class"] == "controlled_all_city_no_probe"
+    assert any(item.startswith("controlled_all_city_edge_too_small") for item in verdict["blockers"])
+    assert any(item.startswith("controlled_all_city_price_too_high") for item in verdict["blockers"])
+    assert "controlled_all_city_scanner_not_live_eligible" in verdict["blockers"]
 
 
 def test_live_order_blockers_fail_unknown_good_trade_family(tmp_path: Path) -> None:
@@ -563,6 +801,180 @@ def test_auto_trading_bot_live_submits_only_after_all_micro_guards_pass(tmp_path
     assert payload["live_budget_usage"]["live_stake_total_usd"] == 2.0
 
 
+def test_auto_trading_bot_live_accepts_thermal_core_live_corridor(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    shanghai_today = current_market_local_date("ZSPD") or datetime.now(timezone.utc).date().isoformat()
+    shortlist.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": generated_at,
+                "mode": "shadow_only",
+                "rows": [
+                    {
+                        "bucket_c": 32,
+                        "city": "Shanghai",
+                        "confidence": "high",
+                        "edge_pct": -82.0,
+                        "icao": "ZSPD",
+                        "local_date": shanghai_today,
+                        "model_spread_c": 0.6,
+                        "no_price": 0.18,
+                        "no_token_id": "shanghai-no-token",
+                        "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+                        "priority": "high",
+                        "priority_score": 82.0,
+                        "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+                        "scanner_live_eligible": True,
+                        "side": "NO",
+                        "source": "thermal_core_live_corridor",
+                        "strategy_code": "THERMAL_CORE_LIVE_CORRIDOR",
+                        "thermal_core_corridor_decision": "pass_live_corridor",
+                        "thermal_core_corridor_permission": "live_micro_candidate",
+                        "thermal_core_label": "post_peak_upper_NO",
+                        "thermal_core_trade_permission": "live_micro_candidate",
+                        "trust_level": "medium",
+                        "yes_probability": 0.82,
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_executor(order, _config):
+        return {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+            "request": {"stake_usd": order["stake_usd"]},
+            "polymarket_response": {"success": True, "status": "open", "orderID": "thermal-order-1"},
+        }
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+    )
+
+    assert payload["summary"]["live_orders"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["execution_status"] == "live_submitted"
+    assert order["source"] == "thermal_core_live_corridor"
+    assert order["good_trade_detector"]["status"] == "pass"
+    assert order["good_trade_detector"]["branch"] == "no_tail_overpriced"
+
+
+def test_good_trade_detector_blocks_thermal_live_when_model_spread_is_wide() -> None:
+    verdict = good_trade_detector(
+        {
+            "bucket_c": 32,
+            "city": "Shanghai",
+            "confidence": "high",
+            "edge_pct": -82.0,
+            "icao": "ZSPD",
+            "local_date": current_market_local_date("ZSPD"),
+            "model_spread_c": 2.9,
+            "no_price": 0.18,
+            "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+            "price": 0.18,
+            "priority": "high",
+            "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+            "scanner_live_eligible": True,
+            "side": "NO",
+            "source": "thermal_core_live_corridor",
+            "strategy_code": "THERMAL_CORE_LIVE_CORRIDOR",
+            "thermal_core_corridor_decision": "pass_live_corridor",
+            "thermal_core_label": "post_peak_upper_NO",
+            "thermal_core_trade_permission": "live_micro_candidate",
+            "trust_level": "medium",
+        }
+    )
+
+    assert verdict["status"] == "block"
+    assert "model_spread_too_wide:2.90c>2.50c" in verdict["blockers"]
+
+
+def test_good_trade_detector_blocks_thermal_live_when_model_spread_is_missing() -> None:
+    verdict = good_trade_detector(
+        {
+            "bucket_c": 32,
+            "city": "Shanghai",
+            "confidence": "high",
+            "edge_pct": -82.0,
+            "icao": "ZSPD",
+            "local_date": current_market_local_date("ZSPD"),
+            "no_price": 0.18,
+            "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+            "price": 0.18,
+            "priority": "high",
+            "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+            "scanner_live_eligible": True,
+            "side": "NO",
+            "source": "thermal_core_live_corridor",
+            "strategy_code": "THERMAL_CORE_LIVE_CORRIDOR",
+            "thermal_core_corridor_decision": "pass_live_corridor",
+            "thermal_core_label": "post_peak_upper_NO",
+            "thermal_core_trade_permission": "live_micro_candidate",
+            "trust_level": "medium",
+        }
+    )
+
+    assert verdict["status"] == "block"
+    assert "model_spread_unavailable_for_live" in verdict["blockers"]
+
+
+def test_auto_trading_bot_live_only_thermal_core_blocks_old_no_tail_rows(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+            live_only_thermal_core_post_peak_no=True,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=lambda _order, _config: {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+        },
+    )
+
+    assert payload["summary"]["live_orders"] == 0
+    assert payload["summary"]["selected"] == 0
+    assert not ledger.exists()
+    assert payload["summary"]["skipped"] == 1
+    assert payload["skipped"][0]["reason"] == THERMAL_CORE_POST_PEAK_ONLY_BLOCKER
+
+
 def test_auto_trading_bot_live_scans_next_candidate_after_quote_local_block(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"
@@ -665,6 +1077,96 @@ def test_auto_trading_bot_live_sends_best_effort_telegram_notification(tmp_path:
     assert order["execution"]["polymarket_order_status"] == "open"
     assert order["execution"]["order_id"] == "order-telegram-1"
     assert order["telegram_notification"] == {"ok": True, "status": "sent"}
+
+
+def test_live_order_fill_alert_watcher_sends_when_order_becomes_filled(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.jsonl"
+    state = tmp_path / "fill_state.json"
+    report = tmp_path / "fill_report.json"
+    ledger.write_text(
+        json.dumps(
+            {
+                "city": "Shanghai",
+                "icao": "ZSPD",
+                "side": "NO",
+                "bucket_c": 27,
+                "local_date": "2026-05-20",
+                "stake_usd": 1.0,
+                "no_price": 0.22,
+                "polymarket_url": "https://polymarket.com/event/test",
+                "real_polymarket_order_sent": True,
+                "execution": {
+                    "real_polymarket_order_sent": True,
+                    "polymarket_order_status": "open",
+                    "order_id": "fill-order-1",
+                    "request": {"stake_usd": 1.0, "price": 0.22},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    sent_messages = []
+
+    payload = run_live_order_fill_alert_watcher(
+        config=live_config(tmp_path, mode="live"),
+        ledger_jsonl=ledger,
+        state_json=state,
+        report_json=report,
+        status_fetcher=lambda order_id: {"orderID": order_id, "status": "matched"},
+        telegram_notifier=lambda message: sent_messages.append(message) or {"ok": True},
+    )
+
+    assert payload["summary"]["fills_notified"] == 1
+    assert len(sent_messages) == 1
+    assert "LIVE ордер ИСПОЛНЕН" in sent_messages[0]
+    assert "fill-order-1" in sent_messages[0]
+    state_payload = json.loads(state.read_text(encoding="utf-8"))
+    assert state_payload["notified_filled_order_ids"] == ["fill-order-1"]
+
+
+def test_live_order_fill_alert_watcher_dedupes_filled_order_alerts(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.jsonl"
+    state = tmp_path / "fill_state.json"
+    report = tmp_path / "fill_report.json"
+    ledger.write_text(
+        json.dumps(
+            {
+                "city": "Shanghai",
+                "icao": "ZSPD",
+                "side": "NO",
+                "bucket_c": 27,
+                "local_date": "2026-05-20",
+                "stake_usd": 1.0,
+                "no_price": 0.22,
+                "real_polymarket_order_sent": True,
+                "execution": {
+                    "real_polymarket_order_sent": True,
+                    "polymarket_order_status": "open",
+                    "order_id": "fill-order-2",
+                    "request": {"stake_usd": 1.0, "price": 0.22},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    sent_messages = []
+    kwargs = {
+        "config": live_config(tmp_path, mode="live"),
+        "ledger_jsonl": ledger,
+        "state_json": state,
+        "report_json": report,
+        "status_fetcher": lambda order_id: {"orderID": order_id, "status": "filled"},
+        "telegram_notifier": lambda message: sent_messages.append(message) or {"ok": True},
+    }
+
+    first = run_live_order_fill_alert_watcher(**kwargs)
+    second = run_live_order_fill_alert_watcher(**kwargs)
+
+    assert first["summary"]["fills_notified"] == 1
+    assert second["summary"]["fills_notified"] == 0
+    assert len(sent_messages) == 1
 
 
 def test_live_execution_info_normalizes_clob_statuses() -> None:
