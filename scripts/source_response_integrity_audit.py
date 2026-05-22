@@ -144,8 +144,22 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
     elif row["fastest_obs_age_min"] >= OBS_STALE_WARNING_MIN:
         issues.append(("warning", "obs_signal_stale_over_25m"))
 
+    quote_scan_coverage_present = bool(str(row.get("scanned_strikes") or "").strip())
+    actual_bucket_scanned = row.get("actual_bucket_scanned") is not False
     if row.get("source_grade") in {"D", "F"}:
-        issues.append(("critical", f"weak_source_grade_{row.get('source_grade')}"))
+        # A weak source grade with fresh runtime and complete quote coverage is
+        # a live-trading block, not necessarily a broken system. Keep it visible
+        # without drowning out true transport/linkage failures such as stale
+        # observations or an unscanned actual bucket.
+        if (
+            row.get("source_grade") == "D"
+            and quote_scan_coverage_present
+            and actual_bucket_scanned
+            and (row.get("fastest_obs_age_min") is None or row["fastest_obs_age_min"] < OBS_STALE_CRITICAL_MIN)
+        ):
+            issues.append(("warning", "weak_source_grade_D_live_block"))
+        else:
+            issues.append(("critical", f"weak_source_grade_{row.get('source_grade')}"))
     elif row.get("source_grade") == "C":
         issues.append(("warning", "medium_source_grade_C"))
 
@@ -153,7 +167,6 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
     if "source_conflict" in flags or "nowcast_conflict" in flags or "closeout_mode" in flags:
         issues.append(("warning", "source_conflict_or_closeout_flag"))
 
-    quote_scan_coverage_present = bool(str(row.get("scanned_strikes") or "").strip())
     if row.get("topology_status") in {"", None, "missing"} and not quote_scan_coverage_present:
         issues.append(("critical", "missing_market_topology"))
     if int(row.get("open_child_market_count") or 0) == 0 and not quote_scan_coverage_present:
