@@ -67,6 +67,26 @@ def test_generator_creates_confirmed_bucket_lag(tmp_path: Path) -> None:
     assert confirmed["thermal_core_upper_neighbor_yes_probability"] == 0.3
 
 
+def test_generator_creates_confirmed_bucket_lag_from_lower_neighbor(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state)
+    rows = [
+        base_row(timestamp_utc="2026-05-21T05:00:00Z", current_temp_c=19, day_max_c=19, strike_c=19, market_prob=0.92),
+        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=20, day_max_c=20, strike_c=19, market_prob=0.92),
+        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=20, day_max_c=20, strike_c=20, market_prob=0.08),
+        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=20, day_max_c=20, strike_c=21, market_prob=0.01),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    confirmed = next(row for row in candidates if row["thermal_core_label"] == "confirmed_bucket_lag")
+    assert confirmed["side"] == "YES"
+    assert confirmed["bucket_c"] == 20.0
+    assert confirmed["thermal_core_confirmed_lag_direction"] == "from_below"
+    assert confirmed["thermal_core_lower_neighbor_yes_probability"] == 0.92
+    assert confirmed["thermal_core_lower_neighbor_overpriced"] is True
+
+
 def test_generator_forces_actual_bucket_quote_scan_when_missing(tmp_path: Path) -> None:
     day_state = tmp_path / "day_state.json"
     write_day_state(day_state)

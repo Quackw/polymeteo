@@ -385,6 +385,46 @@ def test_confirmed_bucket_lag_can_pass_strict_live_corridor(tmp_path: Path) -> N
     assert payload["rows"][0]["thermal_core_trade_permission"] == "live_micro_candidate"
 
 
+def test_confirmed_bucket_lag_from_below_can_pass_strict_live_corridor(tmp_path: Path) -> None:
+    input_json = tmp_path / "review.json"
+    input_json.write_text(
+        """
+        {
+          "rows": [
+            {
+              "icao": "LTAC",
+              "city": "Ankara",
+              "side": "YES",
+              "bucket_c": 20,
+              "actual_market_bucket": 20,
+              "current_market_bucket": 20,
+              "thermal_core_label": "confirmed_bucket_lag",
+              "thermal_core_live_review_verdict": "confirmed_lag_review",
+              "thermal_core_live_review_score": 64,
+              "thermal_core_class": "slow_warm+post_peak_stall",
+              "thermal_core_last_local": "16:30",
+              "thermal_core_expected_remaining_gain_c": 0.1,
+              "thermal_core_warm_rate_60m_c_h": 0.2,
+              "thermal_core_lower_neighbor_yes_probability": 0.92,
+              "model_spread_c": 0.9,
+              "fresh_yes_price": 0.18,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            }
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+
+    payload = build_payload(input_json=input_json, models_stale=False)
+
+    assert payload["summary"]["pass_live_corridor"] == 1
+    assert payload["rows"][0]["scanner_live_eligible"] is True
+    assert payload["rows"][0]["rule_match"] == "thermal_core_live_corridor_confirmed_bucket_lag"
+
+
 def test_pre_peak_stall_upper_no_is_shadow_corridor_not_live(tmp_path: Path) -> None:
     input_json = tmp_path / "review.json"
     input_json.write_text(

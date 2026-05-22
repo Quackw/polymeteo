@@ -48,6 +48,7 @@ MIN_US_F_POST_PEAK_NO_LOCAL_HOUR = 13.0
 MIN_POST_PEAK_STALL_H = 0.5
 MIN_CONFIRMED_LAG_SCORE = 20.0
 MIN_CONFIRMED_LAG_UPPER_NEIGHBOR_YES = 0.20
+MIN_CONFIRMED_LAG_LOWER_NEIGHBOR_YES = 0.60
 MAX_CONFIRMED_LAG_REMAINING_GAIN_C = 0.7
 MAX_CONFIRMED_LAG_WARM60_C_H = 1.2
 MIN_FAST_WARM_RATE_C_H = 3.0
@@ -498,8 +499,11 @@ def classify_row(
         if not same_bucket(item.get("bucket_c"), item.get("current_market_bucket")):
             blockers.append("confirmed_lag_current_bucket_not_target")
         upper_yes = safe_float(item.get("thermal_core_upper_neighbor_yes_probability"))
-        if upper_yes is None or upper_yes < MIN_CONFIRMED_LAG_UPPER_NEIGHBOR_YES:
-            blockers.append("confirmed_lag_upper_neighbor_not_overpriced")
+        lower_yes = safe_float(item.get("thermal_core_lower_neighbor_yes_probability"))
+        upper_overpriced = upper_yes is not None and upper_yes >= MIN_CONFIRMED_LAG_UPPER_NEIGHBOR_YES
+        lower_overpriced = lower_yes is not None and lower_yes >= MIN_CONFIRMED_LAG_LOWER_NEIGHBOR_YES
+        if not (upper_overpriced or lower_overpriced):
+            blockers.append("confirmed_lag_neighbor_not_overpriced")
         thermal_class = lower(item.get("thermal_core_class"))
         remaining_gain = safe_float(item.get("thermal_core_expected_remaining_gain_c"))
         warm60 = safe_float(item.get("thermal_core_warm_rate_60m_c_h"))
@@ -513,7 +517,7 @@ def classify_row(
         if not blockers:
             decision = "pass_live_corridor"
             permission = "live_micro_candidate"
-            reason = "printed bucket YES is still cheap while upper neighbor is overpriced and thermal core says the day is spent"
+            reason = "printed bucket YES is still cheap while a neighboring bucket is overpriced and thermal core says the day is spent"
         elif (
             price is not None
             and MIN_PRICE <= price <= MAX_CONFIRMED_LAG_SHADOW_YES_PRICE

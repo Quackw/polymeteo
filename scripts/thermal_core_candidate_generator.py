@@ -43,6 +43,7 @@ PRE_PEAK_STALL_MAX_WARM60_C_H = 1.1
 PRE_PEAK_STALL_MAX_REMAINING_GAIN_C = 1.2
 PRE_PEAK_STALL_MIN_YES = 0.18
 CONFIRMED_LAG_MIN_UPPER_NEIGHBOR_YES = 0.20
+CONFIRMED_LAG_MIN_LOWER_NEIGHBOR_YES = 0.60
 
 
 def now_utc() -> str:
@@ -372,7 +373,25 @@ def build_city_candidates(
         if actual_bucket is not None and strike_bucket == actual_bucket and yes <= 0.55:
             upper_row = market_by_bucket.get(strike_bucket + 1)
             upper_yes = yes_price(upper_row or {})
-            if upper_yes is not None and upper_yes >= CONFIRMED_LAG_MIN_UPPER_NEIGHBOR_YES:
+            lower_row = market_by_bucket.get(strike_bucket - 1)
+            lower_yes = yes_price(lower_row or {})
+            upper_overpriced = upper_yes is not None and upper_yes >= CONFIRMED_LAG_MIN_UPPER_NEIGHBOR_YES
+            lower_overpriced = lower_yes is not None and lower_yes >= CONFIRMED_LAG_MIN_LOWER_NEIGHBOR_YES
+            if upper_overpriced or lower_overpriced:
+                lag_direction = "from_above" if upper_overpriced else "from_below"
+                neighbor_scores = [
+                    value
+                    for value in (
+                        (upper_yes or 0.0) * 20.0 if upper_overpriced else None,
+                        (lower_yes or 0.0) * 20.0 if lower_overpriced else None,
+                    )
+                    if value is not None
+                ]
+                neighbor_reason = []
+                if upper_yes is not None:
+                    neighbor_reason.append(f"upper neighbor YES={upper_yes:.3f}")
+                if lower_yes is not None:
+                    neighbor_reason.append(f"lower neighbor YES={lower_yes:.3f}")
                 candidate = candidate_common(
                     icao=icao,
                     local_date=local_date,
@@ -385,18 +404,29 @@ def build_city_candidates(
                     label="confirmed_bucket_lag",
                     reason=(
                         f"thermal core: actual bucket {actual_bucket}{unit} is already printed, "
-                        f"YES is still {yes:.3f}, upper neighbor YES={upper_yes:.3f}"
+                        f"YES is still {yes:.3f}, {', '.join(neighbor_reason)}"
                     ),
-                    priority_score=(0.55 - yes) * 100.0 + upper_yes * 20.0,
+                    priority_score=(0.55 - yes) * 100.0 + max(neighbor_scores or [0.0]),
                 )
                 candidate.update(
                     {
                         "thermal_core_upper_neighbor_bucket": strike_bucket + 1,
-                        "thermal_core_upper_neighbor_yes_probability": round(upper_yes, 6),
+                        "thermal_core_upper_neighbor_yes_probability": round(upper_yes, 6)
+                        if upper_yes is not None
+                        else None,
                         "thermal_core_upper_neighbor_source_timestamp_utc": (
                             upper_row.get("timestamp_utc") if isinstance(upper_row, Mapping) else None
                         ),
-                        "thermal_core_upper_neighbor_overpriced": True,
+                        "thermal_core_upper_neighbor_overpriced": upper_overpriced,
+                        "thermal_core_lower_neighbor_bucket": strike_bucket - 1,
+                        "thermal_core_lower_neighbor_yes_probability": round(lower_yes, 6)
+                        if lower_yes is not None
+                        else None,
+                        "thermal_core_lower_neighbor_source_timestamp_utc": (
+                            lower_row.get("timestamp_utc") if isinstance(lower_row, Mapping) else None
+                        ),
+                        "thermal_core_lower_neighbor_overpriced": lower_overpriced,
+                        "thermal_core_confirmed_lag_direction": lag_direction,
                     }
                 )
                 candidates.append(candidate)

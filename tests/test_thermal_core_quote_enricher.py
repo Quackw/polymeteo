@@ -177,6 +177,38 @@ def test_quote_enricher_marks_confirmed_bucket_lag_reviewable() -> None:
     assert rows[0]["fresh_price"] == 0.24
 
 
+def test_quote_enricher_marks_confirmed_bucket_lag_from_below_reviewable() -> None:
+    async def fake_quote_fetcher(**_kwargs):
+        return {
+            "ok": True,
+            "status": "ok",
+            "yes_token_id": "yes-token",
+            "no_token_id": "no-token",
+            "best_yes_ask": 0.18,
+            "best_no_ask": 0.82,
+        }
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    side="YES",
+                    thermal_core_label="confirmed_bucket_lag",
+                    bucket_c=20,
+                    actual_market_bucket=20,
+                    current_market_bucket=20,
+                    thermal_core_lower_neighbor_yes_probability=0.92,
+                )
+            ],
+            quote_fetcher=fake_quote_fetcher,
+        )
+    )
+
+    assert rows[0]["thermal_core_review_eligible"] is True
+    assert rows[0]["thermal_core_review_reason"] == "fresh_confirmed_bucket_lag_review"
+    assert rows[0]["fresh_price"] == 0.18
+
+
 def test_runtime_live_odds_quote_matches_range_bucket(tmp_path) -> None:
     runtime_path = tmp_path / "polytrade_signals.json"
     runtime_path.write_text(

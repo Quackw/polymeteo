@@ -195,12 +195,15 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
             current_bucket = safe_float(candidate.get("current_market_bucket"))
             bucket = safe_float(candidate.get("bucket_c"))
             upper_yes = safe_float(candidate.get("thermal_core_upper_neighbor_yes_probability"))
+            lower_yes = safe_float(candidate.get("thermal_core_lower_neighbor_yes_probability"))
             if bucket is None or actual_bucket is None or round(bucket) != round(actual_bucket):
                 return False, "confirmed_lag_actual_bucket_not_printed"
             if current_bucket is not None and round(current_bucket) < round(bucket):
                 return False, "confirmed_lag_current_bucket_below_target"
-            if upper_yes is None or upper_yes < 0.20:
-                return False, "confirmed_lag_missing_overpriced_upper_neighbor"
+            upper_overpriced = upper_yes is not None and upper_yes >= 0.20
+            lower_overpriced = lower_yes is not None and lower_yes >= 0.60
+            if not (upper_overpriced or lower_overpriced):
+                return False, "confirmed_lag_missing_overpriced_neighbor"
             if price <= MAX_CONFIRMED_LAG_REVIEW_PRICE:
                 return True, "fresh_confirmed_bucket_lag_review"
             return False, (
