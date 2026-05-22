@@ -26,6 +26,7 @@ from project_paths import BASE_DIR, data_file  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 INPUT_JSON = ANALYSIS_DIR / "thermal_core_live_corridor.json"
+SOURCE_AUDIT_JSON = ANALYSIS_DIR / "source_response_integrity_audit.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_paper_order_simulator.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_paper_order_simulator.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_paper_order_simulator.csv"
@@ -177,6 +178,13 @@ def source_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return []
 
 
+def source_audit_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    rows = payload.get("rows")
+    if isinstance(rows, list):
+        return [row for row in rows if isinstance(row, Mapping)]
+    return []
+
+
 def simulated_order_from_row(
     row: Mapping[str, Any],
     *,
@@ -275,6 +283,53 @@ def journal_row_from_corridor(row: Mapping[str, Any], *, generated_at_utc: str) 
     }
 
 
+def journal_row_from_source_audit(row: Mapping[str, Any], *, generated_at_utc: str) -> Dict[str, Any]:
+    icao = str(row.get("icao") or "").upper()
+    local_date = str(row.get("canonical_date") or row.get("local_date") or "")
+    reason_parts = [
+        str(row.get("status") or "unknown"),
+        str(row.get("thermal_opportunity") or row.get("preview_action_candidate") or "no_core_candidate"),
+    ]
+    issues = str(row.get("issues") or "").strip()
+    if issues:
+        reason_parts.append(issues)
+    key = "|".join([local_date, icao, "NO_CORE_CANDIDATE", "|".join(reason_parts)])
+    return {
+        "schema_version": 1,
+        "timestamp_utc": generated_at_utc,
+        "journal_key": key,
+        "signal_key": "|".join([local_date, icao, "NO_CORE_CANDIDATE"]),
+        "mode": "thermal_core_decision_journal",
+        "real_polymarket_order_sent": False,
+        "would_place_live_if_enabled": False,
+        "decision": "no_core_candidate",
+        "permission": "no_trade",
+        "side": "",
+        "price": None,
+        "bucket_c": safe_float(row.get("actual_bucket")),
+        "market_unit": row.get("unit"),
+        "icao": icao,
+        "city": row.get("city") or icao,
+        "local_date": local_date,
+        "thermal_core_label": "no_core_candidate",
+        "thermal_core_corridor_score": None,
+        "thermal_core_corridor_reason": "; ".join(reason_parts),
+        "thermal_core_corridor_blockers": issues.split("|") if issues else [],
+        "opportunity_timing": "no_core_candidate",
+        "actual_market_bucket": safe_float(row.get("actual_bucket")),
+        "current_market_bucket": safe_float(row.get("market_bucket")),
+        "model_spread_c": None,
+        "model_spread_gate_status": None,
+        "thermal_core_actual_temp_age_min": safe_float(row.get("fastest_obs_age_min")),
+        "thermal_core_warm_rate_60m_c_h": safe_float(row.get("warm60_c_h")),
+        "thermal_core_peak_local": row.get("day_max_time_local"),
+        "thermal_core_post_peak_stall_h": safe_float(row.get("stall_h")),
+        "quote_status": row.get("topology_status"),
+        "polymarket_url": None,
+        "source": "thermal_core_paper_order_simulator",
+    }
+
+
 def should_append_journal(
     row: Mapping[str, Any],
     state: Mapping[str, Any],
@@ -301,6 +356,7 @@ def update_journal_state(rows: Sequence[Mapping[str, Any]], state: Dict[str, Any
 def build_payload(
     *,
     input_json: Path = INPUT_JSON,
+    source_audit_json: Path = SOURCE_AUDIT_JSON,
     generated_at_utc: Optional[str] = None,
     state: Optional[Dict[str, Any]] = None,
     stake_usd: float = DEFAULT_STAKE_USD,
@@ -310,10 +366,19 @@ def build_payload(
     generated_dt = parse_time(generated) or datetime.now(timezone.utc)
     source = read_json(input_json, {})
     rows = source_rows(source if isinstance(source, Mapping) else {})
+    source_audit = read_json(source_audit_json, {})
+    audit_rows = source_audit_rows(source_audit if isinstance(source_audit, Mapping) else {})
     resolved_state = state if state is not None else load_state()
     seen_orders = {str(item) for item in resolved_state.get("simulated_order_keys") or []}
 
     all_journal_rows = [journal_row_from_corridor(row, generated_at_utc=generated) for row in rows]
+    corridor_icaos = {str(row.get("icao") or "").upper() for row in rows if row.get("icao")}
+    missing_city_rows = [
+        journal_row_from_source_audit(row, generated_at_utc=generated)
+        for row in audit_rows
+        if str(row.get("icao") or "").upper() and str(row.get("icao") or "").upper() not in corridor_icaos
+    ]
+    all_journal_rows.extend(missing_city_rows)
     journal_rows = [
         row
         for row in all_journal_rows
@@ -340,9 +405,17 @@ def build_payload(
 
     decisions = Counter(str(row.get("decision") or "unknown") for row in all_journal_rows)
     labels = Counter(str(row.get("thermal_core_label") or "unknown") for row in all_journal_rows)
+    covered_icaos = {str(row.get("icao") or "").upper() for row in all_journal_rows if row.get("icao")}
+    runtime_icaos = {str(row.get("icao") or "").upper() for row in audit_rows if row.get("icao")}
     cities_with_live = sorted({str(row.get("icao") or "") for row in simulated_orders if row.get("icao")})
     summary = {
         "source_rows": len(rows),
+        "source_audit_rows": len(audit_rows),
+        "coverage_rows_added": len(missing_city_rows),
+        "runtime_city_count": len(runtime_icaos),
+        "covered_city_count": len(covered_icaos),
+        "missing_city_count": max(0, len(runtime_icaos - covered_icaos)),
+        "missing_icaos": sorted(runtime_icaos - covered_icaos),
         "journal_rows_all": len(all_journal_rows),
         "journal_rows_appended": len(journal_rows),
         "simulated_orders_new": len(simulated_orders),
@@ -358,7 +431,8 @@ def build_payload(
         "mode": "thermal_core_paper_order_simulator",
         "read_only": True,
         "source_paths": {
-            "thermal_core_live_corridor": str(input_json),
+        "thermal_core_live_corridor": str(input_json),
+        "source_response_integrity_audit": str(source_audit_json),
             "paper_orders_jsonl": str(PAPER_ORDERS_JSONL),
             "paper_decision_journal_jsonl": str(PAPER_JOURNAL_JSONL),
             "state_json": str(PAPER_STATE_JSON),
@@ -488,12 +562,13 @@ def persist_payload(
 def run_thermal_core_paper_order_simulator(
     *,
     input_json: Path = INPUT_JSON,
+    source_audit_json: Path = SOURCE_AUDIT_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
     append: bool = True,
 ) -> Dict[str, Any]:
-    payload = build_payload(input_json=input_json)
+    payload = build_payload(input_json=input_json, source_audit_json=source_audit_json)
     return persist_payload(
         payload,
         output_json=output_json,

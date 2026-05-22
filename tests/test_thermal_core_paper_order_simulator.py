@@ -62,10 +62,13 @@ def test_simulator_creates_paper_order_for_live_pass_and_journals_all_rows(tmp_p
     output_json = tmp_path / "report.json"
     output_md = tmp_path / "report.md"
     output_csv = tmp_path / "report.csv"
+    source_audit = tmp_path / "source_audit.json"
     write_corridor(corridor)
+    source_audit.write_text(json.dumps({"rows": []}), encoding="utf-8")
 
     payload = run_thermal_core_paper_order_simulator(
         input_json=corridor,
+        source_audit_json=source_audit,
         output_json=output_json,
         output_md=output_md,
         output_csv=output_csv,
@@ -122,3 +125,44 @@ def test_simulator_deduplicates_orders_but_keeps_throttled_journal_state(tmp_pat
     assert second["summary"]["simulated_orders_new"] == 0
     assert second["summary"]["simulated_orders_duplicate"] == 1
     assert second["summary"]["journal_rows_appended"] == 0
+
+
+def test_simulator_adds_no_trade_journal_rows_for_runtime_city_coverage(tmp_path: Path) -> None:
+    corridor = tmp_path / "corridor.json"
+    source_audit = tmp_path / "source_audit.json"
+    write_corridor(corridor)
+    source_audit.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {"icao": "LFPB", "city": "Paris", "canonical_date": "2026-05-22", "status": "warning"},
+                    {
+                        "icao": "LLBG",
+                        "city": "Tel Aviv",
+                        "canonical_date": "2026-05-22",
+                        "status": "warning",
+                        "thermal_opportunity": "no_clear_trade_edge",
+                        "issues": "preview_blocked",
+                        "actual_bucket": "26",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        input_json=corridor,
+        source_audit_json=source_audit,
+        generated_at_utc="2026-05-22T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["source_rows"] == 2
+    assert payload["summary"]["source_audit_rows"] == 2
+    assert payload["summary"]["coverage_rows_added"] == 1
+    assert payload["summary"]["runtime_city_count"] == 2
+    assert payload["summary"]["covered_city_count"] == 3
+    assert payload["summary"]["missing_city_count"] == 0
+    no_trade = [row for row in payload["all_current_rows"] if row["icao"] == "LLBG"][0]
+    assert no_trade["decision"] == "no_core_candidate"
+    assert no_trade["permission"] == "no_trade"
