@@ -145,6 +145,70 @@ def test_audit_uses_quote_enricher_rows_for_actual_bucket_scan(tmp_path: Path) -
     assert "actual_bucket_not_scanned" not in row["issues"]
 
 
+def test_audit_uses_city_local_date_and_topology_children_for_actual_bucket_scan(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "NZWN",
+                "city": "Wellington",
+                "target_local_date": "2026-05-23",
+                "timestamp_utc": "2026-05-22T17:00:00Z",
+                "current_temp_c": 16.0,
+                "day_max_c": 17.0,
+                "strike_c": 15,
+                "market_prob": 0.84,
+            }
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "LLBG": {"date": "2026-05-22"},
+                "NZWN": {
+                    "date": "2026-05-23",
+                    "last_day_state_info": {"state": "PRE_SUNRISE", "temperature_phase": "morning_build"},
+                    "last_source_qc_info": {"source_quality_grade": "B"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "NZWN",
+                        "city": "Wellington",
+                        "local_date": "2026-05-23",
+                        "topology_status": "child_market_open",
+                        "child_markets": [
+                            {"label": "15", "yes_price": 0.84},
+                            {"label": "16", "yes_price": 0.145},
+                            {"label": "17", "yes_price": 0.0145},
+                            {"label": "≥19", "yes_price": 0.0035},
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(feature_log_jsonl=features, day_state_json=day_state, topology_json=topology)
+    row = next(row for row in payload["rows"] if row["icao"] == "NZWN")
+
+    assert row["local_date"] == "2026-05-23"
+    assert row["actual_bucket"] == 17
+    assert row["actual_bucket_scanned"] is True
+    assert row["scanned_strikes"] == [15, 16, 17, 19]
+    assert "actual_bucket_not_scanned" not in row["issues"]
+
+
 def test_audit_detects_confirmed_bucket_lag_candidate(tmp_path: Path) -> None:
     features = tmp_path / "features.jsonl"
     day_state = tmp_path / "day_state.json"

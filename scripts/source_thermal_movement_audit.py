@@ -13,6 +13,7 @@ import argparse
 import csv
 import json
 import math
+import re
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -141,6 +142,16 @@ def _feature_index(rows: Iterable[Mapping[str, Any]], local_date: str) -> dict[s
     return by_icao
 
 
+def _feature_index_by_date(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str], list[Mapping[str, Any]]]:
+    by_key: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
+    for row in rows:
+        local_date = str(row.get("target_local_date") or "").strip()
+        icao = str(row.get("icao") or "").strip().upper()
+        if local_date and icao:
+            by_key[(local_date, icao)].append(row)
+    return by_key
+
+
 def _quote_enricher_rows(payload: Mapping[str, Any], local_date: str) -> list[dict[str, Any]]:
     rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
     output: list[dict[str, Any]] = []
@@ -175,15 +186,62 @@ def _quote_enricher_rows(payload: Mapping[str, Any], local_date: str) -> list[di
     return output
 
 
-def _topology_index(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+def _market_bucket_values_from_label(label: str) -> list[int]:
+    numbers = [int(round(float(item))) for item in re.findall(r"-?\d+(?:\.\d+)?", label)]
+    if not numbers:
+        return []
+    if len(numbers) >= 2 and "-" in label:
+        lo, hi = sorted((numbers[0], numbers[1]))
+        return list(range(lo, hi + 1))
+    return [numbers[0]]
+
+
+def _topology_quote_rows(payload: Mapping[str, Any], local_date: str) -> list[dict[str, Any]]:
     rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
-    output: dict[str, Mapping[str, Any]] = {}
+    output: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("local_date") or "") != local_date:
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        child_markets = row.get("child_markets") if isinstance(row.get("child_markets"), list) else []
+        for child in child_markets:
+            if not isinstance(child, Mapping):
+                continue
+            label = str(child.get("label") or child.get("raw_title") or "").strip()
+            values = _market_bucket_values_from_label(label)
+            yes = safe_float(child.get("yes_price"))
+            if not label or not values or yes is None or not (0.0 <= yes <= 1.0):
+                continue
+            output.append(
+                {
+                    "icao": icao,
+                    "city": row.get("city"),
+                    "target_local_date": local_date,
+                    "timestamp_utc": row.get("generated_at_utc"),
+                    "strike_c": values[0],
+                    "market_bucket_values": values,
+                    "market_prob": yes,
+                    "contract_label": label,
+                    "source": "polymarket_topology_child_market",
+                }
+            )
+    return output
+
+
+def _topology_index(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    output: dict[tuple[str, str], Mapping[str, Any]] = {}
     for row in rows:
         if not isinstance(row, Mapping):
             continue
         icao = str(row.get("icao") or "").strip().upper()
-        if icao:
-            output[icao] = row
+        local_date = str(row.get("local_date") or "").strip()
+        if icao and local_date:
+            output[(local_date, icao)] = row
     return output
 
 
@@ -368,21 +426,27 @@ def build_payload(
         day_state = {}
     target_date = local_date or _date_from_day_state(day_state)
     feature_rows = read_jsonl(feature_log_jsonl)
-    by_icao = _feature_index(feature_rows, target_date)
-    for row in _quote_enricher_rows(read_json(quote_enricher_json, {}), target_date):
-        by_icao[str(row["icao"])].append(row)
-    topology_by_icao = _topology_index(read_json(topology_json, {}))
+    by_date_icao = _feature_index_by_date(feature_rows)
+    quote_payload = read_json(quote_enricher_json, {})
+    topology_payload = read_json(topology_json, {})
+    topology_by_date_icao = _topology_index(topology_payload)
     for legacy_icao, canonical_icao in LEGACY_SUPPORT_ICAOS.items():
-        if canonical_icao in day_state or canonical_icao in by_icao:
-            by_icao.pop(legacy_icao, None)
-    all_icaos = sorted(set(day_state) | set(by_icao))
+        if canonical_icao in day_state:
+            for key in list(by_date_icao):
+                if key[1] == legacy_icao:
+                    by_date_icao.pop(key, None)
+    feature_icaos_for_target = {icao for (date, icao) in by_date_icao if date == target_date}
+    all_icaos = sorted(set(day_state) | feature_icaos_for_target)
     rows: list[dict[str, Any]] = []
     for icao in all_icaos:
         city_state = day_state.get(icao) if isinstance(day_state.get(icao), Mapping) else {}
-        city_rows = by_icao.get(icao, [])
+        city_local_date = str(city_state.get("date") or target_date)
+        city_rows = list(by_date_icao.get((city_local_date, icao), []))
+        city_rows.extend(row for row in _quote_enricher_rows(quote_payload, city_local_date) if row.get("icao") == icao)
+        city_rows.extend(row for row in _topology_quote_rows(topology_payload, city_local_date) if row.get("icao") == icao)
         snapshot = build_thermal_core_snapshot_from_rows(
             icao=icao,
-            local_date=target_date,
+            local_date=city_local_date,
             rows=city_rows,
             day_state_json=day_state_json,
         )
@@ -391,7 +455,7 @@ def build_payload(
         actual_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_day_max_c")), unit)
         current_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_current_c")), unit)
         source_grade, source_flags, qc = _source_info(city_state)
-        topology_row = topology_by_icao.get(icao, {})
+        topology_row = topology_by_date_icao.get((city_local_date, icao), {})
         topology_status = str(topology_row.get("topology_status") or "unknown")
         movement_status = _movement_status(snapshot, city_state)
         opportunity, issues, next_action = _opportunity_and_issues(
@@ -409,7 +473,7 @@ def build_payload(
         row = {
             "icao": icao,
             "city": _city_name_from_rows(city_rows, icao),
-            "local_date": target_date,
+            "local_date": city_local_date,
             "source_grade": source_grade,
             "source_flags": source_flags,
             "source_freshness_score": qc.get("freshness_score"),
