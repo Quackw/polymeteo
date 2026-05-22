@@ -21,6 +21,7 @@ from project_auto_trading_bot import (
 def live_config(tmp_path: Path, **kwargs) -> AutoBotConfig:
     kwargs.setdefault("live_kill_switch_path", tmp_path / "kill_switch")
     kwargs.setdefault("live_loss_streak_report_path", tmp_path / "micro_live_replay.json")
+    kwargs.setdefault("live_autopsy_report_path", tmp_path / "micro_live_replay.json")
     kwargs.setdefault("live_min_order_size_shares", 0.01)
     return AutoBotConfig(**kwargs)
 
