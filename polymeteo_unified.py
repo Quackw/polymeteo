@@ -14856,9 +14856,12 @@ def main():
         print("  ℹ️ Telegram listener disabled for this instance (collector/passive mode)")
     threading.Thread(target=init_startup_warmup, daemon=True).start()  # FAST STARTUP WARMUP
     threading.Thread(target=init_heavy_data,    daemon=True).start()  # BACKGROUND LOAD
-    if not SERVER_SAFE_COLLECTOR_ONLY:
+    telegram_output_enabled = telegram_outbound_enabled()
+    if not SERVER_SAFE_COLLECTOR_ONLY and telegram_output_enabled:
         threading.Thread(target=auto_summary,       daemon=True).start()
         threading.Thread(target=morning_briefing,   daemon=True).start()
+    elif not telegram_output_enabled:
+        print("  ℹ️ Telegram outbound disabled: auto summary and morning briefing not started")
     threading.Thread(target=model_refresher,    daemon=True).start()
     # threading.Thread(target=odds_refresher,     daemon=True).start()  # disabled: quotes not needed
     threading.Thread(target=midnight_resetter,  daemon=True).start()
@@ -14875,7 +14878,7 @@ def main():
     if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES and not SERVER_SAFE_COLLECTOR_ONLY:
         scan_cheap_no_markets()  # disabled for now
 
-    if not SERVER_SAFE_COLLECTOR_ONLY:
+    if not SERVER_SAFE_COLLECTOR_ONLY and telegram_output_enabled:
         send_reply_keyboard()   # постоянное меню внизу чата
     time.sleep(1)
 
