@@ -55,6 +55,7 @@ while true; do
     "$python_bin" scripts/post_peak_temporal_safety_audit.py
     "$python_bin" scripts/thermal_core_early_entry_audit.py
     "$python_bin" scripts/thermal_core_blocker_audit.py
+    "$python_bin" scripts/thermal_core_near_deal_watch.py
     "$python_bin" scripts/polymeteo_2_0_daily_shortlist.py
     "$python_bin" scripts/polymeteo_2_0_live_readiness.py
     "$python_bin" scripts/polymeteo_2_0_auto_trading_bot.py
