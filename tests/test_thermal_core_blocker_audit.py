@@ -176,6 +176,39 @@ def test_blocker_audit_counts_pre_peak_stall_shadow_rows(tmp_path: Path) -> None
     assert payload["rows"][0]["operator_action"] == "collect_pre_peak_stall_closeout"
 
 
+def test_blocker_audit_escalates_pre_peak_missing_token_as_urgent_fix(tmp_path: Path) -> None:
+    corridor_json = tmp_path / "corridor.json"
+    early_json = tmp_path / "early.json"
+    write_json(
+        corridor_json,
+        """
+        {
+          "rows": [
+            {
+              "icao": "ZUUU",
+              "city": "Chengdu",
+              "side": "NO",
+              "bucket_c": 31,
+              "thermal_core_label": "pre_peak_stall_upper_NO",
+              "thermal_core_corridor_decision": "block",
+              "thermal_core_corridor_score": 44,
+              "thermal_core_corridor_price": 0.32,
+              "opportunity_timing": "tradable_now",
+              "thermal_core_corridor_blockers": ["missing_side_token_id"]
+            }
+          ]
+        }
+        """,
+    )
+    write_json(early_json, '{"summary": {}}')
+
+    payload = build_payload(corridor_json=corridor_json, early_entry_json=early_json)
+
+    assert payload["rows"][0]["blocker_group"] == "mechanics_missing_token"
+    assert payload["rows"][0]["urgency"] == "urgent_fix"
+    assert payload["rows"][0]["operator_action"] == "fix_market_topology"
+
+
 def test_blocker_audit_writes_outputs(tmp_path: Path) -> None:
     corridor_json = tmp_path / "corridor.json"
     early_json = tmp_path / "early.json"

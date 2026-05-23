@@ -150,6 +150,11 @@ def urgency_for(row: Mapping[str, Any], group: str, price: Optional[float]) -> s
             return "near_miss"
         if group in {"mechanics_missing_token", "mechanics_missing_quote", "stale_actual_temperature"}:
             return "urgent_fix"
+    if label == "pre_peak_stall_upper_NO" and side == "NO":
+        if group in {"mechanics_missing_token", "mechanics_missing_quote", "stale_actual_temperature"}:
+            return "urgent_fix"
+        if group == "no_price_too_expensive" and price is not None and price <= 0.55:
+            return "near_miss"
     if group == "missed_repricing_too_late":
         return "tomorrow_earlier"
     if group in {"fast_warm_touch_exit_not_live", "confirmed_lag_shadow_not_live", "pre_peak_stall_shadow_not_live"}:

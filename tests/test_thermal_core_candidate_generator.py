@@ -286,7 +286,7 @@ def test_generator_keeps_forecast_conflict_pre_peak_candidate_in_shadow(tmp_path
                         "warm30_c_h": 0.0,
                         "warm60_c_h": 0.0,
                         "expected_remaining_gain_c": 0.4,
-                        "thermal_class": "slow_warm",
+                        "thermal_class": "source_conflict+slow_warm",
                         "thermal_points": 12,
                         "source_flags": ["taf_conflict", "nowcast_conflict"],
                         "metar_age_min": 7,
@@ -304,6 +304,8 @@ def test_generator_keeps_forecast_conflict_pre_peak_candidate_in_shadow(tmp_path
     assert row["thermal_core_label"] == "pre_peak_stall_upper_NO"
     assert row["side"] == "NO"
     assert row["thermal_core_source_bridge_warnings"] == ["forecast_conflict"]
+    assert "source_conflict" not in row["thermal_core_class"]
+    assert "forecast_conflict" in row["thermal_core_class"]
     assert row["scanner_live_eligible"] is False
     assert row["thermal_core_expected_remaining_gain_c"] == 0.4
 

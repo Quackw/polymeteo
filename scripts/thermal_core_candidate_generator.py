@@ -305,6 +305,9 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
         if not icao or not local_date or bucket is None or yes is None:
             continue
         snapshot = snapshot_from_source_opportunity(row)
+        if "forecast_conflict" in issues and "source_conflict" not in issues:
+            thermal_class = str(snapshot.get("thermal_core_class") or "")
+            snapshot["thermal_core_class"] = thermal_class.replace("source_conflict", "forecast_conflict")
         source_row = {
             "icao": icao,
             "city": row.get("city"),
