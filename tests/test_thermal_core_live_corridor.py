@@ -336,7 +336,11 @@ def test_confirmed_bucket_lag_is_shadow_priority_not_live(tmp_path: Path) -> Non
         encoding="utf-8",
     )
 
-    payload = build_payload(input_json=input_json, models_stale=False)
+    payload = build_payload(
+        input_json=input_json,
+        models_stale=False,
+        generated_at_utc="2026-05-23T12:00:00+00:00",
+    )
 
     assert payload["summary"]["pass_shadow_corridor"] == 1
     assert payload["rows"][0]["thermal_core_corridor_permission"] == "shadow_priority"
@@ -376,7 +380,11 @@ def test_confirmed_bucket_lag_can_pass_repricing_shadow_corridor_not_live(tmp_pa
         encoding="utf-8",
     )
 
-    payload = build_payload(input_json=input_json, models_stale=False)
+    payload = build_payload(
+        input_json=input_json,
+        models_stale=False,
+        generated_at_utc="2026-05-23T12:00:00+00:00",
+    )
 
     assert payload["summary"]["pass_live_corridor"] == 0
     assert payload["summary"]["pass_shadow_corridor"] == 1
@@ -457,7 +465,11 @@ def test_pre_peak_stall_upper_no_is_shadow_corridor_not_live(tmp_path: Path) -> 
         encoding="utf-8",
     )
 
-    payload = build_payload(input_json=input_json, models_stale=False)
+    payload = build_payload(
+        input_json=input_json,
+        models_stale=False,
+        generated_at_utc="2026-05-23T12:00:00+00:00",
+    )
 
     assert payload["summary"]["pass_live_corridor"] == 0
     assert payload["summary"]["pass_shadow_corridor"] == 1

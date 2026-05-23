@@ -38,6 +38,22 @@ PAPER_STATE_JSON = data_file("thermal_core_paper_order_simulator_state.json")
 DEFAULT_STAKE_USD = 1.0
 MIN_SHARES = 5.0
 DEFAULT_JOURNAL_MIN_INTERVAL_MIN = 15.0
+PAPER_ORDER_RULES = {
+    "post_peak_upper_NO": {
+        "decision": "pass_live_corridor",
+        "permission": "live_micro_candidate",
+        "paper_trade_mode": "live_rehearsal",
+        "would_place_live_if_enabled": True,
+        "promotion_required_before_live": False,
+    },
+    "pre_peak_stall_upper_NO": {
+        "decision": "pass_shadow_corridor",
+        "permission": "shadow_pre_peak_stall",
+        "paper_trade_mode": "pre_peak_stall_shadow_probe",
+        "would_place_live_if_enabled": False,
+        "promotion_required_before_live": True,
+    },
+}
 
 
 def now_utc() -> str:
@@ -191,9 +207,13 @@ def simulated_order_from_row(
     generated_at_utc: str,
     stake_usd: float = DEFAULT_STAKE_USD,
 ) -> Optional[Dict[str, Any]]:
-    if str(row.get("thermal_core_corridor_decision") or "") != "pass_live_corridor":
+    label = str(row.get("thermal_core_label") or "")
+    rule = PAPER_ORDER_RULES.get(label)
+    if not rule:
         return None
-    if str(row.get("thermal_core_label") or "") != "post_peak_upper_NO":
+    if str(row.get("thermal_core_corridor_decision") or "") != str(rule["decision"]):
+        return None
+    if str(row.get("thermal_core_corridor_permission") or "") != str(rule["permission"]):
         return None
     side = normalize_side(row.get("side"))
     price = side_price(row)
@@ -211,7 +231,9 @@ def simulated_order_from_row(
         "real_polymarket_order_sent": False,
         "paper_execution": True,
         "execution_logged_only": True,
-        "would_place_live_if_enabled": True,
+        "paper_trade_mode": rule["paper_trade_mode"],
+        "would_place_live_if_enabled": bool(rule["would_place_live_if_enabled"]),
+        "promotion_required_before_live": bool(rule["promotion_required_before_live"]),
         "order_type": "limit",
         "stake_usd": simulated_stake,
         "base_stake_usd": round(float(stake_usd), 4),
@@ -249,7 +271,13 @@ def journal_row_from_corridor(row: Mapping[str, Any], *, generated_at_utc: str) 
     price = side_price(row)
     decision = str(row.get("thermal_core_corridor_decision") or "unknown")
     permission = str(row.get("thermal_core_corridor_permission") or "unknown")
-    would_place_live = decision == "pass_live_corridor" and str(row.get("thermal_core_label") or "") == "post_peak_upper_NO"
+    label = str(row.get("thermal_core_label") or "")
+    rule = PAPER_ORDER_RULES.get(label) or {}
+    would_place_live = (
+        decision == str(rule.get("decision"))
+        and permission == str(rule.get("permission"))
+        and bool(rule.get("would_place_live_if_enabled"))
+    )
     return {
         "schema_version": 1,
         "timestamp_utc": generated_at_utc,
@@ -258,6 +286,8 @@ def journal_row_from_corridor(row: Mapping[str, Any], *, generated_at_utc: str) 
         "mode": "thermal_core_decision_journal",
         "real_polymarket_order_sent": False,
         "would_place_live_if_enabled": would_place_live,
+        "paper_trade_mode": rule.get("paper_trade_mode"),
+        "promotion_required_before_live": bool(rule.get("promotion_required_before_live", False)),
         "decision": decision,
         "permission": permission,
         "side": normalize_side(row.get("side")),
@@ -408,6 +438,8 @@ def build_payload(
 
     decisions = Counter(str(row.get("decision") or "unknown") for row in all_journal_rows)
     labels = Counter(str(row.get("thermal_core_label") or "unknown") for row in all_journal_rows)
+    simulated_labels = Counter(str(row.get("thermal_core_label") or "unknown") for row in simulated_orders)
+    simulated_modes = Counter(str(row.get("paper_trade_mode") or "unknown") for row in simulated_orders)
     covered_icaos = {str(row.get("icao") or "").upper() for row in all_journal_rows if row.get("icao")}
     runtime_icaos = {str(row.get("icao") or "").upper() for row in audit_rows if row.get("icao")}
     cities_with_live = sorted({str(row.get("icao") or "") for row in simulated_orders if row.get("icao")})
@@ -424,9 +456,12 @@ def build_payload(
         "simulated_orders_new": len(simulated_orders),
         "simulated_orders_duplicate": len(duplicate_orders),
         "would_place_live_if_enabled": sum(1 for row in all_journal_rows if row.get("would_place_live_if_enabled")),
+        "promotion_required_before_live": sum(1 for row in simulated_orders if row.get("promotion_required_before_live")),
         "cities_with_new_simulated_orders": len(cities_with_live),
         "by_decision": dict(decisions),
         "by_label": dict(labels),
+        "simulated_orders_by_label": dict(simulated_labels),
+        "simulated_orders_by_mode": dict(simulated_modes),
     }
     return {
         "schema_version": 1,
@@ -470,8 +505,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Source rows: **{summary.get('source_rows')}**",
         f"- Would place live if enabled: **{summary.get('would_place_live_if_enabled')}**",
         f"- New simulated orders: **{summary.get('simulated_orders_new')}**",
+        f"- Shadow probes needing promotion proof: **{summary.get('promotion_required_before_live')}**",
         f"- Duplicate simulated orders skipped: **{summary.get('simulated_orders_duplicate')}**",
         f"- Journal rows appended this run: **{summary.get('journal_rows_appended')}**",
+        f"- Simulated order classes: `{summary.get('simulated_orders_by_label')}`",
         f"- Decisions: `{summary.get('by_decision')}`",
         f"- Classes: `{summary.get('by_label')}`",
         "",
