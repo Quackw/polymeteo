@@ -38,6 +38,7 @@ THERMAL_LIVE_REVIEW_JSON = ANALYSIS_DIR / "thermal_core_live_review.json"
 SHADOW_FIREHOSE_JSONL = data_file("shadow_learning_firehose.jsonl")
 NO_AVOID_CLOSEOUT_JSON = ANALYSIS_DIR / "polymeteo_2_0_no_avoid_closeout.json"
 SOURCE_CLOSEOUT_AUDIT_JSONL = data_file("source_closeout_audit.jsonl")
+DAY_MAX_REGRESSION_AUDIT_JSONL = data_file("day_max_regression_audit.jsonl")
 
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_closeout_monitor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_closeout_monitor.md"
@@ -398,12 +399,62 @@ def load_source_closeout_audit_facts(path: Path = SOURCE_CLOSEOUT_AUDIT_JSONL) -
     return facts
 
 
+def load_day_max_regression_audit_facts(
+    path: Path = DAY_MAX_REGRESSION_AUDIT_JSONL,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    facts: dict[tuple[str, str], dict[str, Any]] = {}
+    counts: Counter[tuple[str, str]] = Counter()
+    latest_ts: dict[tuple[str, str], str] = {}
+    latest_time_local: dict[tuple[str, str], str] = {}
+    max_values: dict[tuple[str, str], float] = {}
+
+    for row in iter_jsonl(path):
+        icao = normalize_icao(row.get("icao"))
+        local_date = str(row.get("date") or row.get("date_local") or row.get("local_date") or "").strip()
+        actual_max = safe_float(row.get("saved_max"))
+        if actual_max is None:
+            actual_max = safe_float(row.get("candidate_max"))
+        if not icao or not local_date or actual_max is None:
+            continue
+
+        key = (icao, local_date)
+        counts[key] += 1
+        timestamp = str(row.get("timestamp_utc") or "")
+        if key not in latest_ts or timestamp >= latest_ts[key]:
+            latest_ts[key] = timestamp
+            latest_time_local[key] = str(row.get("saved_time_local") or "")
+        if key not in max_values or float(actual_max) > max_values[key]:
+            max_values[key] = float(actual_max)
+
+    for key, actual_max in max_values.items():
+        icao, local_date = key
+        facts[key] = {
+            "icao": icao,
+            "source_icao": icao,
+            "local_date": local_date,
+            "actual_max_c": actual_max,
+            "actual_bucket_c": None,
+            "obs_count": counts[key],
+            "regime": "",
+            "source": str(path),
+            "source_layer": "day_max_regression_audit_fallback",
+            "timestamp_utc": latest_ts.get(key, ""),
+            "day_max_time_local": latest_time_local.get(key, ""),
+            "closeout_mode": True,
+            "verification_quality_grade": "C",
+        }
+    return facts
+
+
 def load_thermal_closeout_facts() -> dict[tuple[str, str], Mapping[str, Any]]:
     facts = load_closeout_review_facts()
     # The warming-speed daily CSV may lag the latest intraday closeout audit by
     # one or two days.  The source closeout audit is read-only, finalized, and
     # already records the day max used by the runtime truth-path guard, so it is
     # a better closeout source for yesterday's thermal-core lessons.
+    fallback_facts = load_day_max_regression_audit_facts()
+    for key, fact in fallback_facts.items():
+        facts.setdefault(key, fact)
     facts.update(load_source_closeout_audit_facts())
     return facts
 

@@ -22,18 +22,23 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from project_paths import BASE_DIR
+from project_paths import BASE_DIR, data_file
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 MICRO_LIVE_REPLAY_JSON = ANALYSIS_DIR / "polymeteo_2_0_micro_live_replay.json"
 WARMING_DAILY_CSV = ANALYSIS_DIR / "polymeteo_2_0_warming_speed_daily.csv"
 DAY_STATE_JSON = BASE_DIR / "data" / "day_state.json"
+SOURCE_CLOSEOUT_AUDIT_JSONL = data_file("source_closeout_audit.jsonl")
+DAY_MAX_REGRESSION_AUDIT_JSONL = data_file("day_max_regression_audit.jsonl")
 OUTPUT_JSON = ANALYSIS_DIR / "micro_live_closeout_resolver.json"
 OUTPUT_MD = ANALYSIS_DIR / "micro_live_closeout_resolver.md"
 OPEN_OUTCOMES = {"pending", "missing_closeout"}
 WIN_OUTCOMES = {"NO_win", "YES_win"}
 LOSS_OUTCOMES = {"NO_lose", "YES_lose"}
+ICAO_ALIASES = {
+    "LFPG": "LFPB",
+}
 
 
 def now_utc() -> str:
@@ -53,6 +58,32 @@ def safe_float(value: Any) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return parsed if math.isfinite(parsed) else None
+
+
+def normalize_icao(value: Any) -> str:
+    code = str(value or "").strip().upper()
+    return ICAO_ALIASES.get(code, code)
+
+
+def iter_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    if not path.exists():
+        return rows
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(row, dict):
+                    rows.append(row)
+    except OSError:
+        return rows
+    return rows
 
 
 def parse_date(value: Any) -> Optional[date]:
@@ -102,7 +133,7 @@ def load_day_state_facts(path: Path = DAY_STATE_JSON) -> Dict[Tuple[str, str], D
     for icao_raw, row in payload.items():
         if not isinstance(row, Mapping):
             continue
-        icao = str(icao_raw or row.get("icao") or "").strip().upper()
+        icao = normalize_icao(icao_raw or row.get("icao"))
         local_date = str(row.get("date") or row.get("local_date") or "").strip()
         actual_max = safe_float(row.get("day_max"))
         if not icao or not local_date or actual_max is None:
@@ -125,13 +156,97 @@ def load_day_state_facts(path: Path = DAY_STATE_JSON) -> Dict[Tuple[str, str], D
     return facts
 
 
+def load_source_closeout_audit_facts(path: Path = SOURCE_CLOSEOUT_AUDIT_JSONL) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    facts: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    latest_ts: Dict[Tuple[str, str], str] = {}
+    for row in iter_jsonl(path):
+        if str(row.get("audit_status") or "").strip() != "finalized":
+            continue
+        if row.get("has_day_max") is False:
+            continue
+        icao = normalize_icao(row.get("icao"))
+        local_date = str(row.get("date_local") or row.get("local_date") or "").strip()
+        actual_max = safe_float(row.get("day_max"))
+        if not icao or not local_date or actual_max is None:
+            continue
+        key = (icao, local_date)
+        timestamp = str(row.get("timestamp_utc") or "")
+        if key in latest_ts and timestamp < latest_ts[key]:
+            continue
+        latest_ts[key] = timestamp
+        facts[key] = {
+            "icao": icao,
+            "source_icao": str(row.get("icao") or "").strip().upper(),
+            "local_date": local_date,
+            "actual_max_c": actual_max,
+            "actual_bucket_c": bucket_round(actual_max),
+            "obs_count": None,
+            "regime": row.get("day_state") or "",
+            "source": str(path),
+            "source_layer": "source_closeout_audit",
+            "timestamp_utc": timestamp,
+            "closeout_mode": bool(row.get("closeout_mode")),
+            "verification_quality_grade": row.get("verification_quality_grade"),
+        }
+    return facts
+
+
+def load_day_max_regression_audit_facts(path: Path = DAY_MAX_REGRESSION_AUDIT_JSONL) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    facts: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    counts: Counter[Tuple[str, str]] = Counter()
+    latest_ts: Dict[Tuple[str, str], str] = {}
+    latest_time_local: Dict[Tuple[str, str], str] = {}
+    max_values: Dict[Tuple[str, str], float] = {}
+
+    for row in iter_jsonl(path):
+        icao = normalize_icao(row.get("icao"))
+        local_date = str(row.get("date") or row.get("date_local") or row.get("local_date") or "").strip()
+        actual_max = safe_float(row.get("saved_max"))
+        if actual_max is None:
+            actual_max = safe_float(row.get("candidate_max"))
+        if not icao or not local_date or actual_max is None:
+            continue
+        key = (icao, local_date)
+        counts[key] += 1
+        timestamp = str(row.get("timestamp_utc") or "")
+        if key not in latest_ts or timestamp >= latest_ts[key]:
+            latest_ts[key] = timestamp
+            latest_time_local[key] = str(row.get("saved_time_local") or "")
+        if key not in max_values or actual_max > max_values[key]:
+            max_values[key] = float(actual_max)
+
+    for key, actual_max in max_values.items():
+        icao, local_date = key
+        facts[key] = {
+            "icao": icao,
+            "source_icao": icao,
+            "local_date": local_date,
+            "actual_max_c": actual_max,
+            "actual_bucket_c": bucket_round(actual_max),
+            "obs_count": counts[key],
+            "regime": "",
+            "source": str(path),
+            "source_layer": "day_max_regression_audit_fallback",
+            "timestamp_utc": latest_ts.get(key, ""),
+            "day_max_time_local": latest_time_local.get(key, ""),
+            "closeout_mode": True,
+            "verification_quality_grade": "C",
+        }
+    return facts
+
+
 def load_closeout_review_facts(
     daily_fact_csv: Path = WARMING_DAILY_CSV,
     day_state_json: Path = DAY_STATE_JSON,
+    source_closeout_jsonl: Path = SOURCE_CLOSEOUT_AUDIT_JSONL,
+    day_max_regression_jsonl: Path = DAY_MAX_REGRESSION_AUDIT_JSONL,
 ) -> Dict[Tuple[str, str], Dict[str, Any]]:
     facts = load_daily_facts(daily_fact_csv)
     for key, row in load_day_state_facts(day_state_json).items():
         facts.setdefault(key, row)
+    for key, row in load_day_max_regression_audit_facts(day_max_regression_jsonl).items():
+        facts.setdefault(key, row)
+    facts.update(load_source_closeout_audit_facts(source_closeout_jsonl))
     return facts
 
 
@@ -151,7 +266,7 @@ def resolve_entry(
     *,
     reference_date: Optional[date] = None,
 ) -> Dict[str, Any]:
-    icao = str(row.get("icao") or "").strip().upper()
+    icao = normalize_icao(row.get("icao"))
     local_date = str(row.get("local_date") or "").strip()
     side = str(row.get("side") or "").strip().upper()
     current_outcome = str(row.get("micro_outcome") or "")
@@ -182,6 +297,8 @@ def resolve_entry(
 
     bucket = bucket_round(row.get("bucket_c"))
     actual_bucket = safe_float(fact.get("actual_bucket_c"))
+    if actual_bucket is None:
+        actual_bucket = bucket_round(fact.get("actual_max_c"))
     price = safe_float(base.get("price")) or 0.0
     stake = safe_float(base.get("stake_usd")) or 1.0
     if bucket is None or actual_bucket is None or side not in {"YES", "NO"}:
@@ -209,11 +326,18 @@ def build_payload(
     *,
     daily_fact_csv: Path = WARMING_DAILY_CSV,
     day_state_json: Path = DAY_STATE_JSON,
+    source_closeout_jsonl: Path = SOURCE_CLOSEOUT_AUDIT_JSONL,
+    day_max_regression_jsonl: Path = DAY_MAX_REGRESSION_AUDIT_JSONL,
     reference_date: Optional[date] = None,
     generated_at_utc: Optional[str] = None,
 ) -> Dict[str, Any]:
     rows = [row for row in replay_payload.get("rows", []) if isinstance(row, Mapping)]
-    facts = load_closeout_review_facts(daily_fact_csv, day_state_json)
+    facts = load_closeout_review_facts(
+        daily_fact_csv,
+        day_state_json,
+        source_closeout_jsonl,
+        day_max_regression_jsonl,
+    )
     resolved_rows = [resolve_entry(row, facts, reference_date=reference_date) for row in rows]
     exposure_keys = [
         (
@@ -253,6 +377,8 @@ def build_payload(
             "micro_live_replay": str(MICRO_LIVE_REPLAY_JSON),
             "daily_fact_csv": str(daily_fact_csv),
             "day_state_json": str(day_state_json),
+            "source_closeout_audit_jsonl": str(source_closeout_jsonl),
+            "day_max_regression_audit_jsonl": str(day_max_regression_jsonl),
         },
         "summary": {
             "entries": len(rows),

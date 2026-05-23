@@ -116,6 +116,8 @@ def test_resolver_falls_back_to_day_state_when_daily_csv_missing(tmp_path: Path)
         },
         daily_fact_csv=missing_daily,
         day_state_json=day_state,
+        source_closeout_jsonl=tmp_path / "missing_source_closeout.jsonl",
+        day_max_regression_jsonl=tmp_path / "missing_day_max_regression.jsonl",
         reference_date=date(2026, 5, 21),
         generated_at_utc="2026-05-21T00:00:00+00:00",
     )
@@ -124,6 +126,77 @@ def test_resolver_falls_back_to_day_state_when_daily_csv_missing(tmp_path: Path)
     row = payload["resolved_rows"][0]
     assert row["resolved_micro_outcome"] == "NO_lose"
     assert row["fact"]["source"] == str(day_state)
+
+
+def test_resolver_uses_source_closeout_and_regression_fallback(tmp_path: Path) -> None:
+    missing_daily = tmp_path / "missing.csv"
+    missing_day_state = tmp_path / "missing_day_state.json"
+    source_closeout = tmp_path / "source_closeout.jsonl"
+    regression = tmp_path / "day_max_regression.jsonl"
+    source_closeout.write_text(
+        json.dumps(
+            {
+                "audit_status": "finalized",
+                "icao": "LFPG",
+                "date_local": "2026-05-20",
+                "has_day_max": True,
+                "day_max": 20.4,
+                "timestamp_utc": "2026-05-20T22:00:00+00:00",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    regression.write_text(
+        json.dumps(
+            {
+                "icao": "NZWN",
+                "date": "2026-05-20",
+                "saved_max": 14.6,
+                "timestamp_utc": "2026-05-20T23:00:00+00:00",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        {
+            "rows": [
+                {
+                    "bucket_c": 20,
+                    "city": "Paris",
+                    "icao": "LFPB",
+                    "local_date": "2026-05-20",
+                    "micro_outcome": "pending",
+                    "price": 0.20,
+                    "side": "YES",
+                },
+                {
+                    "bucket_c": 15,
+                    "city": "Wellington",
+                    "icao": "NZWN",
+                    "local_date": "2026-05-20",
+                    "micro_outcome": "pending",
+                    "price": 0.30,
+                    "side": "NO",
+                },
+            ]
+        },
+        daily_fact_csv=missing_daily,
+        day_state_json=missing_day_state,
+        source_closeout_jsonl=source_closeout,
+        day_max_regression_jsonl=regression,
+        reference_date=date(2026, 5, 21),
+        generated_at_utc="2026-05-21T00:00:00+00:00",
+    )
+
+    assert payload["summary"]["resolved_from_local_daily_fact"] == 2
+    by_icao = {row["icao"]: row for row in payload["resolved_rows"]}
+    assert by_icao["LFPB"]["resolved_micro_outcome"] == "YES_win"
+    assert by_icao["LFPB"]["fact"]["source_layer"] == "source_closeout_audit"
+    assert by_icao["NZWN"]["resolved_micro_outcome"] == "NO_lose"
+    assert by_icao["NZWN"]["fact"]["source_layer"] == "day_max_regression_audit_fallback"
 
 
 def test_run_resolver_writes_reports(tmp_path: Path) -> None:

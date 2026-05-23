@@ -6,6 +6,7 @@ from pathlib import Path
 from scripts.thermal_core_closeout_monitor import (
     build_monitor,
     collect_candidate_rows,
+    load_day_max_regression_audit_facts,
     load_source_closeout_audit_facts,
 )
 
@@ -177,3 +178,25 @@ def test_load_source_closeout_audit_facts_reads_finalized_day_max(tmp_path: Path
     assert facts[("EFHK", "2026-05-21")]["actual_max_c"] == 18.0
     assert facts[("LFPB", "2026-05-21")]["actual_max_c"] == 20.0
     assert facts[("LFPB", "2026-05-21")]["source_icao"] == "LFPG"
+
+
+def test_load_day_max_regression_audit_facts_uses_max_saved_value(tmp_path: Path) -> None:
+    path = tmp_path / "day_max_regression_audit.jsonl"
+    path.write_text(
+        "\n".join(
+            [
+                '{"timestamp_utc":"2026-05-22T10:00:00+00:00","icao":"EDDM","date":"2026-05-22","saved_max":23.0,"saved_time_local":"12:00"}',
+                '{"timestamp_utc":"2026-05-22T14:00:00+00:00","icao":"EDDM","date":"2026-05-22","saved_max":24.0,"saved_time_local":"16:00"}',
+                '{"timestamp_utc":"2026-05-22T15:00:00+00:00","icao":"LFPG","date":"2026-05-22","candidate_max":29.0,"saved_time_local":"17:00"}',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    facts = load_day_max_regression_audit_facts(path)
+
+    assert facts[("EDDM", "2026-05-22")]["actual_max_c"] == 24.0
+    assert facts[("EDDM", "2026-05-22")]["obs_count"] == 2
+    assert facts[("LFPB", "2026-05-22")]["actual_max_c"] == 29.0
+    assert facts[("LFPB", "2026-05-22")]["source_layer"] == "day_max_regression_audit_fallback"
