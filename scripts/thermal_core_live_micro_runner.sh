@@ -57,6 +57,7 @@ while true; do
     "$python_bin" scripts/polymeteo_2_0_daily_shortlist.py
     "$python_bin" scripts/polymeteo_2_0_live_readiness.py
     "$python_bin" scripts/polymeteo_2_0_auto_trading_bot.py
+    "$python_bin" scripts/thermal_core_live_bridge_audit.py
     "$python_bin" scripts/polymeteo_2_0_live_fill_alert_watcher.py
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
   } >> logs/thermal_core_live_micro_runner.log 2>&1
