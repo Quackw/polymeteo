@@ -1,6 +1,6 @@
 # 05 Documentation
 
-- Documentation files found: `65`
+- Documentation files found: `66`
 - Missing local markdown/file references: `0`
 
 ## Docs Inventory
@@ -25,6 +25,7 @@
 - `docs/BUSAN_RKPK_CITY_PASSPORT.md` — 3394 bytes — Busan / RKPK City Passport
 - `docs/CITY_ONBOARDING_TEMPLATE.md` — 12652 bytes — Universal City Onboarding Template
 - `docs/DEPLOYMENT_CLEANUP_REPORT.md` — 2919 bytes — Deployment Cleanup Report
+- `docs/EDGE_RADAR_STRATEGY_PLAN.md` — 5130 bytes — EDGE RADAR: план расширения стратегий
 - `docs/EXTERNAL_WORKSPACE_POLICY.md` — 2219 bytes — External Workspace Policy
 - `docs/GITHUB_MAIN_SYNC_RUNTIME_HYGIENE_TZ.md` — 1157 bytes — GitHub Main Sync & Runtime Hygiene Pack
 - `docs/INTRADAY_MARKET_CASES.md` — 3003 bytes — Intraday Market Cases

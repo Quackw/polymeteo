@@ -26,10 +26,14 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 MATURITY_JSON = ANALYSIS_DIR / "city_maturity_report.json"
 TRUST_RADAR_JSON = ANALYSIS_DIR / "polymeteo_2_0_city_trust_radar.json"
 MICRO_LIVE_REPLAY_JSON = ANALYSIS_DIR / "polymeteo_2_0_micro_live_replay.json"
+SOURCE_THERMAL_CSV = ANALYSIS_DIR / "source_thermal_movement_audit.csv"
 OUTPUT_JSON = ANALYSIS_DIR / "city_promotion_review.json"
 OUTPUT_CSV = ANALYSIS_DIR / "city_promotion_review.csv"
 OUTPUT_MD = ANALYSIS_DIR / "city_promotion_review.md"
 FOCUS_PROMOTION_ICAOS = ("HKO", "KAUS", "KDAL", "KLAX", "KLGA", "KSEA", "LIMC", "NZWN", "RKPK", "RKSI", "ZGSZ")
+ICAO_ALIASES = {
+    "LFPG": "LFPB",
+}
 
 CSV_FIELDS = [
     "icao",
@@ -59,6 +63,21 @@ def read_json(path: Path, default: Any) -> Any:
         return default
 
 
+def normalize_icao(value: Any) -> str:
+    code = str(value or "").strip().upper()
+    return ICAO_ALIASES.get(code, code)
+
+
+def read_csv(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    try:
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            return [dict(row) for row in csv.DictReader(handle)]
+    except OSError:
+        return []
+
+
 def rows_by_icao(payload: Any) -> Dict[str, Mapping[str, Any]]:
     rows = payload.get("rows") if isinstance(payload, Mapping) else []
     output: Dict[str, Mapping[str, Any]] = {}
@@ -67,7 +86,7 @@ def rows_by_icao(payload: Any) -> Dict[str, Mapping[str, Any]]:
     for row in rows:
         if not isinstance(row, Mapping):
             continue
-        icao = str(row.get("icao") or "").strip().upper()
+        icao = normalize_icao(row.get("icao"))
         if icao:
             output[icao] = row
     return output
@@ -124,7 +143,7 @@ def review_city(
     trust: Mapping[str, Any],
     live_city: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    icao = str(maturity.get("icao") or "").strip().upper()
+    icao = normalize_icao(maturity.get("icao"))
     city = str(maturity.get("name") or maturity.get("city") or icao)
     stage = str(maturity.get("maturity_stage") or "")
     readiness = str(maturity.get("trade_readiness") or "")
@@ -204,13 +223,34 @@ def review_city(
     }
 
 
+def source_scan_shadow_maturity_rows(path: Path = SOURCE_THERMAL_CSV) -> Dict[str, Mapping[str, Any]]:
+    rows: Dict[str, Mapping[str, Any]] = {}
+    for row in read_csv(path):
+        icao = normalize_icao(row.get("icao"))
+        if not icao:
+            continue
+        rows[icao] = {
+            "icao": icao,
+            "city": row.get("city") or icao,
+            "maturity_stage": "shadow_collecting_forward",
+            "trade_readiness": "shadow_only_source_scan",
+            "forward_snapshot_days": 0,
+            "remaining_forward_days": 7,
+            "next_action": "Keep source/market scans in shadow until maturity report has enough forward days and closeout proof.",
+        }
+    return rows
+
+
 def build_review_rows(
     *,
     maturity_json: Path = MATURITY_JSON,
     trust_json: Path = TRUST_RADAR_JSON,
     micro_live_json: Path = MICRO_LIVE_REPLAY_JSON,
+    source_thermal_csv: Path = SOURCE_THERMAL_CSV,
 ) -> list[Dict[str, Any]]:
     maturity_rows = rows_by_icao(read_json(maturity_json, {}))
+    for icao, row in source_scan_shadow_maturity_rows(source_thermal_csv).items():
+        maturity_rows.setdefault(icao, row)
     trust_rows = rows_by_icao(read_json(trust_json, {}))
     live_rows = real_live_by_city(read_json(micro_live_json, {}))
     rows = [

@@ -1,11 +1,11 @@
 # 02 Code Health
 
-- Python files tracked: `690`
+- Python files tracked: `791`
 - Critical files checked: `polymeteo_unified.py, project_config.py, project_paths.py, project_runtime.py, night_runner.py`
-- TODO/FIXME/HACK/XXX hits: `42`
+- TODO/FIXME/HACK/XXX hits: `46`
 - Missing local import candidates: `0`
-- Environment variables used in code: `50`
-- Environment variables missing from `.env.example`: `29`
+- Environment variables used in code: `52`
+- Environment variables missing from `.env.example`: `31`
 
 ## Critical File Importability
 
@@ -54,11 +54,15 @@
 - `scripts/build_seattle_readiness.py:281` — `"status": "DONE" if MARKET_REFRESH_PATH.exists() else "TODO",`
 - `scripts/build_seattle_readiness.py:287` — `"status": "DONE" if WU_WEB_PROBE_PATH.exists() else "TODO",`
 - `scripts/build_seattle_readiness.py:293` — `"status": "SEEDED" if journal_entries else "TODO",`
+- `scripts/build_shenzhen_readiness.py:299` — `"status": "DONE" if DAILY_PATH.exists() else "TODO",`
+- `scripts/build_shenzhen_readiness.py:305` — `"status": "DONE" if MARKET_REFRESH_PATH.exists() else "TODO",`
+- `scripts/build_shenzhen_readiness.py:311` — `"status": "DONE" if WU_WEB_PROBE_PATH.exists() else "TODO",`
+- `scripts/build_shenzhen_readiness.py:317` — `"status": "SEEDED" if journal_entries else "TODO",`
 - `scripts/build_wellington_readiness.py:343` — `probe_status = "DONE_WU_WEB" if wu_web_probe.get("status") == "WU_WEB_MARKET_ALIGNED" else "TODO"`
 - `scripts/build_wellington_readiness.py:350` — `journal_status = "SEEDED" if journal_entries else "TODO"`
-- `scripts/full_project_audit.py:322` — `if re.search(r"\b(TODO|FIXME|HACK|XXX)\b", line, flags=re.IGNORECASE):`
-- `scripts/full_project_audit.py:368` — `f"- TODO/FIXME/HACK/XXX hits: `{len(todo_hits)}`",`
-- `scripts/full_project_audit.py:382` — `lines.extend(["", "## TODO / FIXME / HACK / XXX", ""])`
+- `scripts/full_project_audit.py:323` — `if re.search(r"\b(TODO|FIXME|HACK|XXX)\b", line, flags=re.IGNORECASE):`
+- `scripts/full_project_audit.py:369` — `f"- TODO/FIXME/HACK/XXX hits: `{len(todo_hits)}`",`
+- `scripts/full_project_audit.py:383` — `lines.extend(["", "## TODO / FIXME / HACK / XXX", ""])`
 
 ## Missing Local Imports
 
@@ -89,6 +93,8 @@ Missing from `.env.example`:
 - `POLYMETEO_RETENTION_DAYS`
 - `POLYMETEO_RETENTION_DELETE`
 - `POLYMETEO_RUNTIME_DIR`
+- `POLYMETEO_SAFE_PREVIEW_REFRESH_EVERY_CITIES`
+- `POLYMETEO_TELEGRAM_OUTBOUND_ENABLED`
 - `POLYMETEO_USER_TIMEZONE`
 - `RUN_DATE`
 - `SOURCE_PREFLIGHT_LIVE_PROBE`
@@ -158,11 +164,11 @@ Documented but not statically detected in code:
 
 ## Monitoring Freshness
 
-- `monitoring/summary.md`: `fresh` — age=36s size=459
-- `monitoring/live_status.csv`: `fresh` — age=36s size=1020
-- `monitoring/live_status.json`: `fresh` — age=36s size=3468
-- `monitoring/nightly_status.csv`: `old` — age=16975s size=268
-- `monitoring/nightly_status.json`: `old` — age=16975s size=360
+- `monitoring/summary.md`: `fresh` — age=16s size=484
+- `monitoring/live_status.csv`: `fresh` — age=16s size=918
+- `monitoring/live_status.json`: `fresh` — age=16s size=3363
+- `monitoring/nightly_status.csv`: `old` — age=25629s size=268
+- `monitoring/nightly_status.json`: `old` — age=25629s size=360
 
 ### monitoring/summary.md excerpt
 
@@ -172,10 +178,10 @@ Documented but not statically detected in code:
 ## Live contour
 - Status: **OK**.
 - METAR pipeline: `fresh` / `healthy` / `noaa_primary`.
-- Non-critical source issues: `1`.
-- Preview gate: allow `0`, review `2`, blocked `22`.
-- Recent log pressure: errors 15m `3`, tracebacks 60m `0`, nameerrors 60m `0`.
-- Reasons: error_lines_15m=3.
+- Non-critical source issues: `2`.
+- Preview gate: allow `0`, review `5`, blocked `19`.
+- Recent log pressure: errors 15m `0`, tracebacks 60m `0`, nameerrors 60m `0`.
+- Reasons: non_critical_source_issues=satellite, odds.
 
 ## Nightly contour
 - Status: **OK**.
@@ -187,33 +193,33 @@ Documented but not statically detected in code:
 
 ## Import Hotspots
 
-- `pathlib` imported in `466` files
-- `__future__` imported in `417` files
-- `typing` imported in `369` files
-- `datetime` imported in `348` files
-- `json` imported in `320` files
-- `sys` imported in `270` files
-- `scripts` imported in `220` files
-- `csv` imported in `219` files
-- `project_paths` imported in `201` files
-- `unittest` imported in `199` files
-- `argparse` imported in `141` files
-- `collections` imported in `128` files
-- `math` imported in `122` files
+- `pathlib` imported in `542` files
+- `__future__` imported in `503` files
+- `typing` imported in `423` files
+- `datetime` imported in `408` files
+- `json` imported in `393` files
+- `sys` imported in `320` files
+- `scripts` imported in `279` files
+- `csv` imported in `258` files
+- `project_paths` imported in `247` files
+- `unittest` imported in `204` files
+- `collections` imported in `165` files
+- `argparse` imported in `151` files
+- `math` imported in `147` files
 - `tempfile` imported in `84` files
-- `dataclasses` imported in `76` files
-- `forecast` imported in `63` files
-- `urllib` imported in `56` files
-- `re` imported in `54` files
-- `zoneinfo` imported in `46` files
-- `project_runtime` imported in `42` files
-- `evidence` imported in `41` files
-- `os` imported in `39` files
-- `statistics` imported in `35` files
+- `dataclasses` imported in `83` files
+- `forecast` imported in `67` files
+- `re` imported in `63` files
+- `urllib` imported in `59` files
+- `zoneinfo` imported in `48` files
+- `project_runtime` imported in `45` files
+- `os` imported in `44` files
+- `evidence` imported in `42` files
+- `statistics` imported in `38` files
+- `analysis` imported in `34` files
+- `market` imported in `34` files
 - `time` imported in `33` files
-- `analysis` imported in `33` files
-- `market` imported in `32` files
 - `project_config` imported in `31` files
-- `core` imported in `21` files
+- `core` imported in `29` files
 - `pandas` imported in `18` files
 - `subprocess` imported in `17` files

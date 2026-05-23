@@ -1,7 +1,7 @@
 # 07 Cleanup Plan
 
 - Tracked junk candidates: `0`
-- Ignored local/runtime entries: `1216`
+- Ignored local/runtime entries: `1343`
 - Duplicate/parallel format pairs checked: `2`
 
 ## Tracked Junk
@@ -15,6 +15,7 @@
 - `.venv-ltac`
 - `.venv_ecmwf_ai`
 - `.venv_ltac`
+- `20`
 - `__pycache__`
 - `analysis/__pycache__`
 - `archive`
@@ -29,17 +30,8 @@
 - `day_state.json`
 - `day_state_floor.json`
 - `db/__pycache__`
-- `dist/server_safe_collector.tar.gz`
-- `dist/server_safe_collector/.env.server-safe.example`
-- `dist/server_safe_collector/compatibility`
-- `dist/server_safe_collector/config/ltac_dns_resolver.json`
-- `dist/server_safe_collector/config/ltac_dns_resolver_test_unreachable.json`
-- `dist/server_safe_collector/config/sniper_windows.json`
-- `dist/server_safe_collector/monitoring/live_status.csv`
-- `dist/server_safe_collector/monitoring/live_status.json`
-- `dist/server_safe_collector/monitoring/nightly_status.csv`
-- `dist/server_safe_collector/monitoring/nightly_status.json`
-- `dist/server_safe_collector/schemas`
+- `dist`
+- `docs/MY_CODEX_INSTRUCTIONS.md`
 - `docs/research/papers`
 - `evidence/__pycache__`
 - `external`
@@ -47,6 +39,7 @@
 - `forecast_history.json`
 - `gates/__pycache__`
 - `legacy/__pycache__`
+- `local_artifacts/automation_logs`
 - `local_artifacts/inbox_20260428`
 - `logs-passive`
 - `logs`
@@ -96,7 +89,9 @@
 - `reports/analysis/LEMD_daily_max_series.csv`
 - `reports/analysis/LEMD_forecast_error_memory.csv`
 - `reports/analysis/LEMD_hourly_archive.csv`
+- `reports/analysis/LFPB_daily_max_series.csv`
 - `reports/analysis/LFPB_forecast_error_memory.csv`
+- `reports/analysis/LFPB_hourly_archive.csv`
 - `reports/analysis/LFPG_daily_max_series.csv`
 - `reports/analysis/LFPG_forecast_error_memory.csv`
 - `reports/analysis/LFPG_hourly_archive.csv`
@@ -144,6 +139,8 @@
 - `reports/analysis/alert_latency_audit.md`
 - `reports/analysis/alert_state_recovery.md`
 - `reports/analysis/alert_timing_contract.md`
+- `reports/analysis/all_city_no_probe_scanner.json`
+- `reports/analysis/all_city_no_probe_scanner.md`
 - `reports/analysis/ankara_blockers.csv`
 - `reports/analysis/ankara_blockers.md`
 - `reports/analysis/ankara_manual_pilot_decision.json`
@@ -225,6 +222,7 @@
 - `reports/analysis/card_temperature_range_language.md`
 - `reports/analysis/card_tone_confidence_rules.md`
 - `reports/analysis/card_user_misread_risks.csv`
+- `reports/analysis/chengdu_readiness_passport.md`
 - `reports/analysis/city_data_completeness_matrix.csv`
 - `reports/analysis/city_data_completeness_summary.md`
 - `reports/analysis/city_edge_ranking.csv`
@@ -258,6 +256,9 @@
 - `reports/analysis/code_mess_inventory.md`
 - `reports/analysis/codex_automation_inventory.json`
 - `reports/analysis/codex_automation_inventory.md`
+- `reports/analysis/conditional_live_promotion_audit.csv`
+- `reports/analysis/conditional_live_promotion_audit.json`
+- `reports/analysis/conditional_live_promotion_audit.md`
 - `reports/analysis/confidence_activation_readiness.csv`
 - `reports/analysis/confidence_calibration_activation_criteria.md`
 - `reports/analysis/confidence_calibration_report.md`
@@ -282,6 +283,9 @@
 - `reports/analysis/daily_operator_lesson_draft_2026-05-16.md`
 - `reports/analysis/daily_operator_lesson_draft_2026-05-16_concise.md`
 - `reports/analysis/daily_operator_lesson_draft_2026-05-18_concise.md`
+- `reports/analysis/daily_operator_lesson_draft_2026-05-20_concise.md`
+- `reports/analysis/daily_operator_lesson_draft_2026-05-21_concise.md`
+- `reports/analysis/daily_operator_lesson_draft_2026-05-22_concise.md`
 - `reports/analysis/daily_report_ru_2026-05-08.md`
 - `reports/analysis/dallas_local_shadow_refresh.md`
 - `reports/analysis/dallas_market_history_refresh.csv`
@@ -297,6 +301,9 @@
 - `reports/analysis/data_pipeline_latency_matrix.csv`
 - `reports/analysis/data_retention_external_latest.json`
 - `reports/analysis/day_max_regression_cases.csv`
+- `reports/analysis/decision_coverage_audit.csv`
+- `reports/analysis/decision_coverage_audit.json`
+- `reports/analysis/decision_coverage_audit.md`
 - `reports/analysis/decision_gate_spec.md`
 - `reports/analysis/decision_lab_output.csv`
 - `reports/analysis/decision_lab_report.md`
@@ -319,8 +326,21 @@
 - `reports/analysis/ecmwf_leadlag_deep_dive.md`
 - `reports/analysis/ecmwf_regime_scorecards.csv`
 - `reports/analysis/edge_hypothesis.md`
+- `reports/analysis/edge_radar_closeout_monitor.csv`
+- `reports/analysis/edge_radar_closeout_monitor.json`
+- `reports/analysis/edge_radar_closeout_monitor.md`
+- `reports/analysis/edge_radar_historical_strategy_lab.json`
+- `reports/analysis/edge_radar_historical_strategy_lab.md`
+- `reports/analysis/edge_radar_regime_miner.csv`
+- `reports/analysis/edge_radar_regime_miner.json`
+- `reports/analysis/edge_radar_regime_miner.md`
+- `reports/analysis/edge_radar_strategy_city_closeout.csv`
+- `reports/analysis/edge_radar_watchlist_candidates.json`
+- `reports/analysis/edge_radar_watchlist_candidates.md`
 - `reports/analysis/edge_score_city_ranking.csv`
 - `reports/analysis/edge_score_v1.md`
+- `reports/analysis/ensemble_operator_audit.json`
+- `reports/analysis/ensemble_operator_audit.md`
 - `reports/analysis/evidence_flywheel_status.md`
 - `reports/analysis/evidence_maturity_roadmap.md`
 - `reports/analysis/exact_bucket_reliability.csv`
@@ -330,6 +350,9 @@
 - `reports/analysis/external_vendor_api_probe.csv`
 - `reports/analysis/external_vendor_api_probe.json`
 - `reports/analysis/external_vendor_api_probe.md`
+- `reports/analysis/fast_warm_repricing_backtest.csv`
+- `reports/analysis/fast_warm_repricing_backtest.json`
+- `reports/analysis/fast_warm_repricing_backtest.md`
 - `reports/analysis/final_card_before_after_examples.md`
 - `reports/analysis/final_card_cleanup_report.md`
 - `reports/analysis/final_card_flow.md`
@@ -405,6 +428,8 @@
 - `reports/analysis/laddering_cases.md`
 - `reports/analysis/late_day_bias_review.md`
 - `reports/analysis/lead_lag_market_edge_study.md`
+- `reports/analysis/live_corridor_audit.json`
+- `reports/analysis/live_corridor_audit.md`
 - `reports/analysis/live_trade_autopsy.json`
 - `reports/analysis/live_trade_autopsy.md`
 - `reports/analysis/llbg_alert_lag_metrics.csv`
@@ -510,6 +535,8 @@
 - `reports/analysis/ltac_model_comparison.md`
 - `reports/analysis/ltac_postnoon_peak_evaluation.md`
 - `reports/analysis/ltac_revision_quality_report.md`
+- `reports/analysis/manual_position_snapshot_2026-05-20.json`
+- `reports/analysis/manual_position_snapshot_2026-05-20.md`
 - `reports/analysis/market_edge_city_regime_matrix.csv`
 - `reports/analysis/market_edge_five_minute_windows.csv`
 - `reports/analysis/market_edge_timeline.csv`
@@ -606,12 +633,16 @@
 - `reports/analysis/nightly_cases.csv`
 - `reports/analysis/nightly_integration_changelog.md`
 - `reports/analysis/nightly_latency_audit.md`
+- `reports/analysis/nightly_model_weight_refresh.json`
+- `reports/analysis/nightly_model_weight_refresh.md`
 - `reports/analysis/nightly_package_run_report.md`
 - `reports/analysis/nightly_support_noise.md`
 - `reports/analysis/nightly_system_summary.md`
 - `reports/analysis/nightly_temperature_quality_report.md`
 - `reports/analysis/nightly_truth_divergence.md`
 - `reports/analysis/nightly_weather_edge_brief.md`
+- `reports/analysis/no_candidate_feed_watchdog.json`
+- `reports/analysis/no_candidate_feed_watchdog.md`
 - `reports/analysis/nyc_local_shadow_refresh.md`
 - `reports/analysis/nyc_market_history_refresh.csv`
 - `reports/analysis/nyc_market_history_refresh.md`
@@ -630,8 +661,18 @@
 - `reports/analysis/operator_daily_market_report_latest.json`
 - `reports/analysis/operator_dashboard_spec.md`
 - `reports/analysis/operator_lesson_2026-05-15_hko_tokyo.md`
+- `reports/analysis/operator_lesson_2026-05-21_hk_ta_chongqing.md`
 - `reports/analysis/operator_lesson_casebook.json`
 - `reports/analysis/operator_lesson_casebook.md`
+- `reports/analysis/operator_lesson_helsinki_2026-05-20.md`
+- `reports/analysis/operator_lesson_helsinki_2026-05-20_16c_price_chart.svg`
+- `reports/analysis/operator_lesson_helsinki_2026-05-20_16c_price_history.csv`
+- `reports/analysis/operator_lesson_milan_2026-05-20.md`
+- `reports/analysis/operator_lesson_milan_2026-05-20_price_points.csv`
+- `reports/analysis/operator_lesson_moscow_2026-05-20.md`
+- `reports/analysis/operator_lesson_moscow_2026-05-20_price_points.csv`
+- `reports/analysis/operator_lesson_warsaw_2026-05-20.md`
+- `reports/analysis/operator_lesson_warsaw_2026-05-20_price_points.csv`
 - `reports/analysis/operator_priority_queue.md`
 - `reports/analysis/operator_recommendation_surface.md`
 - `reports/analysis/p0_city_dossiers.md`
@@ -711,7 +752,16 @@
 - `reports/analysis/peak_timing_verification_report.md`
 - `reports/analysis/peak_timing_verification_summary.csv`
 - `reports/analysis/policy_gate_report.md`
+- `reports/analysis/polymarket_account_positions_import.json`
+- `reports/analysis/polymarket_account_positions_import.md`
+- `reports/analysis/polymarket_position_signal_join.json`
+- `reports/analysis/polymarket_position_signal_join.md`
 - `reports/analysis/polymarket_readiness_framework.md`
+- `reports/analysis/polymarket_unknown_position_attribution_audit.json`
+- `reports/analysis/polymarket_unknown_position_attribution_audit.md`
+- `reports/analysis/polymarket_weather_topology_watchdog.csv`
+- `reports/analysis/polymarket_weather_topology_watchdog.json`
+- `reports/analysis/polymarket_weather_topology_watchdog.md`
 - `reports/analysis/polymarket_weather_whales_2026_05_12.json`
 - `reports/analysis/polymarket_weather_whales_2026_05_12.md`
 - `reports/analysis/polymeteo_2_0_anti_bad_yes_performance.json`
@@ -737,6 +787,7 @@
 - `reports/analysis/polymeteo_2_0_ensemble_registry.csv`
 - `reports/analysis/polymeteo_2_0_ensemble_registry.json`
 - `reports/analysis/polymeteo_2_0_ensemble_registry.md`
+- `reports/analysis/polymeteo_2_0_fill_alerts.json`
 - `reports/analysis/polymeteo_2_0_herbie_bias_correction.csv`
 - `reports/analysis/polymeteo_2_0_herbie_bias_correction.json`
 - `reports/analysis/polymeteo_2_0_herbie_bias_correction.md`
@@ -929,6 +980,8 @@
 - `reports/analysis/polymeteo_temperature_targeted_metrics.csv`
 - `reports/analysis/polymeteo_usefulness_ranking_table.csv`
 - `reports/analysis/polymeteo_walk_forward_validation_gate.md`
+- `reports/analysis/post_peak_temporal_safety_audit.json`
+- `reports/analysis/post_peak_temporal_safety_audit.md`
 - `reports/analysis/preconfirmation_rules.md`
 - `reports/analysis/preview_decision_timeline.csv`
 - `reports/analysis/preview_decision_timeline.md`
@@ -944,7 +997,12 @@
 - `reports/analysis/project_structure_guard.csv`
 - `reports/analysis/project_structure_guard.md`
 - `reports/analysis/promotion_criteria_matrix.csv`
+- `reports/analysis/promotion_decision_review.csv`
+- `reports/analysis/promotion_decision_review.json`
+- `reports/analysis/promotion_decision_review.md`
 - `reports/analysis/promotion_engine_spec.md`
+- `reports/analysis/promotion_matrix_live_gate_audit.json`
+- `reports/analysis/promotion_matrix_live_gate_audit.md`
 - `reports/analysis/promotion_thresholds.md`
 - `reports/analysis/qrf_feature_log_report.md`
 - `reports/analysis/qrf_feature_log_shadow.jsonl`
@@ -987,6 +1045,8 @@
 - `reports/analysis/runtime_speed_profile.md`
 - `reports/analysis/runtime_truth_recovery_audit.md`
 - `reports/analysis/safe_archive_candidates.md`
+- `reports/analysis/safety_recovery_audit.json`
+- `reports/analysis/safety_recovery_audit.md`
 - `reports/analysis/seattle_local_shadow_refresh.md`
 - `reports/analysis/seattle_market_history_refresh.csv`
 - `reports/analysis/seattle_market_history_refresh.md`
@@ -1015,6 +1075,8 @@
 - `reports/analysis/shadow_cases.csv`
 - `reports/analysis/shadow_evaluation_report.md`
 - `reports/analysis/shadow_forward_snapshot_sync.md`
+- `reports/analysis/shadow_learning_firehose.json`
+- `reports/analysis/shadow_learning_firehose.md`
 - `reports/analysis/shadow_metrics.csv`
 - `reports/analysis/shadow_mode_policy.md`
 - `reports/analysis/shadow_model_weights.json`
@@ -1062,11 +1124,16 @@
 - `reports/analysis/source_live_verification_monitor.md`
 - `reports/analysis/source_local_conflict_report.md`
 - `reports/analysis/source_local_conflict_summary.csv`
+- `reports/analysis/source_passport_audit.json`
+- `reports/analysis/source_passport_audit.md`
 - `reports/analysis/source_pilot_evaluation.csv`
 - `reports/analysis/source_preflight_matrix.csv`
 - `reports/analysis/source_preflight_summary.md`
 - `reports/analysis/source_quality_daily_report.md`
 - `reports/analysis/source_regime_reliability.csv`
+- `reports/analysis/source_response_integrity_audit.csv`
+- `reports/analysis/source_response_integrity_audit.json`
+- `reports/analysis/source_response_integrity_audit.md`
 - `reports/analysis/source_role_split.csv`
 - `reports/analysis/source_role_split.md`
 - `reports/analysis/source_runtime_preflight_diff.md`
@@ -1077,6 +1144,9 @@
 - `reports/analysis/source_speci_auto_success_metrics.csv`
 - `reports/analysis/source_stress_test_matrix.csv`
 - `reports/analysis/source_stress_test_report.md`
+- `reports/analysis/source_thermal_movement_audit.csv`
+- `reports/analysis/source_thermal_movement_audit.json`
+- `reports/analysis/source_thermal_movement_audit.md`
 - `reports/analysis/source_upgrade_matrix_v2.csv`
 - `reports/analysis/source_verification_completeness.csv`
 - `reports/analysis/source_verification_completeness_report.md`
@@ -1093,6 +1163,8 @@
 - `reports/analysis/system_health_surface.md`
 - `reports/analysis/system_module_map.md`
 - `reports/analysis/system_stack_scan_report.md`
+- `reports/analysis/telegram_alert_inventory.md`
+- `reports/analysis/telegram_outbound_audit.md`
 - `reports/analysis/telegram_weather_card_examples.md`
 - `reports/analysis/telegram_weather_card_full_examples.md`
 - `reports/analysis/telegram_weather_card_rules.md`
@@ -1108,6 +1180,59 @@
 - `reports/analysis/temperature_safety_dashboard.md`
 - `reports/analysis/temperature_truth_contract.md`
 - `reports/analysis/temperature_truth_contract_matrix.csv`
+- `reports/analysis/thermal_core_active_window_audit.csv`
+- `reports/analysis/thermal_core_active_window_audit.json`
+- `reports/analysis/thermal_core_active_window_audit.md`
+- `reports/analysis/thermal_core_blocker_audit.csv`
+- `reports/analysis/thermal_core_blocker_audit.json`
+- `reports/analysis/thermal_core_blocker_audit.md`
+- `reports/analysis/thermal_core_candidate_generator.json`
+- `reports/analysis/thermal_core_candidate_generator.md`
+- `reports/analysis/thermal_core_city_profile_audit.csv`
+- `reports/analysis/thermal_core_city_profile_audit.json`
+- `reports/analysis/thermal_core_city_profile_audit.md`
+- `reports/analysis/thermal_core_closeout_monitor.csv`
+- `reports/analysis/thermal_core_closeout_monitor.json`
+- `reports/analysis/thermal_core_closeout_monitor.md`
+- `reports/analysis/thermal_core_early_entry_audit.csv`
+- `reports/analysis/thermal_core_early_entry_audit.json`
+- `reports/analysis/thermal_core_early_entry_audit.md`
+- `reports/analysis/thermal_core_feed_freshness_watchdog.csv`
+- `reports/analysis/thermal_core_feed_freshness_watchdog.json`
+- `reports/analysis/thermal_core_feed_freshness_watchdog.md`
+- `reports/analysis/thermal_core_historical_backtest.csv`
+- `reports/analysis/thermal_core_historical_backtest.json`
+- `reports/analysis/thermal_core_historical_backtest.md`
+- `reports/analysis/thermal_core_live_corridor.json`
+- `reports/analysis/thermal_core_live_corridor.md`
+- `reports/analysis/thermal_core_live_review.json`
+- `reports/analysis/thermal_core_live_review.md`
+- `reports/analysis/thermal_core_market_lag_detector.csv`
+- `reports/analysis/thermal_core_market_lag_detector.json`
+- `reports/analysis/thermal_core_market_lag_detector.md`
+- `reports/analysis/thermal_core_near_deal_watch.csv`
+- `reports/analysis/thermal_core_near_deal_watch.json`
+- `reports/analysis/thermal_core_near_deal_watch.md`
+- `reports/analysis/thermal_core_operator_audit_2026-05-20.csv`
+- `reports/analysis/thermal_core_operator_audit_2026-05-20.md`
+- `reports/analysis/thermal_core_operator_audit_2026-05-20.svg`
+- `reports/analysis/thermal_core_paper_order_closeout.csv`
+- `reports/analysis/thermal_core_paper_order_closeout.json`
+- `reports/analysis/thermal_core_paper_order_closeout.md`
+- `reports/analysis/thermal_core_paper_order_simulator.csv`
+- `reports/analysis/thermal_core_paper_order_simulator.json`
+- `reports/analysis/thermal_core_paper_order_simulator.md`
+- `reports/analysis/thermal_core_post_peak_upper_no_live_readiness_audit.csv`
+- `reports/analysis/thermal_core_post_peak_upper_no_live_readiness_audit.json`
+- `reports/analysis/thermal_core_post_peak_upper_no_live_readiness_audit.md`
+- `reports/analysis/thermal_core_quote_enricher.json`
+- `reports/analysis/thermal_core_quote_enricher.md`
+- `reports/analysis/thermal_core_yes_lp_exit_monitor.csv`
+- `reports/analysis/thermal_core_yes_lp_exit_monitor.json`
+- `reports/analysis/thermal_core_yes_lp_exit_monitor.md`
+- `reports/analysis/thermal_core_yes_lp_repricing_simulator.csv`
+- `reports/analysis/thermal_core_yes_lp_repricing_simulator.json`
+- `reports/analysis/thermal_core_yes_lp_repricing_simulator.md`
 - `reports/analysis/threshold_positioning_matrix.csv`
 - `reports/analysis/threshold_positioning_policy.md`
 - `reports/analysis/tmax_tmin_contract_split.md`
@@ -1219,12 +1344,14 @@
 - `runtime-passive`
 - `runtime`
 - `schemas`
+- `screenlog.0`
 - `scripts/__pycache__`
 - `scripts/quant_intel/__pycache__`
 - `tests/__pycache__`
 - `trader`
 - `trading/__pycache__`
 - `"\320\223\320\236\320\240\320\236\320\224\320\220.rtf"`
+- `"\320\223\320\273\320\260\320\262\320\275\321\213\320\265 \320\273\320\276\320\263\320\270\320\272\320\270.rtf"`
 - `"\320\242\320\227 \320\275\320\260 \320\260\320\275\320\276\320\274\320\260\320\273\320\270\321\216 .rtf"`
 
 ## Duplicate / Parallel Formats
