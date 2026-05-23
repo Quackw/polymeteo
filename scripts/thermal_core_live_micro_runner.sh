@@ -4,6 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p logs runtime
 
+lock_file="${POLYMETEO_THERMAL_CORE_LIVE_MICRO_LOCK:-runtime/thermal_core_live_micro_runner.lock}"
+exec 9>"$lock_file"
+if ! flock -n 9; then
+  echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_runner_already_active"
+  exit 0
+fi
+
 if [[ -f .env ]]; then
   set -a
   # shellcheck disable=SC1091
