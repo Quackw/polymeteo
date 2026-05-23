@@ -215,12 +215,18 @@ def summarize(rows: Sequence[Mapping[str, Any]], corridor_summary: Mapping[str, 
         row for row in rows
         if row.get("thermal_core_label") == "post_peak_upper_NO" and row.get("side") == "NO"
     ]
+    pre_peak_rows = [
+        row for row in rows
+        if row.get("thermal_core_label") == "pre_peak_stall_upper_NO" and row.get("side") == "NO"
+    ]
     near_miss = [row for row in rows if row.get("urgency") == "near_miss"]
     return {
         "rows": len(rows),
         "live_pass": groups.get("live_ready", 0),
         "near_miss": len(near_miss),
         "post_peak_upper_no_rows": len(post_peak_rows),
+        "pre_peak_stall_upper_no_rows": len(pre_peak_rows),
+        "pre_peak_stall_shadow_rows": groups.get("pre_peak_stall_shadow_not_live", 0),
         "too_expensive_post_peak_no": sum(1 for row in post_peak_rows if row.get("blocker_group") == "no_price_too_expensive"),
         "review_path_blocks": groups.get("review_path_shadow", 0),
         "mechanics_blocks": sum(groups.get(name, 0) for name in ("mechanics_missing_token", "mechanics_missing_quote")),
@@ -271,6 +277,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Live pass: **{summary.get('live_pass')}**",
         f"- Near miss: **{summary.get('near_miss')}**",
         f"- Post-peak upper NO rows: **{summary.get('post_peak_upper_no_rows')}**",
+        f"- Pre-peak stall upper NO rows: **{summary.get('pre_peak_stall_upper_no_rows')}**",
         f"- Too expensive post-peak NO: **{summary.get('too_expensive_post_peak_no')}**",
         f"- Review path blocks: **{summary.get('review_path_blocks')}**",
         f"- Mechanics blocks: **{summary.get('mechanics_blocks')}**",

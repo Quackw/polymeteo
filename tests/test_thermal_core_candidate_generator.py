@@ -210,3 +210,52 @@ def test_generator_bridges_source_post_peak_upper_no_candidate(tmp_path: Path) -
     assert row["thermal_core_source_bridge"] is True
     assert row["thermal_core_peak_hour"] == 16.0
     assert row["thermal_core_post_peak_stall_h"] == 1.25
+
+
+def test_generator_bridges_source_pre_peak_stall_upper_no_candidate(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    source_thermal = tmp_path / "source_thermal.json"
+    features.write_text("", encoding="utf-8")
+    day_state.write_text("{}", encoding="utf-8")
+    source_thermal.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "LEMD",
+                        "city": "Madrid",
+                        "local_date": "2026-05-22",
+                        "opportunity_class": "pre_peak_stall_upper_NO_candidate",
+                        "issues": [],
+                        "actual_bucket": 32,
+                        "upper_yes_bucket": 33,
+                        "upper_yes_max": 0.31,
+                        "current_c": 31.8,
+                        "day_max_c": 32.0,
+                        "peak_local": "12:30",
+                        "stall_h": 0.25,
+                        "warm30_c_h": 0.1,
+                        "warm60_c_h": 0.2,
+                        "expected_remaining_gain_c": 0.4,
+                        "thermal_class": "slow_warm",
+                        "thermal_points": 12,
+                        "metar_age_min": 7,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(feature_log_jsonl=features, day_state_json=day_state, source_thermal_json=source_thermal)
+    row = payload["rows"][0]
+
+    assert row["icao"] == "LEMD"
+    assert row["thermal_core_label"] == "pre_peak_stall_upper_NO"
+    assert row["side"] == "NO"
+    assert row["bucket_c"] == 33.0
+    assert row["yes_probability"] == 0.31
+    assert row["thermal_core_source_bridge"] is True
+    assert row["thermal_core_warm_rate_30m_c_h"] == 0.1
+    assert row["thermal_core_expected_remaining_gain_c"] == 0.4

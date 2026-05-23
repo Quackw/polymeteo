@@ -98,3 +98,45 @@ def test_closed_yes_lp_plan_is_not_reported_as_near_deal(tmp_path):
     )
 
     assert payload["summary"]["cards"] == 0
+
+
+def test_builds_pre_peak_stall_shadow_watch_card(tmp_path):
+    blocker = tmp_path / "blocker.json"
+    readiness = tmp_path / "readiness.json"
+    yes_lp = tmp_path / "yes_lp.json"
+    yes_lp_exit = tmp_path / "yes_lp_exit.json"
+    write_json(
+        blocker,
+        {
+            "rows": [
+                {
+                    "urgency": "shadow",
+                    "thermal_core_label": "pre_peak_stall_upper_NO",
+                    "blocker_group": "pre_peak_stall_shadow_not_live",
+                    "city": "Madrid",
+                    "icao": "LEMD",
+                    "local_date": "2026-05-23",
+                    "side": "NO",
+                    "bucket_c": 33,
+                    "price": 0.29,
+                    "score": 74,
+                }
+            ]
+        },
+    )
+    write_json(readiness, {"rows": []})
+    write_json(yes_lp, {"rows": []})
+    write_json(yes_lp_exit, {"rows": []})
+
+    payload = build_payload(
+        blocker_json=blocker,
+        readiness_json=readiness,
+        yes_lp_json=yes_lp,
+        yes_lp_exit_json=yes_lp_exit,
+        generated_at_utc="2026-05-23T10:00:00+00:00",
+    )
+
+    assert payload["summary"]["cards"] == 1
+    assert payload["summary"]["pre_peak_stall_watch"] == 1
+    assert payload["rows"][0]["card_type"] == "pre_peak_stall_upper_NO_watch"
+    assert payload["rows"][0]["missing"] == "shadow closeout proof before live"

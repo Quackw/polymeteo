@@ -417,6 +417,8 @@ def _opportunity_and_issues(
             return "missing_confirmed_bucket_quote_scan", issues, "scan_actual_bucket_and_nearest_upper_children"
         return "missing_actual_bucket_quote_scan", issues, "scan_actual_bucket_children"
 
+    if movement_status == "slow_warm" and upper_yes is not None and upper_yes >= 0.18:
+        return "pre_peak_stall_upper_NO_candidate", issues, "operator_review_pre_peak_upper_no_before_reprice"
     if movement_status == "post_peak_or_stalling" and actual_yes is not None and actual_yes <= 0.80:
         return "confirmed_bucket_lag_candidate", issues, "operator_review_yes_current_bucket"
     if movement_status == "post_peak_or_stalling" and upper_yes is not None and upper_yes >= 0.30:
@@ -540,6 +542,7 @@ def build_payload(
         "missing_confirmed_bucket_quote_scan": opportunity_counts.get("missing_confirmed_bucket_quote_scan", 0),
         "confirmed_bucket_lag_candidates": opportunity_counts.get("confirmed_bucket_lag_candidate", 0),
         "post_peak_upper_no_candidates": opportunity_counts.get("post_peak_upper_NO_candidate", 0),
+        "pre_peak_stall_upper_no_candidates": opportunity_counts.get("pre_peak_stall_upper_NO_candidate", 0),
     }
     return {
         "generated_at_utc": now_utc(),
@@ -574,6 +577,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Missing confirmed-bucket quote scans: **{summary.get('missing_confirmed_bucket_quote_scan')}**",
         f"- Confirmed-bucket lag candidates: **{summary.get('confirmed_bucket_lag_candidates')}**",
         f"- Post-peak upper-NO candidates: **{summary.get('post_peak_upper_no_candidates')}**",
+        f"- Pre-peak stall upper-NO candidates: **{summary.get('pre_peak_stall_upper_no_candidates')}**",
         "",
         "## City Rows",
         "",
@@ -655,6 +659,7 @@ def main() -> int:
         f"missing_confirmed_bucket_scans={summary.get('missing_confirmed_bucket_quote_scan')} "
         f"confirmed_lag={summary.get('confirmed_bucket_lag_candidates')} "
         f"upper_no={summary.get('post_peak_upper_no_candidates')} "
+        f"pre_peak_no={summary.get('pre_peak_stall_upper_no_candidates')} "
         f"report={OUT_MD}"
     )
     return 0

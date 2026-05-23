@@ -267,7 +267,10 @@ def snapshot_from_source_opportunity(row: Mapping[str, Any]) -> Dict[str, Any]:
         "thermal_core_peak_local": peak_local,
         "thermal_core_peak_hour": round(peak_hour, 3) if peak_hour is not None else None,
         "thermal_core_post_peak_stall_h": row.get("stall_h"),
+        "thermal_core_warm_rate_30m_c_h": row.get("warm30_c_h"),
         "thermal_core_warm_rate_60m_c_h": row.get("warm60_c_h"),
+        "thermal_core_warm_rate_120m_c_h": row.get("warm120_c_h"),
+        "thermal_core_expected_remaining_gain_c": row.get("expected_remaining_gain_c"),
         "thermal_core_latest_utc": row.get("generated_at_utc") or row.get("upper_yes_source_timestamp_utc"),
         "thermal_core_actual_temp_age_min": min(age_values) if age_values else None,
         "thermal_core_freshness_status": "fresh",
@@ -280,7 +283,8 @@ def snapshot_from_source_opportunity(row: Mapping[str, Any]) -> Dict[str, Any]:
 def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
     candidates: List[Dict[str, Any]] = []
     for row in source_rows:
-        if str(row.get("opportunity_class") or "") != "post_peak_upper_NO_candidate":
+        opportunity_class = str(row.get("opportunity_class") or "")
+        if opportunity_class not in {"post_peak_upper_NO_candidate", "pre_peak_stall_upper_NO_candidate"}:
             continue
         if row.get("issues"):
             continue
@@ -301,6 +305,21 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
             "polymarket_url": row.get("polymarket_url"),
         }
         unit = infer_market_unit(icao, bucket)
+        if opportunity_class == "pre_peak_stall_upper_NO_candidate":
+            label = "pre_peak_stall_upper_NO"
+            reason = (
+                f"source movement audit: pre-peak stall says upper bucket {bucket:g}{unit} "
+                f"may be overpriced before repricing; actual bucket is {row.get('actual_bucket')}{unit}, "
+                f"YES={yes:.3f}"
+            )
+            priority_score = max(35.0, yes * 100.0)
+        else:
+            label = "post_peak_upper_NO"
+            reason = (
+                f"source movement audit: post-peak upper bucket {bucket:g}{unit} still has "
+                f"YES={yes:.3f}; actual bucket is {row.get('actual_bucket')}{unit}"
+            )
+            priority_score = max(45.0, yes * 100.0)
         candidates.append(
             candidate_common(
                 icao=icao,
@@ -311,12 +330,9 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
                 yes=yes,
                 snapshot=snapshot,
                 source_row=source_row,
-                label="post_peak_upper_NO",
-                reason=(
-                    f"source movement audit: post-peak upper bucket {bucket:g}{unit} still has "
-                    f"YES={yes:.3f}; actual bucket is {row.get('actual_bucket')}{unit}"
-                ),
-                priority_score=max(45.0, yes * 100.0),
+                label=label,
+                reason=reason,
+                priority_score=priority_score,
                 confidence="medium",
             )
             | {

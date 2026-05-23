@@ -3,11 +3,30 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.source_thermal_movement_audit import build_payload, run_audit
+from scripts.source_thermal_movement_audit import _opportunity_and_issues, build_payload, run_audit
 
 
 def write_jsonl(path: Path, rows: list[dict]) -> None:
     path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+
+def test_opportunity_detects_pre_peak_stall_upper_no_candidate() -> None:
+    opportunity, issues, next_action = _opportunity_and_issues(
+        rows=[
+            {"strike_c": 24, "market_prob": 0.72},
+            {"strike_c": 25, "market_prob": 0.32},
+        ],
+        actual_bucket=24,
+        current_bucket=24,
+        movement_status="slow_warm",
+        topology_status="child_market_open",
+        source_grade="B",
+        source_flags=[],
+    )
+
+    assert issues == []
+    assert opportunity == "pre_peak_stall_upper_NO_candidate"
+    assert next_action == "operator_review_pre_peak_upper_no_before_reprice"
 
 
 def test_audit_flags_missing_confirmed_bucket_scan(tmp_path: Path) -> None:

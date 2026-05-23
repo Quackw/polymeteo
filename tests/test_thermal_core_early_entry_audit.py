@@ -175,6 +175,41 @@ def test_too_late_fast_warm_is_also_counted_as_missed_opportunity(tmp_path: Path
     assert payload["rows"][0]["recommendation"] == "missed_opportunity_learn_only"
 
 
+def test_pre_peak_stall_no_gets_shadow_review_not_live(tmp_path: Path) -> None:
+    corridor_json = tmp_path / "corridor.json"
+    closeout_json = tmp_path / "closeout.json"
+    write_json(
+        corridor_json,
+        """
+        {
+          "rows": [
+            {
+              "icao": "LEMD",
+              "city": "Madrid",
+              "local_date": "2026-05-22",
+              "side": "NO",
+              "bucket_c": 33,
+              "thermal_core_label": "pre_peak_stall_upper_NO",
+              "thermal_core_corridor_decision": "pass_shadow_corridor",
+              "thermal_core_corridor_permission": "shadow_pre_peak_stall",
+              "thermal_core_corridor_score": 74,
+              "thermal_core_corridor_price": 0.29,
+              "opportunity_timing": "tradable_now",
+              "thermal_core_corridor_blockers": ["review_verdict_not_pre_peak_stall:shadow_only"]
+            }
+          ]
+        }
+        """,
+    )
+    write_json(closeout_json, '{"rows": []}')
+
+    payload = build_payload(corridor_json=corridor_json, closeout_json=closeout_json)
+
+    assert payload["summary"]["pre_peak_stall_shadow_review"] == 1
+    assert payload["rows"][0]["recommendation"] == "pre_peak_stall_shadow_review"
+    assert payload["rows"][0]["price_cap"] == 0.35
+
+
 def test_audit_writes_json_markdown_and_csv(tmp_path: Path) -> None:
     corridor_json = tmp_path / "corridor.json"
     closeout_json = tmp_path / "closeout.json"

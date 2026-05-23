@@ -63,13 +63,42 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
     for row in blocker_rows:
         urgency = str(row.get("urgency") or "")
         label = str(row.get("thermal_core_label") or "")
-        if urgency not in {"now", "near_miss", "urgent_fix"}:
+        if urgency not in {"now", "near_miss", "urgent_fix", "shadow"}:
             continue
-        if label != "post_peak_upper_NO":
+        if label not in {"post_peak_upper_NO", "pre_peak_stall_upper_NO"}:
+            continue
+        if label == "post_peak_upper_NO" and urgency == "shadow":
             continue
         price = row.get("price")
         live_cap = row.get("live_cap")
         blocker_group = str(row.get("blocker_group") or "")
+        if label == "pre_peak_stall_upper_NO":
+            cap = live_cap or 0.35
+            if blocker_group == "pre_peak_stall_shadow_not_live":
+                missing = "shadow closeout proof before live"
+            elif blocker_group == "no_price_too_expensive":
+                missing = f"price <= {cap}"
+            elif blocker_group in {"mechanics_missing_token", "mechanics_missing_quote"}:
+                missing = "fresh tradable quote/token"
+            else:
+                missing = blocker_group or "shadow review"
+            cards.append(
+                {
+                    "card_type": "pre_peak_stall_upper_NO_watch",
+                    "urgency": "watch" if urgency == "shadow" else urgency,
+                    "city": row.get("city"),
+                    "icao": row.get("icao"),
+                    "local_date": row.get("local_date"),
+                    "side": row.get("side"),
+                    "bucket_c": row.get("bucket_c"),
+                    "price": price,
+                    "score": row.get("score"),
+                    "missing": missing,
+                    "message": f"{row.get('city')} early NO {row.get('bucket_c')}: осталось {missing}",
+                    "source": "thermal_core_blocker_audit",
+                }
+            )
+            continue
         if urgency == "now":
             missing = "manual/live guard review"
         elif blocker_group == "no_price_too_expensive":
@@ -183,6 +212,7 @@ def build_payload(
         "by_type": dict(Counter(str(row.get("card_type")) for row in cards)),
         "by_urgency": dict(Counter(str(row.get("urgency")) for row in cards)),
         "post_peak_near_deals": sum(1 for row in cards if str(row.get("card_type")).startswith("post_peak")),
+        "pre_peak_stall_watch": sum(1 for row in cards if str(row.get("card_type")).startswith("pre_peak_stall")),
         "yes_lp_watch": sum(1 for row in cards if str(row.get("card_type")).startswith("yes_lp")),
     }
     return {

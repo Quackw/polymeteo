@@ -35,6 +35,7 @@ MIN_PRICE = 0.01
 POST_PEAK_NO_LIVE_CAP = 0.22
 CONFIRMED_LAG_SHADOW_YES_CAP = 0.40
 FAST_WARM_TOUCH_YES_CAP = 0.12
+PRE_PEAK_STALL_SHADOW_NO_CAP = 0.35
 
 STATION_ALIASES = {
     "LFPG": "LFPB",
@@ -120,6 +121,8 @@ def price_cap_for(row: Mapping[str, Any]) -> Optional[float]:
         return CONFIRMED_LAG_SHADOW_YES_CAP
     if label == "fast_warm_breakout" and side == "YES":
         return FAST_WARM_TOUCH_YES_CAP
+    if label == "pre_peak_stall_upper_NO" and side == "NO":
+        return PRE_PEAK_STALL_SHADOW_NO_CAP
     return None
 
 
@@ -181,6 +184,14 @@ def recommendation_for(row: Mapping[str, Any], price: Optional[float], timing: s
             if any(item.startswith("review_verdict_not_operator_review") for item in blockers):
                 return "fix_review_path_before_live", "thermal edge exists but review verdict blocks live path"
             return "operator_review_needed", "thermal edge is tradable but not promoted to live"
+    if label == "pre_peak_stall_upper_NO" and side == "NO":
+        if timing == "too_expensive_now":
+            return "wait_for_cheaper_pre_peak_no", "early upper-NO exists, but NO is not cheap enough for shadow review"
+        if timing == "tradable_now":
+            if critical:
+                return "fix_mechanics_before_live", "; ".join(critical)
+            return "pre_peak_stall_shadow_review", "early upper-NO candidate; collect shadow closeout before live promotion"
+        return "collect_pre_peak_stall", "pre-peak stall needs fresher quote/timing before review"
     if label == "fast_warm_breakout":
         return "touch_exit_shadow_only", "fast warm loses as hold-to-settlement; needs touch-exit executor"
     if label == "confirmed_bucket_lag":
@@ -237,9 +248,11 @@ def audit_rows(
         "operator_review_needed": 1,
         "fix_review_path_before_live": 2,
         "fix_mechanics_before_live": 3,
-        "missed_opportunity_learn_only": 4,
-        "shadow_priority_not_live": 5,
-        "touch_exit_shadow_only": 6,
+        "pre_peak_stall_shadow_review": 4,
+        "missed_opportunity_learn_only": 5,
+        "wait_for_cheaper_pre_peak_no": 6,
+        "shadow_priority_not_live": 7,
+        "touch_exit_shadow_only": 8,
     }
     output.sort(
         key=lambda item: (
@@ -265,6 +278,8 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "operator_review_needed": recommendations.get("operator_review_needed", 0),
         "fix_review_path_before_live": recommendations.get("fix_review_path_before_live", 0),
         "fix_mechanics_before_live": recommendations.get("fix_mechanics_before_live", 0),
+        "pre_peak_stall_shadow_review": recommendations.get("pre_peak_stall_shadow_review", 0),
+        "wait_for_cheaper_pre_peak_no": recommendations.get("wait_for_cheaper_pre_peak_no", 0),
         "missed_opportunity_learn_only": recommendations.get("missed_opportunity_learn_only", 0),
         "tradable_now": timings.get("tradable_now", 0),
         "missed_repricing_too_late": timings.get("missed_repricing_too_late", 0),
@@ -292,6 +307,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Tradable but needs operator/review path: **{summary.get('operator_review_needed')}**",
         f"- Review path fixes: **{summary.get('fix_review_path_before_live')}**",
         f"- Mechanics fixes: **{summary.get('fix_mechanics_before_live')}**",
+        f"- Pre-peak stall shadow reviews: **{summary.get('pre_peak_stall_shadow_review')}**",
         f"- Missed because repriced too late: **{summary.get('missed_opportunity_learn_only')}**",
         f"- Timing: `{summary.get('by_opportunity_timing')}`",
         "",
@@ -381,6 +397,7 @@ def build_payload(
             "post_peak_no_live_cap": POST_PEAK_NO_LIVE_CAP,
             "confirmed_lag_shadow_yes_cap": CONFIRMED_LAG_SHADOW_YES_CAP,
             "fast_warm_touch_yes_cap": FAST_WARM_TOUCH_YES_CAP,
+            "pre_peak_stall_shadow_no_cap": PRE_PEAK_STALL_SHADOW_NO_CAP,
         },
         "source_paths": {
             "thermal_core_live_corridor": str(corridor_json),

@@ -141,6 +141,41 @@ def test_blocker_audit_keeps_fast_warm_as_touch_exit_not_live(tmp_path: Path) ->
     assert payload["rows"][0]["operator_action"] == "build_touch_exit_before_live"
 
 
+def test_blocker_audit_counts_pre_peak_stall_shadow_rows(tmp_path: Path) -> None:
+    corridor_json = tmp_path / "corridor.json"
+    early_json = tmp_path / "early.json"
+    write_json(
+        corridor_json,
+        """
+        {
+          "rows": [
+            {
+              "icao": "LEMD",
+              "city": "Madrid",
+              "side": "NO",
+              "bucket_c": 33,
+              "thermal_core_label": "pre_peak_stall_upper_NO",
+              "thermal_core_corridor_decision": "pass_shadow_corridor",
+              "thermal_core_corridor_permission": "shadow_pre_peak_stall",
+              "thermal_core_corridor_score": 74,
+              "thermal_core_corridor_price": 0.29,
+              "opportunity_timing": "tradable_now",
+              "thermal_core_corridor_blockers": ["review_verdict_not_pre_peak_stall:shadow_only"]
+            }
+          ]
+        }
+        """,
+    )
+    write_json(early_json, '{"summary": {}}')
+
+    payload = build_payload(corridor_json=corridor_json, early_entry_json=early_json)
+
+    assert payload["summary"]["pre_peak_stall_upper_no_rows"] == 1
+    assert payload["summary"]["pre_peak_stall_shadow_rows"] == 1
+    assert payload["rows"][0]["blocker_group"] == "pre_peak_stall_shadow_not_live"
+    assert payload["rows"][0]["operator_action"] == "collect_pre_peak_stall_closeout"
+
+
 def test_blocker_audit_writes_outputs(tmp_path: Path) -> None:
     corridor_json = tmp_path / "corridor.json"
     early_json = tmp_path / "early.json"
