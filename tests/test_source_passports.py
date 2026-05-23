@@ -26,9 +26,12 @@ def test_paris_passport_is_actual_first_and_lfpb_specific():
 def test_asia_passports_prioritize_regional_models():
     seoul = source_passport_for_station("RKSI")
     shanghai = source_passport_for_station("ZSPD")
+    chengdu = source_passport_for_station("ZUUU")
     assert "kma_ldps" in seoul.required_forecast_models
     assert "jma_msm" in seoul.open_meteo_expansion_models
     assert "cma_grapes_global" in shanghai.required_forecast_models
+    assert chengdu.region == "china"
+    assert "WU Chengdu Shuangliu closeout" in chengdu.actual_sources
 
 
 def test_regime_weight_multipliers_boost_relevant_models():

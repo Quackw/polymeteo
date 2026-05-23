@@ -56,6 +56,7 @@ STATION_REGION_OVERRIDES: Mapping[str, str] = {
     "RKPK": "korea",
     "ZSPD": "china",
     "ZGSZ": "china",
+    "ZUUU": "china",
     "VHHH": "china",
     "RJTT": "japan",
     "NZWN": "oceania",
@@ -68,6 +69,7 @@ ACTUAL_SOURCE_OVERRIDES: Mapping[str, Sequence[str]] = {
     "RKSI": ("KMA/METAR station actual", "WU history closeout"),
     "RKPK": ("KMA/METAR station actual", "WU history closeout"),
     "ZSPD": ("CMA/METAR station actual", "WU history closeout"),
+    "ZUUU": ("ZUUU METAR/WU intraday actual", "WU Chengdu Shuangliu closeout"),
 }
 
 REGIME_PRIORITY_MODELS: Mapping[str, Sequence[str]] = {

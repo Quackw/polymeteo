@@ -97,11 +97,7 @@ from project_runtime import (
     telegram_request,
     telegram_outbound_enabled,
 )
-if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
-    def record_trade_feed_dry_run(*_args, **_kwargs):
-        return {"status": "disabled", "reason": "server_safe_collector_only"}
-else:
-    from project_dry_run_recorder import record_trade_feed_dry_run
+from project_dry_run_recorder import record_trade_feed_dry_run
 from project_micro_live_entries import (
     append_micro_entry,
     format_micro_entry_confirmation,
@@ -125,15 +121,7 @@ OPERATOR_LESSON_LONDON_CLOUD_CAP_NOTE = (
     "сломали высокий morning anchor; верхние страйки нужно резать, если day_max "
     "сильно отстаёт от forecast."
 )
-if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
-    def export_trade_feed(*_args, **_kwargs):
-        return {
-            "status": "disabled",
-            "reason": "server_safe_collector_only",
-            "entries": [],
-        }
-else:
-    from project_trade_feed import export_trade_feed
+from project_trade_feed import export_trade_feed
 from project_resolution_guard import build_resolution_guard
 from forecast.project_historical_hint import build_historical_hint_summary
 from project_hot_market_alerts import (
@@ -549,6 +537,32 @@ STATIONS = {
         "shadow_mode":      True,
         "shadow_note":      "Shenzhen/ZGSZ is onboarded for Pearl River Delta source learning only; Telegram trade alerts remain gated.",
         "volatility_note": "PEARL RIVER DELTA: Shenzhen/ZGSZ can diverge from Hong Kong/HKO via sea-breeze timing, cloud/rain bands, and airport-vs-urban source differences.",
+    },
+    "ZUUU": {
+        "name":       "Chengdu / Shuangliu 🇨🇳",
+        "cmd":        "ctu",
+        "source":     "Weather Underground (ZUUU)",
+        "source_url": "https://www.wunderground.com/history/daily/cn/chengdu/ZUUU",
+        "resolution_note": "🟡 Shadow-only: Polymarket Chengdu resolves on WU Chengdu Shuangliu/ZUUU whole-degree Celsius history.",
+        "wu_location": "ZUUU:9:CN",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 30.5785, "lon": 103.9471,
+        "tz": "Asia/Shanghai",
+        "utc_offset": 8,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/ZUUU.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/ZUUU.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=ZUUU&format=json",
+        "alert_thresholds": [24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5, 37.5],
+        "polymarket_city": "chengdu",
+        "nearby_radius_deg": 1.0,
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (240, 310),
+        "wind_cold_range":  (300, 60),
+        "uhi_correction":   0.7,
+        "shadow_mode":      True,
+        "shadow_note":      "Chengdu/ZUUU is onboarded from Operator Lesson as a Sichuan Basin volatility city; Telegram trade alerts remain gated.",
+        "volatility_note": "SICHUAN BASIN: ZUUU can swing between 29-33C on cloud breaks, moist southwesterly flow, basin heat trapping, and late convective development.",
     },
     "RJTT": {
         "name":       "Tokyo 🇯🇵",
@@ -1004,6 +1018,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "EGLC",  # London: visible in bot as guarded/watch, alerts stay gated below.
     "ZSPD",  # Shanghai
     "ZGSZ",  # Shenzhen: Pearl River Delta shadow collection, no trade alerts.
+    "ZUUU",  # Chengdu: Sichuan Basin volatility shadow collection, no trade alerts.
     "RJTT",  # Tokyo
     "RKSI",  # Seoul: shadow-only onboarding, no trade alerts.
     "RKPK",  # Busan: shadow-only onboarding, no trade alerts.
@@ -1042,6 +1057,7 @@ UI_CITY_LABELS = {
     "EGLC": "🇬🇧 London",
     "ZSPD": "🇨🇳 Shanghai",
     "ZGSZ": "🇨🇳 Shenzhen",
+    "ZUUU": "🇨🇳 Chengdu",
     "RJTT": "🇯🇵 Tokyo",
     "RKSI": "🇰🇷 Seoul",
     "RKPK": "🇰🇷 Busan",
