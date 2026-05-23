@@ -251,6 +251,84 @@ def test_live_quote_uses_clob_best_ask_and_depth_for_target_strike():
     assert quote.pool_size == 42.0
 
 
+def test_live_quote_matches_fahrenheit_range_bucket():
+    gamma_raw = json.dumps(
+        [
+            {
+                "slug": "highest-temperature-in-seattle-on-may-21-2026",
+                "title": "Highest temperature in Seattle on May 21?",
+                "active": True,
+                "closed": False,
+                "markets": [
+                    {
+                        "conditionId": "condition-66-67",
+                        "groupItemTitle": "66-67°F",
+                        "active": True,
+                        "closed": False,
+                        "outcomes": json.dumps(["Yes", "No"]),
+                        "outcomePrices": json.dumps(["0.42", "0.58"]),
+                        "clobTokenIds": json.dumps(["yes-66-67", "no-66-67"]),
+                    }
+                ],
+            }
+        ]
+    )
+
+    quote = asyncio.run(
+        fetch_live_market_quote(
+            icao="KSEA",
+            city_slug="seattle",
+            target_local_date="2026-05-21",
+            target_strike=67.0,
+            fetcher=lambda url: gamma_raw,
+            clob_fetcher=lambda url: json.dumps({"asks": [{"price": "0.41", "size": "100"}]}),
+        )
+    )
+
+    assert quote.ok is True
+    assert quote.yes_token_id == "yes-66-67"
+    assert quote.no_token_id == "no-66-67"
+    assert quote.best_yes_ask == 0.41
+
+
+def test_live_quote_matches_open_ended_fahrenheit_bucket():
+    gamma_raw = json.dumps(
+        [
+            {
+                "slug": "highest-temperature-in-dallas-on-may-21-2026",
+                "title": "Highest temperature in Dallas on May 21?",
+                "active": True,
+                "closed": False,
+                "markets": [
+                    {
+                        "conditionId": "condition-80",
+                        "groupItemTitle": "80°F or higher",
+                        "active": True,
+                        "closed": False,
+                        "outcomes": json.dumps(["Yes", "No"]),
+                        "outcomePrices": json.dumps(["0.62", "0.38"]),
+                        "clobTokenIds": json.dumps(["yes-80", "no-80"]),
+                    }
+                ],
+            }
+        ]
+    )
+
+    quote = asyncio.run(
+        fetch_live_market_quote(
+            icao="KDAL",
+            city_slug="dallas",
+            target_local_date="2026-05-21",
+            target_strike=81.0,
+            fetcher=lambda url: gamma_raw,
+            clob_fetcher=lambda url: json.dumps({"asks": [{"price": "0.60", "size": "100"}]}),
+        )
+    )
+
+    assert quote.ok is True
+    assert quote.yes_token_id == "yes-80"
+
+
 def test_market_quote_polling_populates_cache():
     gamma_raw = _gamma_payload(liquidity="4200", volume_24h="900", yes_price="0.76")
 

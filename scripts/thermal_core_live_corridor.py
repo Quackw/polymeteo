@@ -281,6 +281,10 @@ def active_window_blockers(row: Mapping[str, Any], window: Optional[Mapping[str,
         start = bound("post_peak_review_start_hour")
         end = bound("post_peak_review_end_hour")
         window_name = "post_peak_review"
+    elif label == "pre_peak_stall_upper_NO":
+        start = bound("active_warm_start_hour")
+        end = bound("post_peak_review_start_hour")
+        window_name = "pre_peak_stall_active_to_post"
     elif label == "confirmed_bucket_lag":
         start = bound("peak_plateau_start_hour")
         end = bound("post_peak_review_end_hour")
@@ -469,6 +473,7 @@ def classify_row(
             reason = "post_peak_upper_NO is close, but at least one live cap failed"
 
     elif label == "pre_peak_stall_upper_NO" and side == "NO":
+        blockers.extend(window_blockers)
         if verdict != "pre_peak_stall_review":
             blockers.append(f"review_verdict_not_pre_peak_stall:{verdict or 'missing'}")
         if not has_token_for_side(item, side):

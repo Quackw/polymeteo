@@ -27,6 +27,7 @@ from scripts.quant_intel.liquidity_profiler import CITY_SLUGS, fetch_live_market
 
 INPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generator.json"
 RUNTIME_TRADE_FEED_JSON = runtime_file("polytrade_signals.json")
+TOPOLOGY_JSON = BASE_DIR / "reports" / "analysis" / "polymarket_weather_topology_watchdog.json"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.md"
 def env_int(name: str, default: int) -> int:
@@ -83,6 +84,31 @@ def quote_ok(quote: Any) -> bool:
     }
 
 
+def quote_as_dict(quote: Any) -> Dict[str, Any]:
+    if isinstance(quote, Mapping):
+        return dict(quote)
+    fields = (
+        "ok",
+        "status",
+        "event_url",
+        "condition_id",
+        "yes_token_id",
+        "no_token_id",
+        "best_yes_ask",
+        "best_no_ask",
+        "yes_price",
+        "no_price",
+        "source",
+        "error",
+        "topology_error",
+        "updated_at_utc",
+        "liquidity",
+        "pool_size",
+        "no_pool_size",
+    )
+    return {field: quote_field(quote, field) for field in fields if quote_field(quote, field) is not None}
+
+
 def bucket_label_matches(label: Any, bucket: Any) -> bool:
     bucket_value = safe_float(bucket)
     if bucket_value is None:
@@ -101,6 +127,108 @@ def bucket_label_matches(label: Any, bucket: Any) -> bool:
         return round(float(text)) == round(bucket_value)
     except (TypeError, ValueError):
         return False
+
+
+def topology_token_match(
+    candidate: Mapping[str, Any],
+    *,
+    topology_path: Path = TOPOLOGY_JSON,
+) -> tuple[Optional[Dict[str, Any]], str]:
+    payload = read_json(topology_path, {})
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    if not rows:
+        return None, "topology_report_missing_or_empty"
+    icao = str(candidate.get("icao") or "").strip().upper()
+    local_date = str(candidate.get("local_date") or "").strip()
+    matched_rows: list[Mapping[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        if icao and str(row.get("icao") or "").strip().upper() != icao:
+            continue
+        if local_date and str(row.get("local_date") or "").strip() != local_date:
+            continue
+        matched_rows.append(row)
+    if not matched_rows:
+        return None, "topology_row_not_found"
+    saw_fetch_failed = any("fetch_failed" in {str(item) for item in (row.get("issues") or [])} for row in matched_rows)
+    saw_children = False
+    saw_bucket = False
+    for row in matched_rows:
+        children = row.get("child_markets") if isinstance(row.get("child_markets"), list) else []
+        if children:
+            saw_children = True
+        for child in children:
+            if not isinstance(child, Mapping):
+                continue
+            labels = (
+                child.get("label"),
+                child.get("raw_title"),
+                child.get("question"),
+                child.get("slug"),
+            )
+            if not any(bucket_label_matches(label, candidate.get("bucket_c")) for label in labels):
+                continue
+            saw_bucket = True
+            yes_token = child.get("yes_token_id")
+            no_token = child.get("no_token_id")
+            if not yes_token or not no_token:
+                return None, "topology_child_tokens_missing"
+            return (
+                {
+                    "event_url": f"https://polymarket.com/event/{row.get('event_slug') or row.get('slug')}",
+                    "condition_id": child.get("condition_id"),
+                    "yes_token_id": yes_token,
+                    "no_token_id": no_token,
+                    "yes_price": child.get("yes_price"),
+                    "no_price": child.get("no_price"),
+                    "liquidity": child.get("liquidity"),
+                    "source": "topology_watchdog_tokens",
+                    "token_bridge_label": child.get("label") or child.get("raw_title"),
+                    "token_bridge_market_slug": child.get("slug"),
+                },
+                "attached",
+            )
+    if saw_bucket:
+        return None, "topology_child_tokens_missing"
+    if saw_children:
+        return None, "topology_bucket_not_found"
+    if saw_fetch_failed:
+        return None, "topology_fetch_failed"
+    return None, "topology_child_markets_missing"
+
+
+def attach_topology_tokens(
+    candidate: Mapping[str, Any],
+    quote: Any,
+    *,
+    topology_path: Path = TOPOLOGY_JSON,
+) -> Dict[str, Any]:
+    data = quote_as_dict(quote)
+    if data.get("yes_token_id") and data.get("no_token_id"):
+        data.setdefault("token_bridge_status", "quote_tokens_present")
+        return data
+    match, status = topology_token_match(candidate, topology_path=topology_path)
+    if not match:
+        data["token_bridge_status"] = "missing"
+        data["token_bridge_error"] = status
+        data["topology_error"] = status
+        return data
+    for key in ("event_url", "condition_id", "yes_token_id", "no_token_id", "liquidity"):
+        if not data.get(key) and match.get(key) is not None:
+            data[key] = match.get(key)
+    if data.get("yes_price") is None and data.get("best_yes_ask") is None and match.get("yes_price") is not None:
+        data["yes_price"] = match.get("yes_price")
+    if data.get("no_price") is None and data.get("best_no_ask") is None and match.get("no_price") is not None:
+        data["no_price"] = match.get("no_price")
+    data["token_bridge_status"] = "attached"
+    data["token_bridge_source"] = match.get("source")
+    data["token_bridge_label"] = match.get("token_bridge_label")
+    data["token_bridge_market_slug"] = match.get("token_bridge_market_slug")
+    source = str(data.get("source") or "")
+    if "topology_watchdog_tokens" not in source:
+        data["source"] = f"{source}+topology_watchdog_tokens" if source else "topology_watchdog_tokens"
+    return data
 
 
 def runtime_live_odds_quote(
@@ -222,6 +350,8 @@ async def enrich_candidates(
     *,
     max_rows: int = DEFAULT_MAX_ROWS,
     quote_fetcher: QuoteFetcher = fetch_live_market_quote,
+    runtime_json: Path = RUNTIME_TRADE_FEED_JSON,
+    topology_json: Path = TOPOLOGY_JSON,
 ) -> List[Dict[str, Any]]:
     enriched: List[Dict[str, Any]] = []
     for source in candidates[:max_rows]:
@@ -249,13 +379,14 @@ async def enrich_candidates(
                 market_kind="tmax",
             )
         except Exception as exc:  # pragma: no cover - network guard.
-            quote = runtime_live_odds_quote(row) or {
+            quote = runtime_live_odds_quote(row, runtime_path=runtime_json) or {
                 "status": "error",
                 "error": f"{type(exc).__name__}: {exc}",
             }
         fallback_error = quote_error(quote)
         if not quote_ok(quote) or price_for_side(row, quote) is None:
-            quote = runtime_live_odds_quote(row, fallback_error=fallback_error) or quote
+            quote = runtime_live_odds_quote(row, runtime_path=runtime_json, fallback_error=fallback_error) or quote
+        quote = attach_topology_tokens(row, quote, topology_path=topology_json)
         price = price_for_side(row, quote)
         reviewable, reason = review_gate(row, price, quote)
         row.update(
@@ -285,6 +416,10 @@ async def enrich_candidates(
                 "pool_size": quote_field(quote, "pool_size"),
                 "no_pool_size": quote_field(quote, "no_pool_size"),
                 "quote_source": quote_field(quote, "source"),
+                "token_bridge_status": quote_field(quote, "token_bridge_status"),
+                "token_bridge_error": quote_field(quote, "token_bridge_error"),
+                "token_bridge_label": quote_field(quote, "token_bridge_label"),
+                "token_bridge_market_slug": quote_field(quote, "token_bridge_market_slug"),
                 "scanner_live_eligible": False,
                 "thermal_core_review_eligible": reviewable,
                 "thermal_core_review_reason": reason,
@@ -312,7 +447,13 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
             side: sum(1 for row in rows if row.get("side") == side)
             for side in sorted({str(row.get("side") or "unknown") for row in rows})
         },
-        "quote_errors": sum(1 for row in rows if row.get("quote_error") or row.get("quote_status") != "ok"),
+        "quote_errors": sum(
+            1
+            for row in rows
+            if row.get("quote_error") or row.get("quote_status") not in {"ok", "runtime_live_odds"}
+        ),
+        "token_bridge_attached": sum(1 for row in rows if row.get("token_bridge_status") == "attached"),
+        "missing_token_id": sum(1 for row in rows if "missing_token_id" in str(row.get("thermal_core_review_reason") or "")),
     }
 
 

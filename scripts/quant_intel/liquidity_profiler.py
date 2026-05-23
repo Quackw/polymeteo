@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -669,8 +670,32 @@ def _market_matches_target_strike(market: Mapping[str, Any], target_strike: floa
         or ""
     )
     label = normalize_temperature_outcome(title)
-    label_number = safe_float(str(label).replace("≥", "").replace("≤", "").replace("+", "").strip())
-    return (label_number is not None and round(label_number, 1) == round(float(target_strike), 1)), label
+    target = float(target_strike)
+    text = str(title or label or "").lower()
+    compact = (
+        text.replace("°c", "")
+        .replace("°f", "")
+        .replace("degrees celsius", "")
+        .replace("degrees fahrenheit", "")
+        .replace("fahrenheit", "")
+        .replace("celsius", "")
+        .replace(" ", "")
+    )
+    range_match = re.search(r"(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)", compact)
+    if range_match:
+        low = safe_float(range_match.group(1))
+        high = safe_float(range_match.group(2))
+        if low is not None and high is not None:
+            return min(low, high) <= target <= max(low, high), label
+    numbers = [safe_float(item) for item in re.findall(r"-?\d+(?:\.\d+)?", compact)]
+    numbers = [item for item in numbers if item is not None]
+    if not numbers:
+        return False, label
+    if compact.startswith(("≥", ">=")) or "orhigher" in compact or "orabove" in compact or "ormore" in compact:
+        return target >= float(numbers[0]), label
+    if compact.startswith(("≤", "<=")) or "orbelow" in compact or "orlower" in compact or "orless" in compact:
+        return target <= float(numbers[0]), label
+    return round(float(numbers[0]), 1) == round(target, 1), label
 
 
 def extract_target_quote_from_event(

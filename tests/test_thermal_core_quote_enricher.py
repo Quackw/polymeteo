@@ -91,6 +91,120 @@ def test_runtime_fallback_preserves_topology_error_for_missing_tokens(tmp_path) 
     assert quote["topology_error"] == "target_strike_market_not_found"
 
 
+def test_runtime_fallback_can_attach_tokens_from_current_topology(tmp_path) -> None:
+    runtime_path = tmp_path / "polytrade_signals.json"
+    topology_path = tmp_path / "topology.json"
+    runtime_path.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-21T12:00:00+00:00",
+                "cities": [{"icao": "KSEA", "live_odds": {"66-67°F": 0.92}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KSEA",
+                        "local_date": "2026-05-21",
+                        "slug": "highest-temperature-in-seattle-on-may-21-2026",
+                        "event_slug": "highest-temperature-in-seattle-on-may-21-2026",
+                        "issues": [],
+                        "child_markets": [
+                            {
+                                "label": "66-67°F",
+                                "slug": "highest-temperature-in-seattle-on-may-21-2026-66-67f",
+                                "condition_id": "condition-66-67",
+                                "yes_token_id": "yes-66-67",
+                                "no_token_id": "no-66-67",
+                            }
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def missing_quote_fetcher(**_kwargs):
+        return {"ok": False, "status": "unavailable", "error": "target_strike_market_not_found"}
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    icao="KSEA",
+                    city="Seattle",
+                    local_date="2026-05-21",
+                    bucket_c=67,
+                    side="NO",
+                    thermal_core_label="post_peak_upper_NO",
+                )
+            ],
+            quote_fetcher=missing_quote_fetcher,
+            runtime_json=runtime_path,
+            topology_json=topology_path,
+        )
+    )
+
+    assert rows[0]["quote_status"] == "runtime_live_odds"
+    assert rows[0]["token_bridge_status"] == "attached"
+    assert rows[0]["yes_token_id"] == "yes-66-67"
+    assert rows[0]["no_token_id"] == "no-66-67"
+    assert rows[0]["condition_id"] == "condition-66-67"
+    assert rows[0]["thermal_core_review_eligible"] is True
+    assert rows[0]["thermal_core_review_reason"] == "fresh_post_peak_upper_no_review"
+
+
+def test_runtime_fallback_keeps_missing_token_reason_when_topology_fetch_failed(tmp_path) -> None:
+    runtime_path = tmp_path / "polytrade_signals.json"
+    topology_path = tmp_path / "topology.json"
+    runtime_path.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-21T12:00:00+00:00",
+                "cities": [{"icao": "KSEA", "live_odds": {"74°F": 0.95}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KSEA",
+                        "local_date": "2026-05-21",
+                        "issues": ["fetch_failed"],
+                        "child_markets": [],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def missing_quote_fetcher(**_kwargs):
+        return {"ok": False, "status": "unavailable", "error": "target_strike_market_not_found"}
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [base_candidate(icao="KSEA", local_date="2026-05-21", bucket_c=74)],
+            quote_fetcher=missing_quote_fetcher,
+            runtime_json=runtime_path,
+            topology_json=topology_path,
+        )
+    )
+
+    assert rows[0]["token_bridge_status"] == "missing"
+    assert rows[0]["token_bridge_error"] == "topology_fetch_failed"
+    assert rows[0]["thermal_core_review_eligible"] is False
+    assert rows[0]["thermal_core_review_reason"] == "missing_token_id:topology_fetch_failed"
+
+
 def test_quote_enricher_keeps_yes_shadow_only() -> None:
     async def fake_quote_fetcher(**_kwargs):
         return {

@@ -465,6 +465,88 @@ def test_pre_peak_stall_upper_no_is_shadow_corridor_not_live(tmp_path: Path) -> 
     assert "not_live_until_pre_peak_stall_closeout" in payload["rows"][0]["thermal_core_corridor_warnings"]
 
 
+def test_pre_peak_stall_upper_no_uses_active_to_post_peak_window(tmp_path: Path) -> None:
+    active_window_json = tmp_path / "active_windows.json"
+    active_window_json.write_text(
+        """
+        {
+          "rows": [
+            {
+              "icao": "EHAM",
+              "active_warm_start_hour": 8.0,
+              "active_warm_end_hour": 13.0,
+              "post_peak_review_start_hour": 15.0,
+              "post_peak_review_end_hour": 18.0,
+              "active_warm_window_local": "08:00-13:00",
+              "post_peak_review_window_local": "15:00-18:00",
+              "confidence": "high"
+            }
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+    input_json = tmp_path / "review.json"
+    input_json.write_text(
+        """
+        {
+          "rows": [
+            {
+              "icao": "EHAM",
+              "city": "Amsterdam",
+              "side": "NO",
+              "bucket_c": 25,
+              "thermal_core_label": "pre_peak_stall_upper_NO",
+              "thermal_core_live_review_verdict": "pre_peak_stall_review",
+              "thermal_core_live_review_score": 72,
+              "thermal_core_last_local": "07:30",
+              "fresh_no_price": 0.28,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            },
+            {
+              "icao": "EHAM",
+              "city": "Amsterdam",
+              "side": "NO",
+              "bucket_c": 26,
+              "thermal_core_label": "pre_peak_stall_upper_NO",
+              "thermal_core_live_review_verdict": "pre_peak_stall_review",
+              "thermal_core_live_review_score": 72,
+              "thermal_core_last_local": "10:30",
+              "fresh_no_price": 0.28,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            },
+            {
+              "icao": "EHAM",
+              "city": "Amsterdam",
+              "side": "NO",
+              "bucket_c": 27,
+              "thermal_core_label": "pre_peak_stall_upper_NO",
+              "thermal_core_live_review_verdict": "pre_peak_stall_review",
+              "thermal_core_live_review_score": 72,
+              "thermal_core_last_local": "16:30",
+              "fresh_no_price": 0.28,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            }
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+
+    payload = build_payload(input_json=input_json, active_window_json=active_window_json, models_stale=False)
+    by_bucket = {row["bucket_c"]: row for row in payload["rows"]}
+
+    assert "active_window_too_early:pre_peak_stall_upper_NO:7.50<8.00" in by_bucket[25]["thermal_core_corridor_blockers"]
+    assert by_bucket[26]["thermal_core_corridor_decision"] == "pass_shadow_corridor"
+    assert "active_window_too_late:pre_peak_stall_upper_NO:16.50>15.00" in by_bucket[27]["thermal_core_corridor_blockers"]
+
+
 def test_fast_warm_breakout_passes_only_touch_exit_corridor(tmp_path: Path) -> None:
     input_json = tmp_path / "review.json"
     input_json.write_text(
