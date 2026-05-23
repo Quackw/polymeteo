@@ -51,6 +51,7 @@ def run_live_order_fill_alert_watcher() -> Mapping[str, Any]:
 
 def default_steps() -> list[Step]:
     from project_polymarket_live_executor import run_live_readiness_report
+    from scripts.conditional_live_promotion_audit import run_conditional_live_promotion_audit
     from scripts.live_trade_autopsy import run_live_trade_autopsy
     from scripts.polymarket_account_position_importer import run_import as run_account_position_import
     from scripts.polymarket_position_signal_join import run_position_signal_join
@@ -82,14 +83,23 @@ def default_steps() -> list[Step]:
     from scripts.source_response_integrity_audit import run_source_response_integrity_audit
     from scripts.source_thermal_movement_audit import run_audit as run_source_thermal_movement_audit
     from scripts.thermal_core_active_window_audit import run_thermal_core_active_window_audit
+    from scripts.thermal_core_blocker_audit import run_thermal_core_blocker_audit
     from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator
     from scripts.thermal_core_city_profile_audit import run_thermal_core_city_profile_audit
+    from scripts.thermal_core_closeout_monitor import run_thermal_core_closeout_monitor
+    from scripts.thermal_core_feed_freshness_watchdog import run_thermal_core_feed_freshness_watchdog
     from scripts.thermal_core_live_corridor import run_thermal_core_live_corridor
     from scripts.thermal_core_live_review import run_thermal_core_live_review
     from scripts.thermal_core_market_lag_detector import run_thermal_core_market_lag_detector
+    from scripts.thermal_core_near_deal_watch import run_thermal_core_near_deal_watch
     from scripts.thermal_core_paper_order_closeout import run_thermal_core_paper_order_closeout
     from scripts.thermal_core_paper_order_simulator import run_thermal_core_paper_order_simulator
+    from scripts.thermal_core_post_peak_upper_no_live_readiness_audit import (
+        run_thermal_core_post_peak_upper_no_live_readiness_audit,
+    )
     from scripts.thermal_core_quote_enricher import run_thermal_core_quote_enricher
+    from scripts.thermal_core_yes_lp_exit_monitor import run_thermal_core_yes_lp_exit_monitor
+    from scripts.thermal_core_yes_lp_repricing_simulator import run_thermal_core_yes_lp_repricing_simulator
 
     return [
         Step("herbie_risk_filter", run_herbie_risk_filter),
@@ -102,6 +112,7 @@ def default_steps() -> list[Step]:
         Step("strategy_scoreboard", run_strategy_scoreboard),
         Step("city_trust_radar", run_city_trust_radar),
         Step("today_strategy_desk", run_today_strategy_desk),
+        Step("source_thermal_movement_audit_pre_core", run_source_thermal_movement_audit),
         Step("thermal_core_candidate_generator", run_thermal_core_candidate_generator),
         Step("thermal_core_quote_enricher", run_thermal_core_quote_enricher),
         Step("thermal_core_live_review", run_thermal_core_live_review),
@@ -109,8 +120,18 @@ def default_steps() -> list[Step]:
         Step("thermal_core_live_corridor", run_thermal_core_live_corridor),
         Step("thermal_core_city_profile_audit", run_thermal_core_city_profile_audit),
         Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
+        Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
+        Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
         Step("thermal_core_paper_order_simulator", run_thermal_core_paper_order_simulator),
         Step("thermal_core_paper_order_closeout", run_thermal_core_paper_order_closeout),
+        Step("thermal_core_closeout_monitor", run_thermal_core_closeout_monitor),
+        Step("thermal_core_feed_freshness_watchdog", run_thermal_core_feed_freshness_watchdog),
+        Step(
+            "thermal_core_post_peak_upper_no_live_readiness_audit",
+            run_thermal_core_post_peak_upper_no_live_readiness_audit,
+        ),
+        Step("thermal_core_blocker_audit", run_thermal_core_blocker_audit),
+        Step("thermal_core_near_deal_watch", run_thermal_core_near_deal_watch),
         Step("post_peak_temporal_safety_audit", run_post_peak_temporal_safety_audit),
         Step("all_city_no_probe_scanner", run_all_city_no_probe_scanner),
         Step("edge_radar_regime_miner", run_edge_radar_regime_miner),
@@ -121,6 +142,7 @@ def default_steps() -> list[Step]:
         Step("source_thermal_movement_audit", run_source_thermal_movement_audit),
         Step("source_response_integrity_audit", run_source_response_integrity_audit),
         Step("no_candidate_feed_watchdog", run_no_candidate_feed_watchdog),
+        Step("conditional_live_promotion_audit", run_conditional_live_promotion_audit),
         Step("live_readiness", run_live_readiness_report),
         Step("micro_live_replay", run_micro_live_replay),
         Step("polymarket_account_position_import", run_account_position_import),
@@ -171,14 +193,23 @@ def live_loop_steps() -> list[Step]:
     from scripts.source_response_integrity_audit import run_source_response_integrity_audit
     from scripts.source_thermal_movement_audit import run_audit as run_source_thermal_movement_audit
     from scripts.thermal_core_active_window_audit import run_thermal_core_active_window_audit
+    from scripts.thermal_core_blocker_audit import run_thermal_core_blocker_audit
     from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator
     from scripts.thermal_core_city_profile_audit import run_thermal_core_city_profile_audit
+    from scripts.thermal_core_closeout_monitor import run_thermal_core_closeout_monitor
+    from scripts.thermal_core_feed_freshness_watchdog import run_thermal_core_feed_freshness_watchdog
     from scripts.thermal_core_live_corridor import run_thermal_core_live_corridor
     from scripts.thermal_core_live_review import run_thermal_core_live_review
     from scripts.thermal_core_market_lag_detector import run_thermal_core_market_lag_detector
+    from scripts.thermal_core_near_deal_watch import run_thermal_core_near_deal_watch
     from scripts.thermal_core_paper_order_closeout import run_thermal_core_paper_order_closeout
     from scripts.thermal_core_paper_order_simulator import run_thermal_core_paper_order_simulator
+    from scripts.thermal_core_post_peak_upper_no_live_readiness_audit import (
+        run_thermal_core_post_peak_upper_no_live_readiness_audit,
+    )
     from scripts.thermal_core_quote_enricher import run_thermal_core_quote_enricher
+    from scripts.thermal_core_yes_lp_exit_monitor import run_thermal_core_yes_lp_exit_monitor
+    from scripts.thermal_core_yes_lp_repricing_simulator import run_thermal_core_yes_lp_repricing_simulator
 
     def run_promotion_decision_review():
         return write_promotion_decision_outputs(build_promotion_decision_rows())
@@ -188,6 +219,7 @@ def live_loop_steps() -> list[Step]:
         Step("city_promotion_review", run_city_promotion_review),
         Step("promotion_decision_review", run_promotion_decision_review),
         Step("today_strategy_desk", run_today_strategy_desk),
+        Step("source_thermal_movement_audit_pre_core", run_source_thermal_movement_audit),
         Step("thermal_core_candidate_generator", run_thermal_core_candidate_generator),
         Step("thermal_core_quote_enricher", run_thermal_core_quote_enricher),
         Step("thermal_core_live_review", run_thermal_core_live_review),
@@ -195,8 +227,18 @@ def live_loop_steps() -> list[Step]:
         Step("thermal_core_live_corridor", run_thermal_core_live_corridor),
         Step("thermal_core_city_profile_audit", run_thermal_core_city_profile_audit),
         Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
+        Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
+        Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
         Step("thermal_core_paper_order_simulator", run_thermal_core_paper_order_simulator),
         Step("thermal_core_paper_order_closeout", run_thermal_core_paper_order_closeout),
+        Step("thermal_core_closeout_monitor", run_thermal_core_closeout_monitor),
+        Step("thermal_core_feed_freshness_watchdog", run_thermal_core_feed_freshness_watchdog),
+        Step(
+            "thermal_core_post_peak_upper_no_live_readiness_audit",
+            run_thermal_core_post_peak_upper_no_live_readiness_audit,
+        ),
+        Step("thermal_core_blocker_audit", run_thermal_core_blocker_audit),
+        Step("thermal_core_near_deal_watch", run_thermal_core_near_deal_watch),
         Step("post_peak_temporal_safety_audit", run_post_peak_temporal_safety_audit),
         Step("all_city_no_probe_scanner", run_all_city_no_probe_scanner),
         Step("edge_radar_regime_miner", run_edge_radar_regime_miner),

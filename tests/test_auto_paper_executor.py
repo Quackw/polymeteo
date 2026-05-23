@@ -204,7 +204,7 @@ def test_auto_paper_executor_selects_thermal_core_live_corridor_rows(tmp_path: P
     assert result["entries"][0]["model_spread_context_icao"] == "LEMD"
 
 
-def test_auto_paper_executor_selects_confirmed_bucket_lag_live_corridor_rows(tmp_path: Path) -> None:
+def test_auto_paper_executor_does_not_select_confirmed_bucket_lag_repricing_rows(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"
     report = tmp_path / "report.json"
@@ -221,20 +221,22 @@ def test_auto_paper_executor_selects_confirmed_bucket_lag_live_corridor_rows(tmp
                 "local_date": "2026-05-21",
                 "model_spread_c": 0.7,
                 "model_spread_gate_status": "pass",
-                "operator_action": "THERMAL CORE live corridor: printed bucket lag YES",
+                "operator_action": "THERMAL CORE shadow repricing: printed bucket lag YES",
                 "priority": "high",
                 "priority_score": 38.0,
-                "rule_match": "thermal_core_live_corridor_confirmed_bucket_lag",
-                "scanner_live_eligible": True,
+                "scanner_live_eligible": False,
                 "side": "YES",
                 "source": "thermal_core_live_corridor",
                 "strategy_code": "THERMAL_CORE_LIVE_CORRIDOR",
-                "thermal_core_corridor_decision": "pass_live_corridor",
-                "thermal_core_corridor_permission": "live_micro_candidate",
+                "thermal_core_corridor_decision": "pass_shadow_corridor",
+                "thermal_core_corridor_permission": "shadow_repricing_exit_candidate",
                 "thermal_core_label": "confirmed_bucket_lag",
                 "trust_level": "medium",
                 "yes_price": 0.24,
                 "yes_probability": 0.24,
+                "yes_lp_exit_required": True,
+                "hold_to_settlement_allowed": False,
+                "no_auto_execution": True,
             }
         ],
     }
@@ -247,11 +249,9 @@ def test_auto_paper_executor_selects_confirmed_bucket_lag_live_corridor_rows(tmp
         append=False,
     )
 
-    assert result["summary"]["selected"] == 1
-    assert result["entries"][0]["auto_paper_reason"] == "thermal_core_live_corridor_confirmed_bucket_lag"
-    assert result["entries"][0]["side"] == "YES"
-    assert result["entries"][0]["price"] == 0.24
-    assert result["entries"][0]["thermal_core_label"] == "confirmed_bucket_lag"
+    assert result["summary"]["selected"] == 0
+    assert result["summary"]["skipped"] == 1
+    assert result["skipped"][0]["reason"] == "no_auto_execution"
 
 
 def test_auto_paper_executor_skips_raw_thermal_core_no_auto_execution_rows(tmp_path: Path) -> None:
@@ -455,6 +455,7 @@ def test_intraday_auto_live_loop_uses_minimal_steps() -> None:
         "city_promotion_review",
         "promotion_decision_review",
         "today_strategy_desk",
+        "source_thermal_movement_audit_pre_core",
         "thermal_core_candidate_generator",
         "thermal_core_quote_enricher",
         "thermal_core_live_review",
@@ -462,8 +463,15 @@ def test_intraday_auto_live_loop_uses_minimal_steps() -> None:
         "thermal_core_live_corridor",
         "thermal_core_city_profile_audit",
         "thermal_core_market_lag_detector",
+        "thermal_core_yes_lp_repricing_simulator",
+        "thermal_core_yes_lp_exit_monitor",
         "thermal_core_paper_order_simulator",
         "thermal_core_paper_order_closeout",
+        "thermal_core_closeout_monitor",
+        "thermal_core_feed_freshness_watchdog",
+        "thermal_core_post_peak_upper_no_live_readiness_audit",
+        "thermal_core_blocker_audit",
+        "thermal_core_near_deal_watch",
         "post_peak_temporal_safety_audit",
         "all_city_no_probe_scanner",
         "edge_radar_regime_miner",
