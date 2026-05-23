@@ -883,6 +883,82 @@ def test_auto_trading_bot_live_accepts_thermal_core_live_corridor(tmp_path: Path
     assert order["good_trade_detector"]["branch"] == "no_tail_overpriced"
 
 
+def test_auto_trading_bot_live_accepts_thermal_core_live_corridor_without_legacy_edge(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    local_date = current_market_local_date("LTAC") or datetime.now(timezone.utc).date().isoformat()
+    shortlist.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": generated_at,
+                "mode": "shadow_only",
+                "rows": [
+                    {
+                        "bucket_c": 19,
+                        "city": "Ankara",
+                        "confidence": "high",
+                        "icao": "LTAC",
+                        "local_date": local_date,
+                        "model_spread_c": 0.6,
+                        "no_price": 0.059,
+                        "no_token_id": "ankara-no-token",
+                        "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+                        "priority": "high",
+                        "priority_score": 98.3,
+                        "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+                        "scanner_live_eligible": True,
+                        "side": "NO",
+                        "source": "thermal_core_live_corridor",
+                        "strategy_code": "THERMAL_CORE_LIVE_CORRIDOR",
+                        "thermal_core_corridor_decision": "pass_live_corridor",
+                        "thermal_core_corridor_permission": "live_micro_candidate",
+                        "thermal_core_label": "post_peak_upper_NO",
+                        "thermal_core_trade_permission": "live_micro_candidate",
+                        "trust_level": "medium",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_executor(order, _config):
+        return {
+            "status": "live_submitted",
+            "real_polymarket_order_sent": True,
+            "request": {"stake_usd": order["stake_usd"]},
+            "polymarket_response": {"success": True, "status": "open", "orderID": "thermal-order-no-edge"},
+        }
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fake_executor,
+    )
+
+    assert payload["summary"]["live_orders"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["execution_status"] == "live_submitted"
+    assert order["execution"]["polymarket_response"]["orderID"] == "thermal-order-no-edge"
+    assert order["good_trade_detector"]["status"] == "pass"
+
+
 def test_good_trade_detector_blocks_thermal_live_when_model_spread_is_wide() -> None:
     verdict = good_trade_detector(
         {

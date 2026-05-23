@@ -1227,7 +1227,9 @@ def live_order_blockers(
         blockers.append("medium_priority_not_strong")
     if not config.live_allow_low_trust and trust == "low" and not memory_trust_override_allowed(order, config):
         blockers.append("low_trust")
-    if abs(edge) < config.live_min_abs_edge_pct:
+    # Thermal-core post-peak NO has already passed the physics/price/source
+    # corridor; its edge is represented by priority_score, not legacy edge_pct.
+    if abs(edge) < config.live_min_abs_edge_pct and not is_thermal_core_post_peak_upper_no(order):
         blockers.append(f"edge_too_small:{edge:.2f}pp")
     if not (0.0 < price < 1.0):
         blockers.append("invalid_price")
