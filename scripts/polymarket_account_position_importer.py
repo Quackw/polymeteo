@@ -52,6 +52,7 @@ CITY_SLUGS: Dict[str, str] = {
     "EGLC": "london",
     "ZSPD": "shanghai",
     "ZGSZ": "shenzhen",
+    "ZUUU": "chengdu",
     "RJTT": "tokyo",
     "RKSI": "seoul",
     "RKPK": "busan",

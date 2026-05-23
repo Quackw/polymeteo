@@ -45,7 +45,10 @@ def test_quote_enricher_marks_fresh_post_peak_no_reviewable() -> None:
 
 
 def test_quote_enricher_marks_pre_peak_stall_no_reviewable_shadow_path() -> None:
+    captured = {}
+
     async def fake_quote_fetcher(**_kwargs):
+        captured.update(_kwargs)
         return {
             "ok": True,
             "status": "ok",
@@ -59,11 +62,18 @@ def test_quote_enricher_marks_pre_peak_stall_no_reviewable_shadow_path() -> None
 
     rows = asyncio.run(
         enrich_candidates(
-            [base_candidate(thermal_core_label="pre_peak_stall_upper_NO")],
+            [
+                base_candidate(
+                    icao="ZUUU",
+                    city="Chengdu / Shuangliu",
+                    thermal_core_label="pre_peak_stall_upper_NO",
+                )
+            ],
             quote_fetcher=fake_quote_fetcher,
         )
     )
 
+    assert captured["city_slug"] == "chengdu"
     assert rows[0]["thermal_core_review_eligible"] is True
     assert rows[0]["thermal_core_review_reason"] == "fresh_pre_peak_stall_upper_no_shadow_review"
     assert rows[0]["fresh_price"] == 0.28
