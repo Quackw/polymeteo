@@ -15,7 +15,7 @@ export POLYMETEO_AUTO_BOT_ENABLED="${POLYMETEO_AUTO_BOT_ENABLED:-true}"
 export POLYMETEO_AUTO_BOT_MODE=live
 export POLYMETEO_AUTO_BOT_ALLOWED_SIDES=NO
 export POLYMETEO_AUTO_BOT_MAX_ORDERS_PER_RUN="${POLYMETEO_AUTO_BOT_MAX_ORDERS_PER_RUN:-1}"
-export POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM="${POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM:-false}"
+export POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=true
 
 export POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO=true
 export POLYMETEO_LIVE_TRADING_ENABLED=true
@@ -57,6 +57,7 @@ while true; do
     "$python_bin" scripts/polymeteo_2_0_daily_shortlist.py
     "$python_bin" scripts/polymeteo_2_0_live_readiness.py
     "$python_bin" scripts/polymeteo_2_0_auto_trading_bot.py
+    "$python_bin" scripts/polymeteo_2_0_live_fill_alert_watcher.py
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
   } >> logs/thermal_core_live_micro_runner.log 2>&1
   sleep "$interval"

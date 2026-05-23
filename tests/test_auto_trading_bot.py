@@ -15,6 +15,7 @@ from project_auto_trading_bot import (
     live_order_blockers,
     run_auto_trading_bot,
     run_live_order_fill_alert_watcher,
+    source_truth_live_blockers,
 )
 
 
@@ -22,6 +23,7 @@ def live_config(tmp_path: Path, **kwargs) -> AutoBotConfig:
     kwargs.setdefault("live_kill_switch_path", tmp_path / "kill_switch")
     kwargs.setdefault("live_loss_streak_report_path", tmp_path / "micro_live_replay.json")
     kwargs.setdefault("live_autopsy_report_path", tmp_path / "micro_live_replay.json")
+    kwargs.setdefault("source_thermal_movement_audit_path", tmp_path / "source_thermal_movement_audit.json")
     kwargs.setdefault("live_min_order_size_shares", 0.01)
     return AutoBotConfig(**kwargs)
 
@@ -1080,6 +1082,40 @@ def test_auto_trading_bot_live_sends_best_effort_telegram_notification(tmp_path:
     assert order["telegram_notification"] == {"ok": True, "status": "sent"}
 
 
+def test_auto_trading_bot_live_sends_blocked_telegram_notification(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+    sent_messages = []
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=False,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        telegram_notifier=lambda message: sent_messages.append(message) or {"ok": True},
+    )
+
+    assert payload["summary"]["blocked"] == 1
+    assert payload["summary"]["telegram_notifications"] == 1
+    assert len(sent_messages) == 1
+    assert "LIVE ордер: blocked" in sent_messages[0]
+    assert "Блокер:" in sent_messages[0]
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
+    assert order["execution_status"] == "live_blocked"
+    assert order["telegram_notification"] == {"ok": True, "status": "sent"}
+
+
 def test_live_order_fill_alert_watcher_sends_when_order_becomes_filled(tmp_path: Path) -> None:
     ledger = tmp_path / "ledger.jsonl"
     state = tmp_path / "fill_state.json"
@@ -1172,6 +1208,7 @@ def test_live_order_fill_alert_watcher_dedupes_filled_order_alerts(tmp_path: Pat
 
 def test_live_execution_info_normalizes_clob_statuses() -> None:
     assert live_execution_info({"status": "live_submitted"})["status"] == "submitted"
+    assert live_execution_info({"status": "live_blocked"})["status"] == "blocked"
     assert (
         live_execution_info({"polymarket_response": {"success": True, "status": "open", "orderID": "order-1"}})[
             "status"
@@ -1637,3 +1674,70 @@ def test_live_order_blockers_do_not_freeze_unrelated_city_partial(monkeypatch, t
 
     assert "runtime_not_healthy:degraded" not in blockers
     assert not any(blocker.startswith("runtime_partial_cities") for blocker in blockers)
+
+
+def test_source_truth_blocks_late_repricing_non_corridor_candidate(tmp_path: Path) -> None:
+    source_audit = tmp_path / "source_thermal_movement_audit.json"
+    source_audit.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "ZSPD",
+                        "local_date": "2026-05-23",
+                        "actual_bucket": 31,
+                        "opportunity_class": "confirmed_bucket_seen_late",
+                        "next_action": "record_late_market_repricing_lesson",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    blockers = source_truth_live_blockers(
+        {
+            "icao": "ZSPD",
+            "local_date": "2026-05-23",
+            "side": "NO",
+            "bucket_c": 27,
+            "source": "daily_shortlist",
+        },
+        source_thermal_json=source_audit,
+    )
+
+    assert blockers == ["source_truth_late_repricing_non_corridor:ZSPD:actual=31:candidate=27"]
+
+
+def test_source_truth_allows_thermal_corridor_candidate_even_after_late_repricing(tmp_path: Path) -> None:
+    source_audit = tmp_path / "source_thermal_movement_audit.json"
+    source_audit.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "ZSPD",
+                        "local_date": "2026-05-23",
+                        "actual_bucket": 31,
+                        "opportunity_class": "confirmed_bucket_seen_late",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    blockers = source_truth_live_blockers(
+        {
+            "icao": "ZSPD",
+            "local_date": "2026-05-23",
+            "side": "NO",
+            "bucket_c": 32,
+            "source": "thermal_core_live_corridor",
+        },
+        source_thermal_json=source_audit,
+    )
+
+    assert blockers == []

@@ -46,6 +46,9 @@ MICRO_LIVE_REPLAY_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_micr
 STRATEGY_SCOREBOARD_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_strategy_scoreboard.json"
 CITY_MATURITY_JSON = BASE_DIR / "reports" / "analysis" / "city_maturity_report.json"
 CITY_TRUST_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_city_trust_radar.json"
+SOURCE_THERMAL_MOVEMENT_AUDIT_JSON = (
+    BASE_DIR / "reports" / "analysis" / "source_thermal_movement_audit.json"
+)
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
 NON_BLOCKING_PARTIAL_RUNTIME_SOURCES = {"forecast"}
 GOOD_TRADE_FAILOVER_PREFIX = "good_trade_detector:"
@@ -89,6 +92,11 @@ GOOD_TRADE_CONTROLLED_ALL_CITY_MAX_PRICE = 0.12
 THERMAL_CORE_POST_PEAK_ONLY_BLOCKER = "live_only_thermal_core_post_peak_upper_NO"
 GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C = 2.5
 GOOD_TRADE_WARN_MODEL_SPREAD_C = 1.8
+LATE_REPRICING_OPPORTUNITY_CLASSES = {
+    "confirmed_bucket_seen_late",
+    "late_market_repricing_lesson",
+}
+LATE_REPRICING_NEXT_ACTIONS = {"record_late_market_repricing_lesson"}
 
 
 class AutoBotLiveBlocked(RuntimeError):
@@ -131,6 +139,7 @@ class AutoBotConfig:
     live_autopsy_no_go_enabled: bool = True
     live_autopsy_report_path: Path = MICRO_LIVE_REPLAY_JSON
     live_only_thermal_core_post_peak_no: bool = False
+    source_thermal_movement_audit_path: Path = SOURCE_THERMAL_MOVEMENT_AUDIT_JSON
     notify_telegram_enabled: bool = True
 
 
@@ -320,6 +329,10 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
             source.get("POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO"),
             default=False,
         ),
+        source_thermal_movement_audit_path=Path(
+            source.get("POLYMETEO_SOURCE_THERMAL_MOVEMENT_AUDIT_PATH")
+            or SOURCE_THERMAL_MOVEMENT_AUDIT_JSON
+        ),
         notify_telegram_enabled=bool_env(source.get("POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM"), default=True),
     )
 
@@ -377,6 +390,45 @@ def _rows_by_icao(payload: Any) -> Dict[str, Mapping[str, Any]]:
         if icao:
             output[icao] = row
     return output
+
+
+def source_truth_live_blockers(
+    order: Mapping[str, Any],
+    *,
+    source_thermal_json: Path = SOURCE_THERMAL_MOVEMENT_AUDIT_JSON,
+) -> List[str]:
+    """Block stale non-corridor live candidates after source truth has moved on."""
+    if str(order.get("source") or "").strip() == "thermal_core_live_corridor":
+        return []
+    side = str(order.get("side") or "").strip().upper()
+    if side not in {"YES", "NO"}:
+        return []
+    icao = str(order.get("icao") or "").strip().upper()
+    if not icao:
+        return []
+
+    row = _rows_by_icao(read_json(source_thermal_json, {})).get(icao, {})
+    if not row:
+        return []
+    order_date = str(order.get("local_date") or "").strip()
+    audit_date = str(row.get("local_date") or "").strip()
+    if order_date and audit_date and order_date != audit_date:
+        return []
+
+    opportunity_class = str(row.get("opportunity_class") or "").strip()
+    next_action = str(row.get("next_action") or "").strip()
+    if (
+        opportunity_class in LATE_REPRICING_OPPORTUNITY_CLASSES
+        or next_action in LATE_REPRICING_NEXT_ACTIONS
+    ):
+        actual_bucket = row.get("actual_bucket")
+        bucket = order.get("bucket_c")
+        return [
+            "source_truth_late_repricing_non_corridor:"
+            f"{icao}:actual={actual_bucket}:candidate={bucket}"
+        ]
+
+    return []
 
 
 def _branch_for_live_trade(order: Mapping[str, Any]) -> Optional[str]:
@@ -1114,6 +1166,12 @@ def live_order_blockers(
         blockers.append(f"side_not_allowed:{side or 'missing'}")
     if config.live_only_thermal_core_post_peak_no and not is_thermal_core_post_peak_upper_no(order):
         blockers.append(THERMAL_CORE_POST_PEAK_ONLY_BLOCKER)
+    blockers.extend(
+        source_truth_live_blockers(
+            order,
+            source_thermal_json=config.source_thermal_movement_audit_path,
+        )
+    )
     blockers.extend(market_date_blockers(order, now=current))
     is_research_probe = branch_name == "research_micro_probe"
     if not config.live_allow_research_micro_probe and is_research_probe:
@@ -1441,7 +1499,9 @@ def live_execution_info(payload: Mapping[str, Any]) -> Dict[str, str]:
     error_text = first_text(response.get("errorMsg"), response.get("error"), execution.get("error"))
     normalized = "submitted"
     status_lower = raw_status.lower()
-    if success_false or error_text or any(word in status_lower for word in ("reject", "fail", "error", "cancel")):
+    if "block" in status_lower:
+        normalized = "blocked"
+    elif success_false or error_text or any(word in status_lower for word in ("reject", "fail", "error", "cancel")):
         normalized = "rejected"
     elif any(word in status_lower for word in ("fill", "filled", "matched", "match")):
         normalized = "filled"
@@ -1499,7 +1559,13 @@ def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str,
     reason = str(order.get("reason") or order.get("stake_reason") or "")
     url = str(order.get("polymarket_url") or "").strip()
     status = execution_info["status"]
-    status_icon = {"filled": "✅", "open": "🟦", "submitted": "📨", "rejected": "❌"}.get(status, "📨")
+    status_icon = {
+        "filled": "✅",
+        "open": "🟦",
+        "submitted": "📨",
+        "rejected": "❌",
+        "blocked": "⛔",
+    }.get(status, "📨")
     order_id = execution_info["order_id"] or "n/a"
     raw_status = execution_info["raw_status"]
 
@@ -1519,6 +1585,18 @@ def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str,
     ]
     if raw_status and raw_status.lower() != status:
         lines.append(f"CLOB raw: {escape(raw_status[:80])}")
+    block_reason = first_text(
+        order.get("block_reason"),
+        execution.get("block_reason") if isinstance(execution, Mapping) else "",
+    )
+    error_text = first_text(
+        execution_info.get("error"),
+        execution.get("error") if isinstance(execution, Mapping) else "",
+    )
+    if block_reason:
+        lines.append(f"Блокер: {escape(block_reason[:260])}")
+    if error_text:
+        lines.append(f"Ошибка: {escape(error_text[:260])}")
     if reason:
         lines.append(f"Почему: {escape(reason[:220])}")
     if url:
@@ -1563,6 +1641,23 @@ def send_live_order_notification(
         return {"status": "error", "ok": False, "error_type": type(exc).__name__, "error": str(exc)}
     ok = bool(isinstance(payload, Mapping) and payload.get("ok"))
     return {"status": "sent" if ok else "failed", "ok": ok}
+
+
+def should_send_live_execution_notification(
+    ledger_row: Mapping[str, Any],
+    *,
+    live_executor: Optional[LiveExecutor],
+    telegram_notifier: Optional[TelegramNotifier],
+) -> bool:
+    """Notify about every selected live execution outcome without test noise."""
+    if live_executor is not None and telegram_notifier is None:
+        return False
+    if str(ledger_row.get("execution_mode") or ledger_row.get("mode") or "").lower() == "paper":
+        return False
+    if bool(ledger_row.get("real_polymarket_order_sent")):
+        return True
+    status = str(ledger_row.get("execution_status") or "").strip().lower()
+    return status in {"live_blocked", "live_error"}
 
 
 def live_order_id_from_row(row: Mapping[str, Any]) -> str:
@@ -1921,20 +2016,24 @@ def run_auto_trading_bot(
             saved_live_entry = record_auto_live_micro_entry(order, execution, entries_jsonl=entries_jsonl)
             if saved_live_entry:
                 ledger_row["micro_live_entry_key"] = saved_live_entry.get("entry_key")
-            if live_executor is not None and telegram_notifier is None:
-                ledger_row["telegram_notification"] = {
-                    "status": "skipped_injected_live_executor",
-                    "ok": False,
-                }
-            else:
-                ledger_rows_after_order = [*ledger_rows, ledger_row]
-                ledger_row["telegram_notification"] = send_live_order_notification(
-                    ledger_row,
-                    config=cfg,
-                    ledger_rows_after_order=ledger_rows_after_order,
-                    now=parse_datetime_utc(generated_at),
-                    telegram_notifier=telegram_notifier,
-                )
+        if cfg.mode == "live" and should_send_live_execution_notification(
+            ledger_row,
+            live_executor=live_executor,
+            telegram_notifier=telegram_notifier,
+        ):
+            ledger_rows_after_order = [*ledger_rows, ledger_row]
+            ledger_row["telegram_notification"] = send_live_order_notification(
+                ledger_row,
+                config=cfg,
+                ledger_rows_after_order=ledger_rows_after_order,
+                now=parse_datetime_utc(generated_at),
+                telegram_notifier=telegram_notifier,
+            )
+        elif ledger_row["real_polymarket_order_sent"] and live_executor is not None and telegram_notifier is None:
+            ledger_row["telegram_notification"] = {
+                "status": "skipped_injected_live_executor",
+                "ok": False,
+            }
         append_jsonl(ledger_jsonl, ledger_row)
         ledger_rows.append(ledger_row)
         orders.append(ledger_row)
@@ -1991,6 +2090,7 @@ def run_auto_trading_bot(
             "live_autopsy_no_go_enabled": cfg.live_autopsy_no_go_enabled,
             "live_autopsy_report_path": str(cfg.live_autopsy_report_path),
             "live_only_thermal_core_post_peak_no": cfg.live_only_thermal_core_post_peak_no,
+            "notify_telegram_enabled": cfg.notify_telegram_enabled,
         },
         "source_paths": {
             "daily_shortlist": str(shortlist_json),
@@ -2016,6 +2116,12 @@ def run_auto_trading_bot(
                 for row in orders
                 if isinstance(row.get("good_trade_detector"), Mapping)
                 and row["good_trade_detector"].get("status") == "block"
+            ),
+            "telegram_notifications": sum(
+                1
+                for row in orders
+                if isinstance(row.get("telegram_notification"), Mapping)
+                and row["telegram_notification"].get("ok")
             ),
         },
         "live_loss_streak": live_loss_streak_guard_info(cfg, ledger_rows),
