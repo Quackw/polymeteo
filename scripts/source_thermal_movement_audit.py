@@ -48,6 +48,19 @@ LEGACY_SUPPORT_ICAOS = {
     # in this current-day scan audit.
     "LFPG": "LFPB",
 }
+HARD_SOURCE_CONFLICT_FLAGS = {
+    "source_conflict",
+    "source_divergence",
+    "wu_metar_divergence",
+    "pws_metar_divergence",
+    "temperature_delta_gt_1c",
+    "settlement_source_conflict",
+}
+FORECAST_CONFLICT_FLAGS = {
+    "taf_conflict",
+    "nowcast_conflict",
+    "forecast_above_daymax_after_peak",
+}
 
 CSV_FIELDS = [
     "icao",
@@ -400,8 +413,11 @@ def _opportunity_and_issues(
         issues.append("market_topology_unavailable")
     if str(source_grade).upper() in {"D", "F", "UNKNOWN"}:
         issues.append("weak_source_grade")
-    if any(flag in {"source_divergence", "taf_conflict"} for flag in source_flags):
+    normalized_flags = {str(flag) for flag in source_flags}
+    if normalized_flags & HARD_SOURCE_CONFLICT_FLAGS:
         issues.append("source_conflict")
+    if normalized_flags & FORECAST_CONFLICT_FLAGS:
+        issues.append("forecast_conflict")
     if actual_bucket is None:
         issues.append("missing_actual_bucket")
         return "no_actual_bucket", issues, "restore_temperature_trace_before_trade_logic"

@@ -29,6 +29,44 @@ def test_opportunity_detects_pre_peak_stall_upper_no_candidate() -> None:
     assert next_action == "operator_review_pre_peak_upper_no_before_reprice"
 
 
+def test_forecast_conflict_does_not_hide_pre_peak_shadow_candidate() -> None:
+    opportunity, issues, next_action = _opportunity_and_issues(
+        rows=[
+            {"strike_c": 27, "market_prob": 0.68},
+            {"strike_c": 31, "market_prob": 0.29},
+        ],
+        actual_bucket=27,
+        current_bucket=27,
+        movement_status="slow_warm",
+        topology_status="child_market_open",
+        source_grade="C",
+        source_flags=["taf_conflict", "nowcast_conflict"],
+    )
+
+    assert "forecast_conflict" in issues
+    assert "source_conflict" not in issues
+    assert opportunity == "pre_peak_stall_upper_NO_candidate"
+    assert next_action == "operator_review_pre_peak_upper_no_before_reprice"
+
+
+def test_hard_source_conflict_still_marks_trade_unsafe() -> None:
+    opportunity, issues, _next_action = _opportunity_and_issues(
+        rows=[
+            {"strike_c": 27, "market_prob": 0.68},
+            {"strike_c": 31, "market_prob": 0.29},
+        ],
+        actual_bucket=27,
+        current_bucket=27,
+        movement_status="slow_warm",
+        topology_status="child_market_open",
+        source_grade="C",
+        source_flags=["wu_metar_divergence"],
+    )
+
+    assert "source_conflict" in issues
+    assert opportunity == "pre_peak_stall_upper_NO_candidate"
+
+
 def test_audit_flags_missing_confirmed_bucket_scan(tmp_path: Path) -> None:
     features = tmp_path / "features.jsonl"
     day_state = tmp_path / "day_state.json"

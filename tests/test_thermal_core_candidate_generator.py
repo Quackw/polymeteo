@@ -258,4 +258,82 @@ def test_generator_bridges_source_pre_peak_stall_upper_no_candidate(tmp_path: Pa
     assert row["yes_probability"] == 0.31
     assert row["thermal_core_source_bridge"] is True
     assert row["thermal_core_warm_rate_30m_c_h"] == 0.1
+
+
+def test_generator_keeps_forecast_conflict_pre_peak_candidate_in_shadow(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    source_thermal = tmp_path / "source_thermal.json"
+    features.write_text("", encoding="utf-8")
+    day_state.write_text("{}", encoding="utf-8")
+    source_thermal.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "ZUUU",
+                        "city": "Chengdu",
+                        "local_date": "2026-05-23",
+                        "opportunity_class": "pre_peak_stall_upper_NO_candidate",
+                        "issues": ["forecast_conflict"],
+                        "actual_bucket": 27,
+                        "upper_yes_bucket": 31,
+                        "upper_yes_max": 0.295,
+                        "current_c": 27.0,
+                        "day_max_c": 27.0,
+                        "peak_local": "12:30",
+                        "stall_h": None,
+                        "warm30_c_h": 0.0,
+                        "warm60_c_h": 0.0,
+                        "expected_remaining_gain_c": 0.4,
+                        "thermal_class": "slow_warm",
+                        "thermal_points": 12,
+                        "source_flags": ["taf_conflict", "nowcast_conflict"],
+                        "metar_age_min": 7,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(feature_log_jsonl=features, day_state_json=day_state, source_thermal_json=source_thermal)
+    row = payload["rows"][0]
+
+    assert row["icao"] == "ZUUU"
+    assert row["thermal_core_label"] == "pre_peak_stall_upper_NO"
+    assert row["side"] == "NO"
+    assert row["thermal_core_source_bridge_warnings"] == ["forecast_conflict"]
+    assert row["scanner_live_eligible"] is False
     assert row["thermal_core_expected_remaining_gain_c"] == 0.4
+
+
+def test_generator_drops_hard_source_conflict_pre_peak_candidate(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    source_thermal = tmp_path / "source_thermal.json"
+    features.write_text("", encoding="utf-8")
+    day_state.write_text("{}", encoding="utf-8")
+    source_thermal.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "ZUUU",
+                        "city": "Chengdu",
+                        "local_date": "2026-05-23",
+                        "opportunity_class": "pre_peak_stall_upper_NO_candidate",
+                        "issues": ["source_conflict"],
+                        "actual_bucket": 27,
+                        "upper_yes_bucket": 31,
+                        "upper_yes_max": 0.295,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(feature_log_jsonl=features, day_state_json=day_state, source_thermal_json=source_thermal)
+
+    assert payload["rows"] == []

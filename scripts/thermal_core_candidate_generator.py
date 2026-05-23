@@ -45,6 +45,15 @@ PRE_PEAK_STALL_MAX_REMAINING_GAIN_C = 1.2
 PRE_PEAK_STALL_MIN_YES = 0.18
 CONFIRMED_LAG_MIN_UPPER_NEIGHBOR_YES = 0.20
 CONFIRMED_LAG_MIN_LOWER_NEIGHBOR_YES = 0.60
+SOURCE_BRIDGE_HARD_ISSUES = {
+    "actual_bucket_not_scanned",
+    "market_topology_unavailable",
+    "missing_actual_bucket",
+    "no_actual_bucket",
+    "no_feature_rows",
+    "source_conflict",
+    "weak_source_grade",
+}
 
 
 def now_utc() -> str:
@@ -286,7 +295,8 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
         opportunity_class = str(row.get("opportunity_class") or "")
         if opportunity_class not in {"post_peak_upper_NO_candidate", "pre_peak_stall_upper_NO_candidate"}:
             continue
-        if row.get("issues"):
+        issues = {str(issue) for issue in (row.get("issues") or [])}
+        if issues & SOURCE_BRIDGE_HARD_ISSUES:
             continue
         icao = str(row.get("icao") or "").strip().upper()
         local_date = str(row.get("local_date") or "").strip()
@@ -338,6 +348,7 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
             | {
                 "thermal_core_source_bridge": True,
                 "thermal_core_source_opportunity_class": row.get("opportunity_class"),
+                "thermal_core_source_bridge_warnings": sorted(issues),
                 "thermal_core_upper_neighbor_bucket": bucket,
                 "thermal_core_upper_neighbor_yes_probability": round(yes, 6),
                 "thermal_core_forced_upper_no_quote_scan": True,
