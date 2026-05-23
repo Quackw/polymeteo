@@ -193,6 +193,8 @@ def simulated_order_from_row(
 ) -> Optional[Dict[str, Any]]:
     if str(row.get("thermal_core_corridor_decision") or "") != "pass_live_corridor":
         return None
+    if str(row.get("thermal_core_label") or "") != "post_peak_upper_NO":
+        return None
     side = normalize_side(row.get("side"))
     price = side_price(row)
     if side not in {"YES", "NO"} or price is None or not (0.0 < price < 1.0):
@@ -247,6 +249,7 @@ def journal_row_from_corridor(row: Mapping[str, Any], *, generated_at_utc: str) 
     price = side_price(row)
     decision = str(row.get("thermal_core_corridor_decision") or "unknown")
     permission = str(row.get("thermal_core_corridor_permission") or "unknown")
+    would_place_live = decision == "pass_live_corridor" and str(row.get("thermal_core_label") or "") == "post_peak_upper_NO"
     return {
         "schema_version": 1,
         "timestamp_utc": generated_at_utc,
@@ -254,7 +257,7 @@ def journal_row_from_corridor(row: Mapping[str, Any], *, generated_at_utc: str) 
         "signal_key": signal_key(row),
         "mode": "thermal_core_decision_journal",
         "real_polymarket_order_sent": False,
-        "would_place_live_if_enabled": decision == "pass_live_corridor",
+        "would_place_live_if_enabled": would_place_live,
         "decision": decision,
         "permission": permission,
         "side": normalize_side(row.get("side")),

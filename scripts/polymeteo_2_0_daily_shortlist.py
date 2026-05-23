@@ -606,12 +606,8 @@ def build_rows(
         item["source"] = "thermal_core_live_corridor"
         item["confidence"] = "high"
         item["priority"] = "high"
-        if label == "confirmed_bucket_lag" and side == "YES":
-            item["operator_action"] = "THERMAL CORE live corridor: printed bucket lag YES"
-            item["rule_match"] = "thermal_core_live_corridor_confirmed_bucket_lag"
-        else:
-            item["operator_action"] = "THERMAL CORE live corridor: post-peak upper NO"
-            item["rule_match"] = "thermal_core_live_corridor_post_peak_upper_NO"
+        item["operator_action"] = "THERMAL CORE live corridor: post-peak upper NO"
+        item["rule_match"] = "thermal_core_live_corridor_post_peak_upper_NO"
         item["city_status"] = item.get("city_status") or "thermal_core_live_corridor"
         item["trust_level"] = item.get("trust_level") or "medium"
         item["reason"] = item.get("thermal_core_corridor_reason") or item.get("reason")

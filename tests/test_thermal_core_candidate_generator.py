@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.thermal_core_candidate_generator import build_candidates
+from scripts.thermal_core_candidate_generator import build_candidates, build_payload
 
 
 CURRENT = datetime(2026, 5, 21, 9, 0, tzinfo=timezone.utc)
@@ -47,6 +47,8 @@ def test_generator_creates_post_peak_upper_no(tmp_path: Path) -> None:
     assert post_peak["side"] == "NO"
     assert post_peak["scanner_live_eligible"] is False
     assert post_peak["shadow_closeout_side"] == "NO"
+    assert post_peak["thermal_core_peak_hour"] is not None
+    assert post_peak["thermal_core_post_peak_stall_h"] is not None
 
 
 def test_generator_creates_confirmed_bucket_lag(tmp_path: Path) -> None:
@@ -161,3 +163,50 @@ def test_generator_creates_pre_peak_stall_upper_no_before_price_runs_away(tmp_pa
     assert pre_peak["side"] == "NO"
     assert pre_peak["scanner_live_eligible"] is False
     assert pre_peak["thermal_core_trade_permission"] == "shadow_priority"
+
+
+def test_generator_bridges_source_post_peak_upper_no_candidate(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    source_thermal = tmp_path / "source_thermal.json"
+    features.write_text("", encoding="utf-8")
+    day_state.write_text("{}", encoding="utf-8")
+    source_thermal.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KLAX",
+                        "city": "Los Angeles",
+                        "local_date": "2026-05-22",
+                        "opportunity_class": "post_peak_upper_NO_candidate",
+                        "issues": [],
+                        "actual_bucket": 67,
+                        "upper_yes_bucket": 74,
+                        "upper_yes_max": 0.425,
+                        "current_c": 16.0,
+                        "day_max_c": 19.4,
+                        "peak_local": "16:00",
+                        "stall_h": 1.25,
+                        "warm60_c_h": 0.0,
+                        "thermal_class": "slow_warm+post_peak_stall+model_too_hot",
+                        "thermal_points": 15,
+                        "metar_age_min": 5,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(feature_log_jsonl=features, day_state_json=day_state, source_thermal_json=source_thermal)
+    row = payload["rows"][0]
+
+    assert row["icao"] == "KLAX"
+    assert row["thermal_core_label"] == "post_peak_upper_NO"
+    assert row["side"] == "NO"
+    assert row["bucket_c"] == 74.0
+    assert row["yes_probability"] == 0.425
+    assert row["thermal_core_source_bridge"] is True
+    assert row["thermal_core_peak_hour"] == 16.0
+    assert row["thermal_core_post_peak_stall_h"] == 1.25

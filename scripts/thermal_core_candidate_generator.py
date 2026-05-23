@@ -36,6 +36,7 @@ from project_thermal_core import (  # noqa: E402
 
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generator.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generator.md"
+SOURCE_THERMAL_MOVEMENT_JSON = BASE_DIR / "reports" / "analysis" / "source_thermal_movement_audit.json"
 DEFAULT_MAX_ROWS_PER_CLASS = 16
 PRE_PEAK_STALL_MIN_LOCAL_HOUR = 10.5
 PRE_PEAK_STALL_MAX_WARM30_C_H = 0.8
@@ -236,6 +237,8 @@ def candidate_common(
         "thermal_core_city_passport_status": snapshot.get("thermal_core_city_passport_status"),
         "thermal_core_day_max_c": snapshot.get("thermal_core_day_max_c"),
         "thermal_core_peak_local": snapshot.get("thermal_core_peak_local"),
+        "thermal_core_peak_hour": snapshot.get("thermal_core_peak_hour"),
+        "thermal_core_post_peak_stall_h": snapshot.get("thermal_core_post_peak_stall_h"),
         "thermal_core_warm_rate_30m_c_h": snapshot.get("thermal_core_warm_rate_30m_c_h"),
         "thermal_core_warm_rate_60m_c_h": snapshot.get("thermal_core_warm_rate_60m_c_h"),
         "thermal_core_warm_rate_120m_c_h": snapshot.get("thermal_core_warm_rate_120m_c_h"),
@@ -244,6 +247,116 @@ def candidate_common(
         "reason": reason,
         "polymarket_url": source_row.get("polymarket_url"),
     }
+
+
+def snapshot_from_source_opportunity(row: Mapping[str, Any]) -> Dict[str, Any]:
+    peak_local = row.get("peak_local")
+    peak_hour = local_hour(peak_local)
+    age_values = [
+        safe_float(row.get("metar_age_min")),
+        safe_float(row.get("wu_age_min")),
+    ]
+    age_values = [value for value in age_values if value is not None]
+    source_flags = row.get("source_flags") if isinstance(row.get("source_flags"), list) else []
+    return {
+        "thermal_core_available": True,
+        "thermal_core_class": row.get("thermal_class"),
+        "thermal_core_points": row.get("thermal_points"),
+        "thermal_core_current_c": row.get("current_c"),
+        "thermal_core_day_max_c": row.get("day_max_c"),
+        "thermal_core_peak_local": peak_local,
+        "thermal_core_peak_hour": round(peak_hour, 3) if peak_hour is not None else None,
+        "thermal_core_post_peak_stall_h": row.get("stall_h"),
+        "thermal_core_warm_rate_60m_c_h": row.get("warm60_c_h"),
+        "thermal_core_latest_utc": row.get("generated_at_utc") or row.get("upper_yes_source_timestamp_utc"),
+        "thermal_core_actual_temp_age_min": min(age_values) if age_values else None,
+        "thermal_core_freshness_status": "fresh",
+        "thermal_core_fresh_for_live": True,
+        "thermal_core_city_passport_status": "normal",
+        "thermal_core_source_risk": ";".join(str(item) for item in source_flags),
+    }
+
+
+def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    candidates: List[Dict[str, Any]] = []
+    for row in source_rows:
+        if str(row.get("opportunity_class") or "") != "post_peak_upper_NO_candidate":
+            continue
+        if row.get("issues"):
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        local_date = str(row.get("local_date") or "").strip()
+        bucket = safe_float(row.get("upper_yes_bucket"))
+        yes = safe_float(row.get("upper_yes_max"))
+        if not icao or not local_date or bucket is None or yes is None:
+            continue
+        snapshot = snapshot_from_source_opportunity(row)
+        source_row = {
+            "icao": icao,
+            "city": row.get("city"),
+            "target_local_date": local_date,
+            "strike_c": bucket,
+            "market_prob": yes,
+            "timestamp_utc": row.get("upper_yes_source_timestamp_utc"),
+            "polymarket_url": row.get("polymarket_url"),
+        }
+        unit = infer_market_unit(icao, bucket)
+        candidates.append(
+            candidate_common(
+                icao=icao,
+                local_date=local_date,
+                city=row.get("city") or icao,
+                bucket=float(bucket),
+                side="NO",
+                yes=yes,
+                snapshot=snapshot,
+                source_row=source_row,
+                label="post_peak_upper_NO",
+                reason=(
+                    f"source movement audit: post-peak upper bucket {bucket:g}{unit} still has "
+                    f"YES={yes:.3f}; actual bucket is {row.get('actual_bucket')}{unit}"
+                ),
+                priority_score=max(45.0, yes * 100.0),
+                confidence="medium",
+            )
+            | {
+                "thermal_core_source_bridge": True,
+                "thermal_core_source_opportunity_class": row.get("opportunity_class"),
+                "thermal_core_upper_neighbor_bucket": bucket,
+                "thermal_core_upper_neighbor_yes_probability": round(yes, 6),
+                "thermal_core_forced_upper_no_quote_scan": True,
+            }
+        )
+    return candidates
+
+
+def sort_and_limit_candidates(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    max_rows_per_class: int,
+) -> List[Dict[str, Any]]:
+    ordered = sorted(
+        [dict(row) for row in rows],
+        key=lambda row: (
+            {
+                "post_peak_upper_NO": 0,
+                "pre_peak_stall_upper_NO": 1,
+                "confirmed_bucket_lag": 2,
+                "fast_warm_breakout": 3,
+            }.get(str(row.get("thermal_core_label") or ""), 9),
+            -float(row.get("priority_score") or 0.0),
+            str(row.get("icao") or ""),
+        ),
+    )
+    by_class_count: Dict[str, int] = defaultdict(int)
+    output: List[Dict[str, Any]] = []
+    for row in ordered:
+        label = str(row.get("thermal_core_label") or "")
+        if by_class_count[label] >= max_rows_per_class:
+            continue
+        by_class_count[label] += 1
+        output.append(row)
+    return output
 
 
 def build_city_candidates(
@@ -539,19 +652,7 @@ def build_candidates(
                 continue
             by_class_count[label] += 1
             output.append(candidate)
-    return sorted(
-        output,
-        key=lambda row: (
-            {
-                "post_peak_upper_NO": 0,
-                "pre_peak_stall_upper_NO": 1,
-                "confirmed_bucket_lag": 2,
-                "fast_warm_breakout": 3,
-            }.get(str(row.get("thermal_core_label") or ""), 9),
-            -float(row.get("priority_score") or 0.0),
-            str(row.get("icao") or ""),
-        ),
-    )
+    return sort_and_limit_candidates(output, max_rows_per_class=max_rows_per_class)
 
 
 def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
@@ -595,6 +696,7 @@ def build_payload(
     *,
     feature_log_jsonl: Path = DRY_RUN_FEATURE_LOG_JSONL,
     day_state_json: Path = DAY_STATE_JSON,
+    source_thermal_json: Path = SOURCE_THERMAL_MOVEMENT_JSON,
     max_rows_per_class: int = DEFAULT_MAX_ROWS_PER_CLASS,
 ) -> Dict[str, Any]:
     rows = build_candidates(
@@ -602,6 +704,15 @@ def build_payload(
         day_state_json=day_state_json,
         max_rows_per_class=max_rows_per_class,
     )
+    source_payload = read_json(source_thermal_json, {})
+    source_rows = source_payload.get("rows") if isinstance(source_payload.get("rows"), list) else []
+    merged: Dict[Tuple[str, str, float, str, str], Dict[str, Any]] = {}
+    for row in [*rows, *source_opportunity_candidates(source_rows)]:
+        key = candidate_identity(row)
+        previous = merged.get(key)
+        if previous is None or float(row.get("priority_score") or 0.0) > float(previous.get("priority_score") or 0.0):
+            merged[key] = dict(row)
+    rows = sort_and_limit_candidates(list(merged.values()), max_rows_per_class=max_rows_per_class)
     return {
         "generated_at_utc": now_utc(),
         "mode": "thermal_core_candidate_generator",
@@ -612,6 +723,7 @@ def build_payload(
         "source_paths": {
             "feature_log": str(feature_log_jsonl),
             "day_state": str(day_state_json),
+            "source_thermal_movement_audit": str(source_thermal_json),
         },
         "summary": summarize(rows),
         "rows": rows,
@@ -622,6 +734,7 @@ def run_thermal_core_candidate_generator(
     *,
     feature_log_jsonl: Path = DRY_RUN_FEATURE_LOG_JSONL,
     day_state_json: Path = DAY_STATE_JSON,
+    source_thermal_json: Path = SOURCE_THERMAL_MOVEMENT_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     max_rows_per_class: int = DEFAULT_MAX_ROWS_PER_CLASS,
@@ -629,6 +742,7 @@ def run_thermal_core_candidate_generator(
     payload = build_payload(
         feature_log_jsonl=feature_log_jsonl,
         day_state_json=day_state_json,
+        source_thermal_json=source_thermal_json,
         max_rows_per_class=max_rows_per_class,
     )
     write_json(output_json, payload)

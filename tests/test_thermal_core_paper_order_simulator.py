@@ -16,23 +16,23 @@ def write_corridor(path: Path) -> None:
         "rows": [
             {
                 "actual_market_bucket": 28,
-                "bucket_c": 28,
+                "bucket_c": 29,
                 "city": "Paris",
-                "fresh_yes_price": 0.17,
+                "fresh_no_price": 0.17,
                 "icao": "LFPB",
                 "local_date": "2026-05-22",
                 "market_unit": "C",
                 "model_spread_c": 0.7,
                 "polymarket_url": "https://polymarket.com/event/paris",
-                "side": "YES",
+                "side": "NO",
                 "thermal_core_actual_temp_age_min": 5,
                 "thermal_core_corridor_decision": "pass_live_corridor",
                 "thermal_core_corridor_permission": "live_micro_candidate",
                 "thermal_core_corridor_price": 0.17,
-                "thermal_core_corridor_reason": "printed bucket YES is still cheap",
-                "thermal_core_corridor_score": 36.9,
-                "thermal_core_label": "confirmed_bucket_lag",
-                "yes_token_id": "yes-token",
+                "thermal_core_corridor_reason": "post-peak upper NO is cheap",
+                "thermal_core_corridor_score": 86.9,
+                "thermal_core_label": "post_peak_upper_NO",
+                "no_token_id": "no-token",
             },
             {
                 "actual_market_bucket": 80,
@@ -79,7 +79,7 @@ def test_simulator_creates_paper_order_for_live_pass_and_journals_all_rows(tmp_p
     assert payload["summary"]["would_place_live_if_enabled"] == 1
     assert payload["summary"]["simulated_orders_new"] == 1
     assert payload["summary"]["journal_rows_appended"] == 2
-    assert payload["simulated_orders"][0]["side"] == "YES"
+    assert payload["simulated_orders"][0]["side"] == "NO"
     assert payload["simulated_orders"][0]["icao"] == "LFPB"
     assert payload["simulated_orders"][0]["real_polymarket_order_sent"] is False
     assert payload["all_current_rows"][1]["decision"] == "block"
@@ -101,6 +101,7 @@ def test_simulator_respects_min_share_stake_for_expensive_yes(tmp_path: Path) ->
 
 def test_simulator_deduplicates_orders_but_keeps_throttled_journal_state(tmp_path: Path) -> None:
     corridor = tmp_path / "corridor.json"
+    source_audit = tmp_path / "source_audit.json"
     output_json = tmp_path / "report.json"
     output_md = tmp_path / "report.md"
     output_csv = tmp_path / "report.csv"
@@ -108,8 +109,13 @@ def test_simulator_deduplicates_orders_but_keeps_throttled_journal_state(tmp_pat
     journal = tmp_path / "journal.jsonl"
     state = tmp_path / "state.json"
     write_corridor(corridor)
+    source_audit.write_text(json.dumps({"rows": []}), encoding="utf-8")
 
-    first = build_payload(input_json=corridor, generated_at_utc="2026-05-22T12:00:00+00:00")
+    first = build_payload(
+        input_json=corridor,
+        source_audit_json=source_audit,
+        generated_at_utc="2026-05-22T12:00:00+00:00",
+    )
     persist_payload(
         first,
         output_json=output_json,
@@ -120,7 +126,12 @@ def test_simulator_deduplicates_orders_but_keeps_throttled_journal_state(tmp_pat
         state_json=state,
         append=True,
     )
-    second = build_payload(input_json=corridor, generated_at_utc="2026-05-22T12:05:00+00:00", state=json.loads(state.read_text()))
+    second = build_payload(
+        input_json=corridor,
+        source_audit_json=source_audit,
+        generated_at_utc="2026-05-22T12:05:00+00:00",
+        state=json.loads(state.read_text()),
+    )
 
     assert second["summary"]["simulated_orders_new"] == 0
     assert second["summary"]["simulated_orders_duplicate"] == 1

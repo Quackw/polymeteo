@@ -340,10 +340,10 @@ def test_confirmed_bucket_lag_is_shadow_priority_not_live(tmp_path: Path) -> Non
 
     assert payload["summary"]["pass_shadow_corridor"] == 1
     assert payload["rows"][0]["thermal_core_corridor_permission"] == "shadow_priority"
-    assert "not_live_until_confirmed_lag_live_proof" in payload["rows"][0]["thermal_core_corridor_warnings"]
+    assert "not_live_until_confirmed_lag_repricing_proof" in payload["rows"][0]["thermal_core_corridor_warnings"]
 
 
-def test_confirmed_bucket_lag_can_pass_strict_live_corridor(tmp_path: Path) -> None:
+def test_confirmed_bucket_lag_can_pass_repricing_shadow_corridor_not_live(tmp_path: Path) -> None:
     input_json = tmp_path / "review.json"
     input_json.write_text(
         """
@@ -378,14 +378,20 @@ def test_confirmed_bucket_lag_can_pass_strict_live_corridor(tmp_path: Path) -> N
 
     payload = build_payload(input_json=input_json, models_stale=False)
 
-    assert payload["summary"]["pass_live_corridor"] == 1
-    assert payload["rows"][0]["scanner_live_eligible"] is True
+    assert payload["summary"]["pass_live_corridor"] == 0
+    assert payload["summary"]["pass_shadow_corridor"] == 1
+    assert payload["rows"][0]["scanner_live_eligible"] is False
     assert payload["rows"][0]["side"] == "YES"
-    assert payload["rows"][0]["rule_match"] == "thermal_core_live_corridor_confirmed_bucket_lag"
-    assert payload["rows"][0]["thermal_core_trade_permission"] == "live_micro_candidate"
+    assert payload["rows"][0]["thermal_core_corridor_permission"] == "shadow_repricing_exit_candidate"
+    assert payload["rows"][0]["yes_lp_trade_mode"] == "repricing_only"
+    assert payload["rows"][0]["yes_lp_exit_required"] is True
+    assert payload["rows"][0]["hold_to_settlement_allowed"] is False
+    assert payload["rows"][0]["no_auto_execution"] is True
+    assert "requires_exit_executor_before_live" in payload["rows"][0]["thermal_core_corridor_warnings"]
+    assert "do_not_hold_to_settlement" in payload["rows"][0]["thermal_core_corridor_warnings"]
 
 
-def test_confirmed_bucket_lag_from_below_can_pass_strict_live_corridor(tmp_path: Path) -> None:
+def test_confirmed_bucket_lag_from_below_can_pass_repricing_shadow_corridor(tmp_path: Path) -> None:
     input_json = tmp_path / "review.json"
     input_json.write_text(
         """
@@ -420,9 +426,10 @@ def test_confirmed_bucket_lag_from_below_can_pass_strict_live_corridor(tmp_path:
 
     payload = build_payload(input_json=input_json, models_stale=False)
 
-    assert payload["summary"]["pass_live_corridor"] == 1
-    assert payload["rows"][0]["scanner_live_eligible"] is True
-    assert payload["rows"][0]["rule_match"] == "thermal_core_live_corridor_confirmed_bucket_lag"
+    assert payload["summary"]["pass_live_corridor"] == 0
+    assert payload["summary"]["pass_shadow_corridor"] == 1
+    assert payload["rows"][0]["scanner_live_eligible"] is False
+    assert payload["rows"][0]["thermal_core_corridor_permission"] == "shadow_repricing_exit_candidate"
 
 
 def test_pre_peak_stall_upper_no_is_shadow_corridor_not_live(tmp_path: Path) -> None:

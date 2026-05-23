@@ -106,10 +106,7 @@ def should_auto_paper(row: Mapping[str, Any]) -> Tuple[bool, str]:
     thermal_corridor_pass = (
         str(row.get("source") or "") == "thermal_core_live_corridor"
         and str(row.get("thermal_core_corridor_decision") or "") == "pass_live_corridor"
-        and (
-            str(row.get("thermal_core_label") or "") == "post_peak_upper_NO"
-            or str(row.get("thermal_core_label") or "") == "confirmed_bucket_lag"
-        )
+        and str(row.get("thermal_core_label") or "") == "post_peak_upper_NO"
         and bool(row.get("scanner_live_eligible"))
     )
     if truthy(row.get("no_auto_execution")) and not thermal_corridor_pass:
@@ -117,15 +114,6 @@ def should_auto_paper(row: Mapping[str, Any]) -> Tuple[bool, str]:
     if stale_actual_blocked(row) and not thermal_corridor_pass:
         return False, "actual_temp_stale_for_live"
     if side == "YES":
-        if (
-            thermal_corridor_pass
-            and str(row.get("thermal_core_label") or "") == "confirmed_bucket_lag"
-            and str(row.get("thermal_core_corridor_permission") or "") == "live_micro_candidate"
-        ):
-            price = entry_price_for(row, side)
-            if price is not None and 0.01 <= price <= 0.35:
-                return True, "thermal_core_live_corridor_confirmed_bucket_lag"
-            return False, "confirmed_bucket_lag_price_block"
         action = str(row.get("operator_action") or row.get("desk_action") or "").lower()
         state = str(row.get("yes_lr_state") or "").upper()
         strategy = str(row.get("strategy_code") or row.get("strategy") or "").upper()

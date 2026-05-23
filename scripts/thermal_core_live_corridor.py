@@ -38,7 +38,7 @@ STATION_ALIASES = {
 
 MIN_PRICE = 0.01
 MAX_NO_LIVE_PRICE = 0.22
-MAX_CONFIRMED_LAG_LIVE_YES_PRICE = 0.35
+MAX_CONFIRMED_LAG_REPRICING_YES_PRICE = 0.35
 MAX_PRE_PEAK_STALL_SHADOW_NO_PRICE = 0.35
 MAX_CONFIRMED_LAG_SHADOW_YES_PRICE = 0.40
 MAX_FAST_WARM_TOUCH_PRICE = 0.12
@@ -490,9 +490,9 @@ def classify_row(
             blockers.append(f"review_verdict_not_confirmed_lag:{verdict or 'missing'}")
         if not has_token_for_side(item, side):
             blockers.append("missing_side_token_id")
-        if price is not None and price > MAX_CONFIRMED_LAG_LIVE_YES_PRICE:
+        if price is not None and price > MAX_CONFIRMED_LAG_REPRICING_YES_PRICE:
             blockers.append(
-                f"confirmed_lag_yes_price_above_live_cap:{price:.3f}>{MAX_CONFIRMED_LAG_LIVE_YES_PRICE:.3f}"
+                f"confirmed_lag_yes_price_above_repricing_cap:{price:.3f}>{MAX_CONFIRMED_LAG_REPRICING_YES_PRICE:.3f}"
             )
         if not same_bucket(item.get("bucket_c"), item.get("actual_market_bucket")):
             blockers.append("confirmed_lag_actual_bucket_not_printed")
@@ -515,9 +515,16 @@ def classify_row(
         if score < MIN_CONFIRMED_LAG_SCORE:
             blockers.append(f"score_below_confirmed_lag_floor:{score:.2f}<{MIN_CONFIRMED_LAG_SCORE:.2f}")
         if not blockers:
-            decision = "pass_live_corridor"
-            permission = "live_micro_candidate"
-            reason = "printed bucket YES is still cheap while a neighboring bucket is overpriced and thermal core says the day is spent"
+            decision = "pass_shadow_corridor"
+            permission = "shadow_repricing_exit_candidate"
+            reason = "printed bucket YES is cheap enough for repricing simulation, but confirmed_bucket_lag is not a live hold-to-settlement class"
+            warnings.extend(
+                [
+                    "confirmed_bucket_lag_yes_lp_only",
+                    "requires_exit_executor_before_live",
+                    "do_not_hold_to_settlement",
+                ]
+            )
         elif (
             price is not None
             and MIN_PRICE <= price <= MAX_CONFIRMED_LAG_SHADOW_YES_PRICE
@@ -528,7 +535,7 @@ def classify_row(
             decision = "pass_shadow_corridor"
             permission = "shadow_priority"
             reason = "confirmed-lag setup is close, but at least one live proof failed"
-            warnings.append("not_live_until_confirmed_lag_live_proof")
+            warnings.append("not_live_until_confirmed_lag_repricing_proof")
 
     elif label == "fast_warm_breakout" and side == "YES":
         warm60 = safe_float(item.get("thermal_core_warm_rate_60m_c_h"), 0.0) or 0.0
@@ -548,6 +555,12 @@ def classify_row(
             warnings.append("needs_touch_exit_executor_before_live")
             if not has_token_for_side(item, side):
                 warnings.append("missing_token_id_blocks_live_not_shadow")
+
+    if label == "confirmed_bucket_lag" and side == "YES":
+        item["yes_lp_trade_mode"] = "repricing_only"
+        item["yes_lp_exit_required"] = True
+        item["hold_to_settlement_allowed"] = False
+        item["no_auto_execution"] = True
 
     scanner_live_eligible = decision == "pass_live_corridor"
     item["thermal_core_models_stale"] = bool(models_stale)
@@ -575,12 +588,8 @@ def classify_row(
     if scanner_live_eligible:
         item["confidence"] = "high"
         item["priority"] = "high"
-        if label == "confirmed_bucket_lag" and side == "YES":
-            item["operator_action"] = "THERMAL CORE live corridor: printed bucket lag YES"
-            item["rule_match"] = "thermal_core_live_corridor_confirmed_bucket_lag"
-        else:
-            item["operator_action"] = "THERMAL CORE live corridor: post-peak upper NO"
-            item["rule_match"] = "thermal_core_live_corridor_post_peak_upper_NO"
+        item["operator_action"] = "THERMAL CORE live corridor: post-peak upper NO"
+        item["rule_match"] = "thermal_core_live_corridor_post_peak_upper_NO"
         item["strategy"] = "Thermal Core"
         item["strategy_code"] = "THERMAL_CORE_LIVE_CORRIDOR"
         item["thermal_core_trade_permission"] = "live_micro_candidate"
@@ -735,7 +744,7 @@ def build_payload(
         "policy": {
             "min_price": MIN_PRICE,
             "max_no_live_price": MAX_NO_LIVE_PRICE,
-            "max_confirmed_lag_live_yes_price": MAX_CONFIRMED_LAG_LIVE_YES_PRICE,
+            "max_confirmed_lag_repricing_yes_price": MAX_CONFIRMED_LAG_REPRICING_YES_PRICE,
             "max_confirmed_lag_shadow_yes_price": MAX_CONFIRMED_LAG_SHADOW_YES_PRICE,
             "max_fast_warm_touch_price": MAX_FAST_WARM_TOUCH_PRICE,
             "min_post_peak_no_score": MIN_POST_PEAK_NO_SCORE,
