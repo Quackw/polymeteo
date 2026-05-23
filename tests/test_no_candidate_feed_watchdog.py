@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from scripts.no_candidate_feed_watchdog import build_rows, summarize
+from scripts.no_candidate_feed_watchdog import build_rows, city_rows_with_source_scan, summarize, topology_status
 
 
 def test_no_candidate_feed_watchdog_reports_ready_queue() -> None:
@@ -137,3 +137,58 @@ def test_no_candidate_feed_watchdog_reports_wait_no_condition() -> None:
 
     assert rows[0]["status"] == "wait_no_no_condition"
     assert rows[0]["shortlist_state"] == "shortlist_wait"
+
+
+def test_topology_degrades_instead_of_global_fetch_failed_when_quote_scan_exists() -> None:
+    status = topology_status(
+        {
+            "summary": {
+                "visible_slugs": 0,
+                "hidden_api_slugs": 0,
+                "open_child_markets": 0,
+                "visible_page_status": "fetch_failed",
+                "generated_station_slugs": 24,
+            }
+        },
+        source_thermal_rows=[
+            {
+                "icao": "LFPB",
+                "scanned_strikes": "19|20|21",
+                "actual_bucket_scanned": "true",
+            }
+        ],
+    )
+
+    assert status == "quote_rows_present_topology_degraded"
+
+
+def test_generated_probe_failed_is_not_reported_as_topology_available() -> None:
+    status = topology_status(
+        {
+            "summary": {
+                "visible_slugs": 0,
+                "hidden_api_slugs": 0,
+                "open_child_markets": 0,
+                "visible_page_status": "fetch_failed",
+                "generated_station_slugs": 24,
+                "generated_validated": 0,
+            }
+        },
+        source_thermal_rows=[],
+    )
+
+    assert status == "generated_probe_failed"
+
+
+def test_city_rows_add_source_scan_only_city() -> None:
+    rows = city_rows_with_source_scan(
+        [{"icao": "LFPG", "city": "Paris"}],
+        [
+            {"icao": "LFPB", "city": "Paris / Le Bourget", "source_grade": "A"},
+            {"icao": "ZGSZ", "city": "Shenzhen", "source_grade": "B"},
+        ],
+    )
+
+    by_icao = {row["icao"]: row for row in rows}
+    assert sorted(by_icao) == ["LFPG", "ZGSZ"]
+    assert by_icao["ZGSZ"]["city_status"] == "source_scan_only"

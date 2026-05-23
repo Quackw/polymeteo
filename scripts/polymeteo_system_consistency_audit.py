@@ -43,6 +43,12 @@ LIVE_ENV_KEYS = (
     "POLYMETEO_POLYMARKET_FUNDER_ADDRESS",
 )
 US_ICAOS = {"KLGA", "KLAX", "KSEA", "KAUS", "KDAL"}
+ICAO_ALIASES = {
+    "LFPG": "LFPB",
+}
+ARTIFACT_ALIASES = {
+    "LFPB": ("LFPG",),
+}
 
 
 @dataclass(frozen=True)
@@ -96,6 +102,11 @@ def parse_float(value: Any) -> float | None:
         return None
 
 
+def normalize_icao(value: Any) -> str:
+    code = str(value or "").strip().upper()
+    return ICAO_ALIASES.get(code, code)
+
+
 def parse_env_presence(path: Path) -> dict[str, bool]:
     found: dict[str, bool] = {}
     if not path.exists():
@@ -144,7 +155,7 @@ def audit_health(findings: list[Finding]) -> list[str]:
 
 
 def audit_policy(findings: list[Finding], stations: Iterable[str]) -> None:
-    station_set = {s.strip().upper() for s in stations if s.strip()}
+    station_set = {normalize_icao(s) for s in stations if s.strip()}
     rows_by_file: dict[str, list[dict[str, str]]] = {
         name: read_csv(REPORT_DIR / name) for name in KEY_POLICY_FILES
     }
@@ -155,7 +166,7 @@ def audit_policy(findings: list[Finding], stations: Iterable[str]) -> None:
             add(findings, "info", "policy_artifacts", "present", f"{name}: rows={len(rows)}", "ok")
 
     preview_rows = rows_by_file["preview_gate_log.csv"]
-    preview_icaos = {str(row.get("icao") or "").upper() for row in preview_rows}
+    preview_icaos = {normalize_icao(row.get("icao")) for row in preview_rows}
     if station_set and preview_icaos != station_set:
         missing = sorted(station_set - preview_icaos)
         extra = sorted(preview_icaos - station_set)
@@ -166,23 +177,40 @@ def audit_policy(findings: list[Finding], stations: Iterable[str]) -> None:
     verdicts = Counter(row.get("preview_verdict") or "" for row in preview_rows)
     gates = Counter(row.get("blocking_gates") or "" for row in preview_rows)
     add(findings, "info", "preview_gate", "verdicts", json.dumps(dict(verdicts), sort_keys=True), "use this as current trading surface")
-    policy_missing = gates.get("policy_missing", 0)
-    if policy_missing:
-        add(findings, "critical", "preview_gate", "policy_missing", f"{policy_missing} rows still lack policy/maturity coverage", "build missing city policy rows before live")
+    maturity_rows = {
+        normalize_icao(row.get("icao")): row
+        for row in rows_by_file["city_promotion_review.csv"]
+        if normalize_icao(row.get("icao"))
+    }
+    missing_policy_icaos = sorted(
+        normalize_icao(row.get("icao"))
+        for row in preview_rows
+        if row.get("blocking_gates") == "policy_missing" and normalize_icao(row.get("icao")) not in maturity_rows
+    )
+    stale_policy_icaos = sorted(
+        normalize_icao(row.get("icao"))
+        for row in preview_rows
+        if row.get("blocking_gates") == "policy_missing" and normalize_icao(row.get("icao")) in maturity_rows
+    )
+    if missing_policy_icaos:
+        add(findings, "critical", "preview_gate", "policy_missing", f"{missing_policy_icaos} still lack policy/maturity coverage", "build missing city policy rows before live")
+    if stale_policy_icaos:
+        add(findings, "warning", "preview_gate", "stale_policy_missing", f"{stale_policy_icaos} now have policy rows but preview has not refreshed yet", "wait for next runtime preview cycle or rerun preview builder")
     needs_review = [row.get("icao") for row in preview_rows if row.get("preview_verdict") == "needs_review"]
     if needs_review:
         add(findings, "warning", "preview_gate", "needs_review", f"{needs_review}", "manual promotion review before enabling live-micro")
 
 
 def audit_city_data(findings: list[Finding], stations: Iterable[str]) -> None:
-    for icao in sorted({s.strip().upper() for s in stations if s.strip()}):
+    for icao in sorted({normalize_icao(s) for s in stations if s.strip()}):
         missing = []
         for suffix in ("daily_max_series.csv", "hourly_archive.csv", "forecast_error_memory.csv"):
             path = REPORT_DIR / f"{icao}_{suffix}"
-            if not path.exists():
+            alias_paths = [REPORT_DIR / f"{alias}_{suffix}" for alias in ARTIFACT_ALIASES.get(icao, ())]
+            if not path.exists() and not any(alias_path.exists() for alias_path in alias_paths):
                 missing.append(suffix)
         if missing:
-            severity = "warning" if icao in US_ICAOS else "critical"
+            severity = "warning" if icao in US_ICAOS or missing == ["forecast_error_memory.csv"] else "critical"
             add(findings, severity, "city_data", "missing_artifact", f"{icao}: missing {missing}", "refresh city history/backfill artifacts")
 
 
@@ -217,10 +245,17 @@ def audit_live_readiness(findings: list[Finding]) -> None:
         detail = f"readiness_status={status}, blockers={blockers}, missing_env={missing_env}, kill_switch={kill_switch}"
         add(findings, "warning", "live_readiness", "blocked", detail, "keep live disabled until keys/flags/kill-switch are intentionally reconciled")
 
+    live_requested_ready = status == "ready" and not missing_env and not kill_switch
     try:
         import py_clob_client_v2  # noqa: F401
     except Exception as exc:
-        add(findings, "critical", "live_sdk", "missing", type(exc).__name__, "install requirements-live-trading.txt in the bot Python")
+        severity = "critical" if live_requested_ready else "warning"
+        action = (
+            "install requirements-live-trading.txt in the executor Python before enabling live"
+            if live_requested_ready
+            else "required before live enable; not a shadow/runtime blocker while live readiness is blocked"
+        )
+        add(findings, severity, "live_sdk", "missing", type(exc).__name__, action)
     else:
         add(findings, "info", "live_sdk", "ok", "py_clob_client_v2 import succeeds", "ok")
 

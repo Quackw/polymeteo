@@ -209,6 +209,128 @@ def test_audit_uses_city_local_date_and_topology_children_for_actual_bucket_scan
     assert "actual_bucket_not_scanned" not in row["issues"]
 
 
+def test_audit_treats_fahrenheit_range_raw_title_as_actual_scan(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "KLAX",
+                "city": "Los Angeles",
+                "target_local_date": "2026-05-22",
+                "timestamp_utc": "2026-05-22T23:00:00Z",
+                "current_temp_c": 16.0,
+                "day_max_c": 19.4,
+                "strike_c": 68,
+                "market_prob": 0.01,
+            }
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "KLAX": {
+                    "date": "2026-05-22",
+                    "last_day_state_info": {"state": "STALLING", "temperature_phase": "past_peak"},
+                    "last_source_qc_info": {"source_quality_grade": "B"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KLAX",
+                        "city": "Los Angeles",
+                        "local_date": "2026-05-22",
+                        "topology_status": "child_market_open",
+                        "child_markets": [
+                            {"label": "66", "raw_title": "66-67°F", "yes_price": 0.9995},
+                            {"label": "68", "raw_title": "68-69°F", "yes_price": 0.0005},
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(local_date="2026-05-22", feature_log_jsonl=features, day_state_json=day_state, topology_json=topology)
+    row = payload["rows"][0]
+
+    assert row["actual_bucket"] == 67
+    assert row["actual_bucket_scanned"] is True
+    assert row["scanned_strikes"] == [66, 67, 68, 69]
+    assert row["upper_yes_bucket"] == 68
+    assert row["upper_yes_max"] == 0.01
+    assert "actual_bucket_not_scanned" not in row["issues"]
+
+
+def test_audit_treats_or_below_market_as_actual_scan(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "EHAM",
+                "city": "Amsterdam",
+                "target_local_date": "2026-05-23",
+                "timestamp_utc": "2026-05-23T05:00:00Z",
+                "current_temp_c": 18.0,
+                "day_max_c": 18.0,
+                "strike_c": 27,
+                "market_prob": 0.44,
+            }
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "EHAM": {
+                    "date": "2026-05-23",
+                    "last_day_state_info": {"state": "STALLING", "temperature_phase": "past_peak"},
+                    "last_source_qc_info": {"source_quality_grade": "C"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "EHAM",
+                        "city": "Amsterdam",
+                        "local_date": "2026-05-23",
+                        "topology_status": "child_market_open",
+                        "child_markets": [
+                            {"label": "≤21", "raw_title": "21°C or below", "yes_price": 0.0005},
+                            {"label": "27", "raw_title": "27°C", "yes_price": 0.44},
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(local_date="2026-05-23", feature_log_jsonl=features, day_state_json=day_state, topology_json=topology)
+    row = payload["rows"][0]
+
+    assert row["actual_bucket"] == 18
+    assert row["actual_bucket_scanned"] is True
+    assert "actual_bucket_not_scanned" not in row["issues"]
+    assert row["opportunity_class"] == "confirmed_bucket_lag_candidate"
+
+
 def test_audit_detects_confirmed_bucket_lag_candidate(tmp_path: Path) -> None:
     features = tmp_path / "features.jsonl"
     day_state = tmp_path / "day_state.json"

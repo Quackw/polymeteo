@@ -33,6 +33,7 @@ ALL_CITY_NO_PROBE_JSON = ANALYSIS_DIR / "all_city_no_probe_scanner.json"
 DAILY_SHORTLIST_JSON = ANALYSIS_DIR / "polymeteo_2_0_daily_shortlist.json"
 PROMOTION_AUDIT_JSON = ANALYSIS_DIR / "promotion_matrix_live_gate_audit.json"
 TOPOLOGY_WATCHDOG_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
+SOURCE_THERMAL_CSV = ANALYSIS_DIR / "source_thermal_movement_audit.csv"
 OUTPUT_JSON = ANALYSIS_DIR / "no_candidate_feed_watchdog.json"
 OUTPUT_MD = ANALYSIS_DIR / "no_candidate_feed_watchdog.md"
 
@@ -103,6 +104,32 @@ def grouped_by_icao(rows: Iterable[Mapping[str, Any]]) -> dict[str, list[Mapping
     return grouped
 
 
+def city_rows_with_source_scan(
+    city_rows: Sequence[Mapping[str, Any]],
+    source_thermal_rows: Sequence[Mapping[str, Any]],
+) -> list[Mapping[str, Any]]:
+    merged: list[Mapping[str, Any]] = [row for row in city_rows]
+    seen = {normalize_icao(row.get("icao")) for row in merged if normalize_icao(row.get("icao"))}
+    for row in source_thermal_rows:
+        icao = normalize_icao(row.get("icao"))
+        if not icao or icao in seen:
+            continue
+        merged.append(
+            {
+                "icao": icao,
+                "city": row.get("city") or icao,
+                "city_status": "source_scan_only",
+                "trust_level": row.get("source_grade") or "unknown",
+                "default_side": "WAIT",
+                "no_wins": None,
+                "no_losses": None,
+                "no_candidates": None,
+            }
+        )
+        seen.add(icao)
+    return merged
+
+
 def first_time(row: Mapping[str, Any], keys: Sequence[str]) -> str:
     for key in keys:
         value = str(row.get(key) or "").strip()
@@ -111,13 +138,37 @@ def first_time(row: Mapping[str, Any], keys: Sequence[str]) -> str:
     return ""
 
 
-def topology_status(payload: Mapping[str, Any]) -> str:
+def quote_scan_coverage(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    by_icao = {
+        normalize_icao(row.get("icao"))
+        for row in rows
+        if normalize_icao(row.get("icao"))
+        and (
+            str(row.get("scanned_strikes") or "").strip()
+            or str(row.get("actual_bucket_scanned") or "").strip().lower() in {"1", "true", "yes"}
+        )
+    }
+    return {
+        "rows": len(rows),
+        "covered_cities": len(by_icao),
+        "covered_icaos": sorted(by_icao),
+    }
+
+
+def topology_status(payload: Mapping[str, Any], *, source_thermal_rows: Sequence[Mapping[str, Any]] = ()) -> str:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     visible = int(summary.get("visible_slugs") or 0)
     hidden = int(summary.get("hidden_api_slugs") or 0)
     open_child = int(summary.get("open_child_markets") or 0)
     if visible or hidden or open_child:
         return "available"
+    coverage = quote_scan_coverage(source_thermal_rows)
+    if coverage["covered_cities"]:
+        return "quote_rows_present_topology_degraded"
+    generated = int(summary.get("generated_station_slugs") or 0)
+    validated = int(summary.get("generated_validated") or 0)
+    if generated or validated:
+        return "generated_probe_failed"
     if summary.get("visible_page_status") == "fetch_failed" or summary.get("hidden_api_errors"):
         return "fetch_failed"
     return "unknown"
@@ -191,7 +242,7 @@ def classify_city(
             "all_city_no_probe_scanner report is missing",
             "Run all_city_no_probe_scanner before daily_shortlist so quote-level NO probes can enter the feed.",
         )
-    if topology == "fetch_failed":
+    if topology in {"fetch_failed", "generated_probe_failed"}:
         return (
             "market_topology_unavailable",
             "topology watchdog could not fetch visible/API weather markets",
@@ -426,15 +477,21 @@ def build_payload(
     daily_shortlist_json: Path = DAILY_SHORTLIST_JSON,
     promotion_audit_json: Path = PROMOTION_AUDIT_JSON,
     topology_watchdog_json: Path = TOPOLOGY_WATCHDOG_JSON,
+    source_thermal_csv: Path = SOURCE_THERMAL_CSV,
 ) -> dict[str, Any]:
     city_payload = read_json(city_trust_json, {})
     scanner_payload = read_json(all_city_no_probe_json, {})
     topology_payload = read_json(topology_watchdog_json, {})
     audit_payload = read_json(promotion_audit_json, {})
-    topology = topology_status(topology_payload if isinstance(topology_payload, Mapping) else {})
+    source_thermal_rows = read_csv_rows(source_thermal_csv)
+    source_quote_coverage = quote_scan_coverage(source_thermal_rows)
+    topology = topology_status(
+        topology_payload if isinstance(topology_payload, Mapping) else {},
+        source_thermal_rows=source_thermal_rows,
+    )
     scanner = scanner_state(all_city_no_probe_json, scanner_payload if isinstance(scanner_payload, Mapping) else {})
     rows = build_rows(
-        city_rows=rows_from(city_payload),
+        city_rows=city_rows_with_source_scan(rows_from(city_payload), source_thermal_rows),
         preview_rows=read_csv_rows(preview_gate_csv),
         scanner_rows=rows_from(scanner_payload),
         desk_rows=rows_from(read_json(today_desk_json, {})),
@@ -455,8 +512,14 @@ def build_payload(
             "daily_shortlist": str(daily_shortlist_json),
             "promotion_matrix_live_gate_audit": str(promotion_audit_json),
             "topology_watchdog": str(topology_watchdog_json),
+            "source_thermal_movement_audit": str(source_thermal_csv),
         },
-        "summary": summarize(rows, topology=topology, scanner=scanner),
+        "summary": {
+            **summarize(rows, topology=topology, scanner=scanner),
+            "source_quote_scan_rows": source_quote_coverage["rows"],
+            "source_quote_scan_covered_cities": source_quote_coverage["covered_cities"],
+            "source_quote_scan_covered_icaos": source_quote_coverage["covered_icaos"],
+        },
         "rows": rows,
     }
 

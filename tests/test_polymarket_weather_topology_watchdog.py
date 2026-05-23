@@ -213,3 +213,74 @@ def test_topology_watchdog_does_not_skip_other_generated_cities_after_one_fetch_
     assert summary["generated_skipped_after_probe_failed"] == 0
     assert summary["generated_station_validated_rows"] == 1
     assert {row["icao"]: row["topology_status"] for row in payload["rows"]}["LFPG"] == "child_market_open"
+
+
+def test_topology_watchdog_maps_chengdu_shadow_station(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime.py"
+    output_json = tmp_path / "watchdog.json"
+    output_md = tmp_path / "watchdog.md"
+    output_csv = tmp_path / "watchdog.csv"
+    frozen = tmp_path / "frozen.json"
+    runtime.write_text(
+        "\n".join(
+            [
+                "STATIONS = {",
+                "    'ZUUU': {",
+                "        'name': 'Chengdu / Shuangliu',",
+                "        'polymarket_city': 'chengdu',",
+                "        'wu_location': 'ZUUU:9:CN',",
+                "        'resolution_note': 'Weather Underground whole-degree Celsius',",
+                "        'tz': 'Asia/Shanghai',",
+                "        'utc_offset': 8,",
+                "    },",
+                "}",
+                "TELEGRAM_ALERT_ICAOS = ()",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    event_payload = {
+        "slug": "highest-temperature-in-chengdu-on-may-23-2026",
+        "title": "Highest temperature in Chengdu on May 23, 2026",
+        "active": True,
+        "closed": False,
+        "markets": [
+            {
+                "slug": "chengdu-31c",
+                "conditionId": "condition-chengdu",
+                "groupItemTitle": "31°C",
+                "active": True,
+                "closed": False,
+                "acceptingOrders": True,
+                "outcomes": json.dumps(["Yes", "No"]),
+                "outcomePrices": json.dumps([0.28, 0.74]),
+                "clobTokenIds": json.dumps(["yes-token", "no-token"]),
+                "liquidityNum": "720",
+                "volumeNum": "17893",
+                "orderPriceMinTickSize": "0.001",
+                "orderMinSize": "5",
+            }
+        ],
+    }
+
+    def fetcher(url: str) -> str | None:
+        if "highest-temperature-in-chengdu-on-may-23-2026" in url:
+            return json.dumps(event_payload)
+        return None
+
+    payload = run_polymarket_weather_topology_watchdog(
+        runtime_path=runtime,
+        fetcher=fetcher,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        frozen_cohort_json=frozen,
+        current_utc=datetime(2026, 5, 23, 3, tzinfo=timezone.utc),
+    )
+
+    row = payload["rows"][0]
+    assert row["icao"] == "ZUUU"
+    assert row["city_slug"] == "chengdu"
+    assert row["unit"] == "C"
+    assert row["topology_status"] == "child_market_open"
+    assert row["recommended_mode"] == "shadow_only_existing_policy"

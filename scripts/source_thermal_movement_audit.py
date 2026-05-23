@@ -187,12 +187,13 @@ def _quote_enricher_rows(payload: Mapping[str, Any], local_date: str) -> list[di
 
 
 def _market_bucket_values_from_label(label: str) -> list[int]:
+    range_match = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:-|–|—|to)\s*(-?\d+(?:\.\d+)?)", label, flags=re.IGNORECASE)
+    if range_match:
+        lo, hi = sorted((int(round(float(range_match.group(1)))), int(round(float(range_match.group(2))))))
+        return list(range(lo, hi + 1))
     numbers = [int(round(float(item))) for item in re.findall(r"-?\d+(?:\.\d+)?", label)]
     if not numbers:
         return []
-    if len(numbers) >= 2 and "-" in label:
-        lo, hi = sorted((numbers[0], numbers[1]))
-        return list(range(lo, hi + 1))
     return [numbers[0]]
 
 
@@ -211,7 +212,9 @@ def _topology_quote_rows(payload: Mapping[str, Any], local_date: str) -> list[di
         for child in child_markets:
             if not isinstance(child, Mapping):
                 continue
-            label = str(child.get("label") or child.get("raw_title") or "").strip()
+            # Prefer the raw Polymarket title because Fahrenheit markets often
+            # expose compact UI labels such as "66" for a full "66-67°F" range.
+            label = str(child.get("raw_title") or child.get("label") or "").strip()
             values = _market_bucket_values_from_label(label)
             yes = safe_float(child.get("yes_price"))
             if not label or not values or yes is None or not (0.0 <= yes <= 1.0):
@@ -286,7 +289,7 @@ def _contract_contains_bucket(row: Mapping[str, Any], bucket: int | None) -> boo
     threshold = values[0]
     if "≥" in label or ">=" in label or "or higher" in label.lower():
         return bucket >= threshold
-    if "≤" in label or "<=" in label or "or lower" in label.lower():
+    if "≤" in label or "<=" in label or "or lower" in label.lower() or "or below" in label.lower():
         return bucket <= threshold
     return False
 
@@ -317,16 +320,28 @@ def _latest_yes_for_strike(rows: Sequence[Mapping[str, Any]], strike: int) -> fl
     return _yes_probability(_latest_row(matched))
 
 
-def _max_yes_for_upper(rows: Sequence[Mapping[str, Any]], actual_bucket: int | None) -> float | None:
+def _best_yes_for_upper(
+    rows: Sequence[Mapping[str, Any]],
+    actual_bucket: int | None,
+) -> tuple[int | None, float | None, Mapping[str, Any]]:
     if actual_bucket is None:
-        return None
-    values = [
-        _yes_probability(row)
-        for row in rows
-        if (_contract_is_strictly_above_bucket(row, actual_bucket) and _yes_probability(row) is not None)
-    ]
-    values = [v for v in values if v is not None]
-    return max(values) if values else None
+        return None, None, {}
+    candidates: list[tuple[float, str, int, Mapping[str, Any]]] = []
+    for row in rows:
+        yes = _yes_probability(row)
+        values = _strike_values(row)
+        if yes is None or not values or not _contract_is_strictly_above_bucket(row, actual_bucket):
+            continue
+        timestamp = str(row.get("timestamp_utc") or row.get("generated_at_utc") or "")
+        candidates.append((yes, timestamp, min(values), row))
+    if not candidates:
+        return None, None, {}
+    yes, _timestamp, bucket, row = sorted(candidates, key=lambda item: (item[0], item[1]))[-1]
+    return bucket, yes, row
+
+
+def _max_yes_for_upper(rows: Sequence[Mapping[str, Any]], actual_bucket: int | None) -> float | None:
+    return _best_yes_for_upper(rows, actual_bucket)[1]
 
 
 def _format_float(value: Any, digits: int = 3) -> Any:
@@ -470,6 +485,7 @@ def build_payload(
         day_info = city_state.get("last_day_state_info") if isinstance(city_state.get("last_day_state_info"), Mapping) else {}
         strikes = sorted({strike for row in city_rows for strike in _strike_values(row)})
         actual_yes = _latest_yes_for_strike(city_rows, actual_bucket) if actual_bucket is not None else None
+        upper_yes_bucket, upper_yes, upper_yes_row = _best_yes_for_upper(city_rows, actual_bucket)
         row = {
             "icao": icao,
             "city": _city_name_from_rows(city_rows, icao),
@@ -499,7 +515,11 @@ def build_payload(
             if actual_bucket is not None
             else False,
             "actual_yes_latest": _format_float(actual_yes),
-            "upper_yes_max": _format_float(_max_yes_for_upper(city_rows, actual_bucket)),
+            "upper_yes_max": _format_float(upper_yes),
+            "upper_yes_bucket": upper_yes_bucket,
+            "upper_yes_source_timestamp_utc": upper_yes_row.get("timestamp_utc")
+            or upper_yes_row.get("generated_at_utc"),
+            "upper_yes_source": upper_yes_row.get("source"),
             "movement_status": movement_status,
             "opportunity_class": opportunity,
             "issues": issues,
