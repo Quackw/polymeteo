@@ -36,11 +36,15 @@ STATE_JSON = data_file("thermal_core_yes_lp_repricing_simulator_state.json")
 MIN_ENTRY_PRICE = 0.01
 MAX_CONFIRMED_LAG_ENTRY = 0.35
 MAX_TOUCH_ENTRY = 0.12
+MAX_YES_LADDER_HOT_ENTRY = 0.55
 MIN_FAST_WARM_60M_C_H = 3.0
 MIN_TARGET_GAIN = 0.12
 CONFIRMED_LAG_MAX_HOLD_MIN = 35
 TOUCH_EXIT_MAX_HOLD_MIN = 45
+YES_LADDER_HOT_MAX_HOLD_MIN = 60
 DEFAULT_STAKE_USD = 1.0
+YES_LP_LABELS = {"confirmed_bucket_lag", "fast_warm_breakout", "yes_ladder_hot"}
+PAPER_ENTRY_PERMISSIONS = {"paper_repricing_entry", "paper_touch_entry", "paper_ladder_entry"}
 
 
 def now_utc() -> str:
@@ -136,6 +140,8 @@ def plan_key(row: Mapping[str, Any], strategy: str) -> str:
 def target_exit_price(entry: float, *, strategy: str) -> float:
     if strategy == "yes_lp_touch_repricing":
         return round(min(0.55, max(entry + MIN_TARGET_GAIN, entry * 2.5)), 3)
+    if strategy == "yes_lp_ladder_hot_repricing":
+        return round(min(0.80, max(entry + MIN_TARGET_GAIN, entry * 2.0)), 3)
     return round(min(0.80, max(entry + MIN_TARGET_GAIN, entry * 1.65)), 3)
 
 
@@ -154,26 +160,35 @@ def classify_plan(row: Mapping[str, Any]) -> Dict[str, Any]:
     permission = "ignore"
     reason = "not a YES LP repricing class"
 
-    if side != "YES" or label not in {"confirmed_bucket_lag", "fast_warm_breakout"}:
+    if side != "YES" or label not in YES_LP_LABELS:
         return {"strategy": strategy, "permission": permission, "reason": reason, "price": price}
 
-    strategy = "yes_lp_confirmed_bucket_repricing" if label == "confirmed_bucket_lag" else "yes_lp_touch_repricing"
+    if label == "confirmed_bucket_lag":
+        strategy = "yes_lp_confirmed_bucket_repricing"
+    elif label == "fast_warm_breakout":
+        strategy = "yes_lp_touch_repricing"
+    else:
+        strategy = "yes_lp_ladder_hot_repricing"
     permission = "watch_only"
     reason = "needs stronger repricing proof"
-    has_yes_token = bool(row.get("yes_token_id"))
-    hard_blockers = [
-        blocker
-        for blocker in blockers
-        if blocker in {"missing_side_token_id", "thermal_source_conflict", "actual_temp_stale_for_live"}
-        or blocker.startswith("actual_temp_stale_for_live")
-        or blocker.startswith("model_spread_")
-        or blocker.startswith("active_window_")
-        or blocker.startswith("review_verdict_not_")
-    ]
+    hard_blockers = []
+    for blocker in blockers:
+        is_source_blocker = (
+            blocker in {"thermal_source_conflict", "actual_temp_stale_for_live"}
+            or blocker.startswith("actual_temp_stale_for_live")
+        )
+        is_quote_blocker = blocker.startswith("quote_not_ok")
+        is_corridor_review_blocker = (
+            blocker.startswith("model_spread_")
+            or blocker.startswith("active_window_")
+            or blocker.startswith("review_verdict_not_")
+        )
+        if is_source_blocker or is_quote_blocker:
+            hard_blockers.append(blocker)
+        elif label != "yes_ladder_hot" and is_corridor_review_blocker:
+            hard_blockers.append(blocker)
     if price is None:
         reason = "quote_missing"
-    elif not has_yes_token or "missing_side_token_id" in blockers:
-        reason = "missing_yes_token_id"
     elif hard_blockers:
         reason = f"hard_corridor_blockers:{'|'.join(hard_blockers[:4])}"
     elif price < MIN_ENTRY_PRICE:
@@ -203,6 +218,16 @@ def classify_plan(row: Mapping[str, Any]) -> Dict[str, Any]:
         else:
             permission = "paper_touch_entry"
             reason = "fast warm next-bucket touch setup for paper repricing plan"
+    elif label == "yes_ladder_hot":
+        if price > MAX_YES_LADDER_HOT_ENTRY:
+            reason = f"entry_too_expensive:{price:.3f}>{MAX_YES_LADDER_HOT_ENTRY:.3f}"
+        elif not same_bucket(row.get("bucket_c"), row.get("actual_market_bucket")):
+            reason = "actual_bucket_not_printed"
+        elif not same_bucket(row.get("bucket_c"), row.get("current_market_bucket")):
+            reason = "current_bucket_not_target"
+        else:
+            permission = "paper_ladder_entry"
+            reason = "touched bucket YES ladder is cheap enough for paper repricing plan"
 
     if decision == "pass_live_corridor":
         reason = f"{reason}; live_corridor_would_pass_but_this_simulator_remains_paper"
@@ -219,7 +244,12 @@ def build_plan_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Dict[str
     valid_entry_price = price is not None and price >= MIN_ENTRY_PRICE
     target = target_exit_price(price, strategy=verdict["strategy"]) if valid_entry_price else None
     stop = stop_price(price) if valid_entry_price else None
-    max_hold = TOUCH_EXIT_MAX_HOLD_MIN if verdict["strategy"] == "yes_lp_touch_repricing" else CONFIRMED_LAG_MAX_HOLD_MIN
+    if verdict["strategy"] == "yes_lp_touch_repricing":
+        max_hold = TOUCH_EXIT_MAX_HOLD_MIN
+    elif verdict["strategy"] == "yes_lp_ladder_hot_repricing":
+        max_hold = YES_LADDER_HOT_MAX_HOLD_MIN
+    else:
+        max_hold = CONFIRMED_LAG_MAX_HOLD_MIN
     stake = DEFAULT_STAKE_USD
     shares = round(stake / price, 4) if valid_entry_price else None
     row_out = {
@@ -248,6 +278,8 @@ def build_plan_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Dict[str
         "exit_rule": (
             "exit_on_bucket_touch_or_price_jump"
             if verdict["strategy"] == "yes_lp_touch_repricing"
+            else "exit_on_market_reprice_or_timeout_ladder"
+            if verdict["strategy"] == "yes_lp_ladder_hot_repricing"
             else "exit_on_market_reprice_or_timeout"
         ),
         "actual_market_bucket": row.get("actual_market_bucket"),
@@ -300,14 +332,14 @@ def build_payload(
         row
         for row in source_rows
         if normalize_side(row.get("side")) == "YES"
-        and str(row.get("thermal_core_label") or "") in {"confirmed_bucket_lag", "fast_warm_breakout"}
+        and str(row.get("thermal_core_label") or "") in YES_LP_LABELS
     ]
     rows = [build_plan_row(row, generated_at_utc=generated) for row in candidate_rows]
     seen = {str(item) for item in (state or {}).get("plan_keys") or []}
     appendable = [
         row
         for row in rows
-        if row.get("permission") in {"paper_repricing_entry", "paper_touch_entry"}
+        if row.get("permission") in PAPER_ENTRY_PERMISSIONS
         and str(row.get("plan_key")) not in seen
     ]
     for row in appendable:
@@ -319,7 +351,7 @@ def build_payload(
         "by_strategy": dict(Counter(str(row.get("strategy")) for row in rows)),
         "by_permission": dict(Counter(str(row.get("permission")) for row in rows)),
         "paper_entry_rows": sum(
-            1 for row in rows if row.get("permission") in {"paper_repricing_entry", "paper_touch_entry"}
+            1 for row in rows if row.get("permission") in PAPER_ENTRY_PERMISSIONS
         ),
         "watch_only_rows": sum(1 for row in rows if row.get("permission") == "watch_only"),
         "missed_too_late": sum(1 for row in rows if row.get("permission") == "missed_too_late"),
@@ -334,9 +366,11 @@ def build_payload(
             "min_entry_price": MIN_ENTRY_PRICE,
             "max_confirmed_lag_entry": MAX_CONFIRMED_LAG_ENTRY,
             "max_touch_entry": MAX_TOUCH_ENTRY,
+            "max_yes_ladder_hot_entry": MAX_YES_LADDER_HOT_ENTRY,
             "min_fast_warm_60m_c_h": MIN_FAST_WARM_60M_C_H,
             "confirmed_lag_max_hold_min": CONFIRMED_LAG_MAX_HOLD_MIN,
             "touch_exit_max_hold_min": TOUCH_EXIT_MAX_HOLD_MIN,
+            "yes_ladder_hot_max_hold_min": YES_LADDER_HOT_MAX_HOLD_MIN,
             "default_stake_usd": DEFAULT_STAKE_USD,
         },
         "summary": summary,

@@ -242,7 +242,7 @@ def yes_lp_cards(yes_lp_rows: Sequence[Mapping[str, Any]], exit_rows: Sequence[M
     }
     cards: list[Dict[str, Any]] = []
     for row in yes_lp_rows:
-        if row.get("permission") not in {"paper_repricing_entry", "paper_touch_entry"}:
+        if row.get("permission") not in {"paper_repricing_entry", "paper_touch_entry", "paper_ladder_entry"}:
             continue
         plan_key = str(row.get("plan_key") or "")
         if plan_key in closed_keys:

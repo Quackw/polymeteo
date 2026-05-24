@@ -46,6 +46,26 @@ def fast_warm_row(**kwargs):
     return row
 
 
+def yes_ladder_hot_row(**kwargs):
+    row = {
+        "icao": "LFPG",
+        "city": "Paris",
+        "local_date": "2026-05-24",
+        "side": "YES",
+        "bucket_c": 30,
+        "market_unit": "C",
+        "thermal_core_label": "yes_ladder_hot",
+        "thermal_core_corridor_price": 0.04,
+        "actual_market_bucket": 30,
+        "current_market_bucket": 30,
+        "thermal_core_corridor_permission": "shadow_yes_ladder_hot",
+        "thermal_core_corridor_blockers": [],
+        "yes_token_id": "yes-lfpg-30",
+    }
+    row.update(kwargs)
+    return row
+
+
 def test_confirmed_lag_builds_paper_repricing_plan(tmp_path):
     input_json = tmp_path / "corridor.json"
     write_corridor(input_json, [confirmed_lag_row()])
@@ -117,6 +137,40 @@ def test_fast_warm_is_touch_repricing_plan_not_settlement_yes(tmp_path):
     assert row["target_exit_price"] == 0.19
     assert row["max_hold_minutes"] == 45
     assert row["exit_rule"] == "exit_on_bucket_touch_or_price_jump"
+
+
+def test_yes_ladder_hot_builds_ladder_repricing_plan(tmp_path):
+    input_json = tmp_path / "corridor.json"
+    write_corridor(input_json, [yes_ladder_hot_row()])
+
+    payload = build_payload(input_json=input_json, state={"plan_keys": []})
+
+    assert payload["summary"]["paper_entry_rows"] == 1
+    row = payload["rows"][0]
+    assert row["strategy"] == "yes_lp_ladder_hot_repricing"
+    assert row["permission"] == "paper_ladder_entry"
+    assert row["entry_price"] == 0.04
+    assert row["target_exit_price"] == 0.16
+    assert row["stop_price"] == 0.018
+    assert row["max_hold_minutes"] == 60
+    assert row["exit_rule"] == "exit_on_market_reprice_or_timeout_ladder"
+
+
+def test_yes_ladder_hot_does_not_require_live_shadow_pass_but_requires_printed_bucket(tmp_path):
+    input_json = tmp_path / "corridor.json"
+    write_corridor(
+        input_json,
+        [
+            yes_ladder_hot_row(thermal_core_corridor_permission="block_shadow"),
+            yes_ladder_hot_row(actual_market_bucket=29, yes_token_id="yes-lfpg-30-other"),
+        ],
+    )
+
+    payload = build_payload(input_json=input_json, state={"plan_keys": []})
+
+    assert payload["summary"]["paper_entry_rows"] == 1
+    assert [row["permission"] for row in payload["rows"]] == ["paper_ladder_entry", "watch_only"]
+    assert payload["rows"][1]["reason"] == "actual_bucket_not_printed"
 
 
 def test_run_appends_only_new_paper_plans_and_updates_state(tmp_path):

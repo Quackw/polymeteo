@@ -44,7 +44,7 @@ def test_builds_post_peak_near_deal_and_yes_lp_cards(tmp_path):
             "rows": [
                 {
                     "plan_key": "yes-lp-1",
-                    "permission": "paper_touch_entry",
+                    "permission": "paper_ladder_entry",
                     "city": "Madrid",
                     "icao": "LEMD",
                     "local_date": "2026-05-23",
