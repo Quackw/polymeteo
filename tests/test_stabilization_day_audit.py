@@ -147,3 +147,50 @@ def test_build_payload_marks_live_ready_only_for_clean_live_pass(tmp_path: Path)
     )
 
     assert payload["rows"][0]["status"] == "live-ready"
+
+
+def test_build_payload_keeps_closeout_mode_as_shadow_reason_not_source_degraded(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    thermal = tmp_path / "thermal.json"
+    topology = tmp_path / "topology.json"
+    quote = tmp_path / "quote.json"
+    corridor = tmp_path / "corridor.json"
+    paper = tmp_path / "paper.json"
+    auto = tmp_path / "auto.json"
+    write_json(
+        source,
+        {
+            "summary": {"runtime_age_min": 1.0, "actual_bucket_not_scanned": 0},
+            "rows": [
+                {
+                    "icao": "NZWN",
+                    "city": "Wellington",
+                    "status": "warning",
+                    "issues": "closeout_mode_active|preview_blocked",
+                    "actual_bucket": "7",
+                    "actual_bucket_scanned": True,
+                    "scanned_strikes": "6|7|8",
+                }
+            ],
+        },
+    )
+    write_json(thermal, {"rows": []})
+    write_json(topology, {"rows": [{"icao": "NZWN", "open_child_market_count": 3}]})
+    write_json(quote, {"rows": [{"icao": "NZWN", "market_unit": "C", "quote_status": "ok", "token_bridge_status": "quote_tokens_present"}]})
+    write_json(corridor, {"summary": {"pass_live_corridor": 0}, "rows": []})
+    write_json(paper, {"summary": {"runtime_city_count": 1, "covered_city_count": 1, "missing_icaos": []}, "rows": [{"icao": "NZWN"}]})
+    write_json(auto, {"summary": {"selected": 0, "live_orders": 0}})
+
+    payload = build_payload(
+        source_json=source,
+        thermal_json=thermal,
+        topology_json=topology,
+        quote_json=quote,
+        corridor_json=corridor,
+        paper_json=paper,
+        auto_bot_json=auto,
+    )
+
+    row = payload["rows"][0]
+    assert row["status"] == "shadow"
+    assert "closeout_mode_active" in row["reasons"]

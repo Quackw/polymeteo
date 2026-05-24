@@ -117,8 +117,10 @@ def classify_unblock(row: Mapping[str, Any], corridor_rows: Sequence[Mapping[str
         source_blockers.append("restore_actual_bucket")
     if "source_audit_critical" in reasons:
         source_blockers.append("clear_source_critical")
-    if "source_conflict_or_closeout_flag" in reasons:
+    if "source_conflict" in reasons or "source_conflict_or_closeout_flag" in reasons:
         source_blockers.append("clear_source_conflict")
+    if "closeout_mode_active" in reasons:
+        strategy_blockers.append("closeout_mode_collect_settlement_evidence")
     if "medium_source_grade_C" in reasons or "weak_source_grade" in reasons:
         source_blockers.append("improve_source_grade")
     if "actual_bucket_not_scanned" in reasons:
@@ -239,6 +241,15 @@ def build_payload(
     ]
     lane_counts = Counter(str(row.get("promotion_lane")) for row in audit_rows)
     status_counts = Counter(str(row.get("stabilization_status")) for row in audit_rows)
+    source_blocker_counts: Counter[str] = Counter()
+    strategy_blocker_counts: Counter[str] = Counter()
+    market_blocker_counts: Counter[str] = Counter()
+    mechanics_blocker_counts: Counter[str] = Counter()
+    for row in audit_rows:
+        source_blocker_counts.update(flags(row.get("source_blockers")))
+        strategy_blocker_counts.update(flags(row.get("strategy_blockers")))
+        market_blocker_counts.update(flags(row.get("market_blockers")))
+        mechanics_blocker_counts.update(flags(row.get("mechanics_blockers")))
     nzwn_watch = update_nzwn_watch(rows(source), generated_at_utc=generated, watch_jsonl=nzwn_watch_jsonl) if update_watch else {}
     yes_summary = yes_lp_exit.get("summary") if isinstance(yes_lp_exit.get("summary"), Mapping) else {}
     return {
@@ -262,6 +273,10 @@ def build_payload(
             "mechanics_blocked_count": lane_counts.get("mechanics_blocked", 0),
             "shadow_collecting_count": lane_counts.get("shadow_collecting", 0),
             "market_not_available_now_count": lane_counts.get("market_not_available_now", 0),
+            "source_blocker_counts": dict(source_blocker_counts),
+            "strategy_blocker_counts": dict(strategy_blocker_counts),
+            "market_blocker_counts": dict(market_blocker_counts),
+            "mechanics_blocker_counts": dict(mechanics_blocker_counts),
             "nzwn_watch": nzwn_watch,
             "yes_lp_exit_summary": yes_summary,
         },
@@ -319,6 +334,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Mechanics blocked: **{summary.get('mechanics_blocked_count')}**",
         f"- Shadow collecting: **{summary.get('shadow_collecting_count')}**",
         f"- Market unavailable now: **{summary.get('market_not_available_now_count')}**",
+        f"- Source blocker groups: `{summary.get('source_blocker_counts')}`",
+        f"- Market blocker groups: `{summary.get('market_blocker_counts')}`",
+        f"- Strategy blocker groups: `{summary.get('strategy_blocker_counts')}`",
+        f"- Mechanics blocker groups: `{summary.get('mechanics_blocker_counts')}`",
         f"- NZWN watch: `{nzwn}`",
         f"- YES-LP exit summary: `{yes_lp}`",
         "",

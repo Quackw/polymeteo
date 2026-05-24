@@ -189,8 +189,10 @@ def summarize_city(
         degraded.append("source_audit_critical")
     if "actual_bucket_missing" in source_issues:
         degraded.append("actual_bucket_missing")
-    if "source_conflict_or_closeout_flag" in source_issues:
-        degraded.append("source_conflict_or_closeout_flag")
+    if "source_conflict" in source_issues:
+        degraded.append("source_conflict")
+    if "closeout_mode_active" in source_issues:
+        reasons.append("closeout_mode_active")
     if any(item.startswith("weak_source_grade") for item in source_issues):
         degraded.append("weak_source_grade")
     if "preview_blocked" in source_issues:

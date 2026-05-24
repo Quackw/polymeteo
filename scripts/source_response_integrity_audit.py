@@ -163,9 +163,11 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
     elif row.get("source_grade") == "C":
         issues.append(("warning", "medium_source_grade_C"))
 
-    flags = str(row.get("source_flags") or "")
-    if "source_conflict" in flags or "nowcast_conflict" in flags or "closeout_mode" in flags:
-        issues.append(("warning", "source_conflict_or_closeout_flag"))
+    flag_set = {item for item in str(row.get("source_flags") or "").split("|") if item}
+    if {"source_conflict", "nowcast_conflict"} & flag_set:
+        issues.append(("warning", "source_conflict"))
+    if "closeout_mode" in flag_set:
+        issues.append(("warning", "closeout_mode_active"))
 
     if row.get("topology_status") in {"", None, "missing"} and not quote_scan_coverage_present:
         issues.append(("critical", "missing_market_topology"))
@@ -311,6 +313,10 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
             row["next_action"] = "restart or repair main runtime loop; keep live disabled"
         elif "weak_source_grade_D" in issues or "weak_source_grade_F" in issues:
             row["next_action"] = "block live; resolve source quality/conflict first"
+        elif "source_conflict" in issues:
+            row["next_action"] = "keep live blocked until source/nowcast conflict clears"
+        elif "closeout_mode_active" in issues and len(issues) == 1:
+            row["next_action"] = "closeout mode only; keep collecting settlement/exit evidence"
         elif issues:
             row["next_action"] = "review source and scan coverage before promotion"
         else:

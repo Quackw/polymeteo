@@ -88,6 +88,9 @@ def test_build_payload_groups_degraded_cities_and_tracks_nzwn(tmp_path: Path) ->
     assert "restore_actual_bucket" in by_icao["NZWN"]["source_blockers"]
     assert by_icao["LFPB"]["promotion_lane"] == "shadow_collecting"
     assert by_icao["KDAL"]["promotion_lane"] == "mechanics_blocked"
+    assert payload["summary"]["source_blocker_counts"]["restore_actual_bucket"] == 1
+    assert payload["summary"]["source_blocker_counts"]["clear_source_conflict"] == 1
+    assert payload["summary"]["mechanics_blocker_counts"]["fix_us_fahrenheit_unit"] == 1
     assert payload["summary"]["nzwn_watch"]["current"]["actual_bucket_missing"] is True
     assert payload["summary"]["yes_lp_exit_summary"]["closed"] == 2
 
