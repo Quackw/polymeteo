@@ -129,6 +129,17 @@ HARD_SOURCE_CONFLICT_FLAGS = {
     "forecast_above_daymax_after_peak",
 }
 
+HARD_GRADE_PRESSURE_FLAGS = HARD_SOURCE_CONFLICT_FLAGS | {
+    "wu_metar_divergence",
+    "pws_metar_divergence",
+    "consensus_mixed",
+    "consensus_local_hotspot",
+    "consensus_local_cool_bias",
+    "stale_metar",
+    "metar_age_unknown",
+    "metar_temp_missing",
+}
+
 
 def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     """Split real source conflicts from conservative nowcast-only advisories.
@@ -143,8 +154,14 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
         return "hard"
     if "nowcast_conflict" not in flag_set:
         return ""
-    if str(row.get("source_grade") or "").upper() not in {"A", "B"}:
-        return "hard"
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"A", "B"}:
+        if not (
+            source_grade == "C"
+            and fact_and_market_scan_clean(row)
+            and not (HARD_GRADE_PRESSURE_FLAGS & flag_set)
+        ):
+            return "hard"
     if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
         return "hard"
     if not str(row.get("scanned_strikes") or "").strip():
@@ -158,6 +175,39 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
         if float(obs_age) > 20.0:
             return "hard"
     except (TypeError, ValueError):
+        return "hard"
+    return "advisory"
+
+
+def fact_and_market_scan_clean(row: Mapping[str, Any], *, max_obs_age_min: float = 20.0) -> bool:
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    if str(row.get("topology_status") or "") not in {"quote_rows_present", "child_market_open", "available"}:
+        return False
+    obs_age = row.get("fastest_obs_age_min")
+    if obs_age is None:
+        return False
+    try:
+        return float(obs_age) <= max_obs_age_min
+    except (TypeError, ValueError):
+        return False
+
+
+def classify_grade_pressure(row: Mapping[str, Any], flag_set: set[str]) -> str:
+    """Return advisory when C grade comes from stale model/closeout pressure.
+
+    Grade C is still important, but if the current observed bucket and market
+    scan are clean, and there is no hard source divergence, it should be tracked
+    as source-grade pressure instead of a source failure.
+    """
+
+    if str(row.get("source_grade") or "").upper() != "C":
+        return ""
+    if not fact_and_market_scan_clean(row):
+        return "hard"
+    if HARD_GRADE_PRESSURE_FLAGS & flag_set:
         return "hard"
     return "advisory"
 
@@ -187,6 +237,7 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
 
     quote_scan_coverage_present = bool(str(row.get("scanned_strikes") or "").strip())
     actual_bucket_scanned = row.get("actual_bucket_scanned") is not False
+    flag_set = {item for item in str(row.get("source_flags") or "").split("|") if item}
     if row.get("source_grade") in {"D", "F"}:
         # A weak source grade with fresh runtime and complete quote coverage is
         # a live-trading block, not necessarily a broken system. Keep it visible
@@ -202,9 +253,11 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
         else:
             issues.append(("critical", f"weak_source_grade_{row.get('source_grade')}"))
     elif row.get("source_grade") == "C":
-        issues.append(("warning", "medium_source_grade_C"))
+        if classify_grade_pressure(row, flag_set) == "advisory":
+            issues.append(("warning", "medium_source_grade_C_advisory"))
+        else:
+            issues.append(("warning", "medium_source_grade_C"))
 
-    flag_set = {item for item in str(row.get("source_flags") or "").split("|") if item}
     source_conflict_class = classify_source_conflict(row, flag_set)
     if source_conflict_class == "hard":
         issues.append(("warning", "source_conflict"))

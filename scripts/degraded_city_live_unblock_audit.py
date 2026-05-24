@@ -125,6 +125,8 @@ def classify_unblock(row: Mapping[str, Any], corridor_rows: Sequence[Mapping[str
         strategy_blockers.append("closeout_mode_collect_settlement_evidence")
     if "medium_source_grade_C" in reasons or "weak_source_grade" in reasons:
         source_blockers.append("improve_source_grade")
+    if "medium_source_grade_C_advisory" in reasons:
+        strategy_blockers.append("grade_c_advisory_collect_shadow")
     if "actual_bucket_not_scanned" in reasons:
         mechanics_blockers.append("scan_actual_bucket")
     if "missing_market_topology" in reasons:

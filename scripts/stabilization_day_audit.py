@@ -201,6 +201,8 @@ def summarize_city(
         reasons.append("preview_blocked")
     if "medium_source_grade_C" in source_issues:
         reasons.append("medium_source_grade_C")
+    if "medium_source_grade_C_advisory" in source_issues:
+        reasons.append("medium_source_grade_C_advisory")
 
     if live_pass_rows and not blockers and not degraded:
         status = "live-ready"

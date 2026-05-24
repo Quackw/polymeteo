@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from scripts.source_response_integrity_audit import classify_row, classify_source_conflict
+from scripts.source_response_integrity_audit import classify_grade_pressure, classify_row, classify_source_conflict
 
 
 def test_classify_row_treats_covered_grade_d_as_live_block_warning() -> None:
@@ -114,7 +114,52 @@ def test_classify_row_keeps_taf_or_grade_c_nowcast_conflict_hard() -> None:
     assert "source_conflict" in issues
     assert "nowcast_conflict_advisory" not in issues
 
-    grade_c = dict(base, source_grade="C", source_flags="nowcast_conflict|forecast_stale")
+    grade_c = dict(base, source_grade="C", source_flags="nowcast_conflict|forecast_above_daymax_after_peak")
     _status, issues = classify_row(grade_c)
     assert "source_conflict" in issues
     assert "medium_source_grade_C" in issues
+
+
+def test_classify_row_marks_grade_c_model_stale_pressure_as_advisory() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "C",
+        "source_flags": "closeout_mode|consensus_sparse_support|forecast_stale|model_cycle_stale|nowcast_conflict",
+        "scanned_strikes": "15|16|17",
+        "actual_bucket": "16",
+        "actual_bucket_scanned": True,
+        "topology_status": "quote_rows_present",
+        "open_child_market_count": 3,
+    }
+
+    status, issues = classify_row(row)
+
+    assert status == "warning"
+    assert classify_grade_pressure(row, set(row["source_flags"].split("|"))) == "advisory"
+    assert "medium_source_grade_C_advisory" in issues
+    assert "medium_source_grade_C" not in issues
+
+
+def test_classify_row_keeps_grade_c_source_divergence_hard() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "C",
+        "source_flags": "closeout_mode|pws_metar_divergence|forecast_stale",
+        "scanned_strikes": "24|25|26",
+        "actual_bucket": "25",
+        "actual_bucket_scanned": True,
+        "topology_status": "quote_rows_present",
+        "open_child_market_count": 3,
+    }
+
+    _status, issues = classify_row(row)
+
+    assert classify_grade_pressure(row, set(row["source_flags"].split("|"))) == "hard"
+    assert "medium_source_grade_C" in issues
+    assert "medium_source_grade_C_advisory" not in issues
