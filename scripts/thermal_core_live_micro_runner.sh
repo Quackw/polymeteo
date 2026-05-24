@@ -59,6 +59,7 @@ while true; do
     "$python_bin" scripts/thermal_core_market_lag_detector.py
     "$python_bin" scripts/thermal_core_yes_lp_repricing_simulator.py
     "$python_bin" scripts/thermal_core_yes_lp_exit_monitor.py
+    "$python_bin" scripts/thermal_core_printed_bucket_early_exit_monitor.py
     "$python_bin" scripts/thermal_core_paper_order_simulator.py
     "$python_bin" scripts/thermal_core_paper_order_closeout.py
     "$python_bin" scripts/thermal_core_pre_peak_stall_promotion_audit.py
