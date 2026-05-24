@@ -112,6 +112,8 @@ def blocker_group(row: Mapping[str, Any]) -> str:
         return "score_too_low"
     if label == "fast_warm_breakout":
         return "fast_warm_touch_exit_not_live"
+    if label == "yes_ladder_hot":
+        return "yes_ladder_hot_shadow_not_live"
     if label == "pre_peak_stall_upper_NO":
         return "pre_peak_stall_shadow_not_live"
     if label == "confirmed_bucket_lag":
@@ -135,6 +137,7 @@ def action_for_group(group: str) -> str:
         "review_path_shadow": "promote_review_path_if_closeout_supports",
         "score_too_low": "keep_shadow_until_stronger",
         "fast_warm_touch_exit_not_live": "build_touch_exit_before_live",
+        "yes_ladder_hot_shadow_not_live": "build_yes_ladder_exit_before_live",
         "pre_peak_stall_shadow_not_live": "collect_pre_peak_stall_closeout",
         "confirmed_lag_shadow_not_live": "collect_closeout_before_live",
         "wrong_bucket_watch_not_live": "collect_more_shadow",
@@ -161,7 +164,12 @@ def urgency_for(row: Mapping[str, Any], group: str, price: Optional[float]) -> s
             return "near_miss"
     if group == "missed_repricing_too_late":
         return "tomorrow_earlier"
-    if group in {"fast_warm_touch_exit_not_live", "confirmed_lag_shadow_not_live", "pre_peak_stall_shadow_not_live"}:
+    if group in {
+        "fast_warm_touch_exit_not_live",
+        "yes_ladder_hot_shadow_not_live",
+        "confirmed_lag_shadow_not_live",
+        "pre_peak_stall_shadow_not_live",
+    }:
         return "shadow"
     return "normal"
 
@@ -277,6 +285,8 @@ def next_focus(groups: Counter[str], near_miss: Sequence[Mapping[str, Any]]) -> 
         focus.append("increase quote refresh/early alerting; do not loosen live gate after repricing")
     if groups.get("fast_warm_touch_exit_not_live", 0):
         focus.append("keep fast_warm in shadow until touch-exit sell/convert mechanics exist")
+    if groups.get("yes_ladder_hot_shadow_not_live", 0):
+        focus.append("track YES_ladder_hot repricing exits; promote only after target/stop proof")
     if groups.get("pre_peak_stall_shadow_not_live", 0):
         focus.append("track pre_peak_stall_upper_NO closeouts; this is the candidate class for earlier live entries")
     if not focus:

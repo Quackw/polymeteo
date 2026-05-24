@@ -333,6 +333,37 @@ def test_quote_enricher_marks_confirmed_bucket_lag_from_below_reviewable() -> No
     assert rows[0]["fresh_price"] == 0.18
 
 
+def test_quote_enricher_marks_yes_ladder_hot_reviewable() -> None:
+    async def fake_quote_fetcher(**_kwargs):
+        return {
+            "ok": True,
+            "status": "ok",
+            "yes_token_id": "yes-token",
+            "no_token_id": "no-token",
+            "best_yes_ask": 0.24,
+            "best_no_ask": 0.76,
+        }
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    side="YES",
+                    thermal_core_label="yes_ladder_hot",
+                    bucket_c=20,
+                    actual_market_bucket=20,
+                    current_market_bucket=20,
+                )
+            ],
+            quote_fetcher=fake_quote_fetcher,
+        )
+    )
+
+    assert rows[0]["thermal_core_review_eligible"] is True
+    assert rows[0]["thermal_core_review_reason"] == "fresh_yes_ladder_hot_review"
+    assert rows[0]["fresh_price"] == 0.24
+
+
 def test_runtime_live_odds_quote_matches_range_bucket(tmp_path) -> None:
     runtime_path = tmp_path / "polytrade_signals.json"
     runtime_path.write_text(
@@ -412,6 +443,25 @@ def test_live_review_turns_confirmed_bucket_lag_into_strict_review() -> None:
     assert review[0]["thermal_core_live_review_verdict"] == "confirmed_lag_review"
     assert review[0]["scanner_live_eligible"] is False
     assert review[0]["scanner_block_reason"] == "printed bucket lag: review for strict live corridor"
+
+
+def test_live_review_turns_yes_ladder_hot_into_exit_proof_review() -> None:
+    row = base_candidate(
+        side="YES",
+        thermal_core_label="yes_ladder_hot",
+        thermal_core_review_eligible=True,
+        thermal_core_review_reason="fresh_yes_ladder_hot_review",
+        fresh_price=0.24,
+        yes_token_id="yes-token",
+        no_token_id="no-token",
+    )
+
+    review = build_review_rows([row])
+
+    assert review[0]["thermal_core_live_review_verdict"] == "yes_ladder_hot_review"
+    assert review[0]["scanner_live_eligible"] is False
+    assert review[0]["scanner_block_reason"] == "awaiting_yes_ladder_exit_proof"
+    assert review[0]["yes_ladder_hot_exit_rule"]["never_auto_live_before_exit_proof"] is True
 
 
 def test_live_review_keeps_pre_peak_stall_no_as_shadow_review() -> None:

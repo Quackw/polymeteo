@@ -26,6 +26,8 @@ OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "thermal_core_live_review.md"
 MAX_REVIEW_ROWS = 5
 FAST_WARM_TOUCH_EXIT_MIN_PRICE = 0.25
 FAST_WARM_TOUCH_EXIT_MAX_HOLD_MINUTES = 45
+YES_LADDER_HOT_EXIT_MIN_PRICE = 0.75
+YES_LADDER_HOT_MAX_HOLD_MINUTES = 60
 
 
 def read_json(path: Path, default: Any) -> Any:
@@ -52,6 +54,8 @@ def review_score(row: Mapping[str, Any]) -> float:
         score += 12.0
     if str(row.get("thermal_core_label") or "") == "fast_warm_breakout" and str(row.get("side") or "").upper() == "YES":
         score += 12.0
+    if str(row.get("thermal_core_label") or "") == "yes_ladder_hot" and str(row.get("side") or "").upper() == "YES":
+        score += 18.0
     if row.get("thermal_core_review_eligible"):
         score += 25.0
     if 0.01 <= price <= 0.12:
@@ -74,6 +78,10 @@ def review_verdict(row: Mapping[str, Any]) -> tuple[str, str]:
         if not row.get("yes_token_id") or not row.get("no_token_id"):
             return "shadow_only", "missing token ids"
         return "confirmed_lag_review", "printed bucket lag: review for strict live corridor"
+    if side == "YES" and label == "yes_ladder_hot":
+        if not row.get("yes_token_id") or not row.get("no_token_id"):
+            return "shadow_only", "missing token ids"
+        return "yes_ladder_hot_review", "touched bucket YES ladder: shadow/paper only until exit proof"
     if side != "NO":
         return "shadow_only", "YES remains shadow until closeout proof"
     if label == "pre_peak_stall_upper_NO":
@@ -115,12 +123,27 @@ def build_review_rows(rows: Sequence[Mapping[str, Any]], *, max_rows: int = MAX_
                 "stop_if_post_peak_or_stall": True,
                 "never_hold_to_settlement": True,
             }
+        if verdict == "yes_ladder_hot_review":
+            entry_price = safe_float(item.get("fresh_price")) or safe_float(item.get("price"))
+            item["yes_ladder_hot_exit_rule"] = {
+                "entry_side": "YES",
+                "entry_bucket_c": item.get("bucket_c"),
+                "max_entry_price": 0.55,
+                "actual_entry_price": entry_price,
+                "exit_on_yes_price_gte": YES_LADDER_HOT_EXIT_MIN_PRICE,
+                "exit_on_price_multiple_gte": 2.0,
+                "max_hold_minutes": YES_LADDER_HOT_MAX_HOLD_MINUTES,
+                "stop_if_source_conflict_or_bucket_reversal": True,
+                "never_auto_live_before_exit_proof": True,
+            }
         item["scanner_live_eligible"] = False
         item["scanner_block_reason"] = (
             "awaiting_operator_live_promotion"
             if verdict == "operator_review"
             else "awaiting_touch_exit_executor"
             if verdict == "touch_exit_review"
+            else "awaiting_yes_ladder_exit_proof"
+            if verdict == "yes_ladder_hot_review"
             else reason
         )
         item["source"] = "thermal_core_live_review"
@@ -141,6 +164,9 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
             1 for row in rows if row.get("thermal_core_live_review_verdict") == "confirmed_lag_review"
         ),
         "touch_exit_review": sum(1 for row in rows if row.get("thermal_core_live_review_verdict") == "touch_exit_review"),
+        "yes_ladder_hot_review": sum(
+            1 for row in rows if row.get("thermal_core_live_review_verdict") == "yes_ladder_hot_review"
+        ),
         "by_verdict": {
             verdict: sum(1 for row in rows if row.get("thermal_core_live_review_verdict") == verdict)
             for verdict in verdicts
@@ -163,6 +189,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Pre-peak stall review candidates: **{payload.get('summary', {}).get('pre_peak_stall_review')}**",
         f"- Confirmed-lag review candidates: **{payload.get('summary', {}).get('confirmed_lag_review')}**",
         f"- Touch-exit review candidates: **{payload.get('summary', {}).get('touch_exit_review')}**",
+        f"- YES ladder-hot review candidates: **{payload.get('summary', {}).get('yes_ladder_hot_review')}**",
         "",
         "| Verdict | Score | Class | Side | City | Bucket | Fresh price | Reason |",
         "|---|---:|---|---|---|---:|---:|---|",

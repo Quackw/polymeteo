@@ -144,6 +144,8 @@ def learning_class(row: Mapping[str, Any]) -> str:
         return "THERMAL_CORE_post_peak_upper_NO"
     if thermal_label == "fast_warm_breakout":
         return "THERMAL_CORE_fast_warm_breakout"
+    if thermal_label == "yes_ladder_hot":
+        return "THERMAL_CORE_yes_ladder_hot"
     if thermal_label == "source_conflict_block":
         return "THERMAL_CORE_source_conflict_block"
     if row.get("edge_radar_watchlist"):

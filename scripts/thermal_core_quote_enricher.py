@@ -42,6 +42,7 @@ DEFAULT_MAX_ROWS = env_int("POLYMETEO_THERMAL_CORE_QUOTE_MAX_ROWS", 48)
 MAX_NO_REVIEW_PRICE = 0.55
 MAX_YES_REVIEW_PRICE = 0.35
 MAX_CONFIRMED_LAG_REVIEW_PRICE = 0.35
+MAX_YES_LADDER_HOT_REVIEW_PRICE = 0.55
 MAX_FAST_WARM_TOUCH_ENTRY_PRICE = 0.12
 MIN_FAST_WARM_60M_RATE_C_H = 3.0
 MIN_PRICE = 0.01
@@ -337,6 +338,20 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
             return False, (
                 f"confirmed_lag_yes_price_above_review_cap:"
                 f"{price:.3f}>{MAX_CONFIRMED_LAG_REVIEW_PRICE:.3f}"
+            )
+        if label == "yes_ladder_hot":
+            actual_bucket = safe_float(candidate.get("actual_market_bucket"))
+            current_bucket = safe_float(candidate.get("current_market_bucket"))
+            bucket = safe_float(candidate.get("bucket_c"))
+            if bucket is None or actual_bucket is None or round(bucket) != round(actual_bucket):
+                return False, "yes_ladder_hot_bucket_not_printed"
+            if current_bucket is None or round(current_bucket) < round(bucket):
+                return False, "yes_ladder_hot_current_bucket_below_target"
+            if price <= MAX_YES_LADDER_HOT_REVIEW_PRICE:
+                return True, "fresh_yes_ladder_hot_review"
+            return False, (
+                f"yes_ladder_hot_price_above_review_cap:"
+                f"{price:.3f}>{MAX_YES_LADDER_HOT_REVIEW_PRICE:.3f}"
             )
         # Other YES branches still require closeout proof; keep as priority shadow.
         if price > MAX_YES_REVIEW_PRICE:

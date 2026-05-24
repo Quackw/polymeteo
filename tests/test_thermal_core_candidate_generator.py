@@ -69,6 +69,24 @@ def test_generator_creates_confirmed_bucket_lag(tmp_path: Path) -> None:
     assert confirmed["thermal_core_upper_neighbor_yes_probability"] == 0.3
 
 
+def test_generator_creates_yes_ladder_hot_for_touched_bucket_lag(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state)
+    rows = [
+        base_row(timestamp_utc="2026-05-21T05:00:00Z", current_temp_c=24, day_max_c=24, strike_c=25, market_prob=0.25),
+        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=25, day_max_c=25, strike_c=25, market_prob=0.25),
+        base_row(timestamp_utc="2026-05-21T07:30:00Z", current_temp_c=25, day_max_c=25, strike_c=25, market_prob=0.25),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    ladder = next(row for row in candidates if row["thermal_core_label"] == "yes_ladder_hot")
+    assert ladder["side"] == "YES"
+    assert ladder["strategy_code"] == "THERMAL_CORE_yes_ladder_hot"
+    assert ladder["yes_ladder_exit_required"] is True
+    assert ladder["hold_to_settlement_allowed"] is False
+
+
 def test_generator_creates_confirmed_bucket_lag_from_lower_neighbor(tmp_path: Path) -> None:
     day_state = tmp_path / "day_state.json"
     write_day_state(day_state)

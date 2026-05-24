@@ -942,6 +942,43 @@ def test_stale_models_downgrades_fast_warm_touch_exit(tmp_path: Path) -> None:
     assert "models_stale_fast_warm_shadow_only" in payload["rows"][0]["thermal_core_corridor_blockers"]
 
 
+def test_yes_ladder_hot_passes_shadow_corridor_only(tmp_path: Path) -> None:
+    input_json = tmp_path / "review.json"
+    input_json.write_text(
+        """
+        {
+          "rows": [
+            {
+              "icao": "KATL",
+              "city": "Atlanta",
+              "side": "YES",
+              "bucket_c": 84,
+              "actual_market_bucket": 84,
+              "current_market_bucket": 84,
+              "thermal_core_label": "yes_ladder_hot",
+              "thermal_core_review_eligible": true,
+              "thermal_core_live_review_verdict": "yes_ladder_hot_review",
+              "thermal_core_live_review_score": 80,
+              "fresh_yes_price": 0.24,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            }
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+
+    payload = build_payload(input_json=input_json, models_stale=False)
+
+    assert payload["summary"]["pass_live_corridor"] == 0
+    assert payload["summary"]["pass_shadow_corridor"] == 1
+    assert payload["rows"][0]["thermal_core_corridor_permission"] == "shadow_yes_ladder_hot"
+    assert payload["rows"][0]["scanner_live_eligible"] is False
+    assert payload["rows"][0]["yes_ladder_exit_required"] is True
+
+
 def test_corridor_writes_outputs(tmp_path: Path) -> None:
     input_json = tmp_path / "review.json"
     output_json = tmp_path / "corridor.json"

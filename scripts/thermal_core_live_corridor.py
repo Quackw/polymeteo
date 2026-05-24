@@ -43,6 +43,7 @@ MAX_NO_LIVE_PRICE = BASE_MAX_NO_LIVE_PRICE
 MAX_CONFIRMED_LAG_REPRICING_YES_PRICE = 0.35
 MAX_PRE_PEAK_STALL_SHADOW_NO_PRICE = 0.35
 MAX_CONFIRMED_LAG_SHADOW_YES_PRICE = 0.40
+MAX_YES_LADDER_HOT_SHADOW_YES_PRICE = 0.55
 MAX_FAST_WARM_TOUCH_PRICE = 0.12
 MIN_POST_PEAK_NO_SCORE = 45.0
 MIN_POST_PEAK_A_PLUS_NO_SCORE = 80.0
@@ -340,6 +341,10 @@ def active_window_blockers(row: Mapping[str, Any], window: Optional[Mapping[str,
         start = bound("active_warm_start_hour")
         end = bound("active_warm_end_hour")
         window_name = "active_warm"
+    elif label == "yes_ladder_hot":
+        start = bound("active_warm_start_hour")
+        end = bound("post_peak_review_end_hour")
+        window_name = "yes_ladder_hot_active_to_post"
     else:
         return blockers, warnings
 
@@ -390,6 +395,8 @@ def opportunity_timing(price: Optional[float], *, side: str, label: str) -> tupl
         return "too_expensive_now", "confirmed-lag YES is above shadow cap"
     if label == "fast_warm_breakout" and side == "YES" and price > MAX_FAST_WARM_TOUCH_PRICE:
         return "too_expensive_now", "fast-warm YES is above touch-exit cap"
+    if label == "yes_ladder_hot" and side == "YES" and price > MAX_YES_LADDER_HOT_SHADOW_YES_PRICE:
+        return "too_expensive_now", "YES ladder-hot is above shadow cap"
     return "tradable_now", "price is inside this corridor"
 
 
@@ -446,6 +453,8 @@ def inferred_review_verdict(row: Mapping[str, Any]) -> str:
         return "confirmed_lag_review"
     if row.get("thermal_core_review_eligible") and label == "fast_warm_breakout" and side == "YES":
         return "touch_exit_review"
+    if row.get("thermal_core_review_eligible") and label == "yes_ladder_hot" and side == "YES":
+        return "yes_ladder_hot_review"
     return "shadow_only"
 
 
@@ -619,9 +628,42 @@ def classify_row(
             if not has_token_for_side(item, side):
                 warnings.append("missing_token_id_blocks_live_not_shadow")
 
+    elif label == "yes_ladder_hot" and side == "YES":
+        blockers.extend(window_blockers)
+        if verdict != "yes_ladder_hot_review":
+            blockers.append(f"review_verdict_not_yes_ladder_hot:{verdict or 'missing'}")
+        if not has_token_for_side(item, side):
+            blockers.append("missing_side_token_id")
+        if price is not None and price > MAX_YES_LADDER_HOT_SHADOW_YES_PRICE:
+            blockers.append(
+                f"yes_ladder_hot_price_above_shadow_cap:{price:.3f}>{MAX_YES_LADDER_HOT_SHADOW_YES_PRICE:.3f}"
+            )
+        if not same_bucket(item.get("bucket_c"), item.get("actual_market_bucket")):
+            blockers.append("yes_ladder_hot_bucket_not_printed")
+        current_bucket = safe_float(item.get("current_market_bucket"))
+        bucket = safe_float(item.get("bucket_c"))
+        if current_bucket is None or bucket is None or round(current_bucket) < round(bucket):
+            blockers.append("yes_ladder_hot_current_bucket_below_target")
+        if not blockers:
+            decision = "pass_shadow_corridor"
+            permission = "shadow_yes_ladder_hot"
+            reason = "touched-bucket YES ladder is eligible for paper repricing, but not live before exit proof"
+            warnings.extend(
+                [
+                    "yes_ladder_hot_shadow_only",
+                    "requires_exit_executor_before_live",
+                    "do_not_auto_hold_to_settlement",
+                ]
+            )
+
     if label == "confirmed_bucket_lag" and side == "YES":
         item["yes_lp_trade_mode"] = "repricing_only"
         item["yes_lp_exit_required"] = True
+        item["hold_to_settlement_allowed"] = False
+        item["no_auto_execution"] = True
+    if label == "yes_ladder_hot" and side == "YES":
+        item["yes_ladder_trade_mode"] = "touched_bucket_repricing"
+        item["yes_ladder_exit_required"] = True
         item["hold_to_settlement_allowed"] = False
         item["no_auto_execution"] = True
 
@@ -812,6 +854,7 @@ def build_payload(
             "min_post_peak_a_plus_no_score": MIN_POST_PEAK_A_PLUS_NO_SCORE,
             "max_confirmed_lag_repricing_yes_price": MAX_CONFIRMED_LAG_REPRICING_YES_PRICE,
             "max_confirmed_lag_shadow_yes_price": MAX_CONFIRMED_LAG_SHADOW_YES_PRICE,
+            "max_yes_ladder_hot_shadow_yes_price": MAX_YES_LADDER_HOT_SHADOW_YES_PRICE,
             "max_fast_warm_touch_price": MAX_FAST_WARM_TOUCH_PRICE,
             "min_post_peak_no_score": MIN_POST_PEAK_NO_SCORE,
             "min_post_peak_no_local_hour": MIN_POST_PEAK_NO_LOCAL_HOUR,

@@ -45,6 +45,7 @@ PRE_PEAK_STALL_MAX_REMAINING_GAIN_C = 1.2
 PRE_PEAK_STALL_MIN_YES = 0.18
 CONFIRMED_LAG_MIN_UPPER_NEIGHBOR_YES = 0.20
 CONFIRMED_LAG_MIN_LOWER_NEIGHBOR_YES = 0.60
+YES_LADDER_HOT_MAX_ENTRY_YES = 0.55
 SOURCE_BRIDGE_HARD_ISSUES = {
     "actual_bucket_not_scanned",
     "market_topology_unavailable",
@@ -371,8 +372,9 @@ def sort_and_limit_candidates(
             {
                 "post_peak_upper_NO": 0,
                 "pre_peak_stall_upper_NO": 1,
-                "confirmed_bucket_lag": 2,
-                "fast_warm_breakout": 3,
+                "yes_ladder_hot": 2,
+                "confirmed_bucket_lag": 3,
+                "fast_warm_breakout": 4,
             }.get(str(row.get("thermal_core_label") or ""), 9),
             -float(row.get("priority_score") or 0.0),
             str(row.get("icao") or ""),
@@ -573,6 +575,41 @@ def build_city_candidates(
                     }
                 )
                 candidates.append(candidate)
+
+        touched_bucket = (
+            actual_bucket is not None
+            and current_bucket is not None
+            and strike_bucket == actual_bucket
+            and strike_bucket <= current_bucket
+        )
+        if touched_bucket and yes <= YES_LADDER_HOT_MAX_ENTRY_YES:
+            candidates.append(
+                candidate_common(
+                    icao=icao,
+                    local_date=local_date,
+                    city=city,
+                    bucket=strike,
+                    side="YES",
+                    yes=yes,
+                    snapshot=snapshot,
+                    source_row=row,
+                    label="yes_ladder_hot",
+                    reason=(
+                        f"thermal core: touched/printed bucket {strike_bucket}{unit} is still priced "
+                        f"at YES={yes:.3f}; this is a YES ladder/repricing setup, not live hold"
+                    ),
+                    priority_score=(YES_LADDER_HOT_MAX_ENTRY_YES - yes) * 100.0
+                    + max(0.0, warm60) * 4.0
+                    + 20.0,
+                    confidence="medium",
+                )
+                | {
+                    "yes_ladder_trade_mode": "touched_bucket_repricing",
+                    "yes_ladder_exit_required": True,
+                    "hold_to_settlement_allowed": False,
+                    "thermal_core_yes_ladder_hot": True,
+                }
+            )
 
         if actual_bucket is not None and strike_bucket > actual_bucket and yes >= 0.30:
             post_peak = "post_peak_stall" in thermal_class

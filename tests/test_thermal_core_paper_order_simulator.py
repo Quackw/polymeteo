@@ -278,3 +278,46 @@ def test_simulator_records_shadow_hypothetical_when_review_path_is_not_promoted(
     assert order["hypothetical_shadow_entry"] is True
     assert order["would_place_live_if_enabled"] is False
     assert order["paper_trade_mode"] == "confirmed_lag_repricing_hypothetical_shadow_probe"
+
+
+def test_simulator_records_yes_ladder_hot_shadow_probe(tmp_path: Path) -> None:
+    corridor = tmp_path / "corridor.json"
+    corridor.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "actual_market_bucket": 84,
+                        "bucket_c": 84,
+                        "city": "Atlanta",
+                        "fresh_yes_price": 0.24,
+                        "icao": "KATL",
+                        "local_date": "2026-05-24",
+                        "market_unit": "F",
+                        "side": "YES",
+                        "thermal_core_corridor_decision": "pass_shadow_corridor",
+                        "thermal_core_corridor_permission": "shadow_yes_ladder_hot",
+                        "thermal_core_corridor_price": 0.24,
+                        "thermal_core_corridor_reason": "yes ladder hot shadow",
+                        "thermal_core_corridor_score": 88,
+                        "thermal_core_label": "yes_ladder_hot",
+                        "yes_token_id": "yes-ladder-token",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        input_json=corridor,
+        source_audit_json=tmp_path / "missing_source_audit.json",
+        generated_at_utc="2026-05-24T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["simulated_orders_new"] == 1
+    order = payload["simulated_orders"][0]
+    assert order["paper_trade_mode"] == "yes_ladder_hot_repricing_shadow_probe"
+    assert order["would_place_live_if_enabled"] is False
+    assert order["promotion_required_before_live"] is True

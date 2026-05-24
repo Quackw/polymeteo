@@ -43,6 +43,7 @@ HYPOTHETICAL_SHADOW_PRICE_CAPS = {
     "pre_peak_stall_upper_NO": 0.55,
     "confirmed_bucket_lag": 0.40,
     "fast_warm_breakout": 0.12,
+    "yes_ladder_hot": 0.55,
 }
 HARD_HYPOTHETICAL_BLOCKERS = {
     "thermal_source_conflict",
@@ -79,6 +80,13 @@ PAPER_ORDER_RULES = {
         "decisions": {"pass_touch_exit_corridor"},
         "permissions": {"shadow_touch_exit"},
         "paper_trade_mode": "fast_warm_touch_exit_shadow_probe",
+        "would_place_live_if_enabled": False,
+        "promotion_required_before_live": True,
+    },
+    "yes_ladder_hot": {
+        "decisions": {"pass_shadow_corridor"},
+        "permissions": {"shadow_yes_ladder_hot"},
+        "paper_trade_mode": "yes_ladder_hot_repricing_shadow_probe",
         "would_place_live_if_enabled": False,
         "promotion_required_before_live": True,
     },
