@@ -60,6 +60,7 @@ def test_marks_target_hit(tmp_path):
     payload = build_payload(
         plans_jsonl=plans,
         corridor_json=corridor,
+        quote_snapshots_jsonl=tmp_path / "snapshots.jsonl",
         generated_at_utc="2026-05-23T10:15:00+00:00",
     )
 
@@ -79,6 +80,7 @@ def test_marks_stop_hit(tmp_path):
     payload = build_payload(
         plans_jsonl=plans,
         corridor_json=corridor,
+        quote_snapshots_jsonl=tmp_path / "snapshots.jsonl",
         generated_at_utc="2026-05-23T10:15:00+00:00",
     )
 
@@ -98,6 +100,7 @@ def test_marks_timeout_with_current_quote(tmp_path):
     payload = build_payload(
         plans_jsonl=plans,
         corridor_json=corridor,
+        quote_snapshots_jsonl=tmp_path / "snapshots.jsonl",
         generated_at_utc="2026-05-23T10:40:00+00:00",
     )
 
@@ -116,6 +119,7 @@ def test_keeps_pending_before_timeout(tmp_path):
     payload = build_payload(
         plans_jsonl=plans,
         corridor_json=corridor,
+        quote_snapshots_jsonl=tmp_path / "snapshots.jsonl",
         generated_at_utc="2026-05-23T10:10:00+00:00",
     )
 
@@ -134,6 +138,7 @@ def test_timeout_without_quote_stays_pending_quote_missing(tmp_path):
     payload = build_payload(
         plans_jsonl=plans,
         corridor_json=corridor,
+        quote_snapshots_jsonl=tmp_path / "snapshots.jsonl",
         generated_at_utc="2026-05-23T10:40:00+00:00",
     )
 
@@ -154,6 +159,7 @@ def test_run_writes_outputs(tmp_path):
 
     payload = run_thermal_core_yes_lp_exit_monitor(
         plans_jsonl=plans,
+        quote_snapshots_jsonl=tmp_path / "snapshots.jsonl",
         corridor_json=corridor,
         output_json=output_json,
         output_md=output_md,
@@ -164,3 +170,38 @@ def test_run_writes_outputs(tmp_path):
     assert output_json.exists()
     assert output_md.exists()
     assert output_csv.exists()
+
+
+def test_uses_quote_snapshot_when_current_corridor_row_disappears(tmp_path):
+    plans = tmp_path / "plans.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    write_jsonl(plans, [plan()])
+    write_jsonl(
+        snapshots,
+        [
+            {
+                "timestamp_utc": "2026-05-23T10:12:00+00:00",
+                "icao": "RKSI",
+                "local_date": "2026-05-23",
+                "side": "YES",
+                "bucket_c": 20,
+                "yes_price": 0.42,
+            }
+        ],
+    )
+    write_json(corridor, {"rows": []})
+
+    payload = build_payload(
+        plans_jsonl=plans,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        generated_at_utc="2026-05-23T10:40:00+00:00",
+        append_quote_snapshots_enabled=False,
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "target_hit"
+    assert row["quote_match_source"] == "quote_snapshot_journal"
+    assert payload["summary"]["quote_snapshot_matches"] == 1
+    assert payload["summary"]["missing_quote_rows"] == 0

@@ -25,6 +25,7 @@ from project_paths import BASE_DIR, data_file  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PLANS_JSONL = data_file("thermal_core_yes_lp_repricing_plans.jsonl")
+QUOTE_SNAPSHOTS_JSONL = data_file("thermal_core_yes_lp_quote_snapshots.jsonl")
 CORRIDOR_JSON = ANALYSIS_DIR / "thermal_core_live_corridor.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.md"
@@ -68,6 +69,17 @@ def read_jsonl(path: Path) -> list[Dict[str, Any]]:
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
+    rows = [dict(row) for row in rows]
+    if not rows:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    return len(rows)
 
 
 def write_csv(path: Path, rows: Sequence[Mapping[str, Any]], fieldnames: Sequence[str]) -> None:
@@ -126,6 +138,36 @@ def normalized_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
     return (str(row.get("icao") or "").upper(), str(row.get("local_date") or ""), bucket_key)
 
 
+def build_quote_snapshots(corridor_rows: Iterable[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
+    snapshots: list[Dict[str, Any]] = []
+    for row in corridor_rows:
+        if str(row.get("side") or "").strip().upper() != "YES":
+            continue
+        key = normalized_key(row)
+        price = yes_price(row)
+        if not all(key) or price is None:
+            continue
+        snapshots.append(
+            {
+                "timestamp_utc": generated_at_utc,
+                "quote_key": "|".join(key),
+                "icao": key[0],
+                "local_date": key[1],
+                "bucket_c": safe_float(row.get("bucket_c")),
+                "side": "YES",
+                "yes_price": price,
+                "thermal_core_label": row.get("thermal_core_label"),
+                "quote_status": row.get("quote_status"),
+                "quote_source": row.get("quote_source") or row.get("source"),
+                "corridor_decision": row.get("thermal_core_corridor_decision"),
+                "corridor_permission": row.get("thermal_core_corridor_permission"),
+                "polymarket_url": row.get("polymarket_url"),
+                "source": "thermal_core_yes_lp_exit_monitor_quote_snapshot",
+            }
+        )
+    return snapshots
+
+
 def build_quote_index(corridor_rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str, str], Mapping[str, Any]]:
     index: dict[tuple[str, str, str], Mapping[str, Any]] = {}
     for row in corridor_rows:
@@ -133,8 +175,56 @@ def build_quote_index(corridor_rows: Iterable[Mapping[str, Any]]) -> dict[tuple[
             continue
         key = normalized_key(row)
         if key[0] and key[1] and key[2] and key not in index:
-            index[key] = row
+            item = dict(row)
+            item.setdefault("quote_match_source", "current_corridor")
+            index[key] = item
     return index
+
+
+def build_snapshot_index(snapshot_rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str, str], list[Mapping[str, Any]]]:
+    index: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
+    for row in snapshot_rows:
+        if str(row.get("side") or "").strip().upper() != "YES":
+            continue
+        key = normalized_key(row)
+        if not all(key):
+            continue
+        index.setdefault(key, []).append(row)
+    for key, rows in index.items():
+        rows.sort(key=lambda item: parse_dt(item.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc))
+    return index
+
+
+def snapshot_as_quote(row: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "thermal_core_corridor_price": safe_float(row.get("yes_price")),
+        "fresh_yes_price": safe_float(row.get("yes_price")),
+        "yes_price": safe_float(row.get("yes_price")),
+        "price": safe_float(row.get("yes_price")),
+        "quote_status": row.get("quote_status"),
+        "quote_match_source": "quote_snapshot_journal",
+        "quote_snapshot_timestamp_utc": row.get("timestamp_utc"),
+        "quote_source": row.get("quote_source") or row.get("source"),
+        "polymarket_url": row.get("polymarket_url"),
+    }
+
+
+def resolve_quote(
+    plan: Mapping[str, Any],
+    quote_index: Mapping[tuple[str, str, str], Mapping[str, Any]],
+    snapshot_index: Mapping[tuple[str, str, str], Sequence[Mapping[str, Any]]],
+) -> Optional[Mapping[str, Any]]:
+    key = normalized_key(plan)
+    current = quote_index.get(key)
+    if current is not None:
+        return current
+    created = parse_dt(plan.get("timestamp_utc"))
+    snapshots = snapshot_index.get(key) or []
+    if created is not None:
+        snapshots = [row for row in snapshots if (parse_dt(row.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc)) >= created]
+    if not snapshots:
+        return None
+    return snapshot_as_quote(snapshots[-1])
 
 
 def classify_exit(plan: Mapping[str, Any], quote_row: Optional[Mapping[str, Any]], *, generated_dt: datetime) -> Dict[str, Any]:
@@ -144,6 +234,10 @@ def classify_exit(plan: Mapping[str, Any], quote_row: Optional[Mapping[str, Any]
     max_hold = safe_float(plan.get("max_hold_minutes"), 0.0) or 0.0
     created = parse_dt(plan.get("timestamp_utc"))
     current = yes_price(quote_row or {}) if quote_row is not None else None
+    quote_snapshot_dt = parse_dt(quote_row.get("quote_snapshot_timestamp_utc")) if quote_row is not None else None
+    quote_age_min = None
+    if quote_snapshot_dt is not None:
+        quote_age_min = round(max(0.0, (generated_dt - quote_snapshot_dt).total_seconds() / 60.0), 2)
 
     deadline = created + timedelta(minutes=max_hold) if created is not None and max_hold > 0 else None
     timed_out = deadline is not None and generated_dt >= deadline
@@ -184,11 +278,20 @@ def classify_exit(plan: Mapping[str, Any], quote_row: Optional[Mapping[str, Any]
         "paper_pnl_usd": paper_pnl,
         "paper_return_pct": paper_return_pct,
         "quote_found": quote_row is not None,
+        "quote_match_source": quote_row.get("quote_match_source") if quote_row is not None else None,
+        "quote_snapshot_timestamp_utc": quote_row.get("quote_snapshot_timestamp_utc") if quote_row is not None else None,
+        "quote_snapshot_age_min": quote_age_min,
     }
 
 
-def monitor_row(plan: Mapping[str, Any], quote_index: Mapping[tuple[str, str, str], Mapping[str, Any]], *, generated_dt: datetime) -> Dict[str, Any]:
-    quote = quote_index.get(normalized_key(plan))
+def monitor_row(
+    plan: Mapping[str, Any],
+    quote_index: Mapping[tuple[str, str, str], Mapping[str, Any]],
+    snapshot_index: Mapping[tuple[str, str, str], Sequence[Mapping[str, Any]]],
+    *,
+    generated_dt: datetime,
+) -> Dict[str, Any]:
+    quote = resolve_quote(plan, quote_index, snapshot_index)
     exit_info = classify_exit(plan, quote, generated_dt=generated_dt)
     return {
         "plan_key": plan.get("plan_key"),
@@ -216,17 +319,24 @@ def monitor_row(plan: Mapping[str, Any], quote_index: Mapping[tuple[str, str, st
 def build_payload(
     *,
     plans_jsonl: Path = PLANS_JSONL,
+    quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
     corridor_json: Path = CORRIDOR_JSON,
     generated_at_utc: Optional[str] = None,
+    append_quote_snapshots_enabled: bool = True,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
     generated_dt = parse_dt(generated) or datetime.now(timezone.utc)
     plans = read_jsonl(plans_jsonl)
     corridor = read_json(corridor_json, {})
     corridor_rows = rows_from_payload(corridor if isinstance(corridor, Mapping) else {})
+    snapshots_appended = 0
+    if append_quote_snapshots_enabled:
+        snapshots_appended = append_jsonl(quote_snapshots_jsonl, build_quote_snapshots(corridor_rows, generated_at_utc=generated))
+    snapshot_rows = read_jsonl(quote_snapshots_jsonl)
     quote_index = build_quote_index(corridor_rows)
-    rows = [monitor_row(plan, quote_index, generated_dt=generated_dt) for plan in plans]
-    summary = summarize(rows, corridor_rows)
+    snapshot_index = build_snapshot_index(snapshot_rows)
+    rows = [monitor_row(plan, quote_index, snapshot_index, generated_dt=generated_dt) for plan in plans]
+    summary = summarize(rows, corridor_rows, snapshots_appended=snapshots_appended, snapshot_rows=len(snapshot_rows))
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -234,6 +344,7 @@ def build_payload(
         "read_only": True,
         "source_paths": {
             "plans_jsonl": str(plans_jsonl),
+            "quote_snapshots_jsonl": str(quote_snapshots_jsonl),
             "thermal_core_live_corridor": str(corridor_json),
         },
         "summary": summary,
@@ -241,7 +352,13 @@ def build_payload(
     }
 
 
-def summarize(rows: Sequence[Mapping[str, Any]], corridor_rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+def summarize(
+    rows: Sequence[Mapping[str, Any]],
+    corridor_rows: Sequence[Mapping[str, Any]],
+    *,
+    snapshots_appended: int = 0,
+    snapshot_rows: int = 0,
+) -> Dict[str, Any]:
     by_status = Counter(str(row.get("exit_status") or "unknown") for row in rows)
     by_strategy = Counter(str(row.get("strategy") or "unknown") for row in rows)
     closed = [row for row in rows if row.get("is_closed")]
@@ -258,6 +375,10 @@ def summarize(rows: Sequence[Mapping[str, Any]], corridor_rows: Sequence[Mapping
         "by_exit_status": dict(by_status),
         "by_strategy": dict(by_strategy),
         "corridor_yes_quote_rows": sum(1 for row in corridor_rows if str(row.get("side") or "").strip().upper() == "YES"),
+        "quote_snapshot_rows": snapshot_rows,
+        "quote_snapshots_appended": snapshots_appended,
+        "quote_snapshot_matches": sum(1 for row in rows if row.get("quote_match_source") == "quote_snapshot_journal"),
+        "current_corridor_matches": sum(1 for row in rows if row.get("quote_match_source") == "current_corridor"),
         "missing_quote_rows": by_status.get("pending_quote_missing", 0) + by_status.get("pending_timeout_quote_missing", 0),
     }
 
@@ -279,15 +400,17 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Closed win rate: **{summary.get('win_rate_closed')}**",
         f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
         f"- By exit status: `{summary.get('by_exit_status')}`",
+        f"- Quote matches: current={summary.get('current_corridor_matches')} snapshot={summary.get('quote_snapshot_matches')} missing={summary.get('missing_quote_rows')}",
+        f"- Quote journal rows/appended: **{summary.get('quote_snapshot_rows')} / {summary.get('quote_snapshots_appended')}**",
         "",
-        "| Status | Strategy | City | Bucket | Entry | Current | Target | Stop | PnL | Reason |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---|",
+        "| Status | Strategy | City | Bucket | Entry | Current | Quote | Target | Stop | PnL | Reason |",
+        "|---|---|---|---:|---:|---:|---|---:|---:|---:|---|",
     ]
     for row in payload.get("rows") or []:
         lines.append(
             f"| {row.get('exit_status')} | {row.get('strategy')} | {row.get('city')} / {row.get('icao')} | "
             f"{row.get('bucket_c')} {row.get('market_unit') or ''} | {row.get('entry_price')} | "
-            f"{row.get('current_yes_price')} | {row.get('target_exit_price')} | {row.get('stop_price')} | "
+            f"{row.get('current_yes_price')} | {row.get('quote_match_source') or ''} | {row.get('target_exit_price')} | {row.get('stop_price')} | "
             f"{row.get('paper_pnl_usd')} | {row.get('exit_reason')} |"
         )
     return "\n".join(lines).rstrip() + "\n"
@@ -323,6 +446,9 @@ def persist_payload(
             "paper_return_pct",
             "exit_reason",
             "quote_found",
+            "quote_match_source",
+            "quote_snapshot_timestamp_utc",
+            "quote_snapshot_age_min",
         ],
     )
 
@@ -330,12 +456,13 @@ def persist_payload(
 def run_thermal_core_yes_lp_exit_monitor(
     *,
     plans_jsonl: Path = PLANS_JSONL,
+    quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
     corridor_json: Path = CORRIDOR_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> Dict[str, Any]:
-    payload = build_payload(plans_jsonl=plans_jsonl, corridor_json=corridor_json)
+    payload = build_payload(plans_jsonl=plans_jsonl, quote_snapshots_jsonl=quote_snapshots_jsonl, corridor_json=corridor_json)
     persist_payload(payload, output_json=output_json, output_md=output_md, output_csv=output_csv)
     return payload
 
