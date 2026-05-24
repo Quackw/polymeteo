@@ -50,6 +50,7 @@ while true; do
     "$python_bin" scripts/source_response_integrity_audit.py
     "$python_bin" scripts/source_thermal_movement_audit.py
     "$python_bin" scripts/thermal_core_candidate_generator.py
+    "$python_bin" scripts/thermal_core_printed_bucket_early_executor.py
     "$python_bin" scripts/thermal_core_quote_enricher.py
     "$python_bin" scripts/thermal_core_live_review.py
     "$python_bin" scripts/thermal_core_active_window_audit.py
