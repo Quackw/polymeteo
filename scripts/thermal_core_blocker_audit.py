@@ -114,6 +114,8 @@ def blocker_group(row: Mapping[str, Any]) -> str:
         return "fast_warm_touch_exit_not_live"
     if label == "yes_ladder_hot":
         return "yes_ladder_hot_shadow_not_live"
+    if label == "printed_bucket_market_lag":
+        return "printed_bucket_market_lag_shadow_not_live"
     if label == "pre_peak_stall_upper_NO":
         return "pre_peak_stall_shadow_not_live"
     if label == "confirmed_bucket_lag":
@@ -138,6 +140,7 @@ def action_for_group(group: str) -> str:
         "score_too_low": "keep_shadow_until_stronger",
         "fast_warm_touch_exit_not_live": "build_touch_exit_before_live",
         "yes_ladder_hot_shadow_not_live": "build_yes_ladder_exit_before_live",
+        "printed_bucket_market_lag_shadow_not_live": "build_printed_bucket_exit_before_live",
         "pre_peak_stall_shadow_not_live": "collect_pre_peak_stall_closeout",
         "confirmed_lag_shadow_not_live": "collect_closeout_before_live",
         "wrong_bucket_watch_not_live": "collect_more_shadow",
@@ -167,6 +170,7 @@ def urgency_for(row: Mapping[str, Any], group: str, price: Optional[float]) -> s
     if group in {
         "fast_warm_touch_exit_not_live",
         "yes_ladder_hot_shadow_not_live",
+        "printed_bucket_market_lag_shadow_not_live",
         "confirmed_lag_shadow_not_live",
         "pre_peak_stall_shadow_not_live",
     }:
@@ -287,6 +291,8 @@ def next_focus(groups: Counter[str], near_miss: Sequence[Mapping[str, Any]]) -> 
         focus.append("keep fast_warm in shadow until touch-exit sell/convert mechanics exist")
     if groups.get("yes_ladder_hot_shadow_not_live", 0):
         focus.append("track YES_ladder_hot repricing exits; promote only after target/stop proof")
+    if groups.get("printed_bucket_market_lag_shadow_not_live", 0):
+        focus.append("track printed_bucket_market_lag exits from operator lessons; this is the next YES-LP promotion class")
     if groups.get("pre_peak_stall_shadow_not_live", 0):
         focus.append("track pre_peak_stall_upper_NO closeouts; this is the candidate class for earlier live entries")
     if not focus:

@@ -47,6 +47,7 @@ RECURRING_PAPER_SNAPSHOT_LABELS = {
 HYPOTHETICAL_SHADOW_PRICE_CAPS = {
     "pre_peak_stall_upper_NO": 0.75,
     "confirmed_bucket_lag": 0.40,
+    "printed_bucket_market_lag": 0.35,
     "fast_warm_breakout": 0.12,
     "yes_ladder_hot": 0.55,
 }
@@ -78,6 +79,13 @@ PAPER_ORDER_RULES = {
         "decisions": {"pass_shadow_corridor"},
         "permissions": {"shadow_repricing_exit_candidate", "shadow_priority"},
         "paper_trade_mode": "confirmed_lag_repricing_shadow_probe",
+        "would_place_live_if_enabled": False,
+        "promotion_required_before_live": True,
+    },
+    "printed_bucket_market_lag": {
+        "decisions": {"pass_shadow_corridor"},
+        "permissions": {"shadow_printed_bucket_market_lag"},
+        "paper_trade_mode": "printed_bucket_market_lag_repricing_shadow_probe",
         "would_place_live_if_enabled": False,
         "promotion_required_before_live": True,
     },

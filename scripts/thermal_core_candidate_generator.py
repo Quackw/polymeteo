@@ -46,6 +46,7 @@ PRE_PEAK_STALL_MIN_YES = 0.18
 CONFIRMED_LAG_MIN_UPPER_NEIGHBOR_YES = 0.20
 CONFIRMED_LAG_MIN_LOWER_NEIGHBOR_YES = 0.60
 YES_LADDER_HOT_MAX_ENTRY_YES = 0.55
+PRINTED_BUCKET_MARKET_LAG_MAX_ENTRY_YES = 0.35
 SOURCE_BRIDGE_HARD_ISSUES = {
     "actual_bucket_not_scanned",
     "market_topology_unavailable",
@@ -381,8 +382,9 @@ def sort_and_limit_candidates(
                 "post_peak_upper_NO": 0,
                 "pre_peak_stall_upper_NO": 1,
                 "yes_ladder_hot": 2,
-                "confirmed_bucket_lag": 3,
-                "fast_warm_breakout": 4,
+                "printed_bucket_market_lag": 3,
+                "confirmed_bucket_lag": 4,
+                "fast_warm_breakout": 5,
             }.get(str(row.get("thermal_core_label") or ""), 9),
             -float(row.get("priority_score") or 0.0),
             str(row.get("icao") or ""),
@@ -590,6 +592,36 @@ def build_city_candidates(
             and strike_bucket == actual_bucket
             and strike_bucket <= current_bucket
         )
+        if touched_bucket and yes <= PRINTED_BUCKET_MARKET_LAG_MAX_ENTRY_YES:
+            candidates.append(
+                candidate_common(
+                    icao=icao,
+                    local_date=local_date,
+                    city=city,
+                    bucket=strike,
+                    side="YES",
+                    yes=yes,
+                    snapshot=snapshot,
+                    source_row=row,
+                    label="printed_bucket_market_lag",
+                    reason=(
+                        f"thermal core: printed bucket {strike_bucket}{unit} is still cheap at "
+                        f"YES={yes:.3f}; this is the Paris/Shanghai/Warsaw market-lag setup"
+                    ),
+                    priority_score=(PRINTED_BUCKET_MARKET_LAG_MAX_ENTRY_YES - yes) * 120.0
+                    + max(0.0, warm60) * 3.0
+                    + 35.0,
+                    confidence="medium",
+                )
+                | {
+                    "printed_bucket_market_lag": True,
+                    "printed_bucket_exit_required": True,
+                    "printed_bucket_trade_mode": "market_lag_repricing",
+                    "hold_to_settlement_allowed": False,
+                    "thermal_core_lesson_source": "operator_lessons_paris_shanghai_warsaw",
+                }
+            )
+
         if touched_bucket and yes <= YES_LADDER_HOT_MAX_ENTRY_YES:
             candidates.append(
                 candidate_common(
