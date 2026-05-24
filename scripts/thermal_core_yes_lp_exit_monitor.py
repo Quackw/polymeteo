@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,7 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PLANS_JSONL = data_file("thermal_core_yes_lp_repricing_plans.jsonl")
 QUOTE_SNAPSHOTS_JSONL = data_file("thermal_core_yes_lp_quote_snapshots.jsonl")
 CORRIDOR_JSON = ANALYSIS_DIR / "thermal_core_live_corridor.json"
+TOPOLOGY_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.csv"
@@ -138,6 +140,28 @@ def normalized_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
     return (str(row.get("icao") or "").upper(), str(row.get("local_date") or ""), bucket_key)
 
 
+def extract_bucket(value: Any) -> Optional[float]:
+    parsed = safe_float(value)
+    if parsed is not None:
+        return parsed
+    text = str(value or "")
+    match = re.search(r"-?\d+(?:\.\d+)?", text)
+    return safe_float(match.group(0)) if match else None
+
+
+def snapshot_token(row: Mapping[str, Any]) -> str:
+    return str(row.get("yes_token_id") or row.get("token_id") or "").strip()
+
+
+def plan_token(row: Mapping[str, Any]) -> str:
+    direct = snapshot_token(row)
+    if direct:
+        return direct
+    key = str(row.get("plan_key") or "")
+    parts = key.split("|")
+    return parts[-1].strip() if parts else ""
+
+
 def build_quote_snapshots(corridor_rows: Iterable[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
     snapshots: list[Dict[str, Any]] = []
     for row in corridor_rows:
@@ -156,6 +180,7 @@ def build_quote_snapshots(corridor_rows: Iterable[Mapping[str, Any]], *, generat
                 "bucket_c": safe_float(row.get("bucket_c")),
                 "side": "YES",
                 "yes_price": price,
+                "yes_token_id": row.get("yes_token_id"),
                 "thermal_core_label": row.get("thermal_core_label"),
                 "quote_status": row.get("quote_status"),
                 "quote_source": row.get("quote_source") or row.get("source"),
@@ -165,6 +190,46 @@ def build_quote_snapshots(corridor_rows: Iterable[Mapping[str, Any]], *, generat
                 "source": "thermal_core_yes_lp_exit_monitor_quote_snapshot",
             }
         )
+    return snapshots
+
+
+def build_topology_quote_snapshots(topology_rows: Iterable[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
+    snapshots: list[Dict[str, Any]] = []
+    for event in topology_rows:
+        icao = str(event.get("icao") or "").upper()
+        local_date = str(event.get("local_date") or "")
+        if not icao or not local_date:
+            continue
+        for child in event.get("child_markets") or []:
+            if not isinstance(child, Mapping):
+                continue
+            price = safe_float(child.get("yes_price"))
+            bucket = extract_bucket(child.get("bucket_c") or child.get("label") or child.get("raw_title") or child.get("question") or child.get("slug"))
+            if price is None or bucket is None:
+                continue
+            key = (icao, local_date, str(int(round(bucket))))
+            snapshots.append(
+                {
+                    "timestamp_utc": generated_at_utc,
+                    "quote_key": "|".join(key),
+                    "icao": icao,
+                    "city": event.get("city"),
+                    "local_date": local_date,
+                    "bucket_c": bucket,
+                    "side": "YES",
+                    "yes_price": price,
+                    "yes_token_id": child.get("yes_token_id"),
+                    "condition_id": child.get("condition_id"),
+                    "market_slug": child.get("slug"),
+                    "market_unit": child.get("unit") or event.get("unit"),
+                    "quote_status": "ok" if child.get("active") else "inactive",
+                    "quote_source": "polymarket_weather_topology_watchdog",
+                    "accepting_orders": child.get("accepting_orders"),
+                    "closed": child.get("closed"),
+                    "polymarket_url": event.get("event_slug") or event.get("slug"),
+                    "source": "thermal_core_yes_lp_exit_monitor_topology_snapshot",
+                }
+            )
     return snapshots
 
 
@@ -205,6 +270,7 @@ def snapshot_as_quote(row: Mapping[str, Any]) -> Dict[str, Any]:
         "quote_match_source": "quote_snapshot_journal",
         "quote_snapshot_timestamp_utc": row.get("timestamp_utc"),
         "quote_source": row.get("quote_source") or row.get("source"),
+        "yes_token_id": row.get("yes_token_id"),
         "polymarket_url": row.get("polymarket_url"),
     }
 
@@ -216,10 +282,15 @@ def resolve_quote(
 ) -> Optional[Mapping[str, Any]]:
     key = normalized_key(plan)
     current = quote_index.get(key)
-    if current is not None:
+    wanted_token = plan_token(plan)
+    if current is not None and (not wanted_token or snapshot_token(current) in {"", wanted_token}):
         return current
     created = parse_dt(plan.get("timestamp_utc"))
     snapshots = snapshot_index.get(key) or []
+    if wanted_token:
+        token_matches = [row for row in snapshots if snapshot_token(row) == wanted_token]
+        if token_matches:
+            snapshots = token_matches
     if created is not None:
         snapshots = [row for row in snapshots if (parse_dt(row.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc)) >= created]
     if not snapshots:
@@ -321,6 +392,7 @@ def build_payload(
     plans_jsonl: Path = PLANS_JSONL,
     quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
     corridor_json: Path = CORRIDOR_JSON,
+    topology_json: Path = TOPOLOGY_JSON,
     generated_at_utc: Optional[str] = None,
     append_quote_snapshots_enabled: bool = True,
 ) -> Dict[str, Any]:
@@ -328,15 +400,25 @@ def build_payload(
     generated_dt = parse_dt(generated) or datetime.now(timezone.utc)
     plans = read_jsonl(plans_jsonl)
     corridor = read_json(corridor_json, {})
+    topology = read_json(topology_json, {})
     corridor_rows = rows_from_payload(corridor if isinstance(corridor, Mapping) else {})
+    topology_rows = rows_from_payload(topology if isinstance(topology, Mapping) else {})
     snapshots_appended = 0
     if append_quote_snapshots_enabled:
-        snapshots_appended = append_jsonl(quote_snapshots_jsonl, build_quote_snapshots(corridor_rows, generated_at_utc=generated))
+        snapshots = build_quote_snapshots(corridor_rows, generated_at_utc=generated)
+        topology_snapshots = build_topology_quote_snapshots(topology_rows, generated_at_utc=generated)
+        snapshots_appended = append_jsonl(quote_snapshots_jsonl, snapshots + topology_snapshots)
     snapshot_rows = read_jsonl(quote_snapshots_jsonl)
     quote_index = build_quote_index(corridor_rows)
     snapshot_index = build_snapshot_index(snapshot_rows)
     rows = [monitor_row(plan, quote_index, snapshot_index, generated_dt=generated_dt) for plan in plans]
-    summary = summarize(rows, corridor_rows, snapshots_appended=snapshots_appended, snapshot_rows=len(snapshot_rows))
+    summary = summarize(
+        rows,
+        corridor_rows,
+        snapshots_appended=snapshots_appended,
+        snapshot_rows=len(snapshot_rows),
+        topology_quote_rows=sum(len(row.get("child_markets") or []) for row in topology_rows),
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -346,6 +428,7 @@ def build_payload(
             "plans_jsonl": str(plans_jsonl),
             "quote_snapshots_jsonl": str(quote_snapshots_jsonl),
             "thermal_core_live_corridor": str(corridor_json),
+            "polymarket_weather_topology_watchdog": str(topology_json),
         },
         "summary": summary,
         "rows": rows,
@@ -358,6 +441,7 @@ def summarize(
     *,
     snapshots_appended: int = 0,
     snapshot_rows: int = 0,
+    topology_quote_rows: int = 0,
 ) -> Dict[str, Any]:
     by_status = Counter(str(row.get("exit_status") or "unknown") for row in rows)
     by_strategy = Counter(str(row.get("strategy") or "unknown") for row in rows)
@@ -377,6 +461,7 @@ def summarize(
         "corridor_yes_quote_rows": sum(1 for row in corridor_rows if str(row.get("side") or "").strip().upper() == "YES"),
         "quote_snapshot_rows": snapshot_rows,
         "quote_snapshots_appended": snapshots_appended,
+        "topology_quote_rows": topology_quote_rows,
         "quote_snapshot_matches": sum(1 for row in rows if row.get("quote_match_source") == "quote_snapshot_journal"),
         "current_corridor_matches": sum(1 for row in rows if row.get("quote_match_source") == "current_corridor"),
         "missing_quote_rows": by_status.get("pending_quote_missing", 0) + by_status.get("pending_timeout_quote_missing", 0),
@@ -458,11 +543,17 @@ def run_thermal_core_yes_lp_exit_monitor(
     plans_jsonl: Path = PLANS_JSONL,
     quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
     corridor_json: Path = CORRIDOR_JSON,
+    topology_json: Path = TOPOLOGY_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> Dict[str, Any]:
-    payload = build_payload(plans_jsonl=plans_jsonl, quote_snapshots_jsonl=quote_snapshots_jsonl, corridor_json=corridor_json)
+    payload = build_payload(
+        plans_jsonl=plans_jsonl,
+        quote_snapshots_jsonl=quote_snapshots_jsonl,
+        corridor_json=corridor_json,
+        topology_json=topology_json,
+    )
     persist_payload(payload, output_json=output_json, output_md=output_md, output_csv=output_csv)
     return payload
 

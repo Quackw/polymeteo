@@ -39,13 +39,13 @@ DEFAULT_STAKE_USD = 1.0
 MIN_SHARES = 5.0
 MIN_PAPER_PRICE = 0.01
 DEFAULT_JOURNAL_MIN_INTERVAL_MIN = 15.0
-ENTRY_SNAPSHOT_INTERVAL_MIN = 30
-ENTRY_PRICE_BAND = 0.05
+ENTRY_SNAPSHOT_INTERVAL_MIN = 15
+ENTRY_PRICE_BAND = 0.025
 RECURRING_PAPER_SNAPSHOT_LABELS = {
     "pre_peak_stall_upper_NO",
 }
 HYPOTHETICAL_SHADOW_PRICE_CAPS = {
-    "pre_peak_stall_upper_NO": 0.55,
+    "pre_peak_stall_upper_NO": 0.75,
     "confirmed_bucket_lag": 0.40,
     "fast_warm_breakout": 0.12,
     "yes_ladder_hot": 0.55,

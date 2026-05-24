@@ -205,3 +205,121 @@ def test_uses_quote_snapshot_when_current_corridor_row_disappears(tmp_path):
     assert row["quote_match_source"] == "quote_snapshot_journal"
     assert payload["summary"]["quote_snapshot_matches"] == 1
     assert payload["summary"]["missing_quote_rows"] == 0
+
+
+def test_appends_topology_quote_snapshot_when_corridor_candidate_disappears(tmp_path):
+    plans = tmp_path / "plans.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(
+        plans,
+        [
+            plan(
+                timestamp_utc="2026-05-24T12:03:27+00:00",
+                local_date="2026-05-24",
+                icao="LFPB",
+                city="Paris",
+                bucket_c=30,
+                entry_price=0.014,
+                target_exit_price=0.134,
+                stop_price=0.01,
+                max_hold_minutes=60,
+                simulated_shares=71.4286,
+                yes_token_id="yes-paris-30",
+                plan_key="2026-05-24|LFPB|yes_lp_ladder_hot_repricing|30|yes-paris-30",
+            )
+        ],
+    )
+    write_json(corridor, {"rows": []})
+    write_json(
+        topology,
+        {
+            "rows": [
+                {
+                    "icao": "LFPB",
+                    "city": "Paris",
+                    "local_date": "2026-05-24",
+                    "unit": "C",
+                    "child_markets": [
+                        {
+                            "label": "30",
+                            "raw_title": "30°C",
+                            "yes_price": 0.0005,
+                            "yes_token_id": "yes-paris-30",
+                            "condition_id": "cond-30",
+                            "slug": "highest-temperature-in-paris-on-may-24-2026-30c",
+                            "active": True,
+                            "closed": False,
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        plans_jsonl=plans,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        topology_json=topology,
+        generated_at_utc="2026-05-24T13:10:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "stop_hit"
+    assert row["quote_match_source"] == "quote_snapshot_journal"
+    assert payload["summary"]["quote_snapshots_appended"] == 1
+    assert payload["summary"]["topology_quote_rows"] == 1
+    assert payload["summary"]["missing_quote_rows"] == 0
+
+
+def test_token_specific_snapshot_wins_over_same_bucket_other_token(tmp_path):
+    plans = tmp_path / "plans.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    write_jsonl(
+        plans,
+        [
+            plan(
+                yes_token_id="wanted-token",
+                plan_key="2026-05-23|RKSI|yes_lp_confirmed_bucket_repricing|20|wanted-token",
+            )
+        ],
+    )
+    write_jsonl(
+        snapshots,
+        [
+            {
+                "timestamp_utc": "2026-05-23T10:12:00+00:00",
+                "icao": "RKSI",
+                "local_date": "2026-05-23",
+                "side": "YES",
+                "bucket_c": 20,
+                "yes_price": 0.05,
+                "yes_token_id": "other-token",
+            },
+            {
+                "timestamp_utc": "2026-05-23T10:13:00+00:00",
+                "icao": "RKSI",
+                "local_date": "2026-05-23",
+                "side": "YES",
+                "bucket_c": 20,
+                "yes_price": 0.42,
+                "yes_token_id": "wanted-token",
+            },
+        ],
+    )
+    write_json(corridor, {"rows": []})
+
+    payload = build_payload(
+        plans_jsonl=plans,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        generated_at_utc="2026-05-23T10:40:00+00:00",
+        append_quote_snapshots_enabled=False,
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "target_hit"
+    assert row["current_yes_price"] == 0.42
