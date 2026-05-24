@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core.time_oracle import ICAO_TIMEZONES  # noqa: E402
+from core.time_oracle import ICAO_TIMEZONES, SNIPER_WINDOWS  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
 
 
@@ -124,6 +124,17 @@ def fmt_hour(value: Optional[float]) -> str:
         hour += 1
         minute -= 60
     return f"{hour:02d}:{minute:02d}"
+
+
+def hour_from_clock(value: Any) -> Optional[float]:
+    text = str(value or "").strip()
+    if not text or ":" not in text:
+        return None
+    try:
+        hour, minute = text.split(":", 1)
+        return float(int(hour)) + float(int(minute[:2])) / 60.0
+    except (TypeError, ValueError):
+        return None
 
 
 def round_hour(value: Optional[float]) -> Optional[float]:
@@ -316,6 +327,60 @@ def operator_rule(*, active: str, plateau: str, post: str, confidence: str) -> s
     )
 
 
+def active_window_from_sniper_fallback(icao: str, config: Mapping[str, Any]) -> dict[str, Any]:
+    watch_end = hour_from_clock(config.get("watch_phase_end")) or 12.0
+    peak = hour_from_clock(config.get("median_peak_time")) or hour_from_clock(config.get("average_peak_time")) or 14.0
+    close = hour_from_clock(config.get("temporal_gate_close")) or min(21.0, peak + 2.5)
+    active_start = max(6.5, watch_end - 4.0)
+    active_end = max(active_start + 1.5, watch_end)
+    peak_start = max(active_end, peak - 0.5)
+    peak_end = min(19.5, max(peak_start + 1.0, peak + 1.0))
+    post_peak_start = min(20.0, peak_end + 0.25)
+    post_peak_end = max(post_peak_start + 1.0, close)
+    active = f"{fmt_hour(active_start)}-{fmt_hour(active_end)}"
+    plateau = f"{fmt_hour(peak_start)}-{fmt_hour(peak_end)}"
+    post = f"{fmt_hour(post_peak_start)}-{fmt_hour(post_peak_end)}"
+    return {
+        "icao": icao,
+        "source_icao": icao,
+        "alias_note": "",
+        "city": icao,
+        "timezone": str(config.get("timezone") or ICAO_TIMEZONES.get(icao) or ""),
+        "history_days": 0,
+        "seasonal_days_used": 0,
+        "obs_count": 0,
+        "recent_days": 0,
+        "data_quality": "sniper_window_config_fallback",
+        "dominant_regime": str(config.get("operator_override") or "shadow_collect"),
+        "avg_daily_range_c": None,
+        "avg_morning_slope_c_h": None,
+        "p75_warm60_c_h": None,
+        "peak_p25_hour": None,
+        "peak_median_hour": round_hour(peak),
+        "peak_p75_hour": None,
+        "active_warm_start_hour": round_hour(active_start),
+        "active_warm_end_hour": round_hour(active_end),
+        "peak_plateau_start_hour": round_hour(peak_start),
+        "peak_plateau_end_hour": round_hour(peak_end),
+        "post_peak_review_start_hour": round_hour(post_peak_start),
+        "post_peak_review_end_hour": round_hour(post_peak_end),
+        "active_warm_window_local": active,
+        "peak_plateau_window_local": plateau,
+        "post_peak_review_window_local": post,
+        "best_fast_warm_checkpoint": "",
+        "fast_warm_touch_rate": None,
+        "fast_warm_exact_win_rate": None,
+        "best_post_peak_no_checkpoint": "",
+        "post_peak_no_win_rate": None,
+        "best_confirmed_lag_checkpoint": "",
+        "confirmed_lag_win_rate": None,
+        "current_phase": "",
+        "current_action": "",
+        "confidence": "low",
+        "operator_rule": operator_rule(active=active, plateau=plateau, post=post, confidence="low"),
+    }
+
+
 def build_rows(
     *,
     city_matrix_csv: Path = CITY_MATRIX_CSV,
@@ -340,6 +405,13 @@ def build_rows(
                 profile_row=profile_by_icao.get(icao, {}),
             )
         )
+    present = {str(row.get("icao") or "") for row in output}
+    for raw_icao, config in sorted(SNIPER_WINDOWS.items()):
+        icao = normalize_icao(raw_icao)
+        if icao in present or not isinstance(config, Mapping):
+            continue
+        output.append(active_window_from_sniper_fallback(icao, config))
+        present.add(icao)
     output.sort(key=lambda row: (str(row.get("timezone") or ""), str(row.get("icao") or "")))
     return output
 

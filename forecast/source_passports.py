@@ -71,6 +71,9 @@ ACTUAL_SOURCE_OVERRIDES: Mapping[str, Sequence[str]] = {
     "ZSPD": ("CMA/METAR station actual", "WU history closeout"),
     "ZUUU": ("ZUUU METAR/WU intraday actual", "WU Chengdu Shuangliu closeout"),
     "KATL": ("KATL METAR/WU intraday actual", "WU Atlanta Hartsfield-Jackson closeout"),
+    "KHOU": ("KHOU METAR/WU intraday actual", "WU Houston Hobby closeout"),
+    "KORD": ("KORD METAR/WU intraday actual", "WU Chicago O'Hare closeout"),
+    "KMIA": ("KMIA METAR/WU intraday actual", "WU Miami International closeout"),
 }
 
 REGIME_PRIORITY_MODELS: Mapping[str, Sequence[str]] = {

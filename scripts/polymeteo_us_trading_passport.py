@@ -46,6 +46,24 @@ US_CITIES: Mapping[str, Dict[str, Any]] = {
         "readiness_passport": ANALYSIS_DIR / "atlanta_readiness_passport.md",
         "pilot_role": "Southeast humid/convective shadow only",
     },
+    "KHOU": {
+        "city": "Houston / Hobby",
+        "settlement_source": "WU_WEB_KHOU_FAHRENHEIT",
+        "readiness_passport": ANALYSIS_DIR / "houston_readiness_passport.md",
+        "pilot_role": "Gulf humidity/convective range-bucket shadow only",
+    },
+    "KORD": {
+        "city": "Chicago / O'Hare",
+        "settlement_source": "WU_WEB_KORD_FAHRENHEIT",
+        "readiness_passport": ANALYSIS_DIR / "chicago_readiness_passport.md",
+        "pilot_role": "Midwest lake-breeze range-bucket shadow only",
+    },
+    "KMIA": {
+        "city": "Miami / International",
+        "settlement_source": "WU_WEB_KMIA_FAHRENHEIT",
+        "readiness_passport": ANALYSIS_DIR / "miami_readiness_passport.md",
+        "pilot_role": "tropical marine range-bucket shadow only",
+    },
     "KLGA": {
         "city": "NYC / LaGuardia",
         "settlement_source": "WU_WEB_KLGA_FAHRENHEIT",

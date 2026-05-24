@@ -43,7 +43,11 @@ ACTIVE_ICAOS = (
     "KAUS",
     "KDAL",
     "KATL",
+    "KHOU",
+    "KORD",
+    "KMIA",
     "LIMC",
+    "ZUUU",
     "NZWN",
 )
 

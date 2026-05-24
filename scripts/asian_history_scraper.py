@@ -58,6 +58,7 @@ TARGETS: Dict[str, Target] = {
     "RKPK": Target("RKPK", "Busan Gimhae", "Asia/Seoul", ("KR__ASOS", "KR_ASOS")),
     "ZSPD": Target("ZSPD", "Shanghai Pudong", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "ZGSZ": Target("ZGSZ", "Shenzhen Bao'an", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
+    "ZUUU": Target("ZUUU", "Chengdu Shuangliu", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "EPWA": Target("EPWA", "Warsaw Chopin", "Europe/Warsaw", ("PL__ASOS", "PL_ASOS")),
     "EDDM": Target("EDDM", "Munich", "Europe/Berlin", ("DE__ASOS", "DE_ASOS")),
     "EHAM": Target("EHAM", "Amsterdam Schiphol", "Europe/Amsterdam", ("NL__ASOS", "NL_ASOS")),
@@ -73,6 +74,9 @@ TARGETS: Dict[str, Target] = {
     "KAUS": Target("KAUS", "Austin-Bergstrom International", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
     "KDAL": Target("KDAL", "Dallas Love Field", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
     "KATL": Target("KATL", "Atlanta Hartsfield-Jackson", "America/New_York", ("GA_ASOS", "US__ASOS", "US_ASOS")),
+    "KHOU": Target("KHOU", "Houston Hobby", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
+    "KORD": Target("KORD", "Chicago O'Hare", "America/Chicago", ("IL_ASOS", "US__ASOS", "US_ASOS")),
+    "KMIA": Target("KMIA", "Miami International", "America/New_York", ("FL_ASOS", "US__ASOS", "US_ASOS")),
     "LIMC": Target("LIMC", "Milan Malpensa", "Europe/Rome", ("IT__ASOS", "IT_ASOS")),
 }
 

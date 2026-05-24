@@ -12,6 +12,9 @@ def test_station_region_overrides_key_markets():
     assert station_region("ZSPD") == "china"
     assert station_region("KLGA") == "us"
     assert station_region("KATL") == "us"
+    assert station_region("KHOU") == "us"
+    assert station_region("KORD") == "us"
+    assert station_region("KMIA") == "us"
 
 
 def test_paris_passport_is_actual_first_and_lfpb_specific():
@@ -49,3 +52,16 @@ def test_atlanta_passport_is_us_actual_first():
     assert "KATL METAR/WU intraday actual" in passport.actual_sources
     assert "hrrr" in passport.open_meteo_expansion_models
     assert "nbm" in passport.open_meteo_expansion_models
+
+
+def test_new_us_shadow_passports_are_actual_first():
+    for station, source_hint in (
+        ("KHOU", "WU Houston Hobby closeout"),
+        ("KORD", "WU Chicago O'Hare closeout"),
+        ("KMIA", "WU Miami International closeout"),
+    ):
+        passport = source_passport_for_station(station)
+        assert passport.region == "us"
+        assert source_hint in passport.actual_sources
+        assert "hrrr" in passport.open_meteo_expansion_models
+        assert "nbm" in passport.open_meteo_expansion_models

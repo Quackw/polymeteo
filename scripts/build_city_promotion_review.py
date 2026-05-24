@@ -30,7 +30,7 @@ SOURCE_THERMAL_CSV = ANALYSIS_DIR / "source_thermal_movement_audit.csv"
 OUTPUT_JSON = ANALYSIS_DIR / "city_promotion_review.json"
 OUTPUT_CSV = ANALYSIS_DIR / "city_promotion_review.csv"
 OUTPUT_MD = ANALYSIS_DIR / "city_promotion_review.md"
-FOCUS_PROMOTION_ICAOS = ("HKO", "KAUS", "KATL", "KDAL", "KLAX", "KLGA", "KSEA", "LIMC", "NZWN", "RKPK", "RKSI", "ZGSZ")
+FOCUS_PROMOTION_ICAOS = ("HKO", "KAUS", "KATL", "KDAL", "KHOU", "KLAX", "KLGA", "KMIA", "KORD", "KSEA", "LIMC", "NZWN", "RKPK", "RKSI", "ZGSZ", "ZUUU")
 ICAO_ALIASES = {
     "LFPG": "LFPB",
 }
