@@ -574,6 +574,43 @@ def test_pre_peak_stall_upper_no_is_shadow_corridor_not_live(tmp_path: Path) -> 
     assert "not_live_until_pre_peak_stall_closeout" in payload["rows"][0]["thermal_core_corridor_warnings"]
 
 
+def test_pre_peak_stall_upper_no_infers_review_from_quote_gate(tmp_path: Path) -> None:
+    input_json = tmp_path / "review.json"
+    input_json.write_text(
+        """
+        {
+          "rows": [
+            {
+              "icao": "KDAL",
+              "city": "Dallas",
+              "side": "NO",
+              "bucket_c": 84,
+              "thermal_core_label": "pre_peak_stall_upper_NO",
+              "thermal_core_review_eligible": true,
+              "priority_score": 82,
+              "fresh_no_price": 0.18,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            }
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        input_json=input_json,
+        models_stale=False,
+        generated_at_utc="2026-05-24T15:30:00+00:00",
+    )
+
+    assert payload["summary"]["pass_live_corridor"] == 0
+    assert payload["summary"]["pass_shadow_corridor"] == 1
+    assert payload["rows"][0]["thermal_core_corridor_permission"] == "shadow_pre_peak_stall"
+    assert payload["rows"][0]["scanner_live_eligible"] is False
+
+
 def test_pre_peak_stall_upper_no_uses_active_to_post_peak_window(tmp_path: Path) -> None:
     active_window_json = tmp_path / "active_windows.json"
     active_window_json.write_text(

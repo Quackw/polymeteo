@@ -449,6 +449,8 @@ def inferred_review_verdict(row: Mapping[str, Any]) -> str:
     side = str(row.get("side") or "").strip().upper()
     if row.get("thermal_core_review_eligible") and label == "post_peak_upper_NO" and side == "NO":
         return "operator_review"
+    if row.get("thermal_core_review_eligible") and label == "pre_peak_stall_upper_NO" and side == "NO":
+        return "pre_peak_stall_review"
     if row.get("thermal_core_review_eligible") and label == "confirmed_bucket_lag" and side == "YES":
         return "confirmed_lag_review"
     if row.get("thermal_core_review_eligible") and label == "fast_warm_breakout" and side == "YES":
