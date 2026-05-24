@@ -457,6 +457,25 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertIn("KATL", cfg["source_url"])
         self.assertTrue(cfg.get("shadow_mode"))
 
+    def test_new_us_range_bucket_cities_are_shadow_only(self):
+        cases = {
+            "KHOU": ("houston", "America/Chicago", "hou", "KHOU:9:US"),
+            "KORD": ("chicago", "America/Chicago", "chi", "KORD:9:US"),
+            "KMIA": ("miami", "America/New_York", "mia", "KMIA:9:US"),
+        }
+        for icao, (slug, timezone, command, wu_location) in cases.items():
+            with self.subTest(icao=icao):
+                cfg = pm.STATIONS[icao]
+                self.assertTrue(pm.is_telegram_active_icao(icao))
+                self.assertFalse(pm.is_telegram_alert_icao(icao))
+                self.assertEqual(cfg["polymarket_city"], slug)
+                self.assertEqual(cfg["timezone"], timezone)
+                self.assertEqual(cfg["cmd"], command)
+                self.assertEqual(cfg["wu_location"], wu_location)
+                self.assertEqual(cfg["market_temperature_unit"], "F")
+                self.assertIn(icao, cfg["source_url"])
+                self.assertTrue(cfg.get("shadow_mode"))
+
     def test_shenzhen_is_zgsz_shadow_station_but_alerts_remain_gated(self):
         cfg = pm.STATIONS["ZGSZ"]
 
@@ -484,6 +503,9 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertEqual(pm.ICAO_TIMEZONES["KAUS"], "America/Chicago")
         self.assertEqual(pm.ICAO_TIMEZONES["KDAL"], "America/Chicago")
         self.assertEqual(pm.ICAO_TIMEZONES["KATL"], "America/New_York")
+        self.assertEqual(pm.ICAO_TIMEZONES["KHOU"], "America/Chicago")
+        self.assertEqual(pm.ICAO_TIMEZONES["KORD"], "America/Chicago")
+        self.assertEqual(pm.ICAO_TIMEZONES["KMIA"], "America/New_York")
         self.assertEqual(pm.ICAO_TIMEZONES["LIMC"], "Europe/Rome")
         self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
         self.assertEqual(pm.ICAO_TIMEZONES["ZUUU"], "Asia/Shanghai")
@@ -535,6 +557,9 @@ class BotCharacterizationTests(unittest.TestCase):
             "KAUS",
             "KDAL",
             "KATL",
+            "KHOU",
+            "KORD",
+            "KMIA",
             "LIMC",
             "EDDM",
             "LFPB",
@@ -547,14 +572,14 @@ class BotCharacterizationTests(unittest.TestCase):
 
         self.assertEqual(pm.TELEGRAM_ACTIVE_ICAOS, expected)
         self.assertEqual(tuple(pm.iter_ui_icaos()), expected)
-        self.assertEqual(len(pm.build_inline_city_rows()), 13)
+        self.assertEqual(len(pm.build_inline_city_rows()), 15)
         city_buttons = [
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington"))
         ]
-        self.assertEqual(len(city_buttons), 26)
+        self.assertEqual(len(city_buttons), 29)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)

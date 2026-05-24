@@ -41,7 +41,7 @@ CITY_TO_ICAO = {
     "los-angeles":   "KLAX",
     "chicago":       "KORD",
     "miami":         "KMIA",
-    "houston":       "KIAH",
+    "houston":       "KHOU",
     "phoenix":       "KPHX",
     "dallas":        "KDFW",
     "las-vegas":     "KLAS",

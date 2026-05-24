@@ -38,6 +38,9 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "KAUS": "America/Chicago",
     "KDAL": "America/Chicago",
     "KATL": "America/New_York",
+    "KHOU": "America/Chicago",
+    "KORD": "America/Chicago",
+    "KMIA": "America/New_York",
     "LIMC": "Europe/Rome",
     "RKSI": "Asia/Seoul",
     "RKPK": "Asia/Seoul",
@@ -48,6 +51,48 @@ ICAO_TIMEZONES: Dict[str, str] = {
 TRADING_WINDOW_OPEN_HOUR = 8.0
 TRADING_WINDOW_CLOSE_HOUR = 16.5
 SNIPER_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sniper_windows.json"
+SNIPER_WINDOW_DEFAULTS: Dict[str, Dict[str, object]] = {
+    "ZUUU": {
+        "timezone": "Asia/Shanghai",
+        "average_peak_time": "15:00",
+        "median_peak_time": "15:00",
+        "watch_phase_end": "11:30",
+        "temporal_gate_close": "16:30",
+        "operator_override": "chengdu_basin_shadow_collect",
+    },
+    "KATL": {
+        "timezone": "America/New_York",
+        "average_peak_time": "15:00",
+        "median_peak_time": "15:00",
+        "watch_phase_end": "12:30",
+        "temporal_gate_close": "17:00",
+        "operator_override": "southeast_us_shadow_collect",
+    },
+    "KHOU": {
+        "timezone": "America/Chicago",
+        "average_peak_time": "15:00",
+        "median_peak_time": "15:00",
+        "watch_phase_end": "12:30",
+        "temporal_gate_close": "17:00",
+        "operator_override": "gulf_range_bucket_shadow_collect",
+    },
+    "KORD": {
+        "timezone": "America/Chicago",
+        "average_peak_time": "15:00",
+        "median_peak_time": "15:00",
+        "watch_phase_end": "12:30",
+        "temporal_gate_close": "17:00",
+        "operator_override": "midwest_lake_breeze_shadow_collect",
+    },
+    "KMIA": {
+        "timezone": "America/New_York",
+        "average_peak_time": "14:00",
+        "median_peak_time": "14:30",
+        "watch_phase_end": "11:30",
+        "temporal_gate_close": "16:30",
+        "operator_override": "tropical_marine_shadow_collect",
+    },
+}
 
 
 def _clock_to_hour(value: object) -> Optional[float]:
@@ -62,12 +107,19 @@ def _clock_to_hour(value: object) -> Optional[float]:
 
 
 def _load_sniper_windows() -> Dict[str, Dict[str, object]]:
+    defaults = {key: dict(value) for key, value in SNIPER_WINDOW_DEFAULTS.items()}
     try:
         payload = json.loads(SNIPER_CONFIG_PATH.read_text(encoding="utf-8"))
     except Exception:
-        return {}
+        return defaults
     stations = payload.get("stations") if isinstance(payload, dict) else None
-    return dict(stations or {}) if isinstance(stations, dict) else {}
+    if not isinstance(stations, dict):
+        return defaults
+    merged = defaults
+    for key, value in stations.items():
+        if isinstance(value, dict):
+            merged[str(key).upper()] = dict(value)
+    return merged
 
 
 SNIPER_WINDOWS: Dict[str, Dict[str, object]] = _load_sniper_windows()

@@ -60,12 +60,16 @@ STATION_COORDS = {
     "KAUS": {"lat": 30.1945, "lon": -97.6699, "tz": "America/Chicago"},
     "KDAL": {"lat": 32.8471, "lon": -96.8518, "tz": "America/Chicago"},
     "KATL": {"lat": 33.6407, "lon": -84.4277, "tz": "America/New_York"},
+    "KHOU": {"lat": 29.6454, "lon": -95.2789, "tz": "America/Chicago"},
+    "KORD": {"lat": 41.9742, "lon": -87.9073, "tz": "America/Chicago"},
+    "KMIA": {"lat": 25.7959, "lon": -80.2870, "tz": "America/New_York"},
     "LIMC": {"lat": 45.6306, "lon": 8.7281, "tz": "Europe/Rome"},
     "HKO": {"lat": 22.3022, "lon": 114.1742, "tz": "Asia/Hong_Kong"},
     "NZWN": {"lat": -41.3272, "lon": 174.8053, "tz": "Pacific/Auckland"},
     "UUWW": {"lat": 55.5953, "lon": 37.2617, "tz": "Europe/Moscow"},
     "ZSPD": {"lat": 31.14, "lon": 121.81, "tz": "Asia/Shanghai"},
     "ZGSZ": {"lat": 22.6393, "lon": 113.8107, "tz": "Asia/Shanghai"},
+    "ZUUU": {"lat": 30.5785, "lon": 103.9471, "tz": "Asia/Shanghai"},
 }
 STATION_ALIASES = {"LFPG": "LFPB"}
 

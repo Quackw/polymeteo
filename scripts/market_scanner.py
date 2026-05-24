@@ -34,6 +34,10 @@ DEFAULT_ACTIVE_CITY_SLUGS = {
     "LTAC": "ankara",
     "EGLC": "london",
     "KATL": "atlanta",
+    "KHOU": "houston",
+    "KORD": "chicago",
+    "KMIA": "miami",
+    "ZUUU": "chengdu",
 }
 DEFAULT_PRICE_CEILING = 0.80
 DEFAULT_EDGE_BUFFER_C = 0.50

@@ -29,7 +29,7 @@ US_TRADING_PASSPORT_JSON = BASE_DIR / "reports" / "analysis" / "us_trading_passp
 DRY_RUN_SIGNAL_AUDIT_JSONL = BASE_DIR / "data" / "dry_run_signal_audit.jsonl"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strategy_desk.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_today_strategy_desk.md"
-US_ICAOS = {"KAUS", "KATL", "KDAL", "KLAX", "KLGA", "KSEA"}
+US_ICAOS = {"KAUS", "KATL", "KDAL", "KHOU", "KLAX", "KLGA", "KMIA", "KORD", "KSEA"}
 
 
 def now_utc() -> str:
