@@ -25,6 +25,7 @@ def test_strategy_promotion_marks_strong_yes_ladder_eligible(tmp_path: Path) -> 
     yes_exit = tmp_path / "yes_exit.json"
     pre_peak = tmp_path / "pre_peak.json"
     printed_early = tmp_path / "printed_early.json"
+    upper_no_early = tmp_path / "upper_no_early.json"
     rows = [
         yes_row("yes_lp_ladder_hot_repricing", "EGLC", 1),
         yes_row("yes_lp_ladder_hot_repricing", "EHAM", 1),
@@ -38,11 +39,13 @@ def test_strategy_promotion_marks_strong_yes_ladder_eligible(tmp_path: Path) -> 
     write_json(yes_exit, {"rows": rows})
     write_json(pre_peak, {"summary": {"promotion_verdict": "collect_more", "promotion_reason": "sample small"}})
     write_json(printed_early, {"summary": {"early_orders": 0}})
+    write_json(upper_no_early, {"summary": {"early_orders": 0}})
 
     payload = build_payload(
         yes_lp_exit_json=yes_exit,
         pre_peak_promotion_json=pre_peak,
         printed_bucket_early_exit_json=printed_early,
+        upper_no_early_exit_json=upper_no_early,
         generated_at_utc="2026-05-24T14:00:00+00:00",
     )
 
@@ -56,6 +59,7 @@ def test_strategy_promotion_blocks_missing_quote_heavy_sample(tmp_path: Path) ->
     yes_exit = tmp_path / "yes_exit.json"
     pre_peak = tmp_path / "pre_peak.json"
     printed_early = tmp_path / "printed_early.json"
+    upper_no_early = tmp_path / "upper_no_early.json"
     rows = [
         {
             "strategy": "yes_lp_confirmed_bucket_repricing",
@@ -69,11 +73,13 @@ def test_strategy_promotion_blocks_missing_quote_heavy_sample(tmp_path: Path) ->
     write_json(yes_exit, {"rows": rows})
     write_json(pre_peak, {"summary": {"promotion_verdict": "collect_more"}})
     write_json(printed_early, {"summary": {"early_orders": 0}})
+    write_json(upper_no_early, {"summary": {"early_orders": 0}})
 
     payload = build_payload(
         yes_lp_exit_json=yes_exit,
         pre_peak_promotion_json=pre_peak,
         printed_bucket_early_exit_json=printed_early,
+        upper_no_early_exit_json=upper_no_early,
     )
 
     by_class = {row["class"]: row for row in payload["rows"]}
@@ -85,8 +91,10 @@ def test_strategy_promotion_carries_pre_peak_verdict(tmp_path: Path) -> None:
     yes_exit = tmp_path / "yes_exit.json"
     pre_peak = tmp_path / "pre_peak.json"
     printed_early = tmp_path / "printed_early.json"
+    upper_no_early = tmp_path / "upper_no_early.json"
     write_json(yes_exit, {"rows": []})
     write_json(printed_early, {"summary": {"early_orders": 0}})
+    write_json(upper_no_early, {"summary": {"early_orders": 0}})
     write_json(
         pre_peak,
         {
@@ -108,6 +116,7 @@ def test_strategy_promotion_carries_pre_peak_verdict(tmp_path: Path) -> None:
         yes_lp_exit_json=yes_exit,
         pre_peak_promotion_json=pre_peak,
         printed_bucket_early_exit_json=printed_early,
+        upper_no_early_exit_json=upper_no_early,
     )
 
     by_class = {row["class"]: row for row in payload["rows"]}
@@ -118,8 +127,10 @@ def test_strategy_promotion_adds_printed_bucket_early_verdict(tmp_path: Path) ->
     yes_exit = tmp_path / "yes_exit.json"
     pre_peak = tmp_path / "pre_peak.json"
     printed_early = tmp_path / "printed_early.json"
+    upper_no_early = tmp_path / "upper_no_early.json"
     write_json(yes_exit, {"rows": []})
     write_json(pre_peak, {"summary": {"promotion_verdict": "collect_more"}})
+    write_json(upper_no_early, {"summary": {"early_orders": 0}})
     write_json(
         printed_early,
         {
@@ -141,8 +152,46 @@ def test_strategy_promotion_adds_printed_bucket_early_verdict(tmp_path: Path) ->
         yes_lp_exit_json=yes_exit,
         pre_peak_promotion_json=pre_peak,
         printed_bucket_early_exit_json=printed_early,
+        upper_no_early_exit_json=upper_no_early,
     )
 
     by_class = {row["class"]: row for row in payload["rows"]}
     assert by_class["printed_bucket_market_lag_early"]["promotion_verdict"] == "eligible_for_operator_live_review"
     assert by_class["printed_bucket_market_lag_early"]["win_rate_closed"] == 0.875
+
+
+def test_strategy_promotion_adds_upper_no_early_verdict(tmp_path: Path) -> None:
+    yes_exit = tmp_path / "yes_exit.json"
+    pre_peak = tmp_path / "pre_peak.json"
+    printed_early = tmp_path / "printed_early.json"
+    upper_no_early = tmp_path / "upper_no_early.json"
+    write_json(yes_exit, {"rows": []})
+    write_json(pre_peak, {"summary": {"promotion_verdict": "collect_more"}})
+    write_json(printed_early, {"summary": {"early_orders": 0}})
+    write_json(
+        upper_no_early,
+        {
+            "summary": {
+                "early_orders": 9,
+                "closed": 9,
+                "wins": 7,
+                "losses_or_flat": 2,
+                "pending": 0,
+                "missing_quote_rows": 0,
+                "city_count": 5,
+                "win_rate_closed": 0.7778,
+                "paper_pnl_usd": 4.5,
+            }
+        },
+    )
+
+    payload = build_payload(
+        yes_lp_exit_json=yes_exit,
+        pre_peak_promotion_json=pre_peak,
+        printed_bucket_early_exit_json=printed_early,
+        upper_no_early_exit_json=upper_no_early,
+    )
+
+    by_class = {row["class"]: row for row in payload["rows"]}
+    assert by_class["upper_bucket_NO_lag_early"]["promotion_verdict"] == "eligible_for_operator_live_review"
+    assert by_class["upper_bucket_NO_lag_early"]["win_rate_closed"] == 0.7778
