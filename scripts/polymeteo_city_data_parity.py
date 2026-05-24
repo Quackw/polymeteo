@@ -42,6 +42,7 @@ ACTIVE_ICAOS = (
     "KSEA",
     "KAUS",
     "KDAL",
+    "KATL",
     "LIMC",
     "NZWN",
 )

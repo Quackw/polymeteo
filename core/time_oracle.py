@@ -37,10 +37,12 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "KSEA": "America/Los_Angeles",
     "KAUS": "America/Chicago",
     "KDAL": "America/Chicago",
+    "KATL": "America/New_York",
     "LIMC": "Europe/Rome",
     "RKSI": "Asia/Seoul",
     "RKPK": "Asia/Seoul",
     "ZGSZ": "Asia/Shanghai",
+    "ZUUU": "Asia/Shanghai",
 }
 
 TRADING_WINDOW_OPEN_HOUR = 8.0

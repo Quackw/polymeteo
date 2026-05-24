@@ -80,6 +80,7 @@ CITY_SLUGS: Dict[str, str] = {
     "KSEA": "seattle",
     "KAUS": "austin",
     "KDAL": "dallas",
+    "KATL": "atlanta",
     "LIMC": "milan",
     "EDDM": "munich",
     "LFPB": "paris",

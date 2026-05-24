@@ -272,6 +272,16 @@ STATION_PROFILES: Dict[str, StationProfile] = {
         daily_date_column="local_date",
         daily_tmax_column="daily_max_c",
     ),
+    "KATL": StationProfile(
+        station_id="KATL",
+        city="Atlanta",
+        hourly_path=BASE_DIR / "reports" / "analysis" / "KATL_hourly_archive.csv",
+        daily_path=BASE_DIR / "reports" / "analysis" / "KATL_daily_max_series.csv",
+        hourly_time_column="timestamp_local",
+        hourly_temp_column="temp_c",
+        daily_date_column="local_date",
+        daily_tmax_column="daily_max_c",
+    ),
     "LIMC": StationProfile(
         station_id="LIMC",
         city="Milan",

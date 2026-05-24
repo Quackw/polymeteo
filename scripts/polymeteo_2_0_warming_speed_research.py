@@ -43,6 +43,7 @@ TRACKED_ICAOS = {
     "KSEA",
     "KAUS",
     "KDAL",
+    "KATL",
     "LIMC",
     "EDDM",
     "LFPB",

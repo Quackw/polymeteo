@@ -72,6 +72,7 @@ TARGETS: Dict[str, Target] = {
     "KSEA": Target("KSEA", "Seattle-Tacoma International", "America/Los_Angeles", ("WA_ASOS", "US__ASOS", "US_ASOS")),
     "KAUS": Target("KAUS", "Austin-Bergstrom International", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
     "KDAL": Target("KDAL", "Dallas Love Field", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
+    "KATL": Target("KATL", "Atlanta Hartsfield-Jackson", "America/New_York", ("GA_ASOS", "US__ASOS", "US_ASOS")),
     "LIMC": Target("LIMC", "Milan Malpensa", "Europe/Rome", ("IT__ASOS", "IT_ASOS")),
 }
 

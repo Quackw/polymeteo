@@ -5,7 +5,7 @@ import scripts.open_meteo_previous_runs_backfill as backfill
 
 class OpenMeteoPreviousRunsBackfillTests(unittest.TestCase):
     def test_americas_shadow_stations_have_previous_run_coordinates(self):
-        for station in ("KLGA", "KLAX", "KSEA", "KAUS", "KDAL", "LIMC"):
+        for station in ("KLGA", "KLAX", "KSEA", "KAUS", "KDAL", "KATL", "LIMC"):
             with self.subTest(station=station):
                 self.assertIn(station, backfill.STATION_PROFILES)
                 self.assertIn(station, backfill.STATION_COORDS)

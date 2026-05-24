@@ -445,6 +445,18 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertIn("KSEA", cfg["source_url"])
         self.assertTrue(cfg.get("shadow_mode"))
 
+    def test_atlanta_is_katl_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["KATL"]
+
+        self.assertTrue(pm.is_telegram_active_icao("KATL"))
+        self.assertFalse(pm.is_telegram_alert_icao("KATL"))
+        self.assertEqual(cfg["polymarket_city"], "atlanta")
+        self.assertEqual(cfg["timezone"], "America/New_York")
+        self.assertEqual(cfg["cmd"], "atl")
+        self.assertEqual(cfg["wu_location"], "KATL:9:US")
+        self.assertIn("KATL", cfg["source_url"])
+        self.assertTrue(cfg.get("shadow_mode"))
+
     def test_shenzhen_is_zgsz_shadow_station_but_alerts_remain_gated(self):
         cfg = pm.STATIONS["ZGSZ"]
 
@@ -471,8 +483,10 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertEqual(pm.ICAO_TIMEZONES["KSEA"], "America/Los_Angeles")
         self.assertEqual(pm.ICAO_TIMEZONES["KAUS"], "America/Chicago")
         self.assertEqual(pm.ICAO_TIMEZONES["KDAL"], "America/Chicago")
+        self.assertEqual(pm.ICAO_TIMEZONES["KATL"], "America/New_York")
         self.assertEqual(pm.ICAO_TIMEZONES["LIMC"], "Europe/Rome")
         self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
+        self.assertEqual(pm.ICAO_TIMEZONES["ZUUU"], "Asia/Shanghai")
 
     def test_us_market_buckets_render_as_fahrenheit_not_celsius(self):
         live_odds = {"≤39": 0.001, "56-57°F": 0.0155, "≥58": 0.9745}
@@ -501,7 +515,7 @@ class BotCharacterizationTests(unittest.TestCase):
         key, price = pm._market_odds_price_for_outcome(live_odds, "≥58°F", "KSEA")
         self.assertEqual((key, price), ("≥58", 0.9745))
 
-    def test_telegram_active_roster_keeps_all_24_city_buttons(self):
+    def test_telegram_active_roster_keeps_all_shadow_city_buttons(self):
         expected = (
             "LLBG",
             "LTFM",
@@ -510,6 +524,7 @@ class BotCharacterizationTests(unittest.TestCase):
             "EGLC",
             "ZSPD",
             "ZGSZ",
+            "ZUUU",
             "RJTT",
             "RKSI",
             "RKPK",
@@ -519,6 +534,7 @@ class BotCharacterizationTests(unittest.TestCase):
             "KSEA",
             "KAUS",
             "KDAL",
+            "KATL",
             "LIMC",
             "EDDM",
             "LFPB",
@@ -531,14 +547,14 @@ class BotCharacterizationTests(unittest.TestCase):
 
         self.assertEqual(pm.TELEGRAM_ACTIVE_ICAOS, expected)
         self.assertEqual(tuple(pm.iter_ui_icaos()), expected)
-        self.assertEqual(len(pm.build_inline_city_rows()), 12)
+        self.assertEqual(len(pm.build_inline_city_rows()), 13)
         city_buttons = [
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Tokyo", "Seoul", "Busan", "Hong Kong", "NYC", "LA", "Seattle", "Austin", "Dallas", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington"))
         ]
-        self.assertEqual(len(city_buttons), 24)
+        self.assertEqual(len(city_buttons), 26)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)
@@ -1376,6 +1392,7 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertEqual(pm.ICAO_TIMEZONES["RKSI"], "Asia/Seoul")
         self.assertEqual(pm.ICAO_TIMEZONES["RKPK"], "Asia/Seoul")
         self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
+        self.assertEqual(pm.ICAO_TIMEZONES["ZUUU"], "Asia/Shanghai")
         self.assertEqual(pm.ICAO_TIMEZONES["NZWN"], "Pacific/Auckland")
 
     def test_local_midnight_reset_is_station_scoped(self):

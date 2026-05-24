@@ -59,6 +59,7 @@ STATION_COORDS = {
     "KSEA": {"lat": 47.4502, "lon": -122.3088, "tz": "America/Los_Angeles"},
     "KAUS": {"lat": 30.1945, "lon": -97.6699, "tz": "America/Chicago"},
     "KDAL": {"lat": 32.8471, "lon": -96.8518, "tz": "America/Chicago"},
+    "KATL": {"lat": 33.6407, "lon": -84.4277, "tz": "America/New_York"},
     "LIMC": {"lat": 45.6306, "lon": 8.7281, "tz": "Europe/Rome"},
     "HKO": {"lat": 22.3022, "lon": 114.1742, "tz": "Asia/Hong_Kong"},
     "NZWN": {"lat": -41.3272, "lon": 174.8053, "tz": "Pacific/Auckland"},

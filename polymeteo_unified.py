@@ -799,6 +799,33 @@ STATIONS = {
         "shadow_note":      "Dallas/KDAL is onboarded for Central-US night-window source learning only; Telegram trade alerts remain gated.",
         "volatility_note": "NORTH TEXAS WINDOW: Dallas/KDAL is driven by dryline position, Gulf moisture, cloud debris, and thunderstorm/outflow timing.",
     },
+    "KATL": {
+        "name":       "Atlanta / Hartsfield-Jackson 🇺🇸",
+        "cmd":        "atl",
+        "source":     "Weather Underground (KATL)",
+        "source_url": "https://www.wunderground.com/history/daily/us/ga/atlanta/KATL",
+        "resolution_note": "🟡 Shadow-only: Polymarket Atlanta resolves on WU Atlanta Hartsfield-Jackson/KATL whole-degree Fahrenheit history.",
+        "market_temperature_unit": "F",
+        "wu_location": "KATL:9:US",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 33.6407, "lon": -84.4277,
+        "tz": "America/New_York",
+        "utc_offset": -4,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KATL.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/KATL.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=KATL&format=json",
+        "alert_thresholds": [45.5, 47.5, 49.5, 51.5, 53.5, 55.5, 57.5, 59.5, 61.5, 63.5, 65.5, 67.5, 69.5, 71.5, 73.5, 75.5, 77.5, 79.5, 81.5, 83.5, 85.5, 87.5, 89.5, 91.5, 93.5, 95.5, 97.5, 99.5],
+        "polymarket_city": "atlanta",
+        "nearby_radius_deg": 0.8,
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (230, 315),
+        "wind_cold_range":  (300, 70),
+        "uhi_correction":   0.5,
+        "shadow_mode":      True,
+        "shadow_note":      "Atlanta/KATL is onboarded for Southeast-US shadow learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "SOUTHEAST US WINDOW: Atlanta/KATL is driven by humid Gulf flow, cloud debris, convective outflow, and storm-timing caps.",
+    },
     "LIMC": {
         "name":       "Milan / Malpensa 🇮🇹",
         "cmd":        "mil",
@@ -1028,6 +1055,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "KSEA",  # Seattle: Pacific night-window shadow collection, no trade alerts.
     "KAUS",  # Austin: Central-US night-window shadow collection, no trade alerts.
     "KDAL",  # Dallas: Central-US night-window shadow collection, no trade alerts.
+    "KATL",  # Atlanta: Southeast-US shadow collection, no trade alerts.
     "LIMC",  # Milan: Europe-day shadow collection, no trade alerts.
     "EDDM",  # Munich
     "LFPB",  # Paris / Le Bourget
@@ -1067,6 +1095,7 @@ UI_CITY_LABELS = {
     "KSEA": "🇺🇸 Seattle",
     "KAUS": "🇺🇸 Austin",
     "KDAL": "🇺🇸 Dallas",
+    "KATL": "🇺🇸 Atlanta",
     "LIMC": "🇮🇹 Milan",
     "EDDM": "🇩🇪 Munich",
     "LFPB": "🇫🇷 Paris",

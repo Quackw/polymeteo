@@ -40,6 +40,12 @@ US_CITIES: Mapping[str, Dict[str, Any]] = {
         "readiness_passport": ANALYSIS_DIR / "dallas_readiness_passport.md",
         "pilot_role": "late-peak Texas NO/avoid pilot",
     },
+    "KATL": {
+        "city": "Atlanta / Hartsfield-Jackson",
+        "settlement_source": "WU_WEB_KATL_FAHRENHEIT",
+        "readiness_passport": ANALYSIS_DIR / "atlanta_readiness_passport.md",
+        "pilot_role": "Southeast humid/convective shadow only",
+    },
     "KLGA": {
         "city": "NYC / LaGuardia",
         "settlement_source": "WU_WEB_KLGA_FAHRENHEIT",

@@ -34,7 +34,7 @@ OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_city_profile_audit.csv"
 COASTAL_OR_MARINE = {"EGLC", "EHAM", "HKO", "KLAX", "KSEA", "LFPB", "LLBG", "LTFM", "NZWN", "RJTT", "RKPK", "RKSI", "ZGSZ", "ZSPD"}
 CONTINENTAL_FAST = {"KDAL", "KAUS", "LEMD", "LTAC", "UUWW"}
 CONTINENTAL_MIXED = {"EDDM", "EFHK", "EPWA", "LIMC", "KLGA"}
-US_F = {"KAUS", "KDAL", "KLAX", "KLGA", "KSEA"}
+US_F = {"KAUS", "KATL", "KDAL", "KLAX", "KLGA", "KSEA"}
 ASIA = {"HKO", "RJTT", "RKPK", "RKSI", "ZGSZ", "ZSPD"}
 
 

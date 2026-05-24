@@ -11,6 +11,7 @@ def test_station_region_overrides_key_markets():
     assert station_region("RKSI") == "korea"
     assert station_region("ZSPD") == "china"
     assert station_region("KLGA") == "us"
+    assert station_region("KATL") == "us"
 
 
 def test_paris_passport_is_actual_first_and_lfpb_specific():
@@ -40,3 +41,11 @@ def test_regime_weight_multipliers_boost_relevant_models():
     assert multipliers["rap"] >= 1.15
     assert multipliers["meteoblue_multimodel"] <= 1.0
     assert "hrrr" in regime_priority_models("fast_warm_breakout")
+
+
+def test_atlanta_passport_is_us_actual_first():
+    passport = source_passport_for_station("KATL")
+    assert passport.region == "us"
+    assert "KATL METAR/WU intraday actual" in passport.actual_sources
+    assert "hrrr" in passport.open_meteo_expansion_models
+    assert "nbm" in passport.open_meteo_expansion_models

@@ -33,6 +33,7 @@ DEFAULT_ACTIVE_CITY_SLUGS = {
     "UUWW": "moscow",
     "LTAC": "ankara",
     "EGLC": "london",
+    "KATL": "atlanta",
 }
 DEFAULT_PRICE_CEILING = 0.80
 DEFAULT_EDGE_BUFFER_C = 0.50
