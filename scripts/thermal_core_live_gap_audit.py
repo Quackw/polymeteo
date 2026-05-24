@@ -31,6 +31,7 @@ SOURCE_JSON = REPORT_DIR / "source_response_integrity_audit.json"
 CORRIDOR_JSON = REPORT_DIR / "thermal_core_live_corridor.json"
 BLOCKER_JSON = REPORT_DIR / "thermal_core_blocker_audit.json"
 NEAR_DEAL_JSON = REPORT_DIR / "thermal_core_near_deal_watch.json"
+STRATEGY_PROMOTION_JSON = REPORT_DIR / "thermal_core_strategy_promotion_audit.json"
 
 OUTPUT_JSON = REPORT_DIR / "thermal_core_live_gap_audit.json"
 OUTPUT_MD = REPORT_DIR / "thermal_core_live_gap_audit.md"
@@ -223,6 +224,7 @@ def build_payload(
     corridor_json: Path = CORRIDOR_JSON,
     blocker_json: Path = BLOCKER_JSON,
     near_deal_json: Path = NEAR_DEAL_JSON,
+    strategy_promotion_json: Path = STRATEGY_PROMOTION_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     stabilization = read_json(stabilization_json, {})
@@ -230,6 +232,7 @@ def build_payload(
     corridor = read_json(corridor_json, {})
     blocker = read_json(blocker_json, {})
     near_deal = read_json(near_deal_json, {})
+    strategy_promotion = read_json(strategy_promotion_json, {})
 
     degraded = degraded_rows(report_rows(stabilization))
     shadow = shadow_candidate_rows(report_rows(corridor))
@@ -241,6 +244,9 @@ def build_payload(
     corridor_summary = corridor.get("summary") if isinstance(corridor.get("summary"), Mapping) else {}
     blocker_summary = blocker.get("summary") if isinstance(blocker.get("summary"), Mapping) else {}
     near_summary = near_deal.get("summary") if isinstance(near_deal.get("summary"), Mapping) else {}
+    promotion_summary = (
+        strategy_promotion.get("summary") if isinstance(strategy_promotion.get("summary"), Mapping) else {}
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -252,6 +258,7 @@ def build_payload(
             "thermal_core_live_corridor": str(corridor_json),
             "thermal_core_blocker_audit": str(blocker_json),
             "thermal_core_near_deal_watch": str(near_deal_json),
+            "thermal_core_strategy_promotion_audit": str(strategy_promotion_json),
         },
         "summary": {
             "degraded_cities": len(degraded),
@@ -263,6 +270,9 @@ def build_payload(
             "corridor_too_expensive_now": corridor_summary.get("too_expensive_now", 0),
             "corridor_missed_repricing_too_late": corridor_summary.get("missed_repricing_too_late", 0),
             "blocker_next_focus": blocker_summary.get("next_focus", []),
+            "strategy_promotion_eligible": promotion_summary.get("eligible_for_operator_live_review", 0),
+            "strategy_promotion_verdicts": promotion_summary.get("verdict_counts", {}),
+            "strategy_next_focus": promotion_summary.get("next_operator_focus", []),
             "by_axis": dict(axis_counts),
             "shadow_by_label": dict(label_counts),
             "by_action": dict(action_counts),
@@ -326,6 +336,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Live pass: **{summary.get('live_pass')}**",
         f"- Near-deal cards: **{summary.get('near_deal_cards')}**",
         f"- Source actual bucket not scanned: **{summary.get('source_actual_bucket_not_scanned')}**",
+        f"- Strategy promotion eligible: **{summary.get('strategy_promotion_eligible')}**",
+        f"- Strategy promotion verdicts: `{summary.get('strategy_promotion_verdicts')}`",
         f"- Gap axes: `{summary.get('by_axis')}`",
         f"- Shadow labels: `{summary.get('shadow_by_label')}`",
         "",

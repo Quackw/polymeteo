@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Decide which thermal-core shadow classes are ready for live-review talks.
+
+Read-only. This report does not place orders and does not change live flags.
+It converts shadow evidence into operator promotion verdicts:
+
+- confirmed_bucket_lag YES repricing
+- yes_ladder_hot YES repricing
+- fast_warm/touch YES repricing
+- pre_peak_stall_upper_NO
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+REPORT_DIR = BASE_DIR / "reports" / "analysis"
+YES_LP_EXIT_JSON = REPORT_DIR / "thermal_core_yes_lp_exit_monitor.json"
+PRE_PEAK_PROMOTION_JSON = REPORT_DIR / "thermal_core_pre_peak_stall_promotion_audit.json"
+OUTPUT_JSON = REPORT_DIR / "thermal_core_strategy_promotion_audit.json"
+OUTPUT_MD = REPORT_DIR / "thermal_core_strategy_promotion_audit.md"
+OUTPUT_CSV = REPORT_DIR / "thermal_core_strategy_promotion_audit.csv"
+
+MIN_CLOSED_FOR_OPERATOR_REVIEW = 8
+MIN_CITIES_FOR_OPERATOR_REVIEW = 3
+MIN_WIN_RATE_FOR_OPERATOR_REVIEW = 0.65
+MAX_MISSING_QUOTE_RATIO = 0.35
+MAX_OPEN_PENDING_RATIO = 0.65
+
+YES_STRATEGY_TO_CLASS = {
+    "yes_lp_confirmed_bucket_repricing": "confirmed_bucket_lag",
+    "yes_lp_ladder_hot_repricing": "yes_ladder_hot",
+    "yes_lp_touch_repricing": "fast_warm_breakout_touch",
+}
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+    return payload if isinstance(payload, type(default)) else default
+
+
+def report_rows(payload: Any) -> list[Mapping[str, Any]]:
+    if isinstance(payload, Mapping) and isinstance(payload.get("rows"), list):
+        return [row for row in payload["rows"] if isinstance(row, Mapping)]
+    return []
+
+
+def safe_float(value: Any, default: float = 0.0) -> float:
+    if value in (None, "", "n/a", "—"):
+        return default
+    try:
+        return float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+
+
+def verdict_from_stats(
+    *,
+    closed: int,
+    wins: int,
+    losses: int,
+    pending: int,
+    missing_quotes: int,
+    city_count: int,
+    paper_pnl_usd: float,
+) -> tuple[str, str]:
+    total = closed + pending
+    if total <= 0:
+        return "collect_more", "no shadow evidence yet"
+    missing_ratio = missing_quotes / total if total else 0.0
+    pending_ratio = pending / total if total else 0.0
+    win_rate = wins / closed if closed else None
+    if missing_ratio > MAX_MISSING_QUOTE_RATIO:
+        return "collect_quote_coverage", f"missing quote ratio too high: {missing_ratio:.3f}>{MAX_MISSING_QUOTE_RATIO:.3f}"
+    if closed < MIN_CLOSED_FOR_OPERATOR_REVIEW:
+        return "collect_more", f"closed sample too small: {closed}<{MIN_CLOSED_FOR_OPERATOR_REVIEW}"
+    if city_count < MIN_CITIES_FOR_OPERATOR_REVIEW:
+        return "collect_more", f"city coverage too narrow: {city_count}<{MIN_CITIES_FOR_OPERATOR_REVIEW}"
+    if pending_ratio > MAX_OPEN_PENDING_RATIO:
+        return "collect_more", f"pending ratio too high: {pending_ratio:.3f}>{MAX_OPEN_PENDING_RATIO:.3f}"
+    if win_rate is None or win_rate < MIN_WIN_RATE_FOR_OPERATOR_REVIEW:
+        return "keep_shadow", f"win rate too low: {0.0 if win_rate is None else win_rate:.3f}<{MIN_WIN_RATE_FOR_OPERATOR_REVIEW:.3f}"
+    if losses >= wins:
+        return "keep_shadow", f"losses not dominated: {losses} losses vs {wins} wins"
+    if paper_pnl_usd <= 0:
+        return "keep_shadow", f"paper PnL is not positive: {paper_pnl_usd:.4f}"
+    return "eligible_for_operator_live_review", "evidence supports manual micro-live review; do not auto-promote"
+
+
+def summarize_yes_strategy(strategy: str, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    strategy_rows = [row for row in rows if str(row.get("strategy") or "") == strategy]
+    closed = [row for row in strategy_rows if row.get("is_closed")]
+    wins = [row for row in closed if safe_float(row.get("paper_pnl_usd")) > 0]
+    losses = [row for row in closed if safe_float(row.get("paper_pnl_usd")) <= 0]
+    missing_quotes = [
+        row
+        for row in strategy_rows
+        if str(row.get("exit_status") or "") in {"pending_quote_missing", "pending_timeout_quote_missing"}
+    ]
+    cities = {str(row.get("icao") or "").upper() for row in strategy_rows if row.get("icao")}
+    paper_pnl = round(sum(safe_float(row.get("paper_pnl_usd")) for row in closed), 4)
+    verdict, reason = verdict_from_stats(
+        closed=len(closed),
+        wins=len(wins),
+        losses=len(losses),
+        pending=len(strategy_rows) - len(closed),
+        missing_quotes=len(missing_quotes),
+        city_count=len(cities),
+        paper_pnl_usd=paper_pnl,
+    )
+    return {
+        "class": YES_STRATEGY_TO_CLASS[strategy],
+        "evidence_type": "yes_lp_exit_monitor",
+        "strategy": strategy,
+        "rows": len(strategy_rows),
+        "closed": len(closed),
+        "wins": len(wins),
+        "losses_or_flat": len(losses),
+        "pending": len(strategy_rows) - len(closed),
+        "missing_quotes": len(missing_quotes),
+        "city_count": len(cities),
+        "win_rate_closed": round(len(wins) / len(closed), 4) if closed else None,
+        "paper_pnl_usd": paper_pnl,
+        "promotion_verdict": verdict,
+        "promotion_reason": reason,
+        "operator_action": operator_action(verdict, YES_STRATEGY_TO_CLASS[strategy]),
+    }
+
+
+def pre_peak_row(payload: Mapping[str, Any]) -> dict[str, Any]:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    verdict = str(summary.get("promotion_verdict") or "collect_more")
+    return {
+        "class": "pre_peak_stall_upper_NO",
+        "evidence_type": "paper_closeout",
+        "strategy": "pre_peak_stall_upper_NO",
+        "rows": summary.get("rows", 0),
+        "closed": summary.get("closed", 0),
+        "wins": summary.get("wins", 0),
+        "losses_or_flat": summary.get("losses", 0),
+        "pending": summary.get("pending", 0),
+        "missing_quotes": None,
+        "city_count": summary.get("city_count", 0),
+        "win_rate_closed": summary.get("win_rate"),
+        "paper_pnl_usd": None,
+        "promotion_verdict": verdict,
+        "promotion_reason": summary.get("promotion_reason") or "pre-peak audit unavailable",
+        "operator_action": operator_action(verdict, "pre_peak_stall_upper_NO"),
+    }
+
+
+def operator_action(verdict: str, class_name: str) -> str:
+    if verdict == "eligible_for_operator_live_review":
+        return f"prepare manual micro-live review package for {class_name}"
+    if verdict == "collect_quote_coverage":
+        return "fix quote coverage before trusting exit proof"
+    if verdict == "keep_shadow":
+        return "keep shadow; do not promote"
+    return "collect more shadow/closeout evidence"
+
+
+def build_payload(
+    *,
+    yes_lp_exit_json: Path = YES_LP_EXIT_JSON,
+    pre_peak_promotion_json: Path = PRE_PEAK_PROMOTION_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    yes_payload = read_json(yes_lp_exit_json, {})
+    pre_peak_payload = read_json(pre_peak_promotion_json, {})
+    yes_rows = report_rows(yes_payload)
+    rows = [summarize_yes_strategy(strategy, yes_rows) for strategy in YES_STRATEGY_TO_CLASS]
+    rows.append(pre_peak_row(pre_peak_payload if isinstance(pre_peak_payload, Mapping) else {}))
+    verdict_counts = Counter(str(row.get("promotion_verdict") or "unknown") for row in rows)
+    eligible = [row for row in rows if row.get("promotion_verdict") == "eligible_for_operator_live_review"]
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "thermal_core_strategy_promotion_read_only",
+        "read_only": True,
+        "policy": {
+            "min_closed_for_operator_review": MIN_CLOSED_FOR_OPERATOR_REVIEW,
+            "min_cities_for_operator_review": MIN_CITIES_FOR_OPERATOR_REVIEW,
+            "min_win_rate_for_operator_review": MIN_WIN_RATE_FOR_OPERATOR_REVIEW,
+            "max_missing_quote_ratio": MAX_MISSING_QUOTE_RATIO,
+            "max_open_pending_ratio": MAX_OPEN_PENDING_RATIO,
+            "orders_placed": False,
+            "live_flags_changed": False,
+        },
+        "source_paths": {
+            "thermal_core_yes_lp_exit_monitor": str(yes_lp_exit_json),
+            "thermal_core_pre_peak_stall_promotion_audit": str(pre_peak_promotion_json),
+        },
+        "summary": {
+            "classes": len(rows),
+            "eligible_for_operator_live_review": len(eligible),
+            "verdict_counts": dict(verdict_counts),
+            "next_operator_focus": next_focus(rows),
+        },
+        "rows": rows,
+    }
+
+
+def next_focus(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    focus: list[str] = []
+    if any(row.get("promotion_verdict") == "eligible_for_operator_live_review" for row in rows):
+        focus.append("build a manual micro-live review package for eligible class; do not auto-promote")
+    if any(row.get("promotion_verdict") == "collect_quote_coverage" for row in rows):
+        focus.append("repair quote continuity so exit monitor can close pending plans")
+    if any(row.get("class") == "pre_peak_stall_upper_NO" and row.get("promotion_verdict") == "collect_more" for row in rows):
+        focus.append("generate more pre_peak_stall_upper_NO paper entries and closeouts")
+    if any(row.get("class") in {"confirmed_bucket_lag", "yes_ladder_hot"} and row.get("promotion_verdict") == "collect_more" for row in rows):
+        focus.append("keep YES/lag in repricing shadow until closed sample is large enough")
+    if any(row.get("promotion_verdict") == "keep_shadow" for row in rows):
+        focus.append("keep weak classes out of live even if they look tempting")
+    return focus[:5] or ["collect more evidence; no class is ready"]
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_csv(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fields = [
+        "class",
+        "evidence_type",
+        "strategy",
+        "rows",
+        "closed",
+        "wins",
+        "losses_or_flat",
+        "pending",
+        "missing_quotes",
+        "city_count",
+        "win_rate_closed",
+        "paper_pnl_usd",
+        "promotion_verdict",
+        "promotion_reason",
+        "operator_action",
+    ]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(dict(row))
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Thermal Core Strategy Promotion Audit",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Read-only promotion report. No orders and no live flags.",
+        "",
+        "## Summary",
+        "",
+        f"- Classes checked: **{summary.get('classes')}**",
+        f"- Eligible for operator live review: **{summary.get('eligible_for_operator_live_review')}**",
+        f"- Verdict counts: `{summary.get('verdict_counts')}`",
+        "",
+        "## Next Focus",
+        "",
+    ]
+    for item in summary.get("next_operator_focus") or []:
+        lines.append(f"- {item}")
+    lines.extend(
+        [
+            "",
+            "## Classes",
+            "",
+            "| Class | Evidence | Closed | W/L/P | Win rate | PnL | Verdict | Reason |",
+            "|---|---|---:|---:|---:|---:|---|---|",
+        ]
+    )
+    for row in payload.get("rows") or []:
+        win_rate = row.get("win_rate_closed")
+        lines.append(
+            f"| {row.get('class')} | {row.get('evidence_type')} | {row.get('closed')} | "
+            f"{row.get('wins')}/{row.get('losses_or_flat')}/{row.get('pending')} | "
+            f"{'' if win_rate is None else round(float(win_rate) * 100, 1)} | "
+            f"{'' if row.get('paper_pnl_usd') is None else row.get('paper_pnl_usd')} | "
+            f"{row.get('promotion_verdict')} | {row.get('promotion_reason')} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Rule",
+            "",
+            "- `eligible_for_operator_live_review` is not live enablement.",
+            "- Live promotion still requires a separate operator decision and existing safeguards.",
+            "- YES/lag classes require exit proof; they are not hold-to-settlement strategies.",
+            "",
+        ]
+    )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def run_thermal_core_strategy_promotion_audit(
+    *,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> dict[str, Any]:
+    payload = build_payload()
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(output_csv, payload.get("rows") if isinstance(payload.get("rows"), list) else [])
+    return payload
+
+
+def main() -> int:
+    payload = run_thermal_core_strategy_promotion_audit()
+    summary = payload["summary"]
+    print(
+        "thermal_core_strategy_promotion_audit "
+        f"classes={summary.get('classes')} "
+        f"eligible={summary.get('eligible_for_operator_live_review')} "
+        f"verdicts={summary.get('verdict_counts')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

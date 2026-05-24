@@ -61,6 +61,7 @@ while true; do
     "$python_bin" scripts/thermal_core_paper_order_simulator.py
     "$python_bin" scripts/thermal_core_paper_order_closeout.py
     "$python_bin" scripts/thermal_core_pre_peak_stall_promotion_audit.py
+    "$python_bin" scripts/thermal_core_strategy_promotion_audit.py
     "$python_bin" scripts/post_peak_temporal_safety_audit.py
     "$python_bin" scripts/thermal_core_early_entry_audit.py
     "$python_bin" scripts/thermal_core_blocker_audit.py
