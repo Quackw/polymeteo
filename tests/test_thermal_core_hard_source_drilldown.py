@@ -91,5 +91,9 @@ def test_hard_source_drilldown_keeps_conflicted_city_live_blocked(tmp_path: Path
     row = payload["rows"][0]
     assert row["icao"] == "ZSPD"
     assert row["live_verdict"] == "live_blocked"
+    assert row["repair_lane"] == "taf_mapping_watch"
+    assert row["repair_priority"] == "P1"
+    assert row["trade_policy"] == "shadow_only_until_clear"
+    assert row["blocks_other_cities"] is False
     assert "taf_conflict" in row["hard_blockers"]
     assert "shadow" in row["operator_action"] or "live-blocked" in row["operator_action"]

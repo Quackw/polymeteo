@@ -13,6 +13,7 @@ def write_json(path: Path, payload: dict) -> None:
 def test_remaining_blockers_dedupes_hard_source_and_grade_c(tmp_path: Path) -> None:
     source_conflict = tmp_path / "source_conflict.json"
     source_grade = tmp_path / "source_grade.json"
+    hard_source = tmp_path / "hard_source.json"
     strategy = tmp_path / "strategy.json"
     corridor = tmp_path / "corridor.json"
     paper = tmp_path / "paper.json"
@@ -48,6 +49,19 @@ def test_remaining_blockers_dedupes_hard_source_and_grade_c(tmp_path: Path) -> N
             ]
         },
     )
+    write_json(
+        hard_source,
+        {
+            "rows": [
+                {
+                    "icao": "ZSPD",
+                    "repair_lane": "taf_mapping_watch",
+                    "repair_priority": "P1",
+                    "operator_action": "P1 taf_mapping_watch: check TAF/nowcast station mapping",
+                }
+            ]
+        },
+    )
     write_json(strategy, {"rows": []})
     write_json(corridor, {"summary": {"pass_live_corridor": 0, "too_expensive_now": 4, "missed_repricing_too_late": 2}})
     write_json(paper, {"summary": {"by_label": {"pre_peak_stall_upper_NO": 1}, "cities_with_new_simulated_orders": 1}})
@@ -55,6 +69,7 @@ def test_remaining_blockers_dedupes_hard_source_and_grade_c(tmp_path: Path) -> N
     payload = build_payload(
         source_conflict_json=source_conflict,
         source_grade_json=source_grade,
+        hard_source_drilldown_json=hard_source,
         strategy_promotion_json=strategy,
         live_corridor_json=corridor,
         paper_sim_json=paper,
@@ -62,6 +77,8 @@ def test_remaining_blockers_dedupes_hard_source_and_grade_c(tmp_path: Path) -> N
     )
 
     assert payload["summary"]["hard_source_icaos"] == ["ZSPD"]
+    assert payload["summary"]["hard_source_scope"] == "city_scoped_only"
+    assert payload["summary"]["repair_lane_counts"]["taf_mapping_watch"] == 1
     assert payload["summary"]["by_blocker_type"]["hard_source_conflict"] == 1
     assert "hard_source_grade" not in payload["summary"]["by_blocker_type"]
     assert payload["summary"]["by_blocker_type"]["pre_peak_stall_evidence_gap"] == 1
@@ -71,11 +88,13 @@ def test_remaining_blockers_dedupes_hard_source_and_grade_c(tmp_path: Path) -> N
 def test_remaining_blockers_includes_yes_lp_shadow_gaps(tmp_path: Path) -> None:
     source_conflict = tmp_path / "source_conflict.json"
     source_grade = tmp_path / "source_grade.json"
+    hard_source = tmp_path / "hard_source.json"
     strategy = tmp_path / "strategy.json"
     corridor = tmp_path / "corridor.json"
     paper = tmp_path / "paper.json"
     write_json(source_conflict, {"rows": []})
     write_json(source_grade, {"rows": []})
+    write_json(hard_source, {"rows": []})
     write_json(
         strategy,
         {
@@ -95,6 +114,7 @@ def test_remaining_blockers_includes_yes_lp_shadow_gaps(tmp_path: Path) -> None:
     payload = build_payload(
         source_conflict_json=source_conflict,
         source_grade_json=source_grade,
+        hard_source_drilldown_json=hard_source,
         strategy_promotion_json=strategy,
         live_corridor_json=corridor,
         paper_sim_json=paper,
