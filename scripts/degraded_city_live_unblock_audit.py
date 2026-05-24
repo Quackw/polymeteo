@@ -121,6 +121,8 @@ def classify_unblock(row: Mapping[str, Any], corridor_rows: Sequence[Mapping[str
         source_blockers.append("clear_source_conflict")
     if "nowcast_conflict_advisory" in reasons:
         strategy_blockers.append("nowcast_advisory_collect_shadow")
+    if "forecast_above_daymax_post_peak_edge" in reasons:
+        strategy_blockers.append("forecast_above_post_peak_edge_review")
     if "closeout_mode_active" in reasons:
         strategy_blockers.append("closeout_mode_collect_settlement_evidence")
     if "medium_source_grade_C" in reasons or "weak_source_grade" in reasons:

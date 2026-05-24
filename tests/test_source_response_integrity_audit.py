@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from scripts.source_response_integrity_audit import classify_grade_pressure, classify_row, classify_source_conflict
+from scripts.source_response_integrity_audit import (
+    classify_forecast_above_daymax,
+    classify_grade_pressure,
+    classify_row,
+    classify_source_conflict,
+)
 
 
 def test_classify_row_treats_covered_grade_d_as_live_block_warning() -> None:
@@ -163,3 +168,51 @@ def test_classify_row_keeps_grade_c_source_divergence_hard() -> None:
     assert classify_grade_pressure(row, set(row["source_flags"].split("|"))) == "hard"
     assert "medium_source_grade_C" in issues
     assert "medium_source_grade_C_advisory" not in issues
+
+
+def test_classify_row_marks_forecast_above_daymax_after_peak_as_edge_candidate() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "C",
+        "source_flags": "closeout_mode|forecast_above_daymax_after_peak|forecast_stale|model_cycle_stale",
+        "scanned_strikes": "18|19|20",
+        "actual_bucket": "19",
+        "actual_bucket_scanned": True,
+        "topology_status": "quote_rows_present",
+        "open_child_market_count": 3,
+    }
+
+    status, issues = classify_row(row)
+    flags = set(row["source_flags"].split("|"))
+
+    assert status == "warning"
+    assert classify_forecast_above_daymax(row, flags) == "post_peak_edge"
+    assert "forecast_above_daymax_post_peak_edge" in issues
+    assert "source_conflict" not in issues
+    assert "medium_source_grade_C_advisory" in issues
+
+
+def test_classify_row_keeps_forecast_above_daymax_with_taf_conflict_hard() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "C",
+        "source_flags": "closeout_mode|forecast_above_daymax_after_peak|taf_conflict",
+        "scanned_strikes": "30|31|32",
+        "actual_bucket": "31",
+        "actual_bucket_scanned": True,
+        "topology_status": "quote_rows_present",
+        "open_child_market_count": 3,
+    }
+
+    _status, issues = classify_row(row)
+    flags = set(row["source_flags"].split("|"))
+
+    assert classify_forecast_above_daymax(row, flags) == "hard"
+    assert "source_conflict" in issues
+    assert "forecast_above_daymax_post_peak_edge" not in issues

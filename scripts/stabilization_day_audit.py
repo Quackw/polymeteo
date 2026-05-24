@@ -193,6 +193,8 @@ def summarize_city(
         degraded.append("source_conflict")
     if "nowcast_conflict_advisory" in source_issues:
         reasons.append("nowcast_conflict_advisory")
+    if "forecast_above_daymax_post_peak_edge" in source_issues:
+        reasons.append("forecast_above_daymax_post_peak_edge")
     if "closeout_mode_active" in source_issues:
         reasons.append("closeout_mode_active")
     if any(item.startswith("weak_source_grade") for item in source_issues):

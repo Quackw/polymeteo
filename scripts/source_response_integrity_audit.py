@@ -126,7 +126,6 @@ HARD_SOURCE_CONFLICT_FLAGS = {
     "wu_metar_divergence",
     "pws_metar_divergence",
     "taf_conflict",
-    "forecast_above_daymax_after_peak",
 }
 
 HARD_GRADE_PRESSURE_FLAGS = HARD_SOURCE_CONFLICT_FLAGS | {
@@ -140,6 +139,15 @@ HARD_GRADE_PRESSURE_FLAGS = HARD_SOURCE_CONFLICT_FLAGS | {
     "metar_temp_missing",
 }
 
+FORECAST_ABOVE_HARD_BLOCKER_FLAGS = {
+    "source_conflict",
+    "wu_metar_divergence",
+    "pws_metar_divergence",
+    "taf_conflict",
+    "stale_metar",
+    "metar_age_unknown",
+}
+
 
 def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     """Split real source conflicts from conservative nowcast-only advisories.
@@ -151,6 +159,11 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     """
 
     if HARD_SOURCE_CONFLICT_FLAGS & flag_set:
+        return "hard"
+    if (
+        "forecast_above_daymax_after_peak" in flag_set
+        and classify_forecast_above_daymax(row, flag_set) != "post_peak_edge"
+    ):
         return "hard"
     if "nowcast_conflict" not in flag_set:
         return ""
@@ -195,6 +208,22 @@ def fact_and_market_scan_clean(row: Mapping[str, Any], *, max_obs_age_min: float
         return False
 
 
+def classify_forecast_above_daymax(row: Mapping[str, Any], flag_set: set[str]) -> str:
+    """Classify forecast-above-daymax after peak as edge candidate or hard risk."""
+
+    if "forecast_above_daymax_after_peak" not in flag_set:
+        return ""
+    if "closeout_mode" not in flag_set:
+        return "hard"
+    if FORECAST_ABOVE_HARD_BLOCKER_FLAGS & flag_set:
+        return "hard"
+    if str(row.get("source_grade") or "").upper() not in {"A", "B", "C"}:
+        return "hard"
+    if not fact_and_market_scan_clean(row):
+        return "hard"
+    return "post_peak_edge"
+
+
 def classify_grade_pressure(row: Mapping[str, Any], flag_set: set[str]) -> str:
     """Return advisory when C grade comes from stale model/closeout pressure.
 
@@ -207,7 +236,9 @@ def classify_grade_pressure(row: Mapping[str, Any], flag_set: set[str]) -> str:
         return ""
     if not fact_and_market_scan_clean(row):
         return "hard"
-    if HARD_GRADE_PRESSURE_FLAGS & flag_set:
+    if "forecast_above_daymax_after_peak" in flag_set and classify_forecast_above_daymax(row, flag_set) != "post_peak_edge":
+        return "hard"
+    if (HARD_GRADE_PRESSURE_FLAGS - {"forecast_above_daymax_after_peak"}) & flag_set:
         return "hard"
     return "advisory"
 
@@ -263,6 +294,8 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
         issues.append(("warning", "source_conflict"))
     elif source_conflict_class == "advisory":
         issues.append(("warning", "nowcast_conflict_advisory"))
+    if classify_forecast_above_daymax(row, flag_set) == "post_peak_edge":
+        issues.append(("warning", "forecast_above_daymax_post_peak_edge"))
     if "closeout_mode" in flag_set:
         issues.append(("warning", "closeout_mode_active"))
 
@@ -412,6 +445,8 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
             row["next_action"] = "block live; resolve source quality/conflict first"
         elif "source_conflict" in issues:
             row["next_action"] = "keep live blocked until source/nowcast conflict clears"
+        elif "forecast_above_daymax_post_peak_edge" in issues:
+            row["next_action"] = "treat forecast-above-daymax as post-peak edge candidate; require corridor price/source gates"
         elif "closeout_mode_active" in issues and len(issues) == 1:
             row["next_action"] = "closeout mode only; keep collecting settlement/exit evidence"
         elif issues:
