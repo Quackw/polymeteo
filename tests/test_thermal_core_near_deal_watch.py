@@ -28,6 +28,9 @@ def test_builds_post_peak_near_deal_and_yes_lp_cards(tmp_path):
                     "side": "NO",
                     "bucket_c": 22,
                     "price": 0.28,
+                    "fresh_no_price": 0.28,
+                    "polymarket_url": "https://polymarket.com/event/paris",
+                    "reason": "no_price_above_live_cap:0.280>0.220",
                     "live_cap": 0.22,
                     "score": 82,
                 }
@@ -67,6 +70,8 @@ def test_builds_post_peak_near_deal_and_yes_lp_cards(tmp_path):
     assert payload["summary"]["post_peak_near_deals"] == 1
     assert payload["summary"]["yes_lp_watch"] == 1
     assert payload["rows"][0]["missing"] == "price <= 0.22"
+    assert payload["rows"][0]["fresh_no_price"] == 0.28
+    assert payload["rows"][0]["polymarket_url"] == "https://polymarket.com/event/paris"
     assert payload["rows"][1]["card_type"] == "yes_lp_paper_entry_watch"
 
 

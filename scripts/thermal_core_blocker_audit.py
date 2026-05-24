@@ -100,7 +100,10 @@ def blocker_group(row: Mapping[str, Any]) -> str:
         return "stale_actual_temperature"
     if timing == "missed_repricing_too_late" or any(item.startswith("price_below_tick") for item in blockers):
         return "missed_repricing_too_late"
-    if any(item.startswith("no_price_above_live_cap") for item in blockers):
+    if any(
+        item.startswith(("no_price_above_live_cap", "pre_peak_no_price_above_shadow_cap"))
+        for item in blockers
+    ):
         return "no_price_too_expensive"
     if any(item.startswith("review_verdict_not_operator_review") for item in blockers):
         return "review_path_shadow"
@@ -190,6 +193,13 @@ def audit_rows(corridor_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any
                 "urgency": urgency,
                 "blockers": [str(item) for item in (row.get("thermal_core_corridor_blockers") or [])],
                 "reason": row.get("thermal_core_corridor_reason"),
+                "polymarket_url": row.get("polymarket_url"),
+                "fresh_yes_price": row.get("fresh_yes_price"),
+                "fresh_no_price": row.get("fresh_no_price"),
+                "quote_status": row.get("quote_status"),
+                "quote_error": row.get("quote_error"),
+                "token_bridge_status": row.get("token_bridge_status"),
+                "token_bridge_error": row.get("token_bridge_error"),
             }
         )
     rank = {

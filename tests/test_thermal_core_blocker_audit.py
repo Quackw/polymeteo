@@ -176,6 +176,45 @@ def test_blocker_audit_counts_pre_peak_stall_shadow_rows(tmp_path: Path) -> None
     assert payload["rows"][0]["operator_action"] == "collect_pre_peak_stall_closeout"
 
 
+def test_blocker_audit_marks_expensive_pre_peak_no_as_price_block(tmp_path: Path) -> None:
+    corridor_json = tmp_path / "corridor.json"
+    early_json = tmp_path / "early.json"
+    write_json(
+        corridor_json,
+        """
+        {
+          "rows": [
+            {
+              "icao": "ZUUU",
+              "city": "Chengdu",
+              "side": "NO",
+              "bucket_c": 29,
+              "thermal_core_label": "pre_peak_stall_upper_NO",
+              "thermal_core_corridor_decision": "block",
+              "thermal_core_corridor_score": 35,
+              "thermal_core_corridor_price": 0.72,
+              "fresh_no_price": 0.72,
+              "fresh_yes_price": 0.31,
+              "polymarket_url": "https://polymarket.com/event/highest-temperature-in-chengdu-on-may-24-2026",
+              "thermal_core_corridor_blockers": [
+                "review_verdict_not_pre_peak_stall:shadow_only",
+                "pre_peak_no_price_above_shadow_cap:0.720>0.350"
+              ]
+            }
+          ]
+        }
+        """,
+    )
+    write_json(early_json, '{"summary": {}}')
+
+    payload = build_payload(corridor_json=corridor_json, early_entry_json=early_json)
+
+    assert payload["rows"][0]["blocker_group"] == "no_price_too_expensive"
+    assert payload["rows"][0]["operator_action"] == "create_pre_peak_stall_detector"
+    assert payload["rows"][0]["fresh_no_price"] == 0.72
+    assert payload["rows"][0]["polymarket_url"].endswith("may-24-2026")
+
+
 def test_blocker_audit_escalates_pre_peak_missing_token_as_urgent_fix(tmp_path: Path) -> None:
     corridor_json = tmp_path / "corridor.json"
     early_json = tmp_path / "early.json"
