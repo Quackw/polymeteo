@@ -71,6 +71,7 @@ while true; do
     "$python_bin" scripts/degraded_city_live_unblock_audit.py
     "$python_bin" scripts/source_conflict_sensitivity_audit.py
     "$python_bin" scripts/source_grade_sensitivity_audit.py
+    "$python_bin" scripts/thermal_core_remaining_blockers_audit.py
     "$python_bin" scripts/forecast_above_daymax_edge_audit.py
     "$python_bin" scripts/thermal_core_live_gap_audit.py
     "$python_bin" scripts/polymeteo_2_0_daily_shortlist.py
