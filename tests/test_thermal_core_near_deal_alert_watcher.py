@@ -108,6 +108,38 @@ def test_alert_watcher_respects_max_alerts(tmp_path: Path) -> None:
     assert len(sent) == 2
 
 
+def test_alert_watcher_includes_printed_bucket_market_lag(tmp_path: Path) -> None:
+    near_deal = tmp_path / "near_deal.json"
+    state = tmp_path / "state.json"
+    sent: list[str] = []
+    write_json(
+        near_deal,
+        {
+            "rows": [
+                card(
+                    card_type="printed_bucket_market_lag_watch",
+                    side="YES",
+                    bucket_c=30,
+                    price=0.33,
+                    missing="exit proof before live",
+                    message="Milan printed bucket YES 30: осталось exit proof before live",
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(
+        input_json=near_deal,
+        state_json=state,
+        generated_at_utc="2026-05-24T12:00:00+00:00",
+        telegram_notifier=lambda message: sent.append(message) or {"ok": True},
+    )
+
+    assert payload["summary"]["alerts_selected"] == 1
+    assert payload["rows"][0]["card_type"] == "printed_bucket_market_lag_watch"
+    assert len(sent) == 1
+
+
 def test_alert_watcher_selects_nothing_when_disabled(tmp_path: Path) -> None:
     near_deal = tmp_path / "near_deal.json"
     state = tmp_path / "state.json"

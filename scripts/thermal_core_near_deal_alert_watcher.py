@@ -37,6 +37,7 @@ ALERT_CARD_TYPES = {
     "post_peak_upper_NO_readiness",
     "pre_peak_stall_upper_NO_watch",
     "yes_ladder_hot_watch",
+    "printed_bucket_market_lag_watch",
     "yes_lp_paper_entry_watch",
 }
 URGENCY_RANK = {
@@ -156,8 +157,9 @@ def alert_sort_key(card: Mapping[str, Any]) -> tuple[int, int, str, str]:
         "post_peak_upper_NO_readiness": 0,
         "post_peak_upper_NO_near_deal": 1,
         "pre_peak_stall_upper_NO_watch": 2,
-        "yes_ladder_hot_watch": 3,
-        "yes_lp_paper_entry_watch": 4,
+        "printed_bucket_market_lag_watch": 3,
+        "yes_ladder_hot_watch": 4,
+        "yes_lp_paper_entry_watch": 5,
     }.get(card_type, 9)
     return (
         URGENCY_RANK.get(str(card.get("urgency") or ""), 9),
