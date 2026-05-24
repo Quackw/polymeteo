@@ -319,7 +319,7 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
                 f"yes_fast_warm_touch_price_above_cap:"
                 f"{price:.3f}>{MAX_FAST_WARM_TOUCH_ENTRY_PRICE:.3f}"
             )
-        if label == "confirmed_bucket_lag":
+        if label in {"confirmed_bucket_lag", "printed_bucket_market_lag"}:
             actual_bucket = safe_float(candidate.get("actual_market_bucket"))
             current_bucket = safe_float(candidate.get("current_market_bucket"))
             bucket = safe_float(candidate.get("bucket_c"))
@@ -331,12 +331,14 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
                 return False, "confirmed_lag_current_bucket_below_target"
             upper_overpriced = upper_yes is not None and upper_yes >= 0.20
             lower_overpriced = lower_yes is not None and lower_yes >= 0.60
-            if not (upper_overpriced or lower_overpriced):
+            if label == "confirmed_bucket_lag" and not (upper_overpriced or lower_overpriced):
                 return False, "confirmed_lag_missing_overpriced_neighbor"
             if price <= MAX_CONFIRMED_LAG_REVIEW_PRICE:
+                if label == "printed_bucket_market_lag":
+                    return True, "fresh_printed_bucket_market_lag_review"
                 return True, "fresh_confirmed_bucket_lag_review"
             return False, (
-                f"confirmed_lag_yes_price_above_review_cap:"
+                f"{label}_yes_price_above_review_cap:"
                 f"{price:.3f}>{MAX_CONFIRMED_LAG_REVIEW_PRICE:.3f}"
             )
         if label == "yes_ladder_hot":

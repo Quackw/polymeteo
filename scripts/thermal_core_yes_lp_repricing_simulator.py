@@ -35,6 +35,7 @@ STATE_JSON = data_file("thermal_core_yes_lp_repricing_simulator_state.json")
 
 MIN_ENTRY_PRICE = 0.01
 MAX_CONFIRMED_LAG_ENTRY = 0.35
+MAX_PRINTED_BUCKET_MARKET_LAG_ENTRY = 0.35
 MAX_TOUCH_ENTRY = 0.12
 MAX_YES_LADDER_HOT_ENTRY = 0.55
 MIN_FAST_WARM_60M_C_H = 3.0
@@ -43,10 +44,11 @@ CONFIRMED_LAG_MAX_HOLD_MIN = 35
 TOUCH_EXIT_MAX_HOLD_MIN = 45
 YES_LADDER_HOT_MAX_HOLD_MIN = 60
 DEFAULT_STAKE_USD = 1.0
-YES_LP_LABELS = {"confirmed_bucket_lag", "fast_warm_breakout", "yes_ladder_hot"}
+YES_LP_LABELS = {"confirmed_bucket_lag", "printed_bucket_market_lag", "fast_warm_breakout", "yes_ladder_hot"}
 PAPER_ENTRY_PERMISSIONS = {"paper_repricing_entry", "paper_touch_entry", "paper_ladder_entry"}
 RECURRING_PAPER_STRATEGIES = {
     "yes_lp_confirmed_bucket_repricing",
+    "yes_lp_printed_bucket_market_lag_repricing",
     "yes_lp_touch_repricing",
     "yes_lp_ladder_hot_repricing",
 }
@@ -213,6 +215,8 @@ def classify_plan(row: Mapping[str, Any]) -> Dict[str, Any]:
 
     if label == "confirmed_bucket_lag":
         strategy = "yes_lp_confirmed_bucket_repricing"
+    elif label == "printed_bucket_market_lag":
+        strategy = "yes_lp_printed_bucket_market_lag_repricing"
     elif label == "fast_warm_breakout":
         strategy = "yes_lp_touch_repricing"
     else:
@@ -241,20 +245,25 @@ def classify_plan(row: Mapping[str, Any]) -> Dict[str, Any]:
         reason = f"hard_corridor_blockers:{'|'.join(hard_blockers[:4])}"
     elif price < MIN_ENTRY_PRICE:
         reason = f"too_late_or_below_tick:{price:.3f}<{MIN_ENTRY_PRICE:.3f}"
-    elif label == "confirmed_bucket_lag":
-        if price > MAX_CONFIRMED_LAG_ENTRY:
-            reason = f"entry_too_expensive:{price:.3f}>{MAX_CONFIRMED_LAG_ENTRY:.3f}"
+    elif label in {"confirmed_bucket_lag", "printed_bucket_market_lag"}:
+        max_entry = (
+            MAX_PRINTED_BUCKET_MARKET_LAG_ENTRY
+            if label == "printed_bucket_market_lag"
+            else MAX_CONFIRMED_LAG_ENTRY
+        )
+        if price > max_entry:
+            reason = f"entry_too_expensive:{price:.3f}>{max_entry:.3f}"
         elif not same_bucket(row.get("bucket_c"), row.get("actual_market_bucket")):
             reason = "actual_bucket_not_printed"
         elif not same_bucket(row.get("bucket_c"), row.get("current_market_bucket")):
             reason = "current_bucket_not_target"
-        elif "confirmed_lag_day_not_spent_enough" in blockers:
+        elif label == "confirmed_bucket_lag" and "confirmed_lag_day_not_spent_enough" in blockers:
             reason = "day_not_spent_enough_for_yes_lp"
-        elif "confirmed_lag_neighbor_not_overpriced" in blockers:
+        elif label == "confirmed_bucket_lag" and "confirmed_lag_neighbor_not_overpriced" in blockers:
             reason = "neighbor_not_overpriced_for_repricing"
         else:
             permission = "paper_repricing_entry"
-            reason = "printed bucket is cheap enough for paper repricing plan"
+            reason = "printed bucket market lag is cheap enough for paper repricing plan"
     elif label == "fast_warm_breakout":
         warm60 = safe_float(row.get("thermal_core_warm_rate_60m_c_h"), 0.0) or 0.0
         if price > MAX_TOUCH_ENTRY:
@@ -416,6 +425,7 @@ def build_payload(
         "policy": {
             "min_entry_price": MIN_ENTRY_PRICE,
             "max_confirmed_lag_entry": MAX_CONFIRMED_LAG_ENTRY,
+            "max_printed_bucket_market_lag_entry": MAX_PRINTED_BUCKET_MARKET_LAG_ENTRY,
             "max_touch_entry": MAX_TOUCH_ENTRY,
             "max_yes_ladder_hot_entry": MAX_YES_LADDER_HOT_ENTRY,
             "min_fast_warm_60m_c_h": MIN_FAST_WARM_60M_C_H,

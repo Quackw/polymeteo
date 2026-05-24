@@ -41,6 +41,7 @@ BASE_MAX_NO_LIVE_PRICE = 0.22
 A_PLUS_MAX_NO_LIVE_PRICE = 0.30
 MAX_NO_LIVE_PRICE = BASE_MAX_NO_LIVE_PRICE
 MAX_CONFIRMED_LAG_REPRICING_YES_PRICE = 0.35
+MAX_PRINTED_BUCKET_MARKET_LAG_SHADOW_YES_PRICE = 0.35
 MAX_PRE_PEAK_STALL_SHADOW_NO_PRICE = 0.35
 MAX_CONFIRMED_LAG_SHADOW_YES_PRICE = 0.40
 MAX_YES_LADDER_HOT_SHADOW_YES_PRICE = 0.55
@@ -337,6 +338,10 @@ def active_window_blockers(row: Mapping[str, Any], window: Optional[Mapping[str,
         start = bound("peak_plateau_start_hour")
         end = bound("post_peak_review_end_hour")
         window_name = "confirmed_lag_peak_to_post"
+    elif label == "printed_bucket_market_lag":
+        start = bound("active_warm_start_hour")
+        end = bound("post_peak_review_end_hour")
+        window_name = "printed_bucket_market_lag_active_to_post"
     elif label == "fast_warm_breakout":
         start = bound("active_warm_start_hour")
         end = bound("active_warm_end_hour")
@@ -393,6 +398,8 @@ def opportunity_timing(price: Optional[float], *, side: str, label: str) -> tupl
         return "too_expensive_now", "pre-peak stall NO is above shadow cap"
     if label == "confirmed_bucket_lag" and side == "YES" and price > MAX_CONFIRMED_LAG_SHADOW_YES_PRICE:
         return "too_expensive_now", "confirmed-lag YES is above shadow cap"
+    if label == "printed_bucket_market_lag" and side == "YES" and price > MAX_PRINTED_BUCKET_MARKET_LAG_SHADOW_YES_PRICE:
+        return "too_expensive_now", "printed-bucket market-lag YES is above shadow cap"
     if label == "fast_warm_breakout" and side == "YES" and price > MAX_FAST_WARM_TOUCH_PRICE:
         return "too_expensive_now", "fast-warm YES is above touch-exit cap"
     if label == "yes_ladder_hot" and side == "YES" and price > MAX_YES_LADDER_HOT_SHADOW_YES_PRICE:
@@ -453,6 +460,8 @@ def inferred_review_verdict(row: Mapping[str, Any]) -> str:
         return "pre_peak_stall_review"
     if row.get("thermal_core_review_eligible") and label == "confirmed_bucket_lag" and side == "YES":
         return "confirmed_lag_review"
+    if row.get("thermal_core_review_eligible") and label == "printed_bucket_market_lag" and side == "YES":
+        return "printed_bucket_market_lag_review"
     if row.get("thermal_core_review_eligible") and label == "fast_warm_breakout" and side == "YES":
         return "touch_exit_review"
     if row.get("thermal_core_review_eligible") and label == "yes_ladder_hot" and side == "YES":
@@ -611,6 +620,34 @@ def classify_row(
             reason = "confirmed-lag setup is close, but at least one live proof failed"
             warnings.append("not_live_until_confirmed_lag_repricing_proof")
 
+    elif label == "printed_bucket_market_lag" and side == "YES":
+        blockers.extend(model_blockers)
+        blockers.extend(window_blockers)
+        if verdict != "printed_bucket_market_lag_review":
+            blockers.append(f"review_verdict_not_printed_bucket_lag:{verdict or 'missing'}")
+        if not has_token_for_side(item, side):
+            blockers.append("missing_side_token_id")
+        if price is not None and price > MAX_PRINTED_BUCKET_MARKET_LAG_SHADOW_YES_PRICE:
+            blockers.append(
+                f"printed_bucket_market_lag_yes_price_above_shadow_cap:"
+                f"{price:.3f}>{MAX_PRINTED_BUCKET_MARKET_LAG_SHADOW_YES_PRICE:.3f}"
+            )
+        if not same_bucket(item.get("bucket_c"), item.get("actual_market_bucket")):
+            blockers.append("printed_bucket_actual_bucket_not_printed")
+        if not same_bucket(item.get("bucket_c"), item.get("current_market_bucket")):
+            blockers.append("printed_bucket_current_bucket_not_target")
+        if not blockers:
+            decision = "pass_shadow_corridor"
+            permission = "shadow_printed_bucket_market_lag"
+            reason = "printed bucket YES is still cheap enough for market-lag repricing simulation; not live until exit proof"
+            warnings.extend(
+                [
+                    "printed_bucket_market_lag_shadow_only",
+                    "requires_exit_executor_before_live",
+                    "do_not_hold_to_settlement",
+                ]
+            )
+
     elif label == "fast_warm_breakout" and side == "YES":
         warm60 = safe_float(item.get("thermal_core_warm_rate_60m_c_h"), 0.0) or 0.0
         if models_stale:
@@ -661,6 +698,11 @@ def classify_row(
     if label == "confirmed_bucket_lag" and side == "YES":
         item["yes_lp_trade_mode"] = "repricing_only"
         item["yes_lp_exit_required"] = True
+        item["hold_to_settlement_allowed"] = False
+        item["no_auto_execution"] = True
+    if label == "printed_bucket_market_lag" and side == "YES":
+        item["printed_bucket_trade_mode"] = "market_lag_repricing"
+        item["printed_bucket_exit_required"] = True
         item["hold_to_settlement_allowed"] = False
         item["no_auto_execution"] = True
     if label == "yes_ladder_hot" and side == "YES":
@@ -855,6 +897,7 @@ def build_payload(
             "a_plus_max_no_live_price": A_PLUS_MAX_NO_LIVE_PRICE,
             "min_post_peak_a_plus_no_score": MIN_POST_PEAK_A_PLUS_NO_SCORE,
             "max_confirmed_lag_repricing_yes_price": MAX_CONFIRMED_LAG_REPRICING_YES_PRICE,
+            "max_printed_bucket_market_lag_shadow_yes_price": MAX_PRINTED_BUCKET_MARKET_LAG_SHADOW_YES_PRICE,
             "max_confirmed_lag_shadow_yes_price": MAX_CONFIRMED_LAG_SHADOW_YES_PRICE,
             "max_yes_ladder_hot_shadow_yes_price": MAX_YES_LADDER_HOT_SHADOW_YES_PRICE,
             "max_fast_warm_touch_price": MAX_FAST_WARM_TOUCH_PRICE,

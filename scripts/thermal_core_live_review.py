@@ -56,6 +56,8 @@ def review_score(row: Mapping[str, Any]) -> float:
         score += 12.0
     if str(row.get("thermal_core_label") or "") == "yes_ladder_hot" and str(row.get("side") or "").upper() == "YES":
         score += 18.0
+    if str(row.get("thermal_core_label") or "") == "printed_bucket_market_lag" and str(row.get("side") or "").upper() == "YES":
+        score += 22.0
     if row.get("thermal_core_review_eligible"):
         score += 25.0
     if 0.01 <= price <= 0.12:
@@ -78,6 +80,10 @@ def review_verdict(row: Mapping[str, Any]) -> tuple[str, str]:
         if not row.get("yes_token_id") or not row.get("no_token_id"):
             return "shadow_only", "missing token ids"
         return "confirmed_lag_review", "printed bucket lag: review for strict live corridor"
+    if side == "YES" and label == "printed_bucket_market_lag":
+        if not row.get("yes_token_id") or not row.get("no_token_id"):
+            return "shadow_only", "missing token ids"
+        return "printed_bucket_market_lag_review", "printed bucket market lag: shadow/paper only until exit proof"
     if side == "YES" and label == "yes_ladder_hot":
         if not row.get("yes_token_id") or not row.get("no_token_id"):
             return "shadow_only", "missing token ids"

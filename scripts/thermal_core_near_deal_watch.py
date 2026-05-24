@@ -65,7 +65,7 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
         label = str(row.get("thermal_core_label") or "")
         if urgency not in {"now", "near_miss", "urgent_fix", "shadow", "normal", "tomorrow_earlier"}:
             continue
-        if label not in {"post_peak_upper_NO", "pre_peak_stall_upper_NO", "yes_ladder_hot"}:
+        if label not in {"post_peak_upper_NO", "pre_peak_stall_upper_NO", "yes_ladder_hot", "printed_bucket_market_lag"}:
             continue
         price = row.get("price")
         live_cap = row.get("live_cap")
@@ -151,6 +151,47 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                     "missing": missing,
                     "blockers": blockers,
                     "message": f"{row.get('city')} YES ladder {row.get('bucket_c')}: осталось {missing}",
+                    "source": "thermal_core_blocker_audit",
+                }
+            )
+            continue
+        if label == "printed_bucket_market_lag":
+            if blocker_group == "printed_bucket_market_lag_shadow_not_live":
+                missing = "exit proof before live"
+            elif blocker_group in {"mechanics_missing_token", "mechanics_missing_quote"}:
+                missing = "fresh tradable quote/token"
+            elif blocker_group == "stale_actual_temperature":
+                missing = "fresh actual temperature"
+            elif any(item.startswith("active_window_too_early") for item in blockers):
+                missing = "wait for peak/plateau window"
+            elif any(item.startswith("active_window_too_late") for item in blockers):
+                missing = "tomorrow: printed-bucket lag window already passed"
+            elif any(item.startswith("printed_bucket_market_lag_yes_price_above_shadow_cap") for item in blockers):
+                missing = "YES price <= 0.35"
+            else:
+                missing = blocker_group or "printed bucket lag review"
+            cards.append(
+                {
+                    "card_type": "printed_bucket_market_lag_watch",
+                    "urgency": card_urgency,
+                    "city": row.get("city"),
+                    "icao": row.get("icao"),
+                    "local_date": row.get("local_date"),
+                    "side": row.get("side"),
+                    "bucket_c": row.get("bucket_c"),
+                    "price": price,
+                    "fresh_yes_price": row.get("fresh_yes_price"),
+                    "fresh_no_price": row.get("fresh_no_price"),
+                    "polymarket_url": row.get("polymarket_url"),
+                    "corridor_reason": row.get("reason"),
+                    "quote_status": row.get("quote_status"),
+                    "quote_error": row.get("quote_error"),
+                    "token_bridge_status": row.get("token_bridge_status"),
+                    "token_bridge_error": row.get("token_bridge_error"),
+                    "score": row.get("score"),
+                    "missing": missing,
+                    "blockers": blockers,
+                    "message": f"{row.get('city')} printed bucket YES {row.get('bucket_c')}: осталось {missing}",
                     "source": "thermal_core_blocker_audit",
                 }
             )
@@ -295,6 +336,9 @@ def build_payload(
         "post_peak_near_deals": sum(1 for row in cards if str(row.get("card_type")).startswith("post_peak")),
         "pre_peak_stall_watch": sum(1 for row in cards if str(row.get("card_type")).startswith("pre_peak_stall")),
         "yes_ladder_hot_watch": sum(1 for row in cards if str(row.get("card_type")).startswith("yes_ladder_hot")),
+        "printed_bucket_market_lag_watch": sum(
+            1 for row in cards if str(row.get("card_type")).startswith("printed_bucket_market_lag")
+        ),
         "yes_lp_watch": sum(1 for row in cards if str(row.get("card_type")).startswith("yes_lp")),
     }
     return {
