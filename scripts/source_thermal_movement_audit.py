@@ -75,7 +75,10 @@ CSV_FIELDS = [
     "actual_bucket",
     "current_bucket",
     "peak_local",
+    "warm30_c_h",
     "warm60_c_h",
+    "warm120_c_h",
+    "expected_remaining_gain_c",
     "stall_h",
     "day_state",
     "temperature_phase",
@@ -402,6 +405,9 @@ def _opportunity_and_issues(
     topology_status: str,
     source_grade: str,
     source_flags: Sequence[str],
+    warm30_c_h: float | None = None,
+    warm60_c_h: float | None = None,
+    expected_remaining_gain_c: float | None = None,
 ) -> tuple[str, list[str], str]:
     issues: list[str] = []
     if not rows:
@@ -433,7 +439,16 @@ def _opportunity_and_issues(
             return "missing_confirmed_bucket_quote_scan", issues, "scan_actual_bucket_and_nearest_upper_children"
         return "missing_actual_bucket_quote_scan", issues, "scan_actual_bucket_children"
 
-    if movement_status == "slow_warm" and upper_yes is not None and upper_yes >= 0.18:
+    recent_stall = warm30_c_h is not None and warm30_c_h <= 0.8
+    hourly_stall = warm60_c_h is not None and warm60_c_h <= 1.1
+    little_model_room = expected_remaining_gain_c is not None and expected_remaining_gain_c <= 1.2
+    pre_peak_stall_setup = (
+        movement_status == "slow_warm"
+        or (movement_status in {"normal", "fast_warm"} and recent_stall and hourly_stall)
+        or (movement_status in {"normal", "slow_warm"} and recent_stall and little_model_room)
+        or (movement_status in {"normal", "slow_warm"} and hourly_stall and little_model_room)
+    )
+    if movement_status != "post_peak_or_stalling" and pre_peak_stall_setup and upper_yes is not None and upper_yes >= 0.18:
         return "pre_peak_stall_upper_NO_candidate", issues, "operator_review_pre_peak_upper_no_before_reprice"
     if movement_status == "post_peak_or_stalling" and actual_yes is not None and actual_yes <= 0.80:
         return "confirmed_bucket_lag_candidate", issues, "operator_review_yes_current_bucket"
@@ -491,6 +506,10 @@ def build_payload(
         topology_row = topology_by_date_icao.get((city_local_date, icao), {})
         topology_status = str(topology_row.get("topology_status") or "unknown")
         movement_status = _movement_status(snapshot, city_state)
+        warm30 = safe_float(snapshot.get("thermal_core_warm_rate_30m_c_h"))
+        warm60 = safe_float(snapshot.get("thermal_core_warm_rate_60m_c_h"))
+        warm120 = safe_float(snapshot.get("thermal_core_warm_rate_120m_c_h"))
+        expected_remaining_gain = safe_float(snapshot.get("thermal_core_expected_remaining_gain_c"))
         opportunity, issues, next_action = _opportunity_and_issues(
             rows=city_rows,
             actual_bucket=actual_bucket,
@@ -499,6 +518,9 @@ def build_payload(
             topology_status=topology_status,
             source_grade=source_grade,
             source_flags=source_flags,
+            warm30_c_h=warm30,
+            warm60_c_h=warm60,
+            expected_remaining_gain_c=expected_remaining_gain,
         )
         day_info = city_state.get("last_day_state_info") if isinstance(city_state.get("last_day_state_info"), Mapping) else {}
         strikes = sorted({strike for row in city_rows for strike in _strike_values(row)})
@@ -522,7 +544,10 @@ def build_payload(
             "actual_bucket": actual_bucket,
             "current_bucket": current_bucket,
             "peak_local": snapshot.get("thermal_core_peak_local"),
-            "warm60_c_h": snapshot.get("thermal_core_warm_rate_60m_c_h"),
+            "warm30_c_h": warm30,
+            "warm60_c_h": warm60,
+            "warm120_c_h": warm120,
+            "expected_remaining_gain_c": expected_remaining_gain,
             "stall_h": snapshot.get("thermal_core_post_peak_stall_h"),
             "thermal_class": snapshot.get("thermal_core_class"),
             "day_state": day_info.get("state"),
