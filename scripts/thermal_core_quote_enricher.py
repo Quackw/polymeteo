@@ -114,12 +114,24 @@ def bucket_label_matches(label: Any, bucket: Any) -> bool:
     bucket_value = safe_float(bucket)
     if bucket_value is None:
         return False
-    text = str(label or "").strip().replace("°F", "").replace("°C", "").replace(" ", "")
+    text = str(label or "").strip().lower()
+    text = (
+        text.replace("°f", "")
+        .replace("°c", "")
+        .replace("degrees", "")
+        .replace("degree", "")
+        .replace("fahrenheit", "")
+        .replace("celsius", "")
+        .replace(" ", "")
+    )
+    text = text.replace("orhigher", "+").replace("orabove", "+").replace("andhigher", "+")
     if not text:
         return False
     try:
         if text.startswith(("≥", ">=")):
             return bucket_value >= float(text.lstrip("≥>="))
+        if text.endswith("+"):
+            return bucket_value >= float(text.rstrip("+"))
         if text.startswith(("≤", "<=")):
             return bucket_value <= float(text.lstrip("≤<="))
         if "-" in text:
@@ -293,11 +305,21 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
         return False, "missing_fresh_side_price"
     if price < MIN_PRICE:
         return False, f"price_below_tick:{price:.3f}<{MIN_PRICE:.3f}"
+    candidate_side_price = safe_float(candidate.get("candidate_side_price"))
+    if candidate_side_price is None:
+        candidate_side_price = safe_float(candidate.get("price"))
+
+    def above_cap_reason(prefix: str, cap: float) -> str:
+        reason = f"{prefix}:{price:.3f}>{cap:.3f}"
+        if candidate_side_price is not None and candidate_side_price <= cap:
+            reason += f";market_repriced_before_review:{candidate_side_price:.3f}->{price:.3f}"
+        return reason
+
     if side == "NO":
         if label not in {"post_peak_upper_NO", "pre_peak_stall_upper_NO"}:
             return False, f"no_label_not_live_reviewable:{label}"
         if price > MAX_NO_REVIEW_PRICE:
-            return False, f"no_price_above_review_cap:{price:.3f}>{MAX_NO_REVIEW_PRICE:.3f}"
+            return False, above_cap_reason("no_price_above_review_cap", MAX_NO_REVIEW_PRICE)
         if label == "pre_peak_stall_upper_NO":
             return True, "fresh_pre_peak_stall_upper_no_shadow_review"
         return True, "fresh_post_peak_upper_no_review"
@@ -316,8 +338,7 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
             if price <= MAX_FAST_WARM_TOUCH_ENTRY_PRICE:
                 return True, "fresh_fast_warm_touch_exit_review"
             return False, (
-                f"yes_fast_warm_touch_price_above_cap:"
-                f"{price:.3f}>{MAX_FAST_WARM_TOUCH_ENTRY_PRICE:.3f}"
+                above_cap_reason("yes_fast_warm_touch_price_above_cap", MAX_FAST_WARM_TOUCH_ENTRY_PRICE)
             )
         if label in {"confirmed_bucket_lag", "printed_bucket_market_lag"}:
             actual_bucket = safe_float(candidate.get("actual_market_bucket"))
@@ -337,10 +358,7 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
                 if label == "printed_bucket_market_lag":
                     return True, "fresh_printed_bucket_market_lag_review"
                 return True, "fresh_confirmed_bucket_lag_review"
-            return False, (
-                f"{label}_yes_price_above_review_cap:"
-                f"{price:.3f}>{MAX_CONFIRMED_LAG_REVIEW_PRICE:.3f}"
-            )
+            return False, above_cap_reason(f"{label}_yes_price_above_review_cap", MAX_CONFIRMED_LAG_REVIEW_PRICE)
         if label == "yes_ladder_hot":
             actual_bucket = safe_float(candidate.get("actual_market_bucket"))
             current_bucket = safe_float(candidate.get("current_market_bucket"))
@@ -351,13 +369,10 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
                 return False, "yes_ladder_hot_current_bucket_below_target"
             if price <= MAX_YES_LADDER_HOT_REVIEW_PRICE:
                 return True, "fresh_yes_ladder_hot_review"
-            return False, (
-                f"yes_ladder_hot_price_above_review_cap:"
-                f"{price:.3f}>{MAX_YES_LADDER_HOT_REVIEW_PRICE:.3f}"
-            )
+            return False, above_cap_reason("yes_ladder_hot_price_above_review_cap", MAX_YES_LADDER_HOT_REVIEW_PRICE)
         # Other YES branches still require closeout proof; keep as priority shadow.
         if price > MAX_YES_REVIEW_PRICE:
-            return False, f"yes_price_above_shadow_cap:{price:.3f}>{MAX_YES_REVIEW_PRICE:.3f}"
+            return False, above_cap_reason("yes_price_above_shadow_cap", MAX_YES_REVIEW_PRICE)
         return False, f"yes_{label}_shadow_only"
     return False, f"side_not_reviewable:{side or 'missing'}"
 
@@ -418,6 +433,10 @@ async def enrich_candidates(
                 "fresh_yes_price": quote_field(quote, "best_yes_ask") or quote_field(quote, "yes_price"),
                 "fresh_no_price": quote_field(quote, "best_no_ask") or quote_field(quote, "no_price"),
                 "fresh_price": price,
+                "candidate_side_price": row.get("candidate_side_price"),
+                "candidate_yes_price": row.get("candidate_yes_price"),
+                "candidate_no_price": row.get("candidate_no_price"),
+                "candidate_market_price_timestamp_utc": row.get("candidate_market_price_timestamp_utc"),
                 "price": price if price is not None else row.get("price"),
                 "yes_probability": (
                     quote_field(quote, "best_yes_ask")
