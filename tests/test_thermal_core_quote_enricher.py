@@ -393,6 +393,61 @@ def test_runtime_live_odds_quote_matches_range_bucket(tmp_path) -> None:
     assert quote["best_no_ask"] == 0.58
 
 
+def test_runtime_live_odds_quote_matches_or_higher_bucket(tmp_path) -> None:
+    runtime_path = tmp_path / "polytrade_signals.json"
+    runtime_path.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-21T12:00:00+00:00",
+                "cities": [{"icao": "KAUS", "live_odds": {"88°F or higher": 0.18}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    quote = runtime_live_odds_quote(
+        base_candidate(icao="KAUS", bucket_c=89.0),
+        runtime_path=runtime_path,
+    )
+
+    assert quote is not None
+    assert quote["best_yes_ask"] == 0.18
+    assert quote["best_no_ask"] == 0.82
+
+
+def test_quote_enricher_marks_market_repriced_before_review() -> None:
+    async def fake_quote_fetcher(**_kwargs):
+        return {
+            "ok": True,
+            "status": "ok",
+            "yes_token_id": "yes-token",
+            "no_token_id": "no-token",
+            "best_yes_ask": 0.99,
+            "best_no_ask": 0.01,
+        }
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    side="YES",
+                    thermal_core_label="printed_bucket_market_lag",
+                    bucket_c=30,
+                    actual_market_bucket=30,
+                    current_market_bucket=30,
+                    candidate_side_price=0.24,
+                    price=0.24,
+                )
+            ],
+            quote_fetcher=fake_quote_fetcher,
+        )
+    )
+
+    assert rows[0]["thermal_core_review_eligible"] is False
+    assert "market_repriced_before_review:0.240->0.990" in rows[0]["thermal_core_review_reason"]
+    assert rows[0]["candidate_side_price"] == 0.24
+
+
 def test_live_review_ranks_reviewable_no_but_keeps_live_disabled() -> None:
     row = base_candidate(
         thermal_core_review_eligible=True,

@@ -582,6 +582,46 @@ def test_printed_bucket_market_lag_passes_shadow_corridor_only(tmp_path: Path) -
     assert "requires_exit_executor_before_live" in row["thermal_core_corridor_warnings"]
 
 
+def test_printed_bucket_market_lag_records_repriced_before_corridor(tmp_path: Path) -> None:
+    input_json = tmp_path / "review.json"
+    input_json.write_text(
+        """
+        {
+          "rows": [
+            {
+              "icao": "LFPB",
+              "city": "Paris",
+              "side": "YES",
+              "bucket_c": 31,
+              "actual_market_bucket": 31,
+              "current_market_bucket": 31,
+              "thermal_core_label": "printed_bucket_market_lag",
+              "thermal_core_live_review_verdict": "shadow_only",
+              "thermal_core_live_review_score": 82,
+              "thermal_core_class": "fast_warm+post_peak_stall",
+              "thermal_core_last_local": "14:45",
+              "thermal_core_expected_remaining_gain_c": 0.0,
+              "thermal_core_warm_rate_60m_c_h": 0.2,
+              "model_spread_c": 0.9,
+              "candidate_side_price": 0.24,
+              "fresh_yes_price": 0.99,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            }
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+
+    payload = build_payload(input_json=input_json, models_stale=False)
+
+    row = payload["rows"][0]
+    assert row["thermal_core_corridor_decision"] == "block"
+    assert "market_repriced_before_corridor:printed_bucket_market_lag:0.240->0.990" in row["thermal_core_corridor_blockers"]
+
+
 def test_pre_peak_stall_upper_no_is_shadow_corridor_not_live(tmp_path: Path) -> None:
     input_json = tmp_path / "review.json"
     input_json.write_text(

@@ -103,7 +103,54 @@ def test_generator_creates_printed_bucket_market_lag_for_cheap_printed_bucket(tm
     assert printed["strategy_code"] == "THERMAL_CORE_printed_bucket_market_lag"
     assert printed["printed_bucket_exit_required"] is True
     assert printed["hold_to_settlement_allowed"] is False
-    assert printed["thermal_core_lesson_source"] == "operator_lessons_paris_shanghai_warsaw"
+    assert printed["thermal_core_lesson_source"] == "operator_lessons_paris_shanghai_warsaw_austin_milan_helsinki"
+
+
+def test_generator_aligns_us_fahrenheit_range_bucket_for_printed_lag(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state, icao="KAUS")
+    rows = [
+        base_row(
+            city="Austin",
+            icao="KAUS",
+            timestamp_utc="2026-05-21T05:00:00Z",
+            current_temp_c=27.8,
+            day_max_c=27.8,
+            strike_c=82,
+            market_prob=0.22,
+            contract_label="82-83°F",
+        ),
+        base_row(
+            city="Austin",
+            icao="KAUS",
+            timestamp_utc="2026-05-21T06:00:00Z",
+            current_temp_c=28.33,
+            day_max_c=28.33,
+            strike_c=82,
+            market_prob=0.22,
+            contract_label="82-83°F",
+        ),
+        base_row(
+            city="Austin",
+            icao="KAUS",
+            timestamp_utc="2026-05-21T07:30:00Z",
+            current_temp_c=28.33,
+            day_max_c=28.33,
+            strike_c=82,
+            market_prob=0.22,
+            contract_label="82-83°F",
+        ),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    printed = next(row for row in candidates if row["thermal_core_label"] == "printed_bucket_market_lag")
+    assert printed["bucket_c"] == 82.0
+    assert printed["actual_market_bucket"] == 82
+    assert printed["current_market_bucket"] == 82
+    assert printed["thermal_core_raw_actual_market_bucket"] == 83
+    assert printed["thermal_core_bucket_display"] == "82-83°F"
+    assert printed["candidate_side_price"] == 0.22
 
 
 def test_generator_creates_confirmed_bucket_lag_from_lower_neighbor(tmp_path: Path) -> None:

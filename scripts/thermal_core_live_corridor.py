@@ -407,6 +407,15 @@ def opportunity_timing(price: Optional[float], *, side: str, label: str) -> tupl
     return "tradable_now", "price is inside this corridor"
 
 
+def market_repriced_blocker(row: Mapping[str, Any], price: Optional[float], cap: float, label: str) -> Optional[str]:
+    candidate_price = safe_float(row.get("candidate_side_price"))
+    if candidate_price is None or price is None:
+        return None
+    if candidate_price <= cap < price:
+        return f"market_repriced_before_corridor:{label}:{candidate_price:.3f}->{price:.3f}"
+    return None
+
+
 def base_blockers(row: Mapping[str, Any], price: Optional[float], *, model_context: Mapping[str, Any]) -> list[str]:
     blockers: list[str] = []
     if lower(row.get("quote_status")) not in {"ok", "runtime_live_odds", ""}:
@@ -517,6 +526,9 @@ def classify_row(
         )
         if price is not None and price > live_price_cap:
             blockers.append(f"no_price_above_live_cap:{price:.3f}>{live_price_cap:.3f}")
+            repriced = market_repriced_blocker(item, price, live_price_cap, "post_peak_upper_NO")
+            if repriced:
+                blockers.append(repriced)
         if score < MIN_POST_PEAK_NO_SCORE:
             blockers.append(f"score_below_live_floor:{score:.2f}<{MIN_POST_PEAK_NO_SCORE:.2f}")
         if not blockers:
@@ -560,6 +572,9 @@ def classify_row(
             blockers.append(
                 f"pre_peak_no_price_above_shadow_cap:{price:.3f}>{MAX_PRE_PEAK_STALL_SHADOW_NO_PRICE:.3f}"
             )
+            repriced = market_repriced_blocker(item, price, MAX_PRE_PEAK_STALL_SHADOW_NO_PRICE, "pre_peak_stall_upper_NO")
+            if repriced:
+                blockers.append(repriced)
         if not blockers:
             decision = "pass_shadow_corridor"
             permission = "shadow_pre_peak_stall"
@@ -577,6 +592,9 @@ def classify_row(
             blockers.append(
                 f"confirmed_lag_yes_price_above_repricing_cap:{price:.3f}>{MAX_CONFIRMED_LAG_REPRICING_YES_PRICE:.3f}"
             )
+            repriced = market_repriced_blocker(item, price, MAX_CONFIRMED_LAG_REPRICING_YES_PRICE, "confirmed_bucket_lag")
+            if repriced:
+                blockers.append(repriced)
         if not same_bucket(item.get("bucket_c"), item.get("actual_market_bucket")):
             blockers.append("confirmed_lag_actual_bucket_not_printed")
         if not same_bucket(item.get("bucket_c"), item.get("current_market_bucket")):
@@ -632,6 +650,14 @@ def classify_row(
                 f"printed_bucket_market_lag_yes_price_above_shadow_cap:"
                 f"{price:.3f}>{MAX_PRINTED_BUCKET_MARKET_LAG_SHADOW_YES_PRICE:.3f}"
             )
+            repriced = market_repriced_blocker(
+                item,
+                price,
+                MAX_PRINTED_BUCKET_MARKET_LAG_SHADOW_YES_PRICE,
+                "printed_bucket_market_lag",
+            )
+            if repriced:
+                blockers.append(repriced)
         if not same_bucket(item.get("bucket_c"), item.get("actual_market_bucket")):
             blockers.append("printed_bucket_actual_bucket_not_printed")
         if not same_bucket(item.get("bucket_c"), item.get("current_market_bucket")):
@@ -659,6 +685,9 @@ def classify_row(
             blockers.append(f"warm60_below_touch_floor:{warm60:.2f}<{MIN_FAST_WARM_RATE_C_H:.2f}")
         if price is not None and price > MAX_FAST_WARM_TOUCH_PRICE:
             blockers.append(f"fast_warm_yes_price_above_touch_cap:{price:.3f}>{MAX_FAST_WARM_TOUCH_PRICE:.3f}")
+            repriced = market_repriced_blocker(item, price, MAX_FAST_WARM_TOUCH_PRICE, "fast_warm_breakout")
+            if repriced:
+                blockers.append(repriced)
         if not blockers:
             decision = "pass_touch_exit_corridor"
             permission = "shadow_touch_exit"
@@ -677,6 +706,9 @@ def classify_row(
             blockers.append(
                 f"yes_ladder_hot_price_above_shadow_cap:{price:.3f}>{MAX_YES_LADDER_HOT_SHADOW_YES_PRICE:.3f}"
             )
+            repriced = market_repriced_blocker(item, price, MAX_YES_LADDER_HOT_SHADOW_YES_PRICE, "yes_ladder_hot")
+            if repriced:
+                blockers.append(repriced)
         if not same_bucket(item.get("bucket_c"), item.get("actual_market_bucket")):
             blockers.append("yes_ladder_hot_bucket_not_printed")
         current_bucket = safe_float(item.get("current_market_bucket"))

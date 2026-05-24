@@ -58,6 +58,10 @@ def rows(payload: Any) -> list[Mapping[str, Any]]:
     return []
 
 
+def repriced_before_corridor(blockers: Sequence[str]) -> bool:
+    return any("market_repriced_before_" in item for item in blockers)
+
+
 def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any]]:
     cards: list[Dict[str, Any]] = []
     for row in blocker_rows:
@@ -74,7 +78,9 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
         card_urgency = urgency if urgency in {"now", "near_miss", "urgent_fix"} else "watch"
         if label == "pre_peak_stall_upper_NO":
             cap = live_cap or 0.35
-            if blocker_group == "pre_peak_stall_shadow_not_live":
+            if repriced_before_corridor(blockers):
+                missing = "market already repriced before corridor"
+            elif blocker_group == "pre_peak_stall_shadow_not_live":
                 missing = "shadow closeout proof before live"
             elif blocker_group == "no_price_too_expensive":
                 missing = f"price <= {cap}"
@@ -98,6 +104,8 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                     "side": row.get("side"),
                     "bucket_c": row.get("bucket_c"),
                     "price": price,
+                    "candidate_side_price": row.get("candidate_side_price"),
+                    "candidate_market_price_timestamp_utc": row.get("candidate_market_price_timestamp_utc"),
                     "fresh_yes_price": row.get("fresh_yes_price"),
                     "fresh_no_price": row.get("fresh_no_price"),
                     "polymarket_url": row.get("polymarket_url"),
@@ -115,7 +123,9 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
             )
             continue
         if label == "yes_ladder_hot":
-            if blocker_group == "yes_ladder_hot_shadow_not_live":
+            if repriced_before_corridor(blockers):
+                missing = "market already repriced before corridor"
+            elif blocker_group == "yes_ladder_hot_shadow_not_live":
                 missing = "exit proof before live"
             elif blocker_group in {"mechanics_missing_token", "mechanics_missing_quote"}:
                 missing = "fresh tradable quote/token"
@@ -139,6 +149,8 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                     "side": row.get("side"),
                     "bucket_c": row.get("bucket_c"),
                     "price": price,
+                    "candidate_side_price": row.get("candidate_side_price"),
+                    "candidate_market_price_timestamp_utc": row.get("candidate_market_price_timestamp_utc"),
                     "fresh_yes_price": row.get("fresh_yes_price"),
                     "fresh_no_price": row.get("fresh_no_price"),
                     "polymarket_url": row.get("polymarket_url"),
@@ -156,7 +168,9 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
             )
             continue
         if label == "printed_bucket_market_lag":
-            if blocker_group == "printed_bucket_market_lag_shadow_not_live":
+            if repriced_before_corridor(blockers):
+                missing = "market already repriced before corridor"
+            elif blocker_group == "printed_bucket_market_lag_shadow_not_live":
                 missing = "exit proof before live"
             elif blocker_group in {"mechanics_missing_token", "mechanics_missing_quote"}:
                 missing = "fresh tradable quote/token"
@@ -180,6 +194,8 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                     "side": row.get("side"),
                     "bucket_c": row.get("bucket_c"),
                     "price": price,
+                    "candidate_side_price": row.get("candidate_side_price"),
+                    "candidate_market_price_timestamp_utc": row.get("candidate_market_price_timestamp_utc"),
                     "fresh_yes_price": row.get("fresh_yes_price"),
                     "fresh_no_price": row.get("fresh_no_price"),
                     "polymarket_url": row.get("polymarket_url"),
@@ -196,7 +212,9 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                 }
             )
             continue
-        if urgency == "now":
+        if repriced_before_corridor(blockers):
+            missing = "market already repriced before corridor"
+        elif urgency == "now":
             missing = "manual/live guard review"
         elif blocker_group == "no_price_too_expensive":
             missing = f"price <= {live_cap}"
@@ -232,6 +250,8 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                 "side": row.get("side"),
                 "bucket_c": row.get("bucket_c"),
                 "price": price,
+                "candidate_side_price": row.get("candidate_side_price"),
+                "candidate_market_price_timestamp_utc": row.get("candidate_market_price_timestamp_utc"),
                 "fresh_yes_price": row.get("fresh_yes_price"),
                 "fresh_no_price": row.get("fresh_no_price"),
                 "polymarket_url": row.get("polymarket_url"),

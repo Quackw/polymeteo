@@ -215,6 +215,8 @@ def audit_rows(corridor_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any
                 "polymarket_url": row.get("polymarket_url"),
                 "fresh_yes_price": row.get("fresh_yes_price"),
                 "fresh_no_price": row.get("fresh_no_price"),
+                "candidate_side_price": row.get("candidate_side_price"),
+                "candidate_market_price_timestamp_utc": row.get("candidate_market_price_timestamp_utc"),
                 "quote_status": row.get("quote_status"),
                 "quote_error": row.get("quote_error"),
                 "token_bridge_status": row.get("token_bridge_status"),

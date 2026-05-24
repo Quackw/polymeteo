@@ -94,6 +94,93 @@ def yes_price(row: Mapping[str, Any]) -> Optional[float]:
     return None
 
 
+def bucket_label_values(row: Mapping[str, Any]) -> list[Any]:
+    return [
+        row.get("contract_label"),
+        row.get("market_label"),
+        row.get("outcome_label"),
+        row.get("label"),
+        row.get("question"),
+        row.get("slug"),
+    ]
+
+
+def bucket_label_matches(label: Any, bucket: Any) -> bool:
+    bucket_value = safe_float(bucket)
+    if bucket_value is None:
+        return False
+    text = str(label or "").strip().lower()
+    if not text:
+        return False
+    text = (
+        text.replace("°f", "")
+        .replace("°c", "")
+        .replace("degrees", "")
+        .replace("degree", "")
+        .replace("fahrenheit", "")
+        .replace("celsius", "")
+        .replace(" ", "")
+    )
+    text = text.replace("orhigher", "+").replace("orabove", "+").replace("andhigher", "+")
+    try:
+        if text.startswith(("≥", ">=")):
+            return bucket_value >= float(text.lstrip("≥>="))
+        if text.endswith("+"):
+            return bucket_value >= float(text.rstrip("+"))
+        if text.startswith(("≤", "<=")):
+            return bucket_value <= float(text.lstrip("≤<="))
+        if "-" in text:
+            low, high = text.split("-", 1)
+            return float(low) <= bucket_value <= float(high)
+        return round(float(text)) == round(bucket_value)
+    except (TypeError, ValueError):
+        return False
+
+
+def align_bucket_to_market_rows(bucket: Optional[int], rows: Sequence[Mapping[str, Any]]) -> Optional[int]:
+    if bucket is None:
+        return None
+    matches: list[tuple[int, Mapping[str, Any]]] = []
+    for row in rows:
+        strike = safe_float(row.get("strike_c"))
+        if strike is None:
+            continue
+        strike_bucket = int(round(strike))
+        labels = [label for label in bucket_label_values(row) if label]
+        if labels:
+            if any(bucket_label_matches(label, bucket) for label in labels):
+                matches.append((strike_bucket, row))
+        elif strike_bucket == bucket:
+            matches.append((strike_bucket, row))
+    if not matches:
+        return bucket
+    exact = [strike for strike, _row in matches if strike == bucket]
+    if exact:
+        return exact[0]
+    lower_or_equal = [strike for strike, _row in matches if strike <= bucket]
+    if lower_or_equal:
+        return max(lower_or_equal)
+    return matches[0][0]
+
+
+def display_bucket(bucket: Any, unit: str, rows: Sequence[Mapping[str, Any]] = ()) -> str:
+    bucket_value = safe_float(bucket)
+    for row in rows:
+        strike = safe_float(row.get("strike_c"))
+        if strike is None or bucket_value is None or int(round(strike)) != int(round(bucket_value)):
+            continue
+        for label in bucket_label_values(row):
+            text = str(label or "").strip()
+            if text and bucket_label_matches(text, bucket_value):
+                lower_text = text.lower()
+                if any(token in lower_text for token in ("°", "f", "c", "-", "≥", ">=", "≤", "<=", "+", "higher", "above")):
+                    return text
+                return f"{text}{unit}"
+    if bucket_value is None:
+        return f"?{unit}"
+    return f"{bucket_value:g}{unit}"
+
+
 def market_edge_pp(row: Mapping[str, Any], side: str) -> Optional[float]:
     edge = safe_float(row.get("edge_pct"))
     if edge is None:
@@ -207,6 +294,13 @@ def candidate_common(
 ) -> Dict[str, Any]:
     unit = infer_market_unit(icao, bucket)
     no_price = round(1.0 - yes, 6)
+    actual_market_bucket = snapshot.get("thermal_core_actual_market_bucket")
+    if actual_market_bucket is None:
+        actual_market_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_day_max_c")), unit)
+    current_market_bucket = snapshot.get("thermal_core_current_market_bucket")
+    if current_market_bucket is None:
+        current_market_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_current_c")), unit)
+    candidate_side_price = no_price if side == "NO" else round(yes, 6)
     return {
         "icao": icao,
         "city": city or icao,
@@ -214,8 +308,8 @@ def candidate_common(
         "bucket_c": bucket,
         "bucket_unit": unit,
         "market_unit": unit,
-        "actual_market_bucket": market_bucket_for_c(safe_float(snapshot.get("thermal_core_day_max_c")), unit),
-        "current_market_bucket": market_bucket_for_c(safe_float(snapshot.get("thermal_core_current_c")), unit),
+        "actual_market_bucket": actual_market_bucket,
+        "current_market_bucket": current_market_bucket,
         "side": side,
         "operator_action": f"THERMAL CORE {label}",
         "confidence": confidence,
@@ -227,7 +321,12 @@ def candidate_common(
         "regime": snapshot.get("thermal_core_class"),
         "yes_probability": round(yes, 6),
         "no_price": no_price,
-        "price": no_price if side == "NO" else round(yes, 6),
+        "price": candidate_side_price,
+        "candidate_yes_price": round(yes, 6),
+        "candidate_no_price": no_price,
+        "candidate_side_price": candidate_side_price,
+        "candidate_market_price_timestamp_utc": source_row.get("timestamp_utc") or source_row.get("generated_at_utc"),
+        "candidate_contract_label": source_row.get("contract_label"),
         "edge_pct": market_edge_pp(source_row, side),
         "city_status": "thermal_core_candidate",
         "trust_level": "medium",
@@ -251,6 +350,8 @@ def candidate_common(
         "thermal_core_fresh_for_live": snapshot.get("thermal_core_fresh_for_live"),
         "thermal_core_city_passport_status": snapshot.get("thermal_core_city_passport_status"),
         "thermal_core_day_max_c": snapshot.get("thermal_core_day_max_c"),
+        "thermal_core_raw_actual_market_bucket": snapshot.get("thermal_core_raw_actual_market_bucket"),
+        "thermal_core_raw_current_market_bucket": snapshot.get("thermal_core_raw_current_market_bucket"),
         "thermal_core_peak_local": snapshot.get("thermal_core_peak_local"),
         "thermal_core_peak_hour": snapshot.get("thermal_core_peak_hour"),
         "thermal_core_post_peak_stall_h": snapshot.get("thermal_core_post_peak_stall_h"),
@@ -454,8 +555,15 @@ def build_city_candidates(
         ]
 
     unit = infer_market_unit(icao, next((row.get("strike_c") for row in market_rows), None))
-    actual_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_day_max_c")), unit)
-    current_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_current_c")), unit)
+    raw_actual_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_day_max_c")), unit)
+    raw_current_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_current_c")), unit)
+    actual_bucket = align_bucket_to_market_rows(raw_actual_bucket, market_rows)
+    current_bucket = align_bucket_to_market_rows(raw_current_bucket, market_rows)
+    snapshot = dict(snapshot)
+    snapshot["thermal_core_raw_actual_market_bucket"] = raw_actual_bucket
+    snapshot["thermal_core_raw_current_market_bucket"] = raw_current_bucket
+    snapshot["thermal_core_actual_market_bucket"] = actual_bucket
+    snapshot["thermal_core_current_market_bucket"] = current_bucket
     thermal_class = str(snapshot.get("thermal_core_class") or "")
     warm60 = safe_float(snapshot.get("thermal_core_warm_rate_60m_c_h")) or 0.0
     pre_peak_stall = pre_peak_stall_setup(snapshot)
@@ -605,7 +713,7 @@ def build_city_candidates(
                     source_row=row,
                     label="printed_bucket_market_lag",
                     reason=(
-                        f"thermal core: printed bucket {strike_bucket}{unit} is still cheap at "
+                        f"thermal core: printed bucket {display_bucket(strike_bucket, unit, market_rows)} is still cheap at "
                         f"YES={yes:.3f}; this is the Paris/Shanghai/Warsaw market-lag setup"
                     ),
                     priority_score=(PRINTED_BUCKET_MARKET_LAG_MAX_ENTRY_YES - yes) * 120.0
@@ -618,7 +726,8 @@ def build_city_candidates(
                     "printed_bucket_exit_required": True,
                     "printed_bucket_trade_mode": "market_lag_repricing",
                     "hold_to_settlement_allowed": False,
-                    "thermal_core_lesson_source": "operator_lessons_paris_shanghai_warsaw",
+                    "thermal_core_lesson_source": "operator_lessons_paris_shanghai_warsaw_austin_milan_helsinki",
+                    "thermal_core_bucket_display": display_bucket(strike_bucket, unit, market_rows),
                 }
             )
 
