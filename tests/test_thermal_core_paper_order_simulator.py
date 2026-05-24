@@ -69,6 +69,40 @@ def write_corridor(path: Path) -> None:
                 "thermal_core_corridor_score": 72,
                 "thermal_core_label": "pre_peak_stall_upper_NO",
             },
+            {
+                "actual_market_bucket": 20,
+                "bucket_c": 20,
+                "city": "Seoul",
+                "fresh_yes_price": 0.18,
+                "icao": "RKSI",
+                "local_date": "2026-05-22",
+                "market_unit": "C",
+                "yes_token_id": "confirmed-yes-token",
+                "side": "YES",
+                "thermal_core_corridor_decision": "pass_shadow_corridor",
+                "thermal_core_corridor_permission": "shadow_repricing_exit_candidate",
+                "thermal_core_corridor_price": 0.18,
+                "thermal_core_corridor_reason": "confirmed lag repricing shadow",
+                "thermal_core_corridor_score": 65,
+                "thermal_core_label": "confirmed_bucket_lag",
+            },
+            {
+                "actual_market_bucket": 29,
+                "bucket_c": 30,
+                "city": "Madrid",
+                "fresh_yes_price": 0.07,
+                "icao": "LEMD",
+                "local_date": "2026-05-22",
+                "market_unit": "C",
+                "yes_token_id": "fast-warm-yes-token",
+                "side": "YES",
+                "thermal_core_corridor_decision": "pass_touch_exit_corridor",
+                "thermal_core_corridor_permission": "shadow_touch_exit",
+                "thermal_core_corridor_price": 0.07,
+                "thermal_core_corridor_reason": "fast warm touch exit shadow",
+                "thermal_core_corridor_score": 77,
+                "thermal_core_label": "fast_warm_breakout",
+            },
         ],
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -92,17 +126,19 @@ def test_simulator_creates_paper_order_for_live_pass_and_journals_all_rows(tmp_p
         append=False,
     )
 
-    assert payload["summary"]["source_rows"] == 3
+    assert payload["summary"]["source_rows"] == 5
     assert payload["summary"]["would_place_live_if_enabled"] == 1
-    assert payload["summary"]["simulated_orders_new"] == 2
-    assert payload["summary"]["promotion_required_before_live"] == 1
-    assert payload["summary"]["journal_rows_appended"] == 3
+    assert payload["summary"]["simulated_orders_new"] == 4
+    assert payload["summary"]["promotion_required_before_live"] == 3
+    assert payload["summary"]["journal_rows_appended"] == 5
     assert payload["simulated_orders"][0]["side"] == "NO"
     assert payload["simulated_orders"][0]["icao"] == "LFPB"
     assert payload["simulated_orders"][1]["icao"] == "LEMD"
     assert payload["simulated_orders"][1]["paper_trade_mode"] == "pre_peak_stall_shadow_probe"
     assert payload["simulated_orders"][1]["would_place_live_if_enabled"] is False
     assert payload["simulated_orders"][1]["promotion_required_before_live"] is True
+    assert payload["simulated_orders"][2]["paper_trade_mode"] == "confirmed_lag_repricing_shadow_probe"
+    assert payload["simulated_orders"][3]["paper_trade_mode"] == "fast_warm_touch_exit_shadow_probe"
     assert payload["simulated_orders"][0]["real_polymarket_order_sent"] is False
     assert payload["all_current_rows"][1]["decision"] == "block"
 
@@ -156,7 +192,7 @@ def test_simulator_deduplicates_orders_but_keeps_throttled_journal_state(tmp_pat
     )
 
     assert second["summary"]["simulated_orders_new"] == 0
-    assert second["summary"]["simulated_orders_duplicate"] == 2
+    assert second["summary"]["simulated_orders_duplicate"] == 4
     assert second["summary"]["journal_rows_appended"] == 0
 
 
@@ -190,12 +226,55 @@ def test_simulator_adds_no_trade_journal_rows_for_runtime_city_coverage(tmp_path
         generated_at_utc="2026-05-22T12:00:00+00:00",
     )
 
-    assert payload["summary"]["source_rows"] == 3
+    assert payload["summary"]["source_rows"] == 5
     assert payload["summary"]["source_audit_rows"] == 2
     assert payload["summary"]["coverage_rows_added"] == 1
     assert payload["summary"]["runtime_city_count"] == 2
-    assert payload["summary"]["covered_city_count"] == 4
+    assert payload["summary"]["covered_city_count"] == 5
     assert payload["summary"]["missing_city_count"] == 0
     no_trade = [row for row in payload["all_current_rows"] if row["icao"] == "LLBG"][0]
     assert no_trade["decision"] == "no_core_candidate"
     assert no_trade["permission"] == "no_trade"
+
+
+def test_simulator_records_shadow_hypothetical_when_review_path_is_not_promoted(tmp_path: Path) -> None:
+    corridor = tmp_path / "corridor.json"
+    corridor.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "actual_market_bucket": 20,
+                        "bucket_c": 20,
+                        "city": "Seoul",
+                        "fresh_yes_price": 0.18,
+                        "icao": "RKSI",
+                        "local_date": "2026-05-22",
+                        "market_unit": "C",
+                        "side": "YES",
+                        "thermal_core_corridor_blockers": ["review_verdict_not_confirmed_lag:shadow_only"],
+                        "thermal_core_corridor_decision": "block",
+                        "thermal_core_corridor_permission": "blocked",
+                        "thermal_core_corridor_price": 0.18,
+                        "thermal_core_corridor_reason": "review not promoted",
+                        "thermal_core_corridor_score": 61,
+                        "thermal_core_label": "confirmed_bucket_lag",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        input_json=corridor,
+        source_audit_json=tmp_path / "missing_source_audit.json",
+        generated_at_utc="2026-05-22T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["simulated_orders_new"] == 1
+    order = payload["simulated_orders"][0]
+    assert order["hypothetical_shadow_entry"] is True
+    assert order["would_place_live_if_enabled"] is False
+    assert order["paper_trade_mode"] == "confirmed_lag_repricing_hypothetical_shadow_probe"

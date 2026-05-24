@@ -32,6 +32,7 @@ OUTPUT_MD = ANALYSIS_DIR / "thermal_core_blocker_audit.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_blocker_audit.csv"
 
 POST_PEAK_NO_LIVE_CAP = 0.22
+A_PLUS_POST_PEAK_NO_LIVE_CAP = 0.30
 NEAR_MISS_NO_CAP = 0.35
 
 
@@ -183,7 +184,13 @@ def audit_rows(corridor_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any
                 "side": str(row.get("side") or "").strip().upper(),
                 "bucket_c": row.get("bucket_c"),
                 "price": price,
-                "live_cap": POST_PEAK_NO_LIVE_CAP if row.get("thermal_core_label") == "post_peak_upper_NO" else None,
+                "live_cap": (
+                    row.get("thermal_core_live_price_cap")
+                    if row.get("thermal_core_label") == "post_peak_upper_NO"
+                    else None
+                )
+                or (POST_PEAK_NO_LIVE_CAP if row.get("thermal_core_label") == "post_peak_upper_NO" else None),
+                "live_cap_tier": row.get("thermal_core_live_price_cap_tier"),
                 "score": row.get("thermal_core_corridor_score") or row.get("thermal_core_live_review_score"),
                 "opportunity_timing": row.get("opportunity_timing"),
                 "corridor_decision": row.get("thermal_core_corridor_decision"),

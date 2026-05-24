@@ -37,12 +37,15 @@ STATION_ALIASES = {
 }
 
 MIN_PRICE = 0.01
-MAX_NO_LIVE_PRICE = 0.22
+BASE_MAX_NO_LIVE_PRICE = 0.22
+A_PLUS_MAX_NO_LIVE_PRICE = 0.30
+MAX_NO_LIVE_PRICE = BASE_MAX_NO_LIVE_PRICE
 MAX_CONFIRMED_LAG_REPRICING_YES_PRICE = 0.35
 MAX_PRE_PEAK_STALL_SHADOW_NO_PRICE = 0.35
 MAX_CONFIRMED_LAG_SHADOW_YES_PRICE = 0.40
 MAX_FAST_WARM_TOUCH_PRICE = 0.12
 MIN_POST_PEAK_NO_SCORE = 45.0
+MIN_POST_PEAK_A_PLUS_NO_SCORE = 80.0
 MIN_POST_PEAK_NO_LOCAL_HOUR = 12.0
 MIN_US_F_POST_PEAK_NO_LOCAL_HOUR = 13.0
 MIN_POST_PEAK_STALL_H = 0.5
@@ -225,6 +228,50 @@ def model_spread_gate_blockers(model_context: Mapping[str, Any]) -> tuple[list[s
     return blockers, warnings
 
 
+def post_peak_no_live_price_cap(
+    row: Mapping[str, Any],
+    *,
+    score: float,
+    model_context: Mapping[str, Any],
+    blockers_before_price: Sequence[str],
+) -> tuple[float, str]:
+    """Return the live price cap for post-peak NO.
+
+    The wider cap is intentionally narrow: it only applies after the normal
+    source, time, token, post-peak/stall, and model gates are already clean.
+    """
+
+    blockers = [str(item) for item in blockers_before_price]
+    hard_prefixes = (
+        "actual_temp_stale_for_live",
+        "active_window_",
+        "city_passport_degraded",
+        "model_spread_",
+        "post_peak_",
+        "quote_",
+        "review_verdict_",
+    )
+    hard_exact = {
+        "missing_side_price",
+        "missing_side_token_id",
+        "thermal_source_conflict",
+        "quote_unavailable",
+        "missing_fresh_side_price",
+    }
+    if score < MIN_POST_PEAK_A_PLUS_NO_SCORE:
+        return BASE_MAX_NO_LIVE_PRICE, "base_score"
+    if any(item in hard_exact or item.startswith(hard_prefixes) for item in blockers):
+        return BASE_MAX_NO_LIVE_PRICE, "base_gate_not_clean"
+    if lower(row.get("thermal_core_city_passport_status")) == "degraded_actual_bucket_required":
+        return BASE_MAX_NO_LIVE_PRICE, "base_city_degraded"
+    if lower(row.get("thermal_core_freshness_status")) == "stale_for_live":
+        return BASE_MAX_NO_LIVE_PRICE, "base_stale_actual"
+    spread = safe_float(model_context.get("model_spread_c"), safe_float(row.get("model_spread_c")))
+    if spread is None or spread >= MAX_LIVE_MODEL_SPREAD_C:
+        return BASE_MAX_NO_LIVE_PRICE, "base_model_spread"
+    return A_PLUS_MAX_NO_LIVE_PRICE, "a_plus_clean_post_peak"
+
+
 def same_bucket(left: Any, right: Any) -> bool:
     left_value = safe_float(left)
     right_value = safe_float(right)
@@ -335,7 +382,7 @@ def opportunity_timing(price: Optional[float], *, side: str, label: str) -> tupl
         return "quote_missing", "side price is missing"
     if price < MIN_PRICE:
         return "missed_repricing_too_late", "market already repriced below tradable floor"
-    if label == "post_peak_upper_NO" and side == "NO" and price > MAX_NO_LIVE_PRICE:
+    if label == "post_peak_upper_NO" and side == "NO" and price > BASE_MAX_NO_LIVE_PRICE:
         return "too_expensive_now", "NO is still above live cap"
     if label == "pre_peak_stall_upper_NO" and side == "NO" and price > MAX_PRE_PEAK_STALL_SHADOW_NO_PRICE:
         return "too_expensive_now", "pre-peak stall NO is above shadow cap"
@@ -442,14 +489,23 @@ def classify_row(
             blockers.append(f"review_verdict_not_operator_review:{verdict or 'missing'}")
         if not has_token_for_side(item, side):
             blockers.append("missing_side_token_id")
-        if price is not None and price > MAX_NO_LIVE_PRICE:
-            blockers.append(f"no_price_above_live_cap:{price:.3f}>{MAX_NO_LIVE_PRICE:.3f}")
+        live_price_cap, live_price_cap_tier = post_peak_no_live_price_cap(
+            item,
+            score=score,
+            model_context=resolved_model_context,
+            blockers_before_price=blockers,
+        )
+        if price is not None and price > live_price_cap:
+            blockers.append(f"no_price_above_live_cap:{price:.3f}>{live_price_cap:.3f}")
         if score < MIN_POST_PEAK_NO_SCORE:
             blockers.append(f"score_below_live_floor:{score:.2f}<{MIN_POST_PEAK_NO_SCORE:.2f}")
         if not blockers:
             decision = "pass_live_corridor"
             permission = "live_micro_candidate"
             reason = "post-peak/stall upper bucket NO is cheap enough and source/quote checks pass"
+            if timing_status == "too_expensive_now" and price is not None and price <= live_price_cap:
+                timing_status = "tradable_now"
+                timing_reason = "price is inside A+ post-peak NO corridor"
         elif (
             price is not None
             and MIN_PRICE <= price <= 0.35
@@ -471,6 +527,8 @@ def classify_row(
             decision = "near_miss"
             permission = "operator_review"
             reason = "post_peak_upper_NO is close, but at least one live cap failed"
+        item["thermal_core_live_price_cap"] = live_price_cap
+        item["thermal_core_live_price_cap_tier"] = live_price_cap_tier
 
     elif label == "pre_peak_stall_upper_NO" and side == "NO":
         blockers.extend(window_blockers)
@@ -749,6 +807,9 @@ def build_payload(
         "policy": {
             "min_price": MIN_PRICE,
             "max_no_live_price": MAX_NO_LIVE_PRICE,
+            "base_max_no_live_price": BASE_MAX_NO_LIVE_PRICE,
+            "a_plus_max_no_live_price": A_PLUS_MAX_NO_LIVE_PRICE,
+            "min_post_peak_a_plus_no_score": MIN_POST_PEAK_A_PLUS_NO_SCORE,
             "max_confirmed_lag_repricing_yes_price": MAX_CONFIRMED_LAG_REPRICING_YES_PRICE,
             "max_confirmed_lag_shadow_yes_price": MAX_CONFIRMED_LAG_SHADOW_YES_PRICE,
             "max_fast_warm_touch_price": MAX_FAST_WARM_TOUCH_PRICE,

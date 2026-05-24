@@ -145,3 +145,45 @@ def test_builds_pre_peak_stall_shadow_watch_card(tmp_path):
     assert payload["summary"]["pre_peak_stall_watch"] == 1
     assert payload["rows"][0]["card_type"] == "pre_peak_stall_upper_NO_watch"
     assert payload["rows"][0]["missing"] == "shadow closeout proof before live"
+
+
+def test_builds_waiting_window_card_for_normal_post_peak_blocker(tmp_path):
+    blocker = tmp_path / "blocker.json"
+    readiness = tmp_path / "readiness.json"
+    yes_lp = tmp_path / "yes_lp.json"
+    yes_lp_exit = tmp_path / "yes_lp_exit.json"
+    write_json(
+        blocker,
+        {
+            "rows": [
+                {
+                    "urgency": "normal",
+                    "thermal_core_label": "post_peak_upper_NO",
+                    "blocker_group": "other_blocker",
+                    "city": "Atlanta",
+                    "icao": "KATL",
+                    "local_date": "2026-05-24",
+                    "side": "NO",
+                    "bucket_c": 88,
+                    "price": 0.18,
+                    "score": 86,
+                    "blockers": ["active_window_too_early:post_peak_upper_NO:11.50<17.00"],
+                }
+            ]
+        },
+    )
+    write_json(readiness, {"rows": []})
+    write_json(yes_lp, {"rows": []})
+    write_json(yes_lp_exit, {"rows": []})
+
+    payload = build_payload(
+        blocker_json=blocker,
+        readiness_json=readiness,
+        yes_lp_json=yes_lp,
+        yes_lp_exit_json=yes_lp_exit,
+        generated_at_utc="2026-05-24T10:00:00+00:00",
+    )
+
+    assert payload["summary"]["cards"] == 1
+    assert payload["rows"][0]["urgency"] == "watch"
+    assert payload["rows"][0]["missing"] == "wait for post-peak review window"

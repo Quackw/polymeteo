@@ -66,6 +66,103 @@ def test_post_peak_upper_no_can_pass_read_only_live_corridor(tmp_path: Path) -> 
     assert payload["rows"][0]["model_spread_gate_status"] == "pass"
 
 
+def test_a_plus_post_peak_upper_no_can_use_wider_live_price_cap(tmp_path: Path) -> None:
+    input_json = tmp_path / "review.json"
+    input_json.write_text(
+        """
+        {
+          "rows": [
+            {
+              "icao": "LFPB",
+              "city": "Paris",
+              "side": "NO",
+              "bucket_c": 25,
+              "thermal_core_label": "post_peak_upper_NO",
+              "thermal_core_live_review_verdict": "operator_review",
+              "thermal_core_live_review_score": 88,
+              "thermal_core_class": "slow_warm+post_peak_stall",
+              "thermal_core_last_local": "18:10",
+              "thermal_core_peak_hour": 16.0,
+              "thermal_core_post_peak_stall_h": 0.75,
+              "model_spread_c": 0.7,
+              "fresh_no_price": 0.29,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            }
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+
+    payload = build_payload(input_json=input_json, generated_at_utc="2026-05-21T12:00:00+00:00")
+
+    assert payload["summary"]["pass_live_corridor"] == 1
+    row0 = payload["rows"][0]
+    assert row0["thermal_core_live_price_cap"] == 0.3
+    assert row0["thermal_core_live_price_cap_tier"] == "a_plus_clean_post_peak"
+    assert row0["opportunity_timing"] == "tradable_now"
+
+
+def test_wider_live_price_cap_requires_a_plus_score_and_clean_model_spread(tmp_path: Path) -> None:
+    input_json = tmp_path / "review.json"
+    input_json.write_text(
+        """
+        {
+          "rows": [
+            {
+              "icao": "LFPB",
+              "city": "Paris",
+              "side": "NO",
+              "bucket_c": 25,
+              "thermal_core_label": "post_peak_upper_NO",
+              "thermal_core_live_review_verdict": "operator_review",
+              "thermal_core_live_review_score": 72,
+              "thermal_core_class": "slow_warm+post_peak_stall",
+              "thermal_core_last_local": "18:10",
+              "thermal_core_peak_hour": 16.0,
+              "thermal_core_post_peak_stall_h": 0.75,
+              "model_spread_c": 0.7,
+              "fresh_no_price": 0.29,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            },
+            {
+              "icao": "LEMD",
+              "city": "Madrid",
+              "side": "NO",
+              "bucket_c": 33,
+              "thermal_core_label": "post_peak_upper_NO",
+              "thermal_core_live_review_verdict": "operator_review",
+              "thermal_core_live_review_score": 90,
+              "thermal_core_class": "slow_warm+post_peak_stall",
+              "thermal_core_last_local": "18:10",
+              "thermal_core_peak_hour": 16.0,
+              "thermal_core_post_peak_stall_h": 0.75,
+              "model_spread_c": 3.1,
+              "fresh_no_price": 0.29,
+              "quote_status": "ok",
+              "yes_token_id": "yes-token",
+              "no_token_id": "no-token"
+            }
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+
+    payload = build_payload(input_json=input_json, generated_at_utc="2026-05-21T12:00:00+00:00")
+
+    assert payload["summary"]["pass_live_corridor"] == 0
+    by_city = {row["city"]: row for row in payload["rows"]}
+    assert by_city["Paris"]["thermal_core_live_price_cap"] == 0.22
+    assert "no_price_above_live_cap:0.290>0.220" in by_city["Paris"]["thermal_core_corridor_blockers"]
+    assert by_city["Madrid"]["thermal_core_live_price_cap"] == 0.22
+    assert any(item.startswith("model_spread_too_wide") for item in by_city["Madrid"]["thermal_core_corridor_blockers"])
+
+
 def test_post_peak_upper_no_blocks_before_city_post_peak_window(tmp_path: Path) -> None:
     input_json = tmp_path / "review.json"
     active_window_json = tmp_path / "active_windows.json"

@@ -63,15 +63,15 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
     for row in blocker_rows:
         urgency = str(row.get("urgency") or "")
         label = str(row.get("thermal_core_label") or "")
-        if urgency not in {"now", "near_miss", "urgent_fix", "shadow"}:
+        if urgency not in {"now", "near_miss", "urgent_fix", "shadow", "normal", "tomorrow_earlier"}:
             continue
         if label not in {"post_peak_upper_NO", "pre_peak_stall_upper_NO"}:
-            continue
-        if label == "post_peak_upper_NO" and urgency == "shadow":
             continue
         price = row.get("price")
         live_cap = row.get("live_cap")
         blocker_group = str(row.get("blocker_group") or "")
+        blockers = [str(item) for item in (row.get("blockers") or [])]
+        card_urgency = urgency if urgency in {"now", "near_miss", "urgent_fix"} else "watch"
         if label == "pre_peak_stall_upper_NO":
             cap = live_cap or 0.35
             if blocker_group == "pre_peak_stall_shadow_not_live":
@@ -80,12 +80,18 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                 missing = f"price <= {cap}"
             elif blocker_group in {"mechanics_missing_token", "mechanics_missing_quote"}:
                 missing = "fresh tradable quote/token"
+            elif any(item.startswith("active_window_too_early") for item in blockers):
+                missing = "wait for active warm window"
+            elif any(item.startswith("active_window_too_late") for item in blockers):
+                missing = "tomorrow: active window already passed"
+            elif any(item.startswith("review_verdict_not_pre_peak_stall") for item in blockers):
+                missing = "pre-peak stall review path"
             else:
                 missing = blocker_group or "shadow review"
             cards.append(
                 {
                     "card_type": "pre_peak_stall_upper_NO_watch",
-                    "urgency": "watch" if urgency == "shadow" else urgency,
+                    "urgency": card_urgency,
                     "city": row.get("city"),
                     "icao": row.get("icao"),
                     "local_date": row.get("local_date"),
@@ -102,6 +108,7 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                     "token_bridge_error": row.get("token_bridge_error"),
                     "score": row.get("score"),
                     "missing": missing,
+                    "blockers": blockers,
                     "message": f"{row.get('city')} early NO {row.get('bucket_c')}: осталось {missing}",
                     "source": "thermal_core_blocker_audit",
                 }
@@ -115,12 +122,28 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
             missing = "fresh tradable quote/token"
         elif blocker_group == "stale_actual_temperature":
             missing = "fresh actual temperature"
+        elif any(item.startswith("active_window_too_early") for item in blockers):
+            missing = "wait for post-peak review window"
+        elif any(item.startswith("active_window_too_late") for item in blockers):
+            missing = "tomorrow: post-peak window already passed"
+        elif any(item.startswith("post_peak_too_early_local") for item in blockers):
+            missing = "wait for local afternoon"
+        elif any(item.startswith("post_peak_stall_too_short") for item in blockers):
+            missing = "longer confirmed plateau/stall"
+        elif any(item.startswith("post_peak_stall_not_confirmed") for item in blockers):
+            missing = "confirmed post-peak stall"
+        elif any(item.startswith("model_spread_") for item in blockers):
+            missing = "model spread pass"
+        elif any(item.startswith("review_verdict_not_operator_review") for item in blockers):
+            missing = "operator review path"
+        elif blocker_group == "missed_repricing_too_late":
+            missing = "tomorrow: market already repriced"
         else:
             missing = blocker_group or "operator review"
         cards.append(
             {
                 "card_type": "post_peak_upper_NO_near_deal",
-                "urgency": urgency,
+                "urgency": card_urgency,
                 "city": row.get("city"),
                 "icao": row.get("icao"),
                 "local_date": row.get("local_date"),
@@ -137,6 +160,7 @@ def blocker_cards(blocker_rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, A
                 "token_bridge_error": row.get("token_bridge_error"),
                 "score": row.get("score"),
                 "missing": missing,
+                "blockers": blockers,
                 "message": f"{row.get('city')} NO {row.get('bucket_c')}: осталось {missing}",
                 "source": "thermal_core_blocker_audit",
             }

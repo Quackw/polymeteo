@@ -37,19 +37,48 @@ PAPER_STATE_JSON = data_file("thermal_core_paper_order_simulator_state.json")
 
 DEFAULT_STAKE_USD = 1.0
 MIN_SHARES = 5.0
+MIN_PAPER_PRICE = 0.01
 DEFAULT_JOURNAL_MIN_INTERVAL_MIN = 15.0
+HYPOTHETICAL_SHADOW_PRICE_CAPS = {
+    "pre_peak_stall_upper_NO": 0.55,
+    "confirmed_bucket_lag": 0.40,
+    "fast_warm_breakout": 0.12,
+}
+HARD_HYPOTHETICAL_BLOCKERS = {
+    "thermal_source_conflict",
+    "city_passport_degraded_actual_bucket_required",
+}
+HARD_HYPOTHETICAL_BLOCKER_PREFIXES = (
+    "actual_temp_stale_for_live",
+    "active_window_too_late",
+    "price_below_tick",
+)
 PAPER_ORDER_RULES = {
     "post_peak_upper_NO": {
-        "decision": "pass_live_corridor",
-        "permission": "live_micro_candidate",
+        "decisions": {"pass_live_corridor"},
+        "permissions": {"live_micro_candidate"},
         "paper_trade_mode": "live_rehearsal",
         "would_place_live_if_enabled": True,
         "promotion_required_before_live": False,
     },
     "pre_peak_stall_upper_NO": {
-        "decision": "pass_shadow_corridor",
-        "permission": "shadow_pre_peak_stall",
+        "decisions": {"pass_shadow_corridor"},
+        "permissions": {"shadow_pre_peak_stall"},
         "paper_trade_mode": "pre_peak_stall_shadow_probe",
+        "would_place_live_if_enabled": False,
+        "promotion_required_before_live": True,
+    },
+    "confirmed_bucket_lag": {
+        "decisions": {"pass_shadow_corridor"},
+        "permissions": {"shadow_repricing_exit_candidate", "shadow_priority"},
+        "paper_trade_mode": "confirmed_lag_repricing_shadow_probe",
+        "would_place_live_if_enabled": False,
+        "promotion_required_before_live": True,
+    },
+    "fast_warm_breakout": {
+        "decisions": {"pass_touch_exit_corridor"},
+        "permissions": {"shadow_touch_exit"},
+        "paper_trade_mode": "fast_warm_touch_exit_shadow_probe",
         "would_place_live_if_enabled": False,
         "promotion_required_before_live": True,
     },
@@ -155,6 +184,26 @@ def signal_key(row: Mapping[str, Any]) -> str:
     return "|".join(parts)
 
 
+def exact_rule_match(row: Mapping[str, Any], rule: Mapping[str, Any]) -> bool:
+    decision = str(row.get("thermal_core_corridor_decision") or "")
+    permission = str(row.get("thermal_core_corridor_permission") or "")
+    return decision in {str(item) for item in rule.get("decisions", set())} and permission in {
+        str(item) for item in rule.get("permissions", set())
+    }
+
+
+def shadow_hypothetical_allowed(row: Mapping[str, Any], *, label: str, price: Optional[float]) -> bool:
+    cap = HYPOTHETICAL_SHADOW_PRICE_CAPS.get(label)
+    if cap is None or price is None or not (MIN_PAPER_PRICE <= price <= cap):
+        return False
+    blockers = [str(item) for item in (row.get("thermal_core_corridor_blockers") or [])]
+    if any(item in HARD_HYPOTHETICAL_BLOCKERS for item in blockers):
+        return False
+    if any(item.startswith(HARD_HYPOTHETICAL_BLOCKER_PREFIXES) for item in blockers):
+        return False
+    return True
+
+
 def journal_key(row: Mapping[str, Any]) -> str:
     price = side_price(row)
     rounded_price = "" if price is None else f"{price:.3f}"
@@ -211,18 +260,20 @@ def simulated_order_from_row(
     rule = PAPER_ORDER_RULES.get(label)
     if not rule:
         return None
-    if str(row.get("thermal_core_corridor_decision") or "") != str(rule["decision"]):
-        return None
-    if str(row.get("thermal_core_corridor_permission") or "") != str(rule["permission"]):
-        return None
     side = normalize_side(row.get("side"))
     price = side_price(row)
     if side not in {"YES", "NO"} or price is None or not (0.0 < price < 1.0):
+        return None
+    exact_match = exact_rule_match(row, rule)
+    if not exact_match and not shadow_hypothetical_allowed(row, label=label, price=price):
         return None
     min_order_stake = round(price * MIN_SHARES, 4)
     simulated_stake = round(max(float(stake_usd), min_order_stake), 4)
     shares = round(simulated_stake / price, 4) if price else None
     key = signal_key(row)
+    paper_trade_mode = str(rule["paper_trade_mode"])
+    if not exact_match:
+        paper_trade_mode = paper_trade_mode.replace("_shadow_probe", "_hypothetical_shadow_probe")
     return {
         "schema_version": 1,
         "timestamp_utc": generated_at_utc,
@@ -231,9 +282,10 @@ def simulated_order_from_row(
         "real_polymarket_order_sent": False,
         "paper_execution": True,
         "execution_logged_only": True,
-        "paper_trade_mode": rule["paper_trade_mode"],
-        "would_place_live_if_enabled": bool(rule["would_place_live_if_enabled"]),
+        "paper_trade_mode": paper_trade_mode,
+        "would_place_live_if_enabled": bool(rule["would_place_live_if_enabled"]) if exact_match else False,
         "promotion_required_before_live": bool(rule["promotion_required_before_live"]),
+        "hypothetical_shadow_entry": not exact_match,
         "order_type": "limit",
         "stake_usd": simulated_stake,
         "base_stake_usd": round(float(stake_usd), 4),
@@ -274,8 +326,8 @@ def journal_row_from_corridor(row: Mapping[str, Any], *, generated_at_utc: str) 
     label = str(row.get("thermal_core_label") or "")
     rule = PAPER_ORDER_RULES.get(label) or {}
     would_place_live = (
-        decision == str(rule.get("decision"))
-        and permission == str(rule.get("permission"))
+        decision in {str(item) for item in rule.get("decisions", set())}
+        and permission in {str(item) for item in rule.get("permissions", set())}
         and bool(rule.get("would_place_live_if_enabled"))
     )
     return {
