@@ -191,6 +191,8 @@ def summarize_city(
         degraded.append("actual_bucket_missing")
     if "source_conflict" in source_issues:
         degraded.append("source_conflict")
+    if "nowcast_conflict_advisory" in source_issues:
+        reasons.append("nowcast_conflict_advisory")
     if "closeout_mode_active" in source_issues:
         reasons.append("closeout_mode_active")
     if any(item.startswith("weak_source_grade") for item in source_issues):

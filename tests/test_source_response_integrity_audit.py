@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from scripts.source_response_integrity_audit import classify_row
+from scripts.source_response_integrity_audit import classify_row, classify_source_conflict
 
 
 def test_classify_row_treats_covered_grade_d_as_live_block_warning() -> None:
@@ -70,3 +70,51 @@ def test_classify_row_separates_closeout_mode_from_source_conflict() -> None:
     assert "closeout_mode_active" in issues
     assert "source_conflict" not in issues
     assert "source_conflict_or_closeout_flag" not in issues
+
+
+def test_classify_row_marks_fresh_nowcast_only_conflict_as_advisory() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "B",
+        "source_flags": "consensus_sparse_support|forecast_stale|model_cycle_stale|nowcast_conflict",
+        "scanned_strikes": "52|53|54",
+        "actual_bucket": "53",
+        "actual_bucket_scanned": True,
+        "topology_status": "quote_rows_present",
+        "open_child_market_count": 3,
+    }
+
+    status, issues = classify_row(row)
+
+    assert status == "warning"
+    assert classify_source_conflict(row, set(row["source_flags"].split("|"))) == "advisory"
+    assert "nowcast_conflict_advisory" in issues
+    assert "source_conflict" not in issues
+
+
+def test_classify_row_keeps_taf_or_grade_c_nowcast_conflict_hard() -> None:
+    base = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "B",
+        "source_flags": "nowcast_conflict|taf_conflict",
+        "scanned_strikes": "31|32|33",
+        "actual_bucket": "32",
+        "actual_bucket_scanned": True,
+        "topology_status": "quote_rows_present",
+        "open_child_market_count": 3,
+    }
+
+    _status, issues = classify_row(dict(base))
+    assert "source_conflict" in issues
+    assert "nowcast_conflict_advisory" not in issues
+
+    grade_c = dict(base, source_grade="C", source_flags="nowcast_conflict|forecast_stale")
+    _status, issues = classify_row(grade_c)
+    assert "source_conflict" in issues
+    assert "medium_source_grade_C" in issues

@@ -121,6 +121,47 @@ def row_status(issue_severity: Counter[str]) -> str:
     return "ok"
 
 
+HARD_SOURCE_CONFLICT_FLAGS = {
+    "source_conflict",
+    "wu_metar_divergence",
+    "pws_metar_divergence",
+    "taf_conflict",
+    "forecast_above_daymax_after_peak",
+}
+
+
+def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
+    """Split real source conflicts from conservative nowcast-only advisories.
+
+    A fresh observed actual bucket with scan/topology coverage can still carry
+    nowcast conflict when the forecast/model side is stale. That should stay
+    visible, but it should not be treated as the same source failure as hard
+    source divergence.
+    """
+
+    if HARD_SOURCE_CONFLICT_FLAGS & flag_set:
+        return "hard"
+    if "nowcast_conflict" not in flag_set:
+        return ""
+    if str(row.get("source_grade") or "").upper() not in {"A", "B"}:
+        return "hard"
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return "hard"
+    if not str(row.get("scanned_strikes") or "").strip():
+        return "hard"
+    if str(row.get("topology_status") or "") not in {"quote_rows_present", "child_market_open", "available"}:
+        return "hard"
+    obs_age = row.get("fastest_obs_age_min")
+    if obs_age is None:
+        return "hard"
+    try:
+        if float(obs_age) > 20.0:
+            return "hard"
+    except (TypeError, ValueError):
+        return "hard"
+    return "advisory"
+
+
 def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
     issues: list[tuple[str, str]] = []
 
@@ -164,8 +205,11 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
         issues.append(("warning", "medium_source_grade_C"))
 
     flag_set = {item for item in str(row.get("source_flags") or "").split("|") if item}
-    if {"source_conflict", "nowcast_conflict"} & flag_set:
+    source_conflict_class = classify_source_conflict(row, flag_set)
+    if source_conflict_class == "hard":
         issues.append(("warning", "source_conflict"))
+    elif source_conflict_class == "advisory":
+        issues.append(("warning", "nowcast_conflict_advisory"))
     if "closeout_mode" in flag_set:
         issues.append(("warning", "closeout_mode_active"))
 
