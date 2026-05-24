@@ -91,6 +91,7 @@ def default_steps() -> list[Step]:
     from scripts.thermal_core_live_corridor import run_thermal_core_live_corridor
     from scripts.thermal_core_live_review import run_thermal_core_live_review
     from scripts.thermal_core_market_lag_detector import run_thermal_core_market_lag_detector
+    from scripts.thermal_core_near_deal_alert_watcher import run_thermal_core_near_deal_alert_watcher
     from scripts.thermal_core_near_deal_watch import run_thermal_core_near_deal_watch
     from scripts.thermal_core_paper_order_closeout import run_thermal_core_paper_order_closeout
     from scripts.thermal_core_paper_order_simulator import run_thermal_core_paper_order_simulator
@@ -132,6 +133,7 @@ def default_steps() -> list[Step]:
         ),
         Step("thermal_core_blocker_audit", run_thermal_core_blocker_audit),
         Step("thermal_core_near_deal_watch", run_thermal_core_near_deal_watch),
+        Step("thermal_core_near_deal_alert_watcher", run_thermal_core_near_deal_alert_watcher),
         Step("post_peak_temporal_safety_audit", run_post_peak_temporal_safety_audit),
         Step("all_city_no_probe_scanner", run_all_city_no_probe_scanner),
         Step("edge_radar_regime_miner", run_edge_radar_regime_miner),
@@ -201,6 +203,7 @@ def live_loop_steps() -> list[Step]:
     from scripts.thermal_core_live_corridor import run_thermal_core_live_corridor
     from scripts.thermal_core_live_review import run_thermal_core_live_review
     from scripts.thermal_core_market_lag_detector import run_thermal_core_market_lag_detector
+    from scripts.thermal_core_near_deal_alert_watcher import run_thermal_core_near_deal_alert_watcher
     from scripts.thermal_core_near_deal_watch import run_thermal_core_near_deal_watch
     from scripts.thermal_core_paper_order_closeout import run_thermal_core_paper_order_closeout
     from scripts.thermal_core_paper_order_simulator import run_thermal_core_paper_order_simulator
@@ -239,6 +242,7 @@ def live_loop_steps() -> list[Step]:
         ),
         Step("thermal_core_blocker_audit", run_thermal_core_blocker_audit),
         Step("thermal_core_near_deal_watch", run_thermal_core_near_deal_watch),
+        Step("thermal_core_near_deal_alert_watcher", run_thermal_core_near_deal_alert_watcher),
         Step("post_peak_temporal_safety_audit", run_post_peak_temporal_safety_audit),
         Step("all_city_no_probe_scanner", run_all_city_no_probe_scanner),
         Step("edge_radar_regime_miner", run_edge_radar_regime_miner),

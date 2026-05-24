@@ -66,6 +66,7 @@ while true; do
     "$python_bin" scripts/thermal_core_early_entry_audit.py
     "$python_bin" scripts/thermal_core_blocker_audit.py
     "$python_bin" scripts/thermal_core_near_deal_watch.py
+    "$python_bin" scripts/thermal_core_near_deal_alert_watcher.py
     "$python_bin" scripts/stabilization_day_audit.py
     "$python_bin" scripts/degraded_city_live_unblock_audit.py
     "$python_bin" scripts/source_conflict_sensitivity_audit.py
