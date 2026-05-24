@@ -41,6 +41,18 @@ OBS_STALE_CRITICAL_MIN = 45
 RUNTIME_STALE_WARNING_MIN = 20
 
 
+def observation_and_market_fresh(row: Mapping[str, Any]) -> bool:
+    """City QC can lag while live obs and market topology are still usable."""
+    fastest_obs_age = safe_float(row.get("fastest_obs_age_min"))
+    return (
+        fastest_obs_age is not None
+        and fastest_obs_age < OBS_STALE_WARNING_MIN
+        and row.get("actual_bucket_scanned") is not False
+        and bool(str(row.get("scanned_strikes") or "").strip())
+        and (row.get("topology_status") not in {"", None, "missing"})
+    )
+
+
 def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(microsecond=0)
 
@@ -257,7 +269,10 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
     elif row["city_qc_age_min"] >= CITY_QC_STALE_CRITICAL_MIN:
         issues.append(("critical", "city_qc_stale_over_90m"))
     elif row["city_qc_age_min"] >= CITY_QC_STALE_WARNING_MIN:
-        issues.append(("warning", "city_qc_stale_over_45m"))
+        if observation_and_market_fresh(row):
+            issues.append(("warning", "city_qc_stale_advisory_obs_fresh"))
+        else:
+            issues.append(("warning", "city_qc_stale_over_45m"))
 
     if row.get("fastest_obs_age_min") is None:
         issues.append(("warning", "missing_obs_age"))

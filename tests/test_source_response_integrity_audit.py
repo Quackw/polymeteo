@@ -5,6 +5,7 @@ from scripts.source_response_integrity_audit import (
     classify_grade_pressure,
     classify_row,
     classify_source_conflict,
+    observation_and_market_fresh,
 )
 
 
@@ -31,6 +32,52 @@ def test_classify_row_treats_covered_grade_d_as_live_block_warning() -> None:
     assert "source_conflict" in issues
     assert "source_conflict_or_closeout_flag" not in issues
     assert "weak_source_grade_D" not in issues
+
+
+def test_classify_row_downgrades_city_qc_stale_when_obs_and_market_are_fresh() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 55.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "B",
+        "source_flags": "",
+        "scanned_strikes": "78|79|80",
+        "actual_bucket": "79",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 3,
+        "preview_verdict": "block_preview",
+    }
+
+    status, issues = classify_row(row)
+
+    assert status == "warning"
+    assert observation_and_market_fresh(row) is True
+    assert "city_qc_stale_advisory_obs_fresh" in issues
+    assert "city_qc_stale_over_45m" not in issues
+
+
+def test_classify_row_keeps_city_qc_stale_warning_when_obs_are_stale() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 55.0,
+        "fastest_obs_age_min": 30.0,
+        "source_grade": "B",
+        "source_flags": "",
+        "scanned_strikes": "78|79|80",
+        "actual_bucket": "79",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 3,
+    }
+
+    _status, issues = classify_row(row)
+
+    assert observation_and_market_fresh(row) is False
+    assert "city_qc_stale_over_45m" in issues
+    assert "city_qc_stale_advisory_obs_fresh" not in issues
 
 
 def test_classify_row_keeps_uncovered_grade_d_critical() -> None:
