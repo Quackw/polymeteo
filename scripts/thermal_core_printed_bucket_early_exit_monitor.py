@@ -1,0 +1,610 @@
+#!/usr/bin/env python3
+"""Close out printed-bucket early shadow entries with target/stop/timeout.
+
+Read-only: this never places orders and never changes live flags.  It turns
+the early market-lag alerts into auditable paper exits before any micro-live
+discussion.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import re
+import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterable, Mapping, Optional, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR, data_file  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+EARLY_ORDERS_JSONL = data_file("thermal_core_printed_bucket_early_orders.jsonl")
+QUOTE_SNAPSHOTS_JSONL = data_file("thermal_core_printed_bucket_early_quote_snapshots.jsonl")
+CORRIDOR_JSON = ANALYSIS_DIR / "thermal_core_live_corridor.json"
+TOPOLOGY_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
+OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_printed_bucket_early_exit_monitor.json"
+OUTPUT_MD = ANALYSIS_DIR / "thermal_core_printed_bucket_early_exit_monitor.md"
+OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_printed_bucket_early_exit_monitor.csv"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+    return payload if isinstance(payload, type(default)) else default
+
+
+def read_jsonl(path: Path) -> list[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows: list[Dict[str, Any]] = []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
+    saved = [dict(row) for row in rows]
+    if not saved:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in saved:
+            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    return len(saved)
+
+
+def write_csv(path: Path, rows: Sequence[Mapping[str, Any]], fieldnames: Sequence[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(dict(row))
+
+
+def safe_float(value: Any, default: Optional[float] = None) -> Optional[float]:
+    if value in (None, "", "—"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def parse_dt(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    text = str(value)
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def rows_from_payload(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    rows = payload.get("rows")
+    return [row for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else []
+
+
+def yes_price(row: Mapping[str, Any]) -> Optional[float]:
+    return safe_float(
+        row.get("thermal_core_corridor_price"),
+        safe_float(row.get("fresh_yes_price"), safe_float(row.get("yes_price"), safe_float(row.get("price")))),
+    )
+
+
+def normalized_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
+    bucket = safe_float(row.get("bucket_c"))
+    bucket_key = "" if bucket is None else str(int(round(bucket)))
+    return (str(row.get("icao") or "").upper(), str(row.get("local_date") or ""), bucket_key)
+
+
+def extract_bucket(value: Any) -> Optional[float]:
+    parsed = safe_float(value)
+    if parsed is not None:
+        return parsed
+    match = re.search(r"-?\d+(?:\.\d+)?", str(value or ""))
+    return safe_float(match.group(0)) if match else None
+
+
+def snapshot_token(row: Mapping[str, Any]) -> str:
+    return str(row.get("yes_token_id") or row.get("token_id") or "").strip()
+
+
+def order_token(row: Mapping[str, Any]) -> str:
+    return snapshot_token(row)
+
+
+def build_corridor_quote_snapshots(
+    corridor_rows: Iterable[Mapping[str, Any]], *, generated_at_utc: str
+) -> list[Dict[str, Any]]:
+    snapshots: list[Dict[str, Any]] = []
+    for row in corridor_rows:
+        if str(row.get("side") or "").strip().upper() != "YES":
+            continue
+        key = normalized_key(row)
+        price = yes_price(row)
+        if not all(key) or price is None:
+            continue
+        snapshots.append(
+            {
+                "timestamp_utc": generated_at_utc,
+                "quote_key": "|".join(key),
+                "icao": key[0],
+                "city": row.get("city"),
+                "local_date": key[1],
+                "bucket_c": safe_float(row.get("bucket_c")),
+                "side": "YES",
+                "yes_price": price,
+                "yes_token_id": row.get("yes_token_id"),
+                "quote_status": row.get("quote_status"),
+                "quote_source": row.get("quote_source") or row.get("source") or "thermal_core_live_corridor",
+                "corridor_decision": row.get("thermal_core_corridor_decision"),
+                "corridor_permission": row.get("thermal_core_corridor_permission"),
+                "polymarket_url": row.get("polymarket_url"),
+                "source": "thermal_core_printed_bucket_early_exit_corridor_snapshot",
+            }
+        )
+    return snapshots
+
+
+def build_topology_quote_snapshots(
+    topology_rows: Iterable[Mapping[str, Any]], *, generated_at_utc: str
+) -> list[Dict[str, Any]]:
+    snapshots: list[Dict[str, Any]] = []
+    for event in topology_rows:
+        icao = str(event.get("icao") or "").upper()
+        local_date = str(event.get("local_date") or "")
+        if not icao or not local_date:
+            continue
+        for child in event.get("child_markets") or []:
+            if not isinstance(child, Mapping):
+                continue
+            price = safe_float(child.get("yes_price"))
+            bucket = extract_bucket(
+                child.get("bucket_c") or child.get("label") or child.get("raw_title") or child.get("question") or child.get("slug")
+            )
+            if price is None or bucket is None:
+                continue
+            key = (icao, local_date, str(int(round(bucket))))
+            snapshots.append(
+                {
+                    "timestamp_utc": generated_at_utc,
+                    "quote_key": "|".join(key),
+                    "icao": icao,
+                    "city": event.get("city"),
+                    "local_date": local_date,
+                    "bucket_c": bucket,
+                    "side": "YES",
+                    "yes_price": price,
+                    "yes_token_id": child.get("yes_token_id"),
+                    "condition_id": child.get("condition_id"),
+                    "market_slug": child.get("slug"),
+                    "market_unit": child.get("unit") or event.get("unit"),
+                    "quote_status": "ok" if child.get("active") else "inactive",
+                    "quote_source": "polymarket_weather_topology_watchdog",
+                    "accepting_orders": child.get("accepting_orders"),
+                    "closed": child.get("closed"),
+                    "polymarket_url": event.get("event_slug") or event.get("slug"),
+                    "source": "thermal_core_printed_bucket_early_exit_topology_snapshot",
+                }
+            )
+    return snapshots
+
+
+def build_quote_index(corridor_rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str, str], Mapping[str, Any]]:
+    index: dict[tuple[str, str, str], Mapping[str, Any]] = {}
+    for row in corridor_rows:
+        if str(row.get("side") or "").strip().upper() != "YES":
+            continue
+        key = normalized_key(row)
+        if key[0] and key[1] and key[2] and key not in index:
+            item = dict(row)
+            item.setdefault("quote_match_source", "current_corridor")
+            index[key] = item
+    return index
+
+
+def build_snapshot_index(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str, str], list[Mapping[str, Any]]]:
+    index: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
+    for row in rows:
+        if str(row.get("side") or "").strip().upper() != "YES":
+            continue
+        key = normalized_key(row)
+        if not all(key):
+            continue
+        index.setdefault(key, []).append(row)
+    for snapshots in index.values():
+        snapshots.sort(key=lambda item: parse_dt(item.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc))
+    return index
+
+
+def snapshot_as_quote(row: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "thermal_core_corridor_price": safe_float(row.get("yes_price")),
+        "fresh_yes_price": safe_float(row.get("yes_price")),
+        "yes_price": safe_float(row.get("yes_price")),
+        "price": safe_float(row.get("yes_price")),
+        "quote_status": row.get("quote_status"),
+        "quote_match_source": "quote_snapshot_journal",
+        "quote_snapshot_timestamp_utc": row.get("timestamp_utc"),
+        "quote_source": row.get("quote_source") or row.get("source"),
+        "yes_token_id": row.get("yes_token_id"),
+        "polymarket_url": row.get("polymarket_url"),
+    }
+
+
+def resolve_quote_sequence(
+    order: Mapping[str, Any],
+    quote_index: Mapping[tuple[str, str, str], Mapping[str, Any]],
+    snapshot_index: Mapping[tuple[str, str, str], Sequence[Mapping[str, Any]]],
+) -> list[Mapping[str, Any]]:
+    key = normalized_key(order)
+    created = parse_dt(order.get("timestamp_utc"))
+    wanted_token = order_token(order)
+    snapshots = list(snapshot_index.get(key) or [])
+    if wanted_token:
+        token_matches = [row for row in snapshots if snapshot_token(row) == wanted_token]
+        if token_matches:
+            snapshots = token_matches
+    if created is not None:
+        snapshots = [
+            row
+            for row in snapshots
+            if (parse_dt(row.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc)) >= created
+        ]
+    current = quote_index.get(key)
+    if current is not None and (not wanted_token or snapshot_token(current) in {"", wanted_token}):
+        generated = parse_dt(current.get("generated_at_utc") or current.get("timestamp_utc")) or datetime.now(timezone.utc)
+        current_snapshot = dict(current)
+        current_snapshot.setdefault("timestamp_utc", generated.isoformat())
+        current_snapshot.setdefault("yes_price", yes_price(current_snapshot))
+        current_snapshot.setdefault("source", "thermal_core_printed_bucket_early_exit_current_corridor")
+        snapshots.append(current_snapshot)
+    snapshots.sort(key=lambda item: parse_dt(item.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc))
+    return snapshots
+
+
+def classify_exit(
+    order: Mapping[str, Any],
+    quote_sequence: Sequence[Mapping[str, Any]],
+    *,
+    generated_dt: datetime,
+) -> Dict[str, Any]:
+    entry = safe_float(order.get("price"))
+    target = safe_float(order.get("target_exit_yes_price"), 0.70)
+    stop = safe_float(order.get("stop_exit_yes_price"), 0.08)
+    max_hold = safe_float(order.get("timeout_minutes"), 90.0) or 90.0
+    created = parse_dt(order.get("timestamp_utc"))
+    deadline = created + timedelta(minutes=max_hold) if created is not None and max_hold > 0 else None
+    timed_out = deadline is not None and generated_dt >= deadline
+
+    latest = quote_sequence[-1] if quote_sequence else None
+    trigger: Optional[Mapping[str, Any]] = None
+    status = "pending"
+    reason = "waiting_for_target_stop_or_timeout"
+
+    for quote in quote_sequence:
+        current = yes_price(quote)
+        if current is None:
+            continue
+        if target is not None and current >= target:
+            trigger = quote
+            status = "target_hit"
+            reason = f"yes_price {current:.3f} >= target {target:.3f}"
+            break
+        if stop is not None and current <= stop:
+            trigger = quote
+            status = "stop_hit"
+            reason = f"yes_price {current:.3f} <= stop {stop:.3f}"
+            break
+
+    if trigger is None and not quote_sequence:
+        status = "pending_timeout_quote_missing" if timed_out else "pending_quote_missing"
+        reason = "yes quote missing after early entry"
+    elif trigger is None and timed_out:
+        trigger = latest
+        status = "timeout"
+        current = yes_price(trigger or {})
+        reason = f"timeout_minutes elapsed at yes_price {current:.3f}" if current is not None else "timeout_minutes elapsed"
+
+    exit_quote = trigger if trigger is not None else latest
+    current_yes = yes_price(latest or {}) if latest is not None else None
+    exit_price = yes_price(exit_quote or {}) if exit_quote is not None else None
+    is_closed = status in {"target_hit", "stop_hit", "timeout"}
+    shares = safe_float(order.get("simulated_shares"))
+    paper_pnl = None
+    paper_return_pct = None
+    if is_closed and entry is not None and exit_price is not None:
+        paper_pnl = round((exit_price - entry) * (shares or 0.0), 4)
+        if entry > 0:
+            paper_return_pct = round(((exit_price - entry) / entry) * 100.0, 2)
+
+    quote_dt = parse_dt((latest or {}).get("timestamp_utc"))
+    quote_age_min = round(max(0.0, (generated_dt - quote_dt).total_seconds() / 60.0), 2) if quote_dt else None
+    return {
+        "exit_status": status,
+        "exit_reason": reason,
+        "is_closed": is_closed,
+        "current_yes_price": current_yes,
+        "exit_price": exit_price if is_closed else None,
+        "exit_timestamp_utc": (exit_quote or {}).get("timestamp_utc") if is_closed else None,
+        "deadline_utc": deadline.isoformat() if deadline is not None else None,
+        "paper_pnl_usd": paper_pnl,
+        "paper_return_pct": paper_return_pct,
+        "quote_found": latest is not None,
+        "quote_match_source": "quote_snapshot_journal" if latest is not None else None,
+        "quote_snapshot_timestamp_utc": (latest or {}).get("timestamp_utc") if latest is not None else None,
+        "quote_snapshot_age_min": quote_age_min,
+        "quote_sequence_count": len(quote_sequence),
+    }
+
+
+def monitor_row(
+    order: Mapping[str, Any],
+    quote_index: Mapping[tuple[str, str, str], Mapping[str, Any]],
+    snapshot_index: Mapping[tuple[str, str, str], Sequence[Mapping[str, Any]]],
+    *,
+    generated_dt: datetime,
+) -> Dict[str, Any]:
+    quotes = resolve_quote_sequence(order, quote_index, snapshot_index)
+    exit_info = classify_exit(order, quotes, generated_dt=generated_dt)
+    return {
+        "order_key": order.get("early_signal_signature"),
+        "timestamp_utc": order.get("timestamp_utc"),
+        "strategy": "printed_bucket_market_lag_early",
+        "entry_policy": order.get("entry_policy"),
+        "exit_policy": order.get("exit_policy"),
+        "icao": str(order.get("icao") or "").upper(),
+        "city": order.get("city"),
+        "local_date": order.get("local_date"),
+        "side": "YES",
+        "bucket_c": safe_float(order.get("bucket_c")),
+        "bucket_display": order.get("bucket_display"),
+        "market_unit": order.get("market_unit"),
+        "entry_price": safe_float(order.get("price")),
+        "target_exit_price": safe_float(order.get("target_exit_yes_price")),
+        "stop_price": safe_float(order.get("stop_exit_yes_price")),
+        "timeout_minutes": safe_float(order.get("timeout_minutes")),
+        "stake_usd": safe_float(order.get("stake_usd")),
+        "simulated_shares": safe_float(order.get("simulated_shares")),
+        "polymarket_url": order.get("polymarket_url"),
+        **exit_info,
+    }
+
+
+def summarize(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    snapshots_appended: int,
+    snapshot_rows: int,
+    corridor_rows: Sequence[Mapping[str, Any]],
+    topology_rows: Sequence[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    by_status = Counter(str(row.get("exit_status") or "unknown") for row in rows)
+    closed = [row for row in rows if row.get("is_closed")]
+    wins = [row for row in closed if (safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0) > 0]
+    losses = [row for row in closed if (safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0) <= 0]
+    cities = {str(row.get("icao") or "").upper() for row in rows if row.get("icao")}
+    return {
+        "early_orders": len(rows),
+        "closed": len(closed),
+        "pending": len(rows) - len(closed),
+        "wins": len(wins),
+        "losses_or_flat": len(losses),
+        "win_rate_closed": round(len(wins) / len(closed), 4) if closed else None,
+        "paper_pnl_usd": round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in closed), 4),
+        "city_count": len(cities),
+        "by_exit_status": dict(by_status),
+        "target_hits": by_status.get("target_hit", 0),
+        "stop_hits": by_status.get("stop_hit", 0),
+        "timeout_exits": by_status.get("timeout", 0),
+        "missing_quote_rows": by_status.get("pending_quote_missing", 0) + by_status.get("pending_timeout_quote_missing", 0),
+        "quote_snapshot_rows": snapshot_rows,
+        "quote_snapshots_appended": snapshots_appended,
+        "corridor_yes_quote_rows": sum(1 for row in corridor_rows if str(row.get("side") or "").strip().upper() == "YES"),
+        "topology_quote_rows": sum(len(row.get("child_markets") or []) for row in topology_rows),
+    }
+
+
+def build_payload(
+    *,
+    early_orders_jsonl: Path = EARLY_ORDERS_JSONL,
+    quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
+    corridor_json: Path = CORRIDOR_JSON,
+    topology_json: Path = TOPOLOGY_JSON,
+    generated_at_utc: Optional[str] = None,
+    append_quote_snapshots_enabled: bool = True,
+) -> Dict[str, Any]:
+    generated = generated_at_utc or now_utc()
+    generated_dt = parse_dt(generated) or datetime.now(timezone.utc)
+    early_orders = read_jsonl(early_orders_jsonl)
+    corridor = read_json(corridor_json, {})
+    topology = read_json(topology_json, {})
+    corridor_rows = rows_from_payload(corridor if isinstance(corridor, Mapping) else {})
+    topology_rows = rows_from_payload(topology if isinstance(topology, Mapping) else {})
+    snapshots_appended = 0
+    if append_quote_snapshots_enabled:
+        snapshots = build_corridor_quote_snapshots(corridor_rows, generated_at_utc=generated)
+        snapshots += build_topology_quote_snapshots(topology_rows, generated_at_utc=generated)
+        snapshots_appended = append_jsonl(quote_snapshots_jsonl, snapshots)
+    snapshot_rows = read_jsonl(quote_snapshots_jsonl)
+    quote_index = build_quote_index(corridor_rows)
+    snapshot_index = build_snapshot_index(snapshot_rows)
+    rows = [monitor_row(order, quote_index, snapshot_index, generated_dt=generated_dt) for order in early_orders]
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated,
+        "mode": "thermal_core_printed_bucket_early_exit_monitor",
+        "read_only": True,
+        "real_polymarket_order_sent": False,
+        "live_flags_changed": False,
+        "source_paths": {
+            "early_orders_jsonl": str(early_orders_jsonl),
+            "quote_snapshots_jsonl": str(quote_snapshots_jsonl),
+            "thermal_core_live_corridor": str(corridor_json),
+            "polymarket_weather_topology_watchdog": str(topology_json),
+        },
+        "policy": {
+            "strategy": "printed_bucket_market_lag_early",
+            "entry_source": "thermal_core_printed_bucket_early_executor",
+            "live_promotion_requires_operator_review": True,
+            "orders_placed": False,
+            "live_flags_changed": False,
+        },
+        "summary": summarize(
+            rows,
+            snapshots_appended=snapshots_appended,
+            snapshot_rows=len(snapshot_rows),
+            corridor_rows=corridor_rows,
+            topology_rows=topology_rows,
+        ),
+        "rows": rows,
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Thermal Core Printed-Bucket Early Exit Monitor",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **paper-only exit monitor**. No orders, no live flags.",
+        "",
+        "## Summary",
+        "",
+        f"- Early orders: **{summary.get('early_orders')}**",
+        f"- Closed / pending: **{summary.get('closed')} / {summary.get('pending')}**",
+        f"- Wins / losses-or-flat: **{summary.get('wins')} / {summary.get('losses_or_flat')}**",
+        f"- Closed win rate: **{summary.get('win_rate_closed')}**",
+        f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
+        f"- By exit status: `{summary.get('by_exit_status')}`",
+        f"- Quote journal rows/appended: **{summary.get('quote_snapshot_rows')} / {summary.get('quote_snapshots_appended')}**",
+        "",
+        "| Status | City | Bucket | Entry | Current | Target | Stop | PnL | Reason |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for row in payload.get("rows") or []:
+        lines.append(
+            f"| {row.get('exit_status')} | {row.get('city')}/{row.get('icao')} | "
+            f"{row.get('bucket_display') or row.get('bucket_c')} | {row.get('entry_price')} | "
+            f"{row.get('current_yes_price')} | {row.get('target_exit_price')} | {row.get('stop_price')} | "
+            f"{row.get('paper_pnl_usd')} | {row.get('exit_reason')} |"
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def persist_payload(
+    payload: Mapping[str, Any],
+    *,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> None:
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(
+        output_csv,
+        payload.get("rows") or [],
+        [
+            "exit_status",
+            "strategy",
+            "icao",
+            "city",
+            "local_date",
+            "bucket_c",
+            "bucket_display",
+            "market_unit",
+            "entry_price",
+            "current_yes_price",
+            "target_exit_price",
+            "stop_price",
+            "timeout_minutes",
+            "paper_pnl_usd",
+            "paper_return_pct",
+            "exit_reason",
+            "quote_found",
+            "quote_match_source",
+            "quote_snapshot_timestamp_utc",
+            "quote_snapshot_age_min",
+            "quote_sequence_count",
+        ],
+    )
+
+
+def run_thermal_core_printed_bucket_early_exit_monitor(
+    *,
+    early_orders_jsonl: Path = EARLY_ORDERS_JSONL,
+    quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
+    corridor_json: Path = CORRIDOR_JSON,
+    topology_json: Path = TOPOLOGY_JSON,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> Dict[str, Any]:
+    payload = build_payload(
+        early_orders_jsonl=early_orders_jsonl,
+        quote_snapshots_jsonl=quote_snapshots_jsonl,
+        corridor_json=corridor_json,
+        topology_json=topology_json,
+    )
+    persist_payload(payload, output_json=output_json, output_md=output_md, output_csv=output_csv)
+    return payload
+
+
+def main() -> int:
+    payload = run_thermal_core_printed_bucket_early_exit_monitor()
+    summary = payload.get("summary") or {}
+    print(
+        "thermal_core_printed_bucket_early_exit_monitor "
+        f"orders={summary.get('early_orders')} "
+        f"closed={summary.get('closed')} "
+        f"pending={summary.get('pending')} "
+        f"wins={summary.get('wins')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
