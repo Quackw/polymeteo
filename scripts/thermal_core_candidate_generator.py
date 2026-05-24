@@ -55,6 +55,10 @@ SOURCE_BRIDGE_HARD_ISSUES = {
     "source_conflict",
     "weak_source_grade",
 }
+PRE_PEAK_SOURCE_OPPORTUNITY_CLASSES = {
+    "pre_peak_stall_upper_NO_candidate",
+    "pre_peak_stall_upper_NO_watch",
+}
 
 
 def now_utc() -> str:
@@ -294,7 +298,7 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
     candidates: List[Dict[str, Any]] = []
     for row in source_rows:
         opportunity_class = str(row.get("opportunity_class") or "")
-        if opportunity_class not in {"post_peak_upper_NO_candidate", "pre_peak_stall_upper_NO_candidate"}:
+        if opportunity_class not in {"post_peak_upper_NO_candidate", *PRE_PEAK_SOURCE_OPPORTUNITY_CLASSES}:
             continue
         issues = {str(issue) for issue in (row.get("issues") or [])}
         if issues & SOURCE_BRIDGE_HARD_ISSUES:
@@ -319,14 +323,17 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
             "polymarket_url": row.get("polymarket_url"),
         }
         unit = infer_market_unit(icao, bucket)
-        if opportunity_class == "pre_peak_stall_upper_NO_candidate":
+        pre_peak_strength = None
+        if opportunity_class in PRE_PEAK_SOURCE_OPPORTUNITY_CLASSES:
+            is_watch = opportunity_class == "pre_peak_stall_upper_NO_watch"
+            pre_peak_strength = "watch" if is_watch else "candidate"
             label = "pre_peak_stall_upper_NO"
             reason = (
-                f"source movement audit: pre-peak stall says upper bucket {bucket:g}{unit} "
-                f"may be overpriced before repricing; actual bucket is {row.get('actual_bucket')}{unit}, "
-                f"YES={yes:.3f}"
+                f"source movement audit: {'early watch' if is_watch else 'pre-peak stall'} says upper bucket "
+                f"{bucket:g}{unit} may be overpriced before repricing; actual bucket is "
+                f"{row.get('actual_bucket')}{unit}, YES={yes:.3f}"
             )
-            priority_score = max(35.0, yes * 100.0)
+            priority_score = max(24.0, yes * 100.0 - (8.0 if is_watch else 0.0))
         else:
             label = "post_peak_upper_NO"
             reason = (
@@ -353,6 +360,7 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
                 "thermal_core_source_bridge": True,
                 "thermal_core_source_opportunity_class": row.get("opportunity_class"),
                 "thermal_core_source_bridge_warnings": sorted(issues),
+                "thermal_core_pre_peak_stall_strength": pre_peak_strength,
                 "thermal_core_upper_neighbor_bucket": bucket,
                 "thermal_core_upper_neighbor_yes_probability": round(yes, 6),
                 "thermal_core_forced_upper_no_quote_scan": True,

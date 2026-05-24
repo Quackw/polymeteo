@@ -51,6 +51,28 @@ def test_opportunity_detects_normal_day_stalling_before_peak() -> None:
     assert next_action == "operator_review_pre_peak_upper_no_before_reprice"
 
 
+def test_opportunity_collects_partial_pre_peak_stall_watch() -> None:
+    opportunity, issues, next_action = _opportunity_and_issues(
+        rows=[
+            {"strike_c": 84, "market_prob": 0.62},
+            {"strike_c": 88, "market_prob": 0.24},
+        ],
+        actual_bucket=84,
+        current_bucket=84,
+        movement_status="normal",
+        topology_status="child_market_open",
+        source_grade="B",
+        source_flags=[],
+        warm30_c_h=0.5,
+        warm60_c_h=1.9,
+        expected_remaining_gain_c=2.0,
+    )
+
+    assert issues == []
+    assert opportunity == "pre_peak_stall_upper_NO_watch"
+    assert next_action == "collect_pre_peak_upper_no_watch_snapshots"
+
+
 def test_forecast_conflict_does_not_hide_pre_peak_shadow_candidate() -> None:
     opportunity, issues, next_action = _opportunity_and_issues(
         rows=[

@@ -448,8 +448,16 @@ def _opportunity_and_issues(
         or (movement_status in {"normal", "slow_warm"} and recent_stall and little_model_room)
         or (movement_status in {"normal", "slow_warm"} and hourly_stall and little_model_room)
     )
+    pre_peak_watch_setup = (
+        movement_status != "post_peak_or_stalling"
+        and upper_yes is not None
+        and upper_yes >= 0.18
+        and (recent_stall or hourly_stall or little_model_room)
+    )
     if movement_status != "post_peak_or_stalling" and pre_peak_stall_setup and upper_yes is not None and upper_yes >= 0.18:
         return "pre_peak_stall_upper_NO_candidate", issues, "operator_review_pre_peak_upper_no_before_reprice"
+    if pre_peak_watch_setup:
+        return "pre_peak_stall_upper_NO_watch", issues, "collect_pre_peak_upper_no_watch_snapshots"
     if movement_status == "post_peak_or_stalling" and actual_yes is not None and actual_yes <= 0.80:
         return "confirmed_bucket_lag_candidate", issues, "operator_review_yes_current_bucket"
     if movement_status == "post_peak_or_stalling" and upper_yes is not None and upper_yes >= 0.30:
@@ -584,6 +592,7 @@ def build_payload(
         "confirmed_bucket_lag_candidates": opportunity_counts.get("confirmed_bucket_lag_candidate", 0),
         "post_peak_upper_no_candidates": opportunity_counts.get("post_peak_upper_NO_candidate", 0),
         "pre_peak_stall_upper_no_candidates": opportunity_counts.get("pre_peak_stall_upper_NO_candidate", 0),
+        "pre_peak_stall_upper_no_watch": opportunity_counts.get("pre_peak_stall_upper_NO_watch", 0),
     }
     return {
         "generated_at_utc": now_utc(),

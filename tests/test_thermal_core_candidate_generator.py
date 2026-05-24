@@ -276,6 +276,53 @@ def test_generator_bridges_source_pre_peak_stall_upper_no_candidate(tmp_path: Pa
     assert row["yes_probability"] == 0.31
     assert row["thermal_core_source_bridge"] is True
     assert row["thermal_core_warm_rate_30m_c_h"] == 0.1
+    assert row["thermal_core_pre_peak_stall_strength"] == "candidate"
+
+
+def test_generator_bridges_source_pre_peak_stall_watch_for_paper_collection(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    source_thermal = tmp_path / "source_thermal.json"
+    features.write_text("", encoding="utf-8")
+    day_state.write_text("{}", encoding="utf-8")
+    source_thermal.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KATL",
+                        "city": "Atlanta",
+                        "local_date": "2026-05-24",
+                        "opportunity_class": "pre_peak_stall_upper_NO_watch",
+                        "issues": [],
+                        "actual_bucket": 84,
+                        "upper_yes_bucket": 88,
+                        "upper_yes_max": 0.24,
+                        "current_c": 28.0,
+                        "day_max_c": 28.9,
+                        "peak_local": "11:40",
+                        "stall_h": None,
+                        "warm30_c_h": 0.6,
+                        "warm60_c_h": 1.8,
+                        "expected_remaining_gain_c": 1.0,
+                        "thermal_class": "normal",
+                        "thermal_points": 9,
+                        "metar_age_min": 4,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(feature_log_jsonl=features, day_state_json=day_state, source_thermal_json=source_thermal)
+    row = payload["rows"][0]
+
+    assert row["icao"] == "KATL"
+    assert row["thermal_core_label"] == "pre_peak_stall_upper_NO"
+    assert row["side"] == "NO"
+    assert row["thermal_core_pre_peak_stall_strength"] == "watch"
+    assert row["scanner_live_eligible"] is False
 
 
 def test_generator_keeps_forecast_conflict_pre_peak_candidate_in_shadow(tmp_path: Path) -> None:
