@@ -8,6 +8,8 @@ It converts shadow evidence into operator promotion verdicts:
 - yes_ladder_hot YES repricing
 - fast_warm/touch YES repricing
 - pre_peak_stall_upper_NO
+- printed_bucket_market_lag_early
+- upper_bucket_NO_lag_early
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ REPORT_DIR = BASE_DIR / "reports" / "analysis"
 YES_LP_EXIT_JSON = REPORT_DIR / "thermal_core_yes_lp_exit_monitor.json"
 PRE_PEAK_PROMOTION_JSON = REPORT_DIR / "thermal_core_pre_peak_stall_promotion_audit.json"
 PRINTED_BUCKET_EARLY_EXIT_JSON = REPORT_DIR / "thermal_core_printed_bucket_early_exit_monitor.json"
+UPPER_NO_EARLY_EXIT_JSON = REPORT_DIR / "thermal_core_upper_no_early_exit_monitor.json"
 OUTPUT_JSON = REPORT_DIR / "thermal_core_strategy_promotion_audit.json"
 OUTPUT_MD = REPORT_DIR / "thermal_core_strategy_promotion_audit.md"
 OUTPUT_CSV = REPORT_DIR / "thermal_core_strategy_promotion_audit.csv"
@@ -208,6 +211,43 @@ def printed_bucket_early_row(payload: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def upper_no_early_row(payload: Mapping[str, Any]) -> dict[str, Any]:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    closed = int(summary.get("closed") or 0)
+    wins = int(summary.get("wins") or 0)
+    losses = int(summary.get("losses_or_flat") or 0)
+    pending = int(summary.get("pending") or 0)
+    missing_quotes = int(summary.get("missing_quote_rows") or 0)
+    city_count = int(summary.get("city_count") or 0)
+    paper_pnl = safe_float(summary.get("paper_pnl_usd"))
+    verdict, reason = verdict_from_stats(
+        closed=closed,
+        wins=wins,
+        losses=losses,
+        pending=pending,
+        missing_quotes=missing_quotes,
+        city_count=city_count,
+        paper_pnl_usd=paper_pnl,
+    )
+    return {
+        "class": "upper_bucket_NO_lag_early",
+        "evidence_type": "upper_no_early_exit_monitor",
+        "strategy": "upper_bucket_NO_lag_early",
+        "rows": summary.get("early_orders", 0),
+        "closed": closed,
+        "wins": wins,
+        "losses_or_flat": losses,
+        "pending": pending,
+        "missing_quotes": missing_quotes,
+        "city_count": city_count,
+        "win_rate_closed": summary.get("win_rate_closed"),
+        "paper_pnl_usd": paper_pnl,
+        "promotion_verdict": verdict,
+        "promotion_reason": reason,
+        "operator_action": operator_action(verdict, "upper_bucket_NO_lag_early"),
+    }
+
+
 def operator_action(verdict: str, class_name: str) -> str:
     if verdict == "eligible_for_operator_live_review":
         return f"prepare manual micro-live review package for {class_name}"
@@ -223,11 +263,13 @@ def build_payload(
     yes_lp_exit_json: Path = YES_LP_EXIT_JSON,
     pre_peak_promotion_json: Path = PRE_PEAK_PROMOTION_JSON,
     printed_bucket_early_exit_json: Path = PRINTED_BUCKET_EARLY_EXIT_JSON,
+    upper_no_early_exit_json: Path = UPPER_NO_EARLY_EXIT_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     yes_payload = read_json(yes_lp_exit_json, {})
     pre_peak_payload = read_json(pre_peak_promotion_json, {})
     printed_bucket_early_payload = read_json(printed_bucket_early_exit_json, {})
+    upper_no_early_payload = read_json(upper_no_early_exit_json, {})
     yes_rows = report_rows(yes_payload)
     rows = [summarize_yes_strategy(strategy, yes_rows) for strategy in YES_STRATEGY_TO_CLASS]
     rows.append(pre_peak_row(pre_peak_payload if isinstance(pre_peak_payload, Mapping) else {}))
@@ -236,6 +278,7 @@ def build_payload(
             printed_bucket_early_payload if isinstance(printed_bucket_early_payload, Mapping) else {}
         )
     )
+    rows.append(upper_no_early_row(upper_no_early_payload if isinstance(upper_no_early_payload, Mapping) else {}))
     verdict_counts = Counter(str(row.get("promotion_verdict") or "unknown") for row in rows)
     eligible = [row for row in rows if row.get("promotion_verdict") == "eligible_for_operator_live_review"]
     return {
@@ -256,6 +299,7 @@ def build_payload(
             "thermal_core_yes_lp_exit_monitor": str(yes_lp_exit_json),
             "thermal_core_pre_peak_stall_promotion_audit": str(pre_peak_promotion_json),
             "thermal_core_printed_bucket_early_exit_monitor": str(printed_bucket_early_exit_json),
+            "thermal_core_upper_no_early_exit_monitor": str(upper_no_early_exit_json),
         },
         "summary": {
             "classes": len(rows),
@@ -279,6 +323,8 @@ def next_focus(rows: Sequence[Mapping[str, Any]]) -> list[str]:
         focus.append("keep YES/lag in repricing shadow until closed sample is large enough")
     if any(row.get("class") == "printed_bucket_market_lag_early" and row.get("promotion_verdict") == "collect_more" for row in rows):
         focus.append("close printed-bucket early entries before preparing micro-live")
+    if any(row.get("class") == "upper_bucket_NO_lag_early" and row.get("promotion_verdict") == "collect_more" for row in rows):
+        focus.append("close upper-bucket NO early entries before preparing micro-live")
     if any(row.get("promotion_verdict") == "keep_shadow" for row in rows):
         focus.append("keep weak classes out of live even if they look tempting")
     return focus[:5] or ["collect more evidence; no class is ready"]
