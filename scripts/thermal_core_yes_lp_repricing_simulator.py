@@ -45,6 +45,13 @@ YES_LADDER_HOT_MAX_HOLD_MIN = 60
 DEFAULT_STAKE_USD = 1.0
 YES_LP_LABELS = {"confirmed_bucket_lag", "fast_warm_breakout", "yes_ladder_hot"}
 PAPER_ENTRY_PERMISSIONS = {"paper_repricing_entry", "paper_touch_entry", "paper_ladder_entry"}
+RECURRING_PAPER_STRATEGIES = {
+    "yes_lp_confirmed_bucket_repricing",
+    "yes_lp_touch_repricing",
+    "yes_lp_ladder_hot_repricing",
+}
+RECURRING_PLAN_SLOT_MINUTES = 30
+RECURRING_PLAN_PRICE_BAND = 0.05
 
 
 def now_utc() -> str:
@@ -125,7 +132,35 @@ def same_bucket(left: Any, right: Any) -> bool:
     return round(left_value) == round(right_value)
 
 
-def plan_key(row: Mapping[str, Any], strategy: str) -> str:
+def parse_datetime(value: Any) -> Optional[datetime]:
+    if value in (None, ""):
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def recurring_slot(value: Any, *, minutes: int = RECURRING_PLAN_SLOT_MINUTES) -> str:
+    parsed = parse_datetime(value)
+    if parsed is None:
+        return ""
+    minute = (parsed.minute // minutes) * minutes
+    slotted = parsed.replace(minute=minute, second=0, microsecond=0)
+    return slotted.isoformat()
+
+
+def price_band(value: Any, *, band_size: float = RECURRING_PLAN_PRICE_BAND) -> Optional[float]:
+    parsed = safe_float(value)
+    if parsed is None or parsed < 0:
+        return None
+    return round(math.floor((parsed + 1e-12) / band_size) * band_size, 3)
+
+
+def base_plan_key(row: Mapping[str, Any], strategy: str) -> str:
     return "|".join(
         [
             str(row.get("local_date") or ""),
@@ -133,6 +168,19 @@ def plan_key(row: Mapping[str, Any], strategy: str) -> str:
             strategy,
             str(row.get("bucket_c") or ""),
             str(row.get("yes_token_id") or row.get("condition_id") or ""),
+        ]
+    )
+
+
+def plan_key(row: Mapping[str, Any], strategy: str, *, generated_at_utc: str, price: Any) -> str:
+    base_key = base_plan_key(row, strategy)
+    if strategy not in RECURRING_PAPER_STRATEGIES:
+        return base_key
+    return "|".join(
+        [
+            base_key,
+            recurring_slot(generated_at_utc),
+            str(price_band(price)),
         ]
     )
 
@@ -255,7 +303,10 @@ def build_plan_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Dict[str
     row_out = {
         "schema_version": 1,
         "timestamp_utc": generated_at_utc,
-        "plan_key": plan_key(row, verdict["strategy"]),
+        "plan_key": plan_key(row, verdict["strategy"], generated_at_utc=generated_at_utc, price=price),
+        "base_plan_key": base_plan_key(row, verdict["strategy"]),
+        "entry_snapshot_slot_utc": recurring_slot(generated_at_utc),
+        "entry_price_band": price_band(price),
         "mode": "thermal_core_yes_lp_repricing_plan",
         "real_polymarket_order_sent": False,
         "paper_only": True,

@@ -87,6 +87,9 @@ def test_confirmed_lag_builds_paper_repricing_plan(tmp_path):
     assert row["target_exit_price"] == 0.396
     assert row["stop_price"] == 0.108
     assert row["max_hold_minutes"] == 35
+    assert row["base_plan_key"] == "2026-05-23|RKSI|yes_lp_confirmed_bucket_repricing|20|yes-rksi-20"
+    assert row["entry_snapshot_slot_utc"] == "2026-05-23T10:00:00+00:00"
+    assert row["entry_price_band"] == 0.2
 
 
 def test_confirmed_lag_blocks_when_bucket_not_printed_or_price_late(tmp_path):
@@ -205,3 +208,58 @@ def test_run_appends_only_new_paper_plans_and_updates_state(tmp_path):
     assert output_json.exists()
     assert output_md.exists()
     assert output_csv.exists()
+
+
+def test_run_appends_new_yes_lp_plan_in_new_time_or_price_slot(tmp_path):
+    input_json = tmp_path / "corridor.json"
+    output_json = tmp_path / "yes_lp.json"
+    output_md = tmp_path / "yes_lp.md"
+    output_csv = tmp_path / "yes_lp.csv"
+    plans_jsonl = tmp_path / "plans.jsonl"
+    state_json = tmp_path / "state.json"
+    write_corridor(input_json, [yes_ladder_hot_row()])
+
+    first = build_payload(
+        input_json=input_json,
+        generated_at_utc="2026-05-24T10:05:00+00:00",
+        state={"plan_keys": []},
+    )
+    assert first["summary"]["new_paper_plans"] == 1
+    assert first["rows"][0]["entry_snapshot_slot_utc"] == "2026-05-24T10:00:00+00:00"
+    assert first["rows"][0]["entry_price_band"] == 0.0
+
+    from scripts.thermal_core_yes_lp_repricing_simulator import persist_payload
+
+    persist_payload(
+        first,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        paper_plans_jsonl=plans_jsonl,
+        state_json=state_json,
+    )
+    state = json.loads(state_json.read_text(encoding="utf-8"))
+
+    same_slot = build_payload(
+        input_json=input_json,
+        generated_at_utc="2026-05-24T10:25:00+00:00",
+        state=state,
+    )
+    next_slot = build_payload(
+        input_json=input_json,
+        generated_at_utc="2026-05-24T10:35:00+00:00",
+        state=state,
+    )
+
+    assert same_slot["summary"]["new_paper_plans"] == 0
+    assert next_slot["summary"]["new_paper_plans"] == 1
+    assert next_slot["rows"][0]["entry_snapshot_slot_utc"] == "2026-05-24T10:30:00+00:00"
+
+    write_corridor(input_json, [yes_ladder_hot_row(thermal_core_corridor_price=0.11)])
+    new_price_band = build_payload(
+        input_json=input_json,
+        generated_at_utc="2026-05-24T10:10:00+00:00",
+        state=state,
+    )
+    assert new_price_band["summary"]["new_paper_plans"] == 1
+    assert new_price_band["rows"][0]["entry_price_band"] == 0.1
