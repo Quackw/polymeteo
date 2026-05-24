@@ -196,6 +196,48 @@ def test_simulator_deduplicates_orders_but_keeps_throttled_journal_state(tmp_pat
     assert second["summary"]["journal_rows_appended"] == 0
 
 
+def test_simulator_recurs_pre_peak_stall_snapshot_in_new_time_slot(tmp_path: Path) -> None:
+    corridor = tmp_path / "corridor.json"
+    source_audit = tmp_path / "source_audit.json"
+    output_json = tmp_path / "report.json"
+    output_md = tmp_path / "report.md"
+    output_csv = tmp_path / "report.csv"
+    orders = tmp_path / "orders.jsonl"
+    journal = tmp_path / "journal.jsonl"
+    state = tmp_path / "state.json"
+    write_corridor(corridor)
+    source_audit.write_text(json.dumps({"rows": []}), encoding="utf-8")
+
+    first = build_payload(
+        input_json=corridor,
+        source_audit_json=source_audit,
+        generated_at_utc="2026-05-22T12:00:00+00:00",
+    )
+    persist_payload(
+        first,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        orders_jsonl=orders,
+        journal_jsonl=journal,
+        state_json=state,
+        append=True,
+    )
+    next_slot = build_payload(
+        input_json=corridor,
+        source_audit_json=source_audit,
+        generated_at_utc="2026-05-22T12:35:00+00:00",
+        state=json.loads(state.read_text()),
+    )
+
+    assert next_slot["summary"]["simulated_orders_new"] == 1
+    order = next_slot["simulated_orders"][0]
+    assert order["thermal_core_label"] == "pre_peak_stall_upper_NO"
+    assert order["entry_snapshot_slot_utc"] == "2026-05-22T12:30:00+00:00"
+    assert order["entry_price_band"] == 0.25
+    assert "slot=2026-05-22T12:30:00+00:00" in order["simulated_order_key"]
+
+
 def test_simulator_adds_no_trade_journal_rows_for_runtime_city_coverage(tmp_path: Path) -> None:
     corridor = tmp_path / "corridor.json"
     source_audit = tmp_path / "source_audit.json"

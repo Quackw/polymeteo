@@ -39,6 +39,11 @@ DEFAULT_STAKE_USD = 1.0
 MIN_SHARES = 5.0
 MIN_PAPER_PRICE = 0.01
 DEFAULT_JOURNAL_MIN_INTERVAL_MIN = 15.0
+ENTRY_SNAPSHOT_INTERVAL_MIN = 30
+ENTRY_PRICE_BAND = 0.05
+RECURRING_PAPER_SNAPSHOT_LABELS = {
+    "pre_peak_stall_upper_NO",
+}
 HYPOTHETICAL_SHADOW_PRICE_CAPS = {
     "pre_peak_stall_upper_NO": 0.55,
     "confirmed_bucket_lag": 0.40,
@@ -192,6 +197,39 @@ def signal_key(row: Mapping[str, Any]) -> str:
     return "|".join(parts)
 
 
+def entry_slot_utc(generated_at_utc: str, *, interval_min: int = ENTRY_SNAPSHOT_INTERVAL_MIN) -> Optional[str]:
+    parsed = parse_time(generated_at_utc)
+    if parsed is None or interval_min <= 0:
+        return None
+    minute = (parsed.minute // interval_min) * interval_min
+    return parsed.replace(minute=minute, second=0, microsecond=0).isoformat()
+
+
+def price_band(price: Optional[float], *, step: float = ENTRY_PRICE_BAND) -> Optional[float]:
+    if price is None or step <= 0:
+        return None
+    return round(math.floor(price / step + 0.5) * step, 4)
+
+
+def simulated_order_key(row: Mapping[str, Any], *, generated_at_utc: str, price: Optional[float]) -> tuple[str, Dict[str, Any]]:
+    base_key = signal_key(row)
+    label = str(row.get("thermal_core_label") or "")
+    metadata: Dict[str, Any] = {
+        "base_simulated_order_key": base_key,
+        "entry_snapshot_slot_utc": None,
+        "entry_price_band": None,
+    }
+    if label not in RECURRING_PAPER_SNAPSHOT_LABELS:
+        return base_key, metadata
+    slot = entry_slot_utc(generated_at_utc)
+    band = price_band(price)
+    if slot is None or band is None:
+        return base_key, metadata
+    metadata["entry_snapshot_slot_utc"] = slot
+    metadata["entry_price_band"] = band
+    return "|".join([base_key, f"slot={slot}", f"price_band={band:.2f}"]), metadata
+
+
 def exact_rule_match(row: Mapping[str, Any], rule: Mapping[str, Any]) -> bool:
     decision = str(row.get("thermal_core_corridor_decision") or "")
     permission = str(row.get("thermal_core_corridor_permission") or "")
@@ -278,7 +316,7 @@ def simulated_order_from_row(
     min_order_stake = round(price * MIN_SHARES, 4)
     simulated_stake = round(max(float(stake_usd), min_order_stake), 4)
     shares = round(simulated_stake / price, 4) if price else None
-    key = signal_key(row)
+    key, key_metadata = simulated_order_key(row, generated_at_utc=generated_at_utc, price=price)
     paper_trade_mode = str(rule["paper_trade_mode"])
     if not exact_match:
         paper_trade_mode = paper_trade_mode.replace("_shadow_probe", "_hypothetical_shadow_probe")
@@ -286,6 +324,7 @@ def simulated_order_from_row(
         "schema_version": 1,
         "timestamp_utc": generated_at_utc,
         "simulated_order_key": key,
+        **key_metadata,
         "mode": "thermal_core_paper_order",
         "real_polymarket_order_sent": False,
         "paper_execution": True,
