@@ -172,6 +172,29 @@ def test_classify_row_keeps_taf_or_grade_c_nowcast_conflict_hard() -> None:
     assert "medium_source_grade_C" in issues
 
 
+def test_classify_row_treats_pure_taf_mapping_with_clean_fact_as_advisory() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "B",
+        "source_flags": "consensus_sparse_support|taf_conflict",
+        "scanned_strikes": "16|17|18",
+        "actual_bucket": "17",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 3,
+    }
+
+    status, issues = classify_row(row)
+
+    assert status == "warning"
+    assert classify_source_conflict(row, set(row["source_flags"].split("|"))) == "taf_advisory"
+    assert "taf_conflict_advisory" in issues
+    assert "source_conflict" not in issues
+
+
 def test_classify_row_marks_grade_c_model_stale_pressure_as_advisory() -> None:
     row = {
         "canonical_present": True,
@@ -240,6 +263,30 @@ def test_classify_row_marks_forecast_above_daymax_after_peak_as_edge_candidate()
     assert "forecast_above_daymax_post_peak_edge" in issues
     assert "source_conflict" not in issues
     assert "medium_source_grade_C_advisory" in issues
+
+
+def test_classify_row_keeps_closed_market_scan_out_of_source_hard_block() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 4.0,
+        "source_grade": "C",
+        "source_flags": "closeout_mode|consensus_sparse_support|forecast_above_daymax_after_peak",
+        "scanned_strikes": "28|29|30",
+        "actual_bucket": "30",
+        "actual_bucket_scanned": True,
+        "topology_status": "tokenized_but_closed_or_paused",
+        "open_child_market_count": 0,
+    }
+
+    _status, issues = classify_row(row)
+    flags = set(row["source_flags"].split("|"))
+
+    assert classify_forecast_above_daymax(row, flags) == "post_peak_edge"
+    assert "forecast_above_daymax_post_peak_edge" in issues
+    assert "medium_source_grade_C_advisory" in issues
+    assert "source_conflict" not in issues
 
 
 def test_classify_row_keeps_forecast_above_daymax_with_taf_conflict_hard() -> None:

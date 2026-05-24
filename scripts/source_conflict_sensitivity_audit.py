@@ -78,7 +78,7 @@ def classify_conflict(row: Mapping[str, Any]) -> tuple[str, list[str], str]:
     actual_bucket_present = row.get("actual_bucket") not in (None, "")
     actual_bucket_scanned = row.get("actual_bucket_scanned") is not False
     scanned_strikes_present = bool(str(row.get("scanned_strikes") or "").strip())
-    quote_rows_present = str(row.get("topology_status") or "") == "quote_rows_present" or int(
+    quote_rows_present = scanned_strikes_present or str(row.get("topology_status") or "") == "quote_rows_present" or int(
         row.get("open_child_market_count") or 0
     ) > 0
 
@@ -117,6 +117,13 @@ def classify_conflict(row: Mapping[str, Any]) -> tuple[str, list[str], str]:
             blockers.append("market_scan_not_clean")
         return ("hard_source_conflict", blockers or ["source_conflict"], "keep source-degraded/live-blocked")
 
+    if "taf_conflict_advisory" in issues:
+        return (
+            "advisory_taf_mapping_conflict",
+            ["taf_only_with_fresh_actual_and_market_scan"],
+            "keep city shadow/watch; do not count as hard source while actual and quote scan are clean",
+        )
+
     if "nowcast_conflict_advisory" in issues:
         return (
             "advisory_nowcast_conflict",
@@ -141,7 +148,7 @@ def build_payload(
     out_rows: list[dict[str, Any]] = []
     for row in rows(source):
         issues = split_flags(row.get("issues"))
-        if not ({"source_conflict", "nowcast_conflict_advisory", "medium_source_grade_C"} & issues):
+        if not ({"source_conflict", "taf_conflict_advisory", "nowcast_conflict_advisory", "medium_source_grade_C"} & issues):
             continue
         cls, blockers, next_action = classify_conflict(row)
         icao = str(row.get("icao") or "").upper()
@@ -183,6 +190,7 @@ def build_payload(
             "classification_counts": dict(class_counts),
             "blocker_counts": dict(blocker_counts),
             "advisory_or_candidate_count": class_counts.get("advisory_nowcast_conflict", 0)
+            + class_counts.get("advisory_taf_mapping_conflict", 0)
             + class_counts.get("candidate_for_advisory_downgrade", 0),
             "hard_source_conflict_count": class_counts.get("hard_source_conflict", 0),
         },

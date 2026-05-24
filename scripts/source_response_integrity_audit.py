@@ -170,7 +170,16 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     source divergence.
     """
 
-    if HARD_SOURCE_CONFLICT_FLAGS & flag_set:
+    source_grade = str(row.get("source_grade") or "").upper()
+    hard_source_flags = HARD_SOURCE_CONFLICT_FLAGS & flag_set
+    if (
+        hard_source_flags == {"taf_conflict"}
+        and "nowcast_conflict" not in flag_set
+        and source_grade in {"A", "B"}
+        and fact_and_market_scan_clean(row)
+    ):
+        return "taf_advisory"
+    if hard_source_flags:
         return "hard"
     if (
         "forecast_above_daymax_after_peak" in flag_set
@@ -179,7 +188,6 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
         return "hard"
     if "nowcast_conflict" not in flag_set:
         return ""
-    source_grade = str(row.get("source_grade") or "").upper()
     if source_grade not in {"A", "B"}:
         if not (
             source_grade == "C"
@@ -190,8 +198,6 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
         return "hard"
     if not str(row.get("scanned_strikes") or "").strip():
-        return "hard"
-    if str(row.get("topology_status") or "") not in {"quote_rows_present", "child_market_open", "available"}:
         return "hard"
     obs_age = row.get("fastest_obs_age_min")
     if obs_age is None:
@@ -208,8 +214,6 @@ def fact_and_market_scan_clean(row: Mapping[str, Any], *, max_obs_age_min: float
     if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
         return False
     if not str(row.get("scanned_strikes") or "").strip():
-        return False
-    if str(row.get("topology_status") or "") not in {"quote_rows_present", "child_market_open", "available"}:
         return False
     obs_age = row.get("fastest_obs_age_min")
     if obs_age is None:
@@ -307,6 +311,8 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
     source_conflict_class = classify_source_conflict(row, flag_set)
     if source_conflict_class == "hard":
         issues.append(("warning", "source_conflict"))
+    elif source_conflict_class == "taf_advisory":
+        issues.append(("warning", "taf_conflict_advisory"))
     elif source_conflict_class == "advisory":
         issues.append(("warning", "nowcast_conflict_advisory"))
     if classify_forecast_above_daymax(row, flag_set) == "post_peak_edge":

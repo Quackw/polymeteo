@@ -56,6 +56,19 @@ def test_build_payload_classifies_hard_and_advisory_conflicts(tmp_path: Path) ->
                     "source_flags": "nowcast_conflict|forecast_stale",
                     "issues": "nowcast_conflict_advisory",
                 },
+                {
+                    "icao": "RKSI",
+                    "city": "Seoul",
+                    "source_grade": "B",
+                    "fastest_obs_age_min": 5,
+                    "actual_bucket": "17",
+                    "actual_bucket_scanned": True,
+                    "scanned_strikes": "16|17|18",
+                    "topology_status": "child_market_open",
+                    "open_child_market_count": 2,
+                    "source_flags": "consensus_sparse_support|taf_conflict",
+                    "issues": "taf_conflict_advisory|preview_blocked",
+                },
             ]
         },
     )
@@ -66,6 +79,7 @@ def test_build_payload_classifies_hard_and_advisory_conflicts(tmp_path: Path) ->
                 {"icao": "KSEA", "promotion_lane": "source_degraded"},
                 {"icao": "ZSPD", "promotion_lane": "source_degraded"},
                 {"icao": "LFPB", "promotion_lane": "watch"},
+                {"icao": "RKSI", "promotion_lane": "watch"},
             ]
         },
     )
@@ -81,5 +95,6 @@ def test_build_payload_classifies_hard_and_advisory_conflicts(tmp_path: Path) ->
     assert by_icao["ZSPD"]["classification"] == "hard_source_conflict"
     assert "taf_conflict" in by_icao["ZSPD"]["blockers"]
     assert by_icao["LFPB"]["classification"] == "advisory_nowcast_conflict"
+    assert by_icao["RKSI"]["classification"] == "advisory_taf_mapping_conflict"
     assert payload["summary"]["hard_source_conflict_count"] == 1
-    assert payload["summary"]["advisory_or_candidate_count"] == 2
+    assert payload["summary"]["advisory_or_candidate_count"] == 3

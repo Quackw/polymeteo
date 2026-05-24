@@ -43,6 +43,19 @@ def test_build_payload_splits_grade_advisory_from_hard_grade(tmp_path: Path) -> 
                     "source_flags": "closeout_mode|pws_metar_divergence|forecast_stale",
                     "issues": "medium_source_grade_C|source_conflict",
                 },
+                {
+                    "icao": "EDDM",
+                    "city": "Munich",
+                    "source_grade": "C",
+                    "fastest_obs_age_min": 4,
+                    "actual_bucket": "30",
+                    "actual_bucket_scanned": True,
+                    "scanned_strikes": "28|29|30",
+                    "topology_status": "tokenized_but_closed_or_paused",
+                    "open_child_market_count": 0,
+                    "source_flags": "closeout_mode|forecast_above_daymax_after_peak",
+                    "issues": "medium_source_grade_C_advisory|forecast_above_daymax_post_peak_edge",
+                },
             ]
         },
     )
@@ -52,6 +65,7 @@ def test_build_payload_splits_grade_advisory_from_hard_grade(tmp_path: Path) -> 
             "rows": [
                 {"icao": "LTAC", "promotion_lane": "watch"},
                 {"icao": "LLBG", "promotion_lane": "source_degraded"},
+                {"icao": "EDDM", "promotion_lane": "market_closed"},
             ]
         },
     )
@@ -65,6 +79,7 @@ def test_build_payload_splits_grade_advisory_from_hard_grade(tmp_path: Path) -> 
     by_icao = {row["icao"]: row for row in payload["rows"]}
     assert by_icao["LTAC"]["classification"] == "grade_c_advisory"
     assert by_icao["LLBG"]["classification"] == "hard_grade_c"
+    assert by_icao["EDDM"]["classification"] == "grade_c_advisory"
     assert "pws_metar_divergence" in by_icao["LLBG"]["blockers"]
-    assert payload["summary"]["grade_advisory_or_candidate_count"] == 1
+    assert payload["summary"]["grade_advisory_or_candidate_count"] == 2
     assert payload["summary"]["hard_grade_count"] == 1

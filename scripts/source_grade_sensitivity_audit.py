@@ -78,8 +78,6 @@ def fact_scan_clean(row: Mapping[str, Any]) -> bool:
         return False
     if not str(row.get("scanned_strikes") or "").strip():
         return False
-    if str(row.get("topology_status") or "") != "quote_rows_present" and int(row.get("open_child_market_count") or 0) <= 0:
-        return False
     obs_age = safe_float(row.get("fastest_obs_age_min"))
     return obs_age is not None and obs_age <= 20.0
 
