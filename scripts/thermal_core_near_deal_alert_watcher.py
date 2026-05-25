@@ -8,6 +8,7 @@ the bot is not silent when a setup is close but still blocked.
 
 from __future__ import annotations
 
+from collections import Counter
 from html import escape
 import json
 import math
@@ -31,7 +32,10 @@ OUTPUT_MD = ANALYSIS_DIR / "thermal_core_near_deal_alerts.md"
 STATE_JSON = data_file("thermal_core_near_deal_alert_state.json")
 
 DEFAULT_MAX_ALERTS_PER_RUN = 5
+DEFAULT_MAX_DIGEST_CARDS = 8
+DEFAULT_DIGEST_COOLDOWN_MINUTES = 45
 DEFAULT_PRICE_BAND = 0.03
+WATCH_PRICE_BAND = 0.10
 ALERT_CARD_TYPES = {
     "post_peak_upper_NO_near_deal",
     "post_peak_upper_NO_readiness",
@@ -117,18 +121,36 @@ def load_state(path: Path = STATE_JSON) -> Dict[str, Any]:
     notified = payload.get("notified")
     if not isinstance(notified, Mapping):
         notified = {}
-    return {"notified": dict(notified)}
+    state: Dict[str, Any] = {"notified": dict(notified)}
+    if isinstance(payload.get("last_digest_at_utc"), str):
+        state["last_digest_at_utc"] = payload["last_digest_at_utc"]
+    return state
 
 
 def save_state(state: Mapping[str, Any], path: Path = STATE_JSON) -> None:
     notified = state.get("notified") if isinstance(state.get("notified"), Mapping) else {}
-    write_json(
-        path,
-        {
-            "updated_at_utc": now_utc(),
-            "notified": dict(sorted(notified.items())),
-        },
-    )
+    payload: Dict[str, Any] = {
+        "updated_at_utc": now_utc(),
+        "notified": dict(sorted(notified.items())),
+    }
+    if isinstance(state.get("last_digest_at_utc"), str):
+        payload["last_digest_at_utc"] = state["last_digest_at_utc"]
+    write_json(path, payload)
+
+
+def parse_utc(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def price_band(value: Any, *, step: float = DEFAULT_PRICE_BAND) -> str:
@@ -139,14 +161,17 @@ def price_band(value: Any, *, step: float = DEFAULT_PRICE_BAND) -> str:
 
 
 def alert_signature(card: Mapping[str, Any]) -> str:
+    urgency = str(card.get("urgency") or "")
+    step = DEFAULT_PRICE_BAND if urgency in {"now", "near_miss"} else WATCH_PRICE_BAND
     parts = [
         str(card.get("local_date") or ""),
         str(card.get("icao") or "").upper(),
         str(card.get("card_type") or ""),
+        urgency,
         str(card.get("side") or "").upper(),
         str(card.get("bucket_c") or ""),
         str(card.get("missing") or ""),
-        price_band(card.get("price")),
+        price_band(card.get("price"), step=step),
     ]
     return "|".join(parts)
 
@@ -225,6 +250,67 @@ def format_card_message(card: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def format_digest_message(cards: Sequence[Mapping[str, Any]], *, total_candidates: int, max_cards: int) -> str:
+    type_counts = Counter(str(card.get("card_type") or "unknown") for card in cards)
+    urgency_counts = Counter(str(card.get("urgency") or "watch") for card in cards)
+    missing_counts = Counter(str(card.get("missing") or "operator review") for card in cards)
+    shown = list(cards[:max_cards])
+    hidden = max(0, len(cards) - len(shown))
+
+    lines = [
+        "👀 <b>Почти сделка: digest</b>",
+        f"Новых карточек: <b>{len(cards)}</b> из {total_candidates} кандидатов.",
+        "Urgency: " + escape(", ".join(f"{key}={value}" for key, value in sorted(urgency_counts.items()))),
+        "Types: " + escape(", ".join(f"{key}={value}" for key, value in sorted(type_counts.items()))),
+    ]
+    if missing_counts:
+        top_missing = ", ".join(f"{key}={value}" for key, value in missing_counts.most_common(4))
+        lines.append("Главные блокеры: " + escape(top_missing[:320]))
+    lines.append("")
+    for card in shown:
+        side = str(card.get("side") or "?").upper()
+        city = str(card.get("city") or card.get("icao") or "?")
+        icao = str(card.get("icao") or "").upper()
+        price = safe_float(card.get("price"))
+        score = safe_float(card.get("score"))
+        price_text = "n/a" if price is None else f"{price:.3f}"
+        score_text = "" if score is None else f" score={score:.1f}"
+        lines.append(
+            "• "
+            f"{escape(side)} {escape(city)} {escape(icao)} "
+            f"{escape(str(card.get('bucket_c')))} "
+            f"p=<b>{price_text}</b>{score_text} · "
+            f"{escape(str(card.get('missing') or 'operator review')[:130])}"
+        )
+    if hidden:
+        lines.append(f"… ещё {hidden} карточек в отчёте.")
+    lines.append("Live не менялся: это только read-only контроль почти-сделок.")
+    return "\n".join(lines)
+
+
+def digest_send_allowed(
+    *,
+    selected: Sequence[Mapping[str, Any]],
+    state: Mapping[str, Any],
+    generated_at_utc: str,
+    cooldown_minutes: int,
+) -> tuple[bool, str]:
+    if not selected:
+        return False, "no_selected_cards"
+    if any(str(card.get("urgency") or "") == "now" for card in selected):
+        return True, "now_override"
+    if cooldown_minutes <= 0:
+        return True, "cooldown_disabled"
+    last_digest = parse_utc(state.get("last_digest_at_utc"))
+    generated = parse_utc(generated_at_utc)
+    if last_digest is None or generated is None:
+        return True, "no_previous_digest"
+    elapsed_minutes = (generated - last_digest).total_seconds() / 60
+    if elapsed_minutes >= cooldown_minutes:
+        return True, "cooldown_elapsed"
+    return False, f"cooldown_active_{elapsed_minutes:.1f}m_lt_{cooldown_minutes}m"
+
+
 def send_notification(message: str, telegram_notifier: Optional[TelegramNotifier] = None) -> Dict[str, Any]:
     if telegram_notifier is not None:
         payload = telegram_notifier(message)
@@ -266,35 +352,76 @@ def build_payload(
     cards = rows(source)
     enabled = bool_env("POLYMETEO_NEAR_DEAL_ALERTS_ENABLED", True) if alerts_enabled is None else alerts_enabled
     max_per_run = int_env("POLYMETEO_NEAR_DEAL_MAX_ALERTS_PER_RUN", max_alerts)
+    digest_enabled = bool_env("POLYMETEO_NEAR_DEAL_DIGEST_ENABLED", True)
+    max_digest_cards = int_env("POLYMETEO_NEAR_DEAL_MAX_DIGEST_CARDS", DEFAULT_MAX_DIGEST_CARDS)
+    digest_cooldown_minutes = int_env("POLYMETEO_NEAR_DEAL_DIGEST_COOLDOWN_MINUTES", DEFAULT_DIGEST_COOLDOWN_MINUTES)
     selected = selected_alerts(cards, state=state, max_alerts=max_per_run if enabled else 0)
     notified = dict(state.get("notified") or {})
+    last_digest_at_utc = state.get("last_digest_at_utc") if isinstance(state.get("last_digest_at_utc"), str) else None
     sent_rows: list[Dict[str, Any]] = []
-    for card in selected:
-        message = format_card_message(card)
-        notification = send_notification(message, telegram_notifier=telegram_notifier) if enabled else {"status": "disabled", "ok": False}
-        row = dict(card)
-        row["telegram_notification"] = notification
-        row["telegram_message_preview"] = message[:500]
-        sent_rows.append(row)
-        if notification.get("ok") or telegram_notifier is not None:
-            notified[str(card.get("alert_signature") or alert_signature(card))] = generated
-    if selected:
-        save_state({"notified": notified}, state_json)
+    telegram_messages_sent = 0
+    telegram_messages_failed = 0
+    suppression_reason = ""
+    if digest_enabled:
+        can_send_digest, suppression_reason = digest_send_allowed(
+            selected=selected,
+            state=state,
+            generated_at_utc=generated,
+            cooldown_minutes=digest_cooldown_minutes,
+        )
+        if selected and can_send_digest:
+            message = format_digest_message(selected, total_candidates=sum(1 for card in cards if should_alert(card)), max_cards=max_digest_cards)
+            notification = send_notification(message, telegram_notifier=telegram_notifier) if enabled else {"status": "disabled", "ok": False}
+            if notification.get("ok"):
+                telegram_messages_sent = 1
+            elif notification.get("status") not in {"disabled"}:
+                telegram_messages_failed = 1
+            for card in selected:
+                row = dict(card)
+                row["telegram_notification"] = notification
+                row["telegram_message_preview"] = message[:500]
+                sent_rows.append(row)
+            if notification.get("ok") or telegram_notifier is not None:
+                for card in selected:
+                    notified[str(card.get("alert_signature") or alert_signature(card))] = generated
+                last_digest_at_utc = generated
+                save_state({"notified": notified, "last_digest_at_utc": last_digest_at_utc}, state_json)
+        elif selected:
+            for card in selected:
+                row = dict(card)
+                row["telegram_notification"] = {"status": "suppressed_digest_cooldown", "ok": False, "reason": suppression_reason}
+                row["telegram_message_preview"] = ""
+                sent_rows.append(row)
+    else:
+        for card in selected:
+            message = format_card_message(card)
+            notification = send_notification(message, telegram_notifier=telegram_notifier) if enabled else {"status": "disabled", "ok": False}
+            row = dict(card)
+            row["telegram_notification"] = notification
+            row["telegram_message_preview"] = message[:500]
+            sent_rows.append(row)
+            if notification.get("ok"):
+                telegram_messages_sent += 1
+            elif notification.get("status") not in {"disabled"}:
+                telegram_messages_failed += 1
+            if notification.get("ok") or telegram_notifier is not None:
+                notified[str(card.get("alert_signature") or alert_signature(card))] = generated
+        if selected:
+            save_state({"notified": notified, "last_digest_at_utc": last_digest_at_utc}, state_json)
     summary = {
         "cards_seen": len(cards),
         "alert_candidates": sum(1 for card in cards if should_alert(card)),
         "alerts_enabled": enabled,
+        "digest_enabled": digest_enabled,
+        "digest_cooldown_minutes": digest_cooldown_minutes,
+        "digest_suppression_reason": suppression_reason,
         "max_alerts_per_run": max_per_run,
+        "max_digest_cards": max_digest_cards,
         "alerts_selected": len(selected),
-        "alerts_sent": sum(1 for row in sent_rows if isinstance(row.get("telegram_notification"), Mapping) and row["telegram_notification"].get("ok")),
-        "alerts_failed": sum(
-            1
-            for row in sent_rows
-            if isinstance(row.get("telegram_notification"), Mapping)
-            and not row["telegram_notification"].get("ok")
-            and row["telegram_notification"].get("status") not in {"disabled"}
-        ),
+        "alerts_sent": telegram_messages_sent,
+        "alerts_failed": telegram_messages_failed,
         "notified_signatures": len(notified),
+        "last_digest_at_utc": last_digest_at_utc,
     }
     return {
         "schema_version": 1,
