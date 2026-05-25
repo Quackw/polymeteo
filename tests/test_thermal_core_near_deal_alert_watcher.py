@@ -71,7 +71,7 @@ def test_alert_watcher_alerts_again_when_price_band_changes(tmp_path: Path) -> N
     payload = build_payload(
         input_json=near_deal,
         state_json=state,
-        generated_at_utc="2026-05-24T12:10:00+00:00",
+        generated_at_utc="2026-05-24T13:00:00+00:00",
         telegram_notifier=lambda message: sent.append(message) or {"ok": True},
     )
 
@@ -104,8 +104,37 @@ def test_alert_watcher_respects_max_alerts(tmp_path: Path) -> None:
     )
 
     assert payload["summary"]["alerts_selected"] == 2
-    assert payload["summary"]["alerts_sent"] == 2
-    assert len(sent) == 2
+    assert payload["summary"]["alerts_sent"] == 1
+    assert len(sent) == 1
+    assert "Atlanta" in sent[0]
+    assert "Madrid" in sent[0]
+    assert "Paris" not in sent[0]
+
+
+def test_alert_watcher_digest_cooldown_suppresses_new_watch_burst(tmp_path: Path) -> None:
+    near_deal = tmp_path / "near_deal.json"
+    state = tmp_path / "state.json"
+    sent: list[str] = []
+    write_json(near_deal, {"rows": [card(city="Paris", icao="LFPB", bucket_c=31)]})
+    build_payload(
+        input_json=near_deal,
+        state_json=state,
+        generated_at_utc="2026-05-24T12:00:00+00:00",
+        telegram_notifier=lambda message: sent.append(message) or {"ok": True},
+    )
+    write_json(near_deal, {"rows": [card(city="Madrid", icao="LEMD", bucket_c=33)]})
+
+    payload = build_payload(
+        input_json=near_deal,
+        state_json=state,
+        generated_at_utc="2026-05-24T12:10:00+00:00",
+        telegram_notifier=lambda message: sent.append(message) or {"ok": True},
+    )
+
+    assert payload["summary"]["alerts_selected"] == 1
+    assert payload["summary"]["alerts_sent"] == 0
+    assert payload["rows"][0]["telegram_notification"]["status"] == "suppressed_digest_cooldown"
+    assert len(sent) == 1
 
 
 def test_alert_watcher_includes_printed_bucket_market_lag(tmp_path: Path) -> None:
