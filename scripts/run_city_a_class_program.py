@@ -20,7 +20,7 @@ from typing import Any, Mapping, Sequence
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from project_paths import BASE_DIR  # noqa: E402
+from project_paths import BASE_DIR, DATA_DIR  # noqa: E402
 from scripts.run_city_health_repair_audit import build_outputs as build_health_outputs  # noqa: E402
 from scripts.run_source_closeout_rca_batch import build_outputs as build_source_rca_outputs  # noqa: E402
 
@@ -70,6 +70,13 @@ PROGRAM_PRIORITY = {
     "INVESTIGATE": 9,
 }
 
+SNAPSHOT_REQUIRED_REPORTS = [HEALTH_CSV, BOARD_CSV, SOURCE_RCA_CSV, EXTERNAL_PROOF_CSV]
+DATA_SENTINELS = [
+    DATA_DIR / "source_closeout_audit.jsonl",
+    DATA_DIR / "dry_run_signal_audit.jsonl",
+    DATA_DIR / "backtest_snapshots",
+]
+
 
 def read_csv(path: Path) -> list[dict[str, str]]:
     if not path.exists():
@@ -90,6 +97,23 @@ def write_csv(path: Path, rows: Sequence[Mapping[str, Any]], fields: Sequence[st
 def write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def path_has_content(path: Path) -> bool:
+    if path.is_dir():
+        try:
+            return any(path.iterdir())
+        except OSError:
+            return False
+    return path.exists() and path.stat().st_size > 0
+
+
+def should_use_snapshot_mode() -> bool:
+    """Protect detached city worktrees from refreshing against an empty data dir."""
+
+    reports_ready = all(path_has_content(path) for path in SNAPSHOT_REQUIRED_REPORTS)
+    data_ready = any(path_has_content(path) for path in DATA_SENTINELS)
+    return reports_ready and not data_ready
 
 
 def by_icao(rows: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
@@ -174,7 +198,7 @@ def blocker_for(health: Mapping[str, Any], board: Mapping[str, Any] | None, sour
 def command_for(icao: str, program_lane: str) -> str:
     if program_lane == "SOURCE_TO_C":
         if icao == "RCSS":
-            return "python3 scripts/analyze_taipei_mismatch_rca.py"
+            return "python3 scripts/probe_taipei_cwa_historyapi_connector.py --fetch"
         if icao == "RKSI":
             return "python3 scripts/build_seoul_rounding_drilldown.py"
         if icao == "ZGSZ":
@@ -196,7 +220,7 @@ def command_for(icao: str, program_lane: str) -> str:
 def operator_decision_for(program_lane: str, icao: str) -> str:
     if program_lane == "SOURCE_TO_C":
         if icao == "RCSS":
-            return "Find rendered Polymarket settlement/source override for the March 17-April 3 mismatch cluster."
+            return "Fetch CWA 46692 archived values for the CWA subset and rendered WU finality proof for the remaining WU/RCSS subset."
         if icao == "RKSI":
             return "Prove WU/alternate station mapping for the mixed one-degree Seoul gap, or keep hard blocked."
         if icao == "ZGSZ":
@@ -313,9 +337,10 @@ def render_report(rows: Sequence[Mapping[str, Any]], *, generated_at: str, summa
 
 
 def build_outputs(*, refresh: bool = True, refresh_rca: bool = True) -> dict[str, Any]:
-    if refresh_rca:
+    snapshot_mode = refresh and should_use_snapshot_mode()
+    if refresh_rca and not snapshot_mode:
         build_source_rca_outputs()
-    if refresh:
+    if refresh and not snapshot_mode:
         build_health_outputs(refresh=True)
     generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     rows = build_program_rows(
@@ -339,6 +364,7 @@ def build_outputs(*, refresh: bool = True, refresh_rca: bool = True) -> dict[str
         "generated_at_utc": generated_at,
         "mode": "read_only_city_a_class_program",
         "schema_version": 1,
+        "refresh_mode": "snapshot_existing_reports" if snapshot_mode else "refreshed_upstream_reports" if refresh else "no_refresh",
         "source_paths": {
             "health_matrix": str(HEALTH_CSV),
             "city_status_board": str(BOARD_CSV),
@@ -367,6 +393,7 @@ def main() -> int:
         summary = payload["summary"]
         print(
             "city_a_class_program "
+            f"mode={payload['refresh_mode']} "
             f"ratings={summary['rating_counts']} "
             f"lanes={summary['program_lane_counts']} "
             f"source_blocked={summary['source_blocked_icaos']} "

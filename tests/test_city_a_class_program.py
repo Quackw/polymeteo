@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from scripts.run_city_a_class_program import build_program_rows, program_lane_for, rating_for
+from scripts import run_city_a_class_program as program
+
+build_program_rows = program.build_program_rows
+program_lane_for = program.program_lane_for
+rating_for = program.rating_for
 
 
 def _health(
@@ -87,3 +91,33 @@ def test_support_only_city_is_explicit_product_decision_not_broken_city() -> Non
     assert rows[0]["rating"] == "S"
     assert rows[0]["program_lane"] == "SUPPORT_DECISION"
     assert rows[0]["a_class_blocker"] == "product_risk_decision"
+
+
+def test_snapshot_mode_protects_detached_worktree_from_empty_data_refresh(tmp_path, monkeypatch) -> None:
+    report_paths = []
+    for name in ("health.csv", "board.csv", "rca.csv", "proof.csv"):
+        path = tmp_path / name
+        path.write_text("ready\n", encoding="utf-8")
+        report_paths.append(path)
+    empty_data = tmp_path / "empty-data"
+    empty_data.mkdir()
+
+    monkeypatch.setattr(program, "SNAPSHOT_REQUIRED_REPORTS", report_paths)
+    monkeypatch.setattr(program, "DATA_SENTINELS", [empty_data / "missing.jsonl", empty_data / "missing-dir"])
+
+    assert program.should_use_snapshot_mode() is True
+
+
+def test_snapshot_mode_does_not_skip_refresh_when_data_is_present(tmp_path, monkeypatch) -> None:
+    report_paths = []
+    for name in ("health.csv", "board.csv", "rca.csv", "proof.csv"):
+        path = tmp_path / name
+        path.write_text("ready\n", encoding="utf-8")
+        report_paths.append(path)
+    data_path = tmp_path / "source_closeout_audit.jsonl"
+    data_path.write_text("{}\n", encoding="utf-8")
+
+    monkeypatch.setattr(program, "SNAPSHOT_REQUIRED_REPORTS", report_paths)
+    monkeypatch.setattr(program, "DATA_SENTINELS", [data_path])
+
+    assert program.should_use_snapshot_mode() is False

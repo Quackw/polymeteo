@@ -8,7 +8,11 @@ def test_taipei_external_proof_detects_external_sources_disprove_market() -> Non
 
     assert row["icao"] == "RCSS"
     assert row["proof_verdict"] == "hard_source_block"
-    assert row["evidence_status"] in {"external_sources_disprove_market", "external_sources_support_market"}
+    assert row["evidence_status"] in {
+        "external_sources_disprove_market",
+        "external_sources_support_market",
+        "partial_source_override_wu_subset_unresolved",
+    }
     assert "wu_iem=" in row["sample_summary"]
 
 
@@ -43,3 +47,12 @@ def test_chengdu_external_proof_keeps_block_until_threshold() -> None:
     assert row["icao"] == "ZUUU"
     assert row["proof_verdict"] in {"hard_source_block", "resolve_to_yellow"}
     assert "WU=" in row["market_external_match_rate"]
+
+
+def test_shenzhen_external_proof_blocks_lau_fau_shan_identity() -> None:
+    row = proof.shenzhen_row()
+
+    assert row["icao"] == "ZGSZ"
+    assert row["proof_verdict"] == "hard_source_block"
+    assert row["evidence_status"] == "endpoint_identity_conflict"
+    assert "Lau Fau Shan" in row["sample_summary"]

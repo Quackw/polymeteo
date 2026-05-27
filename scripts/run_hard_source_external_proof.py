@@ -87,6 +87,13 @@ def whole(value: Any) -> Optional[int]:
     return None if parsed is None else int(round(parsed))
 
 
+def as_int(value: Any) -> int:
+    try:
+        return int(float(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def bool_rate(rows: Sequence[Mapping[str, Any]], key: str) -> tuple[int, int, float]:
     values = [str(row.get(key) or "") for row in rows if str(row.get(key) or "")]
     matches = sum(1 for value in values if value == "true")
@@ -210,22 +217,40 @@ def summarize_wu_payload(payload: Mapping[str, Any], local_date: str, tz_name: s
 
 def taipei_row() -> dict[str, Any]:
     rows = read_csv(ANALYSIS_DIR / "taipei_mismatch_rca.csv")
+    override = read_json(ANALYSIS_DIR / "taipei_source_override_audit.json")
+    override_summary = override.get("summary") if isinstance(override.get("summary"), Mapping) else {}
+    source_counts = override_summary.get("source_family_counts") if isinstance(override_summary.get("source_family_counts"), Mapping) else {}
+    cwa_count = as_int(source_counts.get("cwa_46692_taipei"))
+    wu_count = as_int(source_counts.get("wu_rcss"))
     market_iem = bool_rate(rows, "market_matches_iem_rcss")
     wu_iem = bool_rate(rows, "wu_web_matches_iem")
     present = sum(1 for row in rows if str(row.get("iem_status") or "") == "present")
-    block = "WU-web and RCSS IEM/ASOS agree on the mismatch cluster; market settled away from both external station sources."
+    if cwa_count or wu_count:
+        block = (
+            f"Source override is only partial: CWA 46692 on {cwa_count}/{len(rows)} pages, "
+            f"WU/RCSS on {wu_count}/{len(rows)} pages; WU/RCSS subset still conflicts with current WU and IEM."
+        )
+        evidence_status = "partial_source_override_wu_subset_unresolved"
+        next_action = "Compare CWA 46692 archived values for the CWA subset and capture rendered WU finality/revision proof for the WU/RCSS subset."
+    else:
+        block = "WU-web and RCSS IEM/ASOS agree on the mismatch cluster; market settled away from both external station sources."
+        evidence_status = "external_sources_disprove_market"
+        next_action = "Find rendered Polymarket settlement/source override for the early Taipei cluster; keep blocked until then."
     downgrade = market_iem[1] >= 16 and market_iem[0] >= 15
     return {
         "icao": "RCSS",
         "city": "Taipei",
         "proof_verdict": "resolve_to_yellow" if downgrade else "hard_source_block",
-        "evidence_status": "external_sources_disprove_market" if not downgrade else "external_sources_support_market",
-        "sample_summary": f"mismatches={len(rows)} iem_present={present}/{len(rows)} wu_iem={wu_iem[0]}/{wu_iem[1]}",
+        "evidence_status": "external_sources_support_market" if downgrade else evidence_status,
+        "sample_summary": (
+            f"mismatches={len(rows)} iem_present={present}/{len(rows)} wu_iem={wu_iem[0]}/{wu_iem[1]} "
+            f"cwa_override={cwa_count}/{len(rows)} wu_rcss_pages={wu_count}/{len(rows)}"
+        ),
         "market_external_match_rate": f"{market_iem[0]}/{market_iem[1]} ({market_iem[2]})",
         "external_sources_agree_rate": f"{wu_iem[0]}/{wu_iem[1]} ({wu_iem[2]})",
         "hard_block_reason": "" if downgrade else block,
         "can_downgrade_to_yellow": str(bool(downgrade)).lower(),
-        "next_action": "Find rendered Polymarket settlement/source override for the early Taipei cluster; keep blocked until then.",
+        "next_action": next_action,
     }
 
 
