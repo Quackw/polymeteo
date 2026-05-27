@@ -89,6 +89,8 @@ while true; do
     run_py scripts/thermal_core_city_profile_audit.py
     run_py scripts/thermal_core_market_lag_detector.py
     run_py scripts/thermal_core_bucket_flip_watch.py
+    run_py scripts/thermal_core_bucket_flip_strategy_simulator.py
+    run_py scripts/thermal_core_bucket_flip_exit_monitor.py
     run_py scripts/thermal_core_yes_lp_repricing_simulator.py
     run_py scripts/thermal_core_yes_lp_exit_monitor.py
     run_py scripts/thermal_core_printed_bucket_early_exit_monitor.py

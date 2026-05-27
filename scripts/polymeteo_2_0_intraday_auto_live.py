@@ -84,6 +84,8 @@ def default_steps() -> list[Step]:
     from scripts.source_thermal_movement_audit import run_audit as run_source_thermal_movement_audit
     from scripts.thermal_core_active_window_audit import run_thermal_core_active_window_audit
     from scripts.thermal_core_blocker_audit import run_thermal_core_blocker_audit
+    from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor
+    from scripts.thermal_core_bucket_flip_strategy_simulator import run_thermal_core_bucket_flip_strategy_simulator
     from scripts.thermal_core_bucket_flip_watch import run_thermal_core_bucket_flip_watch
     from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator
     from scripts.thermal_core_city_profile_audit import run_thermal_core_city_profile_audit
@@ -129,6 +131,8 @@ def default_steps() -> list[Step]:
         Step("thermal_core_city_profile_audit", run_thermal_core_city_profile_audit),
         Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
         Step("thermal_core_bucket_flip_watch", run_thermal_core_bucket_flip_watch),
+        Step("thermal_core_bucket_flip_strategy_simulator", run_thermal_core_bucket_flip_strategy_simulator),
+        Step("thermal_core_bucket_flip_exit_monitor", run_thermal_core_bucket_flip_exit_monitor),
         Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
         Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
         Step("thermal_core_yes_lp_subtype_audit", run_thermal_core_yes_lp_subtype_audit),
@@ -208,6 +212,8 @@ def live_loop_steps() -> list[Step]:
     from scripts.source_thermal_movement_audit import run_audit as run_source_thermal_movement_audit
     from scripts.thermal_core_active_window_audit import run_thermal_core_active_window_audit
     from scripts.thermal_core_blocker_audit import run_thermal_core_blocker_audit
+    from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor
+    from scripts.thermal_core_bucket_flip_strategy_simulator import run_thermal_core_bucket_flip_strategy_simulator
     from scripts.thermal_core_bucket_flip_watch import run_thermal_core_bucket_flip_watch
     from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator
     from scripts.thermal_core_city_profile_audit import run_thermal_core_city_profile_audit
@@ -250,6 +256,8 @@ def live_loop_steps() -> list[Step]:
         Step("thermal_core_city_profile_audit", run_thermal_core_city_profile_audit),
         Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
         Step("thermal_core_bucket_flip_watch", run_thermal_core_bucket_flip_watch),
+        Step("thermal_core_bucket_flip_strategy_simulator", run_thermal_core_bucket_flip_strategy_simulator),
+        Step("thermal_core_bucket_flip_exit_monitor", run_thermal_core_bucket_flip_exit_monitor),
         Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
         Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
         Step("thermal_core_yes_lp_subtype_audit", run_thermal_core_yes_lp_subtype_audit),

@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Create paper strategy plans from bucket-flip watch rows.
+
+Read-only: no orders and no live flags.  This turns bucket-flip watch signals
+into auditable paper plans so YES-on-printed-bucket and NO-on-upper-neighbor can
+build separate performance histories across every city.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterable, Mapping, Optional, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR, data_file  # noqa: E402
+from scripts.thermal_core_bucket_flip_watch import parse_bucket_label, safe_float  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+INPUT_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_watch.json"
+OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.json"
+OUTPUT_MD = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.md"
+OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.csv"
+PLANS_JSONL = data_file("thermal_core_bucket_flip_strategy_plans.jsonl")
+SIGNAL_JOURNAL_JSONL = data_file("thermal_core_bucket_flip_signal_journal.jsonl")
+
+DEFAULT_STAKE_USD = 1.0
+MIN_ENTRY_PRICE = 0.01
+MAX_YES_ENTRY_PRICE = 0.85
+MIN_UPPER_YES_PRICE = 0.08
+MAX_HOLD_MINUTES = 90
+PLAN_SLOT_MINUTES = 15
+PRICE_BAND = 0.025
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+    return payload if isinstance(payload, type(default)) else default
+
+
+def read_jsonl(path: Path) -> list[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows: list[Dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
+    rows = [dict(row) for row in rows]
+    if not rows:
+        return 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    return len(rows)
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_csv(path: Path, rows: Sequence[Mapping[str, Any]], fieldnames: Sequence[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(dict(row))
+
+
+def rows_from_payload(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    rows = payload.get("rows")
+    if isinstance(rows, list):
+        return [row for row in rows if isinstance(row, Mapping)]
+    return []
+
+
+def parse_dt(value: Any) -> Optional[datetime]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def slot_utc(timestamp_utc: str) -> str:
+    parsed = parse_dt(timestamp_utc) or datetime.now(timezone.utc)
+    minute = (parsed.minute // PLAN_SLOT_MINUTES) * PLAN_SLOT_MINUTES
+    return parsed.replace(minute=minute, second=0, microsecond=0).isoformat()
+
+
+def price_band(price: Optional[float]) -> str:
+    if price is None:
+        return "na"
+    return f"{round(math.floor(price / PRICE_BAND + 0.5) * PRICE_BAND, 4):.4f}"
+
+
+def bucket_from_label(value: Any) -> Optional[int]:
+    parsed = parse_bucket_label(value)
+    if not parsed:
+        return None
+    low = parsed.get("low")
+    high = parsed.get("high")
+    if low is not None:
+        return int(low)
+    if high is not None:
+        return int(high)
+    return None
+
+
+def existing_keys(path: Path) -> set[str]:
+    return {str(row.get("plan_key") or row.get("signal_journal_key") or "") for row in read_jsonl(path)}
+
+
+def signal_journal_key(row: Mapping[str, Any], *, generated_at_utc: str) -> str:
+    return "|".join(
+        [
+            slot_utc(generated_at_utc),
+            str(row.get("action") or ""),
+            str(row.get("icao") or "").upper(),
+            str(row.get("local_date") or ""),
+            str(row.get("actual_market_bucket") or ""),
+            price_band(safe_float(row.get("printed_yes"))),
+            price_band(safe_float(row.get("upper_yes"))),
+        ]
+    )
+
+
+def plan_key(row: Mapping[str, Any], *, strategy: str, side: str, bucket: Optional[int], entry_price: Optional[float], generated_at_utc: str) -> str:
+    return "|".join(
+        [
+            slot_utc(generated_at_utc),
+            strategy,
+            str(row.get("icao") or "").upper(),
+            str(row.get("local_date") or ""),
+            side,
+            str(bucket or ""),
+            price_band(entry_price),
+        ]
+    )
+
+
+def build_signal_journal_rows(rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
+    output: list[Dict[str, Any]] = []
+    for row in rows:
+        output.append(
+            {
+                "signal_journal_key": signal_journal_key(row, generated_at_utc=generated_at_utc),
+                "timestamp_utc": generated_at_utc,
+                "action": row.get("action"),
+                "icao": str(row.get("icao") or "").upper(),
+                "city": row.get("city"),
+                "local_date": row.get("local_date"),
+                "actual_market_bucket": row.get("actual_market_bucket"),
+                "market_unit": row.get("market_unit"),
+                "printed_yes": row.get("printed_yes"),
+                "upper_bucket_label": row.get("upper_bucket_label"),
+                "upper_yes": row.get("upper_yes"),
+                "source": "thermal_core_bucket_flip_watch",
+            }
+        )
+    return output
+
+
+def yes_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[str, Any]]:
+    entry = safe_float(row.get("printed_yes"))
+    bucket = safe_float(row.get("actual_market_bucket"))
+    if entry is None or bucket is None or not (MIN_ENTRY_PRICE <= entry <= MAX_YES_ENTRY_PRICE):
+        return None
+    target = min(0.99, max(entry + 0.20, entry * 1.6))
+    stop = max(0.001, min(entry * 0.55, entry - 0.08 if entry > 0.12 else entry * 0.5))
+    shares = DEFAULT_STAKE_USD / entry
+    strategy = "bucket_flip_printed_YES"
+    return {
+        "plan_key": plan_key(row, strategy=strategy, side="YES", bucket=int(round(bucket)), entry_price=entry, generated_at_utc=generated_at_utc),
+        "timestamp_utc": generated_at_utc,
+        "strategy": strategy,
+        "promotion_class": "bucket_flip_printed_yes",
+        "entry_policy": "thermal_core_locked_printed_bucket_yes_repricing",
+        "evidence_lane": "bucket_flip_exit_monitor",
+        "permission": "paper_bucket_flip_yes_entry",
+        "icao": str(row.get("icao") or "").upper(),
+        "city": row.get("city"),
+        "local_date": row.get("local_date"),
+        "side": "YES",
+        "bucket_c": int(round(bucket)),
+        "market_unit": row.get("market_unit"),
+        "entry_price": round(entry, 4),
+        "target_exit_price": round(target, 4),
+        "stop_price": round(stop, 4),
+        "max_hold_minutes": MAX_HOLD_MINUTES,
+        "stake_usd": DEFAULT_STAKE_USD,
+        "simulated_shares": round(shares, 6),
+        "exit_rule": "target_stop_timeout",
+        "source_action": row.get("action"),
+        "source": "thermal_core_bucket_flip_strategy_simulator",
+    }
+
+
+def no_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[str, Any]]:
+    upper_yes = safe_float(row.get("upper_yes"))
+    upper_no = safe_float(row.get("upper_no"), 1.0 - upper_yes if upper_yes is not None else None)
+    bucket = bucket_from_label(row.get("upper_bucket_label"))
+    if upper_yes is None or upper_no is None or bucket is None:
+        return None
+    if upper_yes < MIN_UPPER_YES_PRICE or upper_no < MIN_ENTRY_PRICE:
+        return None
+    target = min(0.99, max(upper_no + 0.12, 1.0 - min(0.01, upper_yes * 0.25)))
+    stop = max(0.01, upper_no - 0.15)
+    shares = DEFAULT_STAKE_USD / upper_no
+    strategy = "bucket_flip_upper_NO"
+    return {
+        "plan_key": plan_key(row, strategy=strategy, side="NO", bucket=bucket, entry_price=upper_no, generated_at_utc=generated_at_utc),
+        "timestamp_utc": generated_at_utc,
+        "strategy": strategy,
+        "promotion_class": "bucket_flip_upper_no",
+        "entry_policy": "thermal_core_locked_upper_neighbor_no_repricing",
+        "evidence_lane": "bucket_flip_exit_monitor",
+        "permission": "paper_bucket_flip_upper_no_entry",
+        "icao": str(row.get("icao") or "").upper(),
+        "city": row.get("city"),
+        "local_date": row.get("local_date"),
+        "side": "NO",
+        "bucket_c": bucket,
+        "market_unit": row.get("market_unit"),
+        "entry_price": round(upper_no, 4),
+        "target_exit_price": round(target, 4),
+        "stop_price": round(stop, 4),
+        "max_hold_minutes": MAX_HOLD_MINUTES,
+        "stake_usd": DEFAULT_STAKE_USD,
+        "simulated_shares": round(shares, 6),
+        "exit_rule": "target_stop_timeout",
+        "source_action": row.get("action"),
+        "source": "thermal_core_bucket_flip_strategy_simulator",
+    }
+
+
+def build_plans(rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
+    plans: list[Dict[str, Any]] = []
+    for row in rows:
+        action = str(row.get("action") or "")
+        if action == "printed_bucket_yes_entry_watch":
+            plan = yes_plan(row, generated_at_utc=generated_at_utc)
+            if plan:
+                plans.append(plan)
+        if action == "upper_bucket_no_entry_watch":
+            plan = no_plan(row, generated_at_utc=generated_at_utc)
+            if plan:
+                plans.append(plan)
+    return plans
+
+
+def build_payload(
+    *,
+    input_json: Path = INPUT_JSON,
+    plans_jsonl: Path = PLANS_JSONL,
+    signal_journal_jsonl: Path = SIGNAL_JOURNAL_JSONL,
+    generated_at_utc: Optional[str] = None,
+    append_enabled: bool = True,
+) -> Dict[str, Any]:
+    generated = generated_at_utc or now_utc()
+    source = read_json(input_json, {})
+    source_rows = rows_from_payload(source if isinstance(source, Mapping) else {})
+    signal_rows = build_signal_journal_rows(source_rows, generated_at_utc=generated)
+    plans = build_plans(source_rows, generated_at_utc=generated)
+    existing_plan_keys = existing_keys(plans_jsonl)
+    existing_signal_keys = existing_keys(signal_journal_jsonl)
+    new_plans = [row for row in plans if str(row.get("plan_key") or "") not in existing_plan_keys]
+    new_signal_rows = [row for row in signal_rows if str(row.get("signal_journal_key") or "") not in existing_signal_keys]
+    plans_appended = append_jsonl(plans_jsonl, new_plans) if append_enabled else 0
+    signals_appended = append_jsonl(signal_journal_jsonl, new_signal_rows) if append_enabled else 0
+    all_plans = read_jsonl(plans_jsonl) if append_enabled else plans
+    by_strategy = Counter(str(row.get("strategy") or "unknown") for row in all_plans)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated,
+        "mode": "thermal_core_bucket_flip_strategy_simulator",
+        "read_only": True,
+        "source_paths": {
+            "thermal_core_bucket_flip_watch": str(input_json),
+            "plans_jsonl": str(plans_jsonl),
+            "signal_journal_jsonl": str(signal_journal_jsonl),
+        },
+        "summary": {
+            "watch_rows": len(source_rows),
+            "candidate_plans_this_run": len(plans),
+            "new_plans_appended": plans_appended,
+            "new_signal_rows_appended": signals_appended,
+            "total_plans": len(all_plans),
+            "by_strategy": dict(by_strategy),
+        },
+        "rows": new_plans,
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Thermal Core Bucket Flip Strategy Simulator",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only paper strategy simulator**. No orders, no live flags.",
+        "",
+        "## Summary",
+        "",
+        f"- Watch rows: **{summary.get('watch_rows')}**",
+        f"- Candidate plans this run: **{summary.get('candidate_plans_this_run')}**",
+        f"- New plans appended: **{summary.get('new_plans_appended')}**",
+        f"- Total plans: **{summary.get('total_plans')}**",
+        f"- By strategy: `{summary.get('by_strategy')}`",
+        "",
+        "| Strategy | City | Side | Bucket | Entry | Target | Stop | Max hold |",
+        "|---|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for row in payload.get("rows") or []:
+        lines.append(
+            f"| {row.get('strategy')} | {row.get('city')}/{row.get('icao')} | {row.get('side')} | "
+            f"{row.get('bucket_c')} {row.get('market_unit') or ''} | {row.get('entry_price')} | "
+            f"{row.get('target_exit_price')} | {row.get('stop_price')} | {row.get('max_hold_minutes')} |"
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def run_thermal_core_bucket_flip_strategy_simulator(
+    *,
+    input_json: Path = INPUT_JSON,
+    plans_jsonl: Path = PLANS_JSONL,
+    signal_journal_jsonl: Path = SIGNAL_JOURNAL_JSONL,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> Dict[str, Any]:
+    payload = build_payload(input_json=input_json, plans_jsonl=plans_jsonl, signal_journal_jsonl=signal_journal_jsonl)
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(
+        output_csv,
+        payload.get("rows") if isinstance(payload.get("rows"), list) else [],
+        [
+            "strategy",
+            "icao",
+            "city",
+            "local_date",
+            "side",
+            "bucket_c",
+            "market_unit",
+            "entry_price",
+            "target_exit_price",
+            "stop_price",
+            "max_hold_minutes",
+            "stake_usd",
+            "plan_key",
+        ],
+    )
+    return payload
+
+
+def main() -> int:
+    payload = run_thermal_core_bucket_flip_strategy_simulator()
+    summary = payload.get("summary") or {}
+    print(
+        "thermal_core_bucket_flip_strategy_simulator "
+        f"new_plans={summary.get('new_plans_appended')} "
+        f"total_plans={summary.get('total_plans')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
