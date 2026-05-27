@@ -86,3 +86,12 @@ tmp_*.json
 *.jpg
 Новая папка/
 models/checkpoints/
+
+# Operator Lesson memory artifacts
+!reports/
+!reports/analysis/
+!reports/analysis/operator_lesson_casebook.md
+!reports/analysis/operator_lesson_casebook.json
+!reports/analysis/operator_lesson_taxonomy.md
+!reports/analysis/operator_lesson_taxonomy.json
+!reports/analysis/operator_lesson_segment_index.md
