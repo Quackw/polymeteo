@@ -101,6 +101,7 @@ while true; do
     run_py scripts/post_peak_temporal_safety_audit.py
     run_py scripts/thermal_core_early_entry_audit.py
     run_py scripts/thermal_core_blocker_audit.py
+    run_py scripts/thermal_core_trade_blocker_action_audit.py
     run_py scripts/thermal_core_near_deal_watch.py
     if [[ "$POLYMETEO_THERMAL_CORE_RUN_NEAR_DEAL_ALERTS" == "1" ]]; then
       run_py scripts/thermal_core_near_deal_alert_watcher.py
