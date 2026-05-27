@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
 from scripts.thermal_core_bucket_flip_watch import parse_bucket_label, safe_float  # noqa: E402
+from scripts.thermal_core_bucket_flip_reporting import city_key, counter_dict, region_for_icao  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -186,6 +187,7 @@ def build_signal_journal_rows(rows: Sequence[Mapping[str, Any]], *, generated_at
                 "action": row.get("action"),
                 "icao": str(row.get("icao") or "").upper(),
                 "city": row.get("city"),
+                "region": row.get("region") or region_for_icao(row.get("icao")),
                 "local_date": row.get("local_date"),
                 "actual_market_bucket": row.get("actual_market_bucket"),
                 "market_unit": row.get("market_unit"),
@@ -217,6 +219,7 @@ def yes_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[
         "permission": "paper_bucket_flip_yes_entry",
         "icao": str(row.get("icao") or "").upper(),
         "city": row.get("city"),
+        "region": row.get("region") or region_for_icao(row.get("icao")),
         "local_date": row.get("local_date"),
         "side": "YES",
         "bucket_c": int(round(bucket)),
@@ -255,6 +258,7 @@ def no_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[s
         "permission": "paper_bucket_flip_upper_no_entry",
         "icao": str(row.get("icao") or "").upper(),
         "city": row.get("city"),
+        "region": row.get("region") or region_for_icao(row.get("icao")),
         "local_date": row.get("local_date"),
         "side": "NO",
         "bucket_c": bucket,
@@ -286,6 +290,20 @@ def build_plans(rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> 
     return plans
 
 
+def summarize_plan_history(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    asia_rows = [row for row in rows if (row.get("region") or region_for_icao(row.get("icao"))) == "Asia"]
+    by_city = Counter(city_key(row) for row in rows)
+    return {
+        "total_plans": len(rows),
+        "by_strategy": counter_dict(rows, "strategy"),
+        "by_region": counter_dict([{**dict(row), "region": row.get("region") or region_for_icao(row.get("icao"))} for row in rows], "region"),
+        "by_city": dict(sorted(by_city.items())),
+        "asia_plans": len(asia_rows),
+        "asia_by_strategy": counter_dict(asia_rows, "strategy"),
+        "asia_by_city": dict(sorted(Counter(city_key(row) for row in asia_rows).items())),
+    }
+
+
 def build_payload(
     *,
     input_json: Path = INPUT_JSON,
@@ -306,7 +324,7 @@ def build_payload(
     plans_appended = append_jsonl(plans_jsonl, new_plans) if append_enabled else 0
     signals_appended = append_jsonl(signal_journal_jsonl, new_signal_rows) if append_enabled else 0
     all_plans = read_jsonl(plans_jsonl) if append_enabled else plans
-    by_strategy = Counter(str(row.get("strategy") or "unknown") for row in all_plans)
+    history_summary = summarize_plan_history(all_plans)
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -323,9 +341,14 @@ def build_payload(
             "new_plans_appended": plans_appended,
             "new_signal_rows_appended": signals_appended,
             "total_plans": len(all_plans),
-            "by_strategy": dict(by_strategy),
+            "by_strategy": history_summary.get("by_strategy"),
+            "by_region": history_summary.get("by_region"),
+            "asia_plans": history_summary.get("asia_plans"),
+            "asia_by_strategy": history_summary.get("asia_by_strategy"),
+            "plan_history": history_summary,
         },
         "rows": new_plans,
+        "recent_plans": all_plans[-25:],
     }
 
 
@@ -345,15 +368,35 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- New plans appended: **{summary.get('new_plans_appended')}**",
         f"- Total plans: **{summary.get('total_plans')}**",
         f"- By strategy: `{summary.get('by_strategy')}`",
+        f"- By region: `{summary.get('by_region')}`",
+        f"- Asia plans: **{summary.get('asia_plans')}** `{summary.get('asia_by_strategy')}`",
         "",
-        "| Strategy | City | Side | Bucket | Entry | Target | Stop | Max hold |",
-        "|---|---|---|---:|---:|---:|---:|---:|",
+        "## New Plans",
+        "",
+        "| Strategy | Region | City | Side | Bucket | Entry | Target | Stop | Max hold |",
+        "|---|---|---|---|---:|---:|---:|---:|---:|",
     ]
     for row in payload.get("rows") or []:
         lines.append(
-            f"| {row.get('strategy')} | {row.get('city')}/{row.get('icao')} | {row.get('side')} | "
+            f"| {row.get('strategy')} | {row.get('region')} | {row.get('city')}/{row.get('icao')} | {row.get('side')} | "
             f"{row.get('bucket_c')} {row.get('market_unit') or ''} | {row.get('entry_price')} | "
             f"{row.get('target_exit_price')} | {row.get('stop_price')} | {row.get('max_hold_minutes')} |"
+        )
+    recent = payload.get("recent_plans") if isinstance(payload.get("recent_plans"), list) else []
+    lines.extend(
+        [
+            "",
+            "## Recent Plan History",
+            "",
+            "| Timestamp | Strategy | Region | City | Side | Bucket | Entry | Target | Stop |",
+            "|---|---|---|---|---|---:|---:|---:|---:|",
+        ]
+    )
+    for row in recent:
+        lines.append(
+            f"| {row.get('timestamp_utc')} | {row.get('strategy')} | {row.get('region') or region_for_icao(row.get('icao'))} | "
+            f"{row.get('city')}/{row.get('icao')} | {row.get('side')} | {row.get('bucket_c')} {row.get('market_unit') or ''} | "
+            f"{row.get('entry_price')} | {row.get('target_exit_price')} | {row.get('stop_price')} |"
         )
     return "\n".join(lines).rstrip() + "\n"
 
@@ -376,6 +419,7 @@ def run_thermal_core_bucket_flip_strategy_simulator(
         payload.get("rows") if isinstance(payload.get("rows"), list) else [],
         [
             "strategy",
+            "region",
             "icao",
             "city",
             "local_date",

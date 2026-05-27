@@ -22,13 +22,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_paths import BASE_DIR, runtime_file  # noqa: E402
+from project_paths import BASE_DIR, data_file, runtime_file  # noqa: E402
 from project_thermal_core import market_bucket_for_c  # noqa: E402
+from scripts.thermal_core_bucket_flip_reporting import counter_dict, region_for_icao  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 RUNTIME_JSON = runtime_file("polytrade_signals.json")
 TOPOLOGY_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
+CONNECTION_QUOTE_CACHE_JSON = data_file("polymarket_connection_quote_cache.json")
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_watch.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_bucket_flip_watch.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_bucket_flip_watch.csv"
@@ -78,6 +80,13 @@ def runtime_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def topology_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    rows = payload.get("rows")
+    if isinstance(rows, list):
+        return [row for row in rows if isinstance(row, Mapping)]
+    return []
+
+
+def quote_cache_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     rows = payload.get("rows")
     if isinstance(rows, list):
         return [row for row in rows if isinstance(row, Mapping)]
@@ -152,6 +161,57 @@ def indexed_topology(rows: Sequence[Mapping[str, Any]]) -> Dict[tuple[str, str],
     return index
 
 
+def indexed_quote_cache(rows: Sequence[Mapping[str, Any]]) -> Dict[tuple[str, str], Mapping[str, Any]]:
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    buckets: dict[tuple[str, str, int], dict[str, Any]] = {}
+    for row in rows:
+        icao = str(row.get("icao") or "").upper()
+        date = str(row.get("local_date") or "")
+        bucket_value = safe_float(row.get("bucket_c"))
+        side = str(row.get("side") or "").upper()
+        if not icao or not date or bucket_value is None or side not in {"YES", "NO"}:
+            continue
+        key = (icao, date)
+        bucket_key = (icao, date, int(round(bucket_value)))
+        event = grouped.setdefault(
+            key,
+            {
+                "icao": icao,
+                "city": row.get("city") or icao,
+                "local_date": date,
+                "unit": row.get("market_unit") or "C",
+                "event_url": row.get("event_url"),
+                "child_markets": [],
+                "quote_source": "polymarket_connection_hub",
+            },
+        )
+        child = buckets.setdefault(
+            bucket_key,
+            {
+                "label": row.get("bucket_label") or str(int(round(bucket_value))),
+                "bucket_c": int(round(bucket_value)),
+                "slug": row.get("market_slug"),
+                "condition_id": row.get("condition_id"),
+                "unit": row.get("market_unit") or event.get("unit"),
+                "liquidity": row.get("liquidity"),
+                "volume": row.get("volume"),
+                "accepting_orders": row.get("accepting_orders"),
+                "active": row.get("active"),
+                "closed": row.get("closed"),
+                "quote_source": "polymarket_connection_hub",
+            },
+        )
+        if side == "YES":
+            child["yes_price"] = row.get("price")
+            child["yes_token_id"] = row.get("token_id") or row.get("yes_token_id")
+        else:
+            child["no_price"] = row.get("price")
+            child["no_token_id"] = row.get("token_id") or row.get("no_token_id")
+    for (icao, date, _bucket), child in buckets.items():
+        grouped[(icao, date)]["child_markets"].append(child)
+    return grouped
+
+
 def child_markets(row: Mapping[str, Any]) -> list[Dict[str, Any]]:
     output: list[Dict[str, Any]] = []
     children = row.get("child_markets")
@@ -160,7 +220,7 @@ def child_markets(row: Mapping[str, Any]) -> list[Dict[str, Any]]:
     for child in children:
         if not isinstance(child, Mapping):
             continue
-        parsed = parse_bucket_label(child.get("label") or child.get("raw_title") or child.get("question"))
+        parsed = parse_bucket_label(child.get("label") or child.get("bucket_c") or child.get("raw_title") or child.get("question"))
         if parsed is None:
             continue
         output.append(
@@ -196,13 +256,17 @@ def best_upper(children: Sequence[Mapping[str, Any]], actual_bucket: int) -> Opt
 
 def build_rows(runtime: Sequence[Mapping[str, Any]], topology: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any]]:
     topology_by_key = indexed_topology(topology)
+    quote_cache_by_key: Dict[tuple[str, str], Mapping[str, Any]] = {}
+    if topology and any(str(row.get("quote_source") or "") == "polymarket_connection_hub" for row in topology):
+        quote_cache_by_key = indexed_quote_cache(topology)
+        topology_by_key = {}
     rows: list[Dict[str, Any]] = []
     for signal in runtime:
         icao = str(signal.get("icao") or "").upper()
         date = local_date(signal)
         if not icao or not date or not is_locked(signal):
             continue
-        topo = topology_by_key.get((icao, date))
+        topo = quote_cache_by_key.get((icao, date)) or topology_by_key.get((icao, date))
         if topo is None:
             continue
         unit = str(topo.get("unit") or signal.get("market_unit") or "C")
@@ -228,6 +292,7 @@ def build_rows(runtime: Sequence[Mapping[str, Any]], topology: Sequence[Mapping[
         base = {
             "icao": icao,
             "city": signal.get("city") or topo.get("city") or icao,
+            "region": region_for_icao(icao),
             "local_date": date,
             "market_unit": unit,
             "actual_temp_c": actual_c,
@@ -289,12 +354,19 @@ def build_rows(runtime: Sequence[Mapping[str, Any]], topology: Sequence[Mapping[
 
 def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     by_action = Counter(str(row.get("action")) for row in rows)
+    asia_rows = [row for row in rows if row.get("region") == "Asia"]
+    asia_by_action = Counter(str(row.get("action")) for row in asia_rows)
     return {
         "rows": len(rows),
         "by_action": dict(by_action),
+        "by_region": counter_dict(rows, "region"),
         "actionable_watch_rows": by_action.get("printed_bucket_yes_entry_watch", 0)
         + by_action.get("upper_bucket_no_entry_watch", 0),
         "completed_flip_learn_rows": by_action.get("completed_bucket_flip_learn", 0),
+        "asia_rows": len(asia_rows),
+        "asia_actionable_watch_rows": asia_by_action.get("printed_bucket_yes_entry_watch", 0)
+        + asia_by_action.get("upper_bucket_no_entry_watch", 0),
+        "asia_by_action": dict(asia_by_action),
     }
 
 
@@ -302,13 +374,25 @@ def build_payload(
     *,
     runtime_json: Path = RUNTIME_JSON,
     topology_json: Path = TOPOLOGY_JSON,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     generated_at_utc: Optional[str] = None,
 ) -> Dict[str, Any]:
     runtime_payload = read_json(runtime_json, {})
     topology_payload = read_json(topology_json, {})
+    use_connection_cache = connection_quote_cache_json != CONNECTION_QUOTE_CACHE_JSON or topology_json == TOPOLOGY_JSON
+    quote_cache_payload = read_json(connection_quote_cache_json, {}) if use_connection_cache else {}
+    quotes = quote_cache_rows(quote_cache_payload if isinstance(quote_cache_payload, Mapping) else {})
+    topology_source_rows: Sequence[Mapping[str, Any]]
+    source_name: str
+    if quotes:
+        topology_source_rows = quotes
+        source_name = "polymarket_connection_quote_cache"
+    else:
+        topology_source_rows = topology_rows(topology_payload if isinstance(topology_payload, Mapping) else {})
+        source_name = "polymarket_weather_topology_watchdog"
     rows = build_rows(
         runtime_rows(runtime_payload if isinstance(runtime_payload, Mapping) else {}),
-        topology_rows(topology_payload if isinstance(topology_payload, Mapping) else {}),
+        topology_source_rows,
     )
     return {
         "schema_version": 1,
@@ -323,8 +407,10 @@ def build_payload(
         },
         "source_paths": {
             "polytrade_signals": str(runtime_json),
+            "polymarket_connection_quote_cache": str(connection_quote_cache_json),
             "polymarket_weather_topology_watchdog": str(topology_json),
         },
+        "quote_source": source_name,
         "summary": summarize(rows),
         "rows": rows,
     }
@@ -345,13 +431,15 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Actionable watch rows: **{summary.get('actionable_watch_rows')}**",
         f"- Completed flip learn rows: **{summary.get('completed_flip_learn_rows')}**",
         f"- By action: `{summary.get('by_action')}`",
+        f"- By region: `{summary.get('by_region')}`",
+        f"- Asia rows/actionable: **{summary.get('asia_rows')}** / **{summary.get('asia_actionable_watch_rows')}**",
         "",
-        "| Action | City | Bucket | Printed YES | Upper | Upper YES | Side | Reason |",
-        "|---|---|---:|---:|---|---:|---|---|",
+        "| Action | Region | City | Bucket | Printed YES | Upper | Upper YES | Side | Reason |",
+        "|---|---|---|---:|---:|---|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         lines.append(
-            f"| {row.get('action')} | {row.get('city')}/{row.get('icao')} | "
+            f"| {row.get('action')} | {row.get('region')} | {row.get('city')}/{row.get('icao')} | "
             f"{row.get('actual_market_bucket')} {row.get('market_unit') or ''} | {row.get('printed_yes')} | "
             f"{row.get('upper_bucket_label')} | {row.get('upper_yes')} | {row.get('side')} | "
             f"{row.get('reason')} |"
@@ -363,6 +451,7 @@ def write_csv(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = [
         "action",
+        "region",
         "icao",
         "city",
         "local_date",
@@ -390,11 +479,16 @@ def run_thermal_core_bucket_flip_watch(
     *,
     runtime_json: Path = RUNTIME_JSON,
     topology_json: Path = TOPOLOGY_JSON,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> Dict[str, Any]:
-    payload = build_payload(runtime_json=runtime_json, topology_json=topology_json)
+    payload = build_payload(
+        runtime_json=runtime_json,
+        topology_json=topology_json,
+        connection_quote_cache_json=connection_quote_cache_json,
+    )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")

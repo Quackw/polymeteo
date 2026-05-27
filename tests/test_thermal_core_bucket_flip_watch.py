@@ -78,6 +78,91 @@ def test_bucket_flip_watch_finds_printed_and_upper_entry_windows(tmp_path: Path)
     actions = {row["action"] for row in payload["rows"]}
     assert actions == {"printed_bucket_yes_entry_watch", "upper_bucket_no_entry_watch"}
     assert payload["summary"]["actionable_watch_rows"] == 2
+    assert payload["summary"]["by_region"] == {"Europe": 2}
+
+
+def test_bucket_flip_watch_prefers_connection_hub_quote_cache(tmp_path: Path) -> None:
+    runtime_json = tmp_path / "signals.json"
+    topology_json = tmp_path / "topology.json"
+    quote_cache_json = tmp_path / "quote_cache.json"
+    write_json(runtime_json, runtime_payload())
+    write_json(topology_json, {"rows": []})
+    write_json(
+        quote_cache_json,
+        {
+            "rows": [
+                {
+                    "quote_source": "polymarket_connection_hub",
+                    "icao": "EHAM",
+                    "city": "Amsterdam",
+                    "local_date": "2026-05-27",
+                    "side": "YES",
+                    "bucket_c": 21,
+                    "bucket_label": "21",
+                    "market_unit": "C",
+                    "price": 0.45,
+                    "yes_price": 0.45,
+                    "no_price": 0.55,
+                    "market_slug": "amsterdam-21c",
+                },
+                {
+                    "quote_source": "polymarket_connection_hub",
+                    "icao": "EHAM",
+                    "city": "Amsterdam",
+                    "local_date": "2026-05-27",
+                    "side": "NO",
+                    "bucket_c": 21,
+                    "bucket_label": "21",
+                    "market_unit": "C",
+                    "price": 0.55,
+                    "yes_price": 0.45,
+                    "no_price": 0.55,
+                    "market_slug": "amsterdam-21c",
+                },
+                {
+                    "quote_source": "polymarket_connection_hub",
+                    "icao": "EHAM",
+                    "city": "Amsterdam",
+                    "local_date": "2026-05-27",
+                    "side": "YES",
+                    "bucket_c": 22,
+                    "bucket_label": "22",
+                    "market_unit": "C",
+                    "price": 0.30,
+                    "yes_price": 0.30,
+                    "no_price": 0.70,
+                    "market_slug": "amsterdam-22c",
+                },
+                {
+                    "quote_source": "polymarket_connection_hub",
+                    "icao": "EHAM",
+                    "city": "Amsterdam",
+                    "local_date": "2026-05-27",
+                    "side": "NO",
+                    "bucket_c": 22,
+                    "bucket_label": "22",
+                    "market_unit": "C",
+                    "price": 0.70,
+                    "yes_price": 0.30,
+                    "no_price": 0.70,
+                    "market_slug": "amsterdam-22c",
+                },
+            ]
+        },
+    )
+
+    payload = build_payload(
+        runtime_json=runtime_json,
+        topology_json=topology_json,
+        connection_quote_cache_json=quote_cache_json,
+        generated_at_utc="2026-05-27T16:15:00+00:00",
+    )
+
+    assert payload["quote_source"] == "polymarket_connection_quote_cache"
+    assert {row["action"] for row in payload["rows"]} == {
+        "printed_bucket_yes_entry_watch",
+        "upper_bucket_no_entry_watch",
+    }
 
 
 def test_bucket_flip_watch_ignores_unlocked_runtime(tmp_path: Path) -> None:

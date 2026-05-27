@@ -23,11 +23,18 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
+from scripts.thermal_core_bucket_flip_reporting import (  # noqa: E402
+    city_performance,
+    grouped_performance,
+    performance_row,
+    region_for_icao,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PLANS_JSONL = data_file("thermal_core_bucket_flip_strategy_plans.jsonl")
 QUOTE_SNAPSHOTS_JSONL = data_file("thermal_core_bucket_flip_quote_snapshots.jsonl")
+CONNECTION_QUOTE_CACHE_JSON = data_file("polymarket_connection_quote_cache.json")
 TOPOLOGY_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_exit_monitor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_bucket_flip_exit_monitor.md"
@@ -184,6 +191,40 @@ def build_topology_snapshots(topology_rows: Sequence[Mapping[str, Any]], *, gene
     return snapshots
 
 
+def build_connection_cache_snapshots(cache_rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
+    snapshots: list[Dict[str, Any]] = []
+    for row in cache_rows:
+        side = str(row.get("side") or "").upper()
+        icao = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        bucket = safe_float(row.get("bucket_c"))
+        price = safe_float(row.get("price"))
+        if side not in {"YES", "NO"} or not icao or not local_date or bucket is None or price is None:
+            continue
+        snapshots.append(
+            {
+                "timestamp_utc": generated_at_utc,
+                "quote_key": "|".join(key(icao, local_date, side, bucket)),
+                "icao": icao,
+                "city": row.get("city"),
+                "local_date": local_date,
+                "side": side,
+                "bucket_c": int(round(bucket)),
+                "price": round(price, 4),
+                "yes_price": safe_float(row.get("yes_price")),
+                "no_price": safe_float(row.get("no_price")),
+                "market_unit": row.get("market_unit"),
+                "yes_token_id": row.get("yes_token_id"),
+                "no_token_id": row.get("no_token_id"),
+                "condition_id": row.get("condition_id"),
+                "market_slug": row.get("market_slug"),
+                "quote_source": "polymarket_connection_hub",
+                "source": "thermal_core_bucket_flip_exit_monitor_connection_cache_snapshot",
+            }
+        )
+    return snapshots
+
+
 def build_snapshot_index(rows: Sequence[Mapping[str, Any]], wanted_keys: set[tuple[str, str, str, str]]) -> dict[tuple[str, str, str, str], list[Mapping[str, Any]]]:
     index: dict[tuple[str, str, str, str], list[Mapping[str, Any]]] = {}
     for row in rows:
@@ -277,6 +318,7 @@ def monitor_row(plan: Mapping[str, Any], snapshot_index: Mapping[tuple[str, str,
         "plan_key": plan.get("plan_key"),
         "timestamp_utc": plan.get("timestamp_utc"),
         "strategy": plan.get("strategy"),
+        "region": plan.get("region") or region_for_icao(plan.get("icao")),
         "promotion_class": plan.get("promotion_class"),
         "entry_policy": plan.get("entry_policy"),
         "evidence_lane": plan.get("evidence_lane"),
@@ -313,6 +355,10 @@ def summarize(rows: Sequence[Mapping[str, Any]], *, snapshots_appended: int, sna
         "paper_pnl_usd": round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in closed), 4),
         "by_exit_status": dict(by_status),
         "by_strategy": dict(by_strategy),
+        "performance_by_strategy": grouped_performance(rows, "strategy"),
+        "performance_by_region": grouped_performance(rows, "region"),
+        "performance_by_city": city_performance(rows),
+        "asia": performance_row([row for row in rows if row.get("region") == "Asia"]),
         "quote_snapshots_appended": snapshots_appended,
         "quote_snapshot_rows": snapshot_rows,
     }
@@ -322,6 +368,7 @@ def build_payload(
     *,
     plans_jsonl: Path = PLANS_JSONL,
     quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
     generated_at_utc: Optional[str] = None,
     append_quote_snapshots_enabled: bool = True,
@@ -329,13 +376,19 @@ def build_payload(
     generated = generated_at_utc or now_utc()
     generated_dt = parse_dt(generated) or datetime.now(timezone.utc)
     plans = read_jsonl(plans_jsonl)
+    use_connection_cache = connection_quote_cache_json != CONNECTION_QUOTE_CACHE_JSON or topology_json == TOPOLOGY_JSON
+    quote_cache = read_json(connection_quote_cache_json, {}) if use_connection_cache else {}
     topology = read_json(topology_json, {})
+    quote_cache_rows = rows_from_payload(quote_cache if isinstance(quote_cache, Mapping) else {})
     topology_rows = rows_from_payload(topology if isinstance(topology, Mapping) else {})
     snapshots_appended = 0
     if append_quote_snapshots_enabled:
+        snapshots = build_connection_cache_snapshots(quote_cache_rows, generated_at_utc=generated)
+        if not snapshots:
+            snapshots = build_topology_snapshots(topology_rows, generated_at_utc=generated)
         snapshots_appended = append_jsonl(
             quote_snapshots_jsonl,
-            build_topology_snapshots(topology_rows, generated_at_utc=generated),
+            snapshots,
         )
     snapshot_rows = read_jsonl(quote_snapshots_jsonl)
     wanted = {key(row.get("icao"), row.get("local_date"), row.get("side"), row.get("bucket_c")) for row in plans}
@@ -350,6 +403,7 @@ def build_payload(
         "source_paths": {
             "plans_jsonl": str(plans_jsonl),
             "quote_snapshots_jsonl": str(quote_snapshots_jsonl),
+            "polymarket_connection_quote_cache": str(connection_quote_cache_json),
             "polymarket_weather_topology_watchdog": str(topology_json),
         },
         "summary": summarize(rows, snapshots_appended=snapshots_appended, snapshot_rows=len(snapshot_rows)),
@@ -374,13 +428,62 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Win rate closed: **{'n/a' if summary.get('win_rate_closed') is None else round(float(summary.get('win_rate_closed')) * 100, 1)}%**",
         f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
         f"- By strategy: `{summary.get('by_strategy')}`",
+        f"- Asia: `{summary.get('asia')}`",
         "",
-        "| Status | Strategy | City | Side | Bucket | Entry | Current | Exit | PnL | Reason |",
-        "|---|---|---|---|---:|---:|---:|---:|---:|---|",
+        "## Strategy Performance",
+        "",
+        "| Strategy | Plans | Closed | Pending | W/L | Win rate | PnL |",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
+    for name, row in (summary.get("performance_by_strategy") or {}).items():
+        win_rate = row.get("win_rate_closed")
+        lines.append(
+            f"| {name} | {row.get('plans')} | {row.get('closed')} | {row.get('pending')} | "
+            f"{row.get('wins')}/{row.get('losses_or_flat')} | "
+            f"{'n/a' if win_rate is None else round(float(win_rate) * 100, 1)}% | {row.get('paper_pnl_usd')} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Region Performance",
+            "",
+            "| Region | Plans | Closed | Pending | W/L | Win rate | PnL |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for name, row in (summary.get("performance_by_region") or {}).items():
+        win_rate = row.get("win_rate_closed")
+        lines.append(
+            f"| {name} | {row.get('plans')} | {row.get('closed')} | {row.get('pending')} | "
+            f"{row.get('wins')}/{row.get('losses_or_flat')} | "
+            f"{'n/a' if win_rate is None else round(float(win_rate) * 100, 1)}% | {row.get('paper_pnl_usd')} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## City Performance",
+            "",
+            "| City | Plans | Closed | Pending | W/L | PnL |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for name, row in (summary.get("performance_by_city") or {}).items():
+        lines.append(
+            f"| {name} | {row.get('plans')} | {row.get('closed')} | {row.get('pending')} | "
+            f"{row.get('wins')}/{row.get('losses_or_flat')} | {row.get('paper_pnl_usd')} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Plan Closeouts",
+            "",
+            "| Status | Strategy | City | Side | Bucket | Entry | Current | Exit | PnL | Reason |",
+            "|---|---|---|---|---:|---:|---:|---:|---:|---|",
+        ]
+    )
     for row in payload.get("rows") or []:
         lines.append(
-            f"| {row.get('exit_status')} | {row.get('strategy')} | {row.get('city')}/{row.get('icao')} | "
+            f"| {row.get('exit_status')} | {row.get('strategy')} | {row.get('city')}/{row.get('icao')} ({row.get('region')}) | "
             f"{row.get('side')} | {row.get('bucket_c')} {row.get('market_unit') or ''} | "
             f"{row.get('entry_price')} | {row.get('current_price')} | {row.get('exit_price')} | "
             f"{row.get('paper_pnl_usd')} | {row.get('exit_reason')} |"
@@ -392,12 +495,18 @@ def run_thermal_core_bucket_flip_exit_monitor(
     *,
     plans_jsonl: Path = PLANS_JSONL,
     quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> Dict[str, Any]:
-    payload = build_payload(plans_jsonl=plans_jsonl, quote_snapshots_jsonl=quote_snapshots_jsonl, topology_json=topology_json)
+    payload = build_payload(
+        plans_jsonl=plans_jsonl,
+        quote_snapshots_jsonl=quote_snapshots_jsonl,
+        connection_quote_cache_json=connection_quote_cache_json,
+        topology_json=topology_json,
+    )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")
@@ -407,6 +516,7 @@ def run_thermal_core_bucket_flip_exit_monitor(
         [
             "exit_status",
             "strategy",
+            "region",
             "icao",
             "city",
             "local_date",
