@@ -155,3 +155,47 @@ def test_printed_bucket_early_exit_keeps_missing_quote_pending(tmp_path: Path) -
     assert row["exit_status"] == "pending_quote_missing"
     assert row["is_closed"] is False
     assert payload["summary"]["missing_quote_rows"] == 1
+
+
+def test_printed_bucket_early_exit_uses_connection_hub_cache(tmp_path: Path) -> None:
+    orders = tmp_path / "orders.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    topology = tmp_path / "topology.json"
+    quote_cache = tmp_path / "quote_cache.json"
+    write_jsonl(orders, [early_order()])
+    write_json(corridor, {"rows": []})
+    write_json(topology, {"rows": []})
+    write_json(
+        quote_cache,
+        {
+            "rows": [
+                {
+                    "icao": "LIMC",
+                    "city": "Milan",
+                    "local_date": "2026-05-24",
+                    "side": "YES",
+                    "bucket_c": 30,
+                    "price": 0.72,
+                    "yes_price": 0.72,
+                    "yes_token_id": "yes-token-30",
+                    "market_unit": "C",
+                    "quote_source": "polymarket_connection_hub",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        early_orders_jsonl=orders,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        connection_quote_cache_json=quote_cache,
+        topology_json=topology,
+        generated_at_utc="2026-05-24T12:10:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "target_hit"
+    assert row["quote_match_source"] == "quote_snapshot_journal"
+    assert payload["summary"]["quote_snapshots_appended"] == 1

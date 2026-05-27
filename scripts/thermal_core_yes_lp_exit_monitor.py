@@ -27,6 +27,7 @@ from project_paths import BASE_DIR, data_file  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PLANS_JSONL = data_file("thermal_core_yes_lp_repricing_plans.jsonl")
 QUOTE_SNAPSHOTS_JSONL = data_file("thermal_core_yes_lp_quote_snapshots.jsonl")
+CONNECTION_QUOTE_CACHE_JSON = data_file("polymarket_connection_quote_cache.json")
 CORRIDOR_JSON = ANALYSIS_DIR / "thermal_core_live_corridor.json"
 TOPOLOGY_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.json"
@@ -291,6 +292,43 @@ def build_topology_quote_snapshots(topology_rows: Iterable[Mapping[str, Any]], *
     return snapshots
 
 
+def build_connection_quote_snapshots(cache_rows: Iterable[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
+    snapshots: list[Dict[str, Any]] = []
+    for row in cache_rows:
+        if str(row.get("side") or "").strip().upper() != "YES":
+            continue
+        icao = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        price = safe_float(row.get("price"), safe_float(row.get("yes_price")))
+        bucket = extract_bucket(row.get("bucket_c"))
+        if price is None or bucket is None or not icao or not local_date:
+            continue
+        key = (icao, local_date, str(int(round(bucket))))
+        snapshots.append(
+            {
+                "timestamp_utc": generated_at_utc,
+                "quote_key": "|".join(key),
+                "icao": icao,
+                "city": row.get("city"),
+                "local_date": local_date,
+                "bucket_c": bucket,
+                "side": "YES",
+                "yes_price": price,
+                "yes_token_id": row.get("yes_token_id") or row.get("token_id"),
+                "condition_id": row.get("condition_id"),
+                "market_slug": row.get("market_slug"),
+                "market_unit": row.get("market_unit"),
+                "quote_status": "ok",
+                "quote_source": "polymarket_connection_hub",
+                "accepting_orders": row.get("accepting_orders"),
+                "closed": row.get("closed"),
+                "polymarket_url": row.get("event_url"),
+                "source": "thermal_core_yes_lp_exit_monitor_connection_snapshot",
+            }
+        )
+    return snapshots
+
+
 def build_quote_index(corridor_rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str, str], Mapping[str, Any]]:
     index: dict[tuple[str, str, str], Mapping[str, Any]] = {}
     for row in corridor_rows:
@@ -536,6 +574,7 @@ def build_payload(
     plans_jsonl: Path = PLANS_JSONL,
     quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
     corridor_json: Path = CORRIDOR_JSON,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
     generated_at_utc: Optional[str] = None,
     append_quote_snapshots_enabled: bool = True,
@@ -544,13 +583,18 @@ def build_payload(
     generated_dt = parse_dt(generated) or datetime.now(timezone.utc)
     plans = read_jsonl(plans_jsonl)
     corridor = read_json(corridor_json, {})
+    use_connection_cache = connection_quote_cache_json != CONNECTION_QUOTE_CACHE_JSON or topology_json == TOPOLOGY_JSON
+    connection_cache = read_json(connection_quote_cache_json, {}) if use_connection_cache else {}
     topology = read_json(topology_json, {})
     corridor_rows = rows_from_payload(corridor if isinstance(corridor, Mapping) else {})
+    connection_rows = rows_from_payload(connection_cache if isinstance(connection_cache, Mapping) else {})
     topology_rows = rows_from_payload(topology if isinstance(topology, Mapping) else {})
     snapshots_appended = 0
     if append_quote_snapshots_enabled:
         snapshots = build_quote_snapshots(corridor_rows, generated_at_utc=generated)
-        topology_snapshots = build_topology_quote_snapshots(topology_rows, generated_at_utc=generated)
+        topology_snapshots = build_connection_quote_snapshots(connection_rows, generated_at_utc=generated)
+        if not topology_snapshots:
+            topology_snapshots = build_topology_quote_snapshots(topology_rows, generated_at_utc=generated)
         snapshots_appended = append_jsonl(quote_snapshots_jsonl, snapshots + topology_snapshots)
     quote_index = build_quote_index(corridor_rows)
     wanted_keys = {normalized_key(plan) for plan in plans}
@@ -576,6 +620,7 @@ def build_payload(
             "plans_jsonl": str(plans_jsonl),
             "quote_snapshots_jsonl": str(quote_snapshots_jsonl),
             "thermal_core_live_corridor": str(corridor_json),
+            "polymarket_connection_quote_cache": str(connection_quote_cache_json),
             "polymarket_weather_topology_watchdog": str(topology_json),
         },
         "summary": summary,
@@ -701,6 +746,7 @@ def run_thermal_core_yes_lp_exit_monitor(
     plans_jsonl: Path = PLANS_JSONL,
     quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
     corridor_json: Path = CORRIDOR_JSON,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
@@ -710,6 +756,7 @@ def run_thermal_core_yes_lp_exit_monitor(
         plans_jsonl=plans_jsonl,
         quote_snapshots_jsonl=quote_snapshots_jsonl,
         corridor_json=corridor_json,
+        connection_quote_cache_json=connection_quote_cache_json,
         topology_json=topology_json,
     )
     persist_payload(payload, output_json=output_json, output_md=output_md, output_csv=output_csv)

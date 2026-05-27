@@ -322,6 +322,50 @@ def test_appends_topology_quote_snapshot_when_corridor_candidate_disappears(tmp_
     assert payload["summary"]["missing_quote_rows"] == 0
 
 
+def test_appends_connection_hub_quote_snapshot_when_corridor_candidate_disappears(tmp_path):
+    plans = tmp_path / "plans.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    topology = tmp_path / "topology.json"
+    quote_cache = tmp_path / "quote_cache.json"
+    write_jsonl(plans, [plan()])
+    write_json(corridor, {"rows": []})
+    write_json(topology, {"rows": []})
+    write_json(
+        quote_cache,
+        {
+            "rows": [
+                {
+                    "icao": "RKSI",
+                    "city": "Seoul",
+                    "local_date": "2026-05-23",
+                    "side": "YES",
+                    "bucket_c": 20,
+                    "price": 0.42,
+                    "yes_price": 0.42,
+                    "yes_token_id": "yes-rksi-20",
+                    "market_unit": "C",
+                    "quote_source": "polymarket_connection_hub",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        plans_jsonl=plans,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        connection_quote_cache_json=quote_cache,
+        topology_json=topology,
+        generated_at_utc="2026-05-23T10:15:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "target_hit"
+    assert row["quote_match_source"] == "quote_snapshot_journal"
+    assert payload["summary"]["quote_snapshots_appended"] == 1
+
+
 def test_sequence_exit_takes_target_before_later_settlement_zero(tmp_path):
     plans = tmp_path / "plans.jsonl"
     snapshots = tmp_path / "snapshots.jsonl"
