@@ -38,3 +38,12 @@ def test_live_micro_runner_keeps_strict_combined_alert_but_gates_auto_bot() -> N
     assert 'POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT="${POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT:-0}"' in text
     assert 'if [[ "$POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT" == "1" ]]; then' in text
     assert "auto_trading_bot_skipped" in text
+
+
+def test_live_micro_runner_wraps_steps_with_timeout() -> None:
+    text = runner_text()
+
+    assert 'step_timeout_sec="${POLYMETEO_THERMAL_CORE_STEP_TIMEOUT_SEC:-180}"' in text
+    assert "run_py()" in text
+    assert 'timeout "$step_timeout_sec" "$python_bin"' in text
+    assert "run_py scripts/thermal_core_candidate_generator.py" in text
