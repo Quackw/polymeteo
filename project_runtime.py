@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -13,10 +14,12 @@ from project_config import (
     TRADING_TELEGRAM_BOT_TOKEN,
     TRADING_TELEGRAM_CHAT_ID,
 )
-from project_paths import log_file
+from project_paths import log_file, runtime_file
 
 
 RUNTIME_LOG = log_file("runtime.log")
+TELEGRAM_OUTBOUND_KILL_SWITCH = runtime_file("telegram_outbound_disabled")
+PROJECT_ALERTS_KILL_SWITCH = runtime_file("alerts_disabled")
 _log_state_lock = threading.Lock()
 _network_state_lock = threading.Lock()
 _last_log_by_key = {}
@@ -24,17 +27,53 @@ _network_health = {}
 LOG_THROTTLE_SEC = 300
 NETWORK_DEGRADED_CONSECUTIVE_FAILURES = 3
 NETWORK_DEGRADED_WINDOW_SEC = 900
+TELEGRAM_SUPPRESSED_ALERT_PATTERNS = (
+    "Температура изменилась",
+    "EDGE ALERT",
+    "ТЕРМАЛЬНЫЙ ПРОБОЙ",
+    "SOURCE DISAGREEMENT: WU vs METAR",
+    "market edge скрыт",
+)
 
 
-def log_event(source: str, message: str) -> None:
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return bool(default)
+    normalized = str(raw).strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return bool(default)
+
+
+def telegram_outbound_enabled() -> bool:
+    """Return false when Telegram chat output is intentionally muted."""
+    if TELEGRAM_OUTBOUND_KILL_SWITCH.exists():
+        return False
+    muted = _env_bool("POLYMETEO_TELEGRAM_MUTE", False)
+    return _env_bool("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", not muted)
+
+
+def project_alerts_enabled() -> bool:
+    """Return false when operator-facing alert pipelines are intentionally muted."""
+    if PROJECT_ALERTS_KILL_SWITCH.exists():
+        return False
+    muted = _env_bool("POLYMETEO_ALERTS_MUTE", False)
+    return _env_bool("POLYMETEO_ALERTS_ENABLED", not muted)
+
+
+def log_event(source: str, message: str, detail: Optional[str] = None) -> None:
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    line = f"[{timestamp}] [{source}] {message}\n"
+    suffix = f" | {detail}" if detail else ""
+    line = f"[{timestamp}] [{source}] {message}{suffix}\n"
     try:
         with open(RUNTIME_LOG, "a", encoding="utf-8") as fh:
             fh.write(line)
     except Exception:
         pass
-    print(f"  [{source}] {message}")
+    print(f"  [{source}] {message}{suffix}")
 
 
 def log_event_throttled(
@@ -61,6 +100,8 @@ def _classify_endpoint(url: str) -> str:
         return "polymarket"
     if "aviationweather.gov" in host:
         return "aviationweather"
+    if "checkwx.com" in host:
+        return "checkwx"
     if "open-meteo.com" in host:
         return "open-meteo"
     if "weather.com" in host:
@@ -123,6 +164,7 @@ def fetch_text(
     retry_delay: int = 0,
     source: str = "HTTP",
     strip: bool = False,
+    log_failures: bool = True,
 ) -> Optional[str]:
     endpoint = _classify_endpoint(url)
     headers = {"User-Agent": user_agent}
@@ -160,11 +202,12 @@ def fetch_text(
 
     if last_err:
         record_network_failure(endpoint, str(last_err))
-        log_event_throttled(
-            source,
-            f"fetch failed for {url[:90]}: {last_err}",
-            throttle_key=f"{source}:{endpoint}:fetch_failed",
-        )
+        if log_failures:
+            log_event_throttled(
+                source,
+                f"fetch failed for {url[:90]}: {last_err}",
+                throttle_key=f"{source}:{endpoint}:fetch_failed",
+            )
     return None
 
 
@@ -176,6 +219,15 @@ def telegram_request(
     suppress_conflict: bool = True,
 ) -> Dict:
     endpoint = "telegram"
+    block_reason = telegram_message_block_reason(method, params)
+    if block_reason:
+        log_event_throttled(
+            source,
+            f"{method} suppressed: {block_reason}",
+            throttle_key=f"{source}:{endpoint}:{method}:suppressed:{block_reason}",
+            window_sec=3600,
+        )
+        return {"ok": False, "suppressed": True, "reason": block_reason}
     try:
         data = json.dumps(params).encode()
         req = urllib.request.Request(
@@ -222,6 +274,15 @@ def telegram_request_with_token(
         return {"ok": False}
 
     endpoint = "telegram"
+    block_reason = telegram_message_block_reason(method, params)
+    if block_reason:
+        log_event_throttled(
+            source,
+            f"{method} suppressed: {block_reason}",
+            throttle_key=f"{source}:{endpoint}:{method}:suppressed:{block_reason}",
+            window_sec=3600,
+        )
+        return {"ok": False, "suppressed": True, "reason": block_reason}
     try:
         data = json.dumps(params).encode()
         req = urllib.request.Request(
@@ -253,6 +314,24 @@ def telegram_request_with_token(
                 throttle_key=f"{source}:{endpoint}:{method}:failed",
             )
         return {"ok": False}
+
+
+def telegram_message_block_reason(method: str, params: Optional[Dict]) -> Optional[str]:
+    """Hard stop for legacy push-alert spam before it reaches Telegram."""
+    method_name = str(method or "")
+    if not telegram_outbound_enabled() and method_name != "getUpdates":
+        return "telegram_outbound_disabled"
+    if method_name != "sendMessage":
+        return None
+    if not isinstance(params, dict):
+        return None
+    text = str(params.get("text") or "")
+    if not text:
+        return None
+    for pattern in TELEGRAM_SUPPRESSED_ALERT_PATTERNS:
+        if pattern in text:
+            return f"legacy_alert:{pattern}"
+    return None
 
 
 def send_telegram(

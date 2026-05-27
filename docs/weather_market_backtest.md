@@ -1,6 +1,8 @@
 # Weather Market Backtest Snapshot
 
-- DB: `/Users/mac/Documents/Погода/external/poly-market-backtesting/data/polymarket.sqlite`
+- DB: `external/poly-market-backtesting/data/polymarket.sqlite` by default, or
+  `POLYMARKET_BACKTEST_DB` / `--db` when the external backtest workspace is
+  stored outside the live Polymeteo folder.
 - City-day dataset: `/Users/mac/Documents/Погода/data/weather_city_days.jsonl`
 - Weather markets found: `33164`
 - Highest-temperature bucket markets: `25437`

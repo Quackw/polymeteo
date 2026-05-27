@@ -1,8 +1,8 @@
 import unittest
 
-from project_weather import compute_spread, round_half_up, should_use_taf_tx
+from forecast.project_weather import compute_spread, round_half_up, should_use_taf_tx
 from polymeteo_unified import resolve_station_day_for_user, rounding_risk_str, _extract_polymarket_odds, select_forecast_method
-from project_forecast_engine import (
+from forecast.project_forecast_engine import (
     assess_peak_lock,
     compute_cloud_adjustment,
     compute_clear_morning_upside,
@@ -14,22 +14,22 @@ from project_forecast_engine import (
     compute_wind_adjustment,
     describe_precip_penalty,
 )
-from project_confidence import compute_forecast_confidence
-from project_anomalies import compute_temperature_anomaly
-from project_airport_live import summarize_airport_live_status
-from project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
-from project_early_warning import compute_early_warning
-from project_nowcast import compute_nowcast_risk
-from project_upstream_metar import analyze_upstream_metar, angular_distance_deg, bearing_deg
+from forecast.project_confidence import compute_forecast_confidence
+from forecast.project_anomalies import compute_temperature_anomaly
+from forecast.project_airport_live import summarize_airport_live_status
+from forecast.project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
+from forecast.project_early_warning import compute_early_warning
+from forecast.project_nowcast import compute_nowcast_risk
+from forecast.project_upstream_metar import analyze_upstream_metar, angular_distance_deg, bearing_deg
 from project_post_analysis import explain_boundary_day, explain_forecast_day, summarize_recent_boundary_days
 from project_performance import summarize_network_performance, summarize_station_performance
 from project_station_consensus import compute_station_consensus
-from project_taf import parse_taf, parse_taf_precip_probability
-from project_forecast_data import get_daily_forecast, get_forecast_at_local_hour, get_forecast_hour
-from project_regimes import compute_weather_regime
-from project_satellite import get_satellite_radiation_hour, summarize_satellite_heating
-from project_temperature_trajectory import build_temperature_trajectory
-from project_forecast_safety import audit_forecast_safety, format_safety_lines
+from forecast.project_taf import parse_taf, parse_taf_precip_probability
+from forecast.project_forecast_data import get_daily_forecast, get_forecast_at_local_hour, get_forecast_hour
+from forecast.project_regimes import compute_weather_regime
+from forecast.project_satellite import get_satellite_radiation_hour, summarize_satellite_heating
+from forecast.project_temperature_trajectory import build_temperature_trajectory
+from forecast.project_forecast_safety import audit_forecast_safety, format_safety_lines
 from project_explanations import build_today_expert_lines, build_tomorrow_expert_lines, build_tomorrow_key_factors
 from project_explanations import (
     build_compact_expert_signal,
@@ -1033,7 +1033,7 @@ class WeatherMathTests(unittest.TestCase):
         self.assertEqual(daily["tmax_model"], 18.0)
         self.assertEqual(daily["precip_prob"], 70)
 
-        import project_forecast_data
+        import forecast.project_forecast_data as project_forecast_data
         original_datetime = project_forecast_data.datetime
 
         class FakeDatetime:

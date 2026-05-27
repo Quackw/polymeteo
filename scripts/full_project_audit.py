@@ -8,6 +8,7 @@ modify runtime truth, alerts, thresholds, trading logic, or secrets.
 from __future__ import annotations
 
 import ast
+import argparse
 import csv
 import json
 import os
@@ -430,13 +431,40 @@ def build_code_health(files: list[str]) -> dict[str, Any]:
     }
 
 
-def run_tests(files: list[str]) -> dict[str, Any]:
+def run_tests(files: list[str], *, mode: str = "operator") -> dict[str, Any]:
     test_files = [f for f in files if f.startswith("tests/test_") and f.endswith(".py")]
-    result = run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"], timeout=180)
-    output = (result.stdout or "") + (result.stderr or "")
-    match = re.search(r"Ran (\d+) tests? in ([0-9.]+)s", output)
-    ran = int(match.group(1)) if match else None
-    status = "PASS" if result.returncode == 0 else "FAIL"
+    operator_targets = [
+        "tests/test_no_candidate_feed_watchdog.py",
+        "tests/test_micro_live_closeout_resolver.py",
+        "tests/test_source_thermal_movement_audit.py",
+        "tests/test_thermal_core_candidate_generator.py",
+        "tests/test_thermal_core_closeout_monitor.py",
+        "tests/test_thermal_core_paper_order_simulator.py",
+        "tests/test_thermal_core_feed_freshness_watchdog.py",
+        "tests/test_thermal_core_post_peak_upper_no_live_readiness_audit.py",
+    ]
+    existing_operator_targets = [f for f in operator_targets if (ROOT / f).exists()]
+    output = ""
+    ran = None
+    if mode == "full":
+        result = run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"], timeout=180)
+        output = (result.stdout or "") + (result.stderr or "")
+        match = re.search(r"Ran (\d+) tests? in ([0-9.]+)s", output)
+        ran = int(match.group(1)) if match else None
+        status = "PASS" if result.returncode == 0 else "FAIL"
+        command_text = "python3 -m unittest discover -s tests -p 'test_*.py'"
+    elif mode == "skip":
+        status = "SKIPPED"
+        command_text = "not run (--test-mode skip)"
+        output = "Full test execution skipped by audit operator profile."
+    else:
+        status = "PROFILED"
+        command_text = "operator profile only; run targeted pytest separately"
+        output = (
+            "Operator audit profile does not run the full test world. "
+            "Use targeted pytest for listed thermal-core/feed/closeout tests, "
+            "and --test-mode full only when the machine is intentionally reserved for it."
+        )
     critical_keywords = {
         "ank": [f for f in test_files if "ankara" in f.lower() or "ltac" in f.lower() or "ank" in f.lower()],
         "tomorrow": [f for f in test_files if "tomorrow" in f.lower()],
@@ -457,12 +485,13 @@ def run_tests(files: list[str]) -> dict[str, Any]:
         "",
         f"- Test files: `{len(test_files)}`",
         f"- `tests/__init__.py`: `{'present' if init_exists else 'missing'}`",
-        f"- Full unittest status: `{status}`",
+        f"- Test mode: `{mode}`",
+        f"- Test execution status: `{status}`",
         f"- Tests run: `{ran if ran is not None else 'unknown'}`",
         "",
         "## Full Test Command",
         "",
-        "`python3 -m unittest discover -s tests -p 'test_*.py'`",
+        f"`{command_text}`",
         "",
         "```text",
         output[-12000:] if output else "(no output)",
@@ -476,6 +505,10 @@ def run_tests(files: list[str]) -> dict[str, Any]:
         for f in matches[:20]:
             lines.append(f"  - `{f}`")
 
+    lines.extend(["", "## Operator Profile Targets", ""])
+    for f in existing_operator_targets:
+        lines.append(f"- `{f}`")
+
     lines.extend(["", "## Test Isolation Risk", ""])
     if api_test_hits:
         lines.append("- WATCH: tests containing network/client patterns; verify they mock calls:")
@@ -485,7 +518,14 @@ def run_tests(files: list[str]) -> dict[str, Any]:
         lines.append("- PASS: no obvious real API call patterns found in tests.")
 
     write("03_test_coverage.md", "\n".join(lines) + "\n")
-    return {"status": status, "ran": ran, "test_files": len(test_files), "api_test_hits": api_test_hits}
+    return {
+        "status": status,
+        "mode": mode,
+        "ran": ran,
+        "test_files": len(test_files),
+        "api_test_hits": api_test_hits,
+        "operator_targets": existing_operator_targets,
+    }
 
 
 def dependency_audit(files: list[str]) -> dict[str, Any]:
@@ -719,11 +759,11 @@ def cleanup_plan(files: list[str], ignored: list[str]) -> dict[str, Any]:
 
 def gap_analysis(files: list[str]) -> dict[str, Any]:
     checks = {
-        "Ensemble sources": ["project_istanbul_free_ensemble_sources.py", "project_london_dual_temperature_ensemble.py", "project_ecmwf_ai_benchmark.py"],
-        "GribStream integration": ["project_istanbul_free_ensemble_sources.py"],
-        "London EGLC readiness": ["project_london_eglc_readiness_blueprint.py", "project_london_settlement_evidence_factory.py"],
+        "Ensemble sources": ["analysis/project_istanbul_free_ensemble_sources.py", "analysis/project_london_dual_temperature_ensemble.py", "project_ecmwf_ai_benchmark.py"],
+        "GribStream integration": ["analysis/project_istanbul_free_ensemble_sources.py"],
+        "London EGLC readiness": ["analysis/project_london_eglc_readiness_blueprint.py", "analysis/project_london_settlement_evidence_factory.py"],
         "Paris Tmin settlement": ["project_paris_tmin_settlement_verification.py", "project_paris_tmin_evidence_refresh.py"],
-        "Trading gate logic": ["runtime_preview_gate.py", "project_product_control_layer.py", "project_network_readiness_repair_v3.py"],
+        "Trading gate logic": ["runtime_preview_gate.py", "project_product_control_layer.py", "analysis/project_network_readiness_repair_v3.py"],
         "Morning Brief v2": ["project_weather_scene_narrative.py", "project_scene_markers.py", "project_atmosphere_emoji.py"],
         "System Source Reliability Hardening": ["project_system_source_reliability_hardening.py"],
         "Paris Tmin CLOB Backfill": ["project_paris_tmin_market_intelligence.py", "project_paris_tmin_evidence_refresh.py"],
@@ -769,15 +809,17 @@ def final_summary(
     gaps: dict[str, Any],
 ) -> None:
     test_status = tests["status"]
+    test_mode = tests.get("mode", "operator")
+    full_tests_passed = test_mode == "full" and test_status == "PASS"
     dep_risk = bool(deps["missing_from_req"] or deps["ltac_missing_from_main"])
     env_risk = bool(code["env_missing"])
     monitoring_degraded = any(row[1] in {"stale", "old", "missing"} for row in code["monitoring_rows"])
     systemd_fail = any(not ok for _, ok in prod["systemd_results"])
 
     components = [
-        ("Главный бот", "WORKING" if test_status == "PASS" else "WATCH", "Монолит; health отдельно OK если check_health PASS", "P1"),
+        ("Главный бот", "WORKING" if full_tests_passed else "WATCH", "Монолит; health отдельно OK если check_health PASS", "P1"),
         ("LTAC контракт", "PRESENT", "Есть отдельные contracts/config/model metadata; LTAC forecast stale warnings возможны runtime-level", "P1"),
-        ("Тесты", test_status, f"Ran {tests.get('ran')}", "P0" if test_status != "PASS" else "P1"),
+        ("Тесты", test_status, f"Mode {test_mode}; ran {tests.get('ran')}", "P0" if test_mode == "full" and test_status != "PASS" else "P1"),
         ("Зависимости", "WATCH" if dep_risk else "OK", "main requirements минимальны; LTAC deps частично отдельные", "P1"),
         ("Документация", "WATCH" if docs["missing_refs"] else "OK", f"Docs={docs['docs']}", "P2"),
         ("Мониторинг", "WATCH" if monitoring_degraded else "OK", "Проверить summary/live/nightly freshness", "P1"),
@@ -800,8 +842,10 @@ def final_summary(
     p1 = []
     p2 = []
     p3 = []
-    if test_status != "PASS":
+    if test_mode == "full" and test_status != "PASS":
         p0.append("Разобрать failing unittest и не деплоить до зелёного full test run.")
+    elif test_mode != "full":
+        p1.append("Перед production/live rollout прогнать targeted pytest и отдельный full test run в зарезервированном окне.")
     if code["missing_local_imports"]:
         p0.append("Починить missing local imports before deployment.")
     if env_risk:
@@ -871,13 +915,21 @@ def update_audit_readme() -> None:
     write("README.md", "\n".join(lines) + "\n")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build read-only Polymeteo project audit reports.")
+    parser.add_argument(
+        "--test-mode",
+        choices=("operator", "full", "skip"),
+        default="operator",
+        help="operator is safe/default and does not run the full test universe; full preserves old behavior.",
+    )
+    args = parser.parse_args(argv)
     AUDIT_DIR.mkdir(parents=True, exist_ok=True)
     files = git_ls_files()
     ignored = git_ignored_entries()
     build_file_inventory(files, ignored)
     code = build_code_health(files)
-    tests = run_tests(files)
+    tests = run_tests(files, mode=args.test_mode)
     deps = dependency_audit(files)
     docs = documentation_audit(files)
     prod = production_readiness(files)
@@ -887,6 +939,7 @@ def main() -> int:
     update_audit_readme()
     print(f"audit_dir={AUDIT_DIR}")
     print("created=10")
+    print(f"test_mode={args.test_mode}")
     return 0
 
 

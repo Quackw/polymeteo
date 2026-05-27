@@ -15,12 +15,14 @@ from datetime import datetime, date, timedelta
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 from project_paths import data_file
-from project_runtime import fetch_text, send_telegram
+from project_runtime import fetch_text, project_alerts_enabled, send_telegram
 
 def fetch(url, timeout=15):
     return fetch_text(url, timeout=timeout, user_agent="PolyBacktest/1.0", source="BacktestHTTP")
 
 def send_tg(msg):
+    if not project_alerts_enabled():
+        return
     send_telegram(msg, chat_id=TELEGRAM_CHAT_ID, source="BacktestTG")
 
 def get_historical_tmax(icao, date_str):

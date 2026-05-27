@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from decision_lab import build_decision_lab_outputs
+from analysis.decision_lab import build_decision_lab_outputs
 
 
 class DecisionLabTests(unittest.TestCase):

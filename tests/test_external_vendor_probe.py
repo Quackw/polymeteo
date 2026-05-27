@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from project_external_vendor_probe import (
+from analysis.project_external_vendor_probe import (
     build_external_vendor_probe,
     build_xweather_url,
     parse_xweather_probe_payload,
@@ -35,6 +35,18 @@ class ExternalVendorProbeTests(unittest.TestCase):
 
     def test_missing_xweather_credentials_blocks_live_probe(self):
         result = probe_xweather(env={}, live=True)
+
+        self.assertEqual(result["status"], "missing_credentials")
+        self.assertFalse(result["live_attempted"])
+
+    def test_placeholder_credentials_are_treated_as_missing(self):
+        result = probe_xweather(
+            env={
+                "XWEATHER_CLIENT_ID": "your-xweather-client-id",
+                "XWEATHER_CLIENT_SECRET": "your-xweather-client-secret",
+            },
+            live=True,
+        )
 
         self.assertEqual(result["status"], "missing_credentials")
         self.assertFalse(result["live_attempted"])

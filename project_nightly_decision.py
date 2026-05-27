@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from project_market_repricing import analyze_local_day, load_backtest_rows
+from market.project_market_repricing import analyze_local_day, load_backtest_rows
 
 
 def load_csv_rows(path: Path) -> List[Dict[str, str]]:

@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_city_promotion_engine import (  # noqa: E402
+from evidence.project_city_promotion_engine import (  # noqa: E402
     build_city_promotion_outputs,
     evaluate_city_promotion,
 )

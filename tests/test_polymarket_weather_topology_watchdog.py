@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog
+
+
+def write_runtime(path: Path) -> None:
+    path.write_text(
+        "\n".join(
+            [
+                "STATIONS = {",
+                "    'EGLC': {",
+                "        'name': 'London',",
+                "        'polymarket_city': 'london',",
+                "        'wu_location': 'EGLC:9:GB',",
+                "        'resolution_note': 'Weather Underground Celsius',",
+                "    },",
+                "}",
+                "TELEGRAM_ALERT_ICAOS = ('EGLC',)",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_topology_watchdog_discovers_page_slugs_and_child_market_gate(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime.py"
+    output_json = tmp_path / "watchdog.json"
+    output_md = tmp_path / "watchdog.md"
+    output_csv = tmp_path / "watchdog.csv"
+    frozen = tmp_path / "frozen.json"
+    write_runtime(runtime)
+
+    event_payload = {
+        "slug": "highest-temperature-in-london-on-may-20-2026",
+        "title": "Highest temperature in London on May 20, 2026",
+        "active": False,
+        "closed": True,
+        "markets": [
+            {
+                "slug": "london-18c",
+                "conditionId": "condition-123",
+                "groupItemTitle": "18°C",
+                "active": True,
+                "closed": False,
+                "acceptingOrders": True,
+                "outcomes": json.dumps(["Yes", "No"]),
+                "outcomePrices": json.dumps([0.4, 0.6]),
+                "clobTokenIds": json.dumps(["yes-token", "no-token"]),
+                "liquidityNum": "12",
+                "volumeNum": "100",
+                "orderPriceMinTickSize": "0.01",
+                "orderMinSize": "5",
+            }
+        ],
+    }
+
+    def fetcher(url: str) -> str:
+        if "weather/high-temperature" in url:
+            return '<a href="/event/highest-temperature-in-london-on-may-20-2026">London</a>'
+        if "/events/slug/" in url:
+            return json.dumps(event_payload)
+        return json.dumps([])
+
+    payload = run_polymarket_weather_topology_watchdog(
+        runtime_path=runtime,
+        fetcher=fetcher,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        frozen_cohort_json=frozen,
+        current_utc=datetime(2026, 5, 20, 12, tzinfo=timezone.utc),
+    )
+
+    assert payload["summary"]["visible_slugs"] == 1
+    assert payload["summary"]["open_child_markets"] == 1
+    row = payload["rows"][0]
+    assert row["event_closed"] is True
+    assert row["topology_status"] == "child_market_open"
+    assert row["recommended_mode"] == "existing_policy_only"
+    assert row["unit"] == "C"
+    assert output_json.exists()
+    assert output_md.exists()
+    assert output_csv.exists()
+    assert frozen.exists()
+
+
+def test_topology_watchdog_uses_generated_station_slugs_when_listing_discovery_fails(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime.py"
+    output_json = tmp_path / "watchdog.json"
+    output_md = tmp_path / "watchdog.md"
+    output_csv = tmp_path / "watchdog.csv"
+    frozen = tmp_path / "frozen.json"
+    write_runtime(runtime)
+
+    event_payload = {
+        "slug": "highest-temperature-in-london-on-may-20-2026",
+        "title": "Highest temperature in London on May 20, 2026",
+        "active": True,
+        "closed": False,
+        "markets": [
+            {
+                "slug": "london-18c",
+                "conditionId": "condition-123",
+                "groupItemTitle": "18°C",
+                "active": True,
+                "closed": False,
+                "acceptingOrders": True,
+                "outcomes": json.dumps(["Yes", "No"]),
+                "outcomePrices": json.dumps([0.4, 0.6]),
+                "clobTokenIds": json.dumps(["yes-token", "no-token"]),
+                "liquidityNum": "12",
+                "volumeNum": "100",
+                "orderPriceMinTickSize": "0.01",
+                "orderMinSize": "5",
+            }
+        ],
+    }
+
+    def fetcher(url: str) -> str | None:
+        if "/events/slug/highest-temperature-in-london-on-may-20-2026" in url:
+            return json.dumps(event_payload)
+        return None
+
+    payload = run_polymarket_weather_topology_watchdog(
+        runtime_path=runtime,
+        fetcher=fetcher,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        frozen_cohort_json=frozen,
+        current_utc=datetime(2026, 5, 20, 12, tzinfo=timezone.utc),
+    )
+
+    summary = payload["summary"]
+    assert summary["visible_page_status"] == "fetch_failed"
+    assert summary["visible_slugs"] == 0
+    assert summary["hidden_api_slugs"] == 0
+    assert summary["generated_station_slugs"] == 1
+    assert summary["generated_station_validated_rows"] == 1
+    assert summary["listing_discovery_recovered_by_generated_slugs"] is True
+    row = payload["rows"][0]
+    assert row["slug"] == "highest-temperature-in-london-on-may-20-2026"
+    assert "generated_station" in row["discovery_source"]
+    assert row["topology_status"] == "child_market_open"
+
+
+def test_topology_watchdog_does_not_skip_other_generated_cities_after_one_fetch_failure(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime.py"
+    output_json = tmp_path / "watchdog.json"
+    output_md = tmp_path / "watchdog.md"
+    output_csv = tmp_path / "watchdog.csv"
+    frozen = tmp_path / "frozen.json"
+    runtime.write_text(
+        "\n".join(
+            [
+                "STATIONS = {",
+                "    'EGLC': {'name': 'London', 'polymarket_city': 'london', 'wu_location': 'EGLC:9:GB', 'resolution_note': 'Weather Underground Celsius'},",
+                "    'LFPG': {'name': 'Paris', 'polymarket_city': 'paris', 'wu_location': 'LFPB:9:FR', 'resolution_note': 'Weather Underground Celsius'},",
+                "}",
+                "TELEGRAM_ALERT_ICAOS = ('EGLC', 'LFPG')",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    paris_payload = {
+        "slug": "highest-temperature-in-paris-on-may-20-2026",
+        "title": "Highest temperature in Paris on May 20, 2026",
+        "active": True,
+        "closed": False,
+        "markets": [
+            {
+                "slug": "paris-20c",
+                "conditionId": "condition-paris",
+                "groupItemTitle": "20°C",
+                "active": True,
+                "closed": False,
+                "acceptingOrders": True,
+                "outcomes": json.dumps(["Yes", "No"]),
+                "outcomePrices": json.dumps([0.4, 0.6]),
+                "clobTokenIds": json.dumps(["yes-token", "no-token"]),
+                "liquidityNum": "12",
+                "volumeNum": "100",
+                "orderPriceMinTickSize": "0.01",
+                "orderMinSize": "5",
+            }
+        ],
+    }
+
+    def fetcher(url: str) -> str | None:
+        if "highest-temperature-in-london" in url:
+            return None
+        if "highest-temperature-in-paris" in url:
+            return json.dumps(paris_payload)
+        return None
+
+    payload = run_polymarket_weather_topology_watchdog(
+        runtime_path=runtime,
+        fetcher=fetcher,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        frozen_cohort_json=frozen,
+        current_utc=datetime(2026, 5, 20, 12, tzinfo=timezone.utc),
+    )
+
+    summary = payload["summary"]
+    assert summary["generated_fetch_failures"] == 1
+    assert summary["generated_skipped_after_probe_failed"] == 0
+    assert summary["generated_station_validated_rows"] == 1
+    assert {row["icao"]: row["topology_status"] for row in payload["rows"]}["LFPG"] == "child_market_open"
+
+
+def test_topology_watchdog_maps_chengdu_shadow_station(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime.py"
+    output_json = tmp_path / "watchdog.json"
+    output_md = tmp_path / "watchdog.md"
+    output_csv = tmp_path / "watchdog.csv"
+    frozen = tmp_path / "frozen.json"
+    runtime.write_text(
+        "\n".join(
+            [
+                "STATIONS = {",
+                "    'ZUUU': {",
+                "        'name': 'Chengdu / Shuangliu',",
+                "        'polymarket_city': 'chengdu',",
+                "        'wu_location': 'ZUUU:9:CN',",
+                "        'resolution_note': 'Weather Underground whole-degree Celsius',",
+                "        'tz': 'Asia/Shanghai',",
+                "        'utc_offset': 8,",
+                "    },",
+                "}",
+                "TELEGRAM_ALERT_ICAOS = ()",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    event_payload = {
+        "slug": "highest-temperature-in-chengdu-on-may-23-2026",
+        "title": "Highest temperature in Chengdu on May 23, 2026",
+        "active": True,
+        "closed": False,
+        "markets": [
+            {
+                "slug": "chengdu-31c",
+                "conditionId": "condition-chengdu",
+                "groupItemTitle": "31°C",
+                "active": True,
+                "closed": False,
+                "acceptingOrders": True,
+                "outcomes": json.dumps(["Yes", "No"]),
+                "outcomePrices": json.dumps([0.28, 0.74]),
+                "clobTokenIds": json.dumps(["yes-token", "no-token"]),
+                "liquidityNum": "720",
+                "volumeNum": "17893",
+                "orderPriceMinTickSize": "0.001",
+                "orderMinSize": "5",
+            }
+        ],
+    }
+
+    def fetcher(url: str) -> str | None:
+        if "highest-temperature-in-chengdu-on-may-23-2026" in url:
+            return json.dumps(event_payload)
+        return None
+
+    payload = run_polymarket_weather_topology_watchdog(
+        runtime_path=runtime,
+        fetcher=fetcher,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        frozen_cohort_json=frozen,
+        current_utc=datetime(2026, 5, 23, 3, tzinfo=timezone.utc),
+    )
+
+    row = payload["rows"][0]
+    assert row["icao"] == "ZUUU"
+    assert row["city_slug"] == "chengdu"
+    assert row["unit"] == "C"
+    assert row["topology_status"] == "child_market_open"
+    assert row["recommended_mode"] == "shadow_only_existing_policy"

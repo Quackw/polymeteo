@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from project_historical_hint import (  # noqa: E402
+from forecast.project_historical_hint import (  # noqa: E402
     build_historical_hint_rows,
     render_backtest_support_audit,
     render_city_hist_pattern_map,

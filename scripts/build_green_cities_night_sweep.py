@@ -7,7 +7,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_green_cities_night_sweep import build_green_cities_night_sweep_outputs
+from analysis.project_green_cities_night_sweep import build_green_cities_night_sweep_outputs
 
 
 def main() -> None:

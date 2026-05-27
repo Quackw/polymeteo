@@ -1,0 +1,4 @@
+# Optional live trading stack.
+# Install only when preparing the dedicated real-money Polymarket executor.
+
+py-clob-client-v2>=0.1

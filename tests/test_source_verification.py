@@ -1,6 +1,7 @@
 import unittest
 
 from project_source_verification import (
+    build_model_level_verification_fields,
     build_closeout_truth_path_guard,
     build_historical_source_verification_row,
     build_runtime_source_verification_row,
@@ -162,6 +163,11 @@ class SourceVerificationTests(unittest.TestCase):
                 "date": "2026-04-20",
                 "real_max": 24.0,
                 "predicted_max": 24.3,
+                "model_maxes": {
+                    "GFS Seamless": 24.8,
+                    "ecmwf-ifs025": 23.8,
+                    "bad_model": None,
+                },
                 "actual_peak_local": "13:20",
                 "actual_peak_last_uptick_local": "13:20",
                 "actual_peak_closeout_local": "13:05",
@@ -184,6 +190,38 @@ class SourceVerificationTests(unittest.TestCase):
         self.assertEqual(row["taf_tx_abs_error"], 0.0)
         self.assertEqual(row["nowcast_support_state"], "quiet_day_supported")
         self.assertEqual(row["verification_quality_grade"], "B")
+        self.assertEqual(row["model_maxes"], {"gfs_seamless": 24.8, "ecmwf_ifs025": 23.8})
+        self.assertEqual(row["model_errors"], {"gfs_seamless": 0.8, "ecmwf_ifs025": 0.2})
+        self.assertEqual(
+            row["models_performance"],
+            {
+                "gfs_seamless": {"max": 24.8, "err": 0.8, "weight_at_time": None},
+                "ecmwf_ifs025": {"max": 23.8, "err": 0.2, "weight_at_time": None},
+            },
+        )
+        self.assertEqual(row["model_error_count"], 2)
+        self.assertEqual(row["model_error_basis"], "actual_daymax")
+
+    def test_model_level_verification_fields_are_safe_without_actual_truth(self):
+        fields = build_model_level_verification_fields(
+            {
+                "model_maxes": {
+                    "ICON Seamless": 20.2,
+                    "ecmwf-ifs025": "bad",
+                    "": 19.0,
+                }
+            },
+            actual_daymax=None,
+        )
+
+        self.assertEqual(fields["model_maxes"], {"icon_seamless": 20.2})
+        self.assertEqual(fields["model_errors"], {})
+        self.assertEqual(
+            fields["models_performance"],
+            {"icon_seamless": {"max": 20.2, "err": None, "weight_at_time": None}},
+        )
+        self.assertEqual(fields["model_error_count"], 0)
+        self.assertEqual(fields["model_error_basis"], "missing_actual_daymax")
 
     def test_build_runtime_source_verification_row_derives_peak_from_issue_time_and_hours_left(self):
         row = build_runtime_source_verification_row(

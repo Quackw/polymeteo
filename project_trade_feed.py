@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
 from project_monitoring import write_live_monitoring_outputs
-from project_model_signal import build_model_signal_summary
+from forecast.project_model_signal import build_model_signal_summary
 from project_hot_market_alerts import build_hot_market_signal
 from project_paths import runtime_file
-from project_range_hint import build_range_hint
+from forecast.project_range_hint import build_range_hint
 from project_source_reliability import settlement_verification_snapshot
 from runtime_preview_gate import write_runtime_preview_gate_outputs
 from project_wu_history_confirm import build_market_reference_point, refresh_wu_history_confirm_cache
@@ -92,6 +92,8 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
     decision_engine_state = station_state.get("last_trading_decision_engine_state") or {}
     consensus_summary = station_state.get("last_consensus_summary") or {}
     alignment_metrics = station_state.get("last_alignment_metrics_info") or {}
+    source_qc = station_state.get("last_source_qc_info") or {}
+    source_reliability = station_state.get("last_source_reliability_info") or {}
     range_hint = build_range_hint(
         proxy_max_c=station_state.get("day_max"),
         forecast_max_c=station_state.get("last_display_forecast") or station_state.get("predicted_max") or station_state.get("model_max_avg"),
@@ -208,6 +210,10 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
         "decision": decision.get("decision") or last_signal.get("decision"),
         "decision_reason": decision.get("reason") or last_signal.get("decision_reason"),
         "decision_score": _safe_float(decision.get("score") or last_signal.get("decision_score")),
+        "source_quality_grade": source_qc.get("source_quality_grade") or last_signal.get("source_quality_grade"),
+        "source_quality_summary": source_qc.get("quality_summary") or last_signal.get("source_quality_summary"),
+        "source_conflict_flags": list(source_qc.get("source_conflict_flags") or last_signal.get("source_conflict_flags") or []),
+        "source_reliability_score": _safe_float(source_reliability.get("reliability_score") or last_signal.get("source_reliability_score")),
         "contract_label": edge_info.get("contract_label") or last_signal.get("contract_label"),
         "edge_pct": _safe_float(edge_info.get("edge_pct") or last_signal.get("edge_pct")),
         "market_prob": _safe_float(edge_info.get("market_prob")),
@@ -224,6 +230,11 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
         "odds_updated_at": station_state.get("odds_updated_at").isoformat(timespec="seconds") if station_state.get("odds_updated_at") else None,
         "odds_context_updated_at": station_state.get("odds_context_updated_at").isoformat(timespec="seconds") if station_state.get("odds_context_updated_at") else None,
         "odds_live_quote_count": len(station_state.get("live_odds") or {}),
+        "live_odds": {
+            str(key): _safe_float(value)
+            for key, value in (station_state.get("live_odds") or {}).items()
+            if _safe_float(value) is not None
+        },
         "odds_secondary_context_available": bool(station_state.get("odds_context_quotes")),
         "preview_verdict": gate_row.get("preview_verdict"),
         "preview_status": gate_row.get("preview_status"),
@@ -302,12 +313,13 @@ def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: 
     }
 
 
-def export_trade_feed(stations: Dict, state: Dict) -> Dict:
-    try:
-        refresh_wu_history_confirm_cache(stations=stations, state=state)
-    except Exception:
-        # Settlement-source confirmation must never break the canonical live export path.
-        pass
+def export_trade_feed(stations: Dict, state: Dict, *, refresh_settlement: bool = True) -> Dict:
+    if refresh_settlement:
+        try:
+            refresh_wu_history_confirm_cache(stations=stations, state=state)
+        except Exception:
+            # Settlement-source confirmation must never break the canonical live export path.
+            pass
     gate_outputs = write_runtime_preview_gate_outputs(stations=stations, state=state)
     preview_rows = gate_outputs.get("rows_by_icao") or {}
     cities: List[Dict] = []

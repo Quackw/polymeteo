@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from project_paris_tmin_evidence_refresh import GAMMA_API_BASE
-from project_polymarket_client import normalize_temperature_outcome
+from market.project_polymarket_client import normalize_temperature_outcome
 from project_runtime import fetch_text
 
 

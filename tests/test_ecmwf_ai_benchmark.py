@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
+from forecast.project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
 
 
 class EcmwfAiBenchmarkTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class EcmwfAiBenchmarkTests(unittest.TestCase):
             (repo_root / "polymeteo_unified.py").write_text(
                 """
 STATIONS = {
-    "TEST": {"name": "Test City", "lat": 50.0, "lon": 30.0, "tz": "Europe/Kiev", "peak_local": 14}
+    "TEST": {"name": "Test City", "lat": 50.0, "lon": 30.0, "tz": "Europe/Kyiv", "peak_local": 14}
 }
 """,
                 encoding="utf-8",
@@ -49,7 +49,7 @@ STATIONS = {
                 "generated_at_utc": "2026-04-22T00:00:00+00:00",
                 "run_dates": ["20260421"],
                 "run_cycle": "00z",
-                "stations": {"TEST": {"name": "Test City", "lat": 50.0, "lon": 30.0, "tz": "Europe/Kiev"}},
+                "stations": {"TEST": {"name": "Test City", "lat": 50.0, "lon": 30.0, "tz": "Europe/Kyiv"}},
                 "ens_sampled_members": ["1", "5"],
                 "ens_expected_member_count": 51,
                 "single_records": [

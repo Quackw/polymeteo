@@ -1,6 +1,6 @@
 import unittest
 
-from project_weather_nuance_pack import (
+from forecast.project_weather_nuance_pack import (
     calibrate_confidence_bucket,
     build_system_hardening_matrix,
     city_profile_for,

@@ -68,12 +68,10 @@ class CardFlowRolloutTests(unittest.TestCase):
         }
 
         text = render_telegram_weather_card(snapshot, mode="standard")
-        self.assertLess(text.index("Сейчас:"), text.index("<b>Основа</b>"))
-        self.assertLess(text.index("<b>Основа</b>"), text.index("<b>Максимум дня:</b>"))
-        self.assertLess(text.index("<b>Максимум дня:</b>"), text.index("<b>Почему:</b>"))
-        self.assertLess(text.index("<b>Почему:</b>"), text.index("<b>Исторический хвост:</b>"))
-        self.assertLess(text.index("<b>Исторический хвост:</b>"), text.index("<b>Вывод</b>"))
-        self.assertLess(text.index("<b>Вывод</b>"), text.index("<b>Аэропорт:</b>"))
+        self.assertLess(text.index("⚡ БЫСТРЫЙ ВЫВОД"), text.index("🌦 СЕЙЧАС"))
+        self.assertLess(text.index("🌦 СЕЙЧАС"), text.index("🧠 ПАМЯТЬ"))
+        self.assertLess(text.index("🧠 ПАМЯТЬ"), text.index("🎯 ДЕТАЛИ РЫНКА"))
+        self.assertLess(text.index("🎯 ДЕТАЛИ РЫНКА"), text.index("✅ ПРОВЕРКИ"))
 
     def test_historical_hint_hides_when_history_is_insufficient(self):
         snapshot = _example_snapshot()
@@ -107,7 +105,7 @@ class CardFlowRolloutTests(unittest.TestCase):
         text = render_telegram_weather_card(snapshot, mode="standard")
 
         self.assertTrue(card["historical_hint_visible"])
-        self.assertIn("<b>Исторический хвост:</b>", text)
+        self.assertNotIn("<b>Исторический хвост:</b>", text)
 
     def test_range_and_model_layers_stay_hidden_under_shadow_gate(self):
         snapshot = _example_snapshot()

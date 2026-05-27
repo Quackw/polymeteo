@@ -1,7 +1,7 @@
 import math
 from typing import Dict, Optional, Tuple, Union
 
-from project_weather import clamp_probability, estimate_market_probability
+from forecast.project_weather import clamp_probability, estimate_market_probability
 
 
 Number = Union[int, float]
@@ -561,6 +561,26 @@ def compute_trade_decision(
         support -= 1
 
     score = support - fragility
+    anti_upper_neighbor_guard_active = False
+    anti_upper_neighbor_guard_level = "none"
+    anti_upper_neighbor_guard_reason = ""
+    if upper_tail_buy:
+        if day_state in {"PEAK_LOCKED", "PAST_PEAK"}:
+            anti_upper_neighbor_guard_active = True
+            anti_upper_neighbor_guard_level = "hard"
+            anti_upper_neighbor_guard_reason = "пик уже выбран, верхний хвост/сосед без нового raw/WU подтверждения запрещён"
+        elif day_state in {"STALLING", "UNSTABLE"} and boundary_risk_status in {"high", "medium"}:
+            anti_upper_neighbor_guard_active = True
+            anti_upper_neighbor_guard_level = "hard"
+            anti_upper_neighbor_guard_reason = "день тормозится у границы, верхний сосед должен сначала подтвердиться raw/WU"
+        elif boundary_risk_status == "high" and trading_bias in {"avoid_upper_tail", "cancel_upper_tail", "wait"}:
+            anti_upper_neighbor_guard_active = True
+            anti_upper_neighbor_guard_level = "hard"
+            anti_upper_neighbor_guard_reason = "верхний сосед рядом с границей и не поддержан режимом дня"
+        elif boundary_risk_status == "high" or trading_bias in {"avoid_upper_tail", "cancel_upper_tail"}:
+            anti_upper_neighbor_guard_active = True
+            anti_upper_neighbor_guard_level = "soft"
+            anti_upper_neighbor_guard_reason = "верхний сосед требует дополнительного подтверждения"
 
     if edge < 0.05:
         decision = "NO_TRADE"
@@ -578,6 +598,10 @@ def compute_trade_decision(
     if decision == "BUY" and nowcast_status == "high" and external_nowcast_confirmed:
         decision = "NO_TRADE"
         reason = "внешний nowcast подтверждает высокий риск поломки сценария"
+        score = min(score, 0)
+    elif anti_upper_neighbor_guard_active and anti_upper_neighbor_guard_level == "hard":
+        decision = "NO_TRADE"
+        reason = anti_upper_neighbor_guard_reason
         score = min(score, 0)
     elif upper_tail_buy and day_state == "UNSTABLE":
         decision = "NO_TRADE"
@@ -613,6 +637,9 @@ def compute_trade_decision(
         "score": score,
         "contract_position": contract_position,
         "day_state": day_state or None,
+        "anti_upper_neighbor_guard_active": bool(anti_upper_neighbor_guard_active),
+        "anti_upper_neighbor_guard_level": anti_upper_neighbor_guard_level,
+        "anti_upper_neighbor_guard_reason": anti_upper_neighbor_guard_reason,
     }
 
 

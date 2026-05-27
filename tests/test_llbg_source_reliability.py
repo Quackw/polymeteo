@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_llbg_source_reliability import (  # noqa: E402
+from evidence.project_llbg_source_reliability import (  # noqa: E402
     build_llbg_source_reliability_outputs,
     build_settlement_crosscheck_rows,
     build_source_reliability_rows,
@@ -68,4 +68,3 @@ class LLBGSourceReliabilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

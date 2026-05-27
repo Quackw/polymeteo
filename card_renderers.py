@@ -17,9 +17,13 @@ def _inject_status_label(
 ) -> str:
     if not status_label:
         return text
+    if str(text or "").lstrip().startswith("[ 🔴"):
+        return text
     lines = text.splitlines()
     if not lines:
         return status_label
+    if len(lines) >= 2 and lines[1].startswith("📅 Локальная дата:"):
+        return "\n".join([lines[0], status_label, *lines[1:]])
     if mode == "standard":
         insert_at = 1
         if len(lines) >= 3 and lines[1].startswith("🕐 ") and lines[2].startswith("☀️ "):
@@ -33,8 +37,15 @@ def render_station_snapshot_card(
     *,
     status_label: Optional[str] = None,
     mode: str = "standard",
+    allow_temporal_short_circuit: bool = True,
 ) -> str:
-    text = render_telegram_weather_card(weather_snapshot, mode=mode)
+    if not allow_temporal_short_circuit:
+        weather_snapshot = dict(weather_snapshot)
+        weather_snapshot["manual_full_card"] = True
+    text = render_telegram_weather_card(
+        weather_snapshot,
+        mode=mode,
+    )
     return _inject_status_label(text, status_label=status_label, mode=mode)
 
 

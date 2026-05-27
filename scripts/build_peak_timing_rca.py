@@ -34,10 +34,10 @@ STATIONS: Dict[str, Dict[str, object]] = {
         "utc_offset": 3.0,
         "peak_local": 14.0,
     },
-    "LFPG": {
+    "LFPB": {
         "city": "Paris",
-        "lat": 48.87,
-        "lon": 2.55,
+        "lat": 48.9694,
+        "lon": 2.4414,
         "tz": "Europe/Paris",
         "utc_offset": 2.0,
         "peak_local": 14.0,

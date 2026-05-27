@@ -8,7 +8,7 @@ import math
 import time
 from typing import Any, Dict, Iterable, List, Optional
 
-from project_forecast_engine import compute_recent_temp_trend
+from forecast.project_forecast_engine import compute_recent_temp_trend
 
 
 def _safe_float(value: Any) -> Optional[float]:

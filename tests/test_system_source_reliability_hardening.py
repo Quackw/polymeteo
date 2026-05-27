@@ -171,6 +171,41 @@ class SystemSourceReliabilityHardeningTests(unittest.TestCase):
         self.assertTrue(checkwx["can_connect"])
         self.assertTrue(checkwx["usable_for_runtime"])
 
+    def test_probe_suffix_is_applied_to_notes_for_down_rows(self) -> None:
+        now = datetime(2026, 4, 27, 20, 55, tzinfo=timezone.utc)
+        probe = {
+            "status": "DOWN",
+            "can_connect": False,
+            "latency_ms": 3,
+            "latest_success_at": "n/a",
+            "freshness_age": "n/a",
+            "latest_error": "URLError: <urlopen error [Errno 8] nodename nor servname provided, or not known>",
+        }
+
+        def fake_env_key_present(key: str) -> bool:
+            return key == "CHECKWX_API_KEY"
+
+        with TemporaryDirectory() as tmp, patch.object(hardening, "env_key_present", side_effect=fake_env_key_present):
+            with patch.dict("os.environ", {"CHECKWX_API_KEY": "test-key"}):
+                with patch.object(hardening, "checkwx_probe", return_value=probe):
+                    rows = hardening.build_source_preflight(Path(tmp), now)
+
+        checkwx = next(row for row in rows if row["source"] == "CheckWX fallback")
+        self.assertEqual(checkwx["status"], "DOWN")
+        self.assertIn("(probe:dns)", checkwx["notes"])
+
+    def test_probe_kind_classifies_connection_refused(self) -> None:
+        self.assertEqual(
+            hardening.probe_kind_from_latest_error("URLError: <urlopen error [Errno 111] Connection refused>"),
+            "connect",
+        )
+
+    def test_probe_kind_classifies_http_error(self) -> None:
+        self.assertEqual(
+            hardening.probe_kind_from_latest_error("HTTP Error 403: Forbidden"),
+            "http",
+        )
+
     def test_metoffice_sitespecific_missing_is_explicit_in_preflight(self) -> None:
         original_env_key_present = hardening.env_key_present
 

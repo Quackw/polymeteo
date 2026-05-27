@@ -33,6 +33,12 @@ class RuntimeHealthTests(unittest.TestCase):
             "last_taf_info": copy.deepcopy(pm.state[self.station_icao].get("last_taf_info")),
             "last_source_qc_info": copy.deepcopy(pm.state[self.station_icao].get("last_source_qc_info")),
             "last_source_reliability_info": copy.deepcopy(pm.state[self.station_icao].get("last_source_reliability_info")),
+            "model_max_avg": pm.state[self.station_icao].get("model_max_avg"),
+            "model_max_range": copy.deepcopy(pm.state[self.station_icao].get("model_max_range")),
+            "model_maxes": copy.deepcopy(pm.state[self.station_icao].get("model_maxes")),
+            "model_maxes_tomorrow": copy.deepcopy(pm.state[self.station_icao].get("model_maxes_tomorrow")),
+            "model_maxes_by_day": copy.deepcopy(pm.state[self.station_icao].get("model_maxes_by_day")),
+            "model_cycle_updated_at": pm.state[self.station_icao].get("model_cycle_updated_at"),
             "last_temperature_contract": copy.deepcopy(pm.state[self.station_icao].get("last_temperature_contract")),
             "last_metar": copy.deepcopy(pm.state[self.station_icao].get("last_metar")),
             "stats_log": copy.deepcopy(pm.state[self.station_icao].get("stats_log")),
@@ -120,6 +126,7 @@ class RuntimeHealthTests(unittest.TestCase):
         self.assertEqual(pr._classify_endpoint("https://gamma-api.polymarket.com/events"), "polymarket")
         self.assertEqual(pr._classify_endpoint("https://api.telegram.org/bot123/getUpdates"), "telegram")
         self.assertEqual(pr._classify_endpoint("https://aviationweather.gov/api/data/metar"), "aviationweather")
+        self.assertEqual(pr._classify_endpoint("https://api.checkwx.com/metar/LLBG/decoded"), "checkwx")
 
     def test_network_snapshot_marks_endpoint_degraded_after_repeated_failures(self):
         for _ in range(3):
@@ -352,6 +359,60 @@ class RuntimeHealthTests(unittest.TestCase):
             self.assertEqual(audit["source"], "save_day_state")
             self.assertEqual(audit["candidate_max"], 12.0)
             self.assertEqual(audit["saved_max"], 18.0)
+
+    def test_save_day_state_persists_model_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            day_state = Path(tmpdir) / "day_state.json"
+            day_floor = Path(tmpdir) / "day_state_floor.json"
+            audit_file = Path(tmpdir) / "day_max_regression_audit.jsonl"
+            day_state.write_text("{}", encoding="utf-8")
+
+            pm.state[self.station_icao]["day_state_date"] = "2026-04-15"
+            pm.state[self.station_icao]["day_max"] = 12.0
+            pm.state[self.station_icao]["model_max_avg"] = 15.4
+            pm.state[self.station_icao]["model_max_range"] = (14.8, 16.2)
+            pm.state[self.station_icao]["model_maxes"] = {"gfs_seamless": 15.0, "ecmwf_ifs025": 15.8}
+            pm.state[self.station_icao]["model_maxes_tomorrow"] = {"gfs_seamless": 16.0}
+            pm.state[self.station_icao]["model_maxes_by_day"] = {0: {"gfs_seamless": 15.0}, 1: {"gfs_seamless": 16.0}}
+            pm.state[self.station_icao]["model_cycle_updated_at"] = "2026-04-15T06:00:00+00:00"
+
+            with patch.object(pm, "DAY_STATE_FILE", day_state), \
+                 patch.object(pm, "DAY_STATE_FLOOR_FILE", day_floor), \
+                 patch.object(pm, "DAY_STATE_REGRESSION_AUDIT_FILE", audit_file):
+                pm.save_day_state()
+
+            saved = json.loads(day_state.read_text(encoding="utf-8"))[self.station_icao]
+            self.assertEqual(saved["model_max_avg"], 15.4)
+            self.assertEqual(saved["model_max_range"], [14.8, 16.2])
+            self.assertEqual(saved["model_maxes"], {"gfs_seamless": 15.0, "ecmwf_ifs025": 15.8})
+            self.assertEqual(saved["model_maxes_tomorrow"], {"gfs_seamless": 16.0})
+            self.assertEqual(saved["model_cycle_updated_at"], "2026-04-15T06:00:00+00:00")
+
+    def test_save_day_state_serializes_nested_datetimes_atomically(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            day_state = Path(tmpdir) / "day_state.json"
+            day_floor = Path(tmpdir) / "day_state_floor.json"
+            audit_file = Path(tmpdir) / "day_max_regression_audit.jsonl"
+            day_state.write_text("{}", encoding="utf-8")
+
+            observed_at = datetime(2026, 4, 15, 9, 0, tzinfo=timezone.utc)
+            pm.state[self.station_icao]["day_state_date"] = "2026-04-15"
+            pm.state[self.station_icao]["day_max"] = 12.0
+            pm.state[self.station_icao]["last_good_metar"] = {
+                "raw": "TEST",
+                "obs_dt": observed_at,
+            }
+            pm.state[self.station_icao]["odds_updated_at"] = observed_at
+
+            with patch.object(pm, "DAY_STATE_FILE", day_state), \
+                 patch.object(pm, "DAY_STATE_FLOOR_FILE", day_floor), \
+                 patch.object(pm, "DAY_STATE_REGRESSION_AUDIT_FILE", audit_file):
+                pm.save_day_state()
+
+            saved = json.loads(day_state.read_text(encoding="utf-8"))[self.station_icao]
+            self.assertEqual(saved["last_good_metar"]["obs_dt"], "2026-04-15T09:00:00+00:00")
+            self.assertEqual(saved["date"], "2026-04-15")
+            self.assertFalse(day_state.with_suffix(".json.tmp").exists())
 
     def test_apply_saved_day_max_floor_lifts_in_memory_state(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1114,11 +1175,12 @@ class RuntimeHealthTests(unittest.TestCase):
 
     def test_build_full_summary_survives_station_processing_error(self):
         with patch.object(pm, "iter_ui_icaos", return_value=[self.station_icao]), \
-             patch.object(pm, "station_one_liner", side_effect=NameError("modelavg")), \
+             patch.object(pm, "_analysis_station_snapshot", side_effect=NameError("modelavg")), \
              patch.object(pm, "log_event", return_value=None):
             msg = pm.build_full_summary()
 
-        self.assertIn("summary temporarily unavailable", msg)
+        self.assertIn("АНАЛИЗ СЕЙЧАС", msg)
+        self.assertIn("Данные ещё собираются", msg)
 
 
 if __name__ == "__main__":

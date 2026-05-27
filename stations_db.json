@@ -256,6 +256,19 @@
     "notes": "Умеренный. Апрель: 12-19°C. Сакура-период.",
     "polymarket_slug": "highest-temperature-in-tokyo"
   },
+  "Busan": {
+    "icao": "RKPK",
+    "name_full": "Gimhae International Airport",
+    "lat": 35.1795,
+    "lon": 128.9382,
+    "timezone": "Asia/Seoul",
+    "utc_offset": "+9",
+    "resolution_source": "Weather Underground",
+    "resolution_url": "https://www.wunderground.com/history/daily/kr/busan/RKPK",
+    "peak_hour_utc": "04-06",
+    "notes": "Прибрежный корейский город: максимум RKPK часто зависит от морского бриза, облачности и влажной воздушной массы; новый город держим shadow-only до накопления фактов.",
+    "polymarket_slug": "highest-temperature-in-busan"
+  },
   "Singapore": {
     "icao": "WSSS",
     "name_full": "Singapore Changi Airport",

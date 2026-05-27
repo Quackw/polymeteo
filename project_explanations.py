@@ -1,6 +1,6 @@
 import math
 
-from project_anomalies import compute_temperature_anomaly
+from forecast.project_anomalies import compute_temperature_anomaly
 from project_station_consensus import compute_station_consensus
 
 

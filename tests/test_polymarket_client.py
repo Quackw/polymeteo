@@ -1,10 +1,13 @@
 import unittest
 from datetime import date
 
-from project_polymarket_client import (
+from market.project_polymarket_client import (
     decode_gamma_events,
     extract_weather_snapshot,
+    extract_weather_topology,
+    extract_visible_event_slugs_from_weather_page,
     fetch_weather_event_by_slug,
+    fetch_weather_topology_by_slug,
     make_weather_slug,
     normalize_temperature_outcome,
 )
@@ -49,6 +52,47 @@ class PolymarketClientTests(unittest.TestCase):
         self.assertEqual(snapshot.outcomes["≥7"], 0.35)
         self.assertEqual(snapshot.outcome_rows[0].token_id, "yes-token")
 
+    def test_extract_weather_topology_keeps_event_closed_as_metadata(self):
+        events = [
+            {
+                "slug": "highest-temperature-in-london-on-may-20-2026",
+                "title": "Highest temperature in London on May 20, 2026",
+                "active": False,
+                "closed": True,
+                "markets": [
+                    {
+                        "slug": "child-18c",
+                        "conditionId": "condition-123",
+                        "groupItemTitle": "18°C",
+                        "active": True,
+                        "closed": False,
+                        "acceptingOrders": True,
+                        "outcomes": '["Yes","No"]',
+                        "outcomePrices": '["0.45","0.55"]',
+                        "clobTokenIds": '["yes-token","no-token"]',
+                        "orderPriceMinTickSize": "0.01",
+                        "orderMinSize": "5",
+                        "liquidityNum": "10",
+                    }
+                ],
+            }
+        ]
+        topology = extract_weather_topology(events, "highest-temperature-in-london-on-may-20-2026")
+
+        self.assertTrue(topology.ok)
+        self.assertTrue(topology.closed)
+        self.assertEqual(topology.child_market_count, 1)
+        self.assertEqual(topology.open_child_market_count, 1)
+        self.assertEqual(topology.child_markets[0].unit, "C")
+        self.assertTrue(topology.child_markets[0].child_market_open)
+
+    def test_visible_weather_page_slug_extraction(self):
+        html = '<a href="/event/highest-temperature-in-london-on-may-20-2026">London</a>'
+        self.assertEqual(
+            extract_visible_event_slugs_from_weather_page(html),
+            ["highest-temperature-in-london-on-may-20-2026"],
+        )
+
     def test_fetch_weather_event_by_slug_uses_fetcher(self):
         payload = '[{"markets":[{"groupItemTitle":"6°C","outcomes":"[\\"Yes\\",\\"No\\"]","outcomePrices":"[0.43,0.57]"}]}]'
         seen_urls = []
@@ -62,6 +106,20 @@ class PolymarketClientTests(unittest.TestCase):
         self.assertEqual(snapshot.outcomes["6"], 0.43)
         self.assertTrue(seen_urls)
 
+    def test_fetch_weather_topology_validates_events_slug_first(self):
+        payload = '{"slug":"highest-temperature-in-london-on-may-20-2026","markets":[{"groupItemTitle":"18°C","outcomes":"[\\"Yes\\",\\"No\\"]","outcomePrices":"[0.43,0.57]","clobTokenIds":"[\\"yes\\",\\"no\\"]"}]}'
+        seen_urls = []
+
+        def fake_fetcher(url):
+            seen_urls.append(url)
+            return payload
+
+        topology = fetch_weather_topology_by_slug("highest-temperature-in-london-on-may-20-2026", fetcher=fake_fetcher)
+
+        self.assertTrue(topology.ok)
+        self.assertIn("/events/slug/", seen_urls[0])
+        self.assertEqual(topology.tokenized_child_market_count, 1)
+
     def test_decode_gamma_events_accepts_wrapped_response(self):
         events = decode_gamma_events('{"events":[{"markets":[]}]}')
         self.assertEqual(len(events), 1)
@@ -69,4 +127,3 @@ class PolymarketClientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

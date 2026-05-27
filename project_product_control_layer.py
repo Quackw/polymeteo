@@ -41,13 +41,13 @@ BACKLOG_FIELDS = [
 PROTECTED_REGISTRY = [
     {
         "scope": "live truth contract",
-        "paths": "polymeteo_unified.py; project_temperature_truth.py; project_day_state.py",
+        "paths": "polymeteo_unified.py; project_temperature_truth.py; forecast/project_day_state.py",
         "autonomous_rule": "read/audit only; no behavior change without explicit approval",
         "reason": "changing truth can alter settlement and trading outcomes",
     },
     {
         "scope": "production thresholds",
-        "paths": "project_threshold_policy.py; project_hot_market_alerts.py",
+        "paths": "gates/project_threshold_policy.py; project_hot_market_alerts.py",
         "autonomous_rule": "no threshold retuning",
         "reason": "threshold changes can create false alerts or missed market signals",
     },
@@ -278,10 +278,15 @@ def collect_source_items(base: Path, generated_at: str) -> List[Dict[str, Any]]:
         if status == "OK":
             continue
         source = row.get("source") or "unknown source"
+        notes = str(row.get("notes") or "")
+        latest_error = str(row.get("latest_error") or "")
+        env_dns_down = status == "DOWN" and is_env_dns_probe(notes, latest_error)
         if status == "PARTIAL":
             impact, effort, severity = 2.0, 2.5, "medium"
         elif status == "TOKEN_MISSING":
             impact, effort, severity = 3.0, 1.0, "high"
+        elif env_dns_down:
+            impact, effort, severity = 1.6, 1.0, "medium"
         else:
             impact, effort, severity = 4.0, 2.0, "high"
         items.append(
@@ -297,19 +302,36 @@ def collect_source_items(base: Path, generated_at: str) -> List[Dict[str, Any]]:
                 effort=effort,
                 owner_role="Data Pipeline Engineer",
                 status="open",
-                next_step=source_next_step(status, source),
+                next_step=source_next_step(status, source, notes=notes, latest_error=latest_error),
                 do_not_touch_scope="source runtime fallback logic",
-                notes=row.get("notes") or row.get("latest_error") or "n/a",
+                notes=notes or latest_error or "n/a",
             )
         )
     return items
 
 
-def source_next_step(status: str, source: str) -> str:
+def is_env_dns_probe(notes: str, latest_error: str) -> bool:
+    text = f"{notes} {latest_error}".lower()
+    if "probe:dns" in text:
+        return True
+    if "temporary failure in name resolution" in text:
+        return True
+    if "nodename nor servname provided" in text:
+        return True
+    if "name or service not known" in text:
+        return True
+    if "gaierror" in text or "errno 8" in text:
+        return True
+    return False
+
+
+def source_next_step(status: str, source: str, *, notes: str = "", latest_error: str = "") -> str:
     if status == "TOKEN_MISSING":
         return f"configure valid token for {source} in local and automation env"
     if status == "PARTIAL":
         return f"decide whether {source} needs deeper integration or can remain report-only"
+    if status == "DOWN" and is_env_dns_probe(notes, latest_error):
+        return f"re-run {source} preflight on a host with working DNS; if still down, repair or replace"
     return f"repair or replace {source}; keep fallback visible"
 
 
@@ -447,6 +469,7 @@ def collect_missing_artifact_items(base: Path, generated_at: str) -> List[Dict[s
     expected = [
         ("reports/analysis/system_module_map.md", "System module map missing", "map runtime/cards/evidence/source modules"),
         ("reports/analysis/stale_artifact_audit.csv", "Stale artifact audit missing", "scan reports/data for stale outputs"),
+        ("reports/analysis/unfinished_algorithm_audit.md", "Unfinished algorithm audit missing", "scan codebase for TODO/FIXME/NotImplemented markers"),
         ("reports/analysis/runtime_speed_profile.md", "Runtime speed profile missing", "profile slow source/card paths"),
         ("reports/analysis/backtest_freshness_audit.md", "Backtest freshness audit missing", "classify backtests fresh/stale/missing"),
         ("reports/analysis/card_clarity_audit.md", "Card clarity audit missing", "audit city cards for tail-risk wording"),
@@ -477,16 +500,265 @@ def collect_missing_artifact_items(base: Path, generated_at: str) -> List[Dict[s
     return items
 
 
+def collect_unfinished_algorithm_items(base: Path, generated_at: str) -> List[Dict[str, Any]]:
+    path = base / "reports" / "analysis" / "unfinished_algorithm_audit.csv"
+    rows = read_csv(path)
+    if not rows:
+        return []
+
+    counts: Dict[str, int] = {}
+    for row in rows:
+        kind = str(row.get("kind") or "").strip() or "unknown"
+        counts[kind] = counts.get(kind, 0) + 1
+
+    breakdown = "; ".join(f"{kind}={counts[kind]}" for kind in sorted(counts))
+    notes = f"unfinished_algorithm_findings={len(rows)}; {breakdown}"
+    return [
+        make_item(
+            generated_at=generated_at,
+            source_artifact=str(path),
+            category="unfinished_algorithm",
+            revenue_impact="cleanup",
+            title="Unfinished algorithm markers found in codebase",
+            severity="medium",
+            impact=2.2,
+            confidence=0.85,
+            effort=2.5,
+            owner_role="System Cartographer",
+            status="open",
+            next_step="review top TODO/FIXME/NotImplemented markers; either implement or document as intentional",
+            do_not_touch_scope="protected production files",
+            notes=notes,
+        )
+    ]
+
+
+def collect_guardrails_items(base: Path, generated_at: str) -> List[Dict[str, Any]]:
+    path = base / "reports" / "analysis" / "autonomous_hardening_guardrails_check.md"
+    if not path.exists():
+        return []
+
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return []
+
+    mismatches = 0
+    missing_paths = 0
+    mismatch_paths: List[str] = []
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("- Hash mismatches:"):
+            mismatches = safe_int(stripped.split(":", 1)[1].strip().strip("`"), 0)
+        elif stripped.startswith("- Missing paths now:"):
+            missing_paths = safe_int(stripped.split(":", 1)[1].strip().strip("`"), 0)
+
+    if mismatches <= 0 and missing_paths <= 0:
+        return []
+
+    # Best-effort parse of mismatch table rows:
+    # | Scope | `path` | `baseline_sha256` | `live_sha256` |
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        if "Baseline sha256" in stripped or "Live sha256" in stripped:
+            continue
+        parts = [part.strip() for part in stripped.strip("|").split("|")]
+        if len(parts) < 2:
+            continue
+        candidate = parts[1].strip()
+        if candidate.startswith("`") and candidate.endswith("`"):
+            value = candidate.strip("`").strip()
+            if value and value.lower() != "path":
+                mismatch_paths.append(value)
+
+    unique_paths: List[str] = []
+    for value in mismatch_paths:
+        if value in unique_paths:
+            continue
+        unique_paths.append(value)
+
+    notes = f"guardrails_check={path}; mismatches={mismatches}; missing_paths={missing_paths}"
+    if unique_paths:
+        notes += f"; mismatched_files={'; '.join(unique_paths[:12])}"
+
+    return [
+        make_item(
+            generated_at=generated_at,
+            source_artifact=str(path),
+            category="guardrails_blocker",
+            revenue_impact="blocks_trading",
+            title="Guardrails: protected files drift from baseline",
+            severity="high",
+            impact=5.5,
+            confidence=0.95,
+            effort=1.0,
+            owner_role="Reliability Gatekeeper",
+            status="open",
+            next_step="revert/stash protected edits OR explicitly refreeze baseline with operator approval, then re-run guardrails",
+            do_not_touch_scope="protected production files",
+            notes=notes,
+        )
+    ]
+
+
+def collect_speed_items(base: Path, generated_at: str) -> List[Dict[str, Any]]:
+    path = base / "reports" / "analysis" / "preview_gate_history.csv"
+    if not path.exists():
+        return []
+
+    size_bytes = path.stat().st_size
+    if size_bytes < 20_000_000:
+        return []
+
+    size_mb = round(size_bytes / 1_000_000.0, 1)
+    notes = (
+        f"preview_gate_history.csv_size_mb={size_mb}; "
+        "append-only log is huge; dashboards should avoid full re-reads."
+    )
+    return [
+        make_item(
+            generated_at=generated_at,
+            source_artifact=str(path),
+            category="data_pipeline_speed",
+            revenue_impact="speed_only",
+            title="Preview gate history log too large for dashboards",
+            severity="medium",
+            impact=2.4,
+            confidence=0.85,
+            effort=2.0,
+            owner_role="Data Pipeline Engineer",
+            status="open",
+            next_step="add tail-only parsing or nightly rollups for preview gate history; avoid full file re-reads",
+            do_not_touch_scope="production thresholds / runtime_preview_gate.py",
+            notes=notes,
+        )
+    ]
+
+
+def iter_markdown_table_rows(text: str) -> List[List[str]]:
+    rows: List[List[str]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|") or stripped.count("|") < 2:
+            continue
+        # Skip header separators like: | --- | --- |
+        if "---" in stripped and stripped.replace("|", "").strip("- :") == "":
+            continue
+        parts = [part.strip() for part in stripped.strip("|").split("|")]
+        if parts and parts[0].lower() != "city" and parts[0].lower() != "scope":
+            rows.append(parts)
+    return rows
+
+
+def collect_card_clarity_items(base: Path, generated_at: str) -> List[Dict[str, Any]]:
+    path = base / "reports" / "analysis" / "card_clarity_audit.md"
+    if not path.exists():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return []
+
+    rows = iter_markdown_table_rows(text)
+    if not rows:
+        return []
+
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        if len(row) < 6:
+            continue
+        city = row[0]
+        has_temp, has_base, has_next, has_sensor, has_caution = (cell.strip().lower() for cell in row[1:6])
+        missing = []
+        if has_temp != "yes":
+            missing.append("temperature line")
+        if has_base != "yes":
+            missing.append("base range")
+        if has_next != "yes":
+            missing.append("next level")
+        if has_sensor != "yes":
+            missing.append("airport sensor")
+        if has_caution != "yes":
+            missing.append("caution language")
+        if not missing:
+            continue
+
+        title = f"{city} card clarity gaps: {', '.join(missing)}"
+        impact = 3.0 if "caution language" in missing else 2.2
+        items.append(
+            make_item(
+                generated_at=generated_at,
+                source_artifact=str(path),
+                city_key="network",
+                city=city,
+                category="card_clarity",
+                revenue_impact="card_misread",
+                title=title,
+                severity="high" if "caution language" in missing else "medium",
+                impact=impact,
+                confidence=0.8,
+                effort=1.5,
+                owner_role="Product Clarity Designer",
+                status="open",
+                next_step="tighten narrative guardrails: make base range explicit and label tail-risk as conditional",
+                do_not_touch_scope="Telegram routing / telegram_weather_card.py",
+                notes="audit-derived heuristic; fix in narrative layer without touching routing/push behavior",
+            )
+        )
+    return items
+
+
+def collect_runtime_hidden_issue_items(base: Path, generated_at: str) -> List[Dict[str, Any]]:
+    path = base / "reports" / "analysis" / "runtime_hidden_source_issues.csv"
+    rows = read_csv(path)
+    if not rows:
+        return []
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        if str(row.get("hidden_degraded_source") or "").strip().lower() != "true":
+            continue
+        source = row.get("source") or "unknown"
+        title = f"Runtime hidden-degraded source: {source}"
+        notes = row.get("operator_visible_warning") or row.get("last_error") or "n/a"
+        items.append(
+            make_item(
+                generated_at=generated_at,
+                source_artifact=str(path),
+                category="runtime_hidden_source",
+                revenue_impact="source_risk",
+                title=title,
+                severity="high",
+                impact=3.4,
+                confidence=0.9,
+                effort=1.5,
+                owner_role="Reliability Gatekeeper",
+                status="open",
+                next_step="ensure runtime surfaces hidden-degraded sources to operator and rotates stale/disabled surfaces cleanly",
+                do_not_touch_scope="live truth contract",
+                notes=str(notes),
+            )
+        )
+    return items
+
+
 def collect_backlog_items(base: Path = Path("."), now: Optional[datetime] = None) -> List[Dict[str, Any]]:
     now = now or utc_now()
     generated_at = iso(now)
     items: List[Dict[str, Any]] = []
     collectors = [
+        collect_guardrails_items,
         collect_reliability_items,
         collect_source_items,
         collect_settlement_items,
         collect_learning_items,
         collect_clob_items,
+        collect_runtime_hidden_issue_items,
+        collect_speed_items,
+        collect_card_clarity_items,
+        collect_unfinished_algorithm_items,
         collect_missing_artifact_items,
     ]
     for collector in collectors:

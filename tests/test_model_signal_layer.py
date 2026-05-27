@@ -1,6 +1,6 @@
 import unittest
 
-from project_model_signal import (
+from forecast.project_model_signal import (
     build_model_signal_rows,
     build_model_signal_summary,
     shape_confidence_band_with_model_signal,

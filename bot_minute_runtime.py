@@ -35,7 +35,16 @@ SOURCE_STALE_AFTER_SEC = {
 }
 ALERT_COOLDOWN_SEC = 1800
 STARTUP_CYCLE_GRACE_SEC = 180
-NON_CRITICAL_SOURCES = {"ltac_published_surface", "odds", "metar_avwx", "metar_noaa", "metar_checkwx"}
+NON_CRITICAL_SOURCES = {
+    "forecast",
+    "ltac_published_surface",
+    "odds",
+    "metar_avwx",
+    "metar_noaa",
+    "metar_checkwx",
+    "pws",
+    "satellite",
+}
 WATCHDOG_REPEAT_SEC = {
     "info": 3600,
     "warning": 900,

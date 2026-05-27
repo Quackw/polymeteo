@@ -13,7 +13,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from project_market_repricing import analyze_local_day, load_backtest_rows
+from market.project_market_repricing import analyze_local_day, load_backtest_rows
 
 
 SIGNAL_FAMILIES = ("model_delta", "obs_delta", "peak_timing_delta", "local_bias")

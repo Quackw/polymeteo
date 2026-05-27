@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import project_london_settlement_evidence_factory as london
+from analysis import project_london_settlement_evidence_factory as london
 
 
 def test_tmax_and_tmin_are_split_into_separate_market_types():

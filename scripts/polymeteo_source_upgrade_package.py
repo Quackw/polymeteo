@@ -22,13 +22,13 @@ from project_backtest_verification import (
     load_source_verification_rows,
     build_source_reliability_diagnostics,
 )
-from project_confidence_calibration import run_confidence_calibration_diagnostics
-from project_confidence_calibration_v3 import (
+from forecast.project_confidence_calibration import run_confidence_calibration_diagnostics
+from forecast.project_confidence_calibration_v3 import (
     build_confidence_calibration_v3_preview,
     render_confidence_calibration_v3_preview,
 )
-from project_source_health import write_source_health_reports
-from project_source_daily_digest import (
+from evidence.project_source_health import write_source_health_reports
+from evidence.project_source_daily_digest import (
     build_city_watchlist_rows,
     build_daily_source_report,
     build_source_alert_rows,
@@ -36,7 +36,7 @@ from project_source_daily_digest import (
     load_runtime_snapshot,
     select_operational_verification_by_city,
 )
-from project_source_monitor import (
+from evidence.project_source_monitor import (
     build_calibration_movement_over_time,
     build_city_support_trend,
     build_grade_distribution_trend,
@@ -55,14 +55,14 @@ from project_evidence_reports import (
     render_p0_nowcast_focus_report,
     render_peak_timing_focus_report,
 )
-from project_source_pilot_eval import build_source_pilot_rows
-from project_source_backtest import run_source_backtest_suite
-from project_source_candidates import SOURCE_CANDIDATES
-from project_source_speci_auto_pilot import (
+from evidence.project_source_pilot_eval import build_source_pilot_rows
+from evidence.project_source_backtest import run_source_backtest_suite
+from evidence.project_source_candidates import SOURCE_CANDIDATES
+from evidence.project_source_speci_auto_pilot import (
     build_speci_auto_pilot_rows,
     render_speci_auto_pilot_report,
 )
-from project_operational_maturity import (
+from evidence.project_operational_maturity import (
     build_confidence_activation_readiness,
     render_confidence_activation_criteria,
     render_confidence_rollout_plan,
@@ -83,18 +83,18 @@ from project_operational_maturity import (
     build_stage_progress_rows,
     render_evidence_maturity_roadmap,
 )
-from project_threshold_policy import build_threshold_positioning_outputs
-from project_shadow_action_guardrails import build_guardrail_outputs
-from project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
-from project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
-from project_market_repricing import build_market_repricing_outputs
+from gates.project_threshold_policy import build_threshold_positioning_outputs
+from gates.project_shadow_action_guardrails import build_guardrail_outputs
+from forecast.project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
+from forecast.project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
+from market.project_market_repricing import build_market_repricing_outputs
 from project_signal_quality import build_signal_quality_outputs
-from project_market_edge_study import build_market_edge_study_outputs
+from market.project_market_edge_study import build_market_edge_study_outputs
 from project_nightly_decision import build_nightly_decision_outputs
 from project_monitoring import write_nightly_monitoring_outputs
 from project_shadow_challenger import build_shadow_challenger_outputs
-from decision_lab import build_decision_lab_outputs
-from project_model_signal import (
+from analysis.decision_lab import build_decision_lab_outputs
+from forecast.project_model_signal import (
     build_model_signal_rows,
     render_model_agreement_audit,
     render_model_signal_layer_report,
@@ -105,12 +105,12 @@ from project_hot_market_alerts import (
     render_hot_market_alert_design,
     render_preconfirmation_rules,
 )
-from project_range_hint import (
+from forecast.project_range_hint import (
     build_range_hint_rows,
     render_laddering_cases,
     render_range_hint_layer_report,
 )
-from project_historical_hint import (
+from forecast.project_historical_hint import (
     build_historical_hint_rows,
     render_backtest_support_audit,
     render_city_hist_pattern_map,
@@ -151,14 +151,14 @@ from project_active_trading_watchlist import (
     write_active_trading_action_plan_csv,
     write_active_trading_truth_alignment_csv,
 )
-from project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
+from gates.project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
 from project_backtest_operations import build_backtest_operations_outputs
-from project_city_promotion_engine import build_city_promotion_outputs
+from evidence.project_city_promotion_engine import build_city_promotion_outputs
 from project_operator_dashboard import build_operator_dashboard_outputs
 from project_settlement_intelligence import build_settlement_intelligence_outputs
 from project_trading_console import build_trading_console_outputs
 from project_operator_console_product import build_operator_console_product_outputs
-from project_llbg_nightly_quality_pack import (
+from evidence.project_llbg_nightly_quality_pack import (
     LLBG_OPERATOR_CARD_PATH,
     LLBG_QUALITY_PACK_CSV_PATH,
     LLBG_QUALITY_PACK_DELTA_PATH,
@@ -166,7 +166,7 @@ from project_llbg_nightly_quality_pack import (
     LLBG_QUALITY_STATUS_JSON_PATH,
     build_llbg_nightly_quality_pack_outputs,
 )
-from project_llbg_autonomous_watch import (
+from evidence.project_llbg_autonomous_watch import (
     LLBG_AUTONOMOUS_WATCH_CSV_PATH,
     LLBG_AUTONOMOUS_WATCH_MD_PATH,
     LLBG_BUCKET_POLICY_RANK_PATH,
@@ -175,7 +175,7 @@ from project_llbg_autonomous_watch import (
     LLBG_TIMING_LAG_AUDIT_PATH,
     build_llbg_autonomous_watch_outputs,
 )
-from project_green_cities_night_sweep import (
+from analysis.project_green_cities_night_sweep import (
     GREEN_CITIES_DRIFT_CSV_PATH,
     GREEN_CITIES_EXCEPTIONS_PATH,
     GREEN_CITIES_STATUS_CSV_PATH,
@@ -183,7 +183,7 @@ from project_green_cities_night_sweep import (
     GREEN_CITIES_SUPPORT_READINESS_PATH,
     build_green_cities_night_sweep_outputs,
 )
-from project_night_paris_quality_pack import (
+from analysis.project_night_paris_quality_pack import (
     NIGHT_PARIS_OPERATOR_CARD_PATH,
     NIGHT_PARIS_QUALITY_DELTA_PATH,
     NIGHT_PARIS_QUALITY_PACK_CSV_PATH,
@@ -241,7 +241,7 @@ from project_temperature_truth import (
     render_temperature_regression_audit_report,
     render_temperature_truth_contract_report,
 )
-from project_source_stratification import (
+from evidence.project_source_stratification import (
     build_city_regime_reliability,
     build_source_regime_reliability,
     build_verification_completeness_rows,
@@ -530,7 +530,8 @@ def run_optional_analysis_block(
 
 
 def build_source_freshness_outputs(repo_root: Path, runtime_snapshot: Dict[str, object]) -> Dict[str, Path]:
-    day_state = load_json_file(repo_root / "day_state.json")
+    canonical_day_state = repo_root / "data" / "day_state.json"
+    day_state = load_json_file(canonical_day_state if canonical_day_state.exists() else repo_root / "day_state.json")
     local_rows = build_local_signal_rows(day_state)
     runtime_sources = read_runtime_sources(runtime_snapshot)
     matrix_rows = [derive_row_for_spec(spec, runtime_sources, day_state, local_rows) for spec in FRESHNESS_SOURCE_SPECS]

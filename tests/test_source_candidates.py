@@ -1,6 +1,6 @@
 import unittest
 
-from project_source_candidates import SOURCE_CANDIDATES
+from evidence.project_source_candidates import SOURCE_CANDIDATES
 
 
 class SourceCandidatesTests(unittest.TestCase):

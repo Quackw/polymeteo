@@ -2,14 +2,14 @@ from pathlib import Path
 import unittest
 
 from project_paths import BASE_DIR
-from weather_market_backtest import DEFAULT_CITY_DAY_OUTPUT_PATH, DEFAULT_DB_PATH, DEFAULT_OUTPUT_PATH
-from weather_market_model_join import (
+from analysis.weather_market_backtest import DEFAULT_CITY_DAY_OUTPUT_PATH, DEFAULT_DB_PATH, DEFAULT_OUTPUT_PATH
+from analysis.weather_market_model_join import (
     DEFAULT_FORECAST_HISTORY_PATH,
     DEFAULT_MARKET_PATH,
     DEFAULT_OUTPUT_PATH as JOIN_OUTPUT_PATH,
     DEFAULT_REPORT_PATH as JOIN_REPORT_PATH,
 )
-from weather_market_research import (
+from analysis.weather_market_research import (
     DEFAULT_INPUT_PATH,
     DEFAULT_OUTPUT_PATH as RESEARCH_OUTPUT_PATH,
     DEFAULT_REPORT_PATH as RESEARCH_REPORT_PATH,
@@ -40,9 +40,9 @@ class LocalProjectStructureTests(unittest.TestCase):
 
     def test_working_market_scripts_do_not_hardcode_legacy_documents_path(self):
         files = [
-            BASE_DIR / "weather_market_backtest.py",
-            BASE_DIR / "weather_market_research.py",
-            BASE_DIR / "weather_market_model_join.py",
+            BASE_DIR / "analysis" / "weather_market_backtest.py",
+            BASE_DIR / "analysis" / "weather_market_research.py",
+            BASE_DIR / "analysis" / "weather_market_model_join.py",
         ]
 
         for path in files:

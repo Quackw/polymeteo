@@ -1,8 +1,9 @@
 import unittest
+from datetime import datetime, timezone
 
-from project_confidence import compute_forecast_confidence
-from project_confidence import apply_source_quality_confidence_adjustment
-from project_source_qc import (
+from forecast.project_confidence import compute_forecast_confidence
+from forecast.project_confidence import apply_source_quality_confidence_adjustment
+from evidence.project_source_qc import (
     build_source_qc_contract,
     build_source_reliability_profile,
     update_source_qc_history,
@@ -59,6 +60,45 @@ class SourceQCTests(unittest.TestCase):
         self.assertTrue(contract["forecast_semantic_stale_flag"])
         self.assertEqual(contract["source_quality_grade"], "D")
         self.assertFalse(contract["verification_ready_flag"])
+
+    def test_ensemble_loaded_counts_as_forecast_without_primary_age(self):
+        contract = build_source_qc_contract(
+            cycle_utc="2026-04-20T09:10:00+00:00",
+            icao="RJTT",
+            state_row={
+                "metar_age_min": 8,
+                "model_cycle_updated_at": "2026-04-20T09:05:00+00:00",
+                "model_maxes": {
+                    "gfs_seamless": 20.8,
+                    "ecmwf_ifs025": 21.0,
+                    "icon_seamless": 21.8,
+                },
+                "model_max_avg": 21.1,
+            },
+            metar={
+                "source": "NOAA txt",
+                "raw": "RJTT 200900Z 18008KT 9999 FEW030 20/13 Q1012",
+                "temp_c": 20.0,
+                "dewpoint_c": 13.0,
+                "wind_dir": "180",
+                "wind_kt": 8,
+            },
+            taf_raw="",
+            taf_parsed={},
+            temperature_contract={"display_tmax": 21.0},
+            now_utc=datetime(2026, 4, 20, 9, 10, tzinfo=timezone.utc),
+        )
+
+        self.assertTrue(contract["forecast_loaded"])
+        self.assertFalse(contract["primary_forecast_loaded"])
+        self.assertTrue(contract["ensemble_loaded"])
+        self.assertEqual(contract["model_count"], 3)
+        self.assertEqual(contract["model_names"], ["ecmwf_ifs025", "gfs_seamless", "icon_seamless"])
+        self.assertEqual(contract["forecast_age_min"], None)
+        self.assertEqual(contract["model_cycle_age_min"], 5)
+        self.assertEqual(contract["model_spread"], 1.0)
+        self.assertNotIn("forecast_age_unknown", contract["stale_flags"])
+        self.assertTrue(contract["verification_ready_flag"])
 
     def test_reliability_profile_aggregates_verification_counters(self):
         counters = {}

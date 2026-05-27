@@ -20,6 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT_DIR = ROOT / "reports/analysis"
 REPORT_MD = REPORT_DIR / "project_structure_guard.md"
 REPORT_CSV = REPORT_DIR / "project_structure_guard.csv"
+ROOT_PY_ALLOWLIST = ROOT / "config/root_python_allowlist.txt"
+
+# Refactoring of the root directory is frozen around the allowlisted legacy
+# runtime surface. New root Python files must be explicitly reviewed and added
+# to config/root_python_allowlist.txt, or moved into a domain package.
 
 TRACKED_JUNK_SUFFIXES = {".pyc", ".pyo", ".rtf", ".jpg", ".jpeg", ".png"}
 TRACKED_JUNK_NAMES = {
@@ -72,6 +77,18 @@ def _git_ignored() -> list[str]:
     return ignored
 
 
+def _root_python_allowlist() -> set[str]:
+    if not ROOT_PY_ALLOWLIST.exists():
+        return set()
+    entries: set[str] = set()
+    for raw_line in ROOT_PY_ALLOWLIST.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        entries.add(line)
+    return entries
+
+
 def _top_dir(path: str) -> str:
     parts = path.split("/")
     return parts[0] if parts else path
@@ -112,6 +129,10 @@ def is_tracked_junk(path: str) -> bool:
     if p.suffix.lower() in TRACKED_JUNK_SUFFIXES:
         return True
     return any(part == "__pycache__" for part in p.parts)
+
+
+def row_exists(row: FileRow) -> bool:
+    return (ROOT / row.path).exists()
 
 
 def build_rows() -> tuple[list[FileRow], list[str]]:
@@ -169,9 +190,13 @@ def write_reports(rows: list[FileRow]) -> None:
 
     tracked_rows = [row for row in rows if row.tracked]
     ignored_rows = [row for row in rows if not row.tracked]
-    root_tracked = [row for row in tracked_rows if row.root_level]
+    root_tracked = [row for row in tracked_rows if row.root_level and row_exists(row)]
     tracked_junk = [row for row in tracked_rows if is_tracked_junk(row.path)]
     root_python = [row for row in root_tracked if row.path.endswith(".py")]
+    root_python_paths = sorted(row.path for row in root_python)
+    allowlist = _root_python_allowlist()
+    unexpected_root_python = [path for path in root_python_paths if path not in allowlist]
+    missing_allowlist_entries = sorted(path for path in allowlist if not (ROOT / path).exists())
     layer_counts = Counter(row.layer for row in tracked_rows)
     ignored_roots = [row for row in ignored_rows if row.root_level]
 
@@ -184,6 +209,9 @@ def write_reports(rows: list[FileRow]) -> None:
         f"- Ignored local/generated entries visible in status: `{len(ignored_rows)}`",
         f"- Root-level tracked files: `{len(root_tracked)}`",
         f"- Root-level tracked Python files: `{len(root_python)}`",
+        f"- Root Python allowlist entries: `{len(allowlist)}`",
+        f"- Unexpected root Python files: `{len(unexpected_root_python)}`",
+        f"- Missing allowlist entries: `{len(missing_allowlist_entries)}`",
         f"- Tracked junk candidates: `{len(tracked_junk)}`",
         "",
         "## Verdict",
@@ -195,12 +223,13 @@ def write_reports(rows: list[FileRow]) -> None:
     else:
         lines.append("- PASS: no tracked junk candidates were found.")
 
-    if len(root_python) > 120:
-        lines.append(
-            "- WATCH: root has many Python modules. Do not mass-move them; migrate gradually by domain with import tests."
-        )
+    if unexpected_root_python:
+        lines.append("- ACTION NEEDED: new root Python modules are not allowlisted.")
     else:
-        lines.append("- PASS: root Python module count is manageable.")
+        lines.append("- PASS: all root Python modules are reviewed in the allowlist.")
+
+    if missing_allowlist_entries:
+        lines.append("- WATCH: allowlist contains entries that no longer exist; clean it after the next migration batch.")
 
     lines.extend(["", "## Tracked Layers", ""])
     for layer, count in sorted(layer_counts.items()):
@@ -209,6 +238,20 @@ def write_reports(rows: list[FileRow]) -> None:
     lines.extend(["", "## Root-Level Python Modules", ""])
     for row in root_python[:220]:
         lines.append(f"- `{row.path}`")
+
+    lines.extend(["", "## Unexpected Root-Level Python Modules", ""])
+    if unexpected_root_python:
+        for path in unexpected_root_python:
+            lines.append(f"- `{path}`")
+    else:
+        lines.append("- None.")
+
+    lines.extend(["", "## Missing Allowlist Entries", ""])
+    if missing_allowlist_entries:
+        for path in missing_allowlist_entries:
+            lines.append(f"- `{path}`")
+    else:
+        lines.append("- None.")
 
     lines.extend(["", "## Ignored Root-Level Local Artifacts", ""])
     if ignored_roots:
@@ -231,6 +274,13 @@ def write_reports(rows: list[FileRow]) -> None:
         "- Keep generated reports in `reports/` and leave them ignored unless promoted deliberately.",
         "- Keep runtime state in `data/`, `runtime/`, `monitoring/`, and `logs/`.",
         "- Keep manual screenshots/prompts/downloads in `local_artifacts/`.",
+        "",
+        "## Companion Operator Checks",
+        "",
+        "- `python3 scripts/audit_runtime_artifacts.py`: dry-run data/report/log cleanup audit.",
+        "- `./check_health.sh`: live runtime health check after cleanup-facing changes.",
+        "- `docs/LIVE_SYSTEM_CONTRACT.md`: stable live runtime contract.",
+        "- `docs/MODEL_GOVERNANCE.md`: model promotion path from shadow to champion.",
     ])
 
     REPORT_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -240,11 +290,30 @@ def main() -> int:
     rows, _ignored = build_rows()
     write_reports(rows)
     tracked_junk = [row.path for row in rows if row.tracked and is_tracked_junk(row.path)]
+    root_python = sorted(
+        row.path
+        for row in rows
+        if row.tracked and row.root_level and row.path.endswith(".py") and row_exists(row)
+    )
+    allowlist = _root_python_allowlist()
+    unexpected_root_python = [path for path in root_python if path not in allowlist]
+    missing_allowlist_entries = sorted(path for path in allowlist if not (ROOT / path).exists())
     print(f"tracked_files={sum(1 for row in rows if row.tracked)}")
     print(f"ignored_entries={sum(1 for row in rows if not row.tracked)}")
     print(f"tracked_junk={len(tracked_junk)}")
+    print(f"root_python_files={len(root_python)}")
+    print(f"unexpected_root_python={len(unexpected_root_python)}")
+    print(f"missing_allowlist_entries={len(missing_allowlist_entries)}")
     print(f"report={REPORT_MD}")
     print(f"csv={REPORT_CSV}")
+    if tracked_junk:
+        print("ERROR: tracked junk candidates are present")
+        return 1
+    if unexpected_root_python:
+        print("ERROR: unexpected root Python modules are present")
+        for path in unexpected_root_python:
+            print(f"  - {path}")
+        return 1
     return 0
 
 

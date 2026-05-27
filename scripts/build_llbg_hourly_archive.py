@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_llbg_hourly_archive import END_DATE, START_DATE, build_llbg_hourly_archive_outputs  # noqa: E402
+from evidence.project_llbg_hourly_archive import END_DATE, START_DATE, build_llbg_hourly_archive_outputs  # noqa: E402
 
 
 def _parse_date(value: str) -> date:
@@ -41,4 +41,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

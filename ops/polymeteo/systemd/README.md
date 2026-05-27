@@ -161,6 +161,7 @@ journalctl -u polymeteo-staging.service -f
 ```bash
 sudo -u polymeteo /opt/polymeteo/staging/app/check_health.sh
 sudo -u polymeteo python3 /opt/polymeteo/staging/app/scripts/polymeteo_minute_runtime_check.py
+sudo -u polymeteo /opt/polymeteo/staging/app/scripts/polymeteo_deploy_smoke.sh
 ```
 
 ### Step 3. Подготовить production unit
@@ -188,6 +189,7 @@ sudo systemctl status polymeteo-prod.service
 journalctl -u polymeteo-prod.service -n 100
 sudo -u polymeteo /opt/polymeteo/prod/app/check_health.sh
 sudo -u polymeteo python3 /opt/polymeteo/prod/app/scripts/polymeteo_minute_runtime_check.py
+sudo -u polymeteo /opt/polymeteo/prod/app/scripts/polymeteo_deploy_smoke.sh
 ```
 
 ## 6. Staging deploy
@@ -202,6 +204,7 @@ sudo systemctl status polymeteo-staging.service
 journalctl -u polymeteo-staging.service -n 100
 sudo -u polymeteo /opt/polymeteo/staging/app/check_health.sh
 sudo -u polymeteo python3 /opt/polymeteo/staging/app/scripts/polymeteo_minute_runtime_check.py
+sudo -u polymeteo /opt/polymeteo/staging/app/scripts/polymeteo_deploy_smoke.sh
 ```
 
 ## 7. Production deploy
@@ -216,6 +219,7 @@ sudo systemctl status polymeteo-prod.service
 journalctl -u polymeteo-prod.service -n 100
 sudo -u polymeteo /opt/polymeteo/prod/app/check_health.sh
 sudo -u polymeteo python3 /opt/polymeteo/prod/app/scripts/polymeteo_minute_runtime_check.py
+sudo -u polymeteo /opt/polymeteo/prod/app/scripts/polymeteo_deploy_smoke.sh
 ```
 
 ## 8. Rollback

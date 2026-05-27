@@ -13,9 +13,11 @@ place/prepare trades.
 
 import csv
 import hashlib
+import importlib
 import json
 import os
 import re
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -195,6 +197,41 @@ def normalize_status(status: str) -> str:
     if text in {"missing"}:
         return "DOWN"
     return "PARTIAL" if text else "PARTIAL"
+
+
+def probe_kind_from_latest_error(latest_error: str) -> Optional[str]:
+    text = str(latest_error or "").strip().lower()
+    if not text or text == "n/a":
+        return None
+    if "nodename nor servname provided" in text or "temporary failure in name resolution" in text:
+        return "dns"
+    if "name or service not known" in text or "errno 8" in text or "gaierror" in text:
+        return "dns"
+    if "connection refused" in text or "errno 111" in text:
+        return "connect"
+    if "connection reset" in text or "reset by peer" in text:
+        return "connect"
+    if "timed out" in text or "timeout" in text:
+        return "timeout"
+    if "ssl" in text or "tls" in text or "certificate" in text:
+        return "tls"
+    if "http_status=" in text or "http error" in text or "httperror" in text or "status code" in text:
+        return "http"
+    return None
+
+
+def apply_probe_suffix_to_down_rows(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        copied = dict(row)
+        if str(copied.get("status")) == "DOWN":
+            kind = probe_kind_from_latest_error(str(copied.get("latest_error") or ""))
+            if kind:
+                suffix = f"(probe:{kind})"
+                notes = str(copied.get("notes") or "")
+                copied["notes"] = notes if suffix in notes else (f"{notes} {suffix}".strip() if notes else suffix)
+        out.append(copied)
+    return out
 
 
 def env_key_present(key: str) -> bool:
@@ -646,7 +683,8 @@ def build_source_preflight(base: Path = Path("."), now: Optional[datetime] = Non
             "notes": "local evidence backbone",
         },
     ]
-    return [fill_row(row, SOURCE_FIELDS) for row in rows]
+    filled = [fill_row(row, SOURCE_FIELDS) for row in rows]
+    return apply_probe_suffix_to_down_rows(filled)
 
 
 def build_source_auth_audit(base: Path = Path(".")) -> List[Dict[str, Any]]:
@@ -905,11 +943,28 @@ def build_runtime_truthfulness(base: Path = Path("."), now: Optional[datetime] =
     runtime = read_json(base / "runtime" / "polymeteo_minute_state.json")
     sources = runtime.get("sources") if isinstance(runtime.get("sources"), dict) else {}
     rows: List[Dict[str, Any]] = []
+    failed_sources: set[str] = set()
+    issues = runtime.get("issues")
+    if isinstance(issues, dict):
+        failed = issues.get("failed_sources")
+        if isinstance(failed, list):
+            failed_sources = {str(item) for item in failed if str(item).strip()}
     primary = sources.get("metar_noaa") or sources.get("metar_pipeline") or {}
     primary_status = normalize_status(str(primary.get("status") or "missing"))
     for name, row in sorted(sources.items()):
-        status = normalize_status(str(row.get("status") or row.get("health_state") or "missing"))
-        hidden = status in {"DOWN", "DEGRADED", "TOKEN_MISSING"} and name not in (runtime.get("issues") or {}).get("failed_sources", [])
+        raw_status = str(row.get("status") or "").strip().lower()
+        raw_health = str(row.get("health_state") or "").strip().lower()
+        last_error_value = row.get("last_error")
+        last_error = str(last_error_value or "").strip()
+        status = normalize_status(raw_status or raw_health or "missing")
+
+        health_ok = raw_health in {"", "healthy", "degraded", "n/a", "na"}
+        status_ok = raw_status in {"", "fresh", "aging"}
+        is_problem = (not status_ok) or (not health_ok) or bool(last_error)
+        if raw_status == "standby" and not last_error and raw_health in {"", "n/a", "na"}:
+            is_problem = False
+
+        hidden = is_problem and (name not in failed_sources)
         warning = operator_warning_for_source(name, row, primary_status)
         rows.append(
             {
@@ -921,19 +976,71 @@ def build_runtime_truthfulness(base: Path = Path("."), now: Optional[datetime] =
                 "operator_visible_warning": warning,
                 "status": status,
                 "last_success_at": stringify(row.get("last_success_at")),
-                "last_error": stringify(row.get("last_error") or row.get("mode_detail")),
+                "last_error": stringify(last_error_value),
             }
         )
-    report_generated = extract_report_generated_at(base / "reports" / "analysis" / "runtime_source_status_report.md")
+    report_path = base / "reports" / "analysis" / "runtime_source_status_report.md"
+    report_generated = refresh_runtime_source_status_report_if_stale(report_path, now)
     stale = is_runtime_report_stale(report_generated, now)
     summary = "Runtime report is stale." if stale else "Runtime report is fresh."
     return rows, summary
 
 
+def refresh_runtime_source_status_report_if_stale(path: Path, now: datetime, threshold_minutes: int = 30) -> Optional[datetime]:
+    """
+    Best-effort: keep `reports/analysis/runtime_source_status_report.md` aligned with runtime minute-state.
+
+    The runtime report is report-only (operator-facing) and can lag if the freshness builder is not invoked.
+    If it's stale, regenerate it from local artifacts without touching any protected production surfaces.
+    """
+
+    generated_at = extract_report_generated_at(path)
+    if not is_runtime_report_stale(generated_at, now, threshold_minutes=threshold_minutes):
+        return generated_at
+
+    try:
+        builder = importlib.import_module("scripts.build_source_freshness_reports")
+        main = getattr(builder, "main", None)
+        if callable(main):
+            main()
+    except Exception:
+        return generated_at
+
+    return extract_report_generated_at(path)
+
+
+def refresh_runtime_preflight_diff_reports() -> None:
+    """
+    Best-effort: keep runtime-vs-preflight diff artifacts fresh.
+
+    This is report-only and derived from:
+    - `reports/analysis/source_preflight_matrix.csv`
+    - `reports/analysis/runtime_hidden_source_issues.csv`
+    - `runtime/polymeteo_minute_state.json`
+    """
+
+    try:
+        diff = importlib.import_module("analysis.project_source_runtime_preflight_diff")
+        main = getattr(diff, "main", None)
+        if callable(main):
+            main()
+    except Exception:
+        return
+
+
 def operator_warning_for_source(name: str, row: Mapping[str, Any], primary_status: str) -> str:
     status = normalize_status(str(row.get("status") or row.get("health_state") or "missing"))
+    last_error_value = row.get("last_error")
+    last_error = str(last_error_value or "").strip()
+    if len(last_error) > 180:
+        last_error = last_error[:177] + "..."
     if name in {"metar_avwx", "metar_checkwx"} and status in {"DOWN", "TOKEN_MISSING", "DEGRADED"} and primary_status == "OK":
-        return f"primary OK, fallback {status}: {row.get('last_error') or row.get('mode_detail') or 'fallback unavailable'}"
+        detail = str(row.get("last_error") or row.get("mode_detail") or "").strip()
+        if len(detail) > 180:
+            detail = detail[:177] + "..."
+        return f"primary OK, fallback {status}: {detail or 'fallback unavailable'}"
+    if last_error:
+        return f"operator attention: {name} last_error={last_error}"
     if status in {"DOWN", "TOKEN_MISSING", "DEGRADED"}:
         return f"operator attention: {name} is {status}"
     return "n/a"
@@ -1408,6 +1515,8 @@ def run_hardening(base: Path = Path("."), now: Optional[datetime] = None) -> Dic
     (paths.analysis / "source_failure_ledger_summary.md").write_text(render_failure_ledger_summary(base, new_failures, now), encoding="utf-8")
     (paths.analysis / "reliability_gate_summary.md").write_text(render_reliability_gate(reliability_rows, now), encoding="utf-8")
 
+    refresh_runtime_preflight_diff_reports()
+
     after_hashes = hash_files(base, PROTECTED_FILES)
     guardrail_ok = protected_files_unchanged(before_hashes, after_hashes)
     paths.tests.mkdir(parents=True, exist_ok=True)
@@ -1612,10 +1721,31 @@ def latest_source_verification_date(base: Path, key: str) -> str:
     return max_date(dates) or "n/a"
 
 
-def main() -> None:
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = list(argv or sys.argv[1:])
+    if any(arg in {"-h", "--help"} for arg in args):
+        print(
+            "\n".join(
+                [
+                    "project_system_source_reliability_hardening.py",
+                    "",
+                    "Runs shadow-only source reliability hardening and writes operator-facing reports under `reports/analysis/`.",
+                    "",
+                    "Usage:",
+                    "  python3 project_system_source_reliability_hardening.py",
+                    "",
+                    "Notes:",
+                    "  - No CLI flags are currently supported; `--help` prints this message and exits.",
+                    "  - Output is a JSON summary on stdout; detailed artifacts are written to disk.",
+                ]
+            )
+        )
+        return 0
+
     result = run_hardening(Path("."))
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
