@@ -82,6 +82,34 @@ def safe_float(value: Any) -> float | None:
         return None
 
 
+def effective_metar_age_from_state(
+    qc: Mapping[str, Any],
+    state: Mapping[str, Any],
+    *,
+    now: datetime,
+) -> tuple[float | None, float | None, str]:
+    """Prefer fresh observed METAR state over a stale QC age snapshot.
+
+    The live runtime can refresh ``last_good_metar`` between source-QC cycles.
+    When that happens, the QC contract may still carry a stale ``metar_age_min``
+    even though the city state already has a fresh raw METAR. Keep the audit
+    conservative, but do not page a false stale-observation critical.
+    """
+
+    qc_age = safe_float(qc.get("metar_age_min"))
+    last_good = state.get("last_good_metar") if isinstance(state.get("last_good_metar"), Mapping) else {}
+    last_good_age = safe_float(last_good.get("obs_age_min"))
+    if last_good_age is None:
+        last_good_age = age_minutes(
+            last_good.get("obs_dt") or last_good.get("time_utc") or last_good.get("valid_time_utc"),
+            now=now,
+        )
+
+    if last_good_age is not None and (qc_age is None or last_good_age + 5.0 < qc_age):
+        return last_good_age, qc_age, "last_good_metar"
+    return qc_age, qc_age, "source_qc"
+
+
 def read_json(path: Path, default: Any) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -224,6 +252,44 @@ def fact_and_market_scan_clean(row: Mapping[str, Any], *, max_obs_age_min: float
         return False
 
 
+def actual_bucket_pending_intraday(row: Mapping[str, Any], *, max_obs_age_min: float = 20.0) -> bool:
+    """Return true when the actual bucket is not due yet for a fresh intraday city.
+
+    Early in a local day, US city cards can have fresh METAR/market coverage but
+    no accumulated day max yet. That is still a no-trade state, but it should not
+    page as a source critical until the city is actually in a closeout/post-peak
+    state or observations are missing/stale.
+    """
+
+    if row.get("actual_bucket") not in (None, ""):
+        return False
+    if str(row.get("scanned_strikes") or "").strip() == "":
+        return False
+    try:
+        if int(row.get("open_child_market_count") or 0) <= 0:
+            return False
+    except (TypeError, ValueError):
+        return False
+    obs_age = row.get("fastest_obs_age_min")
+    if obs_age is None:
+        return False
+    try:
+        if float(obs_age) > max_obs_age_min:
+            return False
+    except (TypeError, ValueError):
+        return False
+    if row.get("day_max_c") is not None:
+        return False
+    phase = str(row.get("temperature_phase") or "").lower()
+    day_state = str(row.get("day_state") or "").lower()
+    movement = str(row.get("thermal_movement") or "").lower()
+    if phase in {"past_peak", "closing_day"} or day_state in {"stalled", "peak_locked", "closeout"}:
+        return False
+    if movement == "post_peak_or_stalling":
+        return False
+    return True
+
+
 def classify_forecast_above_daymax(row: Mapping[str, Any], flag_set: set[str]) -> str:
     """Classify forecast-above-daymax after peak as edge candidate or hard risk."""
 
@@ -284,6 +350,8 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
         issues.append(("critical", "obs_signal_stale_over_45m"))
     elif row["fastest_obs_age_min"] >= OBS_STALE_WARNING_MIN:
         issues.append(("warning", "obs_signal_stale_over_25m"))
+    if row.get("metar_age_source") == "last_good_metar":
+        issues.append(("warning", "qc_metar_age_stale_vs_last_good_metar"))
 
     quote_scan_coverage_present = bool(str(row.get("scanned_strikes") or "").strip())
     actual_bucket_scanned = row.get("actual_bucket_scanned") is not False
@@ -326,7 +394,10 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
         issues.append(("warning", "no_open_child_markets"))
 
     if row.get("actual_bucket") in (None, "") and row.get("thermal_opportunity") == "no_actual_bucket":
-        issues.append(("critical", "actual_bucket_missing"))
+        if actual_bucket_pending_intraday(row):
+            issues.append(("warning", "actual_bucket_pending_intraday"))
+        else:
+            issues.append(("critical", "actual_bucket_missing"))
     elif row.get("actual_bucket_scanned") is False:
         issues.append(("critical", "actual_bucket_not_scanned"))
 
@@ -388,7 +459,7 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
             topology_status = topology_status_raw
             open_child_market_count = open_child_market_count_raw
 
-        metar_age = safe_float(qc.get("metar_age_min"))
+        metar_age, qc_metar_age, metar_age_source = effective_metar_age_from_state(qc, state, now=now)
         wu_age = safe_float(qc.get("wu_age_min")) if qc.get("wu_present") else None
         pws_age = safe_float(qc.get("pws_age_min")) if qc.get("pws_present") else None
         obs_candidates = [value for value in (metar_age, wu_age, pws_age) if value is not None]
@@ -425,6 +496,8 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
             "source_grade": qc.get("source_quality_grade") or thermal.get("source_grade"),
             "source_flags": join_flags(qc.get("source_conflict_flags"), qc.get("stale_flags"), thermal.get("source_flags")),
             "metar_age_min": metar_age,
+            "qc_metar_age_min": qc_metar_age,
+            "metar_age_source": metar_age_source,
             "wu_age_min": wu_age,
             "pws_age_min": pws_age,
             "fastest_obs_source": fastest_obs_source,
@@ -456,7 +529,9 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
         status, issues = classify_row(row)
         row["status"] = status
         row["issues"] = "|".join(issues)
-        if "actual_bucket_missing" in issues:
+        if "actual_bucket_pending_intraday" in issues:
+            row["next_action"] = "wait for first usable intraday day_max/actual bucket; keep no-trade"
+        elif "actual_bucket_missing" in issues:
             row["next_action"] = "restore actual bucket/temperature trace before any trade decision"
         elif "actual_bucket_not_scanned" in issues:
             row["next_action"] = "scan actual bucket plus nearest upper/lower before any trade decision"
@@ -518,6 +593,9 @@ def write_csv(path: Path, rows: list[Mapping[str, Any]]) -> None:
         "source_grade",
         "fastest_obs_source",
         "fastest_obs_age_min",
+        "metar_age_min",
+        "qc_metar_age_min",
+        "metar_age_source",
         "city_qc_age_min",
         "day_max_c",
         "day_state",

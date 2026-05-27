@@ -1,12 +1,70 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from scripts.source_response_integrity_audit import (
+    actual_bucket_pending_intraday,
     classify_forecast_above_daymax,
     classify_grade_pressure,
     classify_row,
     classify_source_conflict,
+    effective_metar_age_from_state,
     observation_and_market_fresh,
 )
+
+
+def test_classify_row_downgrades_fresh_intraday_missing_bucket_to_warning() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "B",
+        "source_flags": "consensus_sparse_support",
+        "scanned_strikes": "65|66|67|68",
+        "actual_bucket": "",
+        "actual_bucket_scanned": False,
+        "day_max_c": None,
+        "day_state": "",
+        "temperature_phase": "",
+        "thermal_movement": "insufficient_trace",
+        "thermal_opportunity": "no_actual_bucket",
+        "topology_status": "child_market_open",
+        "open_child_market_count": 4,
+        "preview_verdict": "block_preview",
+    }
+
+    status, issues = classify_row(row)
+
+    assert actual_bucket_pending_intraday(row) is True
+    assert status == "warning"
+    assert "actual_bucket_pending_intraday" in issues
+    assert "actual_bucket_missing" not in issues
+
+
+def test_classify_row_keeps_stale_missing_bucket_critical() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 45.0,
+        "source_grade": "B",
+        "source_flags": "consensus_sparse_support",
+        "scanned_strikes": "65|66|67|68",
+        "actual_bucket": "",
+        "actual_bucket_scanned": False,
+        "day_max_c": None,
+        "thermal_movement": "insufficient_trace",
+        "thermal_opportunity": "no_actual_bucket",
+        "topology_status": "child_market_open",
+        "open_child_market_count": 4,
+    }
+
+    status, issues = classify_row(row)
+
+    assert actual_bucket_pending_intraday(row) is False
+    assert status == "critical"
+    assert "actual_bucket_missing" in issues
 
 
 def test_classify_row_treats_covered_grade_d_as_live_block_warning() -> None:
@@ -31,6 +89,44 @@ def test_classify_row_treats_covered_grade_d_as_live_block_warning() -> None:
     assert "weak_source_grade_D_live_block" in issues
     assert "source_conflict" in issues
     assert "source_conflict_or_closeout_flag" not in issues
+    assert "weak_source_grade_D" not in issues
+
+
+def test_fresh_last_good_metar_overrides_stale_qc_age() -> None:
+    effective_age, qc_age, source = effective_metar_age_from_state(
+        {"metar_age_min": 1438.0},
+        {"last_good_metar": {"obs_age_min": 14.0, "raw": "LLBG 261220Z 32013KT 9999 FEW030 25/15 Q1014 NOSIG"}},
+        now=datetime(2026, 5, 26, 12, 34, tzinfo=timezone.utc),
+    )
+
+    assert effective_age == 14.0
+    assert qc_age == 1438.0
+    assert source == "last_good_metar"
+
+
+def test_classify_row_marks_qc_metar_age_mismatch_as_warning_not_critical() -> None:
+    status, issues = classify_row(
+        {
+            "canonical_present": True,
+            "runtime_age_min": 1.0,
+            "city_qc_age_min": 26.0,
+            "fastest_obs_age_min": 14.0,
+            "source_grade": "D",
+            "source_flags": "consensus_sparse_support|metar_duplicate|stale_metar",
+            "metar_age_source": "last_good_metar",
+            "scanned_strikes": "19|20|21|22|23|24|25|26|27|28|29|30",
+            "actual_bucket": "26",
+            "actual_bucket_scanned": True,
+            "topology_status": "child_market_open",
+            "open_child_market_count": 5,
+            "preview_verdict": "block_preview",
+        }
+    )
+
+    assert status == "warning"
+    assert "qc_metar_age_stale_vs_last_good_metar" in issues
+    assert "weak_source_grade_D_live_block" in issues
+    assert "obs_signal_stale_over_45m" not in issues
     assert "weak_source_grade_D" not in issues
 
 

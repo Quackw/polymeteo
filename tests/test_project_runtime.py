@@ -2,18 +2,29 @@ import os
 import unittest
 
 from project_paths import DATA_DIR, DOCS_DIR, LOGS_DIR, RUNTIME_DIR, data_file
-from project_runtime import TELEGRAM_OUTBOUND_KILL_SWITCH, telegram_message_block_reason, telegram_outbound_enabled
+from project_runtime import (
+    PROJECT_ALERTS_KILL_SWITCH,
+    TELEGRAM_OUTBOUND_KILL_SWITCH,
+    project_alerts_enabled,
+    telegram_message_block_reason,
+    telegram_outbound_enabled,
+)
 
 
 class ProjectPathsTests(unittest.TestCase):
     def setUp(self):
         self._telegram_kill_switch_was_enabled = TELEGRAM_OUTBOUND_KILL_SWITCH.exists()
+        self._alerts_kill_switch_was_enabled = PROJECT_ALERTS_KILL_SWITCH.exists()
         TELEGRAM_OUTBOUND_KILL_SWITCH.unlink(missing_ok=True)
+        PROJECT_ALERTS_KILL_SWITCH.unlink(missing_ok=True)
 
     def tearDown(self):
         TELEGRAM_OUTBOUND_KILL_SWITCH.unlink(missing_ok=True)
         if self._telegram_kill_switch_was_enabled:
             TELEGRAM_OUTBOUND_KILL_SWITCH.touch()
+        PROJECT_ALERTS_KILL_SWITCH.unlink(missing_ok=True)
+        if self._alerts_kill_switch_was_enabled:
+            PROJECT_ALERTS_KILL_SWITCH.touch()
 
     def test_runtime_directories_exist(self):
         self.assertTrue(DATA_DIR.exists())
@@ -104,6 +115,30 @@ class ProjectPathsTests(unittest.TestCase):
                 os.environ.pop("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", None)
             else:
                 os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = old_value
+
+    def test_project_alerts_kill_switch_overrides_env(self):
+        old_value = os.environ.get("POLYMETEO_ALERTS_ENABLED")
+        os.environ["POLYMETEO_ALERTS_ENABLED"] = "true"
+        PROJECT_ALERTS_KILL_SWITCH.touch()
+        try:
+            self.assertFalse(project_alerts_enabled())
+        finally:
+            PROJECT_ALERTS_KILL_SWITCH.unlink(missing_ok=True)
+            if old_value is None:
+                os.environ.pop("POLYMETEO_ALERTS_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_ALERTS_ENABLED"] = old_value
+
+    def test_project_alerts_mute_env_disables_alert_pipelines(self):
+        old_value = os.environ.get("POLYMETEO_ALERTS_MUTE")
+        os.environ["POLYMETEO_ALERTS_MUTE"] = "true"
+        try:
+            self.assertFalse(project_alerts_enabled())
+        finally:
+            if old_value is None:
+                os.environ.pop("POLYMETEO_ALERTS_MUTE", None)
+            else:
+                os.environ["POLYMETEO_ALERTS_MUTE"] = old_value
 
 
 if __name__ == "__main__":

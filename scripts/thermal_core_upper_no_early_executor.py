@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
+from project_runtime import project_alerts_enabled  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -329,8 +330,15 @@ def build_payload(
     telegram_notifier: Optional[TelegramNotifier] = None,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
-    enabled = bool_env("POLYMETEO_UPPER_NO_EARLY_ALERTS_ENABLED", True) if alerts_enabled is None else alerts_enabled
+    enabled = (
+        project_alerts_enabled()
+        and bool_env("POLYMETEO_UPPER_NO_EARLY_ALERTS_ENABLED", True)
+        if alerts_enabled is None
+        else alerts_enabled
+    )
     max_per_run = int_env("POLYMETEO_UPPER_NO_EARLY_MAX_ALERTS_PER_RUN", max_alerts)
+    if not enabled:
+        max_per_run = 0
     payload = read_json(input_json, {})
     audit_payload = read_json(source_audit_json, {})
     audits = audit_by_icao(audit_payload if isinstance(audit_payload, Mapping) else {})

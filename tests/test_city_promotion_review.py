@@ -95,6 +95,7 @@ class CityPromotionReviewTests(TestCase):
                 maturity_json=maturity_json,
                 trust_json=trust_json,
                 micro_live_json=live_json,
+                source_thermal_csv=base / "missing_source_thermal.csv",
             )
 
         self.assertEqual(len(rows), 1)

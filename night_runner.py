@@ -29,13 +29,16 @@ from datetime import datetime, timezone
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 from project_paths import BASE_DIR
-from project_runtime import log_event, send_telegram
+from project_runtime import log_event, project_alerts_enabled, send_telegram
 
 BASE_DIR = str(BASE_DIR)
 
 morning_sent = False
 
 def send_tg(msg):
+    if not project_alerts_enabled():
+        log_event("NightRunner", "telegram announcement skipped: alerts_disabled")
+        return
     send_telegram(msg, chat_id=TELEGRAM_CHAT_ID, source="NightRunnerTG")
 
 def run_script(script_name):

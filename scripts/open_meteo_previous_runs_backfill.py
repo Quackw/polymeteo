@@ -66,6 +66,7 @@ STATION_COORDS = {
     "LIMC": {"lat": 45.6306, "lon": 8.7281, "tz": "Europe/Rome"},
     "HKO": {"lat": 22.3022, "lon": 114.1742, "tz": "Asia/Hong_Kong"},
     "NZWN": {"lat": -41.3272, "lon": 174.8053, "tz": "Pacific/Auckland"},
+    "RCSS": {"lat": 25.0697, "lon": 121.5525, "tz": "Asia/Taipei"},
     "UUWW": {"lat": 55.5953, "lon": 37.2617, "tz": "Europe/Moscow"},
     "ZSPD": {"lat": 31.14, "lon": 121.81, "tz": "Asia/Shanghai"},
     "ZGSZ": {"lat": 22.6393, "lon": 113.8107, "tz": "Asia/Shanghai"},

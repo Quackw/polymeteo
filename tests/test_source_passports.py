@@ -15,6 +15,7 @@ def test_station_region_overrides_key_markets():
     assert station_region("KHOU") == "us"
     assert station_region("KORD") == "us"
     assert station_region("KMIA") == "us"
+    assert station_region("RCSS") == "east_asia"
 
 
 def test_paris_passport_is_actual_first_and_lfpb_specific():
@@ -31,11 +32,14 @@ def test_asia_passports_prioritize_regional_models():
     seoul = source_passport_for_station("RKSI")
     shanghai = source_passport_for_station("ZSPD")
     chengdu = source_passport_for_station("ZUUU")
+    taipei = source_passport_for_station("RCSS")
     assert "kma_ldps" in seoul.required_forecast_models
     assert "jma_msm" in seoul.open_meteo_expansion_models
     assert "cma_grapes_global" in shanghai.required_forecast_models
     assert chengdu.region == "china"
     assert "WU Chengdu Shuangliu closeout" in chengdu.actual_sources
+    assert taipei.region == "east_asia"
+    assert "WU Taipei Songshan closeout" in taipei.actual_sources
 
 
 def test_regime_weight_multipliers_boost_relevant_models():

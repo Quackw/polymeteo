@@ -21,7 +21,7 @@ import threading
 from datetime import datetime, timezone
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-from project_runtime import fetch_text, send_telegram, telegram_request
+from project_runtime import fetch_text, project_alerts_enabled, send_telegram, telegram_request
 
 POLL_INTERVAL      = 120   # 2 минуты для мульти-режима
 MORNING_BRIEF_UTC  = 7
@@ -49,6 +49,8 @@ def fetch(url):
     return fetch_text(url, timeout=12, user_agent="PolyMultiBot/1.0", source="MultiHTTP")
 
 def send_tg(chat_id, msg):
+    if not project_alerts_enabled():
+        return
     send_telegram(msg, chat_id=chat_id, source="MultiTG")
 
 def tg_request(method, params):

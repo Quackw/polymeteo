@@ -34,6 +34,7 @@ from project_auto_paper_executor import (
 )
 from project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL, append_micro_entry
 from project_paths import BASE_DIR, data_file
+from project_runtime import project_alerts_enabled
 from project_thermal_core import thermal_core_live_blockers
 
 
@@ -49,7 +50,11 @@ CITY_TRUST_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_city_
 SOURCE_THERMAL_MOVEMENT_AUDIT_JSON = (
     BASE_DIR / "reports" / "analysis" / "source_thermal_movement_audit.json"
 )
+UPPER_NO_MICRO_LIVE_CORRIDOR_JSON = (
+    BASE_DIR / "reports" / "analysis" / "thermal_core_upper_no_micro_live_corridor.json"
+)
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
+UPPER_NO_LIVE_CONFIRM_PHRASE = "I_ACCEPT_UPPER_NO_REAL_MONEY_RISK"
 NON_BLOCKING_PARTIAL_RUNTIME_SOURCES = {"forecast"}
 GOOD_TRADE_FAILOVER_PREFIX = "good_trade_detector:"
 LIVE_CANDIDATE_FAILOVER_REASONS = (
@@ -90,6 +95,7 @@ GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_EDGE = 60.0
 GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_PRICE = 0.01
 GOOD_TRADE_CONTROLLED_ALL_CITY_MAX_PRICE = 0.12
 THERMAL_CORE_POST_PEAK_ONLY_BLOCKER = "live_only_thermal_core_post_peak_upper_NO"
+UPPER_NO_LIVE_LABELS = {"post_peak_upper_NO", "pre_peak_stall_upper_NO"}
 GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C = 2.5
 GOOD_TRADE_WARN_MODEL_SPREAD_C = 1.8
 LATE_REPRICING_OPPORTUNITY_CLASSES = {
@@ -139,6 +145,9 @@ class AutoBotConfig:
     live_autopsy_no_go_enabled: bool = True
     live_autopsy_report_path: Path = MICRO_LIVE_REPLAY_JSON
     live_only_thermal_core_post_peak_no: bool = False
+    live_upper_no_corridor_guard_enabled: bool = True
+    live_upper_no_confirm: str = ""
+    live_upper_no_corridor_report_path: Path = UPPER_NO_MICRO_LIVE_CORRIDOR_JSON
     source_thermal_movement_audit_path: Path = SOURCE_THERMAL_MOVEMENT_AUDIT_JSON
     notify_telegram_enabled: bool = True
 
@@ -329,11 +338,23 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
             source.get("POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO"),
             default=False,
         ),
+        live_upper_no_corridor_guard_enabled=bool_env(
+            source.get("POLYMETEO_LIVE_UPPER_NO_CORRIDOR_GUARD_ENABLED"),
+            default=True,
+        ),
+        live_upper_no_confirm=str(source.get("POLYMETEO_LIVE_UPPER_NO_CONFIRM") or ""),
+        live_upper_no_corridor_report_path=Path(
+            source.get("POLYMETEO_LIVE_UPPER_NO_CORRIDOR_REPORT_PATH")
+            or UPPER_NO_MICRO_LIVE_CORRIDOR_JSON
+        ),
         source_thermal_movement_audit_path=Path(
             source.get("POLYMETEO_SOURCE_THERMAL_MOVEMENT_AUDIT_PATH")
             or SOURCE_THERMAL_MOVEMENT_AUDIT_JSON
         ),
-        notify_telegram_enabled=bool_env(source.get("POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM"), default=True),
+        notify_telegram_enabled=(
+            project_alerts_enabled()
+            and bool_env(source.get("POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM"), default=True)
+        ),
     )
 
 
@@ -479,6 +500,50 @@ def is_thermal_core_post_peak_upper_no(order: Mapping[str, Any]) -> bool:
         and str(order.get("thermal_core_corridor_decision") or "") == "pass_live_corridor"
         and str(order.get("thermal_core_label") or "") == "post_peak_upper_NO"
     )
+
+
+def is_thermal_core_upper_no_order(order: Mapping[str, Any]) -> bool:
+    return (
+        str(order.get("side") or "").strip().upper() == "NO"
+        and str(order.get("thermal_core_label") or "") in UPPER_NO_LIVE_LABELS
+    )
+
+
+def upper_no_micro_live_corridor_blockers(order: Mapping[str, Any], config: AutoBotConfig) -> List[str]:
+    if not config.live_upper_no_corridor_guard_enabled or not is_thermal_core_upper_no_order(order):
+        return []
+
+    blockers: List[str] = []
+    if config.live_upper_no_confirm != UPPER_NO_LIVE_CONFIRM_PHRASE:
+        blockers.append("upper_no_real_money_confirm_missing")
+
+    report_path = config.live_upper_no_corridor_report_path
+    payload = read_json(report_path, {})
+    if not isinstance(payload, Mapping) or not payload:
+        blockers.append(f"upper_no_micro_live_corridor_missing_or_invalid:{report_path}")
+        return blockers
+
+    if bool(payload.get("real_polymarket_order_sent")):
+        blockers.append("upper_no_micro_live_corridor_reports_real_order_sent")
+    if bool(payload.get("live_flags_changed")):
+        blockers.append("upper_no_micro_live_corridor_reports_live_flags_changed")
+    if payload.get("real_money_enabled") is not True:
+        blockers.append("upper_no_micro_live_real_money_disabled")
+    status = str(payload.get("status") or "").strip()
+    if status != "ready_live":
+        blockers.append(f"upper_no_micro_live_corridor_not_ready_live:{status or 'missing'}")
+
+    policy = payload.get("policy") if isinstance(payload.get("policy"), Mapping) else {}
+    if str(policy.get("allowed_side") or "").upper() != "NO":
+        blockers.append("upper_no_micro_live_policy_side_not_no")
+    allowed_labels = set(policy.get("allowed_labels") or [])
+    label = str(order.get("thermal_core_label") or "")
+    if label not in allowed_labels:
+        blockers.append(f"upper_no_micro_live_label_not_allowed:{label or 'missing'}")
+    max_price = _safe_float(policy.get("entry_no_price_max"), default=None)
+    if max_price is not None and live_entry_price(order) > max_price:
+        blockers.append(f"upper_no_micro_live_price_above_cap:{live_entry_price(order):.3f}>{max_price:.3f}")
+    return blockers
 
 
 def model_spread_from_order(order: Mapping[str, Any]) -> Optional[float]:
@@ -1166,6 +1231,7 @@ def live_order_blockers(
         blockers.append(f"side_not_allowed:{side or 'missing'}")
     if config.live_only_thermal_core_post_peak_no and not is_thermal_core_post_peak_upper_no(order):
         blockers.append(THERMAL_CORE_POST_PEAK_ONLY_BLOCKER)
+    blockers.extend(upper_no_micro_live_corridor_blockers(order, config))
     blockers.extend(
         source_truth_live_blockers(
             order,
@@ -1903,6 +1969,18 @@ def run_auto_trading_bot(
         return report
 
     candidates, skipped = build_auto_paper_entries(rows, seen_keys=working_seen, generated_at_utc=generated_at)
+    side_rejected = [row for row in candidates if not side_allowed(row, cfg)]
+    if side_rejected:
+        skipped.extend(
+            {
+                "icao": row.get("icao"),
+                "local_date": row.get("local_date"),
+                "bucket_c": row.get("bucket_c"),
+                "side": row.get("side"),
+                "reason": "side_not_allowed",
+            }
+            for row in side_rejected
+        )
     candidates = [cap_order(row, cfg) for row in candidates if side_allowed(row, cfg)]
     if cfg.mode == "live" and cfg.live_only_thermal_core_post_peak_no:
         rejected = [row for row in candidates if not is_thermal_core_post_peak_upper_no(row)]
@@ -2092,6 +2170,9 @@ def run_auto_trading_bot(
             "live_autopsy_no_go_enabled": cfg.live_autopsy_no_go_enabled,
             "live_autopsy_report_path": str(cfg.live_autopsy_report_path),
             "live_only_thermal_core_post_peak_no": cfg.live_only_thermal_core_post_peak_no,
+            "live_upper_no_corridor_guard_enabled": cfg.live_upper_no_corridor_guard_enabled,
+            "live_upper_no_confirm_ok": cfg.live_upper_no_confirm == UPPER_NO_LIVE_CONFIRM_PHRASE,
+            "live_upper_no_corridor_report_path": str(cfg.live_upper_no_corridor_report_path),
             "notify_telegram_enabled": cfg.notify_telegram_enabled,
         },
         "source_paths": {

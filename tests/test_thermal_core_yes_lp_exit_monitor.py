@@ -21,6 +21,12 @@ def plan(**kwargs):
         "timestamp_utc": "2026-05-23T10:00:00+00:00",
         "plan_key": "2026-05-23|RKSI|yes_lp_confirmed_bucket_repricing|20|yes-rksi-20",
         "strategy": "yes_lp_confirmed_bucket_repricing",
+        "promotion_class": "confirmed_bucket_lag",
+        "entry_policy": "confirmed_bucket_lag_yes_lp_repricing",
+        "evidence_lane": "yes_lp_exit_monitor",
+        "requires_exit_proof": True,
+        "hold_to_settlement_allowed": False,
+        "never_hold_to_settlement": True,
         "permission": "paper_repricing_entry",
         "icao": "RKSI",
         "city": "Seoul",
@@ -68,7 +74,49 @@ def test_marks_target_hit(tmp_path):
     assert row["exit_status"] == "target_hit"
     assert row["is_closed"] is True
     assert row["paper_pnl_usd"] > 0
+    assert row["promotion_class"] == "confirmed_bucket_lag"
+    assert row["entry_policy"] == "confirmed_bucket_lag_yes_lp_repricing"
+    assert row["never_hold_to_settlement"] is True
+    assert row["thermal_core_label"] is None
+    assert row["yes_token_id"] == "yes-rksi-20"
     assert payload["summary"]["wins"] == 1
+    assert payload["summary"]["by_promotion_class"] == {"confirmed_bucket_lag": 1}
+
+
+def test_backfills_legacy_plan_metadata_from_strategy(tmp_path):
+    plans = tmp_path / "plans.jsonl"
+    corridor = tmp_path / "corridor.json"
+    write_jsonl(
+        plans,
+        [
+            plan(
+                promotion_class=None,
+                entry_policy=None,
+                evidence_lane=None,
+                requires_exit_proof=None,
+                hold_to_settlement_allowed=None,
+                never_hold_to_settlement=None,
+            )
+        ],
+    )
+    write_json(corridor, {"rows": [quote(thermal_core_corridor_price=0.41)]})
+
+    payload = build_payload(
+        plans_jsonl=plans,
+        corridor_json=corridor,
+        quote_snapshots_jsonl=tmp_path / "snapshots.jsonl",
+        generated_at_utc="2026-05-23T10:15:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["strategy"] == "yes_lp_confirmed_bucket_repricing"
+    assert row["promotion_class"] == "confirmed_bucket_lag"
+    assert row["entry_policy"] == "confirmed_bucket_lag_yes_lp_repricing"
+    assert row["evidence_lane"] == "yes_lp_exit_monitor"
+    assert row["requires_exit_proof"] is True
+    assert row["hold_to_settlement_allowed"] is False
+    assert row["never_hold_to_settlement"] is True
+    assert payload["summary"]["by_promotion_class"] == {"confirmed_bucket_lag": 1}
 
 
 def test_marks_stop_hit(tmp_path):
@@ -267,11 +315,92 @@ def test_appends_topology_quote_snapshot_when_corridor_candidate_disappears(tmp_
     )
 
     row = payload["rows"][0]
-    assert row["exit_status"] == "stop_hit"
+    assert row["exit_status"] == "timeout"
     assert row["quote_match_source"] == "quote_snapshot_journal"
     assert payload["summary"]["quote_snapshots_appended"] == 1
     assert payload["summary"]["topology_quote_rows"] == 1
     assert payload["summary"]["missing_quote_rows"] == 0
+
+
+def test_sequence_exit_takes_target_before_later_settlement_zero(tmp_path):
+    plans = tmp_path / "plans.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    write_jsonl(plans, [plan()])
+    write_jsonl(
+        snapshots,
+        [
+            {
+                "timestamp_utc": "2026-05-23T10:12:00+00:00",
+                "icao": "RKSI",
+                "local_date": "2026-05-23",
+                "side": "YES",
+                "bucket_c": 20,
+                "yes_price": 0.42,
+                "yes_token_id": "yes-rksi-20",
+            },
+            {
+                "timestamp_utc": "2026-05-23T11:00:00+00:00",
+                "icao": "RKSI",
+                "local_date": "2026-05-23",
+                "side": "YES",
+                "bucket_c": 20,
+                "yes_price": 0.0,
+                "yes_token_id": "yes-rksi-20",
+            },
+        ],
+    )
+    write_json(corridor, {"rows": []})
+
+    payload = build_payload(
+        plans_jsonl=plans,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        generated_at_utc="2026-05-23T11:05:00+00:00",
+        append_quote_snapshots_enabled=False,
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "target_hit"
+    assert row["exit_price"] == 0.42
+    assert row["current_yes_price"] == 0.0
+    assert row["quote_sequence_points"] == 2
+    assert row["exit_evaluation_mode"] == "sequence_first_event"
+
+
+def test_sequence_exit_times_out_before_late_target_snapshot(tmp_path):
+    plans = tmp_path / "plans.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    write_jsonl(plans, [plan(max_hold_minutes=10)])
+    write_jsonl(
+        snapshots,
+        [
+            {
+                "timestamp_utc": "2026-05-23T10:15:00+00:00",
+                "icao": "RKSI",
+                "local_date": "2026-05-23",
+                "side": "YES",
+                "bucket_c": 20,
+                "yes_price": 0.42,
+                "yes_token_id": "yes-rksi-20",
+            }
+        ],
+    )
+    write_json(corridor, {"rows": []})
+
+    payload = build_payload(
+        plans_jsonl=plans,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        generated_at_utc="2026-05-23T10:20:00+00:00",
+        append_quote_snapshots_enabled=False,
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "timeout"
+    assert row["exit_price"] == 0.42
+    assert row["paper_pnl_usd"] > 0
 
 
 def test_token_specific_snapshot_wins_over_same_bucket_other_token(tmp_path):

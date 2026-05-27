@@ -19,6 +19,7 @@ from project_paths import log_file, runtime_file
 
 RUNTIME_LOG = log_file("runtime.log")
 TELEGRAM_OUTBOUND_KILL_SWITCH = runtime_file("telegram_outbound_disabled")
+PROJECT_ALERTS_KILL_SWITCH = runtime_file("alerts_disabled")
 _log_state_lock = threading.Lock()
 _network_state_lock = threading.Lock()
 _last_log_by_key = {}
@@ -53,6 +54,14 @@ def telegram_outbound_enabled() -> bool:
         return False
     muted = _env_bool("POLYMETEO_TELEGRAM_MUTE", False)
     return _env_bool("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", not muted)
+
+
+def project_alerts_enabled() -> bool:
+    """Return false when operator-facing alert pipelines are intentionally muted."""
+    if PROJECT_ALERTS_KILL_SWITCH.exists():
+        return False
+    muted = _env_bool("POLYMETEO_ALERTS_MUTE", False)
+    return _env_bool("POLYMETEO_ALERTS_ENABLED", not muted)
 
 
 def log_event(source: str, message: str, detail: Optional[str] = None) -> None:
@@ -155,6 +164,7 @@ def fetch_text(
     retry_delay: int = 0,
     source: str = "HTTP",
     strip: bool = False,
+    log_failures: bool = True,
 ) -> Optional[str]:
     endpoint = _classify_endpoint(url)
     headers = {"User-Agent": user_agent}
@@ -192,11 +202,12 @@ def fetch_text(
 
     if last_err:
         record_network_failure(endpoint, str(last_err))
-        log_event_throttled(
-            source,
-            f"fetch failed for {url[:90]}: {last_err}",
-            throttle_key=f"{source}:{endpoint}:fetch_failed",
-        )
+        if log_failures:
+            log_event_throttled(
+                source,
+                f"fetch failed for {url[:90]}: {last_err}",
+                throttle_key=f"{source}:{endpoint}:fetch_failed",
+            )
     return None
 
 

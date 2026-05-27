@@ -47,6 +47,7 @@ ACTIVE_ICAOS = (
     "KORD",
     "KMIA",
     "LIMC",
+    "RCSS",
     "ZUUU",
     "NZWN",
 )

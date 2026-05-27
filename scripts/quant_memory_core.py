@@ -332,6 +332,16 @@ STATION_PROFILES: Dict[str, StationProfile] = {
         daily_date_column="local_date",
         daily_tmax_column="daily_max_c",
     ),
+    "RCSS": StationProfile(
+        station_id="RCSS",
+        city="Taipei",
+        hourly_path=BASE_DIR / "reports" / "analysis" / "RCSS_hourly_archive.csv",
+        daily_path=BASE_DIR / "reports" / "analysis" / "RCSS_daily_max_series.csv",
+        hourly_time_column="timestamp_local",
+        hourly_temp_column="temp_c",
+        daily_date_column="local_date",
+        daily_tmax_column="daily_max_c",
+    ),
     "ZSPD": StationProfile(
         station_id="ZSPD",
         city="Shanghai",

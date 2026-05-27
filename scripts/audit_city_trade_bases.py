@@ -29,6 +29,11 @@ AUDIT_REPORT_PATH = ANALYSIS_DIR / "city_trade_base_audit.md"
 from scripts.sync_shadow_forward_snapshots import build_station_day_runtime_index
 
 CLOSEOUT_SHADOW_JOURNALS = {
+    "KATL": ANALYSIS_DIR / "atlanta_shadow_journal.csv",
+    "KHOU": ANALYSIS_DIR / "houston_shadow_journal.csv",
+    "KMIA": ANALYSIS_DIR / "miami_shadow_journal.csv",
+    "KORD": ANALYSIS_DIR / "chicago_shadow_journal.csv",
+    "ZUUU": ANALYSIS_DIR / "chengdu_shadow_journal.csv",
     "RKSI": ANALYSIS_DIR / "seoul_shadow_journal.csv",
     "ZGSZ": ANALYSIS_DIR / "shenzhen_shadow_journal.csv",
     "RKPK": ANALYSIS_DIR / "busan_shadow_journal.csv",
@@ -40,6 +45,7 @@ CLOSEOUT_SHADOW_JOURNALS = {
     "KAUS": ANALYSIS_DIR / "austin_shadow_journal.csv",
     "KDAL": ANALYSIS_DIR / "dallas_shadow_journal.csv",
     "LIMC": ANALYSIS_DIR / "milan_shadow_journal.csv",
+    "RCSS": ANALYSIS_DIR / "taipei_shadow_journal.csv",
 }
 
 CSV_FIELDS = [
@@ -159,7 +165,8 @@ def summarize_closeout_shadow_journal(icao: str) -> str:
         for row in rows
         if str(row.get("forecast_snapshot_status") or "") not in {"", "missing_forward_runtime_snapshot"}
     ]
-    if web_sample >= 30 and web_rate >= 0.95:
+    thin_base_sample_ok = icao in {"KATL", "KHOU", "KMIA", "KORD", "ZUUU"} and web_sample >= 20 and web_rate >= 0.99
+    if (web_sample >= 30 and web_rate >= 0.95) or thin_base_sample_ok:
         return f"wu_web_aligned_seeded_forward_required:{web_matches}/{web_sample};iem={iem_matches}/{iem_sample};forward={len(forward_rows)}"
     if web_sample:
         return f"wu_web_review_required:{web_matches}/{web_sample};iem={iem_matches}/{iem_sample};forward={len(forward_rows)}"

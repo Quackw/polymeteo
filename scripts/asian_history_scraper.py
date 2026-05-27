@@ -59,6 +59,7 @@ TARGETS: Dict[str, Target] = {
     "ZSPD": Target("ZSPD", "Shanghai Pudong", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "ZGSZ": Target("ZGSZ", "Shenzhen Bao'an", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "ZUUU": Target("ZUUU", "Chengdu Shuangliu", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
+    "RCSS": Target("RCSS", "Taipei Songshan", "Asia/Taipei", ("TW__ASOS", "TW_ASOS")),
     "EPWA": Target("EPWA", "Warsaw Chopin", "Europe/Warsaw", ("PL__ASOS", "PL_ASOS")),
     "EDDM": Target("EDDM", "Munich", "Europe/Berlin", ("DE__ASOS", "DE_ASOS")),
     "EHAM": Target("EHAM", "Amsterdam Schiphol", "Europe/Amsterdam", ("NL__ASOS", "NL_ASOS")),

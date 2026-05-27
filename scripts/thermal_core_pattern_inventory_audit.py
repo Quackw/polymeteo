@@ -84,6 +84,14 @@ PATTERNS = [
         "live_stage": "shadow_exit_proof",
     },
     {
+        "pattern": "printed_bucket_market_lag_yes_lp",
+        "family": "YES market lag",
+        "candidate_labels": {"printed_bucket_market_lag"},
+        "yes_lp_strategy": "yes_lp_printed_bucket_market_lag_repricing",
+        "promotion_class": "printed_bucket_market_lag",
+        "live_stage": "shadow_exit_proof",
+    },
+    {
         "pattern": "fast_warm_breakout_touch",
         "family": "YES touch",
         "candidate_labels": {"fast_warm_breakout"},
@@ -218,7 +226,7 @@ def pre_peak_stats(payload: Mapping[str, Any]) -> dict[str, Any]:
         "losses_or_flat": safe_int(s.get("losses")),
         "pending": safe_int(s.get("pending")),
         "win_rate_closed": s.get("win_rate"),
-        "paper_pnl_usd": None,
+        "paper_pnl_usd": s.get("paper_pnl_usd"),
         "city_count": safe_int(s.get("city_count")),
         "missing_quotes": None,
     }

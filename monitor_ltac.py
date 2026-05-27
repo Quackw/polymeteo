@@ -35,7 +35,7 @@ import threading
 from datetime import datetime, timezone
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-from project_runtime import fetch_text, send_telegram, telegram_request
+from project_runtime import fetch_text, project_alerts_enabled, send_telegram, telegram_request
 from forecast.project_weather import compute_spread, round_half_up
 
 # ─────────────────────────────────────────────────────────
@@ -88,6 +88,8 @@ def tg_request(method, params):
     return telegram_request(method, params, timeout=timeout, source="LTACTG")
 
 def send_tg(chat_id, msg):
+    if not project_alerts_enabled():
+        return
     send_telegram(msg, chat_id=chat_id, source="LTACTG")
 
 # ─────────────────────────────────────────────────────────

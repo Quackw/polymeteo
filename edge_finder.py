@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-from project_runtime import fetch_text, send_telegram
+from project_runtime import fetch_text, project_alerts_enabled, send_telegram
 
 # Активные контракты для поиска edge
 # Добавляй сюда по мере появления новых контрактов
@@ -37,6 +37,8 @@ def fetch(url):
     return fetch_text(url, timeout=12, user_agent="EdgeFinder/1.0", source="EdgeHTTP")
 
 def send_tg(msg):
+    if not project_alerts_enabled():
+        return
     send_telegram(msg, chat_id=TELEGRAM_CHAT_ID, source="EdgeTG")
 
 def get_metar_temp(icao):

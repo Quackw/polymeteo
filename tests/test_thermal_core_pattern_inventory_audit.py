@@ -64,14 +64,40 @@ def test_pattern_inventory_counts_early_exit_patterns(tmp_path: Path) -> None:
             }
         },
     )
-    write_json(yes_exit, {"rows": []})
-    write_json(pre_peak, {"summary": {"rows": 0, "closed": 0, "wins": 0, "losses": 0, "pending": 0}})
+    write_json(
+        yes_exit,
+        {
+            "rows": [
+                {
+                    "strategy": "yes_lp_printed_bucket_market_lag_repricing",
+                    "icao": "LIMC",
+                    "is_closed": True,
+                    "paper_pnl_usd": 1.5,
+                },
+                {
+                    "strategy": "yes_lp_printed_bucket_market_lag_repricing",
+                    "icao": "LFPG",
+                    "is_closed": False,
+                    "exit_status": "pending",
+                },
+            ]
+        },
+    )
+    write_json(
+        pre_peak,
+        {"summary": {"rows": 1, "closed": 1, "wins": 1, "losses": 0, "pending": 0, "paper_pnl_usd": 0.75}},
+    )
     write_json(
         promotion,
         {
             "rows": [
                 {
                     "class": "printed_bucket_market_lag_early",
+                    "promotion_verdict": "collect_more",
+                    "promotion_reason": "closed sample too small",
+                },
+                {
+                    "class": "printed_bucket_market_lag",
                     "promotion_verdict": "collect_more",
                     "promotion_reason": "closed sample too small",
                 },
@@ -99,10 +125,13 @@ def test_pattern_inventory_counts_early_exit_patterns(tmp_path: Path) -> None:
     )
 
     by_pattern = {row["pattern"]: row for row in payload["rows"]}
-    assert payload["summary"]["patterns_tracked"] == 7
+    assert payload["summary"]["patterns_tracked"] == 8
     assert payload["summary"]["patterns_with_early_executor"] == 3
     assert by_pattern["printed_bucket_market_lag_early"]["closed"] == 4
     assert by_pattern["printed_bucket_market_lag_early"]["status"] == "promising_collect_more"
+    assert by_pattern["printed_bucket_market_lag_yes_lp"]["paper_entries"] == 2
+    assert by_pattern["printed_bucket_market_lag_yes_lp"]["closed"] == 1
+    assert by_pattern["pre_peak_stall_upper_NO"]["paper_pnl_usd"] == 0.75
     assert by_pattern["upper_bucket_NO_lag_early"]["pending"] == 1
     assert by_pattern["US_range_bucket_lag"]["detected_candidates"] == 1
 

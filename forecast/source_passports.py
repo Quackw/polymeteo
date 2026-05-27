@@ -58,6 +58,7 @@ STATION_REGION_OVERRIDES: Mapping[str, str] = {
     "ZGSZ": "china",
     "ZUUU": "china",
     "VHHH": "china",
+    "RCSS": "east_asia",
     "RJTT": "japan",
     "NZWN": "oceania",
 }
@@ -70,6 +71,7 @@ ACTUAL_SOURCE_OVERRIDES: Mapping[str, Sequence[str]] = {
     "RKPK": ("KMA/METAR station actual", "WU history closeout"),
     "ZSPD": ("CMA/METAR station actual", "WU history closeout"),
     "ZUUU": ("ZUUU METAR/WU intraday actual", "WU Chengdu Shuangliu closeout"),
+    "RCSS": ("RCSS METAR/WU intraday actual", "WU Taipei Songshan closeout"),
     "KATL": ("KATL METAR/WU intraday actual", "WU Atlanta Hartsfield-Jackson closeout"),
     "KHOU": ("KHOU METAR/WU intraday actual", "WU Houston Hobby closeout"),
     "KORD": ("KORD METAR/WU intraday actual", "WU Chicago O'Hare closeout"),

@@ -45,6 +45,7 @@ MAX_OPEN_PENDING_RATIO = 0.65
 
 YES_STRATEGY_TO_CLASS = {
     "yes_lp_confirmed_bucket_repricing": "confirmed_bucket_lag",
+    "yes_lp_printed_bucket_market_lag_repricing": "printed_bucket_market_lag",
     "yes_lp_ladder_hot_repricing": "yes_ladder_hot",
     "yes_lp_touch_repricing": "fast_warm_breakout_touch",
 }
@@ -167,7 +168,7 @@ def pre_peak_row(payload: Mapping[str, Any]) -> dict[str, Any]:
         "missing_quotes": None,
         "city_count": summary.get("city_count", 0),
         "win_rate_closed": summary.get("win_rate"),
-        "paper_pnl_usd": None,
+        "paper_pnl_usd": summary.get("paper_pnl_usd"),
         "promotion_verdict": verdict,
         "promotion_reason": summary.get("promotion_reason") or "pre-peak audit unavailable",
         "operator_action": operator_action(verdict, "pre_peak_stall_upper_NO"),
@@ -319,8 +320,18 @@ def next_focus(rows: Sequence[Mapping[str, Any]]) -> list[str]:
         focus.append("repair quote continuity so exit monitor can close pending plans")
     if any(row.get("class") == "pre_peak_stall_upper_NO" and row.get("promotion_verdict") == "collect_more" for row in rows):
         focus.append("generate more pre_peak_stall_upper_NO paper entries and closeouts")
-    if any(row.get("class") in {"confirmed_bucket_lag", "yes_ladder_hot"} and row.get("promotion_verdict") == "collect_more" for row in rows):
-        focus.append("keep YES/lag in repricing shadow until closed sample is large enough")
+    if any(
+        row.get("class")
+        in {
+            "confirmed_bucket_lag",
+            "printed_bucket_market_lag",
+            "yes_ladder_hot",
+            "fast_warm_breakout_touch",
+        }
+        and row.get("promotion_verdict") == "collect_more"
+        for row in rows
+    ):
+        focus.append("keep YES-LP repricing classes in shadow until closed samples are large enough")
     if any(row.get("class") == "printed_bucket_market_lag_early" and row.get("promotion_verdict") == "collect_more" for row in rows):
         focus.append("close printed-bucket early entries before preparing micro-live")
     if any(row.get("class") == "upper_bucket_NO_lag_early" and row.get("promotion_verdict") == "collect_more" for row in rows):

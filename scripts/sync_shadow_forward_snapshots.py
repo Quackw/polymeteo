@@ -43,16 +43,22 @@ class JournalBinding:
 
 
 JOURNALS: tuple[JournalBinding, ...] = (
+    JournalBinding("atlanta", "KATL", "Atlanta", "scripts.update_atlanta_shadow_journal"),
     JournalBinding("austin", "KAUS", "Austin", "scripts.update_austin_shadow_journal"),
     JournalBinding("busan", "RKPK", "Busan", "scripts.update_busan_shadow_journal"),
+    JournalBinding("chengdu", "ZUUU", "Chengdu", "scripts.update_chengdu_shadow_journal"),
+    JournalBinding("chicago", "KORD", "Chicago", "scripts.update_chicago_shadow_journal"),
     JournalBinding("dallas", "KDAL", "Dallas", "scripts.update_dallas_shadow_journal"),
     JournalBinding("hong_kong", "HKO", "Hong Kong", "scripts.update_hong_kong_shadow_journal", ("HKA", "VHHH")),
+    JournalBinding("houston", "KHOU", "Houston", "scripts.update_houston_shadow_journal"),
     JournalBinding("los_angeles", "KLAX", "Los Angeles", "scripts.update_los_angeles_shadow_journal"),
     JournalBinding("milan", "LIMC", "Milan", "scripts.update_milan_shadow_journal"),
+    JournalBinding("miami", "KMIA", "Miami", "scripts.update_miami_shadow_journal"),
     JournalBinding("nyc", "KLGA", "New York City", "scripts.update_nyc_shadow_journal"),
     JournalBinding("seattle", "KSEA", "Seattle", "scripts.update_seattle_shadow_journal"),
     JournalBinding("seoul", "RKSI", "Seoul", "scripts.update_seoul_shadow_journal"),
     JournalBinding("shenzhen", "ZGSZ", "Shenzhen", "scripts.update_shenzhen_shadow_journal"),
+    JournalBinding("taipei", "RCSS", "Taipei", "scripts.build_taipei_onboarding_pack"),
     JournalBinding("wellington", "NZWN", "Wellington", "scripts.update_wellington_shadow_journal"),
 )
 
@@ -299,15 +305,21 @@ def render_module_report(module: Any, summary: Mapping[str, Any]) -> None:
     report_path = getattr(module, "JOURNAL_REPORT_PATH", None)
     summarize = getattr(module, "summarize_journal", None)
     render = getattr(module, "render_report", None)
+    if not callable(render):
+        render = getattr(module, "render_journal_report", None)
     if not report_path or not callable(summarize) or not callable(render):
         return
     rows = read_jsonl(getattr(module, "JOURNAL_JSONL_PATH"))
     journal_summary = summarize(rows)
     signature = inspect.signature(render)
-    if "dates_fetched" in signature.parameters:
+    if not signature.parameters:
+        text = render(journal_summary)
+    elif "dates_fetched" in signature.parameters:
         text = render(journal_summary, dates_fetched=[])
-    else:
+    elif "dates_updated" in signature.parameters:
         text = render(journal_summary, dates_updated=[])
+    else:
+        text = render(journal_summary)
     Path(report_path).write_text(text, encoding="utf-8")
 
 

@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
+from project_runtime import project_alerts_enabled  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -350,7 +351,12 @@ def build_payload(
     source = read_json(input_json, {})
     state = load_state(state_json)
     cards = rows(source)
-    enabled = bool_env("POLYMETEO_NEAR_DEAL_ALERTS_ENABLED", True) if alerts_enabled is None else alerts_enabled
+    enabled = (
+        project_alerts_enabled()
+        and bool_env("POLYMETEO_NEAR_DEAL_ALERTS_ENABLED", True)
+        if alerts_enabled is None
+        else alerts_enabled
+    )
     max_per_run = int_env("POLYMETEO_NEAR_DEAL_MAX_ALERTS_PER_RUN", max_alerts)
     digest_enabled = bool_env("POLYMETEO_NEAR_DEAL_DIGEST_ENABLED", True)
     max_digest_cards = int_env("POLYMETEO_NEAR_DEAL_MAX_DIGEST_CARDS", DEFAULT_MAX_DIGEST_CARDS)

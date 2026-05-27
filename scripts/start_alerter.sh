@@ -20,6 +20,12 @@ if [[ -f "runtime/telegram_outbound_disabled" ]]; then
   exit 0
 fi
 
+if [[ -f "runtime/alerts_disabled" ]]; then
+  echo "Signal alerter not started: runtime/alerts_disabled is present."
+  echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') signal_alerter_start_blocked_by_alerts_kill_switch" >> logs/signal_alerter.log
+  exit 0
+fi
+
 PID_FILE="runtime/signal_alerter.pid"
 if [[ -f "${PID_FILE}" ]]; then
   OLD_PID="$(cat "${PID_FILE}" 2>/dev/null || true)"

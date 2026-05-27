@@ -57,6 +57,7 @@ CITY_SLUGS: Dict[str, str] = {
     "RKSI": "seoul",
     "RKPK": "busan",
     "HKO": "hong-kong",
+    "RCSS": "taipei",
     "KLGA": "new-york-city",
     "KLAX": "los-angeles",
     "KSEA": "seattle",

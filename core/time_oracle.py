@@ -44,6 +44,7 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "LIMC": "Europe/Rome",
     "RKSI": "Asia/Seoul",
     "RKPK": "Asia/Seoul",
+    "RCSS": "Asia/Taipei",
     "ZGSZ": "Asia/Shanghai",
     "ZUUU": "Asia/Shanghai",
 }
@@ -91,6 +92,14 @@ SNIPER_WINDOW_DEFAULTS: Dict[str, Dict[str, object]] = {
         "watch_phase_end": "11:30",
         "temporal_gate_close": "16:30",
         "operator_override": "tropical_marine_shadow_collect",
+    },
+    "RCSS": {
+        "timezone": "Asia/Taipei",
+        "average_peak_time": "14:00",
+        "median_peak_time": "14:30",
+        "watch_phase_end": "11:30",
+        "temporal_gate_close": "16:30",
+        "operator_override": "taipei_basin_shadow_collect",
     },
 }
 

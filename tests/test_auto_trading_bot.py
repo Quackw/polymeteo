@@ -87,6 +87,28 @@ def write_live_ready_shortlist(path: Path) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def write_upper_no_ready_corridor(path: Path) -> None:
+    payload = {
+        "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "mode": "thermal_core_upper_no_micro_live_corridor",
+        "strategy": "upper_bucket_NO_lag_early",
+        "status": "ready_live",
+        "read_only": False,
+        "micro_live_enabled": True,
+        "real_money_enabled": True,
+        "real_polymarket_order_sent": False,
+        "live_flags_changed": False,
+        "policy": {
+            "allowed_side": "NO",
+            "allowed_labels": ["post_peak_upper_NO", "pre_peak_stall_upper_NO"],
+            "entry_no_price_max": 0.08,
+            "stake_usd": 1.0,
+            "max_trades_per_day": 2,
+        },
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
 def write_two_live_ready_shortlist(path: Path) -> None:
     generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     shanghai_today = current_market_local_date("ZSPD") or datetime.now(timezone.utc).date().isoformat()
@@ -810,6 +832,8 @@ def test_auto_trading_bot_live_accepts_thermal_core_live_corridor(tmp_path: Path
     ledger = tmp_path / "ledger.jsonl"
     entries = tmp_path / "entries.jsonl"
     report = tmp_path / "report.json"
+    corridor = tmp_path / "upper_no_corridor.json"
+    write_upper_no_ready_corridor(corridor)
     generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     shanghai_today = current_market_local_date("ZSPD") or datetime.now(timezone.utc).date().isoformat()
     shortlist.write_text(
@@ -826,7 +850,7 @@ def test_auto_trading_bot_live_accepts_thermal_core_live_corridor(tmp_path: Path
                         "icao": "ZSPD",
                         "local_date": shanghai_today,
                         "model_spread_c": 0.6,
-                        "no_price": 0.18,
+                        "no_price": 0.06,
                         "no_token_id": "shanghai-no-token",
                         "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
                         "priority": "high",
@@ -841,7 +865,7 @@ def test_auto_trading_bot_live_accepts_thermal_core_live_corridor(tmp_path: Path
                         "thermal_core_label": "post_peak_upper_NO",
                         "thermal_core_trade_permission": "live_micro_candidate",
                         "trust_level": "medium",
-                        "yes_probability": 0.82,
+                        "yes_probability": 0.94,
                     }
                 ],
             },
@@ -864,6 +888,8 @@ def test_auto_trading_bot_live_accepts_thermal_core_live_corridor(tmp_path: Path
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_upper_no_confirm="I_ACCEPT_UPPER_NO_REAL_MONEY_RISK",
+            live_upper_no_corridor_report_path=corridor,
             live_max_signal_age_minutes=60,
             live_require_runtime_healthy=False,
         ),
@@ -889,6 +915,8 @@ def test_auto_trading_bot_live_accepts_thermal_core_live_corridor_without_legacy
     ledger = tmp_path / "ledger.jsonl"
     entries = tmp_path / "entries.jsonl"
     report = tmp_path / "report.json"
+    corridor = tmp_path / "upper_no_corridor.json"
+    write_upper_no_ready_corridor(corridor)
     generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     local_date = current_market_local_date("LTAC") or datetime.now(timezone.utc).date().isoformat()
     shortlist.write_text(
@@ -941,6 +969,8 @@ def test_auto_trading_bot_live_accepts_thermal_core_live_corridor_without_legacy
             mode="live",
             live_trading_enabled=True,
             live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_upper_no_confirm="I_ACCEPT_UPPER_NO_REAL_MONEY_RISK",
+            live_upper_no_corridor_report_path=corridor,
             live_max_signal_age_minutes=60,
             live_require_runtime_healthy=False,
         ),
@@ -957,6 +987,52 @@ def test_auto_trading_bot_live_accepts_thermal_core_live_corridor_without_legacy
     assert order["execution_status"] == "live_submitted"
     assert order["execution"]["polymarket_response"]["orderID"] == "thermal-order-no-edge"
     assert order["good_trade_detector"]["status"] == "pass"
+
+
+def test_live_order_blockers_require_dedicated_upper_no_corridor_for_real_money(tmp_path: Path) -> None:
+    order = {
+        "bucket_c": 31,
+        "city": "Munich",
+        "confidence": "high",
+        "edge_pct": -80.0,
+        "icao": "EDDM",
+        "local_date": current_market_local_date("EDDM"),
+        "model_spread_c": 0.6,
+        "no_price": 0.05,
+        "no_token_id": "munich-no-token",
+        "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+        "priority": "high",
+        "priority_score": 80.0,
+        "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+        "scanner_live_eligible": True,
+        "side": "NO",
+        "source": "thermal_core_live_corridor",
+        "strategy_code": "THERMAL_CORE_LIVE_CORRIDOR",
+        "thermal_core_corridor_decision": "pass_live_corridor",
+        "thermal_core_label": "post_peak_upper_NO",
+        "thermal_core_trade_permission": "live_micro_candidate",
+        "trust_level": "medium",
+        "stake_usd": 1.0,
+    }
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_upper_no_corridor_report_path=tmp_path / "missing_corridor.json",
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        require_executor_ready=False,
+    )
+
+    assert "upper_no_real_money_confirm_missing" in blockers
+    assert any(item.startswith("upper_no_micro_live_corridor_missing_or_invalid:") for item in blockers)
 
 
 def test_good_trade_detector_blocks_thermal_live_when_model_spread_is_wide() -> None:

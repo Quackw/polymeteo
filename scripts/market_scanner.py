@@ -38,6 +38,7 @@ DEFAULT_ACTIVE_CITY_SLUGS = {
     "KORD": "chicago",
     "KMIA": "miami",
     "ZUUU": "chengdu",
+    "RCSS": "taipei",
 }
 DEFAULT_PRICE_CEILING = 0.80
 DEFAULT_EDGE_BUFFER_C = 0.50

@@ -106,6 +106,7 @@ def test_strategy_promotion_carries_pre_peak_verdict(tmp_path: Path) -> None:
                 "pending": 0,
                 "city_count": 6,
                 "win_rate": 0.875,
+                "paper_pnl_usd": 6.0,
                 "promotion_verdict": "eligible_for_operator_live_review",
                 "promotion_reason": "sample and win rate support a manual promotion discussion",
             }
@@ -121,6 +122,39 @@ def test_strategy_promotion_carries_pre_peak_verdict(tmp_path: Path) -> None:
 
     by_class = {row["class"]: row for row in payload["rows"]}
     assert by_class["pre_peak_stall_upper_NO"]["promotion_verdict"] == "eligible_for_operator_live_review"
+    assert by_class["pre_peak_stall_upper_NO"]["paper_pnl_usd"] == 6.0
+
+
+def test_strategy_promotion_adds_printed_bucket_yes_lp_verdict(tmp_path: Path) -> None:
+    yes_exit = tmp_path / "yes_exit.json"
+    pre_peak = tmp_path / "pre_peak.json"
+    printed_early = tmp_path / "printed_early.json"
+    upper_no_early = tmp_path / "upper_no_early.json"
+    rows = [
+        yes_row("yes_lp_printed_bucket_market_lag_repricing", "EGLC", 1),
+        yes_row("yes_lp_printed_bucket_market_lag_repricing", "EHAM", 1),
+        yes_row("yes_lp_printed_bucket_market_lag_repricing", "LFPB", 1),
+        yes_row("yes_lp_printed_bucket_market_lag_repricing", "EDDM", 1),
+        yes_row("yes_lp_printed_bucket_market_lag_repricing", "EPWA", 1),
+        yes_row("yes_lp_printed_bucket_market_lag_repricing", "LEMD", 1),
+        yes_row("yes_lp_printed_bucket_market_lag_repricing", "LIMC", 1),
+        yes_row("yes_lp_printed_bucket_market_lag_repricing", "EFHK", -1),
+    ]
+    write_json(yes_exit, {"rows": rows})
+    write_json(pre_peak, {"summary": {"promotion_verdict": "collect_more"}})
+    write_json(printed_early, {"summary": {"early_orders": 0}})
+    write_json(upper_no_early, {"summary": {"early_orders": 0}})
+
+    payload = build_payload(
+        yes_lp_exit_json=yes_exit,
+        pre_peak_promotion_json=pre_peak,
+        printed_bucket_early_exit_json=printed_early,
+        upper_no_early_exit_json=upper_no_early,
+    )
+
+    by_class = {row["class"]: row for row in payload["rows"]}
+    assert by_class["printed_bucket_market_lag"]["promotion_verdict"] == "eligible_for_operator_live_review"
+    assert by_class["printed_bucket_market_lag"]["win_rate_closed"] == 0.875
 
 
 def test_strategy_promotion_adds_printed_bucket_early_verdict(tmp_path: Path) -> None:

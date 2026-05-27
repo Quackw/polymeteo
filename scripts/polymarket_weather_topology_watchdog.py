@@ -123,6 +123,7 @@ def default_fetcher(url: str) -> Optional[str]:
         retries=1,
         retry_delay=1,
         source="PolymarketTopologyWatchdog",
+        log_failures=False,
     )
 
 

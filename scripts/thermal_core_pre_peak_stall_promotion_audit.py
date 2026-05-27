@@ -103,6 +103,7 @@ def build_payload(*, input_json: Path = INPUT_JSON, generated_at_utc: Optional[s
     losses = int(status_counts.get("loss", 0))
     pending = len(rows) - closed
     win_rate = round(wins / closed, 4) if closed else None
+    paper_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in rows), 4)
     verdict, reason = classify(rows)
     summary = {
         "target_label": TARGET_LABEL,
@@ -112,6 +113,7 @@ def build_payload(*, input_json: Path = INPUT_JSON, generated_at_utc: Optional[s
         "losses": losses,
         "pending": pending,
         "win_rate": win_rate,
+        "paper_pnl_usd": paper_pnl,
         "city_count": len([city for city in city_counts if city != "UNKNOWN"]),
         "by_status": dict(status_counts),
         "by_outcome": dict(outcome_counts),
@@ -151,6 +153,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Class: **{summary.get('target_label')}**",
         f"- Closed W/L/P: **{summary.get('wins')}/{summary.get('losses')}/{summary.get('pending')}**",
         f"- Win rate: **{'n/a' if summary.get('win_rate') is None else round(float(summary.get('win_rate')) * 100, 1)}%**",
+        f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
         f"- Cities: **{summary.get('city_count')}**",
         f"- Verdict: **{summary.get('promotion_verdict')}**",
         f"- Reason: {summary.get('promotion_reason')}",

@@ -263,6 +263,11 @@ def generate_report(
     div_counter: Counter[str] = Counter()
     flag_counter: Counter[str] = Counter()
     mismatch_samples: list[str] = []
+    mismatch_icaos: list[str] = []
+    missing_audit_icaos: list[str] = []
+    unfinalized_audit_icaos: list[str] = []
+    boundary_risk_icaos: list[str] = []
+    div_icaos: dict[str, list[str]] = {}
 
     for icao in sorted(last_by_icao.keys()):
         row = last_by_icao[icao]
@@ -291,6 +296,7 @@ def generate_report(
         leader_mismatch = bool(leader.get("mismatch"))
         if leader_mismatch:
             mismatch_count += 1
+            mismatch_icaos.append(icao)
             if leader_label is not None and truth_bucket is not None:
                 mismatch_samples.append(
                     f"{icao} {_format_num(truth_bucket, ndigits=0)}->{leader_label}"
@@ -325,11 +331,17 @@ def generate_report(
         boundary_note = ""
         if local_date != market_day:
             boundary_note = f" (boundary_risk: local_date=`{local_date}` != market_day)"
+            boundary_risk_icaos.append(icao)
         lines.append(
             f"- Snapshot: market_day=`{market_day}`; station_local_time=`{local_time}` tz=`{station_tz}`; utc=`{ts_utc}`{boundary_note}"
         )
 
         closeout = closeout_rows_by_icao.get(icao)
+        if closeout is None:
+            missing_audit_icaos.append(icao)
+        elif closeout.get("audit_status") != "finalized":
+            unfinalized_audit_icaos.append(icao)
+
         closeout_day_max = _safe_float((closeout or {}).get("day_max"))
         inferred_winner = _infer_winner_label_from_day_max(
             day_max=closeout_day_max if closeout else day_max,
@@ -449,6 +461,7 @@ def generate_report(
                 unverified.append("truth!=odds_winner")
             if div_status and div_status not in {"aligned", "(none)", None}:
                 unverified.append(f"div:{div_status}")
+                div_icaos.setdefault(str(div_status), []).append(icao)
             if closeout is None:
                 unverified.append("closeout_audit_missing")
             if local_date != market_day:
@@ -581,12 +594,37 @@ def generate_report(
             unverified.append("truth!=odds_winner")
         if div_status and div_status not in {"aligned", "(none)", None}:
             unverified.append(f"div:{div_status}")
+            div_icaos.setdefault(str(div_status), []).append(icao)
         if closeout is None:
             unverified.append("closeout_audit_missing")
         lines.append(
             "- Unverified/needs operator: " + ", ".join([f"`{x}`" for x in unverified])
         )
         lines.append("")
+
+    lines.append("## Operator checklist (needs screenshots / embeds)")
+    lines.append("- Always: capture Polymarket resolution/result UI per city (contract + resolved bucket + settlement source label).")
+    if missing_audit_icaos:
+        lines.append(f"- Closeout audit missing ({len(missing_audit_icaos)}): " + ", ".join([f"`{x}`" for x in sorted(missing_audit_icaos)]))
+    if unfinalized_audit_icaos:
+        lines.append(
+            f"- Closeout audit not finalized ({len(unfinalized_audit_icaos)}): "
+            + ", ".join([f"`{x}`" for x in sorted(unfinalized_audit_icaos)])
+        )
+    if mismatch_icaos:
+        lines.append(
+            f"- truth!=odds_winner flagged ({len(mismatch_icaos)}): "
+            + ", ".join([f"`{x}`" for x in sorted(mismatch_icaos)])
+        )
+    if div_icaos:
+        for div_key, icaos in sorted(div_icaos.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            lines.append(f"- Divergence `{div_key}` ({len(icaos)}): " + ", ".join([f"`{x}`" for x in sorted(set(icaos))]))
+    if boundary_risk_icaos:
+        lines.append(
+            f"- boundary_risk ({len(boundary_risk_icaos)}): "
+            + ", ".join([f"`{x}`" for x in sorted(boundary_risk_icaos)])
+        )
+    lines.append("")
 
     lines.append("## Cross-market lessons (auto-extracted)")
     lines.append(f"- truth!=odds_winner count (snapshot leader mismatch): `{mismatch_count}`")

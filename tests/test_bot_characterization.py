@@ -488,6 +488,18 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertIn("ZGSZ", cfg["source_url"])
         self.assertTrue(cfg.get("shadow_mode"))
 
+    def test_taipei_is_rcss_shadow_station_but_alerts_remain_gated(self):
+        cfg = pm.STATIONS["RCSS"]
+
+        self.assertTrue(pm.is_telegram_active_icao("RCSS"))
+        self.assertFalse(pm.is_telegram_alert_icao("RCSS"))
+        self.assertEqual(cfg["polymarket_city"], "taipei")
+        self.assertEqual(cfg["timezone"], "Asia/Taipei")
+        self.assertEqual(cfg["cmd"], "tpe")
+        self.assertEqual(cfg["wu_location"], "RCSS:9:TW")
+        self.assertIn("RCSS", cfg["source_url"])
+        self.assertTrue(cfg.get("shadow_mode"))
+
     def test_station_timezone_mapping_covers_active_and_asian_expansion(self):
         for icao in pm.iter_ui_icaos():
             self.assertIn(icao, pm.ICAO_TIMEZONES)
@@ -509,6 +521,7 @@ class BotCharacterizationTests(unittest.TestCase):
         self.assertEqual(pm.ICAO_TIMEZONES["LIMC"], "Europe/Rome")
         self.assertEqual(pm.ICAO_TIMEZONES["ZGSZ"], "Asia/Shanghai")
         self.assertEqual(pm.ICAO_TIMEZONES["ZUUU"], "Asia/Shanghai")
+        self.assertEqual(pm.ICAO_TIMEZONES["RCSS"], "Asia/Taipei")
 
     def test_us_market_buckets_render_as_fahrenheit_not_celsius(self):
         live_odds = {"≤39": 0.001, "56-57°F": 0.0155, "≥58": 0.9745}
@@ -551,6 +564,7 @@ class BotCharacterizationTests(unittest.TestCase):
             "RKSI",
             "RKPK",
             "HKO",
+            "RCSS",
             "KLGA",
             "KLAX",
             "KSEA",
@@ -577,9 +591,9 @@ class BotCharacterizationTests(unittest.TestCase):
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "Taipei", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington"))
         ]
-        self.assertEqual(len(city_buttons), 29)
+        self.assertEqual(len(city_buttons), 30)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)

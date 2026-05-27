@@ -664,6 +664,32 @@ STATIONS = {
         "shadow_note":      "Hong Kong/HKO is onboarded for source learning only; Telegram trade alerts remain gated.",
         "volatility_note": "HKO URBAN SOURCE: settlement is urban Observatory Daily Extract; VHHH/HKA airport readings can diverge and must stay support-only.",
     },
+    "RCSS": {
+        "name":       "Taipei / Songshan 🇹🇼",
+        "cmd":        "tpe",
+        "source":     "Weather Underground (RCSS)",
+        "source_url": "https://www.wunderground.com/history/daily/tw/taipei/RCSS",
+        "resolution_note": "🟡 Shadow-only: Polymarket Taipei resolves on WU Taipei Songshan Airport/RCSS whole-degree Celsius history.",
+        "wu_location": "RCSS:9:TW",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 25.0697, "lon": 121.5525,
+        "tz": "Asia/Taipei",
+        "utc_offset": 8,
+        "peak_local": 14,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/RCSS.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/RCSS.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=RCSS&format=json",
+        "alert_thresholds": [20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5, 37.5, 38.5, 39.5, 40.5],
+        "polymarket_city": "taipei",
+        "nearby_radius_deg": 0.6,
+        "wind_south_range": (135, 225),
+        "wind_west_range":  (240, 310),
+        "wind_cold_range":  (300, 60),
+        "uhi_correction":   0.8,
+        "shadow_mode":      True,
+        "shadow_note":      "Taipei/RCSS is onboarded for Taiwan source learning only; Telegram trade alerts remain gated.",
+        "volatility_note": "TAIPEI BASIN WINDOW: Songshan/RCSS can heat sharply under subtropical ridge, urban basin effects, weak mixing, and delayed convective cloud.",
+    },
     "KLGA": {
         "name":       "NYC / LaGuardia 🇺🇸",
         "cmd":        "nyc",
@@ -1131,6 +1157,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "RKSI",  # Seoul: shadow-only onboarding, no trade alerts.
     "RKPK",  # Busan: shadow-only onboarding, no trade alerts.
     "HKO",   # Hong Kong: active local shadow collection, no trade alerts.
+    "RCSS",  # Taipei: Taiwan/Songshan shadow collection, no trade alerts.
     "KLGA",  # NYC: Americas-window shadow collection, no trade alerts.
     "KLAX",  # Los Angeles: Pacific night-window shadow collection, no trade alerts.
     "KSEA",  # Seattle: Pacific night-window shadow collection, no trade alerts.
@@ -1174,6 +1201,7 @@ UI_CITY_LABELS = {
     "RKSI": "🇰🇷 Seoul",
     "RKPK": "🇰🇷 Busan",
     "HKO": "🇭🇰 Hong Kong",
+    "RCSS": "🇹🇼 Taipei",
     "KLGA": "🇺🇸 NYC",
     "KLAX": "🇺🇸 LA",
     "KSEA": "🇺🇸 Seattle",
