@@ -48,3 +48,14 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
     assert 'timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@" 9>&-' in text
     assert 'sleep "$interval" 9>&-' in text
     assert "run_py scripts/thermal_core_candidate_generator.py" in text
+
+
+def test_live_micro_runner_skips_heavy_candidate_generator_by_default() -> None:
+    text = runner_text()
+
+    assert (
+        'POLYMETEO_THERMAL_CORE_RUN_CANDIDATE_GENERATOR="${POLYMETEO_THERMAL_CORE_ALLOW_CANDIDATE_GENERATOR:-0}"'
+        in text
+    )
+    assert 'if [[ "$POLYMETEO_THERMAL_CORE_RUN_CANDIDATE_GENERATOR" == "1" ]]; then' in text
+    assert "candidate_generator_skipped" in text
