@@ -18,15 +18,15 @@ if [[ -f .env ]]; then
   set +a
 fi
 
-export POLYMETEO_AUTO_BOT_ENABLED="${POLYMETEO_AUTO_BOT_ENABLED:-true}"
-export POLYMETEO_AUTO_BOT_MODE=live
+export POLYMETEO_AUTO_BOT_ENABLED="${POLYMETEO_AUTO_BOT_ENABLED:-false}"
+export POLYMETEO_AUTO_BOT_MODE="${POLYMETEO_AUTO_BOT_MODE:-shadow}"
 export POLYMETEO_AUTO_BOT_ALLOWED_SIDES=NO
 export POLYMETEO_AUTO_BOT_MAX_ORDERS_PER_RUN="${POLYMETEO_AUTO_BOT_MAX_ORDERS_PER_RUN:-1}"
-export POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=true
+export POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM="${POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM:-false}"
 
 export POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO=true
-export POLYMETEO_LIVE_TRADING_ENABLED=true
-export POLYMETEO_LIVE_TRADING_CONFIRM=I_ACCEPT_REAL_MONEY_RISK
+export POLYMETEO_LIVE_TRADING_ENABLED="${POLYMETEO_LIVE_TRADING_ENABLED:-false}"
+export POLYMETEO_LIVE_TRADING_CONFIRM="${POLYMETEO_LIVE_TRADING_CONFIRM:-}"
 export POLYMETEO_LIVE_MAX_STAKE_USD="${POLYMETEO_LIVE_MAX_STAKE_USD:-1}"
 export POLYMETEO_LIVE_BASE_STAKE_USD="${POLYMETEO_LIVE_BASE_STAKE_USD:-1}"
 export POLYMETEO_LIVE_STRONG_STAKE_USD="${POLYMETEO_LIVE_STRONG_STAKE_USD:-1}"
@@ -36,6 +36,11 @@ export POLYMETEO_LIVE_MAX_ORDERS_PER_DAY=2
 export POLYMETEO_LIVE_REQUIRE_HIGH_PRIORITY=true
 export POLYMETEO_LIVE_ALLOW_RESEARCH_MICRO_PROBE=false
 export POLYMETEO_LIVE_LOSS_STREAK_STOP_ENABLED=false
+export POLYMETEO_PRINTED_BUCKET_EARLY_ALERTS_ENABLED=false
+export POLYMETEO_UPPER_NO_EARLY_ALERTS_ENABLED=false
+export POLYMETEO_UPPER_NO_COMBINED_TG_ALERTS_ENABLED=true
+export POLYMETEO_THERMAL_CORE_RUN_LEGACY_EARLY="${POLYMETEO_THERMAL_CORE_RUN_LEGACY_EARLY:-0}"
+export POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT="${POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT:-0}"
 
 interval="${POLYMETEO_THERMAL_CORE_LIVE_MICRO_INTERVAL_SEC:-60}"
 python_bin="${POLYMETEO_PYTHON_BIN:-$PWD/.venv/bin/python}"
@@ -50,8 +55,14 @@ while true; do
     "$python_bin" scripts/source_response_integrity_audit.py
     "$python_bin" scripts/source_thermal_movement_audit.py
     "$python_bin" scripts/thermal_core_candidate_generator.py
-    "$python_bin" scripts/thermal_core_printed_bucket_early_executor.py
-    "$python_bin" scripts/thermal_core_upper_no_early_executor.py
+    if [[ "$POLYMETEO_THERMAL_CORE_RUN_LEGACY_EARLY" == "1" ]]; then
+      "$python_bin" scripts/thermal_core_printed_bucket_early_executor.py
+      "$python_bin" scripts/thermal_core_upper_no_early_executor.py
+    else
+      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') legacy_early_executors_skipped"
+    fi
+    "$python_bin" scripts/thermal_core_upper_no_combined_live_candidate_audit.py
+    "$python_bin" scripts/thermal_core_upper_no_combined_candidate_alert.py
     "$python_bin" scripts/thermal_core_quote_enricher.py
     "$python_bin" scripts/thermal_core_live_review.py
     "$python_bin" scripts/thermal_core_active_window_audit.py
@@ -83,7 +94,11 @@ while true; do
     "$python_bin" scripts/thermal_core_live_gap_audit.py
     "$python_bin" scripts/polymeteo_2_0_daily_shortlist.py
     "$python_bin" scripts/polymeteo_2_0_live_readiness.py
-    "$python_bin" scripts/polymeteo_2_0_auto_trading_bot.py
+    if [[ "$POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT" == "1" ]]; then
+      "$python_bin" scripts/polymeteo_2_0_auto_trading_bot.py
+    else
+      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') auto_trading_bot_skipped"
+    fi
     "$python_bin" scripts/thermal_core_live_bridge_audit.py
     "$python_bin" scripts/polymeteo_2_0_live_fill_alert_watcher.py
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
