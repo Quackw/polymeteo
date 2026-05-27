@@ -4,8 +4,8 @@ This taxonomy turns the manual casebook into strategy memory. Each new lesson sh
 
 ## Counts
 
-- Total lessons in casebook: `43`
-- Polymarket source lessons: `42`
+- Total lessons in casebook: `44`
+- Polymarket source lessons: `43`
 - Rule-only foundation lessons: `1`
 - Current branch/worktree: `codex/operator-lesson-chat` at `/Users/mac/Projects/polymeteo-operator-lesson-chat`
 
@@ -86,6 +86,15 @@ Chengdu/ZUUU basin market where the exact source-held bucket wins while upper ne
 - Neighbor action: `T+1` confirmation-only, then NO/avoid after runway closes.
 - Guardrail: Sichuan Basin volatility means no live action without source finality and forward closeout replay.
 - Examples: `CHENGDU_ZUUU_29C_BASIN_ANCHOR_FALSE_UPPERS_MAY27`.
+
+### `tokyo_printed_bucket_finality_wobble`
+
+Tokyo/RJTT market where the correct printed bucket is known, but late source/finality fear temporarily discounts it.
+
+- Primary action: `YES T` on the printed bucket during late underpricing.
+- Neighbor action: `T+1` remains confirmation-only unless RJTT/WU prints it.
+- Guardrail: verify source timestamp and event slug before treating the wobble as stale.
+- Examples: `TOKYO_RJTT_27C_ANCHOR_28C_FALSE_UPPER_MAY27`.
 
 ### `boundary_bucket_confirmation`
 

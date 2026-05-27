@@ -41,5 +41,6 @@
   {"lesson_id": "LOS_ANGELES_KLAX_68_69F_LOW_ENTRY_RANGE_ANCHOR_MAY26", "primary_class": "north_america_fahrenheit_range_low_entry", "segment": "north_america_fahrenheit", "automation_status": "casebook_only"},
   {"lesson_id": "SEOUL_RKSI_25C_PLUS_ASIA_SWING_UPPER_ANCHOR_MAY27", "primary_class": "asia_swing_upper_range_anchor", "segment": "asia_exact_bucket", "automation_status": "casebook_only"},
   {"lesson_id": "BUSAN_RKPK_23C_FALSE_LOWER_RECEIVER_EDGE_MAY27", "primary_class": "asia_false_lower_receiver_edge", "segment": "asia_exact_bucket", "automation_status": "casebook_only"},
-  {"lesson_id": "CHENGDU_ZUUU_29C_BASIN_ANCHOR_FALSE_UPPERS_MAY27", "primary_class": "chengdu_basin_exact_anchor_false_uppers", "segment": "asia_exact_bucket", "automation_status": "casebook_only"}
+  {"lesson_id": "CHENGDU_ZUUU_29C_BASIN_ANCHOR_FALSE_UPPERS_MAY27", "primary_class": "chengdu_basin_exact_anchor_false_uppers", "segment": "asia_exact_bucket", "automation_status": "casebook_only"},
+  {"lesson_id": "TOKYO_RJTT_27C_ANCHOR_28C_FALSE_UPPER_MAY27", "primary_class": "tokyo_printed_bucket_finality_wobble", "segment": "asia_exact_bucket", "automation_status": "casebook_only"}
 ]

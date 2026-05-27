@@ -1,6 +1,6 @@
 # Operator Lesson Segment Index
 
-This index groups the 43 casebook lessons by trading segment. It is meant to help the operator and future replay code find comparable cases quickly.
+This index groups the 44 casebook lessons by trading segment. It is meant to help the operator and future replay code find comparable cases quickly.
 
 ## Segment Counts
 
@@ -10,7 +10,7 @@ This index groups the 43 casebook lessons by trading segment. It is meant to hel
 | London / EGLC | 5 | Cloud-cap, headline-vs-station, exact-bucket heat anchors. |
 | Europe exact-bucket anchors and upper-neighbor failures | 13 | Paris, Milan, Munich, Amsterdam, Warsaw, Helsinki, Madrid. |
 | Middle East / Turkey station behavior | 6 | LLBG/LTFM/LTAC false centers, late confirmation, NOAA/WU station reads. |
-| Asia exact-bucket and breakout memory | 10 | Tokyo, Shanghai, Seoul, Busan, Taipei, Chengdu. |
+| Asia exact-bucket and breakout memory | 11 | Tokyo, Shanghai, Seoul, Busan, Taipei, Chengdu. |
 | Moscow / UUWW NOAA bucket memory | 3 | Radiative/fog caps and receiver-bucket entries. |
 | Wellington / NZWN swing regime | 1 | Swingy exact-bucket anchor, shadow-only. |
 | North America Celsius / Fahrenheit onboarding | 3 | Toronto/CYYZ starts the Canada Celsius lane; Seattle/KSEA and Los Angeles/KLAX start the US Fahrenheit range lane. |
@@ -68,6 +68,7 @@ Counts are intentionally overlapping for source-divergence guard cases; the tota
 - `SEOUL_RKSI_25C_PLUS_ASIA_SWING_UPPER_ANCHOR_MAY27`
 - `BUSAN_RKPK_23C_FALSE_LOWER_RECEIVER_EDGE_MAY27`
 - `CHENGDU_ZUUU_29C_BASIN_ANCHOR_FALSE_UPPERS_MAY27`
+- `TOKYO_RJTT_27C_ANCHOR_28C_FALSE_UPPER_MAY27`
 
 ## Moscow / UUWW
 
