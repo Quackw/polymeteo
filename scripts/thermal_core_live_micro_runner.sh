@@ -53,7 +53,7 @@ run_py() {
   local script_path="$1"
   shift
   echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') step_start ${script_path} timeout_sec=${step_timeout_sec}"
-  if timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@"; then
+  if timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@" 9>&-; then
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') step_done ${script_path}"
   else
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') step_timeout_or_failed ${script_path}"
@@ -116,5 +116,5 @@ while true; do
     run_py scripts/polymeteo_2_0_live_fill_alert_watcher.py
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
   } >> logs/thermal_core_live_micro_runner.log 2>&1
-  sleep "$interval"
+  sleep "$interval" 9>&-
 done

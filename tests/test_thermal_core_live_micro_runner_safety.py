@@ -45,5 +45,6 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
 
     assert 'step_timeout_sec="${POLYMETEO_THERMAL_CORE_STEP_TIMEOUT_SEC:-180}"' in text
     assert "run_py()" in text
-    assert 'timeout "$step_timeout_sec" "$python_bin"' in text
+    assert 'timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@" 9>&-' in text
+    assert 'sleep "$interval" 9>&-' in text
     assert "run_py scripts/thermal_core_candidate_generator.py" in text
