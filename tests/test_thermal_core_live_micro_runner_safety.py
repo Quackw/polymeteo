@@ -13,11 +13,11 @@ def runner_text() -> str:
 def test_live_micro_runner_is_order_safe_by_default() -> None:
     text = runner_text()
 
-    assert 'export POLYMETEO_AUTO_BOT_ENABLED="${POLYMETEO_AUTO_BOT_ENABLED:-false}"' in text
-    assert 'export POLYMETEO_AUTO_BOT_MODE="${POLYMETEO_AUTO_BOT_MODE:-shadow}"' in text
-    assert 'export POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM="${POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM:-false}"' in text
-    assert 'export POLYMETEO_LIVE_TRADING_ENABLED="${POLYMETEO_LIVE_TRADING_ENABLED:-false}"' in text
-    assert 'export POLYMETEO_LIVE_TRADING_CONFIRM="${POLYMETEO_LIVE_TRADING_CONFIRM:-}"' in text
+    assert "export POLYMETEO_AUTO_BOT_ENABLED=false" in text
+    assert "export POLYMETEO_AUTO_BOT_MODE=shadow" in text
+    assert "export POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false" in text
+    assert "export POLYMETEO_LIVE_TRADING_ENABLED=false" in text
+    assert "export POLYMETEO_LIVE_TRADING_CONFIRM=" in text
 
 
 def test_live_micro_runner_skips_legacy_early_alerts_by_default() -> None:
@@ -25,7 +25,7 @@ def test_live_micro_runner_skips_legacy_early_alerts_by_default() -> None:
 
     assert 'POLYMETEO_PRINTED_BUCKET_EARLY_ALERTS_ENABLED=false' in text
     assert 'POLYMETEO_UPPER_NO_EARLY_ALERTS_ENABLED=false' in text
-    assert 'POLYMETEO_THERMAL_CORE_RUN_LEGACY_EARLY="${POLYMETEO_THERMAL_CORE_RUN_LEGACY_EARLY:-0}"' in text
+    assert 'POLYMETEO_THERMAL_CORE_RUN_LEGACY_EARLY="${POLYMETEO_THERMAL_CORE_ALLOW_LEGACY_EARLY:-0}"' in text
     assert 'if [[ "$POLYMETEO_THERMAL_CORE_RUN_LEGACY_EARLY" == "1" ]]; then' in text
     assert "legacy_early_executors_skipped" in text
 
@@ -35,7 +35,7 @@ def test_live_micro_runner_keeps_strict_combined_alert_but_gates_auto_bot() -> N
 
     assert "scripts/thermal_core_upper_no_combined_live_candidate_audit.py" in text
     assert "scripts/thermal_core_upper_no_combined_candidate_alert.py" in text
-    assert 'POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT="${POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT:-0}"' in text
+    assert 'POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT="${POLYMETEO_THERMAL_CORE_ALLOW_AUTO_BOT:-0}"' in text
     assert 'if [[ "$POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT" == "1" ]]; then' in text
     assert "auto_trading_bot_skipped" in text
 
