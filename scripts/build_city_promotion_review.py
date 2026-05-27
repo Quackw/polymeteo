@@ -249,8 +249,10 @@ def build_review_rows(
     source_thermal_csv: Path = SOURCE_THERMAL_CSV,
 ) -> list[Dict[str, Any]]:
     maturity_rows = rows_by_icao(read_json(maturity_json, {}))
-    for icao, row in source_scan_shadow_maturity_rows(source_thermal_csv).items():
-        maturity_rows.setdefault(icao, row)
+    include_source_scan_rows = maturity_json == MATURITY_JSON or source_thermal_csv != SOURCE_THERMAL_CSV
+    if include_source_scan_rows:
+        for icao, row in source_scan_shadow_maturity_rows(source_thermal_csv).items():
+            maturity_rows.setdefault(icao, row)
     trust_rows = rows_by_icao(read_json(trust_json, {}))
     live_rows = real_live_by_city(read_json(micro_live_json, {}))
     rows = [
