@@ -104,7 +104,9 @@ def price_from(row: Mapping[str, Any]) -> float | None:
 def issue_from_blocker(blocker: str) -> tuple[str, str, str, str]:
     """Return issue type, action lane, policy lane, suggested action."""
     text = str(blocker)
-    if text.startswith(("missing_side_token_id", "missing_side_price", "quote_not_ok", "quote_unavailable")):
+    if text.startswith(
+        ("missing_side_token_id", "missing_side_price", "missing_fresh_side_price", "quote_not_ok", "quote_unavailable")
+    ):
         return (
             "market_mechanics",
             "fix_technical",
@@ -132,7 +134,16 @@ def issue_from_blocker(blocker: str) -> tuple[str, str, str, str]:
             "protective_gate",
             "keep the block; later test a post-peak-only softer rule with closed evidence",
         )
-    if text.startswith(("active_window_too_early", "post_peak_too_early_local", "post_peak_stall_not_confirmed", "post_peak_peak_time_missing", "post_peak_stall_too_short")):
+    if text.startswith(
+        (
+            "active_window_too_early",
+            "active_window_too_late",
+            "post_peak_too_early_local",
+            "post_peak_stall_not_confirmed",
+            "post_peak_peak_time_missing",
+            "post_peak_stall_too_short",
+        )
+    ):
         return (
             "time_or_phase",
             "keep_protection",

@@ -470,3 +470,46 @@ def test_generator_drops_hard_source_conflict_pre_peak_candidate(tmp_path: Path)
     payload = build_payload(feature_log_jsonl=features, day_state_json=day_state, source_thermal_json=source_thermal)
 
     assert payload["rows"] == []
+
+
+def test_generator_drops_stale_source_bridge_rows_when_report_is_dated(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    source_thermal = tmp_path / "source_thermal.json"
+    features.write_text("", encoding="utf-8")
+    day_state.write_text("{}", encoding="utf-8")
+    source_thermal.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-24T16:34:12+00:00",
+                "summary": {"local_date": "2026-05-24"},
+                "rows": [
+                    {
+                        "icao": "KLAX",
+                        "city": "Los Angeles / LAX",
+                        "local_date": "2026-05-24",
+                        "opportunity_class": "post_peak_upper_NO_candidate",
+                        "issues": [],
+                        "actual_bucket": 63,
+                        "upper_yes_bucket": 66,
+                        "upper_yes_max": 0.42,
+                        "current_c": 17.0,
+                        "day_max_c": 17.2,
+                        "peak_local": "16:00",
+                        "stall_h": 1.0,
+                        "thermal_class": "post_peak_stall",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        feature_log_jsonl=features,
+        day_state_json=day_state,
+        source_thermal_json=source_thermal,
+        current=datetime(2026, 5, 27, 12, 0, tzinfo=timezone.utc),
+    )
+
+    assert payload["rows"] == []

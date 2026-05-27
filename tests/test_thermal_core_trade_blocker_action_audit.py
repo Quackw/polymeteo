@@ -95,6 +95,20 @@ def test_action_audit_reads_micro_and_strict_current_rows(tmp_path: Path) -> Non
     assert payload["summary"]["by_report"]["post_peak_strict_readiness"] == 1
 
 
+def test_action_audit_classifies_late_window_and_missing_fresh_price() -> None:
+    payload = build_payload(
+        live_corridor_json=Path("/missing-live.json"),
+        micro_corridor_json=Path("/missing-micro.json"),
+        strict_readiness_json=Path("/missing-strict.json"),
+    )
+    assert payload["summary"]["rows"] == 0
+
+    from scripts.thermal_core_trade_blocker_action_audit import issue_from_blocker
+
+    assert issue_from_blocker("active_window_too_late:post_peak_upper_NO:18.10>17.83")[0] == "time_or_phase"
+    assert issue_from_blocker("missing_fresh_side_price")[0] == "market_mechanics"
+
+
 def test_action_audit_writes_outputs(tmp_path: Path) -> None:
     live = tmp_path / "live.json"
     micro = tmp_path / "micro.json"

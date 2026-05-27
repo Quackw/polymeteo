@@ -396,8 +396,14 @@ def snapshot_from_source_opportunity(row: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
-def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+def source_opportunity_candidates(
+    source_rows: Sequence[Mapping[str, Any]],
+    *,
+    current: Optional[datetime] = None,
+    enforce_current_date: bool = False,
+) -> List[Dict[str, Any]]:
     candidates: List[Dict[str, Any]] = []
+    current_dt = current or datetime.now(timezone.utc)
     for row in source_rows:
         opportunity_class = str(row.get("opportunity_class") or "")
         if opportunity_class not in {"post_peak_upper_NO_candidate", *PRE_PEAK_SOURCE_OPPORTUNITY_CLASSES}:
@@ -411,6 +417,10 @@ def source_opportunity_candidates(source_rows: Sequence[Mapping[str, Any]]) -> L
         yes = safe_float(row.get("upper_yes_max"))
         if not icao or not local_date or bucket is None or yes is None:
             continue
+        if enforce_current_date:
+            today = current_market_local_date(icao, current=current_dt)
+            if today and local_date != today:
+                continue
         snapshot = snapshot_from_source_opportunity(row)
         if "forecast_conflict" in issues and "source_conflict" not in issues:
             thermal_class = str(snapshot.get("thermal_core_class") or "")
@@ -914,16 +924,28 @@ def build_payload(
     day_state_json: Path = DAY_STATE_JSON,
     source_thermal_json: Path = SOURCE_THERMAL_MOVEMENT_JSON,
     max_rows_per_class: int = DEFAULT_MAX_ROWS_PER_CLASS,
+    current: Optional[datetime] = None,
 ) -> Dict[str, Any]:
+    current_dt = current or datetime.now(timezone.utc)
     rows = build_candidates(
         feature_rows=read_jsonl(feature_log_jsonl),
         day_state_json=day_state_json,
+        current=current_dt,
         max_rows_per_class=max_rows_per_class,
     )
     source_payload = read_json(source_thermal_json, {})
     source_rows = source_payload.get("rows") if isinstance(source_payload.get("rows"), list) else []
+    source_summary = source_payload.get("summary") if isinstance(source_payload.get("summary"), Mapping) else {}
+    enforce_source_current_date = bool(source_payload.get("generated_at_utc") or source_summary.get("local_date"))
     merged: Dict[Tuple[str, str, float, str, str], Dict[str, Any]] = {}
-    for row in [*rows, *source_opportunity_candidates(source_rows)]:
+    for row in [
+        *rows,
+        *source_opportunity_candidates(
+            source_rows,
+            current=current_dt,
+            enforce_current_date=enforce_source_current_date,
+        ),
+    ]:
         key = candidate_identity(row)
         previous = merged.get(key)
         if previous is None or float(row.get("priority_score") or 0.0) > float(previous.get("priority_score") or 0.0):
