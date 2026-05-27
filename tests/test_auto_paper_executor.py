@@ -487,6 +487,7 @@ def test_intraday_auto_live_loop_uses_minimal_steps() -> None:
         "daily_shortlist",
         "promotion_matrix_live_gate_audit",
         "polymarket_weather_topology_watchdog",
+        "polymarket_connection_hub",
         "source_thermal_movement_audit",
         "source_response_integrity_audit",
         "no_candidate_feed_watchdog",

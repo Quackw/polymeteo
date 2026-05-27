@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_paths import BASE_DIR  # noqa: E402
+from project_paths import BASE_DIR, data_file  # noqa: E402
 from project_paths import runtime_file  # noqa: E402
 from scripts.quant_intel.liquidity_profiler import CITY_SLUGS, fetch_live_market_quote, safe_float  # noqa: E402
 
@@ -28,6 +28,7 @@ from scripts.quant_intel.liquidity_profiler import CITY_SLUGS, fetch_live_market
 INPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generator.json"
 RUNTIME_TRADE_FEED_JSON = runtime_file("polytrade_signals.json")
 TOPOLOGY_JSON = BASE_DIR / "reports" / "analysis" / "polymarket_weather_topology_watchdog.json"
+CONNECTION_QUOTE_CACHE_JSON = data_file("polymarket_connection_quote_cache.json")
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.md"
 def env_int(name: str, default: int) -> int:
@@ -211,17 +212,67 @@ def topology_token_match(
     return None, "topology_child_markets_missing"
 
 
+def connection_hub_token_match(
+    candidate: Mapping[str, Any],
+    *,
+    quote_cache_path: Path = CONNECTION_QUOTE_CACHE_JSON,
+) -> tuple[Optional[Dict[str, Any]], str]:
+    payload = read_json(quote_cache_path, {})
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    if not rows:
+        return None, "connection_hub_quote_cache_missing_or_empty"
+    icao = str(candidate.get("icao") or "").strip().upper()
+    local_date = str(candidate.get("local_date") or "").strip()
+    bucket = candidate.get("bucket_c")
+    matched = [
+        row
+        for row in rows
+        if isinstance(row, Mapping)
+        and str(row.get("icao") or "").strip().upper() == icao
+        and str(row.get("local_date") or "").strip() == local_date
+        and bucket_label_matches(row.get("bucket_c"), bucket)
+    ]
+    if not matched:
+        return None, "connection_hub_quote_not_found"
+    yes = next((row for row in matched if str(row.get("side") or "").upper() == "YES"), None)
+    no = next((row for row in matched if str(row.get("side") or "").upper() == "NO"), None)
+    if not yes or not no:
+        return None, "connection_hub_side_quote_missing"
+    yes_token = yes.get("yes_token_id") or yes.get("token_id")
+    no_token = no.get("no_token_id") or no.get("token_id")
+    if not yes_token or not no_token:
+        return None, "connection_hub_tokens_missing"
+    return (
+        {
+            "event_url": yes.get("event_url") or no.get("event_url"),
+            "condition_id": yes.get("condition_id") or no.get("condition_id"),
+            "yes_token_id": yes_token,
+            "no_token_id": no_token,
+            "yes_price": yes.get("yes_price") if yes.get("yes_price") is not None else yes.get("price"),
+            "no_price": no.get("no_price") if no.get("no_price") is not None else no.get("price"),
+            "liquidity": yes.get("liquidity") or no.get("liquidity"),
+            "source": "polymarket_connection_hub",
+            "token_bridge_label": yes.get("bucket_c"),
+            "token_bridge_market_slug": yes.get("market_slug") or no.get("market_slug"),
+        },
+        "attached",
+    )
+
+
 def attach_topology_tokens(
     candidate: Mapping[str, Any],
     quote: Any,
     *,
     topology_path: Path = TOPOLOGY_JSON,
+    connection_quote_cache_path: Path = CONNECTION_QUOTE_CACHE_JSON,
 ) -> Dict[str, Any]:
     data = quote_as_dict(quote)
     if data.get("yes_token_id") and data.get("no_token_id"):
         data.setdefault("token_bridge_status", "quote_tokens_present")
         return data
-    match, status = topology_token_match(candidate, topology_path=topology_path)
+    match, status = connection_hub_token_match(candidate, quote_cache_path=connection_quote_cache_path)
+    if not match:
+        match, status = topology_token_match(candidate, topology_path=topology_path)
     if not match:
         data["token_bridge_status"] = "missing"
         data["token_bridge_error"] = status

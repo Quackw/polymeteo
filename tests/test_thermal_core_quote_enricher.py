@@ -215,6 +215,65 @@ def test_runtime_fallback_keeps_missing_token_reason_when_topology_fetch_failed(
     assert rows[0]["thermal_core_review_reason"] == "missing_token_id:topology_fetch_failed"
 
 
+def test_quote_enricher_attaches_tokens_from_connection_hub_cache(tmp_path) -> None:
+    runtime_path = tmp_path / "polytrade_signals.json"
+    topology_path = tmp_path / "topology.json"
+    hub_cache_path = tmp_path / "hub_quote_cache.json"
+    runtime_path.write_text(json.dumps({"cities": []}), encoding="utf-8")
+    topology_path.write_text(json.dumps({"rows": []}), encoding="utf-8")
+    hub_cache_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KSEA",
+                        "local_date": "2026-05-21",
+                        "side": "YES",
+                        "bucket_c": 67,
+                        "price": 0.12,
+                        "yes_price": 0.12,
+                        "no_price": 0.88,
+                        "yes_token_id": "hub-yes-67",
+                        "no_token_id": "hub-no-67",
+                        "condition_id": "hub-cond-67",
+                        "event_url": "https://polymarket.com/event/seattle",
+                        "market_slug": "seattle-67f",
+                    },
+                    {
+                        "icao": "KSEA",
+                        "local_date": "2026-05-21",
+                        "side": "NO",
+                        "bucket_c": 67,
+                        "price": 0.88,
+                        "yes_price": 0.12,
+                        "no_price": 0.88,
+                        "yes_token_id": "hub-yes-67",
+                        "no_token_id": "hub-no-67",
+                        "condition_id": "hub-cond-67",
+                        "event_url": "https://polymarket.com/event/seattle",
+                        "market_slug": "seattle-67f",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    from scripts.thermal_core_quote_enricher import attach_topology_tokens
+
+    quote = attach_topology_tokens(
+        base_candidate(icao="KSEA", local_date="2026-05-21", bucket_c=67),
+        {"ok": False, "status": "unavailable", "error": "target_strike_market_not_found"},
+        topology_path=topology_path,
+        connection_quote_cache_path=hub_cache_path,
+    )
+
+    assert quote["token_bridge_status"] == "attached"
+    assert quote["token_bridge_source"] == "polymarket_connection_hub"
+    assert quote["yes_token_id"] == "hub-yes-67"
+    assert quote["no_token_id"] == "hub-no-67"
+
+
 def test_quote_enricher_keeps_yes_shadow_only() -> None:
     async def fake_quote_fetcher(**_kwargs):
         return {
