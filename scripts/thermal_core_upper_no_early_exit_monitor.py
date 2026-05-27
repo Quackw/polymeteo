@@ -255,7 +255,11 @@ def build_quote_index(corridor_rows: Iterable[Mapping[str, Any]]) -> dict[tuple[
     return index
 
 
-def build_snapshot_index(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str, str], list[Mapping[str, Any]]]:
+def build_snapshot_index(
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    wanted_keys: Optional[set[tuple[str, str, str]]] = None,
+) -> dict[tuple[str, str, str], list[Mapping[str, Any]]]:
     index: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
     for row in rows:
         if str(row.get("side") or "").strip().upper() != "NO":
@@ -263,10 +267,47 @@ def build_snapshot_index(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, s
         key = normalized_key(row)
         if not all(key):
             continue
+        if wanted_keys is not None and key not in wanted_keys:
+            continue
         index.setdefault(key, []).append(row)
     for snapshots in index.values():
         snapshots.sort(key=lambda item: parse_dt(item.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc))
     return index
+
+
+def build_snapshot_index_from_jsonl(
+    path: Path,
+    *,
+    wanted_keys: set[tuple[str, str, str]],
+) -> tuple[dict[tuple[str, str, str], list[Mapping[str, Any]]], int]:
+    index: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
+    total_rows = 0
+    if not path.exists():
+        return index, total_rows
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return index, total_rows
+    with handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            total_rows += 1
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, Mapping):
+                continue
+            if str(row.get("side") or "").strip().upper() != "NO":
+                continue
+            key = normalized_key(row)
+            if not all(key) or key not in wanted_keys:
+                continue
+            index.setdefault(key, []).append(row)
+    for snapshots in index.values():
+        snapshots.sort(key=lambda item: parse_dt(item.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc))
+    return index, total_rows
 
 
 def resolve_quote_sequence(
@@ -309,11 +350,17 @@ def classify_exit(
     timed_out = deadline is not None and generated_dt >= deadline
 
     latest = quote_sequence[-1] if quote_sequence else None
+    deadline_sequence = [
+        quote
+        for quote in quote_sequence
+        if deadline is None or (parse_dt(quote.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc)) <= deadline
+    ]
+    latest_before_deadline = deadline_sequence[-1] if deadline_sequence else None
     trigger: Optional[Mapping[str, Any]] = None
     status = "pending"
     reason = "waiting_for_target_stop_or_timeout"
 
-    for quote in quote_sequence:
+    for quote in deadline_sequence:
         current = no_price(quote)
         if current is None:
             continue
@@ -332,10 +379,14 @@ def classify_exit(
         status = "pending_timeout_quote_missing" if timed_out else "pending_quote_missing"
         reason = "NO quote missing after early entry"
     elif trigger is None and timed_out:
-        trigger = latest
-        status = "timeout"
-        current = no_price(trigger or {})
-        reason = f"timeout_minutes elapsed at no_price {current:.3f}" if current is not None else "timeout_minutes elapsed"
+        if latest_before_deadline is None:
+            status = "pending_timeout_quote_missing"
+            reason = "NO quote missing before timeout deadline"
+        else:
+            trigger = latest_before_deadline
+            status = "timeout"
+            current = no_price(trigger or {})
+            reason = f"timeout_minutes elapsed at no_price {current:.3f}" if current is not None else "timeout_minutes elapsed"
 
     exit_quote = trigger if trigger is not None else latest
     current_no = no_price(latest or {}) if latest is not None else None
@@ -366,6 +417,8 @@ def classify_exit(
         "quote_snapshot_timestamp_utc": (latest or {}).get("timestamp_utc") if latest is not None else None,
         "quote_snapshot_age_min": quote_age_min,
         "quote_sequence_count": len(quote_sequence),
+        "deadline_quote_sequence_count": len(deadline_sequence),
+        "exit_deadline_strict": True,
     }
 
 
@@ -460,9 +513,10 @@ def build_payload(
         snapshots = build_corridor_quote_snapshots(corridor_rows, generated_at_utc=generated)
         snapshots += build_topology_quote_snapshots(topology_rows, generated_at_utc=generated)
         snapshots_appended = append_jsonl(quote_snapshots_jsonl, snapshots)
-    snapshot_rows = read_jsonl(quote_snapshots_jsonl)
     quote_index = build_quote_index(corridor_rows)
-    snapshot_index = build_snapshot_index(snapshot_rows)
+    wanted_keys = {normalized_key(order) for order in early_orders}
+    wanted_keys = {key for key in wanted_keys if all(key)}
+    snapshot_index, snapshot_rows_count = build_snapshot_index_from_jsonl(quote_snapshots_jsonl, wanted_keys=wanted_keys)
     rows = [monitor_row(order, quote_index, snapshot_index, generated_dt=generated_dt) for order in early_orders]
     return {
         "schema_version": 1,
@@ -487,7 +541,7 @@ def build_payload(
         "summary": summarize(
             rows,
             snapshots_appended=snapshots_appended,
-            snapshot_rows=len(snapshot_rows),
+            snapshot_rows=snapshot_rows_count,
             corridor_rows=corridor_rows,
             topology_rows=topology_rows,
         ),

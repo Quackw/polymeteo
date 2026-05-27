@@ -120,7 +120,20 @@ def test_upper_no_early_exit_times_out_with_latest_quote(tmp_path: Path) -> None
     topology = tmp_path / "topology.json"
     write_jsonl(orders, [early_order()])
     write_json(corridor, {"rows": []})
-    write_json(topology, topology_payload(0.55))
+    write_json(topology, {"rows": []})
+    write_jsonl(
+        snapshots,
+        [
+            {
+                "timestamp_utc": "2026-05-24T13:59:00+00:00",
+                "side": "NO",
+                "icao": "UUWW",
+                "local_date": "2026-05-24",
+                "bucket_c": 23,
+                "no_price": 0.45,
+            }
+        ],
+    )
 
     payload = build_payload(
         early_orders_jsonl=orders,
@@ -128,6 +141,7 @@ def test_upper_no_early_exit_times_out_with_latest_quote(tmp_path: Path) -> None
         corridor_json=corridor,
         topology_json=topology,
         generated_at_utc="2026-05-24T14:30:00+00:00",
+        append_quote_snapshots_enabled=False,
     )
 
     row = payload["rows"][0]
@@ -157,3 +171,86 @@ def test_upper_no_early_exit_keeps_missing_quote_pending(tmp_path: Path) -> None
     assert row["exit_status"] == "pending_quote_missing"
     assert row["is_closed"] is False
     assert payload["summary"]["missing_quote_rows"] == 1
+
+
+def test_upper_no_early_exit_does_not_count_target_after_deadline(tmp_path: Path) -> None:
+    orders = tmp_path / "orders.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(orders, [early_order()])
+    write_json(corridor, {"rows": []})
+    write_json(topology, {"rows": []})
+    write_jsonl(
+        snapshots,
+        [
+            {
+                "timestamp_utc": "2026-05-24T12:30:00+00:00",
+                "side": "NO",
+                "icao": "UUWW",
+                "local_date": "2026-05-24",
+                "bucket_c": 23,
+                "no_price": 0.40,
+            },
+            {
+                "timestamp_utc": "2026-05-24T14:30:00+00:00",
+                "side": "NO",
+                "icao": "UUWW",
+                "local_date": "2026-05-24",
+                "bucket_c": 23,
+                "no_price": 0.80,
+            },
+        ],
+    )
+
+    payload = build_payload(
+        early_orders_jsonl=orders,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        topology_json=topology,
+        generated_at_utc="2026-05-24T14:40:00+00:00",
+        append_quote_snapshots_enabled=False,
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "timeout"
+    assert row["exit_price"] == 0.40
+    assert row["exit_timestamp_utc"] == "2026-05-24T12:30:00+00:00"
+    assert row["deadline_quote_sequence_count"] == 1
+
+
+def test_upper_no_early_exit_keeps_timed_out_missing_deadline_quote_pending(tmp_path: Path) -> None:
+    orders = tmp_path / "orders.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(orders, [early_order()])
+    write_json(corridor, {"rows": []})
+    write_json(topology, {"rows": []})
+    write_jsonl(
+        snapshots,
+        [
+            {
+                "timestamp_utc": "2026-05-24T14:30:00+00:00",
+                "side": "NO",
+                "icao": "UUWW",
+                "local_date": "2026-05-24",
+                "bucket_c": 23,
+                "no_price": 0.80,
+            }
+        ],
+    )
+
+    payload = build_payload(
+        early_orders_jsonl=orders,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        topology_json=topology,
+        generated_at_utc="2026-05-24T14:40:00+00:00",
+        append_quote_snapshots_enabled=False,
+    )
+
+    row = payload["rows"][0]
+    assert row["exit_status"] == "pending_timeout_quote_missing"
+    assert row["is_closed"] is False
+    assert row["deadline_quote_sequence_count"] == 0
