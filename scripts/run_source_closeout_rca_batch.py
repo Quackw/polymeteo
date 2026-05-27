@@ -88,14 +88,34 @@ def board_forward(icao: str) -> tuple[int, int]:
     return as_int(board.get("forward_snapshot_days")), as_int(board.get("remaining_forward_days"))
 
 
+def read_json(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def taipei_verdict() -> dict[str, Any]:
     rows = read_csv(ANALYSIS_DIR / "taipei_mismatch_rca.csv")
+    override = read_json(ANALYSIS_DIR / "taipei_source_override_audit.json")
+    override_summary = override.get("summary") if isinstance(override.get("summary"), Mapping) else {}
+    source_counts = override_summary.get("source_family_counts") if isinstance(override_summary.get("source_family_counts"), Mapping) else {}
+    cwa_count = as_int(source_counts.get("cwa_46692_taipei"))
+    wu_count = as_int(source_counts.get("wu_rcss"))
     p0 = [row for row in rows if str(row.get("review_priority") or "") == "P0"]
     large = [row for row in rows if "large" in str(row.get("classification") or "") or "source_conflict" in str(row.get("classification") or "")]
     iem_present = [row for row in rows if str(row.get("iem_status") or "") == "present"]
     wu_iem = rate(rows, "wu_web_matches_iem")
     forward, remaining = board_forward("RCSS")
-    if rows and len(iem_present) == len(rows) and wu_iem[0] == wu_iem[1]:
+    if cwa_count or wu_count:
+        reason = (
+            f"Taipei source override audit found CWA 46692 on {cwa_count}/{len(rows)} mismatch pages "
+            f"and WU/RCSS on {wu_count}/{len(rows)} pages. The CWA subset explains why RCSS/WU was the wrong "
+            "assumption there, but the WU/RCSS subset still settles away from current WU and IEM."
+        )
+        next_action = "Keep closeout_blocked; compare CWA 46692 archived 0.1C readings for the CWA subset and get rendered WU finality/revision proof for the WU/RCSS subset."
+    elif rows and len(iem_present) == len(rows) and wu_iem[0] == wu_iem[1]:
         reason = "Early Taipei markets have 16 mismatches where WU-Web and RCSS IEM/ASOS agree, but the market settled away from both station sources."
         next_action = "Keep closeout_blocked; find rendered Polymarket settlement/source override for the March 17-April 3 mismatch cluster and continue forward capture to 7+ days."
     else:
@@ -106,7 +126,10 @@ def taipei_verdict() -> dict[str, Any]:
         "city": "Taipei",
         "verdict": "hard_source_block",
         "confidence": "high",
-        "sample_summary": f"mismatches={len(rows)} p0={len(p0)} large_or_source_conflict={len(large)} iem_present={len(iem_present)}/{len(rows)}",
+        "sample_summary": (
+            f"mismatches={len(rows)} p0={len(p0)} large_or_source_conflict={len(large)} "
+            f"iem_present={len(iem_present)}/{len(rows)} cwa_override={cwa_count}/{len(rows)} wu_rcss_pages={wu_count}/{len(rows)}"
+        ),
         "forward_days": forward,
         "remaining_forward_days": remaining,
         "blocker_count": len(rows),
