@@ -84,8 +84,10 @@ while true; do
     run_step scripts/thermal_core_yes_lp_repricing_simulator.py || true
     run_step scripts/thermal_core_yes_lp_exit_monitor.py || true
     run_step scripts/thermal_core_yes_lp_subtype_audit.py || true
+    run_step scripts/thermal_core_yes_lp_v2_corridor.py || true
     run_step scripts/thermal_core_yes_lp_v2_shadow_lab.py || true
     run_step scripts/thermal_core_yes_lp_v2_exit_monitor.py || true
+    run_step scripts/thermal_core_yes_lp_v2_quality_audit.py || true
     run_step scripts/thermal_core_printed_bucket_early_exit_monitor.py || true
     run_step scripts/thermal_core_upper_no_early_exit_monitor.py || true
     run_step scripts/thermal_core_paper_order_simulator.py || true

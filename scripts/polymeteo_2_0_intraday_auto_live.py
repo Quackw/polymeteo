@@ -105,7 +105,9 @@ def default_steps() -> list[Step]:
     from scripts.thermal_core_yes_lp_exit_monitor import run_thermal_core_yes_lp_exit_monitor
     from scripts.thermal_core_yes_lp_repricing_simulator import run_thermal_core_yes_lp_repricing_simulator
     from scripts.thermal_core_yes_lp_subtype_audit import run_thermal_core_yes_lp_subtype_audit
+    from scripts.thermal_core_yes_lp_v2_corridor import run_thermal_core_yes_lp_v2_corridor
     from scripts.thermal_core_yes_lp_v2_exit_monitor import run_thermal_core_yes_lp_v2_exit_monitor
+    from scripts.thermal_core_yes_lp_v2_quality_audit import run_thermal_core_yes_lp_v2_quality_audit
     from scripts.thermal_core_yes_lp_v2_shadow_lab import run_thermal_core_yes_lp_v2_shadow_lab
 
     return [
@@ -130,8 +132,10 @@ def default_steps() -> list[Step]:
         Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
         Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
         Step("thermal_core_yes_lp_subtype_audit", run_thermal_core_yes_lp_subtype_audit),
+        Step("thermal_core_yes_lp_v2_corridor", run_thermal_core_yes_lp_v2_corridor),
         Step("thermal_core_yes_lp_v2_shadow_lab", run_thermal_core_yes_lp_v2_shadow_lab),
         Step("thermal_core_yes_lp_v2_exit_monitor", run_thermal_core_yes_lp_v2_exit_monitor),
+        Step("thermal_core_yes_lp_v2_quality_audit", run_thermal_core_yes_lp_v2_quality_audit),
         Step("thermal_core_paper_order_simulator", run_thermal_core_paper_order_simulator),
         Step("thermal_core_paper_order_closeout", run_thermal_core_paper_order_closeout),
         Step("thermal_core_closeout_monitor", run_thermal_core_closeout_monitor),
@@ -227,7 +231,9 @@ def live_loop_steps() -> list[Step]:
     from scripts.thermal_core_yes_lp_exit_monitor import run_thermal_core_yes_lp_exit_monitor
     from scripts.thermal_core_yes_lp_repricing_simulator import run_thermal_core_yes_lp_repricing_simulator
     from scripts.thermal_core_yes_lp_subtype_audit import run_thermal_core_yes_lp_subtype_audit
+    from scripts.thermal_core_yes_lp_v2_corridor import run_thermal_core_yes_lp_v2_corridor
     from scripts.thermal_core_yes_lp_v2_exit_monitor import run_thermal_core_yes_lp_v2_exit_monitor
+    from scripts.thermal_core_yes_lp_v2_quality_audit import run_thermal_core_yes_lp_v2_quality_audit
     from scripts.thermal_core_yes_lp_v2_shadow_lab import run_thermal_core_yes_lp_v2_shadow_lab
 
     def run_promotion_decision_review():
@@ -249,8 +255,10 @@ def live_loop_steps() -> list[Step]:
         Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
         Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
         Step("thermal_core_yes_lp_subtype_audit", run_thermal_core_yes_lp_subtype_audit),
+        Step("thermal_core_yes_lp_v2_corridor", run_thermal_core_yes_lp_v2_corridor),
         Step("thermal_core_yes_lp_v2_shadow_lab", run_thermal_core_yes_lp_v2_shadow_lab),
         Step("thermal_core_yes_lp_v2_exit_monitor", run_thermal_core_yes_lp_v2_exit_monitor),
+        Step("thermal_core_yes_lp_v2_quality_audit", run_thermal_core_yes_lp_v2_quality_audit),
         Step("thermal_core_paper_order_simulator", run_thermal_core_paper_order_simulator),
         Step("thermal_core_paper_order_closeout", run_thermal_core_paper_order_closeout),
         Step("thermal_core_closeout_monitor", run_thermal_core_closeout_monitor),

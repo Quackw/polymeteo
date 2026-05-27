@@ -27,6 +27,7 @@ from project_paths import BASE_DIR, data_file  # noqa: E402
 REPORT_DIR = BASE_DIR / "reports" / "analysis"
 SIMULATOR_JSON = REPORT_DIR / "thermal_core_yes_lp_repricing_simulator.json"
 SUBTYPE_AUDIT_JSON = REPORT_DIR / "thermal_core_yes_lp_subtype_audit.json"
+V2_CORRIDOR_JSON = REPORT_DIR / "thermal_core_yes_lp_v2_corridor.json"
 OUTPUT_JSON = REPORT_DIR / "thermal_core_yes_lp_v2_shadow_lab.json"
 OUTPUT_MD = REPORT_DIR / "thermal_core_yes_lp_v2_shadow_lab.md"
 OUTPUT_CSV = REPORT_DIR / "thermal_core_yes_lp_v2_shadow_lab.csv"
@@ -138,6 +139,15 @@ def research_band_map(payload: Any) -> dict[tuple[str, float], Mapping[str, Any]
     return output
 
 
+def corridor_map(payload: Any) -> dict[str, Mapping[str, Any]]:
+    rows = rows_from_payload(payload)
+    return {
+        str(row.get("source_plan_key") or ""): row
+        for row in rows
+        if row.get("source_plan_key")
+    }
+
+
 def load_state(path: Path = STATE_JSON) -> dict[str, Any]:
     payload = read_json(path, {})
     if not isinstance(payload, Mapping):
@@ -177,9 +187,13 @@ def build_lab_row(
     row: Mapping[str, Any],
     *,
     band: Optional[Mapping[str, Any]],
+    corridor: Optional[Mapping[str, Any]] = None,
     generated_at_utc: str,
 ) -> dict[str, Any]:
     v2_permission, v2_reason = classify_v2_row(row, band)
+    if corridor is not None and corridor.get("v2_corridor_decision") != "pass_v2_shadow":
+        v2_permission = "corridor_blocked"
+        v2_reason = str(corridor.get("v2_corridor_reason") or "blocked by YES-LP v2 corridor")
     source_plan_key = str(row.get("plan_key") or "")
     out = {
         "schema_version": 1,
@@ -201,6 +215,9 @@ def build_lab_row(
         "reason": v2_reason,
         "source_yes_lp_permission": row.get("permission"),
         "source_yes_lp_reason": row.get("reason"),
+        "v2_corridor_decision": None if corridor is None else corridor.get("v2_corridor_decision"),
+        "v2_corridor_reason": None if corridor is None else corridor.get("v2_corridor_reason"),
+        "v2_corridor_blockers": [] if corridor is None else corridor.get("v2_corridor_blockers") or [],
         "strategy": row.get("strategy"),
         "promotion_class": row.get("promotion_class"),
         "entry_policy": row.get("entry_policy"),
@@ -245,21 +262,32 @@ def build_payload(
     *,
     simulator_json: Path = SIMULATOR_JSON,
     subtype_audit_json: Path = SUBTYPE_AUDIT_JSON,
+    v2_corridor_json: Optional[Path] = V2_CORRIDOR_JSON,
     generated_at_utc: Optional[str] = None,
     state: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     generated = generated_at_utc or now_utc()
     simulator_payload = read_json(simulator_json, {})
     audit_payload = read_json(subtype_audit_json, {})
+    corridor_payload = read_json(v2_corridor_json, {}) if v2_corridor_json is not None else {}
     source_rows = rows_from_payload(simulator_payload)
     bands = research_band_map(audit_payload)
+    corridors = corridor_map(corridor_payload)
+    corridor_enabled = bool(corridors)
 
     rows = []
     for row in source_rows:
         strategy = str(row.get("strategy") or "")
         band_value = row_entry_band(row)
         band = bands.get((strategy, band_value)) if band_value is not None else None
-        rows.append(build_lab_row(row, band=band, generated_at_utc=generated))
+        corridor = None
+        if corridor_enabled:
+            corridor = corridors.get(str(row.get("plan_key") or "")) or {
+                "v2_corridor_decision": "block_v2_shadow",
+                "v2_corridor_reason": "missing from YES-LP v2 corridor",
+                "v2_corridor_blockers": ["missing_v2_corridor_row"],
+            }
+        rows.append(build_lab_row(row, band=band, corridor=corridor, generated_at_utc=generated))
 
     seen = {str(item) for item in (state or {}).get("plan_keys") or []}
     appendable = [
@@ -282,6 +310,9 @@ def build_payload(
         "orders_placed": False,
         "live_flags_changed": False,
         "legacy_yes_lp_ledger_touched": False,
+        "v2_corridor_enabled": corridor_enabled,
+        "v2_corridor_pass_rows": sum(1 for row in rows if row.get("v2_corridor_decision") == "pass_v2_shadow"),
+        "v2_corridor_blocked_rows": sum(1 for row in rows if row.get("permission") == "corridor_blocked"),
     }
     return {
         "schema_version": 1,
@@ -292,6 +323,7 @@ def build_payload(
         "source_paths": {
             "thermal_core_yes_lp_repricing_simulator": str(simulator_json),
             "thermal_core_yes_lp_subtype_audit": str(subtype_audit_json),
+            "thermal_core_yes_lp_v2_corridor": str(v2_corridor_json) if v2_corridor_json is not None else None,
             "thermal_core_yes_lp_v2_shadow_lab_plans": str(V2_PLANS_JSONL),
         },
         "policy": {
@@ -300,6 +332,7 @@ def build_payload(
             "orders_placed": False,
             "live_flags_changed": False,
             "legacy_yes_lp_ledger_touched": False,
+            "v2_corridor_required_when_present": True,
         },
         "summary": summary,
         "research_candidate_bands": list(bands.values()),
@@ -386,6 +419,8 @@ def persist_payload(
             "research_band_win_rate_closed",
             "research_band_paper_pnl_usd",
             "research_band_median_return_pct",
+            "v2_corridor_decision",
+            "v2_corridor_reason",
             "icao",
             "city",
             "local_date",
@@ -409,6 +444,7 @@ def run_thermal_core_yes_lp_v2_shadow_lab(
     *,
     simulator_json: Path = SIMULATOR_JSON,
     subtype_audit_json: Path = SUBTYPE_AUDIT_JSON,
+    v2_corridor_json: Optional[Path] = V2_CORRIDOR_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -420,6 +456,7 @@ def run_thermal_core_yes_lp_v2_shadow_lab(
     payload = build_payload(
         simulator_json=simulator_json,
         subtype_audit_json=subtype_audit_json,
+        v2_corridor_json=v2_corridor_json,
         state=state,
     )
     persist_payload(

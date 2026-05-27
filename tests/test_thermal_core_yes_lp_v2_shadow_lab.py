@@ -70,6 +70,7 @@ def test_v2_shadow_lab_admits_research_band_from_frozen_yes_lp(tmp_path):
     payload = build_payload(
         simulator_json=simulator_json,
         subtype_audit_json=subtype_json,
+        v2_corridor_json=None,
         generated_at_utc="2026-05-25T11:00:00+00:00",
         state={"plan_keys": []},
     )
@@ -108,6 +109,7 @@ def test_v2_shadow_lab_skips_non_candidate_band_and_cross_lane_duplicate(tmp_pat
     payload = build_payload(
         simulator_json=simulator_json,
         subtype_audit_json=subtype_json,
+        v2_corridor_json=None,
         generated_at_utc="2026-05-25T11:00:00+00:00",
         state={"plan_keys": []},
     )
@@ -133,6 +135,7 @@ def test_v2_shadow_lab_persists_to_separate_ledger_and_is_idempotent(tmp_path):
     first = run_thermal_core_yes_lp_v2_shadow_lab(
         simulator_json=simulator_json,
         subtype_audit_json=subtype_json,
+        v2_corridor_json=None,
         output_json=output_json,
         output_md=output_md,
         output_csv=output_csv,
@@ -142,6 +145,7 @@ def test_v2_shadow_lab_persists_to_separate_ledger_and_is_idempotent(tmp_path):
     second = run_thermal_core_yes_lp_v2_shadow_lab(
         simulator_json=simulator_json,
         subtype_audit_json=subtype_json,
+        v2_corridor_json=None,
         output_json=output_json,
         output_md=output_md,
         output_csv=output_csv,
@@ -153,3 +157,37 @@ def test_v2_shadow_lab_persists_to_separate_ledger_and_is_idempotent(tmp_path):
     assert second["summary"]["new_v2_shadow_plans"] == 0
     assert len(ledger.read_text(encoding="utf-8").splitlines()) == 1
     assert "YES-LP v2 Shadow Lab" in output_md.read_text(encoding="utf-8")
+
+
+def test_v2_shadow_lab_respects_corridor_block(tmp_path):
+    simulator_json = tmp_path / "yes_lp.json"
+    subtype_json = tmp_path / "subtype.json"
+    corridor_json = tmp_path / "corridor.json"
+    write_json(simulator_json, {"rows": [simulator_row()]})
+    write_json(subtype_json, audit_payload())
+    write_json(
+        corridor_json,
+        {
+            "rows": [
+                {
+                    "source_plan_key": simulator_row()["plan_key"],
+                    "v2_corridor_decision": "block_v2_shadow",
+                    "v2_corridor_reason": "duplicate_existing_v2_plan",
+                    "v2_corridor_blockers": ["duplicate_existing_v2_plan"],
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        simulator_json=simulator_json,
+        subtype_audit_json=subtype_json,
+        v2_corridor_json=corridor_json,
+        generated_at_utc="2026-05-25T11:00:00+00:00",
+        state={"plan_keys": []},
+    )
+
+    row = payload["rows"][0]
+    assert row["permission"] == "corridor_blocked"
+    assert row["v2_corridor_decision"] == "block_v2_shadow"
+    assert payload["summary"]["new_v2_shadow_plans"] == 0
