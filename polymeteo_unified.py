@@ -121,7 +121,7 @@ OPERATOR_LESSON_LONDON_CLOUD_CAP_NOTE = (
     "сломали высокий morning anchor; верхние страйки нужно резать, если day_max "
     "сильно отстаёт от forecast."
 )
-from project_trade_feed import export_trade_feed
+from project_trade_feed import export_trade_feed as _project_export_trade_feed
 from project_resolution_guard import build_resolution_guard
 from forecast.project_historical_hint import build_historical_hint_summary
 from project_hot_market_alerts import (
@@ -129,6 +129,17 @@ from project_hot_market_alerts import (
     build_preconfirmation_alert_payload,
     should_emit_preconfirmation_alert,
 )
+
+
+def export_trade_feed(stations=None, state=None, *args, **kwargs):
+    if stations is None or state is None:
+        return {
+            "status": "disabled",
+            "reason": "server_safe_collector_only" if SERVER_SAFE_COLLECTOR_ONLY else "missing_runtime_state",
+        }
+    return _project_export_trade_feed(stations, state, *args, **kwargs)
+
+
 from forecast.project_model_signal import build_model_signal_summary
 from forecast.project_range_hint import build_range_hint
 from forecast.herbie_model_voice import model_voice_context_for

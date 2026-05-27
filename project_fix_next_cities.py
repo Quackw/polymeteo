@@ -10,9 +10,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
-from market.project_market_repricing import analyze_local_day, load_backtest_rows, parse_utc
-
-
 FIX_NEXT_ICAOS = ("EGLC", "RJTT", "ZSPD")
 CONFIRMED_ALERT_STATES = {"market_confirmed", "market_confirmed_max"}
 PENDING_ALERT_STATES = {"pending_confirmation", "pending_settlement_confirmation"}
@@ -30,6 +27,12 @@ def _iso_or_blank(value: Optional[datetime]) -> str:
     return value.isoformat(timespec="seconds")
 
 
+def _parse_utc(value: object) -> Optional[datetime]:
+    from market.project_market_repricing import parse_utc
+
+    return parse_utc(value)
+
+
 def _earliest_defined(*values: Optional[datetime]) -> Optional[datetime]:
     defined = [value for value in values if value is not None]
     return min(defined) if defined else None
@@ -40,7 +43,7 @@ def _timeline_state(row: Dict[str, object]) -> Dict[str, object]:
     signals = row.get("signals") or {}
     last_signal = signals.get("last_signal") or {}
     return {
-        "timestamp": parse_utc(row.get("timestamp_utc")),
+        "timestamp": _parse_utc(row.get("timestamp_utc")),
         "truth_status": str(
             observed.get("temperature_truth_contract_status")
             or observed.get("temperature_truth_status")
@@ -220,6 +223,8 @@ def build_fix_next_transition_diagnostic(city_row: Dict[str, object]) -> Dict[st
 
 
 def build_fix_next_city_rows(repo_root: Path, trade_feed_payload: Dict[str, object]) -> List[Dict[str, object]]:
+    from market.project_market_repricing import analyze_local_day, load_backtest_rows
+
     city_rows = {
         str(row.get("icao") or ""): dict(row)
         for row in list(trade_feed_payload.get("cities") or [])

@@ -387,6 +387,7 @@ def build_rows(
     daily_csv: Path = DAILY_CSV,
     thermal_backtest_csv: Path = THERMAL_BACKTEST_CSV,
     profile_json: Path = PROFILE_AUDIT_JSON,
+    include_sniper_fallbacks: Optional[bool] = None,
 ) -> list[dict[str, Any]]:
     matrix_rows = read_csv_rows(city_matrix_csv)
     daily_by_icao = group_by_icao(read_csv_rows(daily_csv))
@@ -405,13 +406,21 @@ def build_rows(
                 profile_row=profile_by_icao.get(icao, {}),
             )
         )
-    present = {str(row.get("icao") or "") for row in output}
-    for raw_icao, config in sorted(SNIPER_WINDOWS.items()):
-        icao = normalize_icao(raw_icao)
-        if icao in present or not isinstance(config, Mapping):
-            continue
-        output.append(active_window_from_sniper_fallback(icao, config))
-        present.add(icao)
+    if include_sniper_fallbacks is None:
+        include_sniper_fallbacks = (
+            city_matrix_csv == CITY_MATRIX_CSV
+            and daily_csv == DAILY_CSV
+            and thermal_backtest_csv == THERMAL_BACKTEST_CSV
+            and profile_json == PROFILE_AUDIT_JSON
+        )
+    if include_sniper_fallbacks:
+        present = {str(row.get("icao") or "") for row in output}
+        for raw_icao, config in sorted(SNIPER_WINDOWS.items()):
+            icao = normalize_icao(raw_icao)
+            if icao in present or not isinstance(config, Mapping):
+                continue
+            output.append(active_window_from_sniper_fallback(icao, config))
+            present.add(icao)
     output.sort(key=lambda row: (str(row.get("timezone") or ""), str(row.get("icao") or "")))
     return output
 
@@ -438,12 +447,14 @@ def build_payload(
     thermal_backtest_csv: Path = THERMAL_BACKTEST_CSV,
     profile_json: Path = PROFILE_AUDIT_JSON,
     generated_at_utc: Optional[str] = None,
+    include_sniper_fallbacks: Optional[bool] = None,
 ) -> dict[str, Any]:
     rows = build_rows(
         city_matrix_csv=city_matrix_csv,
         daily_csv=daily_csv,
         thermal_backtest_csv=thermal_backtest_csv,
         profile_json=profile_json,
+        include_sniper_fallbacks=include_sniper_fallbacks,
     )
     return {
         "schema_version": 1,

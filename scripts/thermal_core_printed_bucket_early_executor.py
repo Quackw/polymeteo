@@ -333,8 +333,9 @@ def build_payload(
     telegram_notifier: Optional[TelegramNotifier] = None,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
+    alert_gate_enabled = True if telegram_notifier is not None else project_alerts_enabled()
     enabled = (
-        project_alerts_enabled()
+        alert_gate_enabled
         and bool_env("POLYMETEO_PRINTED_BUCKET_EARLY_ALERTS_ENABLED", True)
         if alerts_enabled is None
         else alerts_enabled

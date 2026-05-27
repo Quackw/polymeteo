@@ -529,7 +529,11 @@ def test_confirmed_bucket_lag_from_below_can_pass_repricing_shadow_corridor(tmp_
         encoding="utf-8",
     )
 
-    payload = build_payload(input_json=input_json, models_stale=False)
+    payload = build_payload(
+        input_json=input_json,
+        models_stale=False,
+        generated_at_utc="2026-05-27T16:00:00+00:00",
+    )
 
     assert payload["summary"]["pass_live_corridor"] == 0
     assert payload["summary"]["pass_shadow_corridor"] == 1
@@ -569,7 +573,11 @@ def test_printed_bucket_market_lag_passes_shadow_corridor_only(tmp_path: Path) -
         encoding="utf-8",
     )
 
-    payload = build_payload(input_json=input_json, models_stale=False)
+    payload = build_payload(
+        input_json=input_json,
+        models_stale=False,
+        generated_at_utc="2026-05-27T16:00:00+00:00",
+    )
 
     assert payload["summary"]["pass_live_corridor"] == 0
     assert payload["summary"]["pass_shadow_corridor"] == 1
@@ -615,7 +623,11 @@ def test_printed_bucket_market_lag_records_repriced_before_corridor(tmp_path: Pa
         encoding="utf-8",
     )
 
-    payload = build_payload(input_json=input_json, models_stale=False)
+    payload = build_payload(
+        input_json=input_json,
+        models_stale=False,
+        generated_at_utc="2026-05-27T16:00:00+00:00",
+    )
 
     row = payload["rows"][0]
     assert row["thermal_core_corridor_decision"] == "block"
@@ -1092,7 +1104,11 @@ def test_yes_ladder_hot_passes_shadow_corridor_only(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    payload = build_payload(input_json=input_json, models_stale=False)
+    payload = build_payload(
+        input_json=input_json,
+        models_stale=False,
+        generated_at_utc="2026-05-27T16:00:00+00:00",
+    )
 
     assert payload["summary"]["pass_live_corridor"] == 0
     assert payload["summary"]["pass_shadow_corridor"] == 1

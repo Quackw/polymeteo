@@ -351,8 +351,9 @@ def build_payload(
     source = read_json(input_json, {})
     state = load_state(state_json)
     cards = rows(source)
+    alert_gate_enabled = True if telegram_notifier is not None else project_alerts_enabled()
     enabled = (
-        project_alerts_enabled()
+        alert_gate_enabled
         and bool_env("POLYMETEO_NEAR_DEAL_ALERTS_ENABLED", True)
         if alerts_enabled is None
         else alerts_enabled

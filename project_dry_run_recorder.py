@@ -23,20 +23,64 @@ from project_config import (
     DRY_RUN_SIGNAL_AUDIT_MIN_ABS_EDGE,
 )
 from project_paths import data_file, runtime_file
-from project_performance import classify_boundary_margin
-from project_trading import parse_contract_key
-from project_operator_report import render_compact_dry_run_operator_report
-from forecast.normal_bucket_probabilities import (
-    bucket_probabilities_for_exact_strike,
-    load_normal_error_calibration,
-)
-from scripts.trade_ledger import DEFAULT_VIRTUAL_RISK_USD, append_virtual_trade
 
 
 SIGNAL_AUDIT_PATH = data_file("dry_run_signal_audit.jsonl")
 FEATURE_LOG_PATH = data_file("dry_run_feature_log.jsonl")
 RECORDER_STATE_PATH = runtime_file("dry_run_recorder_state.json")
 OPERATOR_REPORT_PATH = runtime_file("dry_run_operator_report.md")
+
+
+def _parse_contract_key(contract_label: Any) -> Optional[tuple[str, float]]:
+    from project_trading import parse_contract_key
+
+    return parse_contract_key(contract_label)
+
+
+def _classify_boundary_margin(boundary_margin: Any) -> str:
+    from project_performance import classify_boundary_margin
+
+    return classify_boundary_margin(boundary_margin)
+
+
+def _load_normal_error_calibration(icao: str, *, target_local_date: Optional[str]) -> Any:
+    from forecast.normal_bucket_probabilities import load_normal_error_calibration
+
+    return load_normal_error_calibration(icao, target_local_date=target_local_date)
+
+
+def _bucket_probabilities_for_exact_strike(*, forecast_tmax_c: float, strike_c: float, calibration: Any) -> Any:
+    from forecast.normal_bucket_probabilities import bucket_probabilities_for_exact_strike
+
+    return bucket_probabilities_for_exact_strike(
+        forecast_tmax_c=forecast_tmax_c,
+        strike_c=strike_c,
+        calibration=calibration,
+    )
+
+
+def _default_virtual_risk_usd() -> float:
+    from scripts.trade_ledger import DEFAULT_VIRTUAL_RISK_USD
+
+    return DEFAULT_VIRTUAL_RISK_USD
+
+
+def _append_virtual_trade(record: Mapping[str, Any], *, ledger_path: Optional[Path] = None) -> None:
+    from scripts.trade_ledger import append_virtual_trade
+
+    if ledger_path is None:
+        append_virtual_trade(record)
+    else:
+        append_virtual_trade(record, ledger_path=ledger_path)
+
+
+def _render_compact_dry_run_operator_report(*, generated_at_utc: str, feature_rows: Iterable[Mapping[str, Any]]) -> str:
+    from project_operator_report import render_compact_dry_run_operator_report
+
+    return render_compact_dry_run_operator_report(
+        generated_at_utc=generated_at_utc,
+        feature_rows=feature_rows,
+    )
 
 
 def _utc_now_iso() -> str:
@@ -111,7 +155,7 @@ def _round_for_key(value: Any, digits: int = 2) -> str:
 
 
 def _contract_strike(contract_label: Any) -> Optional[float]:
-    parsed = parse_contract_key(contract_label)
+    parsed = _parse_contract_key(contract_label)
     if parsed is None:
         return None
     return float(parsed[1])
@@ -232,7 +276,7 @@ def _feature_row(city_row: Mapping[str, Any], generated_at_utc: Optional[str]) -
     target_date = _target_local_date(city_row, generated_at_utc)
     icao = str(city_row.get("icao") or "").upper()
     contract_label = city_row.get("contract_label")
-    parsed = parse_contract_key(contract_label) if contract_label else None
+    parsed = _parse_contract_key(contract_label) if contract_label else None
     contract_operator = parsed[0] if parsed else None
     strike = float(parsed[1]) if parsed else None
     predicted_max = _safe_float(city_row.get("predicted_max"))
@@ -240,7 +284,7 @@ def _feature_row(city_row: Mapping[str, Any], generated_at_utc: Optional[str]) -
     forecast_max = predicted_max if predicted_max is not None else model_max_avg
 
     boundary_margin = _safe_float(city_row.get("boundary_margin"))
-    boundary_bucket = classify_boundary_margin(boundary_margin)
+    boundary_bucket = _classify_boundary_margin(boundary_margin)
 
     bucket_probs = None
     if (
@@ -249,10 +293,10 @@ def _feature_row(city_row: Mapping[str, Any], generated_at_utc: Optional[str]) -
         and forecast_max is not None
         and icao
     ):
-        calibration = load_normal_error_calibration(icao, target_local_date=target_date)
+        calibration = _load_normal_error_calibration(icao, target_local_date=target_date)
         if calibration is not None:
             try:
-                bucket_probs = bucket_probabilities_for_exact_strike(
+                bucket_probs = _bucket_probabilities_for_exact_strike(
                     forecast_tmax_c=float(forecast_max),
                     strike_c=float(strike),
                     calibration=calibration,
@@ -321,7 +365,7 @@ def _market_coverage_feature_rows(city_row: Mapping[str, Any], generated_at_utc:
         if not bucket_values or relevant.isdisjoint(bucket_values):
             continue
         row = dict(base)
-        parsed = parse_contract_key(label)
+        parsed = _parse_contract_key(label)
         row.update(
             {
                 "contract_label": str(label),
@@ -412,7 +456,7 @@ def _ledger_record_from_audit_row(
         "position": position,
         "implied_prob": implied,
         "bot_prob": bot_prob,
-        "virtual_risk": DEFAULT_VIRTUAL_RISK_USD,
+        "virtual_risk": _default_virtual_risk_usd(),
         "contract_label": contract_label,
         "target_local_date": row.get("target_local_date"),
         "source": "trade_feed_dry_run",
@@ -514,17 +558,14 @@ def record_trade_feed_dry_run(
             if key in ledger_keys:
                 skipped["duplicate_ledger_key"] = skipped.get("duplicate_ledger_key", 0) + 1
                 continue
-            if ledger_path is None:
-                append_virtual_trade(record)
-            else:
-                append_virtual_trade(record, ledger_path=ledger_path)
+            _append_virtual_trade(record, ledger_path=ledger_path)
             ledger_keys.add(key)
             ledger_rows += 1
 
     operator_report_written = False
     if operator_report_enabled and latest_features_by_icao:
         try:
-            report = render_compact_dry_run_operator_report(
+            report = _render_compact_dry_run_operator_report(
                 generated_at_utc=generated_at,
                 feature_rows=latest_features_by_icao.values(),
             )
