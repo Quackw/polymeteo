@@ -463,6 +463,7 @@ def test_intraday_auto_live_loop_uses_minimal_steps() -> None:
         "thermal_core_live_corridor",
         "thermal_core_city_profile_audit",
         "thermal_core_market_lag_detector",
+        "thermal_core_bucket_flip_watch",
         "thermal_core_yes_lp_repricing_simulator",
         "thermal_core_yes_lp_exit_monitor",
         "thermal_core_yes_lp_subtype_audit",
