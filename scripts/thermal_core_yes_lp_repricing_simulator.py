@@ -27,11 +27,13 @@ from project_paths import BASE_DIR, data_file  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 INPUT_JSON = ANALYSIS_DIR / "thermal_core_live_corridor.json"
+YES_LP_SUBTYPE_AUDIT_JSON = ANALYSIS_DIR / "thermal_core_yes_lp_subtype_audit.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_yes_lp_repricing_simulator.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_yes_lp_repricing_simulator.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_yes_lp_repricing_simulator.csv"
 PAPER_PLANS_JSONL = data_file("thermal_core_yes_lp_repricing_plans.jsonl")
 STATE_JSON = data_file("thermal_core_yes_lp_repricing_simulator_state.json")
+PRINTED_BUCKET_EARLY_ORDERS_JSONL = data_file("thermal_core_printed_bucket_early_orders.jsonl")
 
 MIN_ENTRY_PRICE = 0.01
 MAX_CONFIRMED_LAG_ENTRY = 0.35
@@ -45,12 +47,93 @@ TOUCH_EXIT_MAX_HOLD_MIN = 45
 YES_LADDER_HOT_MAX_HOLD_MIN = 60
 DEFAULT_STAKE_USD = 1.0
 YES_LP_LABELS = {"confirmed_bucket_lag", "printed_bucket_market_lag", "fast_warm_breakout", "yes_ladder_hot"}
+STRATEGY_METADATA = {
+    "yes_lp_confirmed_bucket_repricing": {
+        "promotion_class": "confirmed_bucket_lag",
+        "entry_policy": "confirmed_bucket_lag_yes_lp_repricing",
+        "evidence_lane": "yes_lp_exit_monitor",
+    },
+    "yes_lp_printed_bucket_market_lag_repricing": {
+        "promotion_class": "printed_bucket_market_lag",
+        "entry_policy": "printed_bucket_market_lag_yes_lp_repricing",
+        "evidence_lane": "printed_bucket_market_lag_yes_lp",
+    },
+    "yes_lp_touch_repricing": {
+        "promotion_class": "fast_warm_breakout_touch",
+        "entry_policy": "fast_warm_breakout_touch_yes_lp_repricing",
+        "evidence_lane": "yes_lp_exit_monitor",
+    },
+    "yes_lp_ladder_hot_repricing": {
+        "promotion_class": "yes_ladder_hot",
+        "entry_policy": "yes_ladder_hot_yes_lp_repricing",
+        "evidence_lane": "yes_lp_exit_monitor",
+    },
+}
 PAPER_ENTRY_PERMISSIONS = {"paper_repricing_entry", "paper_touch_entry", "paper_ladder_entry"}
+FROZEN_SUBTYPE_VERDICTS = {"dead_keep_shadow", "weak_keep_shadow", "repair_quote_coverage"}
 RECURRING_PAPER_STRATEGIES = {
     "yes_lp_confirmed_bucket_repricing",
     "yes_lp_printed_bucket_market_lag_repricing",
     "yes_lp_touch_repricing",
     "yes_lp_ladder_hot_repricing",
+}
+CONFIRMED_LAG_V2_CITY_WHITELIST = {"EHAM", "LLBG", "LFPB"}
+CONFIRMED_LAG_V2_BLOCKED_CITY_EXCLUSIONS = {"EGLC", "EPWA", "LIMC", "LTFM", "NZWN", "RJTT"}
+CONFIRMED_LAG_CITY_ADMISSION_RULES = {
+    "EHAM": {
+        "city_tier": "v2_whitelist",
+        "v2_paper_allowed": True,
+        "station_settlement_status": "v2_allowed_low_sample",
+        "re_admission_requirement": "keep isolated v2 paper; require fresh closed exits before any promotion discussion",
+    },
+    "LLBG": {
+        "city_tier": "v2_whitelist",
+        "v2_paper_allowed": True,
+        "station_settlement_status": "v2_allowed_with_coastal_cap_audit",
+        "re_admission_requirement": "keep isolated v2 paper with coastal-cap and nearby-consensus notes on every entry",
+    },
+    "LFPB": {
+        "city_tier": "v2_whitelist",
+        "v2_paper_allowed": True,
+        "station_settlement_status": "v2_allowed_low_sample",
+        "re_admission_requirement": "keep isolated v2 paper; require WU closeout support on fresh entries",
+    },
+    "NZWN": {
+        "city_tier": "source_repair_watch",
+        "v2_paper_allowed": False,
+        "station_settlement_status": "source_repair_watch",
+        "re_admission_requirement": "require WU/NZWN final daily history match, no stale-odds flag, and two fresh watch-only wins before v2 paper",
+    },
+    "LTFM": {
+        "city_tier": "source_repair_watch",
+        "v2_paper_allowed": False,
+        "station_settlement_status": "source_repair_watch",
+        "re_admission_requirement": "require resolved NOAA time-series closeout sample and direct max chronology before v2 paper",
+    },
+    "RJTT": {
+        "city_tier": "hard_exclude",
+        "v2_paper_allowed": False,
+        "station_settlement_status": "hard_exclude_source_finality",
+        "re_admission_requirement": "require event-date WU finality proof plus fresh watch-only target before re-entry",
+    },
+    "EGLC": {
+        "city_tier": "hard_exclude",
+        "v2_paper_allowed": False,
+        "station_settlement_status": "hard_exclude_settlement_mismatch",
+        "re_admission_requirement": "resolve WU/EGLC closeout mismatch and validate PWS/nearby support before re-entry",
+    },
+    "LIMC": {
+        "city_tier": "hard_exclude",
+        "v2_paper_allowed": False,
+        "station_settlement_status": "hard_exclude_negative_sample",
+        "re_admission_requirement": "require WU-web LIMC closeout journal alignment and fresh watch-only proof before re-entry",
+    },
+    "EPWA": {
+        "city_tier": "hard_exclude",
+        "v2_paper_allowed": False,
+        "station_settlement_status": "hard_exclude_open_day_wu_caution",
+        "re_admission_requirement": "require finalized WU daily-history confirmation and anti-upper-neighbor audit before re-entry",
+    },
 }
 RECURRING_PLAN_SLOT_MINUTES = 30
 RECURRING_PLAN_PRICE_BAND = 0.05
@@ -86,6 +169,26 @@ def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> list[Dict[str
     return rows
 
 
+def read_jsonl(path: Path) -> list[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows: list[Dict[str, Any]] = []
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
 def write_csv(path: Path, rows: Sequence[Mapping[str, Any]], fieldnames: Sequence[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
@@ -112,6 +215,31 @@ def rows_from_payload(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     if isinstance(rows, list):
         return [row for row in rows if isinstance(row, Mapping)]
     return []
+
+
+def subtype_policy_by_strategy(path: Optional[Path]) -> dict[str, Mapping[str, Any]]:
+    if path is None:
+        return {}
+    payload = read_json(path, {})
+    return {
+        str(row.get("strategy") or ""): row
+        for row in rows_from_payload(payload if isinstance(payload, Mapping) else {})
+        if row.get("strategy")
+    }
+
+
+def confirmed_lag_city_policy_by_icao(path: Optional[Path]) -> dict[str, Mapping[str, Any]]:
+    if path is None:
+        return {}
+    payload = read_json(path, {})
+    rows = payload.get("confirmed_lag_city_tiers") if isinstance(payload, Mapping) else None
+    if not isinstance(rows, list):
+        return {}
+    return {
+        str(row.get("icao") or "").upper(): row
+        for row in rows
+        if isinstance(row, Mapping) and row.get("icao")
+    }
 
 
 def normalize_side(value: Any) -> str:
@@ -162,6 +290,103 @@ def price_band(value: Any, *, band_size: float = RECURRING_PLAN_PRICE_BAND) -> O
     return round(math.floor((parsed + 1e-12) / band_size) * band_size, 3)
 
 
+def rounded_bucket(value: Any) -> str:
+    parsed = safe_float(value)
+    return "" if parsed is None else str(int(round(parsed)))
+
+
+def token_for(row: Mapping[str, Any]) -> str:
+    return str(row.get("yes_token_id") or row.get("token_id") or row.get("condition_id") or "").strip()
+
+
+def confirmed_lag_v2_whitelist_city(row: Mapping[str, Any]) -> bool:
+    return str(row.get("strategy") or "") == "yes_lp_confirmed_bucket_repricing" and str(
+        row.get("icao") or ""
+    ).upper() in CONFIRMED_LAG_V2_CITY_WHITELIST
+
+
+def confirmed_lag_static_admission_rule(icao: str) -> Mapping[str, Any]:
+    city = icao.upper()
+    rule = CONFIRMED_LAG_CITY_ADMISSION_RULES.get(city)
+    if rule:
+        return rule
+    return {
+        "city_tier": "collect_watch_only",
+        "v2_paper_allowed": False,
+        "station_settlement_status": "collect_watch_only",
+        "re_admission_requirement": "collect finalized settlement proof before allowing v2 paper",
+    }
+
+
+def boolish(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y"}
+
+
+def apply_confirmed_lag_city_admission(row: Dict[str, Any], policy: Mapping[str, Any]) -> None:
+    if str(row.get("strategy") or "") != "yes_lp_confirmed_bucket_repricing":
+        return
+    icao = str(row.get("icao") or "").upper()
+    fallback = confirmed_lag_static_admission_rule(icao)
+    rule = policy or fallback
+    row["confirmed_lag_city_tier"] = rule.get("city_tier") or fallback.get("city_tier")
+    row["station_settlement_status"] = (
+        rule.get("station_settlement_status") or fallback.get("station_settlement_status")
+    )
+    row["re_admission_requirement"] = (
+        rule.get("re_admission_requirement") or fallback.get("re_admission_requirement")
+    )
+    row["confirmed_lag_v2_paper_allowed"] = boolish(
+        rule.get("v2_paper_allowed", fallback.get("v2_paper_allowed"))
+    )
+    if row.get("permission") in PAPER_ENTRY_PERMISSIONS and not row["confirmed_lag_v2_paper_allowed"]:
+        row["permission"] = "confirmed_lag_station_settlement_gate"
+        row["reason"] = (
+            f"confirmed_lag_city_admission_gate:{icao}:"
+            f"{row.get('confirmed_lag_city_tier')}:{row.get('station_settlement_status')}; "
+            f"{row.get('re_admission_requirement')}"
+        )
+
+
+def printed_bucket_duplicate_key(row: Mapping[str, Any], *, price: Any) -> tuple[str, str, str, str, str]:
+    return (
+        str(row.get("local_date") or ""),
+        str(row.get("icao") or "").upper(),
+        rounded_bucket(row.get("bucket_c")),
+        token_for(row),
+        str(price_band(price)),
+    )
+
+
+def printed_bucket_early_duplicate_keys(early_orders: Iterable[Mapping[str, Any]]) -> set[tuple[str, str, str, str, str]]:
+    keys: set[tuple[str, str, str, str, str]] = set()
+    for row in early_orders:
+        if str(row.get("entry_policy") or "") != "printed_bucket_market_lag_early_repricing":
+            continue
+        if str(row.get("side") or "").upper() != "YES":
+            continue
+        key = printed_bucket_duplicate_key(row, price=row.get("price"))
+        if key[0] and key[1] and key[2] and price_band(row.get("price")) is not None:
+            keys.add(key)
+    return keys
+
+
+def is_cross_lane_printed_bucket_duplicate(
+    row: Mapping[str, Any],
+    early_keys: set[tuple[str, str, str, str, str]],
+) -> bool:
+    if str(row.get("strategy") or "") != "yes_lp_printed_bucket_market_lag_repricing":
+        return False
+    key = printed_bucket_duplicate_key(row, price=row.get("entry_price"))
+    if key in early_keys:
+        return True
+    fallback_key = (key[0], key[1], key[2], "", key[4])
+    return fallback_key in early_keys
+
+
 def base_plan_key(row: Mapping[str, Any], strategy: str) -> str:
     return "|".join(
         [
@@ -185,6 +410,13 @@ def plan_key(row: Mapping[str, Any], strategy: str, *, generated_at_utc: str, pr
             str(price_band(price)),
         ]
     )
+
+
+def base_key_from_plan_key(value: Any) -> str:
+    parts = str(value or "").split("|")
+    if len(parts) >= 7 and parts[2] in RECURRING_PAPER_STRATEGIES:
+        return "|".join(parts[:-2])
+    return str(value or "")
 
 
 def target_exit_price(entry: float, *, strategy: str) -> float:
@@ -261,9 +493,20 @@ def classify_plan(row: Mapping[str, Any]) -> Dict[str, Any]:
             reason = "day_not_spent_enough_for_yes_lp"
         elif label == "confirmed_bucket_lag" and "confirmed_lag_neighbor_not_overpriced" in blockers:
             reason = "neighbor_not_overpriced_for_repricing"
+        elif label == "confirmed_bucket_lag" and str(row.get("icao") or "").upper() not in CONFIRMED_LAG_V2_CITY_WHITELIST:
+            icao = str(row.get("icao") or "").upper() or "unknown"
+            rule = confirmed_lag_static_admission_rule(icao)
+            reason = (
+                f"confirmed_lag_city_admission_gate:{icao}:"
+                f"{rule.get('city_tier')}:{rule.get('station_settlement_status')}; "
+                f"{rule.get('re_admission_requirement')}"
+            )
         else:
             permission = "paper_repricing_entry"
-            reason = "printed bucket market lag is cheap enough for paper repricing plan"
+            if label == "confirmed_bucket_lag":
+                reason = "confirmed bucket lag is in the positive v2 city whitelist and cheap enough for paper repricing plan"
+            else:
+                reason = "printed bucket market lag is cheap enough for paper repricing plan"
     elif label == "fast_warm_breakout":
         warm60 = safe_float(row.get("thermal_core_warm_rate_60m_c_h"), 0.0) or 0.0
         if price > MAX_TOUCH_ENTRY:
@@ -298,6 +541,7 @@ def classify_plan(row: Mapping[str, Any]) -> Dict[str, Any]:
 def build_plan_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Dict[str, Any]:
     verdict = classify_plan(row)
     price = verdict["price"]
+    metadata = STRATEGY_METADATA.get(verdict["strategy"], {})
     valid_entry_price = price is not None and price >= MIN_ENTRY_PRICE
     target = target_exit_price(price, strategy=verdict["strategy"]) if valid_entry_price else None
     stop = stop_price(price) if valid_entry_price else None
@@ -320,6 +564,12 @@ def build_plan_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Dict[str
         "real_polymarket_order_sent": False,
         "paper_only": True,
         "strategy": verdict["strategy"],
+        "promotion_class": metadata.get("promotion_class"),
+        "entry_policy": metadata.get("entry_policy"),
+        "evidence_lane": metadata.get("evidence_lane", "yes_lp_exit_monitor"),
+        "requires_exit_proof": True,
+        "hold_to_settlement_allowed": False,
+        "never_hold_to_settlement": True,
         "permission": verdict["permission"],
         "reason": verdict["reason"],
         "icao": str(row.get("icao") or "").upper(),
@@ -365,16 +615,23 @@ def build_plan_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Dict[str
 def load_state(path: Path = STATE_JSON) -> Dict[str, Any]:
     payload = read_json(path, {})
     if not isinstance(payload, Mapping):
-        return {"plan_keys": []}
-    return {"plan_keys": list(payload.get("plan_keys") or [])}
+        return {"plan_keys": [], "base_plan_keys": []}
+    plan_keys = [str(item) for item in payload.get("plan_keys") or []]
+    base_plan_keys = [str(item) for item in payload.get("base_plan_keys") or []]
+    base_plan_keys.extend(base_key_from_plan_key(item) for item in plan_keys)
+    return {"plan_keys": plan_keys, "base_plan_keys": sorted({item for item in base_plan_keys if item})}
 
 
 def save_state(state: Mapping[str, Any], path: Path = STATE_JSON) -> None:
+    plan_keys = sorted({str(item) for item in state.get("plan_keys") or []})
+    base_plan_keys = {str(item) for item in state.get("base_plan_keys") or []}
+    base_plan_keys.update(base_key_from_plan_key(item) for item in plan_keys)
     write_json(
         path,
         {
             "updated_at_utc": now_utc(),
-            "plan_keys": sorted({str(item) for item in state.get("plan_keys") or []}),
+            "plan_keys": plan_keys,
+            "base_plan_keys": sorted(item for item in base_plan_keys if item),
         },
     )
 
@@ -382,11 +639,17 @@ def save_state(state: Mapping[str, Any], path: Path = STATE_JSON) -> None:
 def build_payload(
     *,
     input_json: Path = INPUT_JSON,
+    printed_bucket_early_orders_jsonl: Optional[Path] = None,
+    subtype_audit_json: Optional[Path] = None,
     generated_at_utc: Optional[str] = None,
     state: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
     source = read_json(input_json, {})
+    early_orders = read_jsonl(printed_bucket_early_orders_jsonl) if printed_bucket_early_orders_jsonl is not None else []
+    early_duplicate_keys = printed_bucket_early_duplicate_keys(early_orders)
+    subtype_policy = subtype_policy_by_strategy(subtype_audit_json)
+    confirmed_lag_city_policy = confirmed_lag_city_policy_by_icao(subtype_audit_json)
     source_rows = rows_from_payload(source if isinstance(source, Mapping) else {})
     candidate_rows = [
         row
@@ -395,7 +658,55 @@ def build_payload(
         and str(row.get("thermal_core_label") or "") in YES_LP_LABELS
     ]
     rows = [build_plan_row(row, generated_at_utc=generated) for row in candidate_rows]
+    for row in rows:
+        apply_confirmed_lag_city_admission(
+            row,
+            confirmed_lag_city_policy.get(str(row.get("icao") or "").upper(), {}),
+        )
+        if row.get("permission") in PAPER_ENTRY_PERMISSIONS and is_cross_lane_printed_bucket_duplicate(
+            row,
+            early_duplicate_keys,
+        ):
+            row["permission"] = "deduped_cross_lane"
+            row["cross_lane_duplicate"] = True
+            row["reason"] = (
+                "same printed_bucket_market_lag bucket/date/price already has an early shadow order; "
+                "skip duplicate YES-LP plan"
+            )
+            continue
+        policy = subtype_policy.get(str(row.get("strategy") or ""))
+        verdict = str((policy or {}).get("subtype_verdict") or "")
+        if (
+            row.get("permission") in PAPER_ENTRY_PERMISSIONS
+            and verdict in FROZEN_SUBTYPE_VERDICTS
+            and not confirmed_lag_v2_whitelist_city(row)
+        ):
+            row["permission"] = "frozen_subtype"
+            row["subtype_verdict"] = verdict
+            row["subtype_reason"] = (policy or {}).get("subtype_reason")
+            row["reason"] = f"YES-LP subtype frozen by audit: {verdict}; {row.get('subtype_reason') or 'no reason'}"
+        elif row.get("permission") in PAPER_ENTRY_PERMISSIONS and verdict in FROZEN_SUBTYPE_VERDICTS:
+            row["subtype_verdict"] = verdict
+            row["subtype_reason"] = (policy or {}).get("subtype_reason")
+            row["reason"] = (
+                f"{row.get('reason')}; confirmed_lag_positive_city_whitelist_v2_allows_shadow_collection "
+                f"despite overall subtype verdict {verdict}"
+            )
     seen = {str(item) for item in (state or {}).get("plan_keys") or []}
+    seen_base = {str(item) for item in (state or {}).get("base_plan_keys") or []}
+    seen_base.update(base_key_from_plan_key(item) for item in seen)
+    for row in rows:
+        if (
+            row.get("permission") in PAPER_ENTRY_PERMISSIONS
+            and str(row.get("strategy") or "") == "yes_lp_confirmed_bucket_repricing"
+            and str(row.get("base_plan_key") or "") in seen_base
+        ):
+            row["permission"] = "deduped_confirmed_lag_base_bucket"
+            row["confirmed_lag_base_duplicate"] = True
+            row["reason"] = (
+                "same confirmed_bucket_lag city/date/bucket/token already has a paper plan; "
+                "skip repeated entry"
+            )
     appendable = [
         row
         for row in rows
@@ -404,6 +715,7 @@ def build_payload(
     ]
     for row in appendable:
         seen.add(str(row.get("plan_key")))
+        seen_base.add(str(row.get("base_plan_key") or ""))
     summary = {
         "source_rows": len(source_rows),
         "yes_lp_rows": len(rows),
@@ -413,15 +725,26 @@ def build_payload(
         "paper_entry_rows": sum(
             1 for row in rows if row.get("permission") in PAPER_ENTRY_PERMISSIONS
         ),
+        "cross_lane_duplicates": sum(1 for row in rows if row.get("cross_lane_duplicate")),
+        "confirmed_lag_base_duplicates": sum(1 for row in rows if row.get("confirmed_lag_base_duplicate")),
+        "confirmed_lag_station_settlement_gated_rows": sum(
+            1 for row in rows if row.get("permission") == "confirmed_lag_station_settlement_gate"
+        ),
+        "frozen_subtype_rows": sum(1 for row in rows if row.get("permission") == "frozen_subtype"),
         "watch_only_rows": sum(1 for row in rows if row.get("permission") == "watch_only"),
         "missed_too_late": sum(1 for row in rows if row.get("permission") == "missed_too_late"),
     }
+    source_paths = {"thermal_core_live_corridor": str(input_json)}
+    if printed_bucket_early_orders_jsonl is not None:
+        source_paths["thermal_core_printed_bucket_early_orders"] = str(printed_bucket_early_orders_jsonl)
+    if subtype_audit_json is not None:
+        source_paths["thermal_core_yes_lp_subtype_audit"] = str(subtype_audit_json)
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
         "mode": "thermal_core_yes_lp_repricing_simulator",
         "read_only": True,
-        "source_paths": {"thermal_core_live_corridor": str(input_json)},
+        "source_paths": source_paths,
         "policy": {
             "min_entry_price": MIN_ENTRY_PRICE,
             "max_confirmed_lag_entry": MAX_CONFIRMED_LAG_ENTRY,
@@ -430,6 +753,9 @@ def build_payload(
             "max_yes_ladder_hot_entry": MAX_YES_LADDER_HOT_ENTRY,
             "min_fast_warm_60m_c_h": MIN_FAST_WARM_60M_C_H,
             "confirmed_lag_max_hold_min": CONFIRMED_LAG_MAX_HOLD_MIN,
+            "confirmed_lag_v2_city_whitelist": sorted(CONFIRMED_LAG_V2_CITY_WHITELIST),
+            "confirmed_lag_v2_blocked_city_exclusions": sorted(CONFIRMED_LAG_V2_BLOCKED_CITY_EXCLUSIONS),
+            "confirmed_lag_city_admission_gate": "only rows with confirmed_lag_v2_paper_allowed=true can create paper plans",
             "touch_exit_max_hold_min": TOUCH_EXIT_MAX_HOLD_MIN,
             "yes_ladder_hot_max_hold_min": YES_LADDER_HOT_MAX_HOLD_MIN,
             "default_stake_usd": DEFAULT_STAKE_USD,
@@ -437,7 +763,7 @@ def build_payload(
         "summary": summary,
         "rows": rows,
         "appendable_paper_plans": appendable,
-        "state_after": {"plan_keys": sorted(seen)},
+        "state_after": {"plan_keys": sorted(seen), "base_plan_keys": sorted(item for item in seen_base if item)},
     }
 
 
@@ -454,6 +780,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- YES LP rows: **{summary.get('yes_lp_rows')}**",
         f"- New paper plans: **{summary.get('new_paper_plans')}**",
+        f"- Cross-lane duplicates: **{summary.get('cross_lane_duplicates')}**",
+        f"- Confirmed-lag base duplicates: **{summary.get('confirmed_lag_base_duplicates')}**",
+        f"- Confirmed-lag station/settlement gated: **{summary.get('confirmed_lag_station_settlement_gated_rows')}**",
+        f"- Frozen subtype rows: **{summary.get('frozen_subtype_rows')}**",
         f"- By strategy: `{summary.get('by_strategy')}`",
         f"- By permission: `{summary.get('by_permission')}`",
         "",
@@ -489,6 +819,16 @@ def persist_payload(
         [
             "permission",
             "strategy",
+            "promotion_class",
+            "entry_policy",
+            "evidence_lane",
+            "cross_lane_duplicate",
+            "confirmed_lag_base_duplicate",
+            "confirmed_lag_city_tier",
+            "confirmed_lag_v2_paper_allowed",
+            "station_settlement_status",
+            "re_admission_requirement",
+            "subtype_verdict",
             "icao",
             "city",
             "local_date",
@@ -512,6 +852,8 @@ def persist_payload(
 def run_thermal_core_yes_lp_repricing_simulator(
     *,
     input_json: Path = INPUT_JSON,
+    printed_bucket_early_orders_jsonl: Path = PRINTED_BUCKET_EARLY_ORDERS_JSONL,
+    subtype_audit_json: Path = YES_LP_SUBTYPE_AUDIT_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -520,7 +862,12 @@ def run_thermal_core_yes_lp_repricing_simulator(
     append: bool = True,
 ) -> Dict[str, Any]:
     state = load_state(state_json)
-    payload = build_payload(input_json=input_json, state=state)
+    payload = build_payload(
+        input_json=input_json,
+        printed_bucket_early_orders_jsonl=printed_bucket_early_orders_jsonl,
+        subtype_audit_json=subtype_audit_json,
+        state=state,
+    )
     persist_payload(
         payload,
         output_json=output_json,

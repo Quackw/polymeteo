@@ -33,6 +33,35 @@ OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.csv"
 
+STRATEGY_METADATA = {
+    "yes_lp_confirmed_bucket_repricing": {
+        "promotion_class": "confirmed_bucket_lag",
+        "entry_policy": "confirmed_bucket_lag_yes_lp_repricing",
+        "evidence_lane": "yes_lp_exit_monitor",
+    },
+    "yes_lp_printed_bucket_market_lag_repricing": {
+        "promotion_class": "printed_bucket_market_lag",
+        "entry_policy": "printed_bucket_market_lag_yes_lp_repricing",
+        "evidence_lane": "printed_bucket_market_lag_yes_lp",
+    },
+    "yes_lp_touch_repricing": {
+        "promotion_class": "fast_warm_breakout_touch",
+        "entry_policy": "fast_warm_breakout_touch_yes_lp_repricing",
+        "evidence_lane": "yes_lp_exit_monitor",
+    },
+    "yes_lp_ladder_hot_repricing": {
+        "promotion_class": "yes_ladder_hot",
+        "entry_policy": "yes_ladder_hot_yes_lp_repricing",
+        "evidence_lane": "yes_lp_exit_monitor",
+    },
+}
+LABEL_TO_STRATEGY = {
+    "confirmed_bucket_lag": "yes_lp_confirmed_bucket_repricing",
+    "printed_bucket_market_lag": "yes_lp_printed_bucket_market_lag_repricing",
+    "fast_warm_breakout": "yes_lp_touch_repricing",
+    "yes_ladder_hot": "yes_lp_ladder_hot_repricing",
+}
+
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -162,6 +191,35 @@ def plan_token(row: Mapping[str, Any]) -> str:
     return parts[-1].strip() if parts else ""
 
 
+def plan_metadata(plan: Mapping[str, Any]) -> Dict[str, Any]:
+    strategy = str(plan.get("strategy") or "")
+    if strategy not in STRATEGY_METADATA:
+        strategy = LABEL_TO_STRATEGY.get(str(plan.get("thermal_core_label") or ""), strategy)
+    metadata = STRATEGY_METADATA.get(strategy, {})
+    known_yes_lp = bool(metadata)
+    return {
+        "strategy": strategy or plan.get("strategy"),
+        "promotion_class": plan.get("promotion_class") or metadata.get("promotion_class"),
+        "entry_policy": plan.get("entry_policy") or metadata.get("entry_policy"),
+        "evidence_lane": plan.get("evidence_lane") or metadata.get("evidence_lane"),
+        "requires_exit_proof": (
+            plan.get("requires_exit_proof")
+            if plan.get("requires_exit_proof") is not None
+            else (True if known_yes_lp else None)
+        ),
+        "hold_to_settlement_allowed": (
+            plan.get("hold_to_settlement_allowed")
+            if plan.get("hold_to_settlement_allowed") is not None
+            else (False if known_yes_lp else None)
+        ),
+        "never_hold_to_settlement": (
+            plan.get("never_hold_to_settlement")
+            if plan.get("never_hold_to_settlement") is not None
+            else (True if known_yes_lp else None)
+        ),
+    }
+
+
 def build_quote_snapshots(corridor_rows: Iterable[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
     snapshots: list[Dict[str, Any]] = []
     for row in corridor_rows:
@@ -260,6 +318,41 @@ def build_snapshot_index(snapshot_rows: Iterable[Mapping[str, Any]]) -> dict[tup
     return index
 
 
+def build_snapshot_index_from_jsonl(
+    path: Path,
+    *,
+    wanted_keys: set[tuple[str, str, str]],
+) -> tuple[dict[tuple[str, str, str], list[Mapping[str, Any]]], int]:
+    index: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
+    total_rows = 0
+    if not path.exists():
+        return index, total_rows
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return index, total_rows
+    with handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            total_rows += 1
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, Mapping):
+                continue
+            if str(row.get("side") or "").strip().upper() != "YES":
+                continue
+            key = normalized_key(row)
+            if not all(key) or key not in wanted_keys:
+                continue
+            index.setdefault(key, []).append(row)
+    for rows in index.values():
+        rows.sort(key=lambda item: parse_dt(item.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc))
+    return index, total_rows
+
+
 def snapshot_as_quote(row: Mapping[str, Any]) -> Dict[str, Any]:
     return {
         "thermal_core_corridor_price": safe_float(row.get("yes_price")),
@@ -275,62 +368,102 @@ def snapshot_as_quote(row: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
-def resolve_quote(
+def current_as_quote(row: Mapping[str, Any], *, generated_dt: datetime) -> Dict[str, Any]:
+    item = dict(row)
+    item.setdefault("quote_match_source", "current_corridor")
+    item.setdefault("quote_snapshot_timestamp_utc", generated_dt.isoformat())
+    return item
+
+
+def resolve_quote_sequence(
     plan: Mapping[str, Any],
     quote_index: Mapping[tuple[str, str, str], Mapping[str, Any]],
     snapshot_index: Mapping[tuple[str, str, str], Sequence[Mapping[str, Any]]],
-) -> Optional[Mapping[str, Any]]:
+    *,
+    generated_dt: datetime,
+) -> list[Mapping[str, Any]]:
     key = normalized_key(plan)
     current = quote_index.get(key)
     wanted_token = plan_token(plan)
-    if current is not None and (not wanted_token or snapshot_token(current) in {"", wanted_token}):
-        return current
     created = parse_dt(plan.get("timestamp_utc"))
-    snapshots = snapshot_index.get(key) or []
+    snapshots = list(snapshot_index.get(key) or [])
     if wanted_token:
         token_matches = [row for row in snapshots if snapshot_token(row) == wanted_token]
         if token_matches:
             snapshots = token_matches
     if created is not None:
         snapshots = [row for row in snapshots if (parse_dt(row.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc)) >= created]
-    if not snapshots:
-        return None
-    return snapshot_as_quote(snapshots[-1])
+    quotes = [snapshot_as_quote(row) for row in snapshots]
+    if current is not None and (not wanted_token or snapshot_token(current) in {"", wanted_token}):
+        quotes.append(current_as_quote(current, generated_dt=generated_dt))
+    quotes.sort(
+        key=lambda item: parse_dt(item.get("quote_snapshot_timestamp_utc"))
+        or parse_dt(item.get("timestamp_utc"))
+        or generated_dt
+    )
+    return quotes
 
 
-def classify_exit(plan: Mapping[str, Any], quote_row: Optional[Mapping[str, Any]], *, generated_dt: datetime) -> Dict[str, Any]:
+def classify_exit(plan: Mapping[str, Any], quote_rows: Sequence[Mapping[str, Any]], *, generated_dt: datetime) -> Dict[str, Any]:
     entry = safe_float(plan.get("entry_price"))
     target = safe_float(plan.get("target_exit_price"))
     stop = safe_float(plan.get("stop_price"))
     max_hold = safe_float(plan.get("max_hold_minutes"), 0.0) or 0.0
     created = parse_dt(plan.get("timestamp_utc"))
-    current = yes_price(quote_row or {}) if quote_row is not None else None
-    quote_snapshot_dt = parse_dt(quote_row.get("quote_snapshot_timestamp_utc")) if quote_row is not None else None
-    quote_age_min = None
-    if quote_snapshot_dt is not None:
-        quote_age_min = round(max(0.0, (generated_dt - quote_snapshot_dt).total_seconds() / 60.0), 2)
 
     deadline = created + timedelta(minutes=max_hold) if created is not None and max_hold > 0 else None
     timed_out = deadline is not None and generated_dt >= deadline
     status = "pending"
     exit_reason = "waiting_for_target_stop_or_timeout"
-    exit_price = current
+    exit_price = None
+    exit_quote: Optional[Mapping[str, Any]] = None
+    latest_quote = quote_rows[-1] if quote_rows else None
+    current = yes_price(latest_quote or {}) if latest_quote is not None else None
 
-    if current is None:
+    for quote_row in quote_rows:
+        quote_dt = (
+            parse_dt(quote_row.get("quote_snapshot_timestamp_utc"))
+            or parse_dt(quote_row.get("timestamp_utc"))
+            or generated_dt
+        )
+        quote_price = yes_price(quote_row)
+        if quote_price is None:
+            continue
+        if deadline is not None and quote_dt >= deadline:
+            status = "timeout"
+            exit_reason = f"max_hold_minutes elapsed at current_yes_price {quote_price:.3f}"
+            exit_price = quote_price
+            exit_quote = quote_row
+            break
+        if target is not None and quote_price >= target:
+            status = "target_hit"
+            exit_reason = f"sequence_yes_price {quote_price:.3f} >= target {target:.3f}"
+            exit_price = quote_price
+            exit_quote = quote_row
+            break
+        if stop is not None and quote_price <= stop:
+            status = "stop_hit"
+            exit_reason = f"sequence_yes_price {quote_price:.3f} <= stop {stop:.3f}"
+            exit_price = quote_price
+            exit_quote = quote_row
+            break
+
+    if not quote_rows or current is None:
         status = "pending_timeout_quote_missing" if timed_out else "pending_quote_missing"
         exit_reason = "current_yes_quote_missing"
         exit_price = None
-    elif target is not None and current >= target:
-        status = "target_hit"
-        exit_reason = f"current_yes_price {current:.3f} >= target {target:.3f}"
-    elif stop is not None and current <= stop:
-        status = "stop_hit"
-        exit_reason = f"current_yes_price {current:.3f} <= stop {stop:.3f}"
-    elif timed_out:
+        exit_quote = None
+    elif status == "pending" and timed_out:
         status = "timeout"
         exit_reason = f"max_hold_minutes elapsed at current_yes_price {current:.3f}"
+        exit_price = current
+        exit_quote = latest_quote
 
     is_closed = status in {"target_hit", "stop_hit", "timeout"}
+    quote_snapshot_dt = parse_dt((exit_quote or latest_quote or {}).get("quote_snapshot_timestamp_utc"))
+    quote_age_min = None
+    if quote_snapshot_dt is not None:
+        quote_age_min = round(max(0.0, (generated_dt - quote_snapshot_dt).total_seconds() / 60.0), 2)
     shares = safe_float(plan.get("simulated_shares"))
     paper_pnl = None
     paper_return_pct = None
@@ -348,10 +481,12 @@ def classify_exit(plan: Mapping[str, Any], quote_row: Optional[Mapping[str, Any]
         "deadline_utc": deadline.isoformat() if deadline is not None else None,
         "paper_pnl_usd": paper_pnl,
         "paper_return_pct": paper_return_pct,
-        "quote_found": quote_row is not None,
-        "quote_match_source": quote_row.get("quote_match_source") if quote_row is not None else None,
-        "quote_snapshot_timestamp_utc": quote_row.get("quote_snapshot_timestamp_utc") if quote_row is not None else None,
+        "quote_found": bool(quote_rows),
+        "quote_match_source": (exit_quote or latest_quote or {}).get("quote_match_source"),
+        "quote_snapshot_timestamp_utc": (exit_quote or latest_quote or {}).get("quote_snapshot_timestamp_utc"),
         "quote_snapshot_age_min": quote_age_min,
+        "quote_sequence_points": len(quote_rows),
+        "exit_evaluation_mode": "sequence_first_event",
     }
 
 
@@ -362,13 +497,21 @@ def monitor_row(
     *,
     generated_dt: datetime,
 ) -> Dict[str, Any]:
-    quote = resolve_quote(plan, quote_index, snapshot_index)
-    exit_info = classify_exit(plan, quote, generated_dt=generated_dt)
+    quotes = resolve_quote_sequence(plan, quote_index, snapshot_index, generated_dt=generated_dt)
+    exit_info = classify_exit(plan, quotes, generated_dt=generated_dt)
+    metadata = plan_metadata(plan)
     return {
         "plan_key": plan.get("plan_key"),
         "timestamp_utc": plan.get("timestamp_utc"),
-        "strategy": plan.get("strategy"),
+        "strategy": metadata.get("strategy"),
+        "promotion_class": metadata.get("promotion_class"),
+        "entry_policy": metadata.get("entry_policy"),
+        "evidence_lane": metadata.get("evidence_lane"),
+        "requires_exit_proof": metadata.get("requires_exit_proof"),
+        "hold_to_settlement_allowed": metadata.get("hold_to_settlement_allowed"),
+        "never_hold_to_settlement": metadata.get("never_hold_to_settlement"),
         "permission": plan.get("permission"),
+        "thermal_core_label": plan.get("thermal_core_label"),
         "icao": str(plan.get("icao") or "").upper(),
         "city": plan.get("city"),
         "local_date": plan.get("local_date"),
@@ -382,6 +525,7 @@ def monitor_row(
         "stake_usd": safe_float(plan.get("stake_usd")),
         "simulated_shares": safe_float(plan.get("simulated_shares")),
         "exit_rule": plan.get("exit_rule"),
+        "yes_token_id": plan_token(plan),
         "polymarket_url": plan.get("polymarket_url"),
         **exit_info,
     }
@@ -408,15 +552,19 @@ def build_payload(
         snapshots = build_quote_snapshots(corridor_rows, generated_at_utc=generated)
         topology_snapshots = build_topology_quote_snapshots(topology_rows, generated_at_utc=generated)
         snapshots_appended = append_jsonl(quote_snapshots_jsonl, snapshots + topology_snapshots)
-    snapshot_rows = read_jsonl(quote_snapshots_jsonl)
     quote_index = build_quote_index(corridor_rows)
-    snapshot_index = build_snapshot_index(snapshot_rows)
+    wanted_keys = {normalized_key(plan) for plan in plans}
+    wanted_keys = {key for key in wanted_keys if all(key)}
+    snapshot_index, snapshot_rows_count = build_snapshot_index_from_jsonl(
+        quote_snapshots_jsonl,
+        wanted_keys=wanted_keys,
+    )
     rows = [monitor_row(plan, quote_index, snapshot_index, generated_dt=generated_dt) for plan in plans]
     summary = summarize(
         rows,
         corridor_rows,
         snapshots_appended=snapshots_appended,
-        snapshot_rows=len(snapshot_rows),
+        snapshot_rows=snapshot_rows_count,
         topology_quote_rows=sum(len(row.get("child_markets") or []) for row in topology_rows),
     )
     return {
@@ -445,6 +593,7 @@ def summarize(
 ) -> Dict[str, Any]:
     by_status = Counter(str(row.get("exit_status") or "unknown") for row in rows)
     by_strategy = Counter(str(row.get("strategy") or "unknown") for row in rows)
+    by_promotion_class = Counter(str(row.get("promotion_class") or "unknown") for row in rows)
     closed = [row for row in rows if row.get("is_closed")]
     winners = [row for row in closed if safe_float(row.get("paper_pnl_usd"), 0.0) and (safe_float(row.get("paper_pnl_usd")) or 0.0) > 0]
     losers = [row for row in closed if safe_float(row.get("paper_pnl_usd"), 0.0) is not None and (safe_float(row.get("paper_pnl_usd")) or 0.0) <= 0]
@@ -458,6 +607,7 @@ def summarize(
         "paper_pnl_usd": round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in closed), 4),
         "by_exit_status": dict(by_status),
         "by_strategy": dict(by_strategy),
+        "by_promotion_class": dict(by_promotion_class),
         "corridor_yes_quote_rows": sum(1 for row in corridor_rows if str(row.get("side") or "").strip().upper() == "YES"),
         "quote_snapshot_rows": snapshot_rows,
         "quote_snapshots_appended": snapshots_appended,
@@ -485,6 +635,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Closed win rate: **{summary.get('win_rate_closed')}**",
         f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
         f"- By exit status: `{summary.get('by_exit_status')}`",
+        f"- By promotion class: `{summary.get('by_promotion_class')}`",
         f"- Quote matches: current={summary.get('current_corridor_matches')} snapshot={summary.get('quote_snapshot_matches')} missing={summary.get('missing_quote_rows')}",
         f"- Quote journal rows/appended: **{summary.get('quote_snapshot_rows')} / {summary.get('quote_snapshots_appended')}**",
         "",
@@ -517,6 +668,10 @@ def persist_payload(
         [
             "exit_status",
             "strategy",
+            "promotion_class",
+            "entry_policy",
+            "evidence_lane",
+            "thermal_core_label",
             "icao",
             "city",
             "local_date",
@@ -534,6 +689,9 @@ def persist_payload(
             "quote_match_source",
             "quote_snapshot_timestamp_utc",
             "quote_snapshot_age_min",
+            "quote_sequence_points",
+            "exit_evaluation_mode",
+            "yes_token_id",
         ],
     )
 
