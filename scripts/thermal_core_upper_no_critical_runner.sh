@@ -32,6 +32,8 @@ export POLYMETEO_LIVE_TRADING_ENABLED=false
 export POLYMETEO_LIVE_ALLOW_RESEARCH_MICRO_PROBE=false
 export POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO=true
 export POLYMETEO_UPPER_NO_EARLY_ALERTS_ENABLED="${POLYMETEO_UPPER_NO_EARLY_ALERTS_ENABLED:-0}"
+export POLYMETEO_UPPER_NO_CRITICAL_RUN_CANDIDATE_GENERATOR="${POLYMETEO_UPPER_NO_CRITICAL_ALLOW_CANDIDATE_GENERATOR:-0}"
+export POLYMETEO_UPPER_NO_CRITICAL_RUN_LEGACY_EARLY="${POLYMETEO_UPPER_NO_CRITICAL_ALLOW_LEGACY_EARLY:-0}"
 
 interval="${POLYMETEO_UPPER_NO_CRITICAL_INTERVAL_SEC:-60}"
 step_timeout="${POLYMETEO_UPPER_NO_CRITICAL_STEP_TIMEOUT_SEC:-180}"
@@ -49,12 +51,12 @@ run_step() {
   started_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   echo "$started_at upper_no_critical_step_start $script_path timeout_sec=$step_timeout"
   if command -v timeout >/dev/null 2>&1; then
-    if ! timeout "$step_timeout" "$python_bin" "$script_path"; then
+    if ! timeout "$step_timeout" "$python_bin" "$script_path" 9>&-; then
       echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') upper_no_critical_step_timeout_or_failed $script_path"
       return 1
     fi
   else
-    if ! "$python_bin" "$script_path"; then
+    if ! "$python_bin" "$script_path" 9>&-; then
       echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') upper_no_critical_step_failed $script_path"
       return 1
     fi
@@ -152,8 +154,16 @@ while true; do
     run_step scripts/polymarket_weather_topology_watchdog.py || true
     run_step scripts/source_thermal_movement_audit.py || true
     run_step scripts/source_response_integrity_audit.py || true
-    run_step scripts/thermal_core_candidate_generator.py || true
-    run_step scripts/thermal_core_upper_no_early_executor.py || true
+    if [[ "$POLYMETEO_UPPER_NO_CRITICAL_RUN_CANDIDATE_GENERATOR" == "1" ]]; then
+      run_step scripts/thermal_core_candidate_generator.py || true
+    else
+      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') upper_no_critical_candidate_generator_skipped"
+    fi
+    if [[ "$POLYMETEO_UPPER_NO_CRITICAL_RUN_LEGACY_EARLY" == "1" ]]; then
+      run_step scripts/thermal_core_upper_no_early_executor.py || true
+    else
+      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') upper_no_critical_legacy_early_executor_skipped"
+    fi
     run_step scripts/thermal_core_quote_enricher.py || true
     run_step scripts/thermal_core_live_review.py || true
     run_step scripts/thermal_core_active_window_audit.py || true
@@ -178,5 +188,5 @@ while true; do
     write_status || true
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_upper_no_critical_cycle_done"
   } >> "$log_path" 2>&1
-  sleep "$interval"
+  sleep "$interval" 9>&-
 done
