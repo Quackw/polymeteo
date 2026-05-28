@@ -69,6 +69,7 @@ while true; do
     run_py scripts/polymarket_weather_topology_watchdog.py
     run_py scripts/polymarket_connection_hub.py
     run_py scripts/source_response_integrity_audit.py
+    run_py scripts/source_registry_status.py
     run_py scripts/source_thermal_movement_audit.py
     if [[ "$POLYMETEO_THERMAL_CORE_RUN_CANDIDATE_GENERATOR" == "1" ]]; then
       run_py scripts/thermal_core_candidate_generator.py
