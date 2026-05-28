@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import defaultdict
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
@@ -29,7 +30,6 @@ from project_thermal_core import (  # noqa: E402
     market_bucket_for_c,
     parse_utc,
     read_json,
-    read_jsonl,
     safe_float,
 )
 
@@ -38,6 +38,7 @@ OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_genera
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generator.md"
 SOURCE_THERMAL_MOVEMENT_JSON = BASE_DIR / "reports" / "analysis" / "source_thermal_movement_audit.json"
 DEFAULT_MAX_ROWS_PER_CLASS = 16
+DEFAULT_MAX_FEATURE_LOG_ROWS = 12000
 PRE_PEAK_STALL_MIN_LOCAL_HOUR = 10.5
 PRE_PEAK_STALL_MAX_WARM30_C_H = 0.8
 PRE_PEAK_STALL_MAX_WARM60_C_H = 1.1
@@ -69,6 +70,28 @@ def now_utc() -> str:
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def read_recent_jsonl(path: Path, *, max_rows: int = DEFAULT_MAX_FEATURE_LOG_ROWS) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    lines: Iterable[str]
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            lines = deque(handle, maxlen=max_rows)
+    except OSError:
+        return []
+    rows: list[dict[str, Any]] = []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict):
+            rows.append(payload)
+    return rows
 
 
 def current_market_local_date(icao: str, *, current: Optional[datetime] = None) -> Optional[str]:
@@ -925,10 +948,11 @@ def build_payload(
     source_thermal_json: Path = SOURCE_THERMAL_MOVEMENT_JSON,
     max_rows_per_class: int = DEFAULT_MAX_ROWS_PER_CLASS,
     current: Optional[datetime] = None,
+    max_feature_log_rows: int = DEFAULT_MAX_FEATURE_LOG_ROWS,
 ) -> Dict[str, Any]:
     current_dt = current or datetime.now(timezone.utc)
     rows = build_candidates(
-        feature_rows=read_jsonl(feature_log_jsonl),
+        feature_rows=read_recent_jsonl(feature_log_jsonl, max_rows=max_feature_log_rows),
         day_state_json=day_state_json,
         current=current_dt,
         max_rows_per_class=max_rows_per_class,
@@ -957,6 +981,7 @@ def build_payload(
         "schema_version": 1,
         "config": {
             "max_rows_per_class": max_rows_per_class,
+            "max_feature_log_rows": max_feature_log_rows,
         },
         "source_paths": {
             "feature_log": str(feature_log_jsonl),
@@ -976,12 +1001,14 @@ def run_thermal_core_candidate_generator(
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     max_rows_per_class: int = DEFAULT_MAX_ROWS_PER_CLASS,
+    max_feature_log_rows: int = DEFAULT_MAX_FEATURE_LOG_ROWS,
 ) -> Dict[str, Any]:
     payload = build_payload(
         feature_log_jsonl=feature_log_jsonl,
         day_state_json=day_state_json,
         source_thermal_json=source_thermal_json,
         max_rows_per_class=max_rows_per_class,
+        max_feature_log_rows=max_feature_log_rows,
     )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
