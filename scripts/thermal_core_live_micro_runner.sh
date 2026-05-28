@@ -90,6 +90,7 @@ while true; do
     run_py scripts/thermal_core_strategy_router.py
     run_py scripts/thermal_core_city_profile_audit.py
     run_py scripts/city_passport_matrix.py
+    run_py scripts/city_upgrade_path.py
     run_py scripts/thermal_core_market_lag_detector.py
     run_py scripts/thermal_core_bucket_flip_watch.py
     run_py scripts/thermal_core_bucket_flip_strategy_simulator.py
