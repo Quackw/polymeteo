@@ -35,7 +35,7 @@ from project_config import (  # noqa: E402
     TRADING_TELEGRAM_CHAT_ID,
 )
 from project_paths import BASE_DIR, DATA_DIR, RUNTIME_DIR  # noqa: E402
-from project_runtime import telegram_outbound_enabled  # noqa: E402
+from project_runtime import project_alerts_enabled, telegram_outbound_enabled  # noqa: E402
 from core.time_oracle import TimeOracle  # noqa: E402
 
 
@@ -1682,6 +1682,9 @@ def _send_telegram(message: str, *, token: str, chat_id: str, dry_run: bool) -> 
         return True
     if not telegram_outbound_enabled():
         _log_manual_silent("telegram_suppressed outbound_disabled")
+        return False
+    if not project_alerts_enabled():
+        _log_manual_silent("telegram_suppressed alerts_disabled")
         return False
     if any(pattern in str(message or "") for pattern in LEGACY_TELEGRAM_SPAM_PATTERNS):
         _log_manual_silent("telegram_suppressed legacy_alert_spam")

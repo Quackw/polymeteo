@@ -24,6 +24,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
+from project_runtime import project_alerts_enabled  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -270,6 +271,8 @@ def early_order_from_row(row: Mapping[str, Any], *, generated_at_utc: str) -> Di
         "thermal_core_actual_temp_age_min": row.get("thermal_core_actual_temp_age_min"),
         "thermal_core_warm_rate_60m_c_h": row.get("thermal_core_warm_rate_60m_c_h"),
         "thermal_core_expected_remaining_gain_c": row.get("thermal_core_expected_remaining_gain_c"),
+        "yes_token_id": row.get("yes_token_id"),
+        "condition_id": row.get("condition_id"),
         "polymarket_url": row.get("polymarket_url"),
         "early_signal_signature": signal_signature(row, price),
         "source": "thermal_core_printed_bucket_early_executor",
@@ -330,8 +333,15 @@ def build_payload(
     telegram_notifier: Optional[TelegramNotifier] = None,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
-    enabled = bool_env("POLYMETEO_PRINTED_BUCKET_EARLY_ALERTS_ENABLED", True) if alerts_enabled is None else alerts_enabled
+    enabled = (
+        project_alerts_enabled()
+        and bool_env("POLYMETEO_PRINTED_BUCKET_EARLY_ALERTS_ENABLED", True)
+        if alerts_enabled is None
+        else alerts_enabled
+    )
     max_per_run = int_env("POLYMETEO_PRINTED_BUCKET_EARLY_MAX_ALERTS_PER_RUN", max_alerts)
+    if not enabled:
+        max_per_run = 0
     payload = read_json(input_json, {})
     audit_payload = read_json(source_audit_json, {})
     audits = audit_by_icao(audit_payload if isinstance(audit_payload, Mapping) else {})

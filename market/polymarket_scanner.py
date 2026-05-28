@@ -15,7 +15,7 @@ from datetime import datetime
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 from project_paths import data_file
-from project_runtime import fetch_text, send_telegram
+from project_runtime import fetch_text, project_alerts_enabled, send_telegram
 
 # База городов: Polymarket slug → ICAO станция
 CITY_TO_ICAO = {
@@ -67,6 +67,8 @@ def fetch(url, timeout=15):
     )
 
 def send_tg(msg):
+    if not project_alerts_enabled():
+        return
     send_telegram(msg, chat_id=TELEGRAM_CHAT_ID, source="ScannerTG")
 
 def get_current_temp_metar(icao):
