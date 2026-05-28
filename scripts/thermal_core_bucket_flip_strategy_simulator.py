@@ -31,6 +31,7 @@ INPUT_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_watch.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.csv"
+SCOREBOARD_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_scoreboard.json"
 PLANS_JSONL = data_file("thermal_core_bucket_flip_strategy_plans.jsonl")
 SIGNAL_JOURNAL_JSONL = data_file("thermal_core_bucket_flip_signal_journal.jsonl")
 MISSED_ENTRY_JOURNAL_JSONL = data_file("thermal_core_bucket_flip_missed_entry_journal.jsonl")
@@ -39,7 +40,12 @@ DEFAULT_STAKE_USD = 1.0
 MIN_ENTRY_PRICE = 0.01
 MAX_YES_ENTRY_PRICE = 0.85
 MIN_UPPER_YES_PRICE = 0.08
+MIN_UPPER_NO_SPLIT_ENTRY_PRICE = 0.10
+UPPER_NO_COMPRESSION_MAX_ENTRY_PRICE = 0.35
+UPPER_NO_REVERSAL_MAX_ENTRY_PRICE = 0.80
 MAX_HOLD_MINUTES = 90
+UPPER_NO_COMPRESSION_MAX_HOLD_MINUTES = 45
+UPPER_NO_REVERSAL_MAX_HOLD_MINUTES = 60
 PLAN_SLOT_MINUTES = 15
 PRICE_BAND = 0.025
 
@@ -246,18 +252,31 @@ def no_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[s
     bucket = bucket_from_label(row.get("upper_bucket_label"))
     if upper_yes is None or upper_no is None or bucket is None:
         return None
-    if upper_yes < MIN_UPPER_YES_PRICE or upper_no < MIN_ENTRY_PRICE:
+    if upper_yes < MIN_UPPER_YES_PRICE or upper_no < MIN_UPPER_NO_SPLIT_ENTRY_PRICE or upper_no > UPPER_NO_REVERSAL_MAX_ENTRY_PRICE:
         return None
-    target = min(0.99, max(upper_no + 0.12, 1.0 - min(0.01, upper_yes * 0.25)))
-    stop = max(0.01, upper_no - 0.15)
+    if upper_no <= UPPER_NO_COMPRESSION_MAX_ENTRY_PRICE:
+        strategy = "bucket_flip_upper_NO_compression"
+        promotion_class = "bucket_flip_upper_no_compression"
+        entry_policy = "thermal_core_upper_neighbor_no_compression_repricing"
+        max_hold_minutes = UPPER_NO_COMPRESSION_MAX_HOLD_MINUTES
+        target = min(0.99, upper_no + 0.18)
+        stop = max(0.01, upper_no - 0.08)
+    else:
+        strategy = "bucket_flip_upper_NO_reversal"
+        promotion_class = "bucket_flip_upper_no_reversal"
+        entry_policy = "thermal_core_upper_neighbor_no_reversal_repricing"
+        max_hold_minutes = UPPER_NO_REVERSAL_MAX_HOLD_MINUTES
+        target = min(0.99, upper_no + 0.22)
+        stop = max(0.01, upper_no - 0.12)
     shares = DEFAULT_STAKE_USD / upper_no
-    strategy = "bucket_flip_upper_NO"
     return {
         "plan_key": plan_key(row, strategy=strategy, side="NO", bucket=bucket, entry_price=upper_no, generated_at_utc=generated_at_utc),
         "timestamp_utc": generated_at_utc,
         "strategy": strategy,
-        "promotion_class": "bucket_flip_upper_no",
-        "entry_policy": "thermal_core_locked_upper_neighbor_no_repricing",
+        "strategy_family": "bucket_flip_upper_NO",
+        "upper_no_band": "compression" if strategy.endswith("_compression") else "reversal",
+        "promotion_class": promotion_class,
+        "entry_policy": entry_policy,
         "evidence_lane": "bucket_flip_exit_monitor",
         "permission": "paper_bucket_flip_upper_no_entry",
         "icao": str(row.get("icao") or "").upper(),
@@ -270,7 +289,7 @@ def no_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[s
         "entry_price": round(upper_no, 4),
         "target_exit_price": round(target, 4),
         "stop_price": round(stop, 4),
-        "max_hold_minutes": MAX_HOLD_MINUTES,
+        "max_hold_minutes": max_hold_minutes,
         "stake_usd": DEFAULT_STAKE_USD,
         "simulated_shares": round(shares, 6),
         "exit_rule": "target_stop_timeout",
@@ -292,6 +311,61 @@ def build_plans(rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> 
             if plan:
                 plans.append(plan)
     return plans
+
+
+def city_strategy_key(row: Mapping[str, Any]) -> str:
+    icao = str(row.get("icao") or "").upper()
+    city = str(row.get("city") or icao or "unknown")
+    city_part = f"{city}/{icao}" if icao and icao not in city else city
+    return f"{city_part}|{row.get('strategy') or 'unknown'}"
+
+
+def quarantine_index(scoreboard_payload: Mapping[str, Any]) -> dict[str, set[str]]:
+    output = {"strategy": set(), "city_strategy": set()}
+    rows = scoreboard_payload.get("quarantine_rows")
+    if not isinstance(rows, list):
+        return output
+    for row in rows:
+        if not isinstance(row, Mapping) or row.get("status") != "paper_only_quarantine":
+            continue
+        scope = str(row.get("scope") or "")
+        key = str(row.get("key") or "")
+        if scope in output and key:
+            output[scope].add(key)
+    return output
+
+
+def quarantine_reason(plan: Mapping[str, Any], gates: Mapping[str, set[str]]) -> str:
+    strategy = str(plan.get("strategy") or "")
+    csk = city_strategy_key(plan)
+    if strategy in gates.get("strategy", set()):
+        return f"paper_only_quarantine:strategy:{strategy}"
+    if csk in gates.get("city_strategy", set()):
+        return f"paper_only_quarantine:city_strategy:{csk}"
+    return ""
+
+
+def blocked_plan_to_missed_row(plan: Mapping[str, Any], *, reason: str) -> Dict[str, Any]:
+    return {
+        "missed_entry_key": str(plan.get("plan_key") or ""),
+        "timestamp_utc": plan.get("timestamp_utc"),
+        "action": plan.get("source_action"),
+        "strategy": plan.get("strategy"),
+        "strategy_family": plan.get("strategy_family") or plan.get("strategy"),
+        "upper_no_band": plan.get("upper_no_band"),
+        "missed_reason": reason,
+        "icao": str(plan.get("icao") or "").upper(),
+        "city": plan.get("city"),
+        "region": plan.get("region") or region_for_icao(plan.get("icao")),
+        "local_date": plan.get("local_date"),
+        "side": plan.get("side"),
+        "bucket_c": plan.get("bucket_c"),
+        "market_unit": plan.get("market_unit"),
+        "entry_price": plan.get("entry_price"),
+        "target_exit_price": plan.get("target_exit_price"),
+        "stop_price": plan.get("stop_price"),
+        "source": "thermal_core_bucket_flip_strategy_simulator_quarantine_gate",
+    }
 
 
 def missed_entry_key(row: Mapping[str, Any], *, generated_at_utc: str, side: str, bucket: Optional[int], entry_price: Optional[float]) -> str:
@@ -347,7 +421,14 @@ def build_missed_entry_rows(rows: Sequence[Mapping[str, Any]], *, generated_at_u
             upper_yes = safe_float(row.get("upper_yes"))
             upper_no = safe_float(row.get("upper_no"), 1.0 - upper_yes if upper_yes is not None else None)
             bucket = bucket_from_label(row.get("upper_bucket_label"))
-            if upper_no is not None and bucket is not None and upper_no < MIN_ENTRY_PRICE:
+            missed_reason = ""
+            if upper_yes is not None and upper_yes < MIN_UPPER_YES_PRICE:
+                missed_reason = f"upper_yes_below_min:{upper_yes:.4f}<{MIN_UPPER_YES_PRICE:.4f}"
+            elif upper_no is not None and upper_no < MIN_UPPER_NO_SPLIT_ENTRY_PRICE:
+                missed_reason = f"upper_no_below_split_floor:{upper_no:.4f}<{MIN_UPPER_NO_SPLIT_ENTRY_PRICE:.4f}"
+            elif upper_no is not None and upper_no > UPPER_NO_REVERSAL_MAX_ENTRY_PRICE:
+                missed_reason = f"upper_no_above_reversal_ceiling:{upper_no:.4f}>{UPPER_NO_REVERSAL_MAX_ENTRY_PRICE:.4f}"
+            if upper_no is not None and bucket is not None and missed_reason:
                 output.append(
                     {
                         "missed_entry_key": missed_entry_key(
@@ -360,7 +441,8 @@ def build_missed_entry_rows(rows: Sequence[Mapping[str, Any]], *, generated_at_u
                         "timestamp_utc": generated_at_utc,
                         "action": action,
                         "strategy": "bucket_flip_upper_NO",
-                        "missed_reason": f"entry_price_below_min:{upper_no:.4f}<{MIN_ENTRY_PRICE:.4f}",
+                        "strategy_family": "bucket_flip_upper_NO",
+                        "missed_reason": missed_reason,
                         "icao": str(row.get("icao") or "").upper(),
                         "city": row.get("city"),
                         "region": row.get("region") or region_for_icao(row.get("icao")),
@@ -397,15 +479,25 @@ def build_payload(
     plans_jsonl: Path = PLANS_JSONL,
     signal_journal_jsonl: Path = SIGNAL_JOURNAL_JSONL,
     missed_entry_journal_jsonl: Path = MISSED_ENTRY_JOURNAL_JSONL,
+    scoreboard_json: Path = SCOREBOARD_JSON,
     generated_at_utc: Optional[str] = None,
     append_enabled: bool = True,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
     source = read_json(input_json, {})
     source_rows = rows_from_payload(source if isinstance(source, Mapping) else {})
+    scoreboard_payload = read_json(scoreboard_json, {})
+    gates = quarantine_index(scoreboard_payload if isinstance(scoreboard_payload, Mapping) else {})
     signal_rows = build_signal_journal_rows(source_rows, generated_at_utc=generated)
-    plans = build_plans(source_rows, generated_at_utc=generated)
-    missed_entry_rows = build_missed_entry_rows(source_rows, generated_at_utc=generated)
+    candidate_plans = build_plans(source_rows, generated_at_utc=generated)
+    blocked_plans = [
+        blocked_plan_to_missed_row(plan, reason=reason)
+        for plan in candidate_plans
+        for reason in [quarantine_reason(plan, gates)]
+        if reason
+    ]
+    plans = [plan for plan in candidate_plans if not quarantine_reason(plan, gates)]
+    missed_entry_rows = build_missed_entry_rows(source_rows, generated_at_utc=generated) + blocked_plans
     existing_plan_keys = existing_keys(plans_jsonl)
     existing_signal_keys = existing_keys(signal_journal_jsonl)
     existing_missed_keys = existing_keys(missed_entry_journal_jsonl)
@@ -428,10 +520,12 @@ def build_payload(
             "plans_jsonl": str(plans_jsonl),
             "signal_journal_jsonl": str(signal_journal_jsonl),
             "missed_entry_journal_jsonl": str(missed_entry_journal_jsonl),
+            "strategy_scoreboard_json": str(scoreboard_json),
         },
         "summary": {
             "watch_rows": len(source_rows),
-            "candidate_plans_this_run": len(plans),
+            "candidate_plans_this_run": len(candidate_plans),
+            "quarantine_blocked_plans_this_run": len(blocked_plans),
             "missed_entries_this_run": len(missed_entry_rows),
             "new_plans_appended": plans_appended,
             "new_signal_rows_appended": signals_appended,
@@ -440,6 +534,7 @@ def build_payload(
             "total_missed_entries": len(all_missed),
             "missed_by_strategy": counter_dict(all_missed, "strategy"),
             "missed_by_region": counter_dict(all_missed, "region"),
+            "active_quarantine_gates": {key: sorted(values) for key, values in gates.items() if values},
             "by_strategy": history_summary.get("by_strategy"),
             "by_region": history_summary.get("by_region"),
             "asia_plans": history_summary.get("asia_plans"),
@@ -466,6 +561,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- Watch rows: **{summary.get('watch_rows')}**",
         f"- Candidate plans this run: **{summary.get('candidate_plans_this_run')}**",
+        f"- Quarantine-blocked plans this run: **{summary.get('quarantine_blocked_plans_this_run')}**",
         f"- Missed entries this run: **{summary.get('missed_entries_this_run')}**",
         f"- New plans appended: **{summary.get('new_plans_appended')}**",
         f"- New missed entries appended: **{summary.get('new_missed_entries_appended')}**",
@@ -474,16 +570,20 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By strategy: `{summary.get('by_strategy')}`",
         f"- By region: `{summary.get('by_region')}`",
         f"- Missed by strategy: `{summary.get('missed_by_strategy')}`",
+        f"- Active quarantine gates: `{summary.get('active_quarantine_gates')}`",
         f"- Asia plans: **{summary.get('asia_plans')}** `{summary.get('asia_by_strategy')}`",
+        "",
+        "Upper NO split: `compression` when NO entry is 0.10-0.35, `reversal` when NO entry is 0.35-0.80. Thinner or more expensive NO rows are journaled as missed entries.",
         "",
         "## New Plans",
         "",
-        "| Strategy | Region | City | Side | Bucket | Entry | Target | Stop | Max hold |",
-        "|---|---|---|---|---:|---:|---:|---:|---:|",
+        "| Strategy | Family | Region | City | Side | Bucket | Entry | Target | Stop | Max hold |",
+        "|---|---|---|---|---|---:|---:|---:|---:|---:|",
     ]
     for row in payload.get("rows") or []:
         lines.append(
-            f"| {row.get('strategy')} | {row.get('region')} | {row.get('city')}/{row.get('icao')} | {row.get('side')} | "
+            f"| {row.get('strategy')} | {row.get('strategy_family') or row.get('strategy')} | "
+            f"{row.get('region')} | {row.get('city')}/{row.get('icao')} | {row.get('side')} | "
             f"{row.get('bucket_c')} {row.get('market_unit') or ''} | {row.get('entry_price')} | "
             f"{row.get('target_exit_price')} | {row.get('stop_price')} | {row.get('max_hold_minutes')} |"
         )
@@ -509,13 +609,14 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             "",
             "## Recent Plan History",
             "",
-            "| Timestamp | Strategy | Region | City | Side | Bucket | Entry | Target | Stop |",
-            "|---|---|---|---|---|---:|---:|---:|---:|",
+            "| Timestamp | Strategy | Family | Region | City | Side | Bucket | Entry | Target | Stop |",
+            "|---|---|---|---|---|---|---:|---:|---:|---:|",
         ]
     )
     for row in recent:
         lines.append(
-            f"| {row.get('timestamp_utc')} | {row.get('strategy')} | {row.get('region') or region_for_icao(row.get('icao'))} | "
+            f"| {row.get('timestamp_utc')} | {row.get('strategy')} | {row.get('strategy_family') or row.get('strategy')} | "
+            f"{row.get('region') or region_for_icao(row.get('icao'))} | "
             f"{row.get('city')}/{row.get('icao')} | {row.get('side')} | {row.get('bucket_c')} {row.get('market_unit') or ''} | "
             f"{row.get('entry_price')} | {row.get('target_exit_price')} | {row.get('stop_price')} |"
         )
@@ -528,6 +629,7 @@ def run_thermal_core_bucket_flip_strategy_simulator(
     plans_jsonl: Path = PLANS_JSONL,
     signal_journal_jsonl: Path = SIGNAL_JOURNAL_JSONL,
     missed_entry_journal_jsonl: Path = MISSED_ENTRY_JOURNAL_JSONL,
+    scoreboard_json: Path = SCOREBOARD_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -537,6 +639,7 @@ def run_thermal_core_bucket_flip_strategy_simulator(
         plans_jsonl=plans_jsonl,
         signal_journal_jsonl=signal_journal_jsonl,
         missed_entry_journal_jsonl=missed_entry_journal_jsonl,
+        scoreboard_json=scoreboard_json,
     )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
@@ -546,6 +649,8 @@ def run_thermal_core_bucket_flip_strategy_simulator(
         payload.get("rows") if isinstance(payload.get("rows"), list) else [],
         [
             "strategy",
+            "strategy_family",
+            "upper_no_band",
             "region",
             "icao",
             "city",

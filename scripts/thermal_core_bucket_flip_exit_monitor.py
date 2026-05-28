@@ -318,6 +318,8 @@ def monitor_row(plan: Mapping[str, Any], snapshot_index: Mapping[tuple[str, str,
         "plan_key": plan.get("plan_key"),
         "timestamp_utc": plan.get("timestamp_utc"),
         "strategy": plan.get("strategy"),
+        "strategy_family": plan.get("strategy_family") or plan.get("strategy"),
+        "upper_no_band": plan.get("upper_no_band"),
         "region": plan.get("region") or region_for_icao(plan.get("icao")),
         "promotion_class": plan.get("promotion_class"),
         "entry_policy": plan.get("entry_policy"),
@@ -355,6 +357,7 @@ def summarize(rows: Sequence[Mapping[str, Any]], *, snapshots_appended: int, sna
         "paper_pnl_usd": round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in closed), 4),
         "by_exit_status": dict(by_status),
         "by_strategy": dict(by_strategy),
+        "performance_by_strategy_family": grouped_performance(rows, "strategy_family"),
         "performance_by_strategy": grouped_performance(rows, "strategy"),
         "performance_by_region": grouped_performance(rows, "region"),
         "performance_by_city": city_performance(rows),
@@ -430,11 +433,27 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By strategy: `{summary.get('by_strategy')}`",
         f"- Asia: `{summary.get('asia')}`",
         "",
+        "## Family Performance",
+        "",
+        "| Family | Plans | Closed | Pending | W/L | Win rate | PnL |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name, row in (summary.get("performance_by_strategy_family") or {}).items():
+        win_rate = row.get("win_rate_closed")
+        lines.append(
+            f"| {name} | {row.get('plans')} | {row.get('closed')} | {row.get('pending')} | "
+            f"{row.get('wins')}/{row.get('losses_or_flat')} | "
+            f"{'n/a' if win_rate is None else round(float(win_rate) * 100, 1)}% | {row.get('paper_pnl_usd')} |"
+        )
+    lines.extend(
+        [
+        "",
         "## Strategy Performance",
         "",
         "| Strategy | Plans | Closed | Pending | W/L | Win rate | PnL |",
         "|---|---:|---:|---:|---:|---:|---:|",
-    ]
+        ]
+    )
     for name, row in (summary.get("performance_by_strategy") or {}).items():
         win_rate = row.get("win_rate_closed")
         lines.append(
@@ -516,6 +535,8 @@ def run_thermal_core_bucket_flip_exit_monitor(
         [
             "exit_status",
             "strategy",
+            "strategy_family",
+            "upper_no_band",
             "region",
             "icao",
             "city",
