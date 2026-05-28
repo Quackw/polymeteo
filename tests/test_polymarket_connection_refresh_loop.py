@@ -29,17 +29,33 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
             }
         }
 
+    def bucket_flip_watch_runner() -> dict:
+        calls.append("bucket_flip_watch")
+        return {"summary": {"actionable_watch_rows": 1}}
+
+    def bucket_flip_simulator_runner() -> dict:
+        calls.append("bucket_flip_simulator")
+        return {"summary": {"new_plans_appended": 1}}
+
+    def bucket_flip_exit_runner() -> dict:
+        calls.append("bucket_flip_exit")
+        return {"summary": {"plans": 1}}
+
     payload = run_cycle(
         topology_runner=topology_runner,
         hub_runner=hub_runner,
+        bucket_flip_watch_runner=bucket_flip_watch_runner,
+        bucket_flip_simulator_runner=bucket_flip_simulator_runner,
+        bucket_flip_exit_runner=bucket_flip_exit_runner,
         output_json=tmp_path / "loop.json",
         output_md=tmp_path / "loop.md",
         log_path=tmp_path / "loop.log",
     )
 
-    assert calls == ["topology", "hub"]
+    assert calls == ["topology", "hub", "bucket_flip_watch", "bucket_flip_simulator", "bucket_flip_exit"]
     assert payload["status"] == "ok"
     assert payload["hub_health"]["quote_rows"] == 4
+    assert payload["bucket_flip_status"] == "ok"
     assert (tmp_path / "loop.json").exists()
     assert (tmp_path / "loop.md").exists()
     assert (tmp_path / "loop.log").exists()
@@ -68,6 +84,7 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
     payload = run_cycle(
         topology_runner=topology_runner,
         hub_runner=hub_runner,
+        include_bucket_flip=False,
         output_json=tmp_path / "loop.json",
         output_md=tmp_path / "loop.md",
         log_path=tmp_path / "loop.log",
@@ -77,3 +94,4 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
     assert payload["status"] == "degraded"
     assert payload["topology_status"] == "failed"
     assert payload["hub_health"]["last_good_cache_used"] is True
+    assert payload["bucket_flip_status"] == "skipped"
