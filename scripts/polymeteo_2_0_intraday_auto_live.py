@@ -95,6 +95,7 @@ def default_steps() -> list[Step]:
     from scripts.thermal_core_live_corridor import run_thermal_core_live_corridor
     from scripts.thermal_core_live_review import run_thermal_core_live_review
     from scripts.thermal_core_market_lag_detector import run_thermal_core_market_lag_detector
+    from scripts.thermal_core_missed_repricing_journal import run_thermal_core_missed_repricing_journal
     from scripts.thermal_core_near_deal_alert_watcher import run_thermal_core_near_deal_alert_watcher
     from scripts.thermal_core_near_deal_watch import run_thermal_core_near_deal_watch
     from scripts.thermal_core_paper_order_closeout import run_thermal_core_paper_order_closeout
@@ -133,6 +134,7 @@ def default_steps() -> list[Step]:
         Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
         Step("thermal_core_bucket_flip_watch", run_thermal_core_bucket_flip_watch),
         Step("thermal_core_bucket_flip_strategy_simulator", run_thermal_core_bucket_flip_strategy_simulator),
+        Step("thermal_core_missed_repricing_journal", run_thermal_core_missed_repricing_journal),
         Step("thermal_core_bucket_flip_exit_monitor", run_thermal_core_bucket_flip_exit_monitor),
         Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
         Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
@@ -225,6 +227,7 @@ def live_loop_steps() -> list[Step]:
     from scripts.thermal_core_live_corridor import run_thermal_core_live_corridor
     from scripts.thermal_core_live_review import run_thermal_core_live_review
     from scripts.thermal_core_market_lag_detector import run_thermal_core_market_lag_detector
+    from scripts.thermal_core_missed_repricing_journal import run_thermal_core_missed_repricing_journal
     from scripts.thermal_core_near_deal_alert_watcher import run_thermal_core_near_deal_alert_watcher
     from scripts.thermal_core_near_deal_watch import run_thermal_core_near_deal_watch
     from scripts.thermal_core_paper_order_closeout import run_thermal_core_paper_order_closeout
@@ -260,6 +263,7 @@ def live_loop_steps() -> list[Step]:
         Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
         Step("thermal_core_bucket_flip_watch", run_thermal_core_bucket_flip_watch),
         Step("thermal_core_bucket_flip_strategy_simulator", run_thermal_core_bucket_flip_strategy_simulator),
+        Step("thermal_core_missed_repricing_journal", run_thermal_core_missed_repricing_journal),
         Step("thermal_core_bucket_flip_exit_monitor", run_thermal_core_bucket_flip_exit_monitor),
         Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
         Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),

@@ -33,6 +33,7 @@ from scripts.thermal_core_bucket_flip_missed_opportunity_audit import run_therma
 from scripts.thermal_core_bucket_flip_strategy_simulator import run_thermal_core_bucket_flip_strategy_simulator  # noqa: E402
 from scripts.thermal_core_bucket_flip_watch import run_thermal_core_bucket_flip_watch  # noqa: E402
 from scripts.thermal_core_city_group_review import run_thermal_core_city_group_review  # noqa: E402
+from scripts.thermal_core_missed_repricing_journal import run_thermal_core_missed_repricing_journal  # noqa: E402
 from scripts.thermal_core_quote_enricher import run_thermal_core_quote_enricher  # noqa: E402
 
 
@@ -84,6 +85,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Booster Audit status: **{payload.get('booster_audit_status')}**",
         f"- Booster trust: **{(payload.get('booster_audit_summary') or {}).get('trust_level') if isinstance(payload.get('booster_audit_summary'), Mapping) else None}**",
         f"- Bucket Flip status: **{payload.get('bucket_flip_status')}**",
+        f"- Missed repricing rows: **{(payload.get('missed_repricing_summary') or {}).get('journal_rows') if isinstance(payload.get('missed_repricing_summary'), Mapping) else None}**",
+        f"- Missed repricing paper triggers: **{(payload.get('missed_repricing_summary') or {}).get('paper_triggers_total') if isinstance(payload.get('missed_repricing_summary'), Mapping) else None}**",
         f"- City Group Review status: **{payload.get('city_group_review_status')}**",
         f"- Listing discovery failed: **{topology_summary.get('listing_discovery_failed')}**",
         f"- Visible page status: **{topology_summary.get('visible_page_status')}**",
@@ -108,6 +111,7 @@ def run_cycle(
     bucket_flip_simulator_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_strategy_simulator,
     bucket_flip_exit_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_exit_monitor,
     bucket_flip_missed_audit_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_missed_opportunity_audit,
+    missed_repricing_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_missed_repricing_journal,
     city_group_review_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_city_group_review,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
@@ -131,6 +135,7 @@ def run_cycle(
     bucket_flip_simulator_summary: Dict[str, Any] = {}
     bucket_flip_exit_summary: Dict[str, Any] = {}
     bucket_flip_missed_audit_summary: Dict[str, Any] = {}
+    missed_repricing_summary: Dict[str, Any] = {}
     city_group_review_status = "skipped"
     city_group_review_error: Optional[str] = None
     city_group_review_summary: Dict[str, Any] = {}
@@ -171,10 +176,12 @@ def run_cycle(
         try:
             watch_payload = bucket_flip_watch_runner()
             simulator_payload = bucket_flip_simulator_runner()
+            missed_repricing_payload = missed_repricing_runner()
             exit_payload = bucket_flip_exit_runner()
             missed_audit_payload = bucket_flip_missed_audit_runner()
             bucket_flip_watch_summary = safe_summary(watch_payload)
             bucket_flip_simulator_summary = safe_summary(simulator_payload)
+            missed_repricing_summary = safe_summary(missed_repricing_payload)
             bucket_flip_exit_summary = safe_summary(exit_payload)
             bucket_flip_missed_audit_summary = safe_summary(missed_audit_payload)
             bucket_flip_status = "ok"
@@ -221,6 +228,7 @@ def run_cycle(
         "bucket_flip_error": bucket_flip_error,
         "bucket_flip_watch_summary": bucket_flip_watch_summary,
         "bucket_flip_simulator_summary": bucket_flip_simulator_summary,
+        "missed_repricing_summary": missed_repricing_summary,
         "bucket_flip_exit_summary": bucket_flip_exit_summary,
         "bucket_flip_missed_audit_summary": bucket_flip_missed_audit_summary,
         "city_group_review_status": city_group_review_status,
