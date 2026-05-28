@@ -4,8 +4,8 @@ This taxonomy turns the manual casebook into strategy memory. Each new lesson sh
 
 ## Counts
 
-- Total lessons in casebook: `44`
-- Polymarket source lessons: `43`
+- Total lessons in casebook: `47`
+- Polymarket source lessons: `46`
 - Rule-only foundation lessons: `1`
 - Current branch/worktree: `codex/operator-lesson-chat` at `/Users/mac/Projects/polymeteo-operator-lesson-chat`
 
@@ -95,6 +95,33 @@ Tokyo/RJTT market where the correct printed bucket is known, but late source/fin
 - Neighbor action: `T+1` remains confirmation-only unless RJTT/WU prints it.
 - Guardrail: verify source timestamp and event slug before treating the wobble as stale.
 - Examples: `TOKYO_RJTT_27C_ANCHOR_28C_FALSE_UPPER_MAY27`.
+
+### `london_post_heatwave_reset_false_upper`
+
+London/EGLC cooldown day where the market overpays for `T+1` because recent heat keeps the upper-neighbor story alive.
+
+- Primary action: `YES T` on the source-held reset bucket if still underpriced.
+- Neighbor action: `T+1` confirmation-only, then NO/avoid after runway closes.
+- Guardrail: separate generic London heat headlines from EGLC station prints.
+- Examples: `LONDON_EGLC_24C_RESET_ANCHOR_25C_FALSE_UPPER_MAY27`.
+
+### `dual_window_boundary_trade`
+
+Boundary market where the next bucket is tradeable early, but the lower bucket becomes the final settlement anchor later.
+
+- Primary action: allow `T+1` only as a timed momentum/boundary trade while source runway remains open.
+- Settlement action: switch to `YES T` once `T+1` fails source confirmation.
+- Guardrail: never treat an early momentum window as hold-to-close conviction.
+- Examples: `PARIS_LFPB_31C_ANCHOR_32C_TRADE_WINDOW_MAY27`.
+
+### `moscow_early_receiver_low_entry`
+
+Moscow/UUWW exact-bucket market where the final receiver is cheap in the morning before the market accepts a cap.
+
+- Primary action: `YES T` while the source path supports the morning cap and price remains low.
+- Neighbor action: `T+1` confirmation-only until physically printed; avoid/NO after runway closes.
+- Guardrail: require actual source path weakness, not just a cheap lower bucket.
+- Examples: `MOSCOW_UUWW_13C_0900_LOW_ENTRY_14C_FALSE_UPPER_MAY27`.
 
 ### `boundary_bucket_confirmation`
 

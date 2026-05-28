@@ -1,17 +1,17 @@
 # Operator Lesson Segment Index
 
-This index groups the 44 casebook lessons by trading segment. It is meant to help the operator and future replay code find comparable cases quickly.
+This index groups the 47 casebook lessons by trading segment. It is meant to help the operator and future replay code find comparable cases quickly.
 
 ## Segment Counts
 
 | Segment | Count | Purpose |
 | --- | ---: | --- |
 | Foundation / global rules | 2 | Generic exact-bucket and confirmed-lag rules. |
-| London / EGLC | 5 | Cloud-cap, headline-vs-station, exact-bucket heat anchors. |
-| Europe exact-bucket anchors and upper-neighbor failures | 13 | Paris, Milan, Munich, Amsterdam, Warsaw, Helsinki, Madrid. |
+| London / EGLC | 6 | Cloud-cap, headline-vs-station, exact-bucket heat anchors, post-heatwave reset anchors. |
+| Europe exact-bucket anchors and upper-neighbor failures | 14 | Paris, Milan, Munich, Amsterdam, Warsaw, Helsinki, Madrid. |
 | Middle East / Turkey station behavior | 6 | LLBG/LTFM/LTAC false centers, late confirmation, NOAA/WU station reads. |
 | Asia exact-bucket and breakout memory | 11 | Tokyo, Shanghai, Seoul, Busan, Taipei, Chengdu. |
-| Moscow / UUWW NOAA bucket memory | 3 | Radiative/fog caps and receiver-bucket entries. |
+| Moscow / UUWW NOAA bucket memory | 4 | Radiative/fog caps and receiver-bucket entries. |
 | Wellington / NZWN swing regime | 1 | Swingy exact-bucket anchor, shadow-only. |
 | North America Celsius / Fahrenheit onboarding | 3 | Toronto/CYYZ starts the Canada Celsius lane; Seattle/KSEA and Los Angeles/KLAX start the US Fahrenheit range lane. |
 | Source-divergence guard cases | 4 | Cross-cutting cases where source mismatch is the main lesson. |
@@ -30,6 +30,7 @@ Counts are intentionally overlapping for source-divergence guard cases; the tota
 - `LONDON_CLOUD_CAP_BOUNDARY_BUCKET_MAY6`
 - `LONDON_EGLC_HEADLINE_HEAT_UPPER_FADE_MAY25`
 - `LONDON_EGLC_34C_ANCHOR_35C_FALSE_UPPER_MAY26`
+- `LONDON_EGLC_24C_RESET_ANCHOR_25C_FALSE_UPPER_MAY27`
 
 ## Europe Exact-Bucket Anchors And Upper-Neighbor Failures
 
@@ -43,6 +44,7 @@ Counts are intentionally overlapping for source-divergence guard cases; the tota
 - `HELSINKI_EFHK_LATE_NEXT_BUCKET_BREAKOUT_MAY12`
 - `WARSAW_EPWA_12C_HOLDS_AGAINST_13_14_MAY13`
 - `PARIS_LFPB_32C_UPPER_NO_31C_RECEIVER_MAY25`
+- `PARIS_LFPB_31C_ANCHOR_32C_TRADE_WINDOW_MAY27`
 - `MUNICH_EDDM_29C_RECEIVER_30C_UPPER_NO_MAY25`
 - `AMSTERDAM_EHAM_30C_SOURCE_DISCO_29_31_FALSE_NEIGHBORS_MAY26`
 - `MILAN_LIMC_33C_QUIET_ANCHOR_34C_FALSE_UPPER_MAY26`
@@ -75,6 +77,7 @@ Counts are intentionally overlapping for source-divergence guard cases; the tota
 - `MOSCOW_NOAA_RADIATIVE_BOUNDARY_BUCKET_MAY5`
 - `MOSCOW_UUWW_FOG_CAP_14_15_16_BUCKET_MAY12`
 - `MOSCOW_UUWW_19C_RECEIVER_BUCKET_LOW_ENTRY_MAY25`
+- `MOSCOW_UUWW_13C_0900_LOW_ENTRY_14C_FALSE_UPPER_MAY27`
 
 ## Wellington / NZWN
 

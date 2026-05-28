@@ -42,5 +42,8 @@
   {"lesson_id": "SEOUL_RKSI_25C_PLUS_ASIA_SWING_UPPER_ANCHOR_MAY27", "primary_class": "asia_swing_upper_range_anchor", "segment": "asia_exact_bucket", "automation_status": "casebook_only"},
   {"lesson_id": "BUSAN_RKPK_23C_FALSE_LOWER_RECEIVER_EDGE_MAY27", "primary_class": "asia_false_lower_receiver_edge", "segment": "asia_exact_bucket", "automation_status": "casebook_only"},
   {"lesson_id": "CHENGDU_ZUUU_29C_BASIN_ANCHOR_FALSE_UPPERS_MAY27", "primary_class": "chengdu_basin_exact_anchor_false_uppers", "segment": "asia_exact_bucket", "automation_status": "casebook_only"},
-  {"lesson_id": "TOKYO_RJTT_27C_ANCHOR_28C_FALSE_UPPER_MAY27", "primary_class": "tokyo_printed_bucket_finality_wobble", "segment": "asia_exact_bucket", "automation_status": "casebook_only"}
+  {"lesson_id": "TOKYO_RJTT_27C_ANCHOR_28C_FALSE_UPPER_MAY27", "primary_class": "tokyo_printed_bucket_finality_wobble", "segment": "asia_exact_bucket", "automation_status": "casebook_only"},
+  {"lesson_id": "LONDON_EGLC_24C_RESET_ANCHOR_25C_FALSE_UPPER_MAY27", "primary_class": "london_post_heatwave_reset_false_upper", "segment": "london_eglc", "automation_status": "casebook_only"},
+  {"lesson_id": "PARIS_LFPB_31C_ANCHOR_32C_TRADE_WINDOW_MAY27", "primary_class": "dual_window_boundary_trade", "segment": "europe_exact_bucket", "automation_status": "casebook_only"},
+  {"lesson_id": "MOSCOW_UUWW_13C_0900_LOW_ENTRY_14C_FALSE_UPPER_MAY27", "primary_class": "moscow_early_receiver_low_entry", "segment": "moscow_uuww", "automation_status": "casebook_only"}
 ]
