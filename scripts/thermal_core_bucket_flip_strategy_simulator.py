@@ -147,7 +147,10 @@ def bucket_from_label(value: Any) -> Optional[int]:
 
 
 def existing_keys(path: Path) -> set[str]:
-    return {str(row.get("plan_key") or row.get("signal_journal_key") or "") for row in read_jsonl(path)}
+    return {
+        str(row.get("plan_key") or row.get("signal_journal_key") or row.get("missed_entry_key") or "")
+        for row in read_jsonl(path)
+    }
 
 
 def signal_journal_key(row: Mapping[str, Any], *, generated_at_utc: str) -> str:
