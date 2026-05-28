@@ -87,6 +87,7 @@ while true; do
     run_py scripts/thermal_core_live_review.py
     run_py scripts/thermal_core_active_window_audit.py
     run_py scripts/thermal_core_live_corridor.py
+    run_py scripts/thermal_core_strategy_router.py
     run_py scripts/thermal_core_city_profile_audit.py
     run_py scripts/thermal_core_market_lag_detector.py
     run_py scripts/thermal_core_bucket_flip_watch.py
