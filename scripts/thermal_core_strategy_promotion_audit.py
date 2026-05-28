@@ -27,6 +27,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.thermal_core_upper_no_shadow_integrity_audit import build_payload as build_upper_no_integrity_payload  # noqa: E402
 
 REPORT_DIR = BASE_DIR / "reports" / "analysis"
 YES_LP_EXIT_JSON = REPORT_DIR / "thermal_core_yes_lp_exit_monitor.json"
@@ -212,7 +213,7 @@ def printed_bucket_early_row(payload: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def upper_no_early_row(payload: Mapping[str, Any]) -> dict[str, Any]:
+def upper_no_early_row(payload: Mapping[str, Any], *, upper_no_early_exit_json: Path = UPPER_NO_EARLY_EXIT_JSON) -> dict[str, Any]:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     closed = int(summary.get("closed") or 0)
     wins = int(summary.get("wins") or 0)
@@ -221,15 +222,48 @@ def upper_no_early_row(payload: Mapping[str, Any]) -> dict[str, Any]:
     missing_quotes = int(summary.get("missing_quote_rows") or 0)
     city_count = int(summary.get("city_count") or 0)
     paper_pnl = safe_float(summary.get("paper_pnl_usd"))
-    verdict, reason = verdict_from_stats(
-        closed=closed,
-        wins=wins,
-        losses=losses,
-        pending=pending,
-        missing_quotes=missing_quotes,
-        city_count=city_count,
-        paper_pnl_usd=paper_pnl,
-    )
+    rows = report_rows(payload)
+    strict_cap_summary: Mapping[str, Any] = {}
+    if rows:
+        strict_cap_summary = build_upper_no_integrity_payload(exit_monitor_json=upper_no_early_exit_json).get(
+            "cap_0_08_ecological_strict_fresh_summary",
+            {},
+        )
+        strict_closed = int(strict_cap_summary.get("closed") or 0)
+        strict_wins = int(strict_cap_summary.get("wins") or 0)
+        strict_losses = int(strict_cap_summary.get("losses_or_flat") or 0)
+        strict_pending = int(strict_cap_summary.get("pending") or 0)
+        strict_win_rate = safe_float(strict_cap_summary.get("win_rate_closed"))
+        if strict_closed < MIN_CLOSED_FOR_OPERATOR_REVIEW:
+            verdict = "collect_more"
+            reason = f"strict cap 0.08 clean closed sample too small: {strict_closed}<{MIN_CLOSED_FOR_OPERATOR_REVIEW}"
+        elif strict_losses > 0:
+            verdict = "keep_shadow"
+            reason = f"strict cap 0.08 losses present: {strict_losses}"
+        elif strict_win_rate < MIN_WIN_RATE_FOR_OPERATOR_REVIEW:
+            verdict = "keep_shadow"
+            reason = (
+                f"strict cap 0.08 win rate too low: "
+                f"{strict_win_rate:.3f}<{MIN_WIN_RATE_FOR_OPERATOR_REVIEW:.3f}"
+            )
+        elif strict_pending / max(strict_closed + strict_pending, 1) > MAX_OPEN_PENDING_RATIO:
+            verdict = "collect_more"
+            reason = "strict cap 0.08 pending ratio too high"
+        else:
+            verdict = "eligible_for_operator_live_review"
+            reason = "strict cap 0.08 evidence supports manual micro-live review; do not auto-promote"
+        wins = strict_wins
+        losses = strict_losses
+    else:
+        verdict, reason = verdict_from_stats(
+            closed=closed,
+            wins=wins,
+            losses=losses,
+            pending=pending,
+            missing_quotes=missing_quotes,
+            city_count=city_count,
+            paper_pnl_usd=paper_pnl,
+        )
     return {
         "class": "upper_bucket_NO_lag_early",
         "evidence_type": "upper_no_early_exit_monitor",
@@ -246,6 +280,7 @@ def upper_no_early_row(payload: Mapping[str, Any]) -> dict[str, Any]:
         "promotion_verdict": verdict,
         "promotion_reason": reason,
         "operator_action": operator_action(verdict, "upper_bucket_NO_lag_early"),
+        "strict_cap_0_08": dict(strict_cap_summary),
     }
 
 
@@ -279,7 +314,12 @@ def build_payload(
             printed_bucket_early_payload if isinstance(printed_bucket_early_payload, Mapping) else {}
         )
     )
-    rows.append(upper_no_early_row(upper_no_early_payload if isinstance(upper_no_early_payload, Mapping) else {}))
+    rows.append(
+        upper_no_early_row(
+            upper_no_early_payload if isinstance(upper_no_early_payload, Mapping) else {},
+            upper_no_early_exit_json=upper_no_early_exit_json,
+        )
+    )
     verdict_counts = Counter(str(row.get("promotion_verdict") or "unknown") for row in rows)
     eligible = [row for row in rows if row.get("promotion_verdict") == "eligible_for_operator_live_review"]
     return {

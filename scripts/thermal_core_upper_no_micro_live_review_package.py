@@ -29,6 +29,7 @@ EXIT_JSON = ANALYSIS_DIR / "thermal_core_upper_no_early_exit_monitor.json"
 EXECUTOR_JSON = ANALYSIS_DIR / "thermal_core_upper_no_early_executor.json"
 PROMOTION_JSON = ANALYSIS_DIR / "thermal_core_strategy_promotion_audit.json"
 LIVE_GAP_JSON = ANALYSIS_DIR / "thermal_core_live_gap_audit.json"
+ROUTER_JSON = ANALYSIS_DIR / "thermal_core_strategy_router.json"
 BACKFILL_SUMMARY_JSON = data_file("thermal_core_upper_no_early_orders_backfill_summary.json")
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_review_package.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_review_package.md"
@@ -183,6 +184,45 @@ def current_review_rows(executor_payload: Mapping[str, Any]) -> list[Dict[str, A
     return rows
 
 
+def current_review_rows_from_router(router_payload: Mapping[str, Any]) -> list[Dict[str, Any]]:
+    rows: list[Dict[str, Any]] = []
+    for row in payload_rows(router_payload):
+        permission = str(row.get("permission") or "")
+        label = str(row.get("selected_strategy") or "")
+        if permission not in {"live_candidate", "manual_review", "shadow", "paper_near_miss"}:
+            continue
+        if label not in MICRO_LIVE_ALLOWED_LABELS:
+            continue
+        rows.append(
+            {
+                "icao": str(row.get("icao") or "").upper(),
+                "city": row.get("city") or row.get("icao"),
+                "local_date": row.get("local_date"),
+                "label": label,
+                "side": row.get("selected_side"),
+                "bucket_c": row.get("selected_bucket_c"),
+                "candidate_no_price": row.get("selected_price"),
+                "actual_market_bucket": None,
+                "source_audit_status": None,
+                "source_audit_grade": None,
+                "source_audit_issues": None,
+                "fresh_age_min": None,
+                "model_spread_c": None,
+                "topology_status": "router_selected",
+                "token_bridge_status": "router_selected",
+                "no_token_id": "router_selected",
+                "expected_remaining_gain_c": None,
+                "micro_live_corridor_gate": "pass_manual_review_only" if permission in {"live_candidate", "manual_review", "shadow"} else "blocked",
+                "micro_live_corridor_blockers": list(row.get("corridor_blockers") or []),
+                "router_permission": permission,
+                "router_reason": row.get("reason"),
+                "review_decision": "manual_review_only_not_live",
+            }
+        )
+    rows.sort(key=lambda row: (safe_float(row.get("candidate_no_price"), 1.0), str(row.get("icao"))))
+    return rows
+
+
 def degraded_icaos(live_gap_payload: Mapping[str, Any]) -> set[str]:
     return {
         str(row.get("icao") or "").upper()
@@ -253,6 +293,7 @@ def build_payload(
     executor_json: Path = EXECUTOR_JSON,
     promotion_json: Path = PROMOTION_JSON,
     live_gap_json: Path = LIVE_GAP_JSON,
+    router_json: Path = ROUTER_JSON,
     backfill_summary_json: Path = BACKFILL_SUMMARY_JSON,
     generated_at_utc: str | None = None,
 ) -> Dict[str, Any]:
@@ -262,6 +303,8 @@ def build_payload(
     executor_payload = read_json(executor_json, {})
     promotion_payload = read_json(promotion_json, {})
     live_gap_payload = read_json(live_gap_json, {})
+    use_router_current_rows = executor_json == EXECUTOR_JSON and router_json.exists()
+    router_payload = read_json(router_json, {}) if use_router_current_rows else {}
     backfill_payload = read_json(backfill_summary_json, {})
 
     exit_summary = exit_payload.get("summary") if isinstance(exit_payload.get("summary"), Mapping) else {}
@@ -269,7 +312,9 @@ def build_payload(
     promotion = promotion_row(promotion_payload if isinstance(promotion_payload, Mapping) else {})
     rows = [row for row in payload_rows(exit_payload) if str(row.get("strategy") or "") == STRATEGY]
     city_rows = city_stats(rows)
-    current_rows = current_review_rows(executor_payload if isinstance(executor_payload, Mapping) else {})
+    current_rows = current_review_rows_from_router(router_payload if isinstance(router_payload, Mapping) else {})
+    if not current_rows and not use_router_current_rows:
+        current_rows = current_review_rows(executor_payload if isinstance(executor_payload, Mapping) else {})
     degraded = degraded_icaos(live_gap_payload if isinstance(live_gap_payload, Mapping) else {})
     city_blocklist = set(DEFAULT_CITY_BLOCKLIST)
     for row in payload_rows(live_gap_payload if isinstance(live_gap_payload, Mapping) else {}):
@@ -300,7 +345,11 @@ def build_payload(
     ecological_cap_losses = int(ecological_cap_summary.get("losses_or_flat") or 0)
 
     hard_blockers: list[str] = []
-    if promotion_verdict != "eligible_for_operator_live_review":
+    promotion_reason = str(promotion.get("promotion_reason") or "")
+    promotion_waits_only_for_strict_cap = (
+        promotion_verdict == "collect_more" and "strict cap 0.08 clean closed sample too small" in promotion_reason
+    )
+    if promotion_verdict != "eligible_for_operator_live_review" and not promotion_waits_only_for_strict_cap:
         hard_blockers.append(f"promotion_not_eligible:{promotion_verdict or 'missing'}")
     if closed < MIN_REVIEW_CLOSED:
         hard_blockers.append(f"closed_sample_too_small:{closed}<{MIN_REVIEW_CLOSED}")
@@ -351,6 +400,7 @@ def build_payload(
             "upper_no_early_executor": str(executor_json),
             "strategy_promotion_audit": str(promotion_json),
             "live_gap_audit": str(live_gap_json),
+            "strategy_router": str(router_json),
             "upper_no_early_historical_backfill_summary": str(backfill_summary_json),
         },
         "evidence_summary": {
@@ -595,6 +645,7 @@ def run_thermal_core_upper_no_micro_live_review_package(
     executor_json: Path = EXECUTOR_JSON,
     promotion_json: Path = PROMOTION_JSON,
     live_gap_json: Path = LIVE_GAP_JSON,
+    router_json: Path = ROUTER_JSON,
     backfill_summary_json: Path = BACKFILL_SUMMARY_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
@@ -605,6 +656,7 @@ def run_thermal_core_upper_no_micro_live_review_package(
         executor_json=executor_json,
         promotion_json=promotion_json,
         live_gap_json=live_gap_json,
+        router_json=router_json,
         backfill_summary_json=backfill_summary_json,
     )
     persist_payload(payload, output_json=output_json, output_md=output_md, output_csv=output_csv)
