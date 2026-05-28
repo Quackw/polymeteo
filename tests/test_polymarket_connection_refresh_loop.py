@@ -37,6 +37,10 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         calls.append("quote_enricher")
         return {"summary": {"review_eligible": 1}}
 
+    def booster_audit_runner() -> dict:
+        calls.append("booster_audit")
+        return {"summary": {"trust_level": "fallback_visible"}}
+
     def bucket_flip_simulator_runner() -> dict:
         calls.append("bucket_flip_simulator")
         return {"summary": {"new_plans_appended": 1}}
@@ -56,6 +60,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
     payload = run_cycle(
         topology_runner=topology_runner,
         hub_runner=hub_runner,
+        booster_audit_runner=booster_audit_runner,
         quote_enricher_runner=quote_enricher_runner,
         bucket_flip_watch_runner=bucket_flip_watch_runner,
         bucket_flip_simulator_runner=bucket_flip_simulator_runner,
@@ -71,6 +76,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         "topology",
         "hub",
         "quote_enricher",
+        "booster_audit",
         "bucket_flip_watch",
         "bucket_flip_simulator",
         "bucket_flip_exit",
@@ -80,6 +86,8 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
     assert payload["status"] == "ok"
     assert payload["hub_health"]["quote_rows"] == 4
     assert payload["quote_enricher_status"] == "ok"
+    assert payload["booster_audit_status"] == "ok"
+    assert payload["booster_audit_summary"]["trust_level"] == "fallback_visible"
     assert payload["bucket_flip_status"] == "ok"
     assert payload["bucket_flip_missed_audit_summary"]["below_min_tick"] == 2
     assert payload["city_group_review_status"] == "ok"

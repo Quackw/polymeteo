@@ -26,6 +26,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from project_paths import BASE_DIR  # noqa: E402
 from scripts.polymarket_connection_hub import run_polymarket_connection_hub  # noqa: E402
+from scripts.polymarket_connection_booster_audit import run_polymarket_connection_booster_audit  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog  # noqa: E402
 from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor  # noqa: E402
 from scripts.thermal_core_bucket_flip_missed_opportunity_audit import run_thermal_core_bucket_flip_missed_opportunity_audit  # noqa: E402
@@ -80,6 +81,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Topology age sec: **{health.get('topology_age_sec')}**",
         f"- Last-good cache used: **{health.get('last_good_cache_used', False)}**",
         f"- Quote Enricher status: **{payload.get('quote_enricher_status')}**",
+        f"- Booster Audit status: **{payload.get('booster_audit_status')}**",
+        f"- Booster trust: **{(payload.get('booster_audit_summary') or {}).get('trust_level') if isinstance(payload.get('booster_audit_summary'), Mapping) else None}**",
         f"- Bucket Flip status: **{payload.get('bucket_flip_status')}**",
         f"- City Group Review status: **{payload.get('city_group_review_status')}**",
         f"- Listing discovery failed: **{topology_summary.get('listing_discovery_failed')}**",
@@ -99,6 +102,7 @@ def run_cycle(
     *,
     topology_runner: Callable[[], Mapping[str, Any]] = run_polymarket_weather_topology_watchdog,
     hub_runner: Callable[[], Mapping[str, Any]] = run_polymarket_connection_hub,
+    booster_audit_runner: Callable[[], Mapping[str, Any]] = run_polymarket_connection_booster_audit,
     quote_enricher_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_quote_enricher,
     bucket_flip_watch_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_watch,
     bucket_flip_simulator_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_strategy_simulator,
@@ -116,6 +120,9 @@ def run_cycle(
     hub_payload: Mapping[str, Any] = {}
     hub_error: Optional[str] = None
     quote_enricher_status = "skipped"
+    booster_audit_status = "skipped"
+    booster_audit_error: Optional[str] = None
+    booster_audit_summary: Dict[str, Any] = {}
     quote_enricher_error: Optional[str] = None
     quote_enricher_summary: Dict[str, Any] = {}
     bucket_flip_status = "skipped"
@@ -152,6 +159,14 @@ def run_cycle(
         quote_enricher_status = "failed"
         quote_enricher_error = f"{type(exc).__name__}: {exc}"
 
+    try:
+        booster_payload = booster_audit_runner()
+        booster_audit_summary = safe_summary(booster_payload)
+        booster_audit_status = "ok"
+    except Exception as exc:  # pragma: no cover - defensive runtime guard
+        booster_audit_status = "failed"
+        booster_audit_error = f"{type(exc).__name__}: {exc}"
+
     if include_bucket_flip:
         try:
             watch_payload = bucket_flip_watch_runner()
@@ -180,6 +195,7 @@ def run_cycle(
         if topology_status == "ok"
         and hub_status == "ok"
         and quote_enricher_status == "ok"
+        and booster_audit_status == "ok"
         and bucket_flip_status in {"ok", "skipped"}
         and city_group_review_status == "ok"
         else "degraded"
@@ -198,6 +214,9 @@ def run_cycle(
         "quote_enricher_status": quote_enricher_status,
         "quote_enricher_error": quote_enricher_error,
         "quote_enricher_summary": quote_enricher_summary,
+        "booster_audit_status": booster_audit_status,
+        "booster_audit_error": booster_audit_error,
+        "booster_audit_summary": booster_audit_summary,
         "bucket_flip_status": bucket_flip_status,
         "bucket_flip_error": bucket_flip_error,
         "bucket_flip_watch_summary": bucket_flip_watch_summary,
