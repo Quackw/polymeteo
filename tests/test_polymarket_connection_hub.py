@@ -167,3 +167,60 @@ def test_connection_hub_preserves_last_good_cache_on_empty_refresh(tmp_path: Pat
     assert guarded_payload["health"]["quote_rows"] == good_payload["health"]["quote_rows"]
     assert len(written_cache["rows"]) == good_payload["health"]["quote_rows"]
     assert "using_last_good_quote_cache" in guarded_payload["health"]["issues"]
+
+
+def test_connection_hub_marks_last_good_topology_degraded(tmp_path: Path) -> None:
+    topology = tmp_path / "topology.json"
+    topology.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-20T12:00:00+00:00",
+                "summary": {
+                    "open_child_markets": 1,
+                    "tokenized_child_markets": 1,
+                    "validated_slugs": 1,
+                    "topology_last_good_used": True,
+                    "topology_last_good_generated_at_utc": "2026-05-20T11:59:00+00:00",
+                },
+                "rows": [
+                    {
+                        "icao": "EGLC",
+                        "city": "London",
+                        "city_slug": "london",
+                        "local_date": "2026-05-20",
+                        "slug": "highest-temperature-in-london-on-may-20-2026",
+                        "event_slug": "highest-temperature-in-london-on-may-20-2026",
+                        "unit": "C",
+                        "child_markets": [
+                            {
+                                "label": "18°C",
+                                "slug": "london-18c",
+                                "condition_id": "condition-123",
+                                "yes_price": 0.4,
+                                "no_price": 0.6,
+                                "yes_token_id": "yes-token",
+                                "no_token_id": "no-token",
+                                "unit": "C",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = run_polymarket_connection_hub(
+        topology_json=topology,
+        output_json=tmp_path / "hub.json",
+        output_md=tmp_path / "hub.md",
+        output_csv=tmp_path / "hub.csv",
+        quote_cache_json=tmp_path / "quote_cache.json",
+        last_good_quote_cache_json=tmp_path / "quote_cache.last_good.json",
+        health_json=tmp_path / "health.json",
+    )
+
+    assert payload["health"]["status"] == "degraded"
+    assert payload["health"]["quote_rows"] == 2
+    assert payload["health"]["topology_last_good_used"] is True
+    assert "using_last_good_topology" in payload["health"]["issues"]

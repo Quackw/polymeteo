@@ -203,6 +203,8 @@ def build_health(
     issues = []
     if not topology_payload:
         issues.append("topology_missing")
+    if summary.get("topology_last_good_used"):
+        issues.append("using_last_good_topology")
     if not topology_rows:
         issues.append("topology_rows_empty")
     if topology_age is None:
@@ -219,6 +221,8 @@ def build_health(
         status = "ok"
     elif {"topology_stale"} == set(issues):
         status = "stale"
+    elif "using_last_good_topology" in issues:
+        status = "degraded"
     elif "open_child_markets_empty" in issues or "quote_cache_empty" in issues:
         status = "empty"
     else:
@@ -238,6 +242,8 @@ def build_health(
         "quote_side_counts": dict(quote_side_counts),
         "listing_discovery_failed": bool(summary.get("listing_discovery_failed")),
         "visible_page_status": summary.get("visible_page_status"),
+        "topology_last_good_used": bool(summary.get("topology_last_good_used")),
+        "topology_last_good_generated_at_utc": summary.get("topology_last_good_generated_at_utc"),
         "hidden_api_slugs": summary.get("hidden_api_slugs"),
         "generated_station_slugs": summary.get("generated_station_slugs"),
     }
