@@ -40,7 +40,7 @@ def test_build_payload_classifies_hard_and_advisory_conflicts(tmp_path: Path) ->
                     "scanned_strikes": "23|24|25",
                     "topology_status": "quote_rows_present",
                     "open_child_market_count": 3,
-                    "source_flags": "nowcast_conflict|taf_conflict",
+                    "source_flags": "nowcast_conflict|taf_conflict|forecast_above_daymax_after_peak",
                     "issues": "source_conflict|medium_source_grade_C",
                 },
                 {
@@ -69,6 +69,19 @@ def test_build_payload_classifies_hard_and_advisory_conflicts(tmp_path: Path) ->
                     "source_flags": "consensus_sparse_support|taf_conflict",
                     "issues": "taf_conflict_advisory|preview_blocked",
                 },
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen",
+                    "source_grade": "B",
+                    "fastest_obs_age_min": 6,
+                    "actual_bucket": "28",
+                    "actual_bucket_scanned": True,
+                    "scanned_strikes": "27|28|29|30",
+                    "topology_status": "quote_rows_present",
+                    "open_child_market_count": 4,
+                    "source_flags": "consensus_sparse_support|nearby_all_stale|nowcast_conflict|taf_conflict",
+                    "issues": "source_conflict|preview_blocked",
+                },
             ]
         },
     )
@@ -80,6 +93,7 @@ def test_build_payload_classifies_hard_and_advisory_conflicts(tmp_path: Path) ->
                 {"icao": "ZSPD", "promotion_lane": "source_degraded"},
                 {"icao": "LFPB", "promotion_lane": "watch"},
                 {"icao": "RKSI", "promotion_lane": "watch"},
+                {"icao": "ZGSZ", "promotion_lane": "source_degraded"},
             ]
         },
     )
@@ -96,5 +110,6 @@ def test_build_payload_classifies_hard_and_advisory_conflicts(tmp_path: Path) ->
     assert "taf_conflict" in by_icao["ZSPD"]["blockers"]
     assert by_icao["LFPB"]["classification"] == "advisory_nowcast_conflict"
     assert by_icao["RKSI"]["classification"] == "advisory_taf_mapping_conflict"
+    assert by_icao["ZGSZ"]["classification"] == "advisory_taf_mapping_conflict"
     assert payload["summary"]["hard_source_conflict_count"] == 1
-    assert payload["summary"]["advisory_or_candidate_count"] == 3
+    assert payload["summary"]["advisory_or_candidate_count"] == 4

@@ -243,7 +243,7 @@ def test_classify_row_marks_fresh_nowcast_only_conflict_as_advisory() -> None:
     assert "source_conflict" not in issues
 
 
-def test_classify_row_keeps_taf_or_grade_c_nowcast_conflict_hard() -> None:
+def test_classify_row_treats_taf_plus_nowcast_with_clean_fact_as_advisory() -> None:
     base = {
         "canonical_present": True,
         "runtime_age_min": 1.0,
@@ -259,8 +259,8 @@ def test_classify_row_keeps_taf_or_grade_c_nowcast_conflict_hard() -> None:
     }
 
     _status, issues = classify_row(dict(base))
-    assert "source_conflict" in issues
-    assert "nowcast_conflict_advisory" not in issues
+    assert "taf_conflict_advisory" in issues
+    assert "source_conflict" not in issues
 
     grade_c = dict(base, source_grade="C", source_flags="nowcast_conflict|forecast_above_daymax_after_peak")
     _status, issues = classify_row(grade_c)
@@ -288,6 +288,31 @@ def test_classify_row_treats_pure_taf_mapping_with_clean_fact_as_advisory() -> N
     assert status == "warning"
     assert classify_source_conflict(row, set(row["source_flags"].split("|"))) == "taf_advisory"
     assert "taf_conflict_advisory" in issues
+    assert "source_conflict" not in issues
+
+
+def test_classify_row_treats_grade_c_taf_mapping_with_clean_fact_as_advisory() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 7.0,
+        "source_grade": "C",
+        "source_flags": "consensus_sparse_support|nowcast_conflict|taf_conflict",
+        "scanned_strikes": "27|28|29|30",
+        "actual_bucket": "29",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 4,
+    }
+
+    status, issues = classify_row(row)
+
+    assert status == "warning"
+    assert classify_source_conflict(row, set(row["source_flags"].split("|"))) == "taf_advisory"
+    assert "taf_conflict_advisory" in issues
+    assert "medium_source_grade_C_advisory" in issues
+    assert "medium_source_grade_C" not in issues
     assert "source_conflict" not in issues
 
 

@@ -122,6 +122,7 @@ while true; do
     run_py scripts/degraded_city_live_unblock_audit.py
     run_py scripts/source_conflict_sensitivity_audit.py
     run_py scripts/source_grade_sensitivity_audit.py
+    run_py scripts/hko_zgsz_source_conflict_drilldown.py
     run_py scripts/thermal_core_hard_source_drilldown.py
     run_py scripts/thermal_core_remaining_blockers_audit.py
     run_py scripts/forecast_above_daymax_edge_audit.py

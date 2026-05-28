@@ -202,8 +202,8 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     hard_source_flags = HARD_SOURCE_CONFLICT_FLAGS & flag_set
     if (
         hard_source_flags == {"taf_conflict"}
-        and "nowcast_conflict" not in flag_set
-        and source_grade in {"A", "B"}
+        and "forecast_above_daymax_after_peak" not in flag_set
+        and source_grade in {"A", "B", "C"}
         and fact_and_market_scan_clean(row)
     ):
         return "taf_advisory"
@@ -320,6 +320,8 @@ def classify_grade_pressure(row: Mapping[str, Any], flag_set: set[str]) -> str:
         return "hard"
     if "forecast_above_daymax_after_peak" in flag_set and classify_forecast_above_daymax(row, flag_set) != "post_peak_edge":
         return "hard"
+    if (HARD_GRADE_PRESSURE_FLAGS & flag_set) == {"taf_conflict"}:
+        return "advisory"
     if (HARD_GRADE_PRESSURE_FLAGS - {"forecast_above_daymax_after_peak"}) & flag_set:
         return "hard"
     return "advisory"

@@ -83,6 +83,20 @@ def classify_conflict(row: Mapping[str, Any]) -> tuple[str, list[str], str]:
     ) > 0
 
     if "source_conflict" in issues:
+        if (
+            "taf_conflict" in flags
+            and "forecast_above_daymax_after_peak" not in flags
+            and grade(row) in {"A", "B", "C"}
+            and obs_age is not None
+            and obs_age <= 20
+        ):
+            if actual_bucket_present and actual_bucket_scanned and scanned_strikes_present and quote_rows_present:
+                if not ({"wu_metar_divergence", "pws_metar_divergence", "source_conflict"} & flags):
+                    return (
+                        "advisory_taf_mapping_conflict",
+                        ["taf_with_fresh_actual_and_market_scan"],
+                        "keep city shadow/watch; do not count as hard source while actual and quote scan are clean",
+                    )
         if "nowcast_conflict" in flags and grade(row) in {"A", "B"} and obs_age is not None and obs_age <= 20:
             if actual_bucket_present and actual_bucket_scanned and scanned_strikes_present and quote_rows_present:
                 soft_only = not (
