@@ -21,6 +21,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from project_thermal_core import local_dt  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -33,6 +34,7 @@ CURRENT_MICRO_LIVE_CAP = 0.08
 FRESH_QUOTE_MAX_AGE_MIN = 120.0
 WARN_QUOTE_MAX_AGE_MIN = 30.0
 TARGET_STOP_STATUSES = {"target_hit", "stop_hit"}
+POST_PEAK_MIN_LOCAL_HOUR = 12.0
 
 
 def now_utc() -> str:
@@ -109,6 +111,21 @@ def is_after_deadline(row: Mapping[str, Any]) -> bool:
     return bool(exit_dt and deadline_dt and exit_dt > deadline_dt)
 
 
+def entry_local_hour(row: Mapping[str, Any]) -> Optional[float]:
+    entry_dt = parse_dt(row.get("timestamp_utc"))
+    if not entry_dt:
+        return None
+    local = local_dt(row.get("icao"), entry_dt)
+    return local.hour + local.minute / 60.0 + local.second / 3600.0
+
+
+def is_post_peak_too_early(row: Mapping[str, Any]) -> bool:
+    if str(row.get("thermal_core_label") or "") != "post_peak_upper_NO":
+        return False
+    hour = entry_local_hour(row)
+    return bool(hour is not None and hour < POST_PEAK_MIN_LOCAL_HOUR)
+
+
 def issue_rows(rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any]]:
     order_counts = Counter(row_id(row) for row in rows)
     issues: list[Dict[str, Any]] = []
@@ -141,6 +158,8 @@ def issue_rows(rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any]]:
             row_issues.append("exit_before_entry")
         if status in TARGET_STOP_STATUSES and exit_dt and deadline_dt and exit_dt > deadline_dt:
             row_issues.append("target_or_stop_after_deadline")
+        if is_post_peak_too_early(row):
+            row_issues.append("post_peak_upper_no_entry_too_early_local")
         if status == "stop_hit" and pnl > 0:
             row_issues.append("stop_hit_positive_pnl")
         if status == "target_hit" and pnl <= 0:
@@ -159,6 +178,7 @@ def issue_rows(rows: Sequence[Mapping[str, Any]]) -> list[Dict[str, Any]]:
                     "exit_timestamp_utc": row.get("exit_timestamp_utc"),
                     "deadline_utc": row.get("deadline_utc"),
                     "quote_snapshot_age_min": age,
+                    "entry_local_hour": entry_local_hour(row),
                     "paper_pnl_usd": pnl,
                     "issues": row_issues,
                 }
@@ -200,6 +220,8 @@ def strict_rows(rows: Sequence[Mapping[str, Any]], *, require_fresh: bool = Fals
     kept: list[Mapping[str, Any]] = []
     for row in rows:
         if is_after_deadline(row):
+            continue
+        if is_post_peak_too_early(row):
             continue
         if str(row.get("exit_status") or "") == "stop_hit" and row_pnl(row) > 0:
             continue
@@ -261,6 +283,10 @@ def build_payload(
             "warn_quote_max_age_min": WARN_QUOTE_MAX_AGE_MIN,
             "deadline_rule": "target/stop exits after deadline are excluded from strict subsets",
             "positive_stop_rule": "stop_hit with positive PnL is treated as an exit-classification artifact",
+            "post_peak_local_time_rule": (
+                f"post_peak_upper_NO entries before local hour {POST_PEAK_MIN_LOCAL_HOUR:g} "
+                "are excluded from strict subsets"
+            ),
         },
         "raw_shadow_summary": summarize(source_rows),
         "deadline_strict_summary": summarize(deadline_rows),

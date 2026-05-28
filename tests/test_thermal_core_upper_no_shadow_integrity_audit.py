@@ -31,7 +31,7 @@ def row(
         "is_closed": True,
         "paper_pnl_usd": pnl,
         "order_key": order_key,
-        "timestamp_utc": "2026-05-25T11:00:00+00:00",
+        "timestamp_utc": "2026-05-25T20:00:00+00:00",
         "deadline_utc": deadline,
         "exit_timestamp_utc": exit_time,
         "quote_found": True,
@@ -105,3 +105,25 @@ def test_shadow_integrity_detects_duplicate_keys_and_positive_stop(tmp_path: Pat
     assert payload["issue_summary"]["duplicate_order_key"] == 2
     assert payload["issue_summary"]["stop_hit_positive_pnl"] == 1
     assert payload["verdict"]["raw_42_2_is_stored_not_duplicate_artifact"] is False
+
+
+def test_shadow_integrity_excludes_post_peak_rows_before_local_post_peak_window(tmp_path: Path) -> None:
+    exit_json = tmp_path / "exit.json"
+    early = row("austin-morning", 0.01, -0.4, "stop_hit")
+    early["icao"] = "KAUS"
+    early["timestamp_utc"] = "2026-05-28T12:01:37+00:00"
+    early["exit_timestamp_utc"] = "2026-05-28T12:01:37+00:00"
+    early["deadline_utc"] = "2026-05-28T14:01:37+00:00"
+    clean = row("austin-afternoon", 0.01, 10.0, "target_hit")
+    clean["icao"] = "KAUS"
+    clean["timestamp_utc"] = "2026-05-28T20:01:37+00:00"
+    clean["exit_timestamp_utc"] = "2026-05-28T20:31:37+00:00"
+    clean["deadline_utc"] = "2026-05-28T22:01:37+00:00"
+    write_json(exit_json, {"rows": [early, clean]})
+
+    payload = build_payload(exit_monitor_json=exit_json)
+
+    assert payload["cap_0_08_raw_summary"]["rows"] == 2
+    assert payload["cap_0_08_ecological_strict_fresh_summary"]["rows"] == 1
+    assert payload["cap_0_08_ecological_strict_fresh_summary"]["wins"] == 1
+    assert payload["issue_summary"]["post_peak_upper_no_entry_too_early_local"] == 1

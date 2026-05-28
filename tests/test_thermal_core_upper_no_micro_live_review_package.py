@@ -20,7 +20,7 @@ def exit_row(icao: str, pnl: float = 1.0, status: str = "target_hit") -> dict:
         "thermal_core_label": "post_peak_upper_NO",
         "paper_pnl_usd": pnl,
         "entry_price": 0.07,
-        "timestamp_utc": "2026-05-25T10:00:00+00:00",
+        "timestamp_utc": "2026-05-25T20:00:00+00:00",
         "deadline_utc": "2026-05-25T12:00:00+00:00",
         "exit_timestamp_utc": "2026-05-25T10:30:00+00:00",
         "quote_found": True,
