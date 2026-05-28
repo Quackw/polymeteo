@@ -103,6 +103,7 @@ while true; do
     run_py scripts/thermal_core_strategy_promotion_audit.py
     run_py scripts/thermal_core_pattern_inventory_audit.py
     run_py scripts/thermal_core_upper_no_micro_live_review_package.py
+    run_py scripts/thermal_core_upper_no_micro_live_evidence_gap.py
     run_py scripts/post_peak_temporal_safety_audit.py
     run_py scripts/thermal_core_early_entry_audit.py
     run_py scripts/thermal_core_blocker_audit.py
