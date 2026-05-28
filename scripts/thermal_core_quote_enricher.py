@@ -259,6 +259,35 @@ def connection_hub_token_match(
     )
 
 
+def connection_hub_quote(
+    candidate: Mapping[str, Any],
+    *,
+    quote_cache_path: Path = CONNECTION_QUOTE_CACHE_JSON,
+) -> Optional[Dict[str, Any]]:
+    match, status = connection_hub_token_match(candidate, quote_cache_path=quote_cache_path)
+    if not match:
+        return None
+    return {
+        "ok": True,
+        "status": "connection_hub_quote_cache",
+        "event_url": match.get("event_url"),
+        "condition_id": match.get("condition_id"),
+        "yes_token_id": match.get("yes_token_id"),
+        "no_token_id": match.get("no_token_id"),
+        "best_yes_ask": match.get("yes_price"),
+        "best_no_ask": match.get("no_price"),
+        "yes_price": match.get("yes_price"),
+        "no_price": match.get("no_price"),
+        "liquidity": match.get("liquidity"),
+        "source": match.get("source"),
+        "token_bridge_status": "attached",
+        "token_bridge_source": match.get("source"),
+        "token_bridge_label": match.get("token_bridge_label"),
+        "token_bridge_market_slug": match.get("token_bridge_market_slug"),
+        "topology_error": status,
+    }
+
+
 def attach_topology_tokens(
     candidate: Mapping[str, Any],
     quote: Any,
@@ -435,6 +464,7 @@ async def enrich_candidates(
     quote_fetcher: QuoteFetcher = fetch_live_market_quote,
     runtime_json: Path = RUNTIME_TRADE_FEED_JSON,
     topology_json: Path = TOPOLOGY_JSON,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
 ) -> List[Dict[str, Any]]:
     enriched: List[Dict[str, Any]] = []
     for source in candidates[:max_rows]:
@@ -468,8 +498,12 @@ async def enrich_candidates(
             }
         fallback_error = quote_error(quote)
         if not quote_ok(quote) or price_for_side(row, quote) is None:
-            quote = runtime_live_odds_quote(row, runtime_path=runtime_json, fallback_error=fallback_error) or quote
-        quote = attach_topology_tokens(row, quote, topology_path=topology_json)
+            quote = (
+                connection_hub_quote(row, quote_cache_path=connection_quote_cache_json)
+                or runtime_live_odds_quote(row, runtime_path=runtime_json, fallback_error=fallback_error)
+                or quote
+            )
+        quote = attach_topology_tokens(row, quote, topology_path=topology_json, connection_quote_cache_path=connection_quote_cache_json)
         price = price_for_side(row, quote)
         reviewable, reason = review_gate(row, price, quote)
         row.update(

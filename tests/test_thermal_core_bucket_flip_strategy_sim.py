@@ -62,6 +62,60 @@ def test_bucket_flip_strategy_simulator_appends_yes_and_no_plans(tmp_path: Path)
     assert journal_jsonl.exists()
 
 
+def test_bucket_flip_strategy_simulator_records_below_min_missed_entries(tmp_path: Path) -> None:
+    watch_json = tmp_path / "watch.json"
+    plans_jsonl = tmp_path / "plans.jsonl"
+    journal_jsonl = tmp_path / "journal.jsonl"
+    missed_jsonl = tmp_path / "missed.jsonl"
+    write_json(
+        watch_json,
+        {
+            "rows": [
+                {
+                    "action": "printed_bucket_yes_entry_watch",
+                    "icao": "NZWN",
+                    "city": "Wellington",
+                    "region": "Oceania",
+                    "local_date": "2026-05-28",
+                    "actual_market_bucket": 16,
+                    "market_unit": "C",
+                    "printed_yes": 0.0015,
+                    "upper_bucket_label": "17",
+                    "upper_yes": 0.9945,
+                    "upper_no": 0.0055,
+                },
+                {
+                    "action": "upper_bucket_no_entry_watch",
+                    "icao": "NZWN",
+                    "city": "Wellington",
+                    "region": "Oceania",
+                    "local_date": "2026-05-28",
+                    "actual_market_bucket": 16,
+                    "market_unit": "C",
+                    "printed_yes": 0.0015,
+                    "upper_bucket_label": "17",
+                    "upper_yes": 0.9945,
+                    "upper_no": 0.0055,
+                },
+            ]
+        },
+    )
+
+    payload = build_sim_payload(
+        input_json=watch_json,
+        plans_jsonl=plans_jsonl,
+        signal_journal_jsonl=journal_jsonl,
+        missed_entry_journal_jsonl=missed_jsonl,
+        generated_at_utc="2026-05-28T06:15:00+00:00",
+    )
+
+    assert payload["summary"]["new_plans_appended"] == 0
+    assert payload["summary"]["new_missed_entries_appended"] == 2
+    assert payload["summary"]["missed_by_strategy"] == {"bucket_flip_printed_YES": 1, "bucket_flip_upper_NO": 1}
+    assert missed_jsonl.exists()
+    assert all("entry_price_below_min" in row["missed_reason"] for row in payload["missed_entry_rows"])
+
+
 def test_bucket_flip_exit_monitor_scores_yes_and_no_targets(tmp_path: Path) -> None:
     plans_jsonl = tmp_path / "plans.jsonl"
     snapshots_jsonl = tmp_path / "snapshots.jsonl"

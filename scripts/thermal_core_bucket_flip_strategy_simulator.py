@@ -33,6 +33,7 @@ OUTPUT_MD = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.csv"
 PLANS_JSONL = data_file("thermal_core_bucket_flip_strategy_plans.jsonl")
 SIGNAL_JOURNAL_JSONL = data_file("thermal_core_bucket_flip_signal_journal.jsonl")
+MISSED_ENTRY_JOURNAL_JSONL = data_file("thermal_core_bucket_flip_missed_entry_journal.jsonl")
 
 DEFAULT_STAKE_USD = 1.0
 MIN_ENTRY_PRICE = 0.01
@@ -290,6 +291,89 @@ def build_plans(rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> 
     return plans
 
 
+def missed_entry_key(row: Mapping[str, Any], *, generated_at_utc: str, side: str, bucket: Optional[int], entry_price: Optional[float]) -> str:
+    return "|".join(
+        [
+            slot_utc(generated_at_utc),
+            str(row.get("action") or ""),
+            str(row.get("icao") or "").upper(),
+            str(row.get("local_date") or ""),
+            side,
+            str(bucket or ""),
+            price_band(entry_price),
+        ]
+    )
+
+
+def build_missed_entry_rows(rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> list[Dict[str, Any]]:
+    output: list[Dict[str, Any]] = []
+    for row in rows:
+        action = str(row.get("action") or "")
+        side = str(row.get("side") or "").upper()
+        if action == "printed_bucket_yes_entry_watch":
+            entry = safe_float(row.get("printed_yes"))
+            bucket = safe_float(row.get("actual_market_bucket"))
+            if entry is not None and bucket is not None and entry < MIN_ENTRY_PRICE:
+                output.append(
+                    {
+                        "missed_entry_key": missed_entry_key(
+                            row,
+                            generated_at_utc=generated_at_utc,
+                            side="YES",
+                            bucket=int(round(bucket)),
+                            entry_price=entry,
+                        ),
+                        "timestamp_utc": generated_at_utc,
+                        "action": action,
+                        "strategy": "bucket_flip_printed_YES",
+                        "missed_reason": f"entry_price_below_min:{entry:.4f}<{MIN_ENTRY_PRICE:.4f}",
+                        "icao": str(row.get("icao") or "").upper(),
+                        "city": row.get("city"),
+                        "region": row.get("region") or region_for_icao(row.get("icao")),
+                        "local_date": row.get("local_date"),
+                        "side": "YES",
+                        "bucket_c": int(round(bucket)),
+                        "market_unit": row.get("market_unit"),
+                        "entry_price": round(entry, 4),
+                        "printed_yes": row.get("printed_yes"),
+                        "upper_yes": row.get("upper_yes"),
+                        "source": "thermal_core_bucket_flip_strategy_simulator",
+                    }
+                )
+        if action == "upper_bucket_no_entry_watch":
+            upper_yes = safe_float(row.get("upper_yes"))
+            upper_no = safe_float(row.get("upper_no"), 1.0 - upper_yes if upper_yes is not None else None)
+            bucket = bucket_from_label(row.get("upper_bucket_label"))
+            if upper_no is not None and bucket is not None and upper_no < MIN_ENTRY_PRICE:
+                output.append(
+                    {
+                        "missed_entry_key": missed_entry_key(
+                            row,
+                            generated_at_utc=generated_at_utc,
+                            side="NO",
+                            bucket=bucket,
+                            entry_price=upper_no,
+                        ),
+                        "timestamp_utc": generated_at_utc,
+                        "action": action,
+                        "strategy": "bucket_flip_upper_NO",
+                        "missed_reason": f"entry_price_below_min:{upper_no:.4f}<{MIN_ENTRY_PRICE:.4f}",
+                        "icao": str(row.get("icao") or "").upper(),
+                        "city": row.get("city"),
+                        "region": row.get("region") or region_for_icao(row.get("icao")),
+                        "local_date": row.get("local_date"),
+                        "side": side or "NO",
+                        "bucket_c": bucket,
+                        "market_unit": row.get("market_unit"),
+                        "entry_price": round(upper_no, 4),
+                        "printed_yes": row.get("printed_yes"),
+                        "upper_yes": row.get("upper_yes"),
+                        "source": "thermal_core_bucket_flip_strategy_simulator",
+                    }
+                )
+    return output
+
+
 def summarize_plan_history(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     asia_rows = [row for row in rows if (row.get("region") or region_for_icao(row.get("icao"))) == "Asia"]
     by_city = Counter(city_key(row) for row in rows)
@@ -309,6 +393,7 @@ def build_payload(
     input_json: Path = INPUT_JSON,
     plans_jsonl: Path = PLANS_JSONL,
     signal_journal_jsonl: Path = SIGNAL_JOURNAL_JSONL,
+    missed_entry_journal_jsonl: Path = MISSED_ENTRY_JOURNAL_JSONL,
     generated_at_utc: Optional[str] = None,
     append_enabled: bool = True,
 ) -> Dict[str, Any]:
@@ -317,13 +402,18 @@ def build_payload(
     source_rows = rows_from_payload(source if isinstance(source, Mapping) else {})
     signal_rows = build_signal_journal_rows(source_rows, generated_at_utc=generated)
     plans = build_plans(source_rows, generated_at_utc=generated)
+    missed_entry_rows = build_missed_entry_rows(source_rows, generated_at_utc=generated)
     existing_plan_keys = existing_keys(plans_jsonl)
     existing_signal_keys = existing_keys(signal_journal_jsonl)
+    existing_missed_keys = existing_keys(missed_entry_journal_jsonl)
     new_plans = [row for row in plans if str(row.get("plan_key") or "") not in existing_plan_keys]
     new_signal_rows = [row for row in signal_rows if str(row.get("signal_journal_key") or "") not in existing_signal_keys]
+    new_missed_rows = [row for row in missed_entry_rows if str(row.get("missed_entry_key") or "") not in existing_missed_keys]
     plans_appended = append_jsonl(plans_jsonl, new_plans) if append_enabled else 0
     signals_appended = append_jsonl(signal_journal_jsonl, new_signal_rows) if append_enabled else 0
+    missed_appended = append_jsonl(missed_entry_journal_jsonl, new_missed_rows) if append_enabled else 0
     all_plans = read_jsonl(plans_jsonl) if append_enabled else plans
+    all_missed = read_jsonl(missed_entry_journal_jsonl) if append_enabled else missed_entry_rows
     history_summary = summarize_plan_history(all_plans)
     return {
         "schema_version": 1,
@@ -334,13 +424,19 @@ def build_payload(
             "thermal_core_bucket_flip_watch": str(input_json),
             "plans_jsonl": str(plans_jsonl),
             "signal_journal_jsonl": str(signal_journal_jsonl),
+            "missed_entry_journal_jsonl": str(missed_entry_journal_jsonl),
         },
         "summary": {
             "watch_rows": len(source_rows),
             "candidate_plans_this_run": len(plans),
+            "missed_entries_this_run": len(missed_entry_rows),
             "new_plans_appended": plans_appended,
             "new_signal_rows_appended": signals_appended,
+            "new_missed_entries_appended": missed_appended,
             "total_plans": len(all_plans),
+            "total_missed_entries": len(all_missed),
+            "missed_by_strategy": counter_dict(all_missed, "strategy"),
+            "missed_by_region": counter_dict(all_missed, "region"),
             "by_strategy": history_summary.get("by_strategy"),
             "by_region": history_summary.get("by_region"),
             "asia_plans": history_summary.get("asia_plans"),
@@ -348,7 +444,9 @@ def build_payload(
             "plan_history": history_summary,
         },
         "rows": new_plans,
+        "missed_entry_rows": new_missed_rows,
         "recent_plans": all_plans[-25:],
+        "recent_missed_entries": all_missed[-25:],
     }
 
 
@@ -365,10 +463,14 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- Watch rows: **{summary.get('watch_rows')}**",
         f"- Candidate plans this run: **{summary.get('candidate_plans_this_run')}**",
+        f"- Missed entries this run: **{summary.get('missed_entries_this_run')}**",
         f"- New plans appended: **{summary.get('new_plans_appended')}**",
+        f"- New missed entries appended: **{summary.get('new_missed_entries_appended')}**",
         f"- Total plans: **{summary.get('total_plans')}**",
+        f"- Total missed entries: **{summary.get('total_missed_entries')}**",
         f"- By strategy: `{summary.get('by_strategy')}`",
         f"- By region: `{summary.get('by_region')}`",
+        f"- Missed by strategy: `{summary.get('missed_by_strategy')}`",
         f"- Asia plans: **{summary.get('asia_plans')}** `{summary.get('asia_by_strategy')}`",
         "",
         "## New Plans",
@@ -381,6 +483,22 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"| {row.get('strategy')} | {row.get('region')} | {row.get('city')}/{row.get('icao')} | {row.get('side')} | "
             f"{row.get('bucket_c')} {row.get('market_unit') or ''} | {row.get('entry_price')} | "
             f"{row.get('target_exit_price')} | {row.get('stop_price')} | {row.get('max_hold_minutes')} |"
+        )
+    missed = payload.get("missed_entry_rows") if isinstance(payload.get("missed_entry_rows"), list) else []
+    lines.extend(
+        [
+            "",
+            "## New Missed Entries",
+            "",
+            "| Strategy | Region | City | Side | Bucket | Entry | Reason |",
+            "|---|---|---|---|---:|---:|---|",
+        ]
+    )
+    for row in missed:
+        lines.append(
+            f"| {row.get('strategy')} | {row.get('region')} | {row.get('city')}/{row.get('icao')} | "
+            f"{row.get('side')} | {row.get('bucket_c')} {row.get('market_unit') or ''} | "
+            f"{row.get('entry_price')} | {row.get('missed_reason')} |"
         )
     recent = payload.get("recent_plans") if isinstance(payload.get("recent_plans"), list) else []
     lines.extend(
@@ -406,11 +524,17 @@ def run_thermal_core_bucket_flip_strategy_simulator(
     input_json: Path = INPUT_JSON,
     plans_jsonl: Path = PLANS_JSONL,
     signal_journal_jsonl: Path = SIGNAL_JOURNAL_JSONL,
+    missed_entry_journal_jsonl: Path = MISSED_ENTRY_JOURNAL_JSONL,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> Dict[str, Any]:
-    payload = build_payload(input_json=input_json, plans_jsonl=plans_jsonl, signal_journal_jsonl=signal_journal_jsonl)
+    payload = build_payload(
+        input_json=input_json,
+        plans_jsonl=plans_jsonl,
+        signal_journal_jsonl=signal_journal_jsonl,
+        missed_entry_journal_jsonl=missed_entry_journal_jsonl,
+    )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")

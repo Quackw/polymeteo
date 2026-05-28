@@ -3,7 +3,8 @@
 
 This loop refreshes discovery/cache reports and the read-only Bucket Flip paper
 evidence chain:
-polymarket_weather_topology_watchdog -> polymarket_connection_hub -> bucket flip.
+polymarket_weather_topology_watchdog -> polymarket_connection_hub -> quote enrichment
+-> bucket flip -> C/B group review.
 It never places orders and never enables live trading flags.
 """
 
@@ -29,6 +30,8 @@ from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_
 from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor  # noqa: E402
 from scripts.thermal_core_bucket_flip_strategy_simulator import run_thermal_core_bucket_flip_strategy_simulator  # noqa: E402
 from scripts.thermal_core_bucket_flip_watch import run_thermal_core_bucket_flip_watch  # noqa: E402
+from scripts.thermal_core_city_group_review import run_thermal_core_city_group_review  # noqa: E402
+from scripts.thermal_core_quote_enricher import run_thermal_core_quote_enricher  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -63,7 +66,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"Generated: `{payload.get('generated_at_utc')}`",
         "",
-        "Mode: **read-only topology -> hub -> bucket flip refresh**. No orders, no live flags.",
+        "Mode: **read-only topology -> hub -> quote enrichment -> bucket flip -> city review refresh**. No orders, no live flags.",
         "",
         "## Latest Cycle",
         "",
@@ -75,7 +78,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Open child markets: **{health.get('open_child_markets')}**",
         f"- Topology age sec: **{health.get('topology_age_sec')}**",
         f"- Last-good cache used: **{health.get('last_good_cache_used', False)}**",
+        f"- Quote Enricher status: **{payload.get('quote_enricher_status')}**",
         f"- Bucket Flip status: **{payload.get('bucket_flip_status')}**",
+        f"- City Group Review status: **{payload.get('city_group_review_status')}**",
         f"- Listing discovery failed: **{topology_summary.get('listing_discovery_failed')}**",
         f"- Visible page status: **{topology_summary.get('visible_page_status')}**",
     ]
@@ -93,9 +98,11 @@ def run_cycle(
     *,
     topology_runner: Callable[[], Mapping[str, Any]] = run_polymarket_weather_topology_watchdog,
     hub_runner: Callable[[], Mapping[str, Any]] = run_polymarket_connection_hub,
+    quote_enricher_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_quote_enricher,
     bucket_flip_watch_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_watch,
     bucket_flip_simulator_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_strategy_simulator,
     bucket_flip_exit_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_exit_monitor,
+    city_group_review_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_city_group_review,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     log_path: Path = LOG_PATH,
@@ -106,11 +113,17 @@ def run_cycle(
     topology_error: Optional[str] = None
     hub_payload: Mapping[str, Any] = {}
     hub_error: Optional[str] = None
+    quote_enricher_status = "skipped"
+    quote_enricher_error: Optional[str] = None
+    quote_enricher_summary: Dict[str, Any] = {}
     bucket_flip_status = "skipped"
     bucket_flip_error: Optional[str] = None
     bucket_flip_watch_summary: Dict[str, Any] = {}
     bucket_flip_simulator_summary: Dict[str, Any] = {}
     bucket_flip_exit_summary: Dict[str, Any] = {}
+    city_group_review_status = "skipped"
+    city_group_review_error: Optional[str] = None
+    city_group_review_summary: Dict[str, Any] = {}
 
     try:
         topology_payload = topology_runner()
@@ -128,6 +141,14 @@ def run_cycle(
         hub_error = f"{type(exc).__name__}: {exc}"
         hub_health = {}
 
+    try:
+        quote_enricher_payload = quote_enricher_runner()
+        quote_enricher_summary = safe_summary(quote_enricher_payload)
+        quote_enricher_status = "ok"
+    except Exception as exc:  # pragma: no cover - defensive runtime guard
+        quote_enricher_status = "failed"
+        quote_enricher_error = f"{type(exc).__name__}: {exc}"
+
     if include_bucket_flip:
         try:
             watch_payload = bucket_flip_watch_runner()
@@ -141,7 +162,23 @@ def run_cycle(
             bucket_flip_status = "failed"
             bucket_flip_error = f"{type(exc).__name__}: {exc}"
 
-    status = "ok" if topology_status == "ok" and hub_status == "ok" and bucket_flip_status in {"ok", "skipped"} else "degraded"
+    try:
+        city_group_review_payload = city_group_review_runner()
+        city_group_review_summary = safe_summary(city_group_review_payload)
+        city_group_review_status = "ok"
+    except Exception as exc:  # pragma: no cover - defensive runtime guard
+        city_group_review_status = "failed"
+        city_group_review_error = f"{type(exc).__name__}: {exc}"
+
+    status = (
+        "ok"
+        if topology_status == "ok"
+        and hub_status == "ok"
+        and quote_enricher_status == "ok"
+        and bucket_flip_status in {"ok", "skipped"}
+        and city_group_review_status == "ok"
+        else "degraded"
+    )
     payload: Dict[str, Any] = {
         "generated_at_utc": generated,
         "mode": "polymarket_connection_refresh_loop",
@@ -153,11 +190,17 @@ def run_cycle(
         "hub_status": hub_status,
         "hub_error": hub_error,
         "hub_health": dict(hub_health),
+        "quote_enricher_status": quote_enricher_status,
+        "quote_enricher_error": quote_enricher_error,
+        "quote_enricher_summary": quote_enricher_summary,
         "bucket_flip_status": bucket_flip_status,
         "bucket_flip_error": bucket_flip_error,
         "bucket_flip_watch_summary": bucket_flip_watch_summary,
         "bucket_flip_simulator_summary": bucket_flip_simulator_summary,
         "bucket_flip_exit_summary": bucket_flip_exit_summary,
+        "city_group_review_status": city_group_review_status,
+        "city_group_review_error": city_group_review_error,
+        "city_group_review_summary": city_group_review_summary,
     }
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
@@ -167,7 +210,7 @@ def run_cycle(
         (
             f"{generated} status={status} topology={topology_status} hub={hub_status} "
             f"quotes={hub_health.get('quote_rows')} open_child={hub_health.get('open_child_markets')} "
-            f"age_sec={hub_health.get('topology_age_sec')} bucket_flip={bucket_flip_status} "
+            f"age_sec={hub_health.get('topology_age_sec')} quote_enricher={quote_enricher_status} bucket_flip={bucket_flip_status} "
             f"bucket_flip_actionable={bucket_flip_watch_summary.get('actionable_watch_rows')}"
         ),
     )
@@ -209,7 +252,8 @@ def main() -> int:
             "polymarket_connection_refresh_loop "
             f"cycle={cycle} status={payload.get('status')} hub={health.get('status')} "
             f"quotes={health.get('quote_rows')} open_child={health.get('open_child_markets')} "
-            f"age_sec={health.get('topology_age_sec')} bucket_flip={payload.get('bucket_flip_status')}"
+            f"age_sec={health.get('topology_age_sec')} quote_enricher={payload.get('quote_enricher_status')} "
+            f"bucket_flip={payload.get('bucket_flip_status')} city_group={payload.get('city_group_review_status')}"
         )
         if args.once or (args.max_cycles and cycle >= args.max_cycles):
             return 0

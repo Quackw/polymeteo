@@ -274,6 +274,89 @@ def test_quote_enricher_attaches_tokens_from_connection_hub_cache(tmp_path) -> N
     assert quote["no_token_id"] == "hub-no-67"
 
 
+def test_quote_enricher_uses_connection_hub_price_before_runtime_fallback(tmp_path) -> None:
+    runtime_path = tmp_path / "polytrade_signals.json"
+    topology_path = tmp_path / "topology.json"
+    hub_cache_path = tmp_path / "hub_quote_cache.json"
+    runtime_path.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-28T04:00:00+00:00",
+                "cities": [{"icao": "NZWN", "live_odds": {"15C": 1.0}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology_path.write_text(json.dumps({"rows": []}), encoding="utf-8")
+    hub_cache_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "NZWN",
+                        "local_date": "2026-05-28",
+                        "side": "YES",
+                        "bucket_c": 14,
+                        "price": 0.08,
+                        "yes_price": 0.08,
+                        "no_price": 0.92,
+                        "yes_token_id": "hub-yes-14",
+                        "no_token_id": "hub-no-14",
+                        "condition_id": "hub-cond-14",
+                        "event_url": "https://polymarket.com/event/wellington",
+                        "market_slug": "wellington-14c",
+                    },
+                    {
+                        "icao": "NZWN",
+                        "local_date": "2026-05-28",
+                        "side": "NO",
+                        "bucket_c": 14,
+                        "price": 0.92,
+                        "yes_price": 0.08,
+                        "no_price": 0.92,
+                        "yes_token_id": "hub-yes-14",
+                        "no_token_id": "hub-no-14",
+                        "condition_id": "hub-cond-14",
+                        "event_url": "https://polymarket.com/event/wellington",
+                        "market_slug": "wellington-14c",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def missing_quote_fetcher(**_kwargs):
+        return {"ok": False, "status": "unavailable", "error": "target_strike_market_not_found"}
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    icao="NZWN",
+                    city="Wellington",
+                    local_date="2026-05-28",
+                    bucket_c=14,
+                    side="YES",
+                    thermal_core_label="confirmed_bucket_lag",
+                    actual_market_bucket=14,
+                    current_market_bucket=14,
+                    thermal_core_upper_neighbor_yes_probability=0.35,
+                )
+            ],
+            quote_fetcher=missing_quote_fetcher,
+            runtime_json=runtime_path,
+            topology_json=topology_path,
+            connection_quote_cache_json=hub_cache_path,
+        )
+    )
+
+    assert rows[0]["quote_status"] == "connection_hub_quote_cache"
+    assert rows[0]["fresh_price"] == 0.08
+    assert rows[0]["yes_token_id"] == "hub-yes-14"
+    assert rows[0]["thermal_core_review_reason"] == "fresh_confirmed_bucket_lag_review"
+
+
 def test_quote_enricher_keeps_yes_shadow_only() -> None:
     async def fake_quote_fetcher(**_kwargs):
         return {
