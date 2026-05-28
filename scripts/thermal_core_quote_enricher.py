@@ -40,6 +40,7 @@ def env_int(name: str, default: int) -> int:
 
 
 DEFAULT_MAX_ROWS = env_int("POLYMETEO_THERMAL_CORE_QUOTE_MAX_ROWS", 48)
+OK_QUOTE_STATUSES = {"ok", "runtime_live_odds", "connection_hub_quote_cache"}
 MAX_NO_REVIEW_PRICE = 0.55
 MAX_YES_REVIEW_PRICE = 0.35
 MAX_CONFIRMED_LAG_REVIEW_PRICE = 0.35
@@ -571,7 +572,7 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         "quote_errors": sum(
             1
             for row in rows
-            if row.get("quote_error") or row.get("quote_status") not in {"ok", "runtime_live_odds"}
+            if row.get("quote_error") or row.get("quote_status") not in OK_QUOTE_STATUSES
         ),
         "token_bridge_attached": sum(1 for row in rows if row.get("token_bridge_status") == "attached"),
         "missing_token_id": sum(1 for row in rows if "missing_token_id" in str(row.get("thermal_core_review_reason") or "")),

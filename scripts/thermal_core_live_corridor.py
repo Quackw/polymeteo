@@ -418,7 +418,7 @@ def market_repriced_blocker(row: Mapping[str, Any], price: Optional[float], cap:
 
 def base_blockers(row: Mapping[str, Any], price: Optional[float], *, model_context: Mapping[str, Any]) -> list[str]:
     blockers: list[str] = []
-    if lower(row.get("quote_status")) not in {"ok", "runtime_live_odds", ""}:
+    if lower(row.get("quote_status")) not in {"ok", "runtime_live_odds", "connection_hub_quote_cache", ""}:
         blockers.append(f"quote_not_ok:{row.get('quote_status')}")
     if price is None:
         blockers.append("missing_side_price")
