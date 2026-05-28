@@ -45,6 +45,10 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         calls.append("bucket_flip_exit")
         return {"summary": {"plans": 1}}
 
+    def bucket_flip_missed_audit_runner() -> dict:
+        calls.append("bucket_flip_missed_audit")
+        return {"summary": {"below_min_tick": 2}}
+
     def city_group_review_runner() -> dict:
         calls.append("city_group_review")
         return {"summary": {"rows": 9}}
@@ -56,6 +60,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         bucket_flip_watch_runner=bucket_flip_watch_runner,
         bucket_flip_simulator_runner=bucket_flip_simulator_runner,
         bucket_flip_exit_runner=bucket_flip_exit_runner,
+        bucket_flip_missed_audit_runner=bucket_flip_missed_audit_runner,
         city_group_review_runner=city_group_review_runner,
         output_json=tmp_path / "loop.json",
         output_md=tmp_path / "loop.md",
@@ -69,12 +74,14 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         "bucket_flip_watch",
         "bucket_flip_simulator",
         "bucket_flip_exit",
+        "bucket_flip_missed_audit",
         "city_group_review",
     ]
     assert payload["status"] == "ok"
     assert payload["hub_health"]["quote_rows"] == 4
     assert payload["quote_enricher_status"] == "ok"
     assert payload["bucket_flip_status"] == "ok"
+    assert payload["bucket_flip_missed_audit_summary"]["below_min_tick"] == 2
     assert payload["city_group_review_status"] == "ok"
     assert (tmp_path / "loop.json").exists()
     assert (tmp_path / "loop.md").exists()

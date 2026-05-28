@@ -28,6 +28,7 @@ from project_paths import BASE_DIR  # noqa: E402
 from scripts.polymarket_connection_hub import run_polymarket_connection_hub  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog  # noqa: E402
 from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor  # noqa: E402
+from scripts.thermal_core_bucket_flip_missed_opportunity_audit import run_thermal_core_bucket_flip_missed_opportunity_audit  # noqa: E402
 from scripts.thermal_core_bucket_flip_strategy_simulator import run_thermal_core_bucket_flip_strategy_simulator  # noqa: E402
 from scripts.thermal_core_bucket_flip_watch import run_thermal_core_bucket_flip_watch  # noqa: E402
 from scripts.thermal_core_city_group_review import run_thermal_core_city_group_review  # noqa: E402
@@ -102,6 +103,7 @@ def run_cycle(
     bucket_flip_watch_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_watch,
     bucket_flip_simulator_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_strategy_simulator,
     bucket_flip_exit_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_exit_monitor,
+    bucket_flip_missed_audit_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_missed_opportunity_audit,
     city_group_review_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_city_group_review,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
@@ -121,6 +123,7 @@ def run_cycle(
     bucket_flip_watch_summary: Dict[str, Any] = {}
     bucket_flip_simulator_summary: Dict[str, Any] = {}
     bucket_flip_exit_summary: Dict[str, Any] = {}
+    bucket_flip_missed_audit_summary: Dict[str, Any] = {}
     city_group_review_status = "skipped"
     city_group_review_error: Optional[str] = None
     city_group_review_summary: Dict[str, Any] = {}
@@ -154,9 +157,11 @@ def run_cycle(
             watch_payload = bucket_flip_watch_runner()
             simulator_payload = bucket_flip_simulator_runner()
             exit_payload = bucket_flip_exit_runner()
+            missed_audit_payload = bucket_flip_missed_audit_runner()
             bucket_flip_watch_summary = safe_summary(watch_payload)
             bucket_flip_simulator_summary = safe_summary(simulator_payload)
             bucket_flip_exit_summary = safe_summary(exit_payload)
+            bucket_flip_missed_audit_summary = safe_summary(missed_audit_payload)
             bucket_flip_status = "ok"
         except Exception as exc:  # pragma: no cover - defensive runtime guard
             bucket_flip_status = "failed"
@@ -198,6 +203,7 @@ def run_cycle(
         "bucket_flip_watch_summary": bucket_flip_watch_summary,
         "bucket_flip_simulator_summary": bucket_flip_simulator_summary,
         "bucket_flip_exit_summary": bucket_flip_exit_summary,
+        "bucket_flip_missed_audit_summary": bucket_flip_missed_audit_summary,
         "city_group_review_status": city_group_review_status,
         "city_group_review_error": city_group_review_error,
         "city_group_review_summary": city_group_review_summary,
