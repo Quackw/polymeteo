@@ -31,6 +31,7 @@ OUTPUT_JSON = ANALYSIS_DIR / "polymarket_connection_hub.json"
 OUTPUT_MD = ANALYSIS_DIR / "polymarket_connection_hub.md"
 OUTPUT_CSV = ANALYSIS_DIR / "polymarket_connection_hub_quote_cache.csv"
 QUOTE_CACHE_JSON = data_file("polymarket_connection_quote_cache.json")
+LAST_GOOD_QUOTE_CACHE_JSON = data_file("polymarket_connection_quote_cache.last_good.json")
 HEALTH_JSON = data_file("polymarket_connection_health.json")
 
 MAX_TOPOLOGY_AGE_SEC = 180
@@ -279,6 +280,72 @@ def build_payload(
     }
 
 
+def cache_rows_from_payload(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    rows = payload.get("rows")
+    if isinstance(rows, list):
+        return [row for row in rows if isinstance(row, Mapping)]
+    return []
+
+
+def apply_last_good_cache_guard(
+    payload: Dict[str, Any],
+    *,
+    quote_cache_json: Path,
+    last_good_quote_cache_json: Path,
+) -> Dict[str, Any]:
+    rows = cache_rows_from_payload(payload)
+    if rows:
+        return payload
+
+    fallback_payload = read_json(last_good_quote_cache_json, {})
+    fallback_source = "last_good_quote_cache"
+    fallback_rows = cache_rows_from_payload(fallback_payload if isinstance(fallback_payload, Mapping) else {})
+    if not fallback_rows:
+        fallback_payload = read_json(quote_cache_json, {})
+        fallback_source = "previous_quote_cache"
+        fallback_rows = cache_rows_from_payload(fallback_payload if isinstance(fallback_payload, Mapping) else {})
+    if not fallback_rows:
+        return payload
+
+    guarded = dict(payload)
+    guarded["rows"] = [dict(row) for row in fallback_rows]
+    health = dict(guarded.get("health") if isinstance(guarded.get("health"), Mapping) else {})
+    issues = list(health.get("issues") if isinstance(health.get("issues"), list) else [])
+    if "using_last_good_quote_cache" not in issues:
+        issues.append("using_last_good_quote_cache")
+    health.update(
+        {
+            "status": "degraded",
+            "issues": issues,
+            "quote_rows": len(fallback_rows),
+            "quote_city_count": len({str(row.get("icao") or "") for row in fallback_rows if row.get("icao")}),
+            "quote_side_counts": dict(Counter(str(row.get("side") or "unknown") for row in fallback_rows)),
+            "last_good_cache_used": True,
+            "last_good_cache_source": fallback_source,
+            "last_good_generated_at_utc": fallback_payload.get("generated_at_utc")
+            if isinstance(fallback_payload, Mapping)
+            else None,
+            "refresh_quote_rows": 0,
+        }
+    )
+    guarded["health"] = health
+    summary = dict(guarded.get("summary") if isinstance(guarded.get("summary"), Mapping) else {})
+    summary.update(
+        {
+            "status": health.get("status"),
+            "quote_rows": len(fallback_rows),
+            "quote_city_count": health.get("quote_city_count"),
+            "issues": health.get("issues"),
+            "last_good_cache_used": True,
+            "last_good_cache_source": fallback_source,
+            "last_good_generated_at_utc": health.get("last_good_generated_at_utc"),
+            "refresh_quote_rows": 0,
+        }
+    )
+    guarded["summary"] = summary
+    return guarded
+
+
 def render_markdown(payload: Mapping[str, Any]) -> str:
     health = payload.get("health") if isinstance(payload.get("health"), Mapping) else {}
     rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
@@ -298,6 +365,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Tokenized child markets: **{health.get('tokenized_child_markets')}**",
         f"- Quote rows: **{health.get('quote_rows')}**",
         f"- Quote cities: **{health.get('quote_city_count')}**",
+        f"- Last-good cache used: **{health.get('last_good_cache_used', False)}**",
         "",
         "## Sample Quotes",
         "",
@@ -321,10 +389,17 @@ def run_polymarket_connection_hub(
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
     quote_cache_json: Path = QUOTE_CACHE_JSON,
+    last_good_quote_cache_json: Path = LAST_GOOD_QUOTE_CACHE_JSON,
     health_json: Path = HEALTH_JSON,
     max_topology_age_sec: int = MAX_TOPOLOGY_AGE_SEC,
 ) -> Dict[str, Any]:
     payload = build_payload(topology_json=topology_json, max_topology_age_sec=max_topology_age_sec)
+    fresh_rows = cache_rows_from_payload(payload)
+    payload = apply_last_good_cache_guard(
+        payload,
+        quote_cache_json=quote_cache_json,
+        last_good_quote_cache_json=last_good_quote_cache_json,
+    )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")
@@ -354,7 +429,10 @@ def run_polymarket_connection_hub(
             "volume",
         ],
     )
-    write_json(quote_cache_json, {"generated_at_utc": payload.get("generated_at_utc"), "rows": payload.get("rows") or []})
+    cache_payload = {"generated_at_utc": payload.get("generated_at_utc"), "rows": payload.get("rows") or []}
+    write_json(quote_cache_json, cache_payload)
+    if fresh_rows:
+        write_json(last_good_quote_cache_json, cache_payload)
     write_json(health_json, payload.get("health") if isinstance(payload.get("health"), Mapping) else {})
     return payload
 
