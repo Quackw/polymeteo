@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
 from scripts.thermal_core_yes_lp_exit_monitor import (  # noqa: E402
+    CONNECTION_QUOTE_CACHE_JSON,
     CORRIDOR_JSON,
     TOPOLOGY_JSON,
     build_payload as build_legacy_exit_payload,
@@ -119,6 +120,7 @@ def build_payload(
     plans_jsonl: Path = V2_PLANS_JSONL,
     quote_snapshots_jsonl: Path = V2_QUOTE_SNAPSHOTS_JSONL,
     corridor_json: Path = CORRIDOR_JSON,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
     generated_at_utc: str | None = None,
     append_quote_snapshots_enabled: bool = True,
@@ -128,6 +130,7 @@ def build_payload(
         plans_jsonl=plans_jsonl,
         quote_snapshots_jsonl=quote_snapshots_jsonl,
         corridor_json=corridor_json,
+        connection_quote_cache_json=connection_quote_cache_json,
         topology_json=topology_json,
         generated_at_utc=generated_at_utc,
         append_quote_snapshots_enabled=append_quote_snapshots_enabled and bool(plans),
@@ -239,6 +242,7 @@ def run_thermal_core_yes_lp_v2_exit_monitor(
     plans_jsonl: Path = V2_PLANS_JSONL,
     quote_snapshots_jsonl: Path = V2_QUOTE_SNAPSHOTS_JSONL,
     corridor_json: Path = CORRIDOR_JSON,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
@@ -248,6 +252,7 @@ def run_thermal_core_yes_lp_v2_exit_monitor(
         plans_jsonl=plans_jsonl,
         quote_snapshots_jsonl=quote_snapshots_jsonl,
         corridor_json=corridor_json,
+        connection_quote_cache_json=connection_quote_cache_json,
         topology_json=topology_json,
     )
     persist_payload(payload, output_json=output_json, output_md=output_md, output_csv=output_csv)

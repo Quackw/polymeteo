@@ -75,6 +75,7 @@ def default_steps() -> list[Step]:
     from scripts.edge_radar_regime_miner import main as run_edge_radar_regime_miner
     from scripts.edge_radar_watchlist_candidates import run_edge_radar_watchlist_candidates
     from scripts.no_candidate_feed_watchdog import run_no_candidate_feed_watchdog
+    from scripts.polymarket_connection_hub import run_polymarket_connection_hub
     from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog
     from scripts.post_peak_temporal_safety_audit import run_post_peak_temporal_safety_audit
     from scripts.polymeteo_shadow_learning_firehose import run_shadow_learning_firehose
@@ -84,6 +85,9 @@ def default_steps() -> list[Step]:
     from scripts.source_thermal_movement_audit import run_audit as run_source_thermal_movement_audit
     from scripts.thermal_core_active_window_audit import run_thermal_core_active_window_audit
     from scripts.thermal_core_blocker_audit import run_thermal_core_blocker_audit
+    from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor
+    from scripts.thermal_core_bucket_flip_strategy_simulator import run_thermal_core_bucket_flip_strategy_simulator
+    from scripts.thermal_core_bucket_flip_watch import run_thermal_core_bucket_flip_watch
     from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator
     from scripts.thermal_core_city_profile_audit import run_thermal_core_city_profile_audit
     from scripts.thermal_core_closeout_monitor import run_thermal_core_closeout_monitor
@@ -127,6 +131,9 @@ def default_steps() -> list[Step]:
         Step("thermal_core_live_corridor", run_thermal_core_live_corridor),
         Step("thermal_core_city_profile_audit", run_thermal_core_city_profile_audit),
         Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
+        Step("thermal_core_bucket_flip_watch", run_thermal_core_bucket_flip_watch),
+        Step("thermal_core_bucket_flip_strategy_simulator", run_thermal_core_bucket_flip_strategy_simulator),
+        Step("thermal_core_bucket_flip_exit_monitor", run_thermal_core_bucket_flip_exit_monitor),
         Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
         Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
         Step("thermal_core_yes_lp_subtype_audit", run_thermal_core_yes_lp_subtype_audit),
@@ -151,6 +158,7 @@ def default_steps() -> list[Step]:
         Step("daily_shortlist", run_daily_shortlist),
         Step("promotion_matrix_live_gate_audit", run_promotion_matrix_live_gate_audit),
         Step("polymarket_weather_topology_watchdog", run_polymarket_weather_topology_watchdog),
+        Step("polymarket_connection_hub", run_polymarket_connection_hub),
         Step("source_thermal_movement_audit", run_source_thermal_movement_audit),
         Step("source_response_integrity_audit", run_source_response_integrity_audit),
         Step("no_candidate_feed_watchdog", run_no_candidate_feed_watchdog),
@@ -195,6 +203,7 @@ def live_loop_steps() -> list[Step]:
     from scripts.edge_radar_regime_miner import main as run_edge_radar_regime_miner
     from scripts.edge_radar_watchlist_candidates import run_edge_radar_watchlist_candidates
     from scripts.no_candidate_feed_watchdog import run_no_candidate_feed_watchdog
+    from scripts.polymarket_connection_hub import run_polymarket_connection_hub
     from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog
     from scripts.post_peak_temporal_safety_audit import run_post_peak_temporal_safety_audit
     from scripts.polymeteo_shadow_learning_firehose import run_shadow_learning_firehose
@@ -206,6 +215,9 @@ def live_loop_steps() -> list[Step]:
     from scripts.source_thermal_movement_audit import run_audit as run_source_thermal_movement_audit
     from scripts.thermal_core_active_window_audit import run_thermal_core_active_window_audit
     from scripts.thermal_core_blocker_audit import run_thermal_core_blocker_audit
+    from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor
+    from scripts.thermal_core_bucket_flip_strategy_simulator import run_thermal_core_bucket_flip_strategy_simulator
+    from scripts.thermal_core_bucket_flip_watch import run_thermal_core_bucket_flip_watch
     from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator
     from scripts.thermal_core_city_profile_audit import run_thermal_core_city_profile_audit
     from scripts.thermal_core_closeout_monitor import run_thermal_core_closeout_monitor
@@ -246,6 +258,9 @@ def live_loop_steps() -> list[Step]:
         Step("thermal_core_live_corridor", run_thermal_core_live_corridor),
         Step("thermal_core_city_profile_audit", run_thermal_core_city_profile_audit),
         Step("thermal_core_market_lag_detector", run_thermal_core_market_lag_detector),
+        Step("thermal_core_bucket_flip_watch", run_thermal_core_bucket_flip_watch),
+        Step("thermal_core_bucket_flip_strategy_simulator", run_thermal_core_bucket_flip_strategy_simulator),
+        Step("thermal_core_bucket_flip_exit_monitor", run_thermal_core_bucket_flip_exit_monitor),
         Step("thermal_core_yes_lp_repricing_simulator", run_thermal_core_yes_lp_repricing_simulator),
         Step("thermal_core_yes_lp_exit_monitor", run_thermal_core_yes_lp_exit_monitor),
         Step("thermal_core_yes_lp_subtype_audit", run_thermal_core_yes_lp_subtype_audit),
@@ -270,6 +285,7 @@ def live_loop_steps() -> list[Step]:
         Step("daily_shortlist", run_daily_shortlist),
         Step("promotion_matrix_live_gate_audit", run_promotion_matrix_live_gate_audit),
         Step("polymarket_weather_topology_watchdog", run_polymarket_weather_topology_watchdog),
+        Step("polymarket_connection_hub", run_polymarket_connection_hub),
         Step("source_thermal_movement_audit", run_source_thermal_movement_audit),
         Step("source_response_integrity_audit", run_source_response_integrity_audit),
         Step("no_candidate_feed_watchdog", run_no_candidate_feed_watchdog),

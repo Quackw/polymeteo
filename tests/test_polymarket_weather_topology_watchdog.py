@@ -149,6 +149,153 @@ def test_topology_watchdog_uses_generated_station_slugs_when_listing_discovery_f
     assert row["topology_status"] == "child_market_open"
 
 
+def test_topology_watchdog_uses_last_good_topology_when_refresh_empty(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime.py"
+    output_json = tmp_path / "watchdog.json"
+    output_md = tmp_path / "watchdog.md"
+    output_csv = tmp_path / "watchdog.csv"
+    frozen = tmp_path / "frozen.json"
+    last_good = tmp_path / "watchdog.last_good.json"
+    last_good_quote_cache = tmp_path / "quote_cache.last_good.json"
+    write_runtime(runtime)
+    last_good.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-20T11:59:00+00:00",
+                "summary": {
+                    "validated_slugs": 1,
+                    "open_child_markets": 1,
+                    "tokenized_child_markets": 1,
+                },
+                "rows": [
+                    {
+                        "slug": "highest-temperature-in-london-on-may-20-2026",
+                        "event_slug": "highest-temperature-in-london-on-may-20-2026",
+                        "local_date": "2026-05-20",
+                        "icao": "EGLC",
+                        "city": "London",
+                        "city_slug": "london",
+                        "mapped_station": True,
+                        "discovery_source": "generated_station",
+                        "child_market_count": 1,
+                        "tokenized_child_market_count": 1,
+                        "open_child_market_count": 1,
+                        "unit": "C",
+                        "recommended_mode": "existing_policy_only",
+                        "topology_status": "child_market_open",
+                        "issues": [],
+                        "child_markets": [],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = run_polymarket_weather_topology_watchdog(
+        runtime_path=runtime,
+        fetcher=lambda _url: None,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        frozen_cohort_json=frozen,
+        last_good_topology_json=last_good,
+        last_good_quote_cache_json=last_good_quote_cache,
+        current_utc=datetime(2026, 5, 20, 12, tzinfo=timezone.utc),
+    )
+
+    summary = payload["summary"]
+    assert summary["visible_page_status"] == "fetch_failed"
+    assert summary["topology_last_good_used"] is True
+    assert summary["topology_last_good_generated_at_utc"] == "2026-05-20T11:59:00+00:00"
+    assert summary["refresh_open_child_markets"] == 0
+    assert summary["open_child_markets"] == 1
+    assert payload["rows"][0]["topology_status"] == "child_market_open"
+
+
+def test_topology_watchdog_reconstructs_topology_from_last_good_quote_cache(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime.py"
+    output_json = tmp_path / "watchdog.json"
+    output_md = tmp_path / "watchdog.md"
+    output_csv = tmp_path / "watchdog.csv"
+    frozen = tmp_path / "frozen.json"
+    last_good_topology = tmp_path / "watchdog.last_good.json"
+    last_good_quote_cache = tmp_path / "quote_cache.last_good.json"
+    write_runtime(runtime)
+    last_good_quote_cache.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-20T11:59:00+00:00",
+                "rows": [
+                    {
+                        "icao": "EGLC",
+                        "city": "London",
+                        "city_slug": "london",
+                        "local_date": "2026-05-20",
+                        "event_slug": "highest-temperature-in-london-on-may-20-2026",
+                        "market_slug": "london-18c",
+                        "bucket_c": 18,
+                        "bucket_label": "18°C",
+                        "market_unit": "C",
+                        "side": "YES",
+                        "price": 0.4,
+                        "token_id": "yes-token",
+                        "yes_token_id": "yes-token",
+                        "no_token_id": "no-token",
+                        "condition_id": "condition-123",
+                        "active": True,
+                        "closed": False,
+                        "accepting_orders": True,
+                    },
+                    {
+                        "icao": "EGLC",
+                        "city": "London",
+                        "city_slug": "london",
+                        "local_date": "2026-05-20",
+                        "event_slug": "highest-temperature-in-london-on-may-20-2026",
+                        "market_slug": "london-18c",
+                        "bucket_c": 18,
+                        "bucket_label": "18°C",
+                        "market_unit": "C",
+                        "side": "NO",
+                        "price": 0.6,
+                        "token_id": "no-token",
+                        "yes_token_id": "yes-token",
+                        "no_token_id": "no-token",
+                        "condition_id": "condition-123",
+                        "active": True,
+                        "closed": False,
+                        "accepting_orders": True,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = run_polymarket_weather_topology_watchdog(
+        runtime_path=runtime,
+        fetcher=lambda _url: None,
+        output_json=output_json,
+        output_md=output_md,
+        output_csv=output_csv,
+        frozen_cohort_json=frozen,
+        last_good_topology_json=last_good_topology,
+        last_good_quote_cache_json=last_good_quote_cache,
+        current_utc=datetime(2026, 5, 20, 12, tzinfo=timezone.utc),
+    )
+
+    summary = payload["summary"]
+    assert summary["topology_last_good_used"] is True
+    assert summary["topology_last_good_source"] == "last_good_quote_cache_as_topology"
+    assert summary["open_child_markets"] == 1
+    assert summary["tokenized_child_markets"] == 1
+    row = payload["rows"][0]
+    assert row["topology_status"] == "child_market_open"
+    assert row["child_markets"][0]["yes_token_id"] == "yes-token"
+    assert row["child_markets"][0]["no_token_id"] == "no-token"
+
+
 def test_topology_watchdog_does_not_skip_other_generated_cities_after_one_fetch_failure(tmp_path: Path) -> None:
     runtime = tmp_path / "runtime.py"
     output_json = tmp_path / "watchdog.json"

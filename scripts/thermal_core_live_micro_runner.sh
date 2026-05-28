@@ -67,6 +67,7 @@ while true; do
   {
     echo "$cycle_ts thermal_core_live_micro_cycle_start"
     run_py scripts/polymarket_weather_topology_watchdog.py
+    run_py scripts/polymarket_connection_hub.py
     run_py scripts/source_response_integrity_audit.py
     run_py scripts/source_thermal_movement_audit.py
     if [[ "$POLYMETEO_THERMAL_CORE_RUN_CANDIDATE_GENERATOR" == "1" ]]; then
@@ -88,6 +89,9 @@ while true; do
     run_py scripts/thermal_core_live_corridor.py
     run_py scripts/thermal_core_city_profile_audit.py
     run_py scripts/thermal_core_market_lag_detector.py
+    run_py scripts/thermal_core_bucket_flip_watch.py
+    run_py scripts/thermal_core_bucket_flip_strategy_simulator.py
+    run_py scripts/thermal_core_bucket_flip_exit_monitor.py
     run_py scripts/thermal_core_yes_lp_repricing_simulator.py
     run_py scripts/thermal_core_yes_lp_exit_monitor.py
     run_py scripts/thermal_core_printed_bucket_early_exit_monitor.py
@@ -101,6 +105,7 @@ while true; do
     run_py scripts/post_peak_temporal_safety_audit.py
     run_py scripts/thermal_core_early_entry_audit.py
     run_py scripts/thermal_core_blocker_audit.py
+    run_py scripts/thermal_core_trade_blocker_action_audit.py
     run_py scripts/thermal_core_near_deal_watch.py
     if [[ "$POLYMETEO_THERMAL_CORE_RUN_NEAR_DEAL_ALERTS" == "1" ]]; then
       run_py scripts/thermal_core_near_deal_alert_watcher.py
