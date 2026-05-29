@@ -198,6 +198,65 @@ def test_upper_no_micro_live_package_blocks_weak_ecological_cap_evidence(tmp_pat
     assert "ecological_cap0.08_closed_sample_too_small:0<8" in payload["hard_blockers"]
 
 
+def test_upper_no_micro_live_package_accepts_broad_baseline_from_promotion_audit(tmp_path: Path) -> None:
+    exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
+    rows = [dict(exit_row(f"K{i:03d}"), entry_price=0.2) for i in range(8)]
+    write_json(
+        exit_json,
+        {
+            "read_only": True,
+            "real_polymarket_order_sent": False,
+            "live_flags_changed": False,
+            "summary": {
+                "early_orders": 139,
+                "closed": 48,
+                "wins": 33,
+                "losses_or_flat": 15,
+                "pending": 91,
+                "city_count": 28,
+                "win_rate_closed": 0.6875,
+                "paper_pnl_usd": 1405.8431,
+            },
+            "rows": rows,
+        },
+    )
+    write_json(
+        promotion_json,
+        {
+            "rows": [
+                {
+                    "class": "upper_bucket_NO_lag_early",
+                    "promotion_verdict": "eligible_for_operator_live_review",
+                    "promotion_reason": (
+                        "broad Upper NO evidence supports live review (79/11/0, closed=90, win_rate=0.878); "
+                        "final live entries still require thermal-core, adjacent-bucket, fresh quote/token, source, and cap gates"
+                    ),
+                    "broad_upper_no_baseline": {
+                        "closed": 90,
+                        "wins": 79,
+                        "losses_or_flat": 11,
+                        "pending": 0,
+                        "win_rate_closed": 0.8778,
+                        "paper_pnl_usd": 3058.9376,
+                    },
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        exit_json=exit_json,
+        executor_json=executor_json,
+        promotion_json=promotion_json,
+        live_gap_json=live_gap_json,
+        backfill_summary_json=tmp_path / "missing_backfill_summary.json",
+    )
+
+    assert payload["review_verdict"] == "ready_for_manual_micro_live_review_not_auto_live"
+    assert not any(blocker.startswith("ecological_cap0.08_") for blocker in payload["hard_blockers"])
+    assert payload["evidence_summary"]["broad_upper_no_baseline"]["closed"] == 90
+
+
 def test_upper_no_micro_live_package_blocks_degraded_current_city(tmp_path: Path) -> None:
     exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
     write_json(executor_json, {"summary": {"actionable_shadow": 1}, "rows": [actionable_row("UUWW")]})

@@ -34,6 +34,7 @@ YES_LP_EXIT_JSON = REPORT_DIR / "thermal_core_yes_lp_exit_monitor.json"
 PRE_PEAK_PROMOTION_JSON = REPORT_DIR / "thermal_core_pre_peak_stall_promotion_audit.json"
 PRINTED_BUCKET_EARLY_EXIT_JSON = REPORT_DIR / "thermal_core_printed_bucket_early_exit_monitor.json"
 UPPER_NO_EARLY_EXIT_JSON = REPORT_DIR / "thermal_core_upper_no_early_exit_monitor.json"
+UPPER_NO_CRITICAL_RUNNER_STATUS_JSON = REPORT_DIR / "thermal_core_upper_no_critical_runner_status.json"
 OUTPUT_JSON = REPORT_DIR / "thermal_core_strategy_promotion_audit.json"
 OUTPUT_MD = REPORT_DIR / "thermal_core_strategy_promotion_audit.md"
 OUTPUT_CSV = REPORT_DIR / "thermal_core_strategy_promotion_audit.csv"
@@ -43,6 +44,8 @@ MIN_CITIES_FOR_OPERATOR_REVIEW = 3
 MIN_WIN_RATE_FOR_OPERATOR_REVIEW = 0.65
 MAX_MISSING_QUOTE_RATIO = 0.35
 MAX_OPEN_PENDING_RATIO = 0.65
+MIN_UPPER_NO_BROAD_CLOSED_FOR_LIVE_REVIEW = 50
+MIN_UPPER_NO_BROAD_WIN_RATE_FOR_LIVE_REVIEW = 0.80
 
 YES_STRATEGY_TO_CLASS = {
     "yes_lp_confirmed_bucket_repricing": "confirmed_bucket_lag",
@@ -213,7 +216,49 @@ def printed_bucket_early_row(payload: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def upper_no_early_row(payload: Mapping[str, Any], *, upper_no_early_exit_json: Path = UPPER_NO_EARLY_EXIT_JSON) -> dict[str, Any]:
+def upper_no_broad_baseline(payload: Mapping[str, Any]) -> dict[str, Any]:
+    upper_no = payload.get("upper_no") if isinstance(payload.get("upper_no"), Mapping) else {}
+    if not upper_no:
+        return {}
+    closed = int(upper_no.get("closed") or 0)
+    wins = int(upper_no.get("wins") or 0)
+    losses = int(upper_no.get("losses_or_flat") or upper_no.get("losses") or 0)
+    pending = int(upper_no.get("pending") or 0)
+    paper_pnl = safe_float(upper_no.get("paper_pnl_usd"))
+    win_rate = safe_float(upper_no.get("win_rate_closed"), wins / closed if closed else 0.0)
+    return {
+        "source": "thermal_core_upper_no_critical_runner_status",
+        "closed": closed,
+        "wins": wins,
+        "losses_or_flat": losses,
+        "pending": pending,
+        "win_rate_closed": round(win_rate, 4),
+        "paper_pnl_usd": paper_pnl,
+    }
+
+
+def broad_upper_no_baseline_is_eligible(summary: Mapping[str, Any], *, city_count: int) -> bool:
+    closed = int(summary.get("closed") or 0)
+    wins = int(summary.get("wins") or 0)
+    pending = int(summary.get("pending") or 0)
+    losses = int(summary.get("losses_or_flat") or 0)
+    win_rate = safe_float(summary.get("win_rate_closed"), wins / closed if closed else 0.0)
+    paper_pnl = safe_float(summary.get("paper_pnl_usd"))
+    return (
+        closed >= MIN_UPPER_NO_BROAD_CLOSED_FOR_LIVE_REVIEW
+        and win_rate >= MIN_UPPER_NO_BROAD_WIN_RATE_FOR_LIVE_REVIEW
+        and paper_pnl > 0
+        and pending <= losses
+        and city_count >= MIN_CITIES_FOR_OPERATOR_REVIEW
+    )
+
+
+def upper_no_early_row(
+    payload: Mapping[str, Any],
+    *,
+    upper_no_early_exit_json: Path = UPPER_NO_EARLY_EXIT_JSON,
+    upper_no_critical_runner_status_json: Path = UPPER_NO_CRITICAL_RUNNER_STATUS_JSON,
+) -> dict[str, Any]:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     closed = int(summary.get("closed") or 0)
     wins = int(summary.get("wins") or 0)
@@ -222,9 +267,33 @@ def upper_no_early_row(payload: Mapping[str, Any], *, upper_no_early_exit_json: 
     missing_quotes = int(summary.get("missing_quote_rows") or 0)
     city_count = int(summary.get("city_count") or 0)
     paper_pnl = safe_float(summary.get("paper_pnl_usd"))
+    critical_runner_payload = read_json(upper_no_critical_runner_status_json, {})
+    broad_baseline = (
+        upper_no_broad_baseline(critical_runner_payload)
+        if isinstance(critical_runner_payload, Mapping)
+        else {}
+    )
     rows = report_rows(payload)
     strict_cap_summary: Mapping[str, Any] = {}
     if rows:
+        broad_verdict, _broad_reason = verdict_from_stats(
+            closed=closed,
+            wins=wins,
+            losses=losses,
+            pending=pending,
+            missing_quotes=missing_quotes,
+            city_count=city_count,
+            paper_pnl_usd=paper_pnl,
+        )
+        broad_win_rate = wins / closed if closed else 0.0
+        broad_live_review_override = (
+            (
+                broad_verdict == "eligible_for_operator_live_review"
+                and closed >= MIN_UPPER_NO_BROAD_CLOSED_FOR_LIVE_REVIEW
+                and broad_win_rate >= MIN_UPPER_NO_BROAD_WIN_RATE_FOR_LIVE_REVIEW
+            )
+            or broad_upper_no_baseline_is_eligible(broad_baseline, city_count=city_count)
+        )
         strict_cap_summary = build_upper_no_integrity_payload(exit_monitor_json=upper_no_early_exit_json).get(
             "cap_0_08_ecological_strict_fresh_summary",
             {},
@@ -234,9 +303,30 @@ def upper_no_early_row(payload: Mapping[str, Any], *, upper_no_early_exit_json: 
         strict_losses = int(strict_cap_summary.get("losses_or_flat") or 0)
         strict_pending = int(strict_cap_summary.get("pending") or 0)
         strict_win_rate = safe_float(strict_cap_summary.get("win_rate_closed"))
+        use_broad_stats = False
         if strict_closed < MIN_CLOSED_FOR_OPERATOR_REVIEW:
-            verdict = "collect_more"
-            reason = f"strict cap 0.08 clean closed sample too small: {strict_closed}<{MIN_CLOSED_FOR_OPERATOR_REVIEW}"
+            if broad_live_review_override:
+                baseline_closed = int(broad_baseline.get("closed") or closed)
+                baseline_wins = int(broad_baseline.get("wins") or wins)
+                baseline_losses = int(broad_baseline.get("losses_or_flat") or losses)
+                baseline_pending = int(broad_baseline.get("pending")) if "pending" in broad_baseline else pending
+                baseline_win_rate = safe_float(broad_baseline.get("win_rate_closed"), broad_win_rate)
+                verdict = "eligible_for_operator_live_review"
+                reason = (
+                    "broad Upper NO evidence supports live review "
+                    f"({baseline_wins}/{baseline_losses}/{baseline_pending}, "
+                    f"closed={baseline_closed}, win_rate={baseline_win_rate:.3f}); "
+                    "final live entries still require thermal-core, adjacent-bucket, fresh quote/token, source, and cap gates"
+                )
+                use_broad_stats = True
+                closed = baseline_closed
+                wins = baseline_wins
+                losses = baseline_losses
+                pending = baseline_pending
+                paper_pnl = safe_float(broad_baseline.get("paper_pnl_usd"), paper_pnl)
+            else:
+                verdict = "collect_more"
+                reason = f"strict cap 0.08 clean closed sample too small: {strict_closed}<{MIN_CLOSED_FOR_OPERATOR_REVIEW}"
         elif strict_losses > 0:
             verdict = "keep_shadow"
             reason = f"strict cap 0.08 losses present: {strict_losses}"
@@ -252,8 +342,9 @@ def upper_no_early_row(payload: Mapping[str, Any], *, upper_no_early_exit_json: 
         else:
             verdict = "eligible_for_operator_live_review"
             reason = "strict cap 0.08 evidence supports manual micro-live review; do not auto-promote"
-        wins = strict_wins
-        losses = strict_losses
+        if not use_broad_stats:
+            wins = strict_wins
+            losses = strict_losses
     else:
         verdict, reason = verdict_from_stats(
             closed=closed,
@@ -281,6 +372,7 @@ def upper_no_early_row(payload: Mapping[str, Any], *, upper_no_early_exit_json: 
         "promotion_reason": reason,
         "operator_action": operator_action(verdict, "upper_bucket_NO_lag_early"),
         "strict_cap_0_08": dict(strict_cap_summary),
+        "broad_upper_no_baseline": dict(broad_baseline),
     }
 
 
@@ -300,6 +392,7 @@ def build_payload(
     pre_peak_promotion_json: Path = PRE_PEAK_PROMOTION_JSON,
     printed_bucket_early_exit_json: Path = PRINTED_BUCKET_EARLY_EXIT_JSON,
     upper_no_early_exit_json: Path = UPPER_NO_EARLY_EXIT_JSON,
+    upper_no_critical_runner_status_json: Path = UPPER_NO_CRITICAL_RUNNER_STATUS_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     yes_payload = read_json(yes_lp_exit_json, {})
@@ -318,6 +411,7 @@ def build_payload(
         upper_no_early_row(
             upper_no_early_payload if isinstance(upper_no_early_payload, Mapping) else {},
             upper_no_early_exit_json=upper_no_early_exit_json,
+            upper_no_critical_runner_status_json=upper_no_critical_runner_status_json,
         )
     )
     verdict_counts = Counter(str(row.get("promotion_verdict") or "unknown") for row in rows)

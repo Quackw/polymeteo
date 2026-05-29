@@ -229,3 +229,85 @@ def test_strategy_promotion_adds_upper_no_early_verdict(tmp_path: Path) -> None:
     by_class = {row["class"]: row for row in payload["rows"]}
     assert by_class["upper_bucket_NO_lag_early"]["promotion_verdict"] == "eligible_for_operator_live_review"
     assert by_class["upper_bucket_NO_lag_early"]["win_rate_closed"] == 0.7778
+
+
+def test_strategy_promotion_allows_broad_upper_no_baseline_when_strict_cap_sample_is_small(tmp_path: Path) -> None:
+    yes_exit = tmp_path / "yes_exit.json"
+    pre_peak = tmp_path / "pre_peak.json"
+    printed_early = tmp_path / "printed_early.json"
+    upper_no_early = tmp_path / "upper_no_early.json"
+    upper_no_critical = tmp_path / "upper_no_critical.json"
+    rows = [
+        {
+            "order_key": f"win-{i}",
+            "icao": f"K{i % 12:03d}",
+            "thermal_core_label": "post_peak_upper_NO",
+            "is_closed": True,
+            "exit_status": "target_hit",
+            "paper_pnl_usd": 1.0,
+        }
+        for i in range(79)
+    ]
+    rows.extend(
+        {
+            "order_key": f"loss-{i}",
+            "icao": f"K{i % 12:03d}",
+            "thermal_core_label": "post_peak_upper_NO",
+            "is_closed": True,
+            "exit_status": "stop_hit",
+            "paper_pnl_usd": -0.1,
+        }
+        for i in range(11)
+    )
+    write_json(yes_exit, {"rows": []})
+    write_json(pre_peak, {"summary": {"promotion_verdict": "collect_more"}})
+    write_json(printed_early, {"summary": {"early_orders": 0}})
+    write_json(
+        upper_no_early,
+        {
+            "summary": {
+                "early_orders": 139,
+                "closed": 48,
+                "wins": 33,
+                "losses_or_flat": 15,
+                "pending": 91,
+                "missing_quote_rows": 90,
+                "city_count": 12,
+                "win_rate_closed": 0.6875,
+                "paper_pnl_usd": 1405.84,
+            },
+            "rows": rows,
+        },
+    )
+    write_json(
+        upper_no_critical,
+        {
+            "upper_no": {
+                "closed": 90,
+                "early_orders": 90,
+                "losses_or_flat": 11,
+                "paper_pnl_usd": 3058.9376,
+                "pending": 0,
+                "win_rate_closed": 0.8778,
+                "wins": 79,
+            }
+        },
+    )
+
+    payload = build_payload(
+        yes_lp_exit_json=yes_exit,
+        pre_peak_promotion_json=pre_peak,
+        printed_bucket_early_exit_json=printed_early,
+        upper_no_early_exit_json=upper_no_early,
+        upper_no_critical_runner_status_json=upper_no_critical,
+    )
+
+    by_class = {row["class"]: row for row in payload["rows"]}
+    upper_no = by_class["upper_bucket_NO_lag_early"]
+    assert upper_no["promotion_verdict"] == "eligible_for_operator_live_review"
+    assert "broad Upper NO evidence supports live review" in upper_no["promotion_reason"]
+    assert "adjacent-bucket" in upper_no["promotion_reason"]
+    assert upper_no["closed"] == 90
+    assert upper_no["wins"] == 79
+    assert upper_no["losses_or_flat"] == 11
+    assert upper_no["pending"] == 0

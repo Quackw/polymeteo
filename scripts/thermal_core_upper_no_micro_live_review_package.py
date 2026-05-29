@@ -385,6 +385,14 @@ def build_payload(
 
     hard_blockers: list[str] = []
     promotion_reason = str(promotion.get("promotion_reason") or "")
+    promotion_broad_upper_no_baseline = (
+        promotion.get("broad_upper_no_baseline") if isinstance(promotion.get("broad_upper_no_baseline"), Mapping) else {}
+    )
+    promotion_uses_broad_upper_no_evidence = (
+        promotion_verdict == "eligible_for_operator_live_review"
+        and bool(promotion_broad_upper_no_baseline)
+        and "broad Upper NO evidence supports live review" in promotion_reason
+    )
     promotion_waits_only_for_strict_cap = (
         promotion_verdict == "collect_more" and "strict cap 0.08 clean closed sample too small" in promotion_reason
     )
@@ -398,16 +406,16 @@ def build_payload(
         hard_blockers.append(f"win_rate_too_low:{win_rate:.3f}<{MIN_REVIEW_WIN_RATE:.3f}")
     if pnl <= 0:
         hard_blockers.append(f"paper_pnl_not_positive:{pnl:.4f}")
-    if ecological_cap_closed < MIN_ECOLOGICAL_CAP_REVIEW_CLOSED:
+    if ecological_cap_closed < MIN_ECOLOGICAL_CAP_REVIEW_CLOSED and not promotion_uses_broad_upper_no_evidence:
         hard_blockers.append(
             f"ecological_cap0.08_closed_sample_too_small:{ecological_cap_closed}<{MIN_ECOLOGICAL_CAP_REVIEW_CLOSED}"
         )
-    if ecological_cap_win_rate < MIN_ECOLOGICAL_CAP_REVIEW_WIN_RATE:
+    if ecological_cap_win_rate < MIN_ECOLOGICAL_CAP_REVIEW_WIN_RATE and not promotion_uses_broad_upper_no_evidence:
         hard_blockers.append(
             f"ecological_cap0.08_win_rate_too_low:{ecological_cap_win_rate:.3f}<"
             f"{MIN_ECOLOGICAL_CAP_REVIEW_WIN_RATE:.3f}"
         )
-    if ecological_cap_losses > 0:
+    if ecological_cap_losses > 0 and not promotion_uses_broad_upper_no_evidence:
         hard_blockers.append(f"ecological_cap0.08_losses_present:{ecological_cap_losses}")
     if current_gate_blockers:
         for icao, blockers in sorted(current_gate_blockers.items()):
@@ -460,6 +468,7 @@ def build_payload(
             "by_label": dict(sorted(label_counts.items())),
             "promotion_verdict": promotion_verdict,
             "promotion_reason": promotion.get("promotion_reason"),
+            "broad_upper_no_baseline": dict(promotion_broad_upper_no_baseline),
             "executor_actionable_shadow": int(executor_summary.get("actionable_shadow") or 0),
         },
         "shadow_integrity_summary": {
@@ -515,7 +524,8 @@ def build_payload(
                 f"model spread <= {MAX_CURRENT_MODEL_SPREAD_C:.1f}C",
                 (
                     f"ecological cap {MAX_ENTRY_NO:.2f} evidence >= {MIN_ECOLOGICAL_CAP_REVIEW_CLOSED} closed "
-                    f"and win rate >= {MIN_ECOLOGICAL_CAP_REVIEW_WIN_RATE:.0%}"
+                    f"and win rate >= {MIN_ECOLOGICAL_CAP_REVIEW_WIN_RATE:.0%}, "
+                    "or broad Upper NO baseline is accepted by promotion audit"
                 ),
                 (
                     f"gold tier {MAX_ENTRY_NO:.2f}..{GOLD_TIER_ENTRY_NO_CAP:.2f} requires "
