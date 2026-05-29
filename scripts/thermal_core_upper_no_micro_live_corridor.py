@@ -61,6 +61,7 @@ from scripts.thermal_core_upper_no_micro_live_review_package import (  # noqa: E
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 QUOTE_ENRICHER_JSON = ANALYSIS_DIR / "thermal_core_quote_enricher.json"
+LIVE_CORRIDOR_JSON = ANALYSIS_DIR / "thermal_core_live_corridor.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.csv"
@@ -127,13 +128,16 @@ def shadow_reference(exit_payload: Mapping[str, Any], backfill_payload: Mapping[
     }
 
 
-def evidence_blockers(reference: Mapping[str, Any], promotion_verdict: str) -> list[str]:
+def evidence_blockers(reference: Mapping[str, Any], promotion_verdict: str, promotion_reason: str = "") -> list[str]:
     blockers: list[str] = []
     closed = int(reference.get("closed") or 0)
     city_count = int(reference.get("city_count") or 0)
     win_rate = safe_float(reference.get("win_rate_closed"))
     pnl = safe_float(reference.get("paper_pnl_usd"))
-    if promotion_verdict != "eligible_for_operator_live_review":
+    promotion_waits_only_for_strict_cap = (
+        promotion_verdict == "collect_more" and "strict cap 0.08 clean closed sample too small" in promotion_reason
+    )
+    if promotion_verdict != "eligible_for_operator_live_review" and not promotion_waits_only_for_strict_cap:
         blockers.append(f"promotion_not_eligible:{promotion_verdict or 'missing'}")
     if closed < MIN_REVIEW_CLOSED:
         blockers.append(f"closed_sample_too_small:{closed}<{MIN_REVIEW_CLOSED}")
@@ -146,7 +150,38 @@ def evidence_blockers(reference: Mapping[str, Any], promotion_verdict: str) -> l
     return blockers
 
 
-def current_review_rows_from_quote_enricher(quote_payload: Mapping[str, Any]) -> list[Dict[str, Any]]:
+def row_key(row: Mapping[str, Any]) -> tuple[str, str, str, str, str]:
+    bucket = safe_float(row.get("bucket_c"), -9999.0)
+    bucket_key = "" if bucket == -9999.0 else f"{bucket:g}"
+    return (
+        str(row.get("icao") or "").upper(),
+        str(row.get("local_date") or ""),
+        str(row.get("thermal_core_label") or row.get("label") or ""),
+        str(row.get("side") or "").upper(),
+        bucket_key,
+    )
+
+
+def live_corridor_lookup(live_corridor_payload: Mapping[str, Any]) -> dict[tuple[str, str, str, str, str], Mapping[str, Any]]:
+    lookup: dict[tuple[str, str, str, str, str], Mapping[str, Any]] = {}
+    for row in payload_rows(live_corridor_payload):
+        key = row_key(row)
+        if all(key):
+            lookup[key] = row
+    return lookup
+
+
+def first_present(*values: Any) -> Any:
+    for value in values:
+        if value not in (None, "", "—"):
+            return value
+    return None
+
+
+def current_review_rows_from_quote_enricher(
+    quote_payload: Mapping[str, Any], live_corridor_payload: Mapping[str, Any] | None = None
+) -> list[Dict[str, Any]]:
+    corridor_by_key = live_corridor_lookup(live_corridor_payload or {})
     rows: list[Dict[str, Any]] = []
     for row in payload_rows(quote_payload):
         label = str(row.get("thermal_core_label") or "")
@@ -154,6 +189,7 @@ def current_review_rows_from_quote_enricher(quote_payload: Mapping[str, Any]) ->
             continue
         if str(row.get("side") or "").upper() != "NO":
             continue
+        corridor_row = corridor_by_key.get(row_key(row), {})
         rows.append(
             {
                 "icao": str(row.get("icao") or "").upper(),
@@ -163,12 +199,14 @@ def current_review_rows_from_quote_enricher(quote_payload: Mapping[str, Any]) ->
                 "side": row.get("side"),
                 "bucket_c": row.get("bucket_c"),
                 "candidate_no_price": row.get("fresh_price") or row.get("fresh_no_price") or row.get("candidate_side_price"),
-                "actual_market_bucket": row.get("actual_market_bucket"),
-                "source_audit_status": row.get("source_audit_status"),
-                "source_audit_grade": row.get("source_audit_grade"),
-                "source_audit_issues": row.get("source_audit_issues"),
-                "fresh_age_min": row.get("thermal_core_actual_temp_age_min"),
-                "model_spread_c": row.get("model_spread_c"),
+                "actual_market_bucket": first_present(row.get("actual_market_bucket"), corridor_row.get("actual_market_bucket")),
+                "source_audit_status": first_present(row.get("source_audit_status"), corridor_row.get("source_audit_status")),
+                "source_audit_grade": first_present(row.get("source_audit_grade"), corridor_row.get("source_audit_grade")),
+                "source_audit_issues": first_present(row.get("source_audit_issues"), corridor_row.get("source_audit_issues")),
+                "fresh_age_min": first_present(
+                    row.get("thermal_core_actual_temp_age_min"), corridor_row.get("thermal_core_actual_temp_age_min")
+                ),
+                "model_spread_c": first_present(row.get("model_spread_c"), corridor_row.get("model_spread_c")),
                 "topology_status": row.get("quote_status"),
                 "token_bridge_status": row.get("token_bridge_status"),
                 "no_token_id": row.get("no_token_id"),
@@ -190,6 +228,7 @@ def build_payload(
     live_gap_json: Path = LIVE_GAP_JSON,
     backfill_summary_json: Path = BACKFILL_SUMMARY_JSON,
     quote_enricher_json: Path = QUOTE_ENRICHER_JSON,
+    live_corridor_json: Path = LIVE_CORRIDOR_JSON,
     generated_at_utc: str | None = None,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
@@ -199,6 +238,7 @@ def build_payload(
     live_gap_payload = read_json(live_gap_json, {})
     backfill_payload = read_json(backfill_summary_json, {})
     quote_payload = read_json(quote_enricher_json, {})
+    live_corridor_payload = read_json(live_corridor_json, {})
 
     reference = shadow_reference(
         exit_payload if isinstance(exit_payload, Mapping) else {},
@@ -211,7 +251,10 @@ def build_payload(
 
     use_quote_current_rows = executor_json == EXECUTOR_JSON
     rows = (
-        current_review_rows_from_quote_enricher(quote_payload if isinstance(quote_payload, Mapping) else {})
+        current_review_rows_from_quote_enricher(
+            quote_payload if isinstance(quote_payload, Mapping) else {},
+            live_corridor_payload if isinstance(live_corridor_payload, Mapping) else {},
+        )
         if use_quote_current_rows
         else []
     )
@@ -257,7 +300,7 @@ def build_payload(
             }
         )
 
-    blockers = evidence_blockers(reference, promotion_verdict)
+    blockers = evidence_blockers(reference, promotion_verdict, str(promotion.get("promotion_reason") or ""))
     if blocked_rows:
         for row in blocked_rows:
             blockers.append(
@@ -292,6 +335,7 @@ def build_payload(
             "live_gap_audit": str(live_gap_json),
             "upper_no_early_historical_backfill_summary": str(backfill_summary_json),
             "thermal_core_quote_enricher": str(quote_enricher_json),
+            "thermal_core_live_corridor": str(live_corridor_json),
         },
         "summary": {
             "status": status,
