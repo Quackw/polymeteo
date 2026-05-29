@@ -104,10 +104,15 @@ def should_auto_paper(row: Mapping[str, Any]) -> Tuple[bool, str]:
     if side not in {"YES", "NO"}:
         return False, "not_yes_no"
     thermal_corridor_pass = (
-        str(row.get("source") or "") == "thermal_core_live_corridor"
-        and str(row.get("thermal_core_corridor_decision") or "") == "pass_live_corridor"
+        str(row.get("source") or "") in {"thermal_core_live_corridor", "thermal_core_live_review"}
         and str(row.get("thermal_core_label") or "") == "post_peak_upper_NO"
-        and bool(row.get("scanner_live_eligible"))
+        and (
+            (
+                str(row.get("thermal_core_corridor_decision") or "") == "pass_live_corridor"
+                and bool(row.get("scanner_live_eligible"))
+            )
+            or str(row.get("thermal_core_trade_permission") or "") == "supports_live_no"
+        )
     )
     if truthy(row.get("no_auto_execution")) and not thermal_corridor_pass:
         return False, "no_auto_execution"
