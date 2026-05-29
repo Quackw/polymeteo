@@ -126,7 +126,6 @@ while true; do
     run_py scripts/thermal_core_city_profile_audit.py
     run_py scripts/city_passport_matrix.py
     run_py scripts/city_upgrade_path.py
-    run_py scripts/live_pool_builder.py
     run_py scripts/polymarket_account_position_importer.py
     run_py scripts/weather_market_intel_audit.py
     run_py scripts/strategy_registry_status.py
@@ -147,6 +146,7 @@ while true; do
     run_py scripts/thermal_core_upper_no_micro_live_review_package.py
     run_py scripts/thermal_core_upper_no_micro_live_evidence_gap.py
     run_py scripts/thermal_core_upper_no_micro_live_corridor.py
+    run_py scripts/live_pool_builder.py
     run_py scripts/post_peak_temporal_safety_audit.py
     run_py scripts/thermal_core_early_entry_audit.py
     run_py scripts/thermal_core_blocker_audit.py
