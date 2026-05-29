@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Build the upper-bucket NO early micro-live corridor.
 
-Read-only. This prepares a manual-review corridor for $1 micro-live rehearsal,
-but never enables real money, never writes micro-live entries, and never changes
-live flags.
+By default this prepares a manual-review corridor for $1 micro-live rehearsal.
+When explicitly armed through the operator env confirmation, allowed rows are
+reported as live-ready so downstream reports do not mix manual-only wording with
+an enabled live corridor.
 """
 
 from __future__ import annotations
@@ -327,6 +328,10 @@ def build_payload(
     base_status = "ready_manual_only" if not blockers else "blocked"
     armed = base_status == "ready_manual_only" and os.getenv(ARM_ENV) == ARM_CONFIRM_PHRASE
     status = "ready_live" if armed else base_status
+    for row in allowed_rows:
+        row["corridor_gate"] = status
+        row["real_money_enabled"] = armed
+        row["review_decision"] = "operator_live_enabled" if armed else "manual_review_only_not_live"
     gate_counts = Counter(str(row.get("corridor_gate") or "unknown") for row in allowed_rows + blocked_rows)
     return {
         "schema_version": 1,

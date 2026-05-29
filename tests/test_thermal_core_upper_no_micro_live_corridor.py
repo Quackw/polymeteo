@@ -139,6 +139,9 @@ def test_corridor_arms_real_money_only_with_explicit_env(tmp_path: Path, monkeyp
     assert payload["micro_live_enabled"] is True
     assert payload["real_money_enabled"] is True
     assert payload["summary"]["armed"] is True
+    assert payload["allowed_rows"][0]["corridor_gate"] == "ready_live"
+    assert payload["allowed_rows"][0]["real_money_enabled"] is True
+    assert payload["allowed_rows"][0]["review_decision"] == "operator_live_enabled"
 
 
 def test_corridor_does_not_block_when_promotion_waits_only_for_strict_cap(tmp_path: Path) -> None:
