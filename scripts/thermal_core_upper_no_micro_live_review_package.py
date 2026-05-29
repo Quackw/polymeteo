@@ -59,9 +59,14 @@ MIN_REVIEW_WIN_RATE = 0.65
 MIN_ECOLOGICAL_CAP_REVIEW_CLOSED = 8
 MIN_ECOLOGICAL_CAP_REVIEW_WIN_RATE = 0.80
 MIN_ENTRY_NO = 0.01
-MAX_ENTRY_NO = env_float("POLYMETEO_UPPER_NO_MICRO_LIVE_MAX_ENTRY_NO", 0.08)
-PAPER_ONLY_ENTRY_NO_CAP = max(env_float("POLYMETEO_UPPER_NO_PAPER_ONLY_ENTRY_NO_CAP", 0.12), MAX_ENTRY_NO)
-RESEARCH_ONLY_ENTRY_NO_CAP = max(env_float("POLYMETEO_UPPER_NO_RESEARCH_ONLY_ENTRY_NO_CAP", 0.18), PAPER_ONLY_ENTRY_NO_CAP)
+MAX_ENTRY_NO = env_float("POLYMETEO_UPPER_NO_MICRO_LIVE_MAX_ENTRY_NO", 0.18)
+GOLD_TIER_ENTRY_NO_CAP = max(env_float("POLYMETEO_UPPER_NO_GOLD_TIER_ENTRY_NO_CAP", 0.25), MAX_ENTRY_NO)
+PAPER_ONLY_ENTRY_NO_CAP = max(env_float("POLYMETEO_UPPER_NO_PAPER_ONLY_ENTRY_NO_CAP", MAX_ENTRY_NO), MAX_ENTRY_NO)
+RESEARCH_ONLY_ENTRY_NO_CAP = max(
+    env_float("POLYMETEO_UPPER_NO_RESEARCH_ONLY_ENTRY_NO_CAP", GOLD_TIER_ENTRY_NO_CAP),
+    PAPER_ONLY_ENTRY_NO_CAP,
+    GOLD_TIER_ENTRY_NO_CAP,
+)
 TARGET_EXIT_NO = 0.70
 STOP_EXIT_NO = 0.08
 TIMEOUT_MINUTES = 120
@@ -72,6 +77,9 @@ PROPOSED_MAX_TRADES_PER_CITY_DAY = 1
 PROPOSED_DAILY_LOSS_STOP_USD = 1.0
 MAX_CURRENT_SOURCE_AGE_MIN = 30.0
 MAX_CURRENT_MODEL_SPREAD_C = 2.5
+GOLD_TIER_MAX_SOURCE_AGE_MIN = 15.0
+GOLD_TIER_MAX_MODEL_SPREAD_C = 1.0
+GOLD_TIER_MAX_TRADES_PER_DAY = 1
 MICRO_LIVE_MAX_TRADES_PER_DAY_RANGE = [1, PROPOSED_MAX_TRADES_PER_DAY]
 DEFAULT_CITY_BLOCKLIST = {
     "UUWW",
@@ -299,7 +307,18 @@ def current_row_gate_blockers(row: Mapping[str, Any], *, degraded: set[str], cit
         blockers.append(f"not_upper_bucket:{bucket:g}<={actual_bucket:g}")
 
     price = safe_float(row.get("candidate_side_price") or row.get("candidate_no_price") or row.get("price"), -1.0)
-    if price < MIN_ENTRY_NO or price > MAX_ENTRY_NO:
+    if price < MIN_ENTRY_NO:
+        blockers.append(f"entry_no_outside_corridor:{price:.3f}")
+    elif price <= MAX_ENTRY_NO:
+        pass
+    elif price <= GOLD_TIER_ENTRY_NO_CAP:
+        if age < 0 or age > GOLD_TIER_MAX_SOURCE_AGE_MIN:
+            blockers.append(f"gold_tier_source_age:{age:.1f}m>{GOLD_TIER_MAX_SOURCE_AGE_MIN:.1f}m")
+        if spread < 0 or spread > GOLD_TIER_MAX_MODEL_SPREAD_C:
+            blockers.append(f"gold_tier_model_spread:{spread:.2f}c>{GOLD_TIER_MAX_MODEL_SPREAD_C:.2f}c")
+        if "quote_review_eligible" in row and row.get("quote_review_eligible") is not True:
+            blockers.append("gold_tier_quote_review_not_eligible")
+    else:
         blockers.append(f"entry_no_outside_corridor:{price:.3f}")
     return blockers
 
@@ -460,12 +479,18 @@ def build_payload(
             "allowed_labels": sorted(MICRO_LIVE_ALLOWED_LABELS),
             "entry_no_price_min": MIN_ENTRY_NO,
             "entry_no_price_max": MAX_ENTRY_NO,
+            "gold_tier_entry_no_price_max": GOLD_TIER_ENTRY_NO_CAP,
+            "gold_tier_max_source_age_min": GOLD_TIER_MAX_SOURCE_AGE_MIN,
+            "gold_tier_max_model_spread_c": GOLD_TIER_MAX_MODEL_SPREAD_C,
+            "gold_tier_max_trades_per_day": GOLD_TIER_MAX_TRADES_PER_DAY,
             "paper_only_entry_no_cap": PAPER_ONLY_ENTRY_NO_CAP,
             "research_only_entry_no_cap": RESEARCH_ONLY_ENTRY_NO_CAP,
             "expensive_entry_policy": (
-                f"NO > {MAX_ENTRY_NO:.2f} is blocked from micro-live; "
-                f"{MAX_ENTRY_NO:.2f}..{PAPER_ONLY_ENTRY_NO_CAP:.2f} stays paper-only; "
-                f"{PAPER_ONLY_ENTRY_NO_CAP:.2f}..{RESEARCH_ONLY_ENTRY_NO_CAP:.2f} stays shadow/repricing-only; "
+                f"NO <= {MAX_ENTRY_NO:.2f} is base micro-live when gates pass; "
+                f"{MAX_ENTRY_NO:.2f}..{GOLD_TIER_ENTRY_NO_CAP:.2f} is gold-tier micro-live only "
+                f"with source age <= {GOLD_TIER_MAX_SOURCE_AGE_MIN:.0f}m, "
+                f"model spread <= {GOLD_TIER_MAX_MODEL_SPREAD_C:.1f}C, "
+                f"and max {GOLD_TIER_MAX_TRADES_PER_DAY} trade/day; "
                 f"> {RESEARCH_ONLY_ENTRY_NO_CAP:.2f} stays research-only"
             ),
             "stake_usd": PROPOSED_STAKE_USD,
@@ -488,6 +513,10 @@ def build_payload(
                 (
                     f"ecological cap {MAX_ENTRY_NO:.2f} evidence >= {MIN_ECOLOGICAL_CAP_REVIEW_CLOSED} closed "
                     f"and win rate >= {MIN_ECOLOGICAL_CAP_REVIEW_WIN_RATE:.0%}"
+                ),
+                (
+                    f"gold tier {MAX_ENTRY_NO:.2f}..{GOLD_TIER_ENTRY_NO_CAP:.2f} requires "
+                    f"source <= {GOLD_TIER_MAX_SOURCE_AGE_MIN:.0f}m and spread <= {GOLD_TIER_MAX_MODEL_SPREAD_C:.1f}C"
                 ),
                 "city not degraded and not in city_blocklist",
                 "$1 stake only",

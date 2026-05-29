@@ -116,9 +116,9 @@ def test_corridor_ready_manual_only_and_never_enables_real_money(tmp_path: Path)
     assert payload["allowed_rows"][0]["corridor_gate"] == "ready_manual_only"
     assert payload["allowed_rows"][0]["stake_usd"] == 1.0
     assert payload["policy"]["allowed_labels"] == ["post_peak_upper_NO"]
-    assert payload["policy"]["entry_no_price_max"] == 0.08
-    assert payload["policy"]["paper_only_entry_no_cap"] == 0.12
-    assert payload["policy"]["research_only_entry_no_cap"] == 0.18
+    assert payload["policy"]["entry_no_price_max"] == 0.18
+    assert payload["policy"]["gold_tier_entry_no_price_max"] == 0.25
+    assert payload["policy"]["gold_tier_max_trades_per_day"] == 1
     assert payload["policy"]["max_trades_per_day_range"] == [1, 2]
 
 
@@ -173,7 +173,7 @@ def test_corridor_arm_env_cannot_override_blockers(tmp_path: Path, monkeypatch) 
     monkeypatch.setenv("POLYMETEO_UPPER_NO_MICRO_LIVE_ARM_CONFIRM", "I_ACCEPT_UPPER_NO_REAL_MONEY_RISK")
     write_json(
         executor_json,
-        {"summary": {"actionable_shadow": 1}, "rows": [actionable_row("LEMD", candidate_side_price=0.18)]},
+        {"summary": {"actionable_shadow": 1}, "rows": [actionable_row("LEMD", candidate_side_price=0.26)]},
     )
 
     payload = build_payload(
@@ -187,6 +187,35 @@ def test_corridor_arm_env_cannot_override_blockers(tmp_path: Path, monkeypatch) 
     assert payload["micro_live_enabled"] is False
     assert payload["real_money_enabled"] is False
     assert payload["summary"]["armed"] is False
+
+
+def test_corridor_allows_gold_tier_only_with_stricter_gates(tmp_path: Path) -> None:
+    exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
+    write_json(
+        executor_json,
+        {
+            "summary": {"actionable_shadow": 2},
+            "rows": [
+                actionable_row("KHOU", candidate_side_price=0.22, quote_review_eligible=True),
+                actionable_row("KDAL", candidate_side_price=0.22, model_spread_c=1.2, quote_review_eligible=True),
+            ],
+        },
+    )
+
+    payload = build_payload(
+        exit_json=exit_json,
+        executor_json=executor_json,
+        promotion_json=promotion_json,
+        live_gap_json=live_gap_json,
+        backfill_summary_json=tmp_path / "missing_backfill_summary.json",
+    )
+
+    assert payload["status"] == "ready_manual_only"
+    assert payload["allowed_rows"][0]["icao"] == "KHOU"
+    assert payload["allowed_rows"][0]["entry_tier"] == "gold_tier"
+    assert payload["allowed_rows"][0]["max_trades_per_day"] == 1
+    assert payload["blocked_rows"][0]["icao"] == "KDAL"
+    assert "gold_tier_model_spread:1.20c>1.00c" in payload["blocked_rows"][0]["corridor_blockers"]
 
 
 def test_corridor_keeps_historical_backfill_separate_from_shadow_reference(tmp_path: Path) -> None:
@@ -275,7 +304,7 @@ def test_corridor_blocks_expensive_entry_no(tmp_path: Path) -> None:
     exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
     write_json(
         executor_json,
-        {"summary": {"actionable_shadow": 1}, "rows": [actionable_row("LEMD", candidate_side_price=0.18)]},
+        {"summary": {"actionable_shadow": 1}, "rows": [actionable_row("LEMD", candidate_side_price=0.26)]},
     )
 
     payload = build_payload(
@@ -287,7 +316,7 @@ def test_corridor_blocks_expensive_entry_no(tmp_path: Path) -> None:
 
     assert payload["status"] == "blocked"
     blockers = payload["blocked_rows"][0]["corridor_blockers"]
-    assert "entry_no_outside_corridor:0.180" in blockers
+    assert "entry_no_outside_corridor:0.260" in blockers
 
 
 def test_corridor_blocks_pre_peak_from_micro_live_but_keeps_shadow_context(tmp_path: Path) -> None:

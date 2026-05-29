@@ -125,10 +125,10 @@ def test_upper_no_micro_live_package_marks_ready_but_does_not_enable_live(tmp_pa
     assert payload["real_polymarket_order_sent"] is False
     assert payload["live_flags_changed"] is False
     assert payload["proposed_micro_live_policy"]["stake_usd"] == 1.0
-    assert payload["proposed_micro_live_policy"]["entry_no_price_max"] == 0.08
+    assert payload["proposed_micro_live_policy"]["entry_no_price_max"] == 0.18
+    assert payload["proposed_micro_live_policy"]["gold_tier_entry_no_price_max"] == 0.25
+    assert payload["proposed_micro_live_policy"]["gold_tier_max_trades_per_day"] == 1
     assert payload["proposed_micro_live_policy"]["allowed_labels"] == ["post_peak_upper_NO"]
-    assert payload["proposed_micro_live_policy"]["paper_only_entry_no_cap"] == 0.12
-    assert payload["proposed_micro_live_policy"]["research_only_entry_no_cap"] == 0.18
     assert payload["proposed_micro_live_policy"]["max_trades_per_day"] == 2
     assert payload["proposed_micro_live_policy"]["max_trades_per_day_range"] == [1, 2]
     assert payload["current_review_rows"][0]["micro_live_corridor_gate"] == "pass_manual_review_only"
@@ -241,7 +241,7 @@ def test_upper_no_micro_live_package_blocks_expensive_entry_no(tmp_path: Path) -
     exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
     write_json(
         executor_json,
-        {"summary": {"actionable_shadow": 1}, "rows": [actionable_row("LEMD", candidate_side_price=0.18)]},
+        {"summary": {"actionable_shadow": 1}, "rows": [actionable_row("LEMD", candidate_side_price=0.26)]},
     )
 
     payload = build_payload(
@@ -253,7 +253,7 @@ def test_upper_no_micro_live_package_blocks_expensive_entry_no(tmp_path: Path) -
 
     assert payload["review_verdict"] == "blocked_from_micro_live_review"
     blockers = payload["current_review_rows"][0]["micro_live_corridor_blockers"]
-    assert "entry_no_outside_corridor:0.180" in blockers
+    assert "entry_no_outside_corridor:0.260" in blockers
 
 
 def test_upper_no_micro_live_package_blocks_missing_token_topology_and_wide_model_spread(tmp_path: Path) -> None:

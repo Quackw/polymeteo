@@ -541,9 +541,71 @@ def upper_no_micro_live_corridor_blockers(order: Mapping[str, Any], config: Auto
     if label not in allowed_labels:
         blockers.append(f"upper_no_micro_live_label_not_allowed:{label or 'missing'}")
     max_price = _safe_float(policy.get("entry_no_price_max"), default=None)
-    if max_price is not None and live_entry_price(order) > max_price:
-        blockers.append(f"upper_no_micro_live_price_above_cap:{live_entry_price(order):.3f}>{max_price:.3f}")
+    gold_max_price = _safe_float(policy.get("gold_tier_entry_no_price_max"), default=max_price)
+    price = live_entry_price(order)
+    if gold_max_price is not None and price > gold_max_price:
+        blockers.append(f"upper_no_micro_live_price_above_cap:{price:.3f}>{gold_max_price:.3f}")
+    elif max_price is not None and price > max_price and gold_max_price is None:
+        blockers.append(f"upper_no_micro_live_price_above_cap:{price:.3f}>{max_price:.3f}")
+
+    allowed_match = matching_upper_no_corridor_row(order, payload.get("allowed_rows") or [])
+    if not allowed_match:
+        blockers.append("upper_no_micro_live_order_not_in_allowed_rows")
+    elif str(allowed_match.get("entry_tier") or "") == "gold_tier":
+        max_gold_day = int(_safe_float(policy.get("gold_tier_max_trades_per_day"), default=1) or 1)
+        if live_orders_today_for_tier(config, "gold_tier") >= max_gold_day:
+            blockers.append(f"upper_no_micro_live_gold_tier_daily_limit:{max_gold_day}")
     return blockers
+
+
+def matching_upper_no_corridor_row(order: Mapping[str, Any], rows: Any) -> Optional[Mapping[str, Any]]:
+    if not isinstance(rows, list):
+        return None
+    order_icao = str(order.get("icao") or "").upper()
+    order_label = str(order.get("thermal_core_label") or "")
+    order_side = str(order.get("side") or "").upper()
+    order_date = str(order.get("local_date") or "")
+    order_bucket = _safe_float(order.get("bucket_c"), default=None)
+    order_price = live_entry_price(order)
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("icao") or "").upper() != order_icao:
+            continue
+        if str(row.get("label") or row.get("thermal_core_label") or "") != order_label:
+            continue
+        if str(row.get("side") or "").upper() != order_side:
+            continue
+        row_date = str(row.get("local_date") or "")
+        if row_date and order_date and row_date != order_date:
+            continue
+        row_bucket = _safe_float(row.get("bucket_c"), default=None)
+        if row_bucket is not None and order_bucket is not None and abs(row_bucket - order_bucket) > 1e-9:
+            continue
+        row_price = _safe_float(row.get("candidate_no_price") or row.get("candidate_side_price") or row.get("price"), default=None)
+        if row_price is not None and abs(row_price - order_price) > 1e-6:
+            continue
+        return row
+    return None
+
+
+def live_orders_today_for_tier(config: AutoBotConfig, tier: str) -> int:
+    today = current_market_local_date("UUWW") or datetime.now(timezone.utc).date().isoformat()
+    count = 0
+    for row in read_jsonl_rows(config.order_ledger_path):
+        if not bool(row.get("real_polymarket_order_sent")):
+            continue
+        row_tier = str(row.get("entry_tier") or row.get("upper_no_entry_tier") or "")
+        if not row_tier and tier == "gold_tier" and is_thermal_core_upper_no_order(row):
+            row_price = live_entry_price(row)
+            if 0.18 < row_price <= 0.25:
+                row_tier = "gold_tier"
+        if row_tier != tier:
+            continue
+        row_day = str(row.get("local_date") or row.get("date") or "")
+        if row_day == today:
+            count += 1
+    return count
 
 
 def model_spread_from_order(order: Mapping[str, Any]) -> Optional[float]:

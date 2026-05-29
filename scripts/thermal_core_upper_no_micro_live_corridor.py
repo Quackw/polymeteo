@@ -31,6 +31,10 @@ from scripts.thermal_core_upper_no_micro_live_review_package import (  # noqa: E
     MAX_CURRENT_MODEL_SPREAD_C,
     MAX_CURRENT_SOURCE_AGE_MIN,
     MAX_ENTRY_NO,
+    GOLD_TIER_ENTRY_NO_CAP,
+    GOLD_TIER_MAX_MODEL_SPREAD_C,
+    GOLD_TIER_MAX_SOURCE_AGE_MIN,
+    GOLD_TIER_MAX_TRADES_PER_DAY,
     MICRO_LIVE_ALLOWED_LABELS,
     MICRO_LIVE_MAX_TRADES_PER_DAY_RANGE,
     MIN_ENTRY_NO,
@@ -178,6 +182,15 @@ def first_present(*values: Any) -> Any:
     return None
 
 
+def entry_tier_for_price(price: Any) -> str:
+    value = safe_float(price, -1.0)
+    if MIN_ENTRY_NO <= value <= MAX_ENTRY_NO:
+        return "base_live"
+    if MAX_ENTRY_NO < value <= GOLD_TIER_ENTRY_NO_CAP:
+        return "gold_tier"
+    return "blocked"
+
+
 def current_review_rows_from_quote_enricher(
     quote_payload: Mapping[str, Any], live_corridor_payload: Mapping[str, Any] | None = None
 ) -> list[Dict[str, Any]]:
@@ -271,6 +284,9 @@ def build_payload(
         item["requires_explicit_confirmation"] = True
         item["stake_usd"] = PROPOSED_STAKE_USD
         item["max_trades_per_day"] = PROPOSED_MAX_TRADES_PER_DAY
+        item["entry_tier"] = entry_tier_for_price(item.get("candidate_no_price"))
+        if item["entry_tier"] == "gold_tier":
+            item["max_trades_per_day"] = GOLD_TIER_MAX_TRADES_PER_DAY
         if blockers:
             blocked_rows.append(item)
         else:
@@ -301,11 +317,8 @@ def build_payload(
         )
 
     blockers = evidence_blockers(reference, promotion_verdict, str(promotion.get("promotion_reason") or ""))
-    if blocked_rows:
-        for row in blocked_rows:
-            blockers.append(
-                f"current_row_blocked:{row.get('icao')}:" + "|".join(str(item) for item in row.get("corridor_blockers") or [])
-            )
+    if rows and not allowed_rows:
+        blockers.append("no_allowed_current_rows")
     if bool(isinstance(exit_payload, Mapping) and exit_payload.get("real_polymarket_order_sent")):
         blockers.append("exit_monitor_reports_real_order_sent")
     if bool(isinstance(exit_payload, Mapping) and exit_payload.get("live_flags_changed")):
@@ -363,6 +376,10 @@ def build_payload(
             "allowed_labels": sorted(MICRO_LIVE_ALLOWED_LABELS),
             "entry_no_price_min": MIN_ENTRY_NO,
             "entry_no_price_max": MAX_ENTRY_NO,
+            "gold_tier_entry_no_price_max": GOLD_TIER_ENTRY_NO_CAP,
+            "gold_tier_max_source_age_min": GOLD_TIER_MAX_SOURCE_AGE_MIN,
+            "gold_tier_max_model_spread_c": GOLD_TIER_MAX_MODEL_SPREAD_C,
+            "gold_tier_max_trades_per_day": GOLD_TIER_MAX_TRADES_PER_DAY,
             "paper_only_entry_no_cap": PAPER_ONLY_ENTRY_NO_CAP,
             "research_only_entry_no_cap": RESEARCH_ONLY_ENTRY_NO_CAP,
             "stake_usd": PROPOSED_STAKE_USD,

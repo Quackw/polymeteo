@@ -101,10 +101,30 @@ def write_upper_no_ready_corridor(path: Path) -> None:
         "policy": {
             "allowed_side": "NO",
             "allowed_labels": ["post_peak_upper_NO", "pre_peak_stall_upper_NO"],
-            "entry_no_price_max": 0.08,
+            "entry_no_price_max": 0.18,
+            "gold_tier_entry_no_price_max": 0.25,
+            "gold_tier_max_trades_per_day": 1,
             "stake_usd": 1.0,
             "max_trades_per_day": 2,
         },
+        "allowed_rows": [
+            {
+                "icao": "ZSPD",
+                "label": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket_c": 32,
+                "candidate_no_price": 0.06,
+                "entry_tier": "base_live",
+            },
+            {
+                "icao": "LTAC",
+                "label": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket_c": 19,
+                "candidate_no_price": 0.059,
+                "entry_tier": "base_live",
+            },
+        ],
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
