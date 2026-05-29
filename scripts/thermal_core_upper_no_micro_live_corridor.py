@@ -59,6 +59,7 @@ from scripts.thermal_core_upper_no_micro_live_review_package import (  # noqa: E
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+QUOTE_ENRICHER_JSON = ANALYSIS_DIR / "thermal_core_quote_enricher.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.csv"
@@ -142,6 +143,42 @@ def evidence_blockers(reference: Mapping[str, Any], promotion_verdict: str) -> l
     return blockers
 
 
+def current_review_rows_from_quote_enricher(quote_payload: Mapping[str, Any]) -> list[Dict[str, Any]]:
+    rows: list[Dict[str, Any]] = []
+    for row in payload_rows(quote_payload):
+        label = str(row.get("thermal_core_label") or "")
+        if label not in MICRO_LIVE_ALLOWED_LABELS:
+            continue
+        if str(row.get("side") or "").upper() != "NO":
+            continue
+        rows.append(
+            {
+                "icao": str(row.get("icao") or "").upper(),
+                "city": row.get("city") or row.get("icao"),
+                "local_date": row.get("local_date"),
+                "label": label,
+                "side": row.get("side"),
+                "bucket_c": row.get("bucket_c"),
+                "candidate_no_price": row.get("fresh_price") or row.get("fresh_no_price") or row.get("candidate_side_price"),
+                "actual_market_bucket": row.get("actual_market_bucket"),
+                "source_audit_status": row.get("source_audit_status"),
+                "source_audit_grade": row.get("source_audit_grade"),
+                "source_audit_issues": row.get("source_audit_issues"),
+                "fresh_age_min": row.get("thermal_core_actual_temp_age_min"),
+                "model_spread_c": row.get("model_spread_c"),
+                "topology_status": row.get("quote_status"),
+                "token_bridge_status": row.get("token_bridge_status"),
+                "no_token_id": row.get("no_token_id"),
+                "expected_remaining_gain_c": row.get("thermal_core_expected_remaining_gain_c"),
+                "quote_review_eligible": row.get("thermal_core_review_eligible"),
+                "quote_review_reason": row.get("thermal_core_review_reason"),
+                "review_decision": "manual_review_only_not_live",
+            }
+        )
+    rows.sort(key=lambda row: (safe_float(row.get("candidate_no_price"), 1.0), str(row.get("icao"))))
+    return rows
+
+
 def build_payload(
     *,
     exit_json: Path = EXIT_JSON,
@@ -149,6 +186,7 @@ def build_payload(
     promotion_json: Path = PROMOTION_JSON,
     live_gap_json: Path = LIVE_GAP_JSON,
     backfill_summary_json: Path = BACKFILL_SUMMARY_JSON,
+    quote_enricher_json: Path = QUOTE_ENRICHER_JSON,
     generated_at_utc: str | None = None,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
@@ -157,6 +195,7 @@ def build_payload(
     promotion_payload = read_json(promotion_json, {})
     live_gap_payload = read_json(live_gap_json, {})
     backfill_payload = read_json(backfill_summary_json, {})
+    quote_payload = read_json(quote_enricher_json, {})
 
     reference = shadow_reference(
         exit_payload if isinstance(exit_payload, Mapping) else {},
@@ -167,7 +206,14 @@ def build_payload(
     degraded = degraded_icaos(live_gap_payload if isinstance(live_gap_payload, Mapping) else {})
     city_blocklist = city_blocklist_from(live_gap_payload if isinstance(live_gap_payload, Mapping) else {})
 
-    rows = current_review_rows(executor_payload if isinstance(executor_payload, Mapping) else {})
+    use_quote_current_rows = executor_json == EXECUTOR_JSON
+    rows = (
+        current_review_rows_from_quote_enricher(quote_payload if isinstance(quote_payload, Mapping) else {})
+        if use_quote_current_rows
+        else []
+    )
+    if not rows:
+        rows = current_review_rows(executor_payload if isinstance(executor_payload, Mapping) else {})
     allowed_rows: list[Dict[str, Any]] = []
     blocked_rows: list[Dict[str, Any]] = []
     for row in rows:
@@ -240,6 +286,7 @@ def build_payload(
             "strategy_promotion_audit": str(promotion_json),
             "live_gap_audit": str(live_gap_json),
             "upper_no_early_historical_backfill_summary": str(backfill_summary_json),
+            "thermal_core_quote_enricher": str(quote_enricher_json),
         },
         "summary": {
             "status": status,
@@ -384,6 +431,7 @@ def run_thermal_core_upper_no_micro_live_corridor(
     promotion_json: Path = PROMOTION_JSON,
     live_gap_json: Path = LIVE_GAP_JSON,
     backfill_summary_json: Path = BACKFILL_SUMMARY_JSON,
+    quote_enricher_json: Path = QUOTE_ENRICHER_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -394,6 +442,7 @@ def run_thermal_core_upper_no_micro_live_corridor(
         promotion_json=promotion_json,
         live_gap_json=live_gap_json,
         backfill_summary_json=backfill_summary_json,
+        quote_enricher_json=quote_enricher_json,
     )
     persist_payload(payload, output_json=output_json, output_md=output_md, output_csv=output_csv)
     return payload
