@@ -27,6 +27,7 @@ export POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM="${POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM:
 export POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO="${POLYMETEO_LIVE_ONLY_THERMAL_CORE_POST_PEAK_NO:-true}"
 export POLYMETEO_LIVE_TRADING_ENABLED="${POLYMETEO_LIVE_TRADING_ENABLED:-false}"
 export POLYMETEO_LIVE_TRADING_CONFIRM="${POLYMETEO_LIVE_TRADING_CONFIRM:-}"
+export POLYMETEO_UPPER_NO_MICRO_LIVE_ARM_CONFIRM="${POLYMETEO_UPPER_NO_MICRO_LIVE_ARM_CONFIRM:-${POLYMETEO_LIVE_UPPER_NO_CONFIRM:-}}"
 export POLYMETEO_LIVE_MAX_STAKE_USD="${POLYMETEO_LIVE_MAX_STAKE_USD:-1}"
 export POLYMETEO_LIVE_BASE_STAKE_USD="${POLYMETEO_LIVE_BASE_STAKE_USD:-1}"
 export POLYMETEO_LIVE_STRONG_STAKE_USD="${POLYMETEO_LIVE_STRONG_STAKE_USD:-1}"
@@ -120,6 +121,7 @@ while true; do
     run_py scripts/thermal_core_quote_enricher.py
     run_py scripts/thermal_core_upper_no_combined_live_candidate_audit.py
     run_py scripts/thermal_core_upper_no_combined_candidate_alert.py
+    run_py scripts/thermal_core_strategy_promotion_audit.py
     run_py scripts/thermal_core_upper_no_micro_live_review_package.py
     run_py scripts/thermal_core_upper_no_micro_live_evidence_gap.py
     run_py scripts/thermal_core_upper_no_micro_live_corridor.py
@@ -156,7 +158,6 @@ while true; do
     run_py scripts/thermal_core_paper_order_simulator.py
     run_py scripts/thermal_core_paper_order_closeout.py
     run_py scripts/thermal_core_pre_peak_stall_promotion_audit.py
-    run_py scripts/thermal_core_strategy_promotion_audit.py
     run_py scripts/thermal_core_pattern_inventory_audit.py
     run_py scripts/c_group_upgrade_worklist.py
     run_py scripts/post_peak_temporal_safety_audit.py
