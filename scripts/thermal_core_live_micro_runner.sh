@@ -131,11 +131,14 @@ while true; do
     run_py scripts/strategy_registry_status.py
     run_py scripts/thermal_core_market_lag_detector.py
     run_py scripts/thermal_core_bucket_flip_watch.py
+    run_py scripts/thermal_core_missed_repricing_journal.py
     run_py scripts/thermal_core_bucket_flip_strategy_simulator.py
     run_py scripts/thermal_core_bucket_flip_exit_monitor.py
     run_py scripts/thermal_core_bucket_flip_strategy_scoreboard.py
     run_py scripts/thermal_core_yes_lp_repricing_simulator.py
     run_py scripts/thermal_core_yes_lp_exit_monitor.py
+    run_py scripts/thermal_core_quote_exit_bridge_audit.py
+    run_py scripts/thermal_core_strategy_evolution_lab.py
     run_py scripts/thermal_core_printed_bucket_early_exit_monitor.py
     run_py scripts/thermal_core_upper_no_early_exit_monitor.py
     run_py scripts/thermal_core_paper_order_simulator.py
