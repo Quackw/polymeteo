@@ -147,6 +147,7 @@ while true; do
     run_py scripts/thermal_core_upper_no_micro_live_evidence_gap.py
     run_py scripts/thermal_core_upper_no_micro_live_corridor.py
     run_py scripts/live_pool_builder.py
+    run_py scripts/c_group_upgrade_worklist.py
     run_py scripts/post_peak_temporal_safety_audit.py
     run_py scripts/thermal_core_early_entry_audit.py
     run_py scripts/thermal_core_blocker_audit.py
