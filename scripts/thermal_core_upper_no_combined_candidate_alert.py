@@ -27,6 +27,7 @@ from project_paths import BASE_DIR, data_file  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 COMBINED_AUDIT_JSON = ANALYSIS_DIR / "thermal_core_upper_no_combined_live_candidate_audit.json"
 EARLY_EXECUTOR_JSON = ANALYSIS_DIR / "thermal_core_upper_no_early_executor.json"
+QUOTE_ENRICHER_JSON = ANALYSIS_DIR / "thermal_core_quote_enricher.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_upper_no_combined_candidate_alert.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_upper_no_combined_candidate_alert.md"
 STATE_JSON = data_file("thermal_core_upper_no_combined_candidate_alert_state.json")
@@ -170,11 +171,66 @@ def candidate_signature(row: Mapping[str, Any]) -> str:
     )
 
 
+def candidate_key(row: Mapping[str, Any]) -> tuple[str, str, str, str, str]:
+    bucket = safe_float(row.get("bucket_c"))
+    bucket_key = "" if bucket is None else f"{bucket:g}"
+    return (
+        str(row.get("icao") or "").upper(),
+        str(row.get("local_date") or ""),
+        candidate_label(row),
+        "NO",
+        bucket_key,
+    )
+
+
+def quote_rows_by_key(payload: Any) -> dict[tuple[str, str, str, str, str], Mapping[str, Any]]:
+    lookup: dict[tuple[str, str, str, str, str], Mapping[str, Any]] = {}
+    for row in rows(payload):
+        if candidate_label(row) not in ALLOWED_LABELS:
+            continue
+        if str(row.get("side") or "").upper() != "NO":
+            continue
+        key = candidate_key(row)
+        if all(key):
+            lookup[key] = row
+    return lookup
+
+
+def merge_fresh_quote(candidate: Mapping[str, Any], quote_row: Mapping[str, Any] | None) -> Dict[str, Any]:
+    row = dict(candidate)
+    if not quote_row:
+        row["urgent_quote_status"] = "missing_fresh_quote_enrichment"
+        return row
+    original_price = candidate_price(row)
+    fresh_price = candidate_price(
+        {
+            "candidate_no_price": quote_row.get("fresh_price"),
+            "candidate_side_price": quote_row.get("fresh_no_price"),
+            "no_price": quote_row.get("no_price"),
+            "price": quote_row.get("price"),
+        }
+    )
+    row["urgent_quote_status"] = quote_row.get("quote_status") or "ok"
+    row["urgent_original_no_price"] = original_price
+    row["urgent_fresh_no_price"] = fresh_price
+    row["urgent_quote_updated_at_utc"] = quote_row.get("quote_updated_at_utc")
+    row["candidate_no_price"] = fresh_price if fresh_price is not None else original_price
+    row["candidate_side_price"] = fresh_price if fresh_price is not None else original_price
+    row["fresh_no_price"] = fresh_price
+    row["fresh_yes_price"] = quote_row.get("fresh_yes_price")
+    row["no_token_id"] = quote_row.get("no_token_id") or row.get("no_token_id")
+    row["yes_token_id"] = quote_row.get("yes_token_id") or row.get("yes_token_id")
+    row["token_bridge_status"] = quote_row.get("token_bridge_status") or row.get("token_bridge_status")
+    if original_price is not None and fresh_price is not None and fresh_price > STRICT_CAP:
+        row["urgent_repriced_before_alert"] = f"{original_price:.3f}->{fresh_price:.3f}"
+    return row
+
+
 def normalize_candidate(row: Mapping[str, Any], *, blockers: Sequence[str]) -> Dict[str, Any]:
     price = candidate_price(row)
     return {
         "alert_signature": candidate_signature(row),
-        "alert_type": "upper_NO_strict_fresh_combined_manual_candidate",
+        "alert_type": "upper_NO_strict_fresh_combined_urgent_candidate",
         "manual_review_only": True,
         "real_money_order_sent": False,
         "city": row.get("city") or row.get("icao"),
@@ -188,6 +244,13 @@ def normalize_candidate(row: Mapping[str, Any], *, blockers: Sequence[str]) -> D
         "source_age_min": safe_float(row.get("thermal_core_actual_temp_age_min")),
         "source_timestamp_utc": row.get("source_timestamp_utc") or row.get("thermal_core_latest_utc"),
         "reason": row.get("reason") or row.get("thermal_core_reason"),
+        "urgent_quote_status": row.get("urgent_quote_status"),
+        "urgent_original_no_price": row.get("urgent_original_no_price"),
+        "urgent_fresh_no_price": row.get("urgent_fresh_no_price"),
+        "urgent_quote_updated_at_utc": row.get("urgent_quote_updated_at_utc"),
+        "urgent_repriced_before_alert": row.get("urgent_repriced_before_alert"),
+        "no_token_id": row.get("no_token_id"),
+        "token_bridge_status": row.get("token_bridge_status"),
         "blockers": list(blockers),
         "passes_combined_strict_candidate_gate": not blockers,
     }
@@ -210,8 +273,8 @@ def format_message(candidate: Mapping[str, Any], *, combined_wins: Any, combined
     reason = str(candidate.get("reason") or "combined strict candidate").strip()
     url = str(candidate.get("polymarket_url") or "").strip()
     lines = [
-        "🟢 <b>Upper NO strict: ручной micro-live кандидат</b>",
-        "Авто-торговля не включалась. Нужна ручная проверка оператора.",
+        "⚡ <b>Upper NO strict: URGENT micro-live кандидат</b>",
+        "Окно может закрыться за минуты. Авто-торговля включается только через live-corridor.",
         f"NO {escape(city)} {escape(icao)} · bucket {escape(str(candidate.get('bucket_c')))} · {escape(str(candidate.get('local_date')))}",
         f"Label: <code>{escape(str(candidate.get('label')))}</code>",
         f"Цена NO: <b>{'n/a' if price is None else f'{price:.3f}'}</b> · cap: <b>{STRICT_CAP:.3f}</b>",
@@ -254,6 +317,7 @@ def build_payload(
     *,
     combined_audit_json: Path = COMBINED_AUDIT_JSON,
     early_executor_json: Path = EARLY_EXECUTOR_JSON,
+    quote_enricher_json: Path = QUOTE_ENRICHER_JSON,
     state_json: Path = STATE_JSON,
     generated_at_utc: Optional[str] = None,
     alerts_enabled: Optional[bool] = None,
@@ -262,6 +326,7 @@ def build_payload(
     generated = generated_at_utc or now_utc()
     combined = read_json(combined_audit_json, {})
     early = read_json(early_executor_json, {})
+    quote_lookup = quote_rows_by_key(read_json(quote_enricher_json, {}))
     combined_summary = combined.get("combined_strict_summary") if isinstance(combined.get("combined_strict_summary"), Mapping) else {}
     combined_ready = combined.get("manual_micro_live_ready") is True
     artifact_age = source_artifact_age_min(early.get("generated_at_utc"), generated)
@@ -269,8 +334,16 @@ def build_payload(
     for row in rows(early):
         if candidate_label(row) not in ALLOWED_LABELS:
             continue
-        blockers = blocker_reasons(row, combined_ready=combined_ready, artifact_age_min=artifact_age)
-        candidates.append(normalize_candidate(row, blockers=blockers))
+        current_row = merge_fresh_quote(row, quote_lookup.get(candidate_key(row)))
+        blockers = blocker_reasons(current_row, combined_ready=combined_ready, artifact_age_min=artifact_age)
+        quote_status = str(current_row.get("urgent_quote_status") or "")
+        if quote_status == "missing_fresh_quote_enrichment":
+            blockers.append("missing_fresh_quote_enrichment")
+        elif quote_status not in {"ok", "live", "fresh"}:
+            blockers.append(f"fresh_quote_not_ok:{quote_status or 'missing'}")
+        if current_row.get("urgent_repriced_before_alert"):
+            blockers.append(f"repriced_before_urgent_alert:{current_row['urgent_repriced_before_alert']}")
+        candidates.append(normalize_candidate(current_row, blockers=blockers))
     actionable = [row for row in candidates if row.get("passes_combined_strict_candidate_gate") is True]
     actionable.sort(key=lambda row: (safe_float(row.get("price"), 999.0) or 999.0, str(row.get("icao") or "")))
     selected = actionable[:1]
@@ -329,6 +402,7 @@ def build_payload(
         "source_paths": {
             "combined_audit_json": str(combined_audit_json),
             "early_executor_json": str(early_executor_json),
+            "quote_enricher_json": str(quote_enricher_json),
             "state_json": str(state_json),
         },
         "policy": {
@@ -394,6 +468,7 @@ def run_thermal_core_upper_no_combined_candidate_alert(
     *,
     combined_audit_json: Path = COMBINED_AUDIT_JSON,
     early_executor_json: Path = EARLY_EXECUTOR_JSON,
+    quote_enricher_json: Path = QUOTE_ENRICHER_JSON,
     state_json: Path = STATE_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
@@ -402,6 +477,7 @@ def run_thermal_core_upper_no_combined_candidate_alert(
     payload = build_payload(
         combined_audit_json=combined_audit_json,
         early_executor_json=early_executor_json,
+        quote_enricher_json=quote_enricher_json,
         state_json=state_json,
         telegram_notifier=telegram_notifier,
     )

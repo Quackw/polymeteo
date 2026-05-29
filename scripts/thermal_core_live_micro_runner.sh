@@ -117,9 +117,19 @@ while true; do
     else
       echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') legacy_early_executors_skipped"
     fi
+    run_py scripts/thermal_core_quote_enricher.py
     run_py scripts/thermal_core_upper_no_combined_live_candidate_audit.py
     run_py scripts/thermal_core_upper_no_combined_candidate_alert.py
-    run_py scripts/thermal_core_quote_enricher.py
+    run_py scripts/thermal_core_upper_no_micro_live_review_package.py
+    run_py scripts/thermal_core_upper_no_micro_live_evidence_gap.py
+    run_py scripts/thermal_core_upper_no_micro_live_corridor.py
+    run_py scripts/live_pool_builder.py
+    if [[ "$POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT" == "1" ]]; then
+      run_py scripts/polymeteo_2_0_auto_trading_bot.py
+      append_auto_bot_loop_log
+    else
+      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') auto_trading_bot_skipped"
+    fi
     run_py scripts/thermal_core_live_review.py
     run_py scripts/thermal_core_active_window_audit.py
     run_py scripts/thermal_core_live_corridor.py
@@ -148,10 +158,6 @@ while true; do
     run_py scripts/thermal_core_pre_peak_stall_promotion_audit.py
     run_py scripts/thermal_core_strategy_promotion_audit.py
     run_py scripts/thermal_core_pattern_inventory_audit.py
-    run_py scripts/thermal_core_upper_no_micro_live_review_package.py
-    run_py scripts/thermal_core_upper_no_micro_live_evidence_gap.py
-    run_py scripts/thermal_core_upper_no_micro_live_corridor.py
-    run_py scripts/live_pool_builder.py
     run_py scripts/c_group_upgrade_worklist.py
     run_py scripts/post_peak_temporal_safety_audit.py
     run_py scripts/thermal_core_early_entry_audit.py
@@ -174,12 +180,6 @@ while true; do
     run_py scripts/thermal_core_live_gap_audit.py
     run_py scripts/polymeteo_2_0_daily_shortlist.py
     run_py scripts/polymeteo_2_0_live_readiness.py
-    if [[ "$POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT" == "1" ]]; then
-      run_py scripts/polymeteo_2_0_auto_trading_bot.py
-      append_auto_bot_loop_log
-    else
-      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') auto_trading_bot_skipped"
-    fi
     run_py scripts/thermal_core_live_bridge_audit.py
     run_py scripts/polymeteo_2_0_live_fill_alert_watcher.py
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
