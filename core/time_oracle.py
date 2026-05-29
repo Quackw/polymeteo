@@ -47,6 +47,11 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "RCSS": "Asia/Taipei",
     "ZGSZ": "Asia/Shanghai",
     "ZUUU": "Asia/Shanghai",
+    "OMDB": "Asia/Dubai",
+    "WSSS": "Asia/Singapore",
+    "VTBS": "Asia/Bangkok",
+    "LIRF": "Europe/Rome",
+    "EDDB": "Europe/Berlin",
 }
 
 TRADING_WINDOW_OPEN_HOUR = 8.0

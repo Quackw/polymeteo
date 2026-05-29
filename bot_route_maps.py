@@ -39,6 +39,11 @@ REPLY_BTN = {
     "🇹🇷 ankara": "ank",
     "🇫🇮 helsinki": "hel",
     "🇳🇿 wellington": "wel",
+    "🇦🇪 dubai": "dxb",
+    "🇸🇬 singapore": "sin",
+    "🇹🇭 bangkok": "bkk",
+    "🇮🇹 rome": "rom",
+    "🇩🇪 berlin": "ber",
     "📊 анализ": "all",
     "📊 статистика": "stats",
     "📈 решения": "performance",
@@ -80,6 +85,11 @@ COMMAND_TO_ICAO = {
     "ank": "LTAC", "ankara": "LTAC", "ltac": "LTAC",
     "hel": "EFHK", "helsinki": "EFHK",
     "wel": "NZWN", "wellington": "NZWN", "nzwn": "NZWN",
+    "dxb": "OMDB", "dubai": "OMDB", "omdb": "OMDB",
+    "sin": "WSSS", "singapore": "WSSS", "wsss": "WSSS",
+    "bkk": "VTBS", "bangkok": "VTBS", "vtbs": "VTBS",
+    "rom": "LIRF", "rome": "LIRF", "lirf": "LIRF",
+    "ber": "EDDB", "berlin": "EDDB", "eddb": "EDDB",
 }
 
 TOMORROW_ERROR_LABELS = {
@@ -114,6 +124,11 @@ TOMORROW_ERROR_LABELS = {
     "LTAC": "Ankara",
     "EFHK": "Helsinki",
     "NZWN": "Wellington",
+    "OMDB": "Dubai",
+    "WSSS": "Singapore",
+    "VTBS": "Bangkok",
+    "LIRF": "Rome",
+    "EDDB": "Berlin",
 }
 
 
