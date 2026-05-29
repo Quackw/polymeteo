@@ -53,6 +53,7 @@ SOURCE_THERMAL_MOVEMENT_AUDIT_JSON = (
 UPPER_NO_MICRO_LIVE_CORRIDOR_JSON = (
     BASE_DIR / "reports" / "analysis" / "thermal_core_upper_no_micro_live_corridor.json"
 )
+LIVE_POOL_BUILDER_JSON = BASE_DIR / "reports" / "analysis" / "live_pool_builder.json"
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
 UPPER_NO_LIVE_CONFIRM_PHRASE = "I_ACCEPT_UPPER_NO_REAL_MONEY_RISK"
 NON_BLOCKING_PARTIAL_RUNTIME_SOURCES = {"forecast"}
@@ -148,6 +149,8 @@ class AutoBotConfig:
     live_upper_no_corridor_guard_enabled: bool = True
     live_upper_no_confirm: str = ""
     live_upper_no_corridor_report_path: Path = UPPER_NO_MICRO_LIVE_CORRIDOR_JSON
+    live_pool_guard_enabled: bool = False
+    live_pool_report_path: Path = LIVE_POOL_BUILDER_JSON
     source_thermal_movement_audit_path: Path = SOURCE_THERMAL_MOVEMENT_AUDIT_JSON
     notify_telegram_enabled: bool = True
 
@@ -347,6 +350,8 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
             source.get("POLYMETEO_LIVE_UPPER_NO_CORRIDOR_REPORT_PATH")
             or UPPER_NO_MICRO_LIVE_CORRIDOR_JSON
         ),
+        live_pool_guard_enabled=bool_env(source.get("POLYMETEO_LIVE_POOL_GUARD_ENABLED"), default=True),
+        live_pool_report_path=Path(source.get("POLYMETEO_LIVE_POOL_REPORT_PATH") or LIVE_POOL_BUILDER_JSON),
         source_thermal_movement_audit_path=Path(
             source.get("POLYMETEO_SOURCE_THERMAL_MOVEMENT_AUDIT_PATH")
             or SOURCE_THERMAL_MOVEMENT_AUDIT_JSON
@@ -614,6 +619,63 @@ def live_orders_today_for_tier(config: AutoBotConfig, tier: str) -> int:
         if row_day == today:
             count += 1
     return count
+
+
+def matching_live_pool_row(order: Mapping[str, Any], rows: Any) -> Optional[Mapping[str, Any]]:
+    if not isinstance(rows, list):
+        return None
+    order_icao = str(order.get("icao") or "").upper()
+    order_strategy = str(order.get("thermal_core_label") or order.get("strategy") or "")
+    order_side = str(order.get("side") or "").upper()
+    order_date = str(order.get("local_date") or "")
+    order_bucket = _safe_float(order.get("bucket_c"), default=None)
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("icao") or "").upper() != order_icao:
+            continue
+        if str(row.get("strategy") or row.get("thermal_core_label") or "") != order_strategy:
+            continue
+        if str(row.get("side") or "").upper() != order_side:
+            continue
+        row_date = str(row.get("local_date") or "")
+        if row_date and order_date and row_date != order_date:
+            continue
+        row_bucket = _safe_float(row.get("bucket"), default=None)
+        if row_bucket is not None and order_bucket is not None and abs(row_bucket - order_bucket) > 1e-9:
+            continue
+        return row
+    return None
+
+
+def live_pool_blockers(order: Mapping[str, Any], config: AutoBotConfig) -> List[str]:
+    """Require the explicit city+strategy live pool for real-money execution."""
+    if not config.live_pool_guard_enabled:
+        return []
+
+    payload = read_json(config.live_pool_report_path, {})
+    if not isinstance(payload, Mapping) or not payload:
+        return [f"live_pool_missing_or_invalid:{config.live_pool_report_path}"]
+    if bool(payload.get("real_polymarket_order_sent")):
+        return ["live_pool_reports_real_order_sent"]
+    if bool(payload.get("live_flags_changed")):
+        return ["live_pool_reports_live_flags_changed"]
+    row = matching_live_pool_row(order, payload.get("rows") or [])
+    if not row:
+        return ["live_pool_order_not_allowed"]
+    permission = str(row.get("permission") or "")
+    if permission not in {"auto_live_allowed", "gold_tier_allowed"}:
+        return [f"live_pool_permission_not_live:{permission or 'missing'}"]
+    tier = str(row.get("live_tier") or "none")
+    price = live_entry_price(order)
+    policy = payload.get("policy") if isinstance(payload.get("policy"), Mapping) else {}
+    base_cap = _safe_float(policy.get("base_live_cap"), default=0.18)
+    gold_cap = _safe_float(policy.get("gold_live_cap"), default=0.25)
+    if tier == "base" and base_cap is not None and price > base_cap:
+        return [f"live_pool_base_price_above_cap:{price:.3f}>{base_cap:.3f}"]
+    if tier == "gold" and gold_cap is not None and price > gold_cap:
+        return [f"live_pool_gold_price_above_cap:{price:.3f}>{gold_cap:.3f}"]
+    return []
 
 
 def enrich_upper_no_order_from_corridor(order: Mapping[str, Any], config: AutoBotConfig) -> Dict[str, Any]:
@@ -1329,6 +1391,7 @@ def live_order_blockers(
         blockers.append(f"side_not_allowed:{side or 'missing'}")
     if config.live_only_thermal_core_post_peak_no and not is_thermal_core_post_peak_upper_no(order):
         blockers.append(THERMAL_CORE_POST_PEAK_ONLY_BLOCKER)
+    blockers.extend(live_pool_blockers(order, config))
     blockers.extend(upper_no_micro_live_corridor_blockers(order, config))
     blockers.extend(
         source_truth_live_blockers(

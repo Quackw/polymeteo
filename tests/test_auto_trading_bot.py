@@ -129,6 +129,31 @@ def write_upper_no_ready_corridor(path: Path) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def write_live_pool(path: Path, *, permission: str = "auto_live_allowed") -> None:
+    today = current_market_local_date("ZSPD") or datetime.now(timezone.utc).date().isoformat()
+    payload = {
+        "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "mode": "live_pool_builder",
+        "read_only": True,
+        "real_polymarket_order_sent": False,
+        "live_flags_changed": False,
+        "policy": {"base_live_cap": 0.18, "gold_live_cap": 0.25},
+        "rows": [
+            {
+                "icao": "ZSPD",
+                "local_date": today,
+                "strategy": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket": 32,
+                "entry_price": 0.06,
+                "permission": permission,
+                "live_tier": "base" if permission == "auto_live_allowed" else "none",
+            }
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
 def write_two_live_ready_shortlist(path: Path) -> None:
     generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     shanghai_today = current_market_local_date("ZSPD") or datetime.now(timezone.utc).date().isoformat()
@@ -1053,6 +1078,100 @@ def test_live_order_blockers_require_dedicated_upper_no_corridor_for_real_money(
 
     assert "upper_no_real_money_confirm_missing" in blockers
     assert any(item.startswith("upper_no_micro_live_corridor_missing_or_invalid:") for item in blockers)
+
+
+def test_live_order_blockers_require_live_pool_permission(tmp_path: Path) -> None:
+    pool = tmp_path / "live_pool.json"
+    write_live_pool(pool, permission="shadow_only")
+    order = {
+        "bucket_c": 32,
+        "city": "Shanghai",
+        "confidence": "high",
+        "edge_pct": -82.0,
+        "icao": "ZSPD",
+        "local_date": current_market_local_date("ZSPD"),
+        "model_spread_c": 1.2,
+        "no_price": 0.06,
+        "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+        "price": 0.06,
+        "priority": "high",
+        "priority_score": 100,
+        "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+        "scanner_live_eligible": True,
+        "side": "NO",
+        "source": "thermal_core_live_corridor",
+        "thermal_core_corridor_decision": "pass_live_corridor",
+        "thermal_core_label": "post_peak_upper_NO",
+        "thermal_core_trade_permission": "live_micro_candidate",
+        "trust_level": "medium",
+    }
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_upper_no_corridor_guard_enabled=False,
+            live_pool_guard_enabled=True,
+            live_pool_report_path=pool,
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        require_executor_ready=False,
+    )
+
+    assert "live_pool_permission_not_live:shadow_only" in blockers
+
+
+def test_live_order_blockers_accept_live_pool_permission(tmp_path: Path) -> None:
+    pool = tmp_path / "live_pool.json"
+    write_live_pool(pool, permission="auto_live_allowed")
+    order = {
+        "bucket_c": 32,
+        "city": "Shanghai",
+        "confidence": "high",
+        "edge_pct": -82.0,
+        "icao": "ZSPD",
+        "local_date": current_market_local_date("ZSPD"),
+        "model_spread_c": 1.2,
+        "no_price": 0.06,
+        "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+        "price": 0.06,
+        "priority": "high",
+        "priority_score": 100,
+        "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+        "scanner_live_eligible": True,
+        "side": "NO",
+        "source": "thermal_core_live_corridor",
+        "thermal_core_corridor_decision": "pass_live_corridor",
+        "thermal_core_label": "post_peak_upper_NO",
+        "thermal_core_trade_permission": "live_micro_candidate",
+        "trust_level": "medium",
+    }
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_upper_no_corridor_guard_enabled=False,
+            live_pool_guard_enabled=True,
+            live_pool_report_path=pool,
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        require_executor_ready=False,
+    )
+
+    assert not any(blocker.startswith("live_pool_") for blocker in blockers)
 
 
 def test_good_trade_detector_blocks_thermal_live_when_model_spread_is_wide() -> None:

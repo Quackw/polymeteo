@@ -126,6 +126,7 @@ while true; do
     run_py scripts/thermal_core_city_profile_audit.py
     run_py scripts/city_passport_matrix.py
     run_py scripts/city_upgrade_path.py
+    run_py scripts/live_pool_builder.py
     run_py scripts/polymarket_account_position_importer.py
     run_py scripts/weather_market_intel_audit.py
     run_py scripts/strategy_registry_status.py
