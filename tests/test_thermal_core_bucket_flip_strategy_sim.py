@@ -92,8 +92,8 @@ def test_bucket_flip_strategy_simulator_routes_ultra_cheap_busan_yes_to_sniper_l
                     "market_unit": "C",
                     "printed_yes": 0.30,
                     "upper_bucket_label": "28",
-                    "upper_yes": 0.70,
-                    "upper_no": 0.30,
+                    "upper_yes": 0.40,
+                    "upper_no": 0.60,
                 },
             ]
         },
@@ -113,6 +113,47 @@ def test_bucket_flip_strategy_simulator_routes_ultra_cheap_busan_yes_to_sniper_l
     assert sniper["strategy_family"] == "bucket_flip_printed_YES"
     assert sniper["permission"] == "paper_bucket_flip_busan_yes_sniper_entry"
     assert sniper["target_exit_price"] == 0.24
+
+
+def test_bucket_flip_strategy_simulator_routes_false_upper_leader_to_neighbor_flip(tmp_path: Path) -> None:
+    watch_json = tmp_path / "watch.json"
+    plans_jsonl = tmp_path / "plans.jsonl"
+    journal_jsonl = tmp_path / "journal.jsonl"
+    write_json(
+        watch_json,
+        {
+            "rows": [
+                {
+                    "action": "printed_bucket_yes_entry_watch",
+                    "icao": "LEMD",
+                    "city": "Madrid",
+                    "local_date": "2026-05-29",
+                    "actual_market_bucket": 36,
+                    "market_unit": "C",
+                    "printed_yes": 0.28,
+                    "upper_bucket_label": "37",
+                    "upper_yes": 0.52,
+                    "upper_no": 0.48,
+                }
+            ]
+        },
+    )
+
+    payload = build_sim_payload(
+        input_json=watch_json,
+        plans_jsonl=plans_jsonl,
+        signal_journal_jsonl=journal_jsonl,
+        generated_at_utc="2026-05-29T16:45:00+00:00",
+    )
+
+    assert payload["summary"]["new_plans_appended"] == 1
+    plan = payload["rows"][0]
+    assert plan["strategy"] == "neighbor_bucket_flip"
+    assert plan["strategy_family"] == "bucket_flip"
+    assert plan["permission"] == "paper_neighbor_bucket_flip_entry"
+    assert plan["bucket_c"] == 36
+    assert plan["false_leader_bucket_c"] == 37
+    assert plan["neighbor_edge"] == 0.24
 
 
 def test_bucket_flip_strategy_simulator_splits_upper_no_bands(tmp_path: Path) -> None:

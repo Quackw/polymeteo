@@ -106,6 +106,13 @@ REGISTRY = [
         "canonical_status": "research",
     },
     {
+        "strategy": "neighbor_bucket_flip",
+        "family": "bucket_flip",
+        "side": "YES",
+        "intent": "local bucket ladder repricing where a neighboring false leader gives way to the thermal-core target bucket",
+        "canonical_status": "research",
+    },
+    {
         "strategy": "bucket_flip_upper_NO",
         "family": "bucket_flip",
         "side": "NO",

@@ -76,6 +76,7 @@ def test_strategy_registry_shows_active_shadow_and_research(tmp_path: Path) -> N
     assert by_strategy["printed_bucket_market_lag"]["status"] == "shadow"
     assert by_strategy["pre_peak_stall_upper_NO"]["status"] == "paper"
     assert by_strategy["bucket_flip_upper_NO"]["status"] == "research"
+    assert by_strategy["neighbor_bucket_flip"]["status"] == "research"
     assert payload["real_polymarket_order_sent"] is False
     assert payload["live_flags_changed"] is False
 
