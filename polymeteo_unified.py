@@ -1291,6 +1291,12 @@ CITY_TG_DEDUPE_TTL_SEC = 900
 CITY_TG_DEDUPE_FILE = data_file("telegram_city_alert_dedupe.json")
 _city_tg_dedupe_lock = threading.Lock()
 PRECONFIRMATION_OPERATOR_COOLDOWN_SEC = 7200
+PRECONFIRMATION_ALERTS_ENABLED = os.getenv("POLYMETEO_PRECONFIRMATION_ALERTS_ENABLED", "1").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
 PRECONFIRMATION_MIN_THRESHOLD_SCORE = 65.0
 WEATHER_CHANGE_ALERT_COOLDOWN_SEC = 7200
 WEATHER_CHANGE_ACTIVE_LOCAL_HOURS = (8.0, 17.5)
@@ -1418,6 +1424,8 @@ def _phenomena_has_precip(phenomena):
 
 
 def _preconfirmation_operator_alert_allowed(icao, hot_signal):
+    if not PRECONFIRMATION_ALERTS_ENABLED:
+        return False
     if not _operator_alert_city_allowed(icao):
         return False
     signal = dict(hot_signal or {})

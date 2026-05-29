@@ -732,6 +732,44 @@ class BotCharacterizationTests(unittest.TestCase):
 
         self.assertEqual(sent_messages, [])
 
+    def test_preconfirmation_alert_can_be_disabled_without_muting_order_alerts(self):
+        original_state = copy.deepcopy(pm.state["LEMD"])
+        original_enabled = pm.PRECONFIRMATION_ALERTS_ENABLED
+        sent_messages = []
+        signal = {
+            "pre_alert_state": "likely_flip_soon",
+            "pre_alert_signature": "disabled-sig",
+            "pre_alert_line": "Предварительный сигнал.",
+            "current_temp_c": 21.0,
+            "day_max_c": 21.0,
+            "next_level_c": 22.0,
+            "truth_status": "display_only",
+            "alert_status": "proxy_observation_only",
+            "hot_market_tier": "hot",
+            "threshold_pressure_score": 72.0,
+            "confidence_band": "high",
+            "odds_status": "live_quotes",
+            "local_hour": 13.0,
+        }
+        self._patch("send_city_tg", lambda icao, msg: sent_messages.append((icao, msg)))
+        self._patch("save_day_state", lambda: None)
+        self._patch("get_station_local_day", lambda icao: ("2026-05-18", 2))
+        try:
+            pm.PRECONFIRMATION_ALERTS_ENABLED = False
+            pm.state["LEMD"].update({
+                "last_pre_alert_state": "none",
+                "last_pre_alert_signature": None,
+                "last_pre_alert_ts": 0.0,
+                "last_pre_alert_sent_keys": {},
+            })
+
+            pm._emit_preconfirmation_alert_if_needed("LEMD", hot_signal=dict(signal))
+        finally:
+            pm.PRECONFIRMATION_ALERTS_ENABLED = original_enabled
+            pm.state["LEMD"] = original_state
+
+        self.assertEqual(sent_messages, [])
+
     def test_weather_change_alerts_ignore_non_precip_phenomena(self):
         self.assertFalse(pm._phenomena_has_precip(["BR"]))
         self.assertFalse(pm._phenomena_has_precip(["HZ"]))
