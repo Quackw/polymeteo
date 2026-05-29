@@ -32,6 +32,7 @@ from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_
 from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor  # noqa: E402
 from scripts.thermal_core_bucket_flip_missed_opportunity_audit import run_thermal_core_bucket_flip_missed_opportunity_audit  # noqa: E402
 from scripts.thermal_core_bucket_flip_strategy_simulator import run_thermal_core_bucket_flip_strategy_simulator  # noqa: E402
+from scripts.thermal_core_bucket_flip_v2_quote_path_audit import run_thermal_core_bucket_flip_v2_quote_path_audit  # noqa: E402
 from scripts.thermal_core_bucket_flip_watch import run_thermal_core_bucket_flip_watch  # noqa: E402
 from scripts.thermal_core_city_group_review import run_thermal_core_city_group_review  # noqa: E402
 from scripts.thermal_core_missed_repricing_journal import run_thermal_core_missed_repricing_journal  # noqa: E402
@@ -88,6 +89,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Booster Audit status: **{payload.get('booster_audit_status')}**",
         f"- Booster trust: **{(payload.get('booster_audit_summary') or {}).get('trust_level') if isinstance(payload.get('booster_audit_summary'), Mapping) else None}**",
         f"- Bucket Flip status: **{payload.get('bucket_flip_status')}**",
+        f"- Bucket Flip v2 quote-path rows: **{(payload.get('bucket_flip_v2_summary') or {}).get('rows') if isinstance(payload.get('bucket_flip_v2_summary'), Mapping) else None}**",
         f"- Missed repricing rows: **{(payload.get('missed_repricing_summary') or {}).get('journal_rows') if isinstance(payload.get('missed_repricing_summary'), Mapping) else None}**",
         f"- Missed repricing paper triggers: **{(payload.get('missed_repricing_summary') or {}).get('paper_triggers_total') if isinstance(payload.get('missed_repricing_summary'), Mapping) else None}**",
         f"- City Group Review status: **{payload.get('city_group_review_status')}**",
@@ -112,6 +114,7 @@ def run_cycle(
     booster_audit_runner: Callable[[], Mapping[str, Any]] = run_polymarket_connection_booster_audit,
     quote_enricher_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_quote_enricher,
     bucket_flip_watch_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_watch,
+    bucket_flip_v2_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_v2_quote_path_audit,
     bucket_flip_simulator_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_strategy_simulator,
     bucket_flip_exit_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_exit_monitor,
     bucket_flip_missed_audit_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_missed_opportunity_audit,
@@ -139,6 +142,7 @@ def run_cycle(
     bucket_flip_status = "skipped"
     bucket_flip_error: Optional[str] = None
     bucket_flip_watch_summary: Dict[str, Any] = {}
+    bucket_flip_v2_summary: Dict[str, Any] = {}
     bucket_flip_simulator_summary: Dict[str, Any] = {}
     bucket_flip_exit_summary: Dict[str, Any] = {}
     bucket_flip_missed_audit_summary: Dict[str, Any] = {}
@@ -190,11 +194,13 @@ def run_cycle(
     if include_bucket_flip:
         try:
             watch_payload = bucket_flip_watch_runner()
+            v2_payload = bucket_flip_v2_runner()
             simulator_payload = bucket_flip_simulator_runner()
             missed_repricing_payload = missed_repricing_runner()
             exit_payload = bucket_flip_exit_runner()
             missed_audit_payload = bucket_flip_missed_audit_runner()
             bucket_flip_watch_summary = safe_summary(watch_payload)
+            bucket_flip_v2_summary = safe_summary(v2_payload)
             bucket_flip_simulator_summary = safe_summary(simulator_payload)
             missed_repricing_summary = safe_summary(missed_repricing_payload)
             bucket_flip_exit_summary = safe_summary(exit_payload)
@@ -246,6 +252,7 @@ def run_cycle(
         "bucket_flip_status": bucket_flip_status,
         "bucket_flip_error": bucket_flip_error,
         "bucket_flip_watch_summary": bucket_flip_watch_summary,
+        "bucket_flip_v2_summary": bucket_flip_v2_summary,
         "bucket_flip_simulator_summary": bucket_flip_simulator_summary,
         "missed_repricing_summary": missed_repricing_summary,
         "bucket_flip_exit_summary": bucket_flip_exit_summary,

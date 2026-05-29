@@ -33,6 +33,10 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         calls.append("bucket_flip_watch")
         return {"summary": {"actionable_watch_rows": 1}}
 
+    def bucket_flip_v2_runner() -> dict:
+        calls.append("bucket_flip_v2")
+        return {"summary": {"rows": 2, "shadow_candidates": ["ZSPD"]}}
+
     def quote_history_runner() -> dict:
         calls.append("quote_history")
         return {"summary": {"new_rows_appended": 4}}
@@ -68,6 +72,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         booster_audit_runner=booster_audit_runner,
         quote_enricher_runner=quote_enricher_runner,
         bucket_flip_watch_runner=bucket_flip_watch_runner,
+        bucket_flip_v2_runner=bucket_flip_v2_runner,
         bucket_flip_simulator_runner=bucket_flip_simulator_runner,
         bucket_flip_exit_runner=bucket_flip_exit_runner,
         bucket_flip_missed_audit_runner=bucket_flip_missed_audit_runner,
@@ -84,6 +89,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         "quote_enricher",
         "booster_audit",
         "bucket_flip_watch",
+        "bucket_flip_v2",
         "bucket_flip_simulator",
         "bucket_flip_exit",
         "bucket_flip_missed_audit",
@@ -97,6 +103,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
     assert payload["booster_audit_status"] == "ok"
     assert payload["booster_audit_summary"]["trust_level"] == "fallback_visible"
     assert payload["bucket_flip_status"] == "ok"
+    assert payload["bucket_flip_v2_summary"]["shadow_candidates"] == ["ZSPD"]
     assert payload["bucket_flip_missed_audit_summary"]["below_min_tick"] == 2
     assert payload["city_group_review_status"] == "ok"
     assert (tmp_path / "loop.json").exists()

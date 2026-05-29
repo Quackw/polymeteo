@@ -133,6 +133,7 @@ while true; do
     run_py scripts/thermal_core_market_lag_detector.py
     run_py scripts/thermal_core_bucket_flip_watch.py
     run_py scripts/thermal_core_missed_repricing_journal.py
+    run_py scripts/thermal_core_bucket_flip_v2_quote_path_audit.py
     run_py scripts/thermal_core_bucket_flip_strategy_simulator.py
     run_py scripts/thermal_core_bucket_flip_exit_monitor.py
     run_py scripts/thermal_core_bucket_flip_strategy_scoreboard.py
