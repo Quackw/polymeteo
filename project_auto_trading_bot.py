@@ -664,7 +664,7 @@ def model_spread_gate(order: Mapping[str, Any]) -> tuple[List[str], List[str]]:
     spread = model_spread_from_order(order)
     if spread is None:
         return ["model_spread_unavailable_for_live"], []
-    if spread >= GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C:
+    if spread > GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C:
         return [f"model_spread_too_wide:{spread:.2f}c>{GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C:.2f}c"], []
     if spread >= GOOD_TRADE_WARN_MODEL_SPREAD_C:
         return [], [f"model_spread_wide_warning:{spread:.2f}c"]
