@@ -26,6 +26,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from project_paths import BASE_DIR  # noqa: E402
 from scripts.polymarket_connection_hub import run_polymarket_connection_hub  # noqa: E402
+from scripts.polymarket_quote_history_recorder import run_polymarket_quote_history_recorder  # noqa: E402
 from scripts.polymarket_connection_booster_audit import run_polymarket_connection_booster_audit  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog  # noqa: E402
 from scripts.thermal_core_bucket_flip_exit_monitor import run_thermal_core_bucket_flip_exit_monitor  # noqa: E402
@@ -78,6 +79,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Hub status: **{health.get('status')}**",
         f"- Hub issues: `{health.get('issues')}`",
         f"- Quote rows: **{health.get('quote_rows')}**",
+        f"- Quote history status: **{payload.get('quote_history_status')}**",
+        f"- Quote history rows appended: **{(payload.get('quote_history_summary') or {}).get('new_rows_appended') if isinstance(payload.get('quote_history_summary'), Mapping) else None}**",
         f"- Open child markets: **{health.get('open_child_markets')}**",
         f"- Topology age sec: **{health.get('topology_age_sec')}**",
         f"- Last-good cache used: **{health.get('last_good_cache_used', False)}**",
@@ -105,6 +108,7 @@ def run_cycle(
     *,
     topology_runner: Callable[[], Mapping[str, Any]] = run_polymarket_weather_topology_watchdog,
     hub_runner: Callable[[], Mapping[str, Any]] = run_polymarket_connection_hub,
+    quote_history_runner: Callable[[], Mapping[str, Any]] = run_polymarket_quote_history_recorder,
     booster_audit_runner: Callable[[], Mapping[str, Any]] = run_polymarket_connection_booster_audit,
     quote_enricher_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_quote_enricher,
     bucket_flip_watch_runner: Callable[[], Mapping[str, Any]] = run_thermal_core_bucket_flip_watch,
@@ -123,6 +127,9 @@ def run_cycle(
     topology_error: Optional[str] = None
     hub_payload: Mapping[str, Any] = {}
     hub_error: Optional[str] = None
+    quote_history_status = "skipped"
+    quote_history_error: Optional[str] = None
+    quote_history_summary: Dict[str, Any] = {}
     quote_enricher_status = "skipped"
     booster_audit_status = "skipped"
     booster_audit_error: Optional[str] = None
@@ -155,6 +162,14 @@ def run_cycle(
         hub_status = "failed"
         hub_error = f"{type(exc).__name__}: {exc}"
         hub_health = {}
+
+    try:
+        quote_history_payload = quote_history_runner()
+        quote_history_summary = safe_summary(quote_history_payload)
+        quote_history_status = "ok"
+    except Exception as exc:  # pragma: no cover - defensive runtime guard
+        quote_history_status = "failed"
+        quote_history_error = f"{type(exc).__name__}: {exc}"
 
     try:
         quote_enricher_payload = quote_enricher_runner()
@@ -201,6 +216,7 @@ def run_cycle(
         "ok"
         if topology_status == "ok"
         and hub_status == "ok"
+        and quote_history_status == "ok"
         and quote_enricher_status == "ok"
         and booster_audit_status == "ok"
         and bucket_flip_status in {"ok", "skipped"}
@@ -218,6 +234,9 @@ def run_cycle(
         "hub_status": hub_status,
         "hub_error": hub_error,
         "hub_health": dict(hub_health),
+        "quote_history_status": quote_history_status,
+        "quote_history_error": quote_history_error,
+        "quote_history_summary": quote_history_summary,
         "quote_enricher_status": quote_enricher_status,
         "quote_enricher_error": quote_enricher_error,
         "quote_enricher_summary": quote_enricher_summary,
@@ -243,7 +262,9 @@ def run_cycle(
         (
             f"{generated} status={status} topology={topology_status} hub={hub_status} "
             f"quotes={hub_health.get('quote_rows')} open_child={hub_health.get('open_child_markets')} "
-            f"age_sec={hub_health.get('topology_age_sec')} quote_enricher={quote_enricher_status} bucket_flip={bucket_flip_status} "
+            f"age_sec={hub_health.get('topology_age_sec')} quote_history={quote_history_status} "
+            f"quote_history_appended={quote_history_summary.get('new_rows_appended')} "
+            f"quote_enricher={quote_enricher_status} bucket_flip={bucket_flip_status} "
             f"bucket_flip_actionable={bucket_flip_watch_summary.get('actionable_watch_rows')}"
         ),
     )

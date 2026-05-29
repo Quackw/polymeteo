@@ -102,6 +102,7 @@ while true; do
     echo "$cycle_ts thermal_core_live_micro_cycle_start"
     run_py scripts/polymarket_weather_topology_watchdog.py
     run_py scripts/polymarket_connection_hub.py
+    run_py scripts/polymarket_quote_history_recorder.py
     run_py scripts/source_response_integrity_audit.py
     run_py scripts/source_registry_status.py
     run_py scripts/source_thermal_movement_audit.py

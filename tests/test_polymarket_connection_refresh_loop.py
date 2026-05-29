@@ -33,6 +33,10 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         calls.append("bucket_flip_watch")
         return {"summary": {"actionable_watch_rows": 1}}
 
+    def quote_history_runner() -> dict:
+        calls.append("quote_history")
+        return {"summary": {"new_rows_appended": 4}}
+
     def quote_enricher_runner() -> dict:
         calls.append("quote_enricher")
         return {"summary": {"review_eligible": 1}}
@@ -60,6 +64,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
     payload = run_cycle(
         topology_runner=topology_runner,
         hub_runner=hub_runner,
+        quote_history_runner=quote_history_runner,
         booster_audit_runner=booster_audit_runner,
         quote_enricher_runner=quote_enricher_runner,
         bucket_flip_watch_runner=bucket_flip_watch_runner,
@@ -75,6 +80,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
     assert calls == [
         "topology",
         "hub",
+        "quote_history",
         "quote_enricher",
         "booster_audit",
         "bucket_flip_watch",
@@ -85,6 +91,8 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
     ]
     assert payload["status"] == "ok"
     assert payload["hub_health"]["quote_rows"] == 4
+    assert payload["quote_history_status"] == "ok"
+    assert payload["quote_history_summary"]["new_rows_appended"] == 4
     assert payload["quote_enricher_status"] == "ok"
     assert payload["booster_audit_status"] == "ok"
     assert payload["booster_audit_summary"]["trust_level"] == "fallback_visible"
@@ -120,6 +128,10 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
         calls.append("quote_enricher")
         return {"summary": {}}
 
+    def quote_history_runner() -> dict:
+        calls.append("quote_history")
+        return {"summary": {}}
+
     def city_group_review_runner() -> dict:
         calls.append("city_group_review")
         return {"summary": {}}
@@ -127,6 +139,7 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
     payload = run_cycle(
         topology_runner=topology_runner,
         hub_runner=hub_runner,
+        quote_history_runner=quote_history_runner,
         quote_enricher_runner=quote_enricher_runner,
         city_group_review_runner=city_group_review_runner,
         include_bucket_flip=False,
@@ -135,7 +148,7 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
         log_path=tmp_path / "loop.log",
     )
 
-    assert calls == ["topology", "hub", "quote_enricher", "city_group_review"]
+    assert calls == ["topology", "hub", "quote_history", "quote_enricher", "city_group_review"]
     assert payload["status"] == "degraded"
     assert payload["topology_status"] == "failed"
     assert payload["hub_health"]["last_good_cache_used"] is True
