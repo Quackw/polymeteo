@@ -141,6 +141,33 @@ def test_corridor_arms_real_money_only_with_explicit_env(tmp_path: Path, monkeyp
     assert payload["summary"]["armed"] is True
 
 
+def test_corridor_does_not_block_when_promotion_waits_only_for_strict_cap(tmp_path: Path) -> None:
+    exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
+    write_json(
+        promotion_json,
+        {
+            "rows": [
+                {
+                    "class": "upper_bucket_NO_lag_early",
+                    "promotion_verdict": "collect_more",
+                    "promotion_reason": "strict cap 0.08 clean closed sample too small: 3<8",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        exit_json=exit_json,
+        executor_json=executor_json,
+        promotion_json=promotion_json,
+        live_gap_json=live_gap_json,
+        backfill_summary_json=tmp_path / "missing_backfill_summary.json",
+    )
+
+    assert payload["status"] == "ready_manual_only"
+    assert not any(str(item).startswith("promotion_not_eligible:") for item in payload["hard_blockers"])
+
+
 def test_corridor_arm_env_cannot_override_blockers(tmp_path: Path, monkeypatch) -> None:
     exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
     monkeypatch.setenv("POLYMETEO_UPPER_NO_MICRO_LIVE_ARM_CONFIRM", "I_ACCEPT_UPPER_NO_REAL_MONEY_RISK")
