@@ -357,6 +357,84 @@ def test_quote_enricher_uses_connection_hub_price_before_runtime_fallback(tmp_pa
     assert rows[0]["thermal_core_review_reason"] == "fresh_confirmed_bucket_lag_review"
 
 
+def test_quote_enricher_uses_connection_hub_report_when_cache_missing(tmp_path, monkeypatch) -> None:
+    runtime_path = tmp_path / "polytrade_signals.json"
+    topology_path = tmp_path / "topology.json"
+    missing_cache_path = tmp_path / "missing_cache.json"
+    hub_report_path = tmp_path / "polymarket_connection_hub.json"
+    runtime_path.write_text(json.dumps({"cities": []}), encoding="utf-8")
+    topology_path.write_text(json.dumps({"rows": []}), encoding="utf-8")
+    hub_report_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "EDDM",
+                        "local_date": "2026-05-29",
+                        "side": "YES",
+                        "bucket_c": 30,
+                        "price": 0.925,
+                        "yes_price": 0.925,
+                        "no_price": 0.075,
+                        "yes_token_id": "report-yes-30",
+                        "no_token_id": "report-no-30",
+                        "condition_id": "report-cond-30",
+                        "event_url": "https://polymarket.com/event/munich",
+                        "market_slug": "munich-30c",
+                    },
+                    {
+                        "icao": "EDDM",
+                        "local_date": "2026-05-29",
+                        "side": "NO",
+                        "bucket_c": 30,
+                        "price": 0.075,
+                        "yes_price": 0.925,
+                        "no_price": 0.075,
+                        "yes_token_id": "report-yes-30",
+                        "no_token_id": "report-no-30",
+                        "condition_id": "report-cond-30",
+                        "event_url": "https://polymarket.com/event/munich",
+                        "market_slug": "munich-30c",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    import scripts.thermal_core_quote_enricher as enricher
+
+    monkeypatch.setattr(enricher, "CONNECTION_HUB_REPORT_JSON", hub_report_path)
+
+    async def missing_quote_fetcher(**_kwargs):
+        return {"ok": False, "status": "unavailable", "error": "target_strike_market_not_found"}
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    icao="EDDM",
+                    city="Munich",
+                    local_date="2026-05-29",
+                    bucket_c=30,
+                    side="NO",
+                    thermal_core_label="post_peak_upper_NO",
+                )
+            ],
+            quote_fetcher=missing_quote_fetcher,
+            runtime_json=runtime_path,
+            topology_json=topology_path,
+            connection_quote_cache_json=missing_cache_path,
+        )
+    )
+
+    assert rows[0]["quote_status"] == "connection_hub_quote_cache"
+    assert rows[0]["token_bridge_status"] == "attached"
+    assert rows[0]["fresh_price"] == 0.075
+    assert rows[0]["no_token_id"] == "report-no-30"
+    assert rows[0]["thermal_core_review_eligible"] is True
+
+
 def test_quote_enricher_keeps_yes_shadow_only() -> None:
     async def fake_quote_fetcher(**_kwargs):
         return {

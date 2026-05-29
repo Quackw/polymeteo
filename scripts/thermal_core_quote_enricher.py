@@ -29,6 +29,7 @@ INPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generat
 RUNTIME_TRADE_FEED_JSON = runtime_file("polytrade_signals.json")
 TOPOLOGY_JSON = BASE_DIR / "reports" / "analysis" / "polymarket_weather_topology_watchdog.json"
 CONNECTION_QUOTE_CACHE_JSON = data_file("polymarket_connection_quote_cache.json")
+CONNECTION_HUB_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymarket_connection_hub.json"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.md"
 def env_int(name: str, default: int) -> int:
@@ -219,6 +220,8 @@ def connection_hub_token_match(
     quote_cache_path: Path = CONNECTION_QUOTE_CACHE_JSON,
 ) -> tuple[Optional[Dict[str, Any]], str]:
     payload = read_json(quote_cache_path, {})
+    if not isinstance(payload.get("rows"), list) or not payload.get("rows"):
+        payload = read_json(CONNECTION_HUB_REPORT_JSON, {})
     rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
     if not rows:
         return None, "connection_hub_quote_cache_missing_or_empty"
