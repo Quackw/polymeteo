@@ -616,6 +616,34 @@ def live_orders_today_for_tier(config: AutoBotConfig, tier: str) -> int:
     return count
 
 
+def enrich_upper_no_order_from_corridor(order: Mapping[str, Any], config: AutoBotConfig) -> Dict[str, Any]:
+    enriched = dict(order)
+    if not config.live_upper_no_corridor_guard_enabled or not is_thermal_core_upper_no_order(order):
+        return enriched
+    payload = read_json(config.live_upper_no_corridor_report_path, {})
+    if not isinstance(payload, Mapping):
+        return enriched
+    allowed_match = matching_upper_no_corridor_row(order, payload.get("allowed_rows") or [])
+    if not allowed_match:
+        return enriched
+    for source_key, target_key in (
+        ("model_spread_c", "model_spread_c"),
+        ("fresh_age_min", "thermal_core_actual_temp_age_min"),
+        ("expected_remaining_gain_c", "thermal_core_expected_remaining_gain_c"),
+        ("entry_tier", "entry_tier"),
+        ("quote_review_eligible", "thermal_core_review_eligible"),
+        ("quote_review_reason", "thermal_core_review_reason"),
+        ("topology_status", "topology_status"),
+        ("token_bridge_status", "token_bridge_status"),
+    ):
+        value = allowed_match.get(source_key)
+        if value not in (None, "", "—") and enriched.get(target_key) in (None, "", "—"):
+            enriched[target_key] = value
+    if allowed_match.get("no_token_id") and not enriched.get("no_token_id"):
+        enriched["no_token_id"] = allowed_match.get("no_token_id")
+    return enriched
+
+
 def model_spread_from_order(order: Mapping[str, Any]) -> Optional[float]:
     for key in (
         "model_spread_c",
@@ -2091,6 +2119,8 @@ def run_auto_trading_bot(
     blocked = 0
     stop_live_scan = False
     for index, order in enumerate(limited):
+        if cfg.mode == "live":
+            order = enrich_upper_no_order_from_corridor(order, cfg)
         if cfg.mode == "live" and executed >= max_orders:
             skipped.extend(
                 {
