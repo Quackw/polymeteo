@@ -62,6 +62,36 @@ run_py() {
   fi
 }
 
+append_auto_bot_loop_log() {
+  "$python_bin" - <<'PY' 9>&-
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+report_path = Path("reports/analysis/polymeteo_2_0_auto_bot.json")
+if not report_path.exists():
+    raise SystemExit(0)
+
+payload = json.loads(report_path.read_text(encoding="utf-8"))
+config = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
+mode = str(config.get("mode") or "paper")
+log_name = "intraday_auto_live_loop.jsonl" if mode == "live" else "intraday_auto_paper_loop.jsonl"
+row = {
+    "timestamp_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+    "status": "ok",
+    "summary": dict(summary),
+    "source": "thermal_core_live_micro_runner",
+}
+log_path = Path("logs") / log_name
+log_path.parent.mkdir(parents=True, exist_ok=True)
+with log_path.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+PY
+}
+
 while true; do
   cycle_ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   {
@@ -132,6 +162,7 @@ while true; do
     run_py scripts/polymeteo_2_0_live_readiness.py
     if [[ "$POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT" == "1" ]]; then
       run_py scripts/polymeteo_2_0_auto_trading_bot.py
+      append_auto_bot_loop_log
     else
       echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') auto_trading_bot_skipped"
     fi
