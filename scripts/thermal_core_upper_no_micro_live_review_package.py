@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -36,26 +37,42 @@ OUTPUT_MD = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_review_package.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_review_package.csv"
 
 STRATEGY = "upper_bucket_NO_lag_early"
+
+
+def env_float(name: str, default: float) -> float:
+    try:
+        return float(str(os.getenv(name, "")).replace(",", "."))
+    except ValueError:
+        return default
+
+
+def env_int(name: str, default: int) -> int:
+    try:
+        return int(str(os.getenv(name, "")))
+    except ValueError:
+        return default
+
+
 MIN_REVIEW_CLOSED = 8
 MIN_REVIEW_CITY_COUNT = 3
 MIN_REVIEW_WIN_RATE = 0.65
 MIN_ECOLOGICAL_CAP_REVIEW_CLOSED = 8
 MIN_ECOLOGICAL_CAP_REVIEW_WIN_RATE = 0.80
 MIN_ENTRY_NO = 0.01
-MAX_ENTRY_NO = 0.08
-PAPER_ONLY_ENTRY_NO_CAP = 0.12
-RESEARCH_ONLY_ENTRY_NO_CAP = 0.18
+MAX_ENTRY_NO = env_float("POLYMETEO_UPPER_NO_MICRO_LIVE_MAX_ENTRY_NO", 0.08)
+PAPER_ONLY_ENTRY_NO_CAP = max(env_float("POLYMETEO_UPPER_NO_PAPER_ONLY_ENTRY_NO_CAP", 0.12), MAX_ENTRY_NO)
+RESEARCH_ONLY_ENTRY_NO_CAP = max(env_float("POLYMETEO_UPPER_NO_RESEARCH_ONLY_ENTRY_NO_CAP", 0.18), PAPER_ONLY_ENTRY_NO_CAP)
 TARGET_EXIT_NO = 0.70
 STOP_EXIT_NO = 0.08
 TIMEOUT_MINUTES = 120
 PROPOSED_STAKE_USD = 1.0
-PROPOSED_MAX_TRADES_PER_DAY = 2
+PROPOSED_MAX_TRADES_PER_DAY = env_int("POLYMETEO_UPPER_NO_MICRO_LIVE_MAX_TRADES_PER_DAY", 2)
 PROPOSED_MAX_OPEN_TRADES = 1
 PROPOSED_MAX_TRADES_PER_CITY_DAY = 1
 PROPOSED_DAILY_LOSS_STOP_USD = 1.0
 MAX_CURRENT_SOURCE_AGE_MIN = 30.0
 MAX_CURRENT_MODEL_SPREAD_C = 2.5
-MICRO_LIVE_MAX_TRADES_PER_DAY_RANGE = [1, 2]
+MICRO_LIVE_MAX_TRADES_PER_DAY_RANGE = [1, PROPOSED_MAX_TRADES_PER_DAY]
 DEFAULT_CITY_BLOCKLIST = {
     "UUWW",
 }
