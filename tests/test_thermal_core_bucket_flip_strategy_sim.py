@@ -63,6 +63,58 @@ def test_bucket_flip_strategy_simulator_appends_yes_and_no_plans(tmp_path: Path)
     assert journal_jsonl.exists()
 
 
+def test_bucket_flip_strategy_simulator_routes_ultra_cheap_busan_yes_to_sniper_lane(tmp_path: Path) -> None:
+    watch_json = tmp_path / "watch.json"
+    plans_jsonl = tmp_path / "plans.jsonl"
+    journal_jsonl = tmp_path / "journal.jsonl"
+    write_json(
+        watch_json,
+        {
+            "rows": [
+                {
+                    "action": "printed_bucket_yes_entry_watch",
+                    "icao": "RKPK",
+                    "city": "Busan",
+                    "local_date": "2026-05-29",
+                    "actual_market_bucket": 27,
+                    "market_unit": "C",
+                    "printed_yes": 0.04,
+                    "upper_bucket_label": "28",
+                    "upper_yes": 0.82,
+                    "upper_no": 0.18,
+                },
+                {
+                    "action": "printed_bucket_yes_entry_watch",
+                    "icao": "RKPK",
+                    "city": "Busan",
+                    "local_date": "2026-05-29",
+                    "actual_market_bucket": 27,
+                    "market_unit": "C",
+                    "printed_yes": 0.30,
+                    "upper_bucket_label": "28",
+                    "upper_yes": 0.70,
+                    "upper_no": 0.30,
+                },
+            ]
+        },
+    )
+
+    payload = build_sim_payload(
+        input_json=watch_json,
+        plans_jsonl=plans_jsonl,
+        signal_journal_jsonl=journal_jsonl,
+        generated_at_utc="2026-05-29T06:15:00+00:00",
+    )
+
+    assert payload["summary"]["new_plans_appended"] == 2
+    strategies = [row["strategy"] for row in payload["rows"]]
+    assert strategies == ["bucket_flip_busan_printed_YES_sniper", "bucket_flip_printed_YES"]
+    sniper = payload["rows"][0]
+    assert sniper["strategy_family"] == "bucket_flip_printed_YES"
+    assert sniper["permission"] == "paper_bucket_flip_busan_yes_sniper_entry"
+    assert sniper["target_exit_price"] == 0.24
+
+
 def test_bucket_flip_strategy_simulator_splits_upper_no_bands(tmp_path: Path) -> None:
     watch_json = tmp_path / "watch.json"
     plans_jsonl = tmp_path / "plans.jsonl"

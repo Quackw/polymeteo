@@ -39,6 +39,7 @@ MISSED_ENTRY_JOURNAL_JSONL = data_file("thermal_core_bucket_flip_missed_entry_jo
 DEFAULT_STAKE_USD = 1.0
 MIN_ENTRY_PRICE = 0.01
 MAX_YES_ENTRY_PRICE = 0.85
+BUSAN_PRINTED_YES_SNIPER_MAX_ENTRY_PRICE = 0.08
 MIN_UPPER_YES_PRICE = 0.08
 MIN_UPPER_NO_SPLIT_ENTRY_PRICE = 0.10
 UPPER_NO_COMPRESSION_MAX_ENTRY_PRICE = 0.35
@@ -246,6 +247,46 @@ def yes_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[
     }
 
 
+def busan_printed_yes_sniper_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[str, Any]]:
+    icao = str(row.get("icao") or "").upper()
+    entry = safe_float(row.get("printed_yes"))
+    bucket = safe_float(row.get("actual_market_bucket"))
+    if icao != "RKPK" or entry is None or bucket is None:
+        return None
+    if not (MIN_ENTRY_PRICE <= entry <= BUSAN_PRINTED_YES_SNIPER_MAX_ENTRY_PRICE):
+        return None
+    target = min(0.99, max(entry + 0.20, entry * 6.0))
+    stop = max(0.001, min(entry * 0.45, entry - 0.03 if entry > 0.04 else entry * 0.5))
+    shares = DEFAULT_STAKE_USD / entry
+    strategy = "bucket_flip_busan_printed_YES_sniper"
+    return {
+        "plan_key": plan_key(row, strategy=strategy, side="YES", bucket=int(round(bucket)), entry_price=entry, generated_at_utc=generated_at_utc),
+        "timestamp_utc": generated_at_utc,
+        "strategy": strategy,
+        "strategy_family": "bucket_flip_printed_YES",
+        "promotion_class": "bucket_flip_busan_printed_yes_sniper",
+        "entry_policy": "busan_ultra_cheap_printed_bucket_yes_sniper",
+        "evidence_lane": "bucket_flip_exit_monitor",
+        "permission": "paper_bucket_flip_busan_yes_sniper_entry",
+        "icao": icao,
+        "city": row.get("city"),
+        "region": row.get("region") or region_for_icao(row.get("icao")),
+        "local_date": row.get("local_date"),
+        "side": "YES",
+        "bucket_c": int(round(bucket)),
+        "market_unit": row.get("market_unit"),
+        "entry_price": round(entry, 4),
+        "target_exit_price": round(target, 4),
+        "stop_price": round(stop, 4),
+        "max_hold_minutes": MAX_HOLD_MINUTES,
+        "stake_usd": DEFAULT_STAKE_USD,
+        "simulated_shares": round(shares, 6),
+        "exit_rule": "target_stop_timeout",
+        "source_action": row.get("action"),
+        "source": "thermal_core_bucket_flip_strategy_simulator",
+    }
+
+
 def no_plan(row: Mapping[str, Any], *, generated_at_utc: str) -> Optional[Dict[str, Any]]:
     upper_yes = safe_float(row.get("upper_yes"))
     upper_no = safe_float(row.get("upper_no"), 1.0 - upper_yes if upper_yes is not None else None)
@@ -303,7 +344,10 @@ def build_plans(rows: Sequence[Mapping[str, Any]], *, generated_at_utc: str) -> 
     for row in rows:
         action = str(row.get("action") or "")
         if action == "printed_bucket_yes_entry_watch":
-            plan = yes_plan(row, generated_at_utc=generated_at_utc)
+            plan = busan_printed_yes_sniper_plan(row, generated_at_utc=generated_at_utc) or yes_plan(
+                row,
+                generated_at_utc=generated_at_utc,
+            )
             if plan:
                 plans.append(plan)
         if action == "upper_bucket_no_entry_watch":
