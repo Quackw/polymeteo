@@ -52,6 +52,20 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "VTBS": "Asia/Bangkok",
     "LIRF": "Europe/Rome",
     "EDDB": "Europe/Berlin",
+    "KDEN": "America/Denver",
+    "MMMX": "America/Mexico_City",
+    "ZBAA": "Asia/Shanghai",
+    "SAEZ": "America/Argentina/Buenos_Aires",
+    "WMKK": "Asia/Kuala_Lumpur",
+    "RPLL": "Asia/Manila",
+    "OEJN": "Asia/Riyadh",
+    "VILK": "Asia/Kolkata",
+    "ZHHH": "Asia/Shanghai",
+    "KSFO": "America/Los_Angeles",
+    "ZUCK": "Asia/Shanghai",
+    "SBGR": "America/Sao_Paulo",
+    "OPKC": "Asia/Karachi",
+    "CYYZ": "America/Toronto",
 }
 
 TRADING_WINDOW_OPEN_HOUR = 8.0

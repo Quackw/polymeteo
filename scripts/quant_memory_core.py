@@ -422,6 +422,20 @@ STATION_PROFILES: Dict[str, StationProfile] = {
         daily_date_column="local_date",
         daily_tmax_column="daily_max_c",
     ),
+    "KDEN": StationProfile("KDEN", "Denver", BASE_DIR / "reports" / "analysis" / "KDEN_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "KDEN_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "MMMX": StationProfile("MMMX", "Mexico City", BASE_DIR / "reports" / "analysis" / "MMMX_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "MMMX_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "ZBAA": StationProfile("ZBAA", "Beijing", BASE_DIR / "reports" / "analysis" / "ZBAA_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "ZBAA_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "SAEZ": StationProfile("SAEZ", "Buenos Aires", BASE_DIR / "reports" / "analysis" / "SAEZ_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "SAEZ_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "WMKK": StationProfile("WMKK", "Kuala Lumpur", BASE_DIR / "reports" / "analysis" / "WMKK_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "WMKK_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "RPLL": StationProfile("RPLL", "Manila", BASE_DIR / "reports" / "analysis" / "RPLL_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "RPLL_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "OEJN": StationProfile("OEJN", "Jeddah", BASE_DIR / "reports" / "analysis" / "OEJN_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "OEJN_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "VILK": StationProfile("VILK", "Lucknow", BASE_DIR / "reports" / "analysis" / "VILK_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "VILK_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "ZHHH": StationProfile("ZHHH", "Wuhan", BASE_DIR / "reports" / "analysis" / "ZHHH_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "ZHHH_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "KSFO": StationProfile("KSFO", "San Francisco", BASE_DIR / "reports" / "analysis" / "KSFO_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "KSFO_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "ZUCK": StationProfile("ZUCK", "Chongqing", BASE_DIR / "reports" / "analysis" / "ZUCK_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "ZUCK_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "SBGR": StationProfile("SBGR", "Sao Paulo", BASE_DIR / "reports" / "analysis" / "SBGR_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "SBGR_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "OPKC": StationProfile("OPKC", "Karachi", BASE_DIR / "reports" / "analysis" / "OPKC_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "OPKC_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "CYYZ": StationProfile("CYYZ", "Toronto", BASE_DIR / "reports" / "analysis" / "CYYZ_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "CYYZ_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
 }
 
 DEFAULT_ANCHOR_TOLERANCE_C = 1.0

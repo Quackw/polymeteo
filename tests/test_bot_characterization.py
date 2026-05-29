@@ -587,18 +587,32 @@ class BotCharacterizationTests(unittest.TestCase):
             "VTBS",
             "LIRF",
             "EDDB",
+            "KDEN",
+            "MMMX",
+            "ZBAA",
+            "SAEZ",
+            "WMKK",
+            "RPLL",
+            "OEJN",
+            "VILK",
+            "ZHHH",
+            "KSFO",
+            "ZUCK",
+            "SBGR",
+            "OPKC",
+            "CYYZ",
         )
 
         self.assertEqual(pm.TELEGRAM_ACTIVE_ICAOS, expected)
         self.assertEqual(tuple(pm.iter_ui_icaos()), expected)
-        self.assertEqual(len(pm.build_inline_city_rows()), 18)
+        self.assertEqual(len(pm.build_inline_city_rows()), 25)
         city_buttons = [
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "Taipei", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington", "Dubai", "Singapore", "Bangkok", "Rome", "Berlin"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "Taipei", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington", "Dubai", "Singapore", "Bangkok", "Rome", "Berlin", "Denver", "Mexico City", "Beijing", "Buenos Aires", "Kuala Lumpur", "Manila", "Jeddah", "Lucknow", "Wuhan", "San Francisco", "Chongqing", "Sao Paulo", "Karachi", "Toronto"))
         ]
-        self.assertEqual(len(city_buttons), 35)
+        self.assertEqual(len(city_buttons), 49)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)
