@@ -419,7 +419,7 @@ def source_truth_live_blockers(
     source_thermal_json: Path = SOURCE_THERMAL_MOVEMENT_AUDIT_JSON,
 ) -> List[str]:
     """Block stale non-corridor live candidates after source truth has moved on."""
-    if str(order.get("source") or "").strip() == "thermal_core_live_corridor":
+    if str(order.get("source") or "").strip() == "thermal_core_live_corridor" or is_thermal_core_post_peak_upper_no(order):
         return []
     side = str(order.get("side") or "").strip().upper()
     if side not in {"YES", "NO"}:
@@ -494,11 +494,19 @@ def _branch_for_live_trade(order: Mapping[str, Any]) -> Optional[str]:
 
 
 def is_thermal_core_post_peak_upper_no(order: Mapping[str, Any]) -> bool:
+    source = str(order.get("source") or "").strip()
+    corridor_pass = (
+        source == "thermal_core_live_corridor"
+        and str(order.get("thermal_core_corridor_decision") or "") == "pass_live_corridor"
+    )
+    review_pass = (
+        source == "thermal_core_live_review"
+        and str(order.get("thermal_core_trade_permission") or "") == "supports_live_no"
+    )
     return (
         str(order.get("side") or "").strip().upper() == "NO"
-        and str(order.get("source") or "").strip() == "thermal_core_live_corridor"
-        and str(order.get("thermal_core_corridor_decision") or "") == "pass_live_corridor"
         and str(order.get("thermal_core_label") or "") == "post_peak_upper_NO"
+        and (corridor_pass or review_pass)
     )
 
 
