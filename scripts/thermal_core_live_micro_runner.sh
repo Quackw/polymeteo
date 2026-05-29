@@ -54,6 +54,10 @@ step_timeout_sec="${POLYMETEO_THERMAL_CORE_STEP_TIMEOUT_SEC:-180}"
 run_py() {
   local script_path="$1"
   shift
+  if [[ ! -f "$script_path" ]]; then
+    echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') step_missing_skipped ${script_path}"
+    return 0
+  fi
   echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') step_start ${script_path} timeout_sec=${step_timeout_sec}"
   if timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@" 9>&-; then
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') step_done ${script_path}"
@@ -122,6 +126,8 @@ while true; do
     run_py scripts/thermal_core_city_profile_audit.py
     run_py scripts/city_passport_matrix.py
     run_py scripts/city_upgrade_path.py
+    run_py scripts/polymarket_account_position_importer.py
+    run_py scripts/weather_market_intel_audit.py
     run_py scripts/strategy_registry_status.py
     run_py scripts/thermal_core_market_lag_detector.py
     run_py scripts/thermal_core_bucket_flip_watch.py
