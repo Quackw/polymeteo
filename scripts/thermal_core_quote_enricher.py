@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 from project_paths import BASE_DIR, data_file  # noqa: E402
 from project_paths import runtime_file  # noqa: E402
 from scripts.bucket_shape_guard import local_bucket_ladder_shape, strategy_shape_blocker  # noqa: E402
+from scripts.thermal_core_trade_verdict import build_trade_verdict  # noqa: E402
 from scripts.quant_intel.liquidity_profiler import CITY_SLUGS, fetch_live_market_quote, safe_float  # noqa: E402
 
 
@@ -576,6 +577,7 @@ async def enrich_candidates(
                 "source": "thermal_core_quote_enricher",
             }
         )
+        row.update(build_trade_verdict(row))
         enriched.append(row)
     return enriched
 
