@@ -202,6 +202,8 @@ def current_review_rows(executor_payload: Mapping[str, Any]) -> list[Dict[str, A
                 "token_bridge_status": row.get("token_bridge_status"),
                 "no_token_id": row.get("no_token_id"),
                 "expected_remaining_gain_c": row.get("thermal_core_expected_remaining_gain_c"),
+                "quote_review_eligible": row.get("quote_review_eligible"),
+                "quote_review_reason": row.get("quote_review_reason"),
                 "review_decision": "manual_review_only_not_live",
             }
         )
@@ -300,6 +302,9 @@ def current_row_gate_blockers(row: Mapping[str, Any], *, degraded: set[str], cit
 
     if not topology_ok(row):
         blockers.append("missing_no_token_or_open_topology")
+    if row.get("quote_review_eligible") is not None and row.get("quote_review_eligible") is not True:
+        reason = str(row.get("quote_review_reason") or "not_eligible")
+        blockers.append(f"quote_review_not_eligible:{reason}")
 
     bucket = safe_float(row.get("bucket_c"), 0.0)
     actual_bucket = safe_float(row.get("actual_market_bucket"), 0.0)
@@ -316,8 +321,6 @@ def current_row_gate_blockers(row: Mapping[str, Any], *, degraded: set[str], cit
             blockers.append(f"gold_tier_source_age:{age:.1f}m>{GOLD_TIER_MAX_SOURCE_AGE_MIN:.1f}m")
         if spread < 0 or spread > GOLD_TIER_MAX_MODEL_SPREAD_C:
             blockers.append(f"gold_tier_model_spread:{spread:.2f}c>{GOLD_TIER_MAX_MODEL_SPREAD_C:.2f}c")
-        if "quote_review_eligible" in row and row.get("quote_review_eligible") is not True:
-            blockers.append("gold_tier_quote_review_not_eligible")
     else:
         blockers.append(f"entry_no_outside_corridor:{price:.3f}")
     return blockers

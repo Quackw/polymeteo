@@ -49,6 +49,11 @@ MAX_YES_LADDER_HOT_REVIEW_PRICE = 0.55
 MAX_FAST_WARM_TOUCH_ENTRY_PRICE = 0.12
 MIN_FAST_WARM_60M_RATE_C_H = 3.0
 MIN_PRICE = 0.01
+UPPER_NO_SHAPE_TARGET_YES_CONFLICT = 0.85
+UPPER_NO_SHAPE_ACTUAL_YES_CONFLICT = 0.50
+UPPER_NO_SHAPE_ISOLATED_TARGET_YES = 0.85
+UPPER_NO_SHAPE_LOW_NEIGHBOR_YES = 0.05
+UPPER_NO_SHAPE_NEIGHBOR_CLIFF = 0.75
 
 QuoteFetcher = Callable[..., Awaitable[Any]]
 
@@ -292,6 +297,112 @@ def connection_hub_quote(
     }
 
 
+def side_price(row: Mapping[str, Any], side: str) -> Optional[float]:
+    normalized = side.upper()
+    if normalized == "YES":
+        price = safe_float(row.get("yes_price"))
+        return price if price is not None else safe_float(row.get("price"))
+    if normalized == "NO":
+        price = safe_float(row.get("no_price"))
+        return price if price is not None else safe_float(row.get("price"))
+    return None
+
+
+def bucket_quote_shape(
+    candidate: Mapping[str, Any],
+    *,
+    quote_cache_path: Path = CONNECTION_QUOTE_CACHE_JSON,
+) -> Dict[str, Any]:
+    payload = read_json(quote_cache_path, {})
+    if not isinstance(payload.get("rows"), list) or not payload.get("rows"):
+        payload = read_json(CONNECTION_HUB_REPORT_JSON, {})
+    cache_rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    icao = str(candidate.get("icao") or "").strip().upper()
+    local_date = str(candidate.get("local_date") or "").strip()
+    target_bucket = safe_float(candidate.get("bucket_c"))
+    actual_bucket = safe_float(candidate.get("actual_market_bucket"))
+    if target_bucket is None:
+        return {"market_shape_status": "missing_target_bucket"}
+    bucket_rows: dict[float, Mapping[str, Any]] = {}
+    for row in cache_rows:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("icao") or "").strip().upper() != icao:
+            continue
+        if str(row.get("local_date") or "").strip() != local_date:
+            continue
+        if str(row.get("side") or "").upper() != "YES":
+            continue
+        bucket = safe_float(row.get("bucket_c"))
+        if bucket is None:
+            continue
+        bucket_rows[round(bucket, 6)] = row
+    if not bucket_rows:
+        return {"market_shape_status": "missing_city_date_quote_ladder"}
+
+    buckets = sorted(bucket_rows)
+    target_key = next((bucket for bucket in buckets if bucket_label_matches(bucket, target_bucket)), None)
+    actual_key = (
+        next((bucket for bucket in buckets if bucket_label_matches(bucket, actual_bucket)), None)
+        if actual_bucket is not None
+        else None
+    )
+    lower_key = max((bucket for bucket in buckets if bucket < target_bucket), default=None)
+    upper_key = min((bucket for bucket in buckets if bucket > target_bucket), default=None)
+    target_row = bucket_rows.get(target_key) if target_key is not None else None
+    actual_row = bucket_rows.get(actual_key) if actual_key is not None else None
+    lower_row = bucket_rows.get(lower_key) if lower_key is not None else None
+    upper_row = bucket_rows.get(upper_key) if upper_key is not None else None
+
+    return {
+        "market_shape_status": "ok" if target_row else "missing_target_bucket_quote",
+        "market_shape_bucket_count": len(buckets),
+        "market_shape_actual_bucket": actual_bucket,
+        "market_shape_target_bucket": target_bucket,
+        "market_shape_target_yes": side_price(target_row, "YES") if target_row else None,
+        "market_shape_target_no": side_price(target_row, "NO") if target_row else None,
+        "market_shape_actual_yes": side_price(actual_row, "YES") if actual_row else None,
+        "market_shape_lower_bucket": lower_key,
+        "market_shape_lower_yes": side_price(lower_row, "YES") if lower_row else None,
+        "market_shape_upper_bucket": upper_key,
+        "market_shape_upper_yes": side_price(upper_row, "YES") if upper_row else None,
+    }
+
+
+def upper_no_market_shape_blocker(candidate: Mapping[str, Any], shape: Mapping[str, Any]) -> Optional[str]:
+    if str(candidate.get("side") or "").upper() != "NO":
+        return None
+    if str(candidate.get("thermal_core_label") or "") != "post_peak_upper_NO":
+        return None
+    if shape.get("market_shape_status") != "ok":
+        return None
+    target_bucket = safe_float(shape.get("market_shape_target_bucket"))
+    actual_bucket = safe_float(shape.get("market_shape_actual_bucket"))
+    target_yes = safe_float(shape.get("market_shape_target_yes"))
+    actual_yes = safe_float(shape.get("market_shape_actual_yes"))
+    lower_yes = safe_float(shape.get("market_shape_lower_yes"))
+    upper_yes = safe_float(shape.get("market_shape_upper_yes"))
+    if target_bucket is None or actual_bucket is None or target_yes is None:
+        return None
+    gap = target_bucket - actual_bucket
+    if gap <= 0:
+        return "upper_no_target_not_above_actual_bucket"
+    if gap >= 2 and actual_yes is not None:
+        if target_yes >= UPPER_NO_SHAPE_TARGET_YES_CONFLICT and actual_yes >= UPPER_NO_SHAPE_ACTUAL_YES_CONFLICT:
+            return f"upper_no_market_shape_conflict:target_yes={target_yes:.3f},actual_yes={actual_yes:.3f},gap={gap:g}"
+    if target_yes >= UPPER_NO_SHAPE_ISOLATED_TARGET_YES:
+        if lower_yes is not None and target_yes - lower_yes >= UPPER_NO_SHAPE_NEIGHBOR_CLIFF:
+            return f"upper_no_neighbor_cliff:lower_yes={lower_yes:.3f},target_yes={target_yes:.3f}"
+        if (
+            lower_yes is not None
+            and upper_yes is not None
+            and lower_yes <= UPPER_NO_SHAPE_LOW_NEIGHBOR_YES
+            and upper_yes <= UPPER_NO_SHAPE_LOW_NEIGHBOR_YES
+        ):
+            return f"upper_no_isolated_target_spike:lower_yes={lower_yes:.3f},target_yes={target_yes:.3f},upper_yes={upper_yes:.3f}"
+    return None
+
+
 def attach_topology_tokens(
     candidate: Mapping[str, Any],
     quote: Any,
@@ -510,6 +621,11 @@ async def enrich_candidates(
         quote = attach_topology_tokens(row, quote, topology_path=topology_json, connection_quote_cache_path=connection_quote_cache_json)
         price = price_for_side(row, quote)
         reviewable, reason = review_gate(row, price, quote)
+        market_shape = bucket_quote_shape(row, quote_cache_path=connection_quote_cache_json)
+        market_shape_blocker = upper_no_market_shape_blocker(row, market_shape)
+        if market_shape_blocker:
+            reviewable = False
+            reason = market_shape_blocker
         row.update(
             {
                 "quote_status": quote_field(quote, "status"),
@@ -553,6 +669,8 @@ async def enrich_candidates(
                     if reviewable
                     else reason
                 ),
+                **market_shape,
+                "market_shape_blocker": market_shape_blocker,
                 "source": "thermal_core_quote_enricher",
             }
         )

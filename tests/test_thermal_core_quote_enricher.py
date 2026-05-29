@@ -668,6 +668,177 @@ def test_quote_enricher_marks_market_repriced_before_review() -> None:
     assert rows[0]["candidate_side_price"] == 0.24
 
 
+def test_quote_enricher_blocks_far_upper_no_when_adjacent_shape_conflicts(tmp_path) -> None:
+    hub_cache_path = tmp_path / "hub_quote_cache.json"
+    hub_cache_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "LTFM",
+                        "local_date": "2026-05-29",
+                        "side": "YES",
+                        "bucket_c": 19,
+                        "price": 0.96,
+                        "yes_price": 0.96,
+                        "no_price": 0.04,
+                        "yes_token_id": "yes-19",
+                        "no_token_id": "no-19",
+                    },
+                    {
+                        "icao": "LTFM",
+                        "local_date": "2026-05-29",
+                        "side": "YES",
+                        "bucket_c": 20,
+                        "price": 0.18,
+                        "yes_price": 0.18,
+                        "no_price": 0.82,
+                        "yes_token_id": "yes-20",
+                        "no_token_id": "no-20",
+                    },
+                    {
+                        "icao": "LTFM",
+                        "local_date": "2026-05-29",
+                        "side": "YES",
+                        "bucket_c": 26,
+                        "price": 0.99,
+                        "yes_price": 0.99,
+                        "no_price": 0.01,
+                        "yes_token_id": "yes-26",
+                        "no_token_id": "no-26",
+                    },
+                    {
+                        "icao": "LTFM",
+                        "local_date": "2026-05-29",
+                        "side": "NO",
+                        "bucket_c": 26,
+                        "price": 0.01,
+                        "yes_price": 0.99,
+                        "no_price": 0.01,
+                        "yes_token_id": "yes-26",
+                        "no_token_id": "no-26",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def fake_quote_fetcher(**_kwargs):
+        return {
+            "ok": True,
+            "status": "ok",
+            "yes_token_id": "yes-26",
+            "no_token_id": "no-26",
+            "best_yes_ask": 0.99,
+            "best_no_ask": 0.01,
+        }
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    icao="LTFM",
+                    city="Istanbul",
+                    local_date="2026-05-29",
+                    bucket_c=26,
+                    actual_market_bucket=19,
+                    candidate_side_price=0.01,
+                )
+            ],
+            quote_fetcher=fake_quote_fetcher,
+            connection_quote_cache_json=hub_cache_path,
+        )
+    )
+
+    assert rows[0]["thermal_core_review_eligible"] is False
+    assert rows[0]["thermal_core_review_reason"].startswith("upper_no_market_shape_conflict:")
+    assert rows[0]["market_shape_actual_yes"] == 0.96
+    assert rows[0]["market_shape_target_yes"] == 0.99
+
+
+def test_quote_enricher_allows_upper_no_when_adjacent_shape_is_clean(tmp_path) -> None:
+    hub_cache_path = tmp_path / "hub_quote_cache.json"
+    hub_cache_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "LTFM",
+                        "local_date": "2026-05-29",
+                        "side": "YES",
+                        "bucket_c": 19,
+                        "price": 0.97,
+                        "yes_price": 0.97,
+                        "no_price": 0.03,
+                    },
+                    {
+                        "icao": "LTFM",
+                        "local_date": "2026-05-29",
+                        "side": "YES",
+                        "bucket_c": 20,
+                        "price": 0.02,
+                        "yes_price": 0.02,
+                        "no_price": 0.98,
+                    },
+                    {
+                        "icao": "LTFM",
+                        "local_date": "2026-05-29",
+                        "side": "YES",
+                        "bucket_c": 26,
+                        "price": 0.01,
+                        "yes_price": 0.01,
+                        "no_price": 0.99,
+                    },
+                    {
+                        "icao": "LTFM",
+                        "local_date": "2026-05-29",
+                        "side": "NO",
+                        "bucket_c": 26,
+                        "price": 0.01,
+                        "yes_price": 0.01,
+                        "no_price": 0.99,
+                        "yes_token_id": "yes-26",
+                        "no_token_id": "no-26",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def fake_quote_fetcher(**_kwargs):
+        return {
+            "ok": True,
+            "status": "ok",
+            "yes_token_id": "yes-26",
+            "no_token_id": "no-26",
+            "best_yes_ask": 0.01,
+            "best_no_ask": 0.08,
+        }
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    icao="LTFM",
+                    city="Istanbul",
+                    local_date="2026-05-29",
+                    bucket_c=26,
+                    actual_market_bucket=19,
+                    candidate_side_price=0.08,
+                )
+            ],
+            quote_fetcher=fake_quote_fetcher,
+            connection_quote_cache_json=hub_cache_path,
+        )
+    )
+
+    assert rows[0]["thermal_core_review_eligible"] is True
+    assert rows[0]["thermal_core_review_reason"] == "fresh_post_peak_upper_no_review"
+    assert rows[0]["market_shape_blocker"] is None
+
+
 def test_live_review_ranks_reviewable_no_but_keeps_live_disabled() -> None:
     row = base_candidate(
         thermal_core_review_eligible=True,

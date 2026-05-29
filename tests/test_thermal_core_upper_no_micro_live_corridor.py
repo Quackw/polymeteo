@@ -322,6 +322,35 @@ def test_corridor_blocks_expensive_entry_no(tmp_path: Path) -> None:
     assert "entry_no_outside_corridor:0.260" in blockers
 
 
+def test_corridor_blocks_base_price_when_quote_review_rejects_shape(tmp_path: Path) -> None:
+    exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
+    write_json(
+        executor_json,
+        {
+            "summary": {"actionable_shadow": 1},
+            "rows": [
+                actionable_row(
+                    "KHOU",
+                    candidate_side_price=0.13,
+                    quote_review_eligible=False,
+                    quote_review_reason="upper_no_neighbor_cliff:lower_yes=0.125,target_yes=0.885",
+                )
+            ],
+        },
+    )
+
+    payload = build_payload(
+        exit_json=exit_json,
+        executor_json=executor_json,
+        promotion_json=promotion_json,
+        live_gap_json=live_gap_json,
+    )
+
+    assert payload["status"] == "blocked"
+    blockers = payload["blocked_rows"][0]["corridor_blockers"]
+    assert "quote_review_not_eligible:upper_no_neighbor_cliff:lower_yes=0.125,target_yes=0.885" in blockers
+
+
 def test_corridor_blocks_pre_peak_from_micro_live_but_keeps_shadow_context(tmp_path: Path) -> None:
     exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
     write_json(
