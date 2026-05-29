@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -63,6 +64,8 @@ QUOTE_ENRICHER_JSON = ANALYSIS_DIR / "thermal_core_quote_enricher.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.csv"
+ARM_CONFIRM_PHRASE = "I_ACCEPT_UPPER_NO_REAL_MONEY_RISK"
+ARM_ENV = "POLYMETEO_UPPER_NO_MICRO_LIVE_ARM_CONFIRM"
 
 
 def now_utc() -> str:
@@ -265,17 +268,19 @@ def build_payload(
     if bool(isinstance(exit_payload, Mapping) and exit_payload.get("live_flags_changed")):
         blockers.append("exit_monitor_reports_live_flags_changed")
 
-    status = "ready_manual_only" if not blockers else "blocked"
+    base_status = "ready_manual_only" if not blockers else "blocked"
+    armed = base_status == "ready_manual_only" and os.getenv(ARM_ENV) == ARM_CONFIRM_PHRASE
+    status = "ready_live" if armed else base_status
     gate_counts = Counter(str(row.get("corridor_gate") or "unknown") for row in allowed_rows + blocked_rows)
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
         "mode": "thermal_core_upper_no_micro_live_corridor",
-        "read_only": True,
+        "read_only": not armed,
         "strategy": STRATEGY,
         "status": status,
-        "micro_live_enabled": False,
-        "real_money_enabled": False,
+        "micro_live_enabled": armed,
+        "real_money_enabled": armed,
         "real_money_requires_explicit_confirmation": True,
         "auto_promotion_allowed": False,
         "real_polymarket_order_sent": False,
@@ -301,11 +306,14 @@ def build_payload(
             ),
             "promotion_verdict": promotion_verdict,
             "promotion_reason": promotion.get("promotion_reason"),
+            "arm_env": ARM_ENV,
+            "armed": armed,
         },
         "hard_blockers": blockers,
         "policy": {
             "operator_approval_required": True,
             "real_money_requires_explicit_confirmation": True,
+            "arm_confirm_required": ARM_CONFIRM_PHRASE,
             "allowed_strategy": STRATEGY,
             "allowed_side": "NO",
             "allowed_labels": sorted(MICRO_LIVE_ALLOWED_LABELS),

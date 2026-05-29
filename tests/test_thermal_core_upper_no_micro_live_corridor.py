@@ -122,6 +122,46 @@ def test_corridor_ready_manual_only_and_never_enables_real_money(tmp_path: Path)
     assert payload["policy"]["max_trades_per_day_range"] == [1, 2]
 
 
+def test_corridor_arms_real_money_only_with_explicit_env(tmp_path: Path, monkeypatch) -> None:
+    exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
+    monkeypatch.setenv("POLYMETEO_UPPER_NO_MICRO_LIVE_ARM_CONFIRM", "I_ACCEPT_UPPER_NO_REAL_MONEY_RISK")
+
+    payload = build_payload(
+        exit_json=exit_json,
+        executor_json=executor_json,
+        promotion_json=promotion_json,
+        live_gap_json=live_gap_json,
+        backfill_summary_json=tmp_path / "missing_backfill_summary.json",
+    )
+
+    assert payload["status"] == "ready_live"
+    assert payload["read_only"] is False
+    assert payload["micro_live_enabled"] is True
+    assert payload["real_money_enabled"] is True
+    assert payload["summary"]["armed"] is True
+
+
+def test_corridor_arm_env_cannot_override_blockers(tmp_path: Path, monkeypatch) -> None:
+    exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
+    monkeypatch.setenv("POLYMETEO_UPPER_NO_MICRO_LIVE_ARM_CONFIRM", "I_ACCEPT_UPPER_NO_REAL_MONEY_RISK")
+    write_json(
+        executor_json,
+        {"summary": {"actionable_shadow": 1}, "rows": [actionable_row("LEMD", candidate_side_price=0.18)]},
+    )
+
+    payload = build_payload(
+        exit_json=exit_json,
+        executor_json=executor_json,
+        promotion_json=promotion_json,
+        live_gap_json=live_gap_json,
+    )
+
+    assert payload["status"] == "blocked"
+    assert payload["micro_live_enabled"] is False
+    assert payload["real_money_enabled"] is False
+    assert payload["summary"]["armed"] is False
+
+
 def test_corridor_keeps_historical_backfill_separate_from_shadow_reference(tmp_path: Path) -> None:
     exit_json, executor_json, promotion_json, live_gap_json = base_files(tmp_path)
     backfill_summary_json = tmp_path / "backfill_summary.json"
