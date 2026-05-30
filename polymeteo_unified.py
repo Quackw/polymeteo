@@ -1166,14 +1166,14 @@ STATIONS = {
         "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/OMDB.TXT",
         "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=OMDB&format=json",
         "alert_thresholds": [24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5, 37.5, 38.5, 39.5, 40.5, 41.5, 42.5, 43.5, 44.5],
-        "polymarket_city": "dubai",
+        "polymarket_city": None,
         "nearby_radius_deg": 0.8,
         "wind_south_range": (120, 220),
         "wind_west_range":  (240, 320),
         "wind_cold_range":  (300, 60),
         "uhi_correction":   0.8,
         "shadow_mode":      True,
-        "shadow_note":      "Dubai/OMDB is onboarded as shadow/watch only until source closeout and market behavior are proven.",
+        "shadow_note":      "Dubai/OMDB is archived from active dispatcher until Polymarket publishes an active market.",
         "volatility_note": "GULF DESERT WINDOW: Dubai/OMDB can jump on dry inland flow but brake on sea breeze, haze, and humidity timing.",
     },
     "WSSS": {
@@ -1218,14 +1218,14 @@ STATIONS = {
         "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/VTBS.TXT",
         "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=VTBS&format=json",
         "alert_thresholds": [24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5, 37.5, 38.5, 39.5],
-        "polymarket_city": "bangkok",
+        "polymarket_city": None,
         "nearby_radius_deg": 0.8,
         "wind_south_range": (120, 220),
         "wind_west_range":  (230, 310),
         "wind_cold_range":  (300, 80),
         "uhi_correction":   0.8,
         "shadow_mode":      True,
-        "shadow_note":      "Bangkok/VTBS is onboarded as shadow/watch only until monsoon closeout behavior is proven.",
+        "shadow_note":      "Bangkok/VTBS is archived from active dispatcher until Polymarket publishes an active market.",
         "volatility_note": "MONSOON HEAT WINDOW: Bangkok/VTBS can run hot before convection, then collapse after outflow/cloud bursts.",
     },
     "LIRF": {
@@ -1244,14 +1244,14 @@ STATIONS = {
         "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/LIRF.TXT",
         "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=LIRF&format=json",
         "alert_thresholds": [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5],
-        "polymarket_city": "rome",
+        "polymarket_city": None,
         "nearby_radius_deg": 0.8,
         "wind_south_range": (120, 220),
         "wind_west_range":  (240, 320),
         "wind_cold_range":  (315, 90),
         "uhi_correction":   0.9,
         "shadow_mode":      True,
-        "shadow_note":      "Rome/LIRF is onboarded as shadow/watch only until source closeout and bucket behavior are proven.",
+        "shadow_note":      "Rome/LIRF is archived from active dispatcher until Polymarket publishes an active market.",
         "volatility_note": "MEDITERRANEAN WINDOW: Rome/LIRF balances inland heating, sea-breeze arrival, cloud timing, and airport-vs-city gradients.",
     },
     "EDDB": {
@@ -1270,14 +1270,14 @@ STATIONS = {
         "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/EDDB.TXT",
         "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=EDDB&format=json",
         "alert_thresholds": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5],
-        "polymarket_city": "berlin",
+        "polymarket_city": None,
         "nearby_radius_deg": 0.8,
         "wind_south_range": (135, 225),
         "wind_west_range":  (255, 315),
         "wind_cold_range":  (315, 90),
         "uhi_correction":   0.7,
         "shadow_mode":      True,
-        "shadow_note":      "Berlin/EDDB is onboarded as shadow/watch only until source closeout and market behavior are proven.",
+        "shadow_note":      "Berlin/EDDB is archived from active dispatcher until Polymarket publishes an active market.",
         "volatility_note": "CONTINENTAL EUROPE WINDOW: Berlin/EDDB is sensitive to cloud breaks, dry easterlies, frontal timing, and late-day storms.",
     },
     "KBKF": {
@@ -1680,11 +1680,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "LEMD",  # Madrid
     "EFHK",  # Helsinki
     "NZWN",  # Wellington: NZ shadow collection, no trade alerts.
-    "OMDB",  # Dubai: Gulf shadow collection, no trade alerts.
     "WSSS",  # Singapore: equatorial shadow collection, no trade alerts.
-    "VTBS",  # Bangkok: monsoon shadow collection, no trade alerts.
-    "LIRF",  # Rome: Mediterranean shadow collection, no trade alerts.
-    "EDDB",  # Berlin: continental Europe shadow collection, no trade alerts.
     "KBKF",  # Denver: Buckley settlement-source shadow collection, no trade alerts.
     "MMMX",  # Mexico City: live-topology shadow collection, no trade alerts.
     "ZBAA",  # Beijing: live-topology shadow collection, no trade alerts.
