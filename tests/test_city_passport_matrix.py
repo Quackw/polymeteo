@@ -143,3 +143,31 @@ def test_city_passport_matrix_keeps_hub_only_city_as_needs_data(tmp_path: Path) 
     assert row["rating"] == "U"
     assert row["readiness"] == "needs_data"
     assert row["profile"] == "Asia settlement-airport"
+
+
+def test_city_passport_matrix_uses_source_backfill_for_contract_grade(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.json"
+    hub = tmp_path / "hub.json"
+    source = tmp_path / "source.json"
+    backfill = tmp_path / "backfill.json"
+    write_json(empty, {"rows": []})
+    write_json(hub, {"summary": {"status": "ok", "quote_rows": 1}, "rows": [{"icao": "KBKF", "city": "Denver"}]})
+    write_json(source, {"rows": [{"icao": "KBKF", "source_grade": "unknown", "status": "critical"}]})
+    write_json(backfill, {"rows": [{"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_station": "KBKF"}]})
+
+    payload = build_payload(
+        stabilization_json=empty,
+        source_json=source,
+        source_backfill_json=backfill,
+        thermal_json=empty,
+        router_json=empty,
+        profile_json=empty,
+        unblock_json=empty,
+        live_gap_json=empty,
+        hub_json=hub,
+    )
+
+    row = payload["rows"][0]
+    assert row["source_grade"] == "B"
+    assert row["source_status"] == "contract_ok"
+    assert row["settlement_station"] == "KBKF"

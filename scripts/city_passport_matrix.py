@@ -27,6 +27,7 @@ from scripts.thermal_core_city_profile_audit import city_profile  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 STABILIZATION_JSON = ANALYSIS_DIR / "stabilization_day_audit.json"
 SOURCE_JSON = ANALYSIS_DIR / "source_response_integrity_audit.json"
+SOURCE_BACKFILL_JSON = ANALYSIS_DIR / "source_passport_backfill.json"
 THERMAL_JSON = ANALYSIS_DIR / "source_thermal_movement_audit.json"
 ROUTER_JSON = ANALYSIS_DIR / "thermal_core_strategy_router.json"
 PROFILE_JSON = ANALYSIS_DIR / "thermal_core_city_profile_audit.json"
@@ -125,6 +126,30 @@ def merge_source(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) 
         add_if_present(item, "trading_bias", row.get("trading_bias"))
         add_if_present(item, "open_child_market_count", row.get("open_child_market_count"))
         add_if_present(item, "topology_status", row.get("topology_status"))
+
+
+def merge_source_backfill(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) -> None:
+    for row in rows(payload):
+        icao = norm_icao(row)
+        if not icao:
+            continue
+        item = target.setdefault(icao, {"icao": icao})
+        add_if_present(item, "city", row.get("city"))
+        for key, value in {
+            "source_status": row.get("source_status"),
+            "source_grade": row.get("source_grade"),
+            "fastest_obs_source": row.get("fastest_obs_source") or row.get("primary_fact_source"),
+            "source_policy": row.get("source_policy"),
+            "settlement_source_family": row.get("settlement_source_family"),
+            "settlement_station": row.get("settlement_station"),
+            "source_contract_action": row.get("next_action"),
+        }.items():
+            if item.get(key) in (None, "", "unknown", "UNKNOWN", [], {}):
+                add_if_present(item, key, value)
+        if str(item.get("source_status") or "").lower() in {"critical", "unknown"} and row.get("source_status"):
+            item["source_status"] = row.get("source_status")
+        item["source_passport_backfill_status"] = row.get("source_status")
+        item["source_passport_backfill_grade"] = row.get("source_grade")
 
 
 def merge_thermal(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) -> None:
@@ -280,6 +305,7 @@ def build_rows(payloads: Mapping[str, Mapping[str, Any]]) -> list[Dict[str, Any]
     merge_hub(target, payloads.get("hub", {}))
     merge_stabilization(target, payloads.get("stabilization", {}))
     merge_source(target, payloads.get("source", {}))
+    merge_source_backfill(target, payloads.get("source_backfill", {}))
     merge_thermal(target, payloads.get("thermal", {}))
     merge_router(target, payloads.get("router", {}))
     merge_profile(target, payloads.get("profile", {}))
@@ -306,6 +332,7 @@ def build_payload(
     *,
     stabilization_json: Path = STABILIZATION_JSON,
     source_json: Path = SOURCE_JSON,
+    source_backfill_json: Path = SOURCE_BACKFILL_JSON,
     thermal_json: Path = THERMAL_JSON,
     router_json: Path = ROUTER_JSON,
     profile_json: Path = PROFILE_JSON,
@@ -317,6 +344,7 @@ def build_payload(
     payloads = {
         "stabilization": read_json(stabilization_json, {}),
         "source": read_json(source_json, {}),
+        "source_backfill": read_json(source_backfill_json, {}),
         "thermal": read_json(thermal_json, {}),
         "router": read_json(router_json, {}),
         "profile": read_json(profile_json, {}),
@@ -335,6 +363,7 @@ def build_payload(
         "source_paths": {
             "stabilization_day_audit": str(stabilization_json),
             "source_response_integrity_audit": str(source_json),
+            "source_passport_backfill": str(source_backfill_json),
             "source_thermal_movement_audit": str(thermal_json),
             "thermal_core_strategy_router": str(router_json),
             "thermal_core_city_profile_audit": str(profile_json),

@@ -97,3 +97,35 @@ def test_source_registry_blocks_missing_market_quotes(tmp_path: Path) -> None:
     assert by_source["polymarket_topology"]["status"] == "blocked"
     assert by_source["polymarket_clob_quotes"]["status"] == "blocked"
     assert payload["summary"]["market_quote_rows"] == 0
+
+
+def test_source_registry_uses_passport_backfill_for_unknown_runtime_rows(tmp_path: Path) -> None:
+    source_json = tmp_path / "source.json"
+    backfill_json = tmp_path / "backfill.json"
+    hub_json = tmp_path / "hub.json"
+    write_json(
+        source_json,
+        {
+            "summary": {"runtime_cycle_status": "warming_up", "runtime_age_min": 0.1},
+            "rows": [{"icao": "KBKF", "fastest_obs_source": "unknown", "source_grade": "unknown", "status": "critical"}],
+        },
+    )
+    write_json(
+        backfill_json,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "source_grade": "B",
+                    "source_status": "contract_ok",
+                    "fastest_obs_source": "weather_underground_settlement",
+                }
+            ]
+        },
+    )
+    write_json(hub_json, {"summary": {"quote_rows": 4, "quote_city_count": 1, "open_child_markets": 4, "tokenized_child_markets": 4}})
+
+    payload = build_payload(source_json=source_json, source_backfill_json=backfill_json, hub_json=hub_json)
+
+    assert payload["summary"]["source_grade_counts"] == {"B": 1}
+    assert payload["summary"]["primary_fact_fastest_obs_counts"] == {"weather_underground_settlement": 1}

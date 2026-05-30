@@ -26,6 +26,7 @@ from project_paths import BASE_DIR  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 SOURCE_JSON = ANALYSIS_DIR / "source_response_integrity_audit.json"
+SOURCE_BACKFILL_JSON = ANALYSIS_DIR / "source_passport_backfill.json"
 HUB_JSON = ANALYSIS_DIR / "polymarket_connection_hub.json"
 OUTPUT_JSON = ANALYSIS_DIR / "source_registry_status.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_registry_status.md"
@@ -166,6 +167,43 @@ def first_present(*values: Any) -> Any:
         if value is not None:
             return value
     return None
+
+
+def merge_source_backfill(
+    source_rows: Sequence[Mapping[str, Any]],
+    backfill_rows: Sequence[Mapping[str, Any]],
+) -> list[Dict[str, Any]]:
+    merged: dict[str, Dict[str, Any]] = {}
+    for row in source_rows:
+        icao = str(row.get("icao") or "").upper().strip()
+        if icao:
+            merged[icao] = dict(row)
+    for row in backfill_rows:
+        icao = str(row.get("icao") or "").upper().strip()
+        if not icao:
+            continue
+        target = merged.setdefault(icao, {"icao": icao})
+        for key in (
+            "city",
+            "source_grade",
+            "fastest_obs_source",
+            "primary_fact_source",
+            "settlement_source_family",
+            "settlement_station",
+            "source_policy",
+            "hub_quote_rows",
+            "hub_accepting_rows",
+        ):
+            current = target.get(key)
+            if current in (None, "", "unknown", "UNKNOWN", [], {}):
+                target[key] = row.get(key)
+        if str(target.get("status") or "").lower() in {"", "critical", "unknown"} and row.get("source_status"):
+            target["status"] = row.get("source_status")
+        if str(target.get("issues") or "").strip() in {"", "missing_city_qc_cycle|missing_obs_age", "missing_city_qc_cycle"}:
+            target["issues"] = ""
+        target["source_passport_backfill_status"] = row.get("source_status")
+        target["source_passport_backfill_grade"] = row.get("source_grade")
+    return list(merged.values())
 
 
 def status_from_counts(*, blockers: int = 0, warnings: int = 0, active: bool = True) -> str:
@@ -352,12 +390,14 @@ def build_registry_row(
 def build_payload(
     *,
     source_json: Path = SOURCE_JSON,
+    source_backfill_json: Path = SOURCE_BACKFILL_JSON,
     hub_json: Path = HUB_JSON,
     generated_at_utc: Optional[str] = None,
 ) -> Dict[str, Any]:
     source_payload = read_json(source_json, {})
+    source_backfill_payload = read_json(source_backfill_json, {})
     hub_payload = read_json(hub_json, {})
-    source_rows = rows(source_payload)
+    source_rows = merge_source_backfill(rows(source_payload), rows(source_backfill_payload))
     source_summary = summary(source_payload)
     hub_summary = summary(hub_payload)
     hub_health = health(hub_payload)
@@ -382,6 +422,7 @@ def build_payload(
         "live_flags_changed": False,
         "source_paths": {
             "source_response_integrity_audit": str(source_json),
+            "source_passport_backfill": str(source_backfill_json),
             "polymarket_connection_hub": str(hub_json),
         },
         "context": {
