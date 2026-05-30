@@ -1840,6 +1840,23 @@ def live_execution_info(payload: Mapping[str, Any]) -> Dict[str, str]:
     }
 
 
+def trade_verdict_from_block_reason(reason: Any) -> tuple[str, str, str]:
+    text = str(reason or "")
+    if not text:
+        return "WATCH only", "watch_only", "Кандидат не прошёл live-коридор."
+    if "stale_signal:" in text:
+        return "STALE", "stale", "Сигнал старый, покупать нельзя."
+    if "active_window_too_early:" in text or "morning" in text.lower():
+        return "MORNING blocked", "morning_blocked", "Слишком рано по локальному времени города."
+    if "price_above_cap:" in text or "candidate_no_above_early_cap:" in text:
+        return "PRICE blocked", "price_blocked", "Цена выше разрешённого cap."
+    if "label_mismatch" in text or "bucket_label_mismatch" in text or "contract_label_mismatch" in text:
+        return "LABEL mismatch", "label_mismatch", "Внутренний bucket не совпал с Polymarket outcome."
+    if "not_in_allowed_rows" in text or "corridor_not_ready_live" in text or "live_pool_permission_not_live" in text:
+        return "WATCH only", "watch_only", "Наблюдаем, но это не разрешённая live-сделка."
+    return "WATCH only", "watch_only", "Кандидат заблокирован защитным правилом."
+
+
 def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str, Any]) -> str:
     """Build a short operator notification for a real-money order."""
     side = str(order.get("side") or "?").upper()
@@ -1904,6 +1921,10 @@ def format_live_order_notification(order: Mapping[str, Any], usage: Mapping[str,
         order.get("block_reason"),
         execution.get("block_reason") if isinstance(execution, Mapping) else "",
     )
+    if status == "blocked":
+        verdict_label, verdict_code, verdict_note = trade_verdict_from_block_reason(block_reason)
+        lines[0] = f"{status_icon} <b>{escape(verdict_label)}</b>"
+        lines.append(f"Вердикт: <b>{escape(verdict_code)}</b> · {escape(verdict_note)}")
     error_text = first_text(
         execution_info.get("error"),
         execution.get("error") if isinstance(execution, Mapping) else "",
