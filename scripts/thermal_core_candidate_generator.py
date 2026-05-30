@@ -40,6 +40,7 @@ SOURCE_THERMAL_MOVEMENT_JSON = BASE_DIR / "reports" / "analysis" / "source_therm
 DEFAULT_MAX_ROWS_PER_CLASS = 16
 DEFAULT_MAX_FEATURE_LOG_ROWS = 12000
 PRE_PEAK_STALL_MIN_LOCAL_HOUR = 10.5
+POST_PEAK_UPPER_NO_MIN_LOCAL_HOUR = 12.0
 PRE_PEAK_STALL_MAX_WARM30_C_H = 0.8
 PRE_PEAK_STALL_MAX_WARM60_C_H = 1.1
 PRE_PEAK_STALL_MAX_REMAINING_GAIN_C = 1.2
@@ -298,6 +299,16 @@ def pre_peak_stall_setup(snapshot: Mapping[str, Any]) -> bool:
     slow_hour = warm60 is not None and warm60 <= PRE_PEAK_STALL_MAX_WARM60_C_H
     little_left = remaining_gain is not None and remaining_gain <= PRE_PEAK_STALL_MAX_REMAINING_GAIN_C
     return (slow_recent and slow_hour) or (slow_recent and little_left) or (slow_hour and little_left)
+
+
+def post_peak_upper_no_setup(snapshot: Mapping[str, Any]) -> bool:
+    thermal_class = str(snapshot.get("thermal_core_class") or "")
+    if "post_peak_stall" not in thermal_class:
+        return False
+    latest_hour = local_hour(snapshot.get("thermal_core_last_local"))
+    if latest_hour is not None and latest_hour < POST_PEAK_UPPER_NO_MIN_LOCAL_HOUR:
+        return False
+    return True
 
 
 def candidate_common(
@@ -794,7 +805,7 @@ def build_city_candidates(
             )
 
         if actual_bucket is not None and strike_bucket > actual_bucket and yes >= 0.30:
-            post_peak = "post_peak_stall" in thermal_class
+            post_peak = post_peak_upper_no_setup(snapshot)
             if post_peak:
                 candidates.append(
                     candidate_common(

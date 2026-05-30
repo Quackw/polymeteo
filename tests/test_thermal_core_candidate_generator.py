@@ -36,9 +36,9 @@ def test_generator_creates_post_peak_upper_no(tmp_path: Path) -> None:
     day_state = tmp_path / "day_state.json"
     write_day_state(day_state)
     rows = [
-        base_row(timestamp_utc="2026-05-21T05:00:00Z", current_temp_c=24, day_max_c=24, strike_c=26, market_prob=0.45),
-        base_row(timestamp_utc="2026-05-21T06:00:00Z", current_temp_c=25, day_max_c=25, strike_c=26, market_prob=0.45),
-        base_row(timestamp_utc="2026-05-21T07:30:00Z", current_temp_c=24, day_max_c=25, strike_c=26, market_prob=0.45),
+        base_row(timestamp_utc="2026-05-21T10:00:00Z", current_temp_c=24, day_max_c=24, strike_c=26, market_prob=0.45),
+        base_row(timestamp_utc="2026-05-21T11:00:00Z", current_temp_c=25, day_max_c=25, strike_c=26, market_prob=0.45),
+        base_row(timestamp_utc="2026-05-21T12:30:00Z", current_temp_c=24, day_max_c=25, strike_c=26, market_prob=0.45),
     ]
 
     candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
@@ -49,6 +49,20 @@ def test_generator_creates_post_peak_upper_no(tmp_path: Path) -> None:
     assert post_peak["shadow_closeout_side"] == "NO"
     assert post_peak["thermal_core_peak_hour"] is not None
     assert post_peak["thermal_core_post_peak_stall_h"] is not None
+
+
+def test_generator_does_not_create_morning_post_peak_upper_no(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state)
+    rows = [
+        base_row(timestamp_utc="2026-05-21T00:00:00Z", current_temp_c=24, day_max_c=24, strike_c=27, market_prob=0.55),
+        base_row(timestamp_utc="2026-05-21T01:00:00Z", current_temp_c=25, day_max_c=25, strike_c=27, market_prob=0.55),
+        base_row(timestamp_utc="2026-05-21T03:30:00Z", current_temp_c=21, day_max_c=25, strike_c=27, market_prob=0.55),
+    ]
+
+    candidates = build_candidates(feature_rows=rows, day_state_json=day_state, current=CURRENT)
+
+    assert not any(row["thermal_core_label"] == "post_peak_upper_NO" for row in candidates)
 
 
 def test_generator_creates_confirmed_bucket_lag(tmp_path: Path) -> None:
