@@ -45,7 +45,7 @@ CITY_TO_ICAO = {
     "phoenix":       "KPHX",
     "dallas":        "KDFW",
     "las-vegas":     "KLAS",
-    "denver":        "KDEN",
+    "denver":        "KBKF",
     "seattle":       "KSEA",
     "toronto":       "CYYZ",
     "tokyo":         "RJTT",

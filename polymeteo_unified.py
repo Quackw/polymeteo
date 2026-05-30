@@ -1280,21 +1280,21 @@ STATIONS = {
         "shadow_note":      "Berlin/EDDB is onboarded as shadow/watch only until source closeout and market behavior are proven.",
         "volatility_note": "CONTINENTAL EUROPE WINDOW: Berlin/EDDB is sensitive to cloud breaks, dry easterlies, frontal timing, and late-day storms.",
     },
-    "KDEN": {
+    "KBKF": {
         "name": "Denver 🇺🇸",
         "cmd": "den",
-        "source": "Weather Underground (KDEN)",
-        "source_url": "https://www.wunderground.com/history/daily/us/co/denver/KDEN",
-        "resolution_note": "🟡 Shadow-only: Denver/KDEN onboarded from live Polymarket topology; trade alerts remain gated.",
-        "wu_location": "KDEN:9:US",
+        "source": "Weather Underground (KBKF)",
+        "source_url": "https://www.wunderground.com/history/daily/us/co/aurora/KBKF",
+        "resolution_note": "🟡 Shadow-only: Polymarket Denver resolves on WU Buckley Space Force Base/KBKF whole-degree Fahrenheit history.",
+        "wu_location": "KBKF:9:US",
         "wu_api_key": WU_API_KEY,
-        "lat": 39.8561, "lon": -104.6737,
+        "lat": 39.7017, "lon": -104.7517,
         "tz": "America/Denver",
         "utc_offset": -6,
         "peak_local": 15,
-        "metar_url": "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KDEN.TXT",
-        "taf_url": "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/KDEN.TXT",
-        "avwx_url": "https://aviationweather.gov/api/data/metar?ids=KDEN&format=json",
+        "metar_url": "https://tgftp.nws.noaa.gov/data/observations/metar/stations/KBKF.TXT",
+        "taf_url": "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/KBKF.TXT",
+        "avwx_url": "https://aviationweather.gov/api/data/metar?ids=KBKF&format=json",
         "alert_thresholds": [30.5, 35.5, 40.5, 45.5, 50.5, 55.5, 60.5, 65.5, 70.5, 75.5, 80.5, 85.5, 90.5, 95.5, 100.5],
         "polymarket_city": "denver",
         "nearby_radius_deg": 0.9,
@@ -1303,8 +1303,8 @@ STATIONS = {
         "wind_cold_range": (300, 60),
         "uhi_correction": 0.7,
         "shadow_mode": True,
-        "shadow_note": "Denver/KDEN is shadow/watch only until altitude and downslope closeout behavior are proven.",
-        "volatility_note": "HIGH-PLAINS WINDOW: Denver/KDEN can reprice on downslope warming, dry air, cloud timing, and storm outflow.",
+        "shadow_note": "Denver/KBKF is shadow/watch only until Buckley closeout behavior is proven.",
+        "volatility_note": "HIGH-PLAINS WINDOW: Denver/KBKF can reprice on downslope warming, dry air, cloud timing, and storm outflow.",
     },
     "MMMX": {
         "name": "Mexico City 🇲🇽",
@@ -1685,7 +1685,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "VTBS",  # Bangkok: monsoon shadow collection, no trade alerts.
     "LIRF",  # Rome: Mediterranean shadow collection, no trade alerts.
     "EDDB",  # Berlin: continental Europe shadow collection, no trade alerts.
-    "KDEN",  # Denver: live-topology shadow collection, no trade alerts.
+    "KBKF",  # Denver: Buckley settlement-source shadow collection, no trade alerts.
     "MMMX",  # Mexico City: live-topology shadow collection, no trade alerts.
     "ZBAA",  # Beijing: live-topology shadow collection, no trade alerts.
     "SAEZ",  # Buenos Aires: live-topology shadow collection, no trade alerts.
@@ -1749,7 +1749,7 @@ UI_CITY_LABELS = {
     "VTBS": "🇹🇭 Bangkok",
     "LIRF": "🇮🇹 Rome",
     "EDDB": "🇩🇪 Berlin",
-    "KDEN": "🇺🇸 Denver",
+    "KBKF": "🇺🇸 Denver",
     "MMMX": "🇲🇽 Mexico City",
     "ZBAA": "🇨🇳 Beijing",
     "SAEZ": "🇦🇷 Buenos Aires",

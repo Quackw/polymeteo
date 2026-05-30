@@ -1183,7 +1183,7 @@ def test_live_order_blockers_block_settlement_source_mismatch(tmp_path: Path) ->
                 "rows": [
                     {
                         "icao": "KDEN",
-                        "local_date": current_market_local_date("KDEN"),
+                        "local_date": current_market_local_date("KBKF"),
                         "source_match_status": "mismatch",
                         "configured_station_hint": "KDEN",
                         "polymarket_station_hint": "KBKF",
@@ -1199,7 +1199,7 @@ def test_live_order_blockers_block_settlement_source_mismatch(tmp_path: Path) ->
         "confidence": "high",
         "edge_pct": -82.0,
         "icao": "KDEN",
-        "local_date": current_market_local_date("KDEN"),
+        "local_date": current_market_local_date("KBKF"),
         "no_price": 0.06,
         "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
         "price": 0.06,

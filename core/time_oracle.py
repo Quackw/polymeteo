@@ -53,6 +53,7 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "LIRF": "Europe/Rome",
     "EDDB": "Europe/Berlin",
     "KDEN": "America/Denver",
+    "KBKF": "America/Denver",
     "MMMX": "America/Mexico_City",
     "ZBAA": "Asia/Shanghai",
     "SAEZ": "America/Argentina/Buenos_Aires",

@@ -422,6 +422,7 @@ STATION_PROFILES: Dict[str, StationProfile] = {
         daily_date_column="local_date",
         daily_tmax_column="daily_max_c",
     ),
+    "KBKF": StationProfile("KBKF", "Denver", BASE_DIR / "reports" / "analysis" / "KDEN_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "KDEN_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
     "KDEN": StationProfile("KDEN", "Denver", BASE_DIR / "reports" / "analysis" / "KDEN_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "KDEN_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
     "MMMX": StationProfile("MMMX", "Mexico City", BASE_DIR / "reports" / "analysis" / "MMMX_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "MMMX_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
     "ZBAA": StationProfile("ZBAA", "Beijing", BASE_DIR / "reports" / "analysis" / "ZBAA_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "ZBAA_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),

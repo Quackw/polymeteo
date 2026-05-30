@@ -83,19 +83,19 @@ def test_generator_creates_confirmed_bucket_lag(tmp_path: Path) -> None:
     assert confirmed["thermal_core_upper_neighbor_yes_probability"] == 0.3
 
 
-def test_generator_marks_settlement_source_mismatch_as_not_live_eligible(tmp_path: Path) -> None:
+def test_generator_accepts_corrected_denver_settlement_source(tmp_path: Path) -> None:
     day_state = tmp_path / "day_state.json"
     settlement = tmp_path / "settlement.json"
-    write_day_state(day_state, icao="KDEN")
+    write_day_state(day_state, icao="KBKF")
     settlement.write_text(
         json.dumps(
             {
                 "rows": [
                     {
-                        "icao": "KDEN",
+                        "icao": "KBKF",
                         "local_date": "2026-05-21",
-                        "source_match_status": "mismatch",
-                        "configured_station_hint": "KDEN",
+                        "source_match_status": "match",
+                        "configured_station_hint": "KBKF",
                         "polymarket_station_hint": "KBKF",
                         "polymarket_resolution_family": "WU",
                     }
@@ -107,7 +107,7 @@ def test_generator_marks_settlement_source_mismatch_as_not_live_eligible(tmp_pat
     rows = [
         base_row(
             city="Denver",
-            icao="KDEN",
+            icao="KBKF",
             timestamp_utc="2026-05-21T05:00:00Z",
             current_temp_c=27.8,
             day_max_c=27.8,
@@ -117,7 +117,7 @@ def test_generator_marks_settlement_source_mismatch_as_not_live_eligible(tmp_pat
         ),
         base_row(
             city="Denver",
-            icao="KDEN",
+            icao="KBKF",
             timestamp_utc="2026-05-21T06:00:00Z",
             current_temp_c=28.33,
             day_max_c=28.33,
@@ -127,7 +127,7 @@ def test_generator_marks_settlement_source_mismatch_as_not_live_eligible(tmp_pat
         ),
         base_row(
             city="Denver",
-            icao="KDEN",
+            icao="KBKF",
             timestamp_utc="2026-05-21T07:30:00Z",
             current_temp_c=28.33,
             day_max_c=28.33,
@@ -153,12 +153,11 @@ def test_generator_marks_settlement_source_mismatch_as_not_live_eligible(tmp_pat
         current=CURRENT,
     )
 
-    candidate = next(row for row in payload["rows"] if row["icao"] == "KDEN")
-    assert candidate["settlement_source_audit_status"] == "mismatch"
+    candidate = next(row for row in payload["rows"] if row["icao"] == "KBKF")
+    assert candidate["settlement_source_audit_status"] == "match"
     assert candidate["settlement_source_station"] == "KBKF"
-    assert candidate["scanner_block_reason"] == "blocked_source_mismatch"
-    assert candidate["scanner_live_eligible"] is False
-    assert "settlement_source_mismatch:KDEN!=KBKF" in candidate["settlement_source_blockers"]
+    assert candidate["scanner_block_reason"] != "blocked_source_mismatch"
+    assert "settlement_source_blockers" not in candidate
 
 
 def test_generator_creates_yes_ladder_hot_for_touched_bucket_lag(tmp_path: Path) -> None:

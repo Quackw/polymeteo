@@ -587,7 +587,7 @@ class BotCharacterizationTests(unittest.TestCase):
             "VTBS",
             "LIRF",
             "EDDB",
-            "KDEN",
+            "KBKF",
             "MMMX",
             "ZBAA",
             "SAEZ",
