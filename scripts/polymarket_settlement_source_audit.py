@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Audit Polymarket weather settlement sources against dispatcher stations.
+
+Read-only.  This script fetches Gamma event rules/descriptions for dispatcher
+weather markets and records the actual resolution source text that Polymarket
+publishes.  It does not place orders and does not change live flags.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import re
+import sys
+import urllib.parse
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable, Mapping, Optional, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from market.project_polymarket_client import GAMMA_API_BASE, make_weather_slug  # noqa: E402
+from project_paths import BASE_DIR  # noqa: E402
+from project_runtime import fetch_text  # noqa: E402
+from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+OUTPUT_JSON = ANALYSIS_DIR / "polymarket_settlement_source_audit.json"
+OUTPUT_MD = ANALYSIS_DIR / "polymarket_settlement_source_audit.md"
+OUTPUT_CSV = ANALYSIS_DIR / "polymarket_settlement_source_audit.csv"
+
+CSV_FIELDS = [
+    "icao",
+    "city",
+    "city_slug",
+    "local_date",
+    "event_slug",
+    "event_found",
+    "event_active",
+    "event_closed",
+    "market_unit",
+    "polymarket_resolution_family",
+    "polymarket_station_hint",
+    "configured_source_family",
+    "configured_station_hint",
+    "source_match_status",
+    "hard_override_required",
+    "rule_excerpt",
+    "configured_source_url",
+    "event_url",
+    "issues",
+]
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_gamma_event(raw: str | None) -> Optional[Mapping[str, Any]]:
+    if not raw:
+        return None
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if isinstance(payload, Mapping):
+        return payload
+    if isinstance(payload, list) and payload and isinstance(payload[0], Mapping):
+        return payload[0]
+    if isinstance(payload, Mapping) and isinstance(payload.get("events"), list):
+        events = payload.get("events")
+        return events[0] if events and isinstance(events[0], Mapping) else None
+    return None
+
+
+def default_fetcher(url: str) -> Optional[str]:
+    return fetch_text(
+        url,
+        timeout=10,
+        user_agent="PolymeteoSettlementSourceAudit/1.0",
+        accept="application/json",
+        retries=1,
+        retry_delay=1,
+        source="SettlementSourceAudit",
+        log_failures=False,
+    )
+
+
+def fetch_event(slug: str, fetcher: Callable[[str], Optional[str]] = default_fetcher) -> Optional[Mapping[str, Any]]:
+    encoded = urllib.parse.quote(slug, safe="")
+    for url in (
+        f"{GAMMA_API_BASE}/events/slug/{encoded}",
+        f"{GAMMA_API_BASE}/events?slug={encoded}",
+    ):
+        event = read_gamma_event(fetcher(url))
+        if event:
+            return event
+    return None
+
+
+def normalize_text(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def event_rule_text(event: Mapping[str, Any]) -> str:
+    parts: list[str] = []
+    for key in ("description", "resolutionSource", "rules", "title", "question"):
+        value = event.get(key)
+        if value:
+            parts.append(str(value))
+    markets = event.get("markets")
+    if isinstance(markets, list):
+        for market in markets:
+            if not isinstance(market, Mapping):
+                continue
+            for key in ("resolutionSource", "description", "rules", "question"):
+                value = market.get(key)
+                if value:
+                    parts.append(str(value))
+    return normalize_text(" ".join(parts))
+
+
+def infer_family(text: str) -> str:
+    low = text.lower()
+    if "weather.gov" in low or "noaa" in low or "national weather service" in low:
+        return "NOAA_WRH"
+    if "wunderground" in low or "weather underground" in low:
+        return "WU"
+    if "weather.gov.hk" in low or "hong kong observatory" in low or "hko" in low:
+        return "HKO"
+    if "aviationweather" in low or "metar" in low:
+        return "METAR"
+    return "UNKNOWN"
+
+
+def station_hint(text: str, fallback: str = "") -> str:
+    raw = str(text or "")
+    fallback = fallback.upper()
+    url_tail = re.findall(r"(?:site=|/)([A-Z0-9]{4})(?:[/?#.\s]|$)", raw.upper())
+    if url_tail:
+        if fallback and fallback in url_tail:
+            return fallback
+        return url_tail[-1]
+    up = raw.upper()
+    candidates = re.findall(r"\b[A-Z]{4}\b", up)
+    blocked = {
+        "NOAA",
+        "TEMP",
+        "HIGH",
+        "RULE",
+        "THIS",
+        "WILL",
+        "FROM",
+        "DAILY",
+        "DATE",
+        "TIME",
+        "THAT",
+        "ONLY",
+        "CITY",
+        "SITE",
+        "HERE",
+        "YORK",
+        "WITH",
+        "MORE",
+        "LESS",
+    }
+    for candidate in candidates:
+        if candidate not in blocked:
+            return candidate
+    return fallback.upper()
+
+
+def first_sentence_with_resolution(text: str) -> str:
+    if not text:
+        return ""
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    wanted = [
+        s
+        for s in sentences
+        if any(token in s.lower() for token in ("resolution source", "resolve", "recorded by", "weather underground", "noaa", "weather.gov"))
+    ]
+    excerpt = " ".join(wanted[:2]) if wanted else text
+    return excerpt[:700]
+
+
+def _safe_bool(value: Any) -> Optional[bool]:
+    if isinstance(value, bool):
+        return value
+    if value in (None, ""):
+        return None
+    text = str(value).lower().strip()
+    if text in {"true", "1", "yes"}:
+        return True
+    if text in {"false", "0", "no"}:
+        return False
+    return None
+
+
+def infer_unit(event: Mapping[str, Any], cfg: Mapping[str, Any], rule_text: str) -> str:
+    low = " ".join(
+        [
+            str(event.get("title") or ""),
+            str(event.get("question") or ""),
+            str(rule_text or ""),
+            str(cfg.get("resolution_note") or ""),
+        ]
+    ).lower()
+    if "fahrenheit" in low or "°f" in low:
+        return "F"
+    if "celsius" in low or "°c" in low:
+        return "C"
+    return "unknown"
+
+
+def build_row(icao: str, cfg: Mapping[str, Any], local_date: date, event: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    city_slug = str(cfg.get("polymarket_city") or "").strip().lower()
+    slug = make_weather_slug(city_slug, local_date)
+    source_url = str(cfg.get("source_url") or "")
+    configured_text = " ".join([source_url, str(cfg.get("resolution_note") or ""), str(cfg.get("source") or "")])
+    configured_family = infer_family(configured_text)
+    configured_station = station_hint(configured_text, icao)
+
+    if not event:
+        return {
+            "icao": icao,
+            "city": cfg.get("name") or icao,
+            "city_slug": city_slug,
+            "local_date": local_date.isoformat(),
+            "event_slug": slug,
+            "event_found": False,
+            "event_url": f"https://polymarket.com/event/{slug}",
+            "configured_source_family": configured_family,
+            "configured_station_hint": configured_station,
+            "configured_source_url": source_url,
+            "source_match_status": "event_missing",
+            "hard_override_required": True,
+            "issues": ["event_missing"],
+        }
+
+    rules = event_rule_text(event)
+    poly_family = infer_family(rules)
+    poly_station = station_hint(rules, "")
+    issues: list[str] = []
+    if poly_family == "UNKNOWN":
+        issues.append("polymarket_resolution_family_unknown")
+    if configured_family == "UNKNOWN":
+        issues.append("configured_source_family_unknown")
+    if poly_family != "UNKNOWN" and configured_family != "UNKNOWN" and poly_family != configured_family:
+        issues.append(f"source_family_mismatch:{configured_family}!={poly_family}")
+    if poly_station and configured_station and poly_station != configured_station:
+        issues.append(f"station_mismatch:{configured_station}!={poly_station}")
+
+    if not issues:
+        match = "match"
+    elif any(item.startswith("station_mismatch") or item.startswith("source_family_mismatch") for item in issues):
+        match = "mismatch"
+    else:
+        match = "needs_manual_review"
+
+    return {
+        "icao": icao,
+        "city": cfg.get("name") or icao,
+        "city_slug": city_slug,
+        "local_date": local_date.isoformat(),
+        "event_slug": slug,
+        "event_found": True,
+        "event_active": _safe_bool(event.get("active")),
+        "event_closed": _safe_bool(event.get("closed")),
+        "market_unit": infer_unit(event, cfg, rules),
+        "polymarket_resolution_family": poly_family,
+        "polymarket_station_hint": poly_station,
+        "configured_source_family": configured_family,
+        "configured_station_hint": configured_station,
+        "source_match_status": match,
+        "hard_override_required": poly_family in {"NOAA_WRH", "WU", "HKO"},
+        "rule_excerpt": first_sentence_with_resolution(rules),
+        "configured_source_url": source_url,
+        "event_url": f"https://polymarket.com/event/{slug}",
+        "issues": issues,
+    }
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_csv(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            payload = dict(row)
+            payload["issues"] = ";".join(str(x) for x in row.get("issues") or [])
+            writer.writerow(payload)
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    lines = [
+        "# Polymarket Settlement Source Audit",
+        "",
+        f"- Generated: `{payload.get('generated_at_utc')}`.",
+        f"- Rows: `{summary.get('rows')}`.",
+        f"- Matches: `{summary.get('matches')}`.",
+        f"- Mismatches: `{summary.get('mismatches')}`.",
+        f"- Needs review: `{summary.get('needs_manual_review')}`.",
+        f"- Missing events: `{summary.get('event_missing')}`.",
+        "",
+        "| City / ICAO | Date | Polymarket source | Station | Config source | Config station | Status |",
+        "|---|---:|---|---|---|---|---|",
+    ]
+    for row in rows:
+        status = row.get("source_match_status")
+        issues = row.get("issues") or []
+        suffix = f" ({', '.join(str(x) for x in issues[:2])})" if issues else ""
+        lines.append(
+            f"| {row.get('city')} / `{row.get('icao')}` | {row.get('local_date')} | "
+            f"`{row.get('polymarket_resolution_family') or ''}` | `{row.get('polymarket_station_hint') or ''}` | "
+            f"`{row.get('configured_source_family') or ''}` | `{row.get('configured_station_hint') or ''}` | "
+            f"`{status}`{suffix} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Rule Excerpts",
+            "",
+        ]
+    )
+    for row in rows:
+        excerpt = str(row.get("rule_excerpt") or "")
+        if not excerpt:
+            continue
+        lines.append(f"### {row.get('city')} / `{row.get('icao')}`")
+        lines.append(excerpt)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def build_audit(
+    *,
+    target_dates: Sequence[date],
+    fetcher: Callable[[str], Optional[str]] = default_fetcher,
+) -> dict[str, Any]:
+    stations = read_station_assignments().get("STATIONS")
+    if not isinstance(stations, Mapping):
+        stations = {}
+    rows: list[dict[str, Any]] = []
+    for icao, cfg in stations.items():
+        if not isinstance(cfg, Mapping) or not cfg.get("polymarket_city"):
+            continue
+        for target_date in target_dates:
+            slug = make_weather_slug(str(cfg.get("polymarket_city")), target_date)
+            rows.append(build_row(str(icao).upper(), cfg, target_date, fetch_event(slug, fetcher)))
+    rows.sort(key=lambda row: (str(row.get("local_date") or ""), str(row.get("city_slug") or "")))
+    summary = {
+        "rows": len(rows),
+        "matches": sum(1 for row in rows if row.get("source_match_status") == "match"),
+        "mismatches": sum(1 for row in rows if row.get("source_match_status") == "mismatch"),
+        "needs_manual_review": sum(1 for row in rows if row.get("source_match_status") == "needs_manual_review"),
+        "event_missing": sum(1 for row in rows if row.get("source_match_status") == "event_missing"),
+        "hard_override_required": sum(1 for row in rows if row.get("hard_override_required")),
+    }
+    return {
+        "generated_at_utc": now_utc(),
+        "mode": "read_only_polymarket_settlement_source_audit",
+        "schema_version": 1,
+        "target_dates": [item.isoformat() for item in target_dates],
+        "summary": summary,
+        "rows": rows,
+    }
+
+
+def run_polymarket_settlement_source_audit(
+    *,
+    target_dates: Optional[Sequence[date]] = None,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> dict[str, Any]:
+    dates = list(target_dates or [date.today(), date.today() + timedelta(days=1)])
+    payload = build_audit(target_dates=dates)
+    write_json(output_json, payload)
+    write_csv(output_csv, payload["rows"])
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    return payload
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--date", default=date.today().isoformat(), help="Base market date YYYY-MM-DD.")
+    parser.add_argument("--day-offsets", default="0,1", help="Comma-separated date offsets from --date.")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    base = datetime.strptime(args.date, "%Y-%m-%d").date()
+    offsets = [int(item.strip()) for item in str(args.day_offsets).split(",") if item.strip()]
+    target_dates = [base + timedelta(days=offset) for offset in offsets]
+    payload = run_polymarket_settlement_source_audit(target_dates=target_dates)
+    summary = payload["summary"]
+    print(
+        "polymarket_settlement_source_audit "
+        f"rows={summary['rows']} matches={summary['matches']} mismatches={summary['mismatches']} "
+        f"needs_review={summary['needs_manual_review']} missing={summary['event_missing']}"
+    )
+
+
+if __name__ == "__main__":
+    main()

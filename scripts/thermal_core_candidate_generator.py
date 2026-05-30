@@ -25,11 +25,14 @@ from project_paths import BASE_DIR  # noqa: E402
 from project_thermal_core import (  # noqa: E402
     DAY_STATE_JSON,
     DRY_RUN_FEATURE_LOG_JSONL,
+    SETTLEMENT_SOURCE_AUDIT_JSON,
+    attach_settlement_source_context,
     build_thermal_core_snapshot_from_rows,
     infer_market_unit,
     market_bucket_for_c,
     parse_utc,
     read_json,
+    settlement_source_rows_by_key,
     safe_float,
 )
 
@@ -957,6 +960,7 @@ def build_payload(
     feature_log_jsonl: Path = DRY_RUN_FEATURE_LOG_JSONL,
     day_state_json: Path = DAY_STATE_JSON,
     source_thermal_json: Path = SOURCE_THERMAL_MOVEMENT_JSON,
+    settlement_source_audit_json: Path = SETTLEMENT_SOURCE_AUDIT_JSON,
     max_rows_per_class: int = DEFAULT_MAX_ROWS_PER_CLASS,
     current: Optional[datetime] = None,
     max_feature_log_rows: int = DEFAULT_MAX_FEATURE_LOG_ROWS,
@@ -985,7 +989,11 @@ def build_payload(
         previous = merged.get(key)
         if previous is None or float(row.get("priority_score") or 0.0) > float(previous.get("priority_score") or 0.0):
             merged[key] = dict(row)
-    rows = sort_and_limit_candidates(list(merged.values()), max_rows_per_class=max_rows_per_class)
+    settlement_rows = settlement_source_rows_by_key(settlement_source_audit_json)
+    rows = [
+        attach_settlement_source_context(row, settlement_rows)
+        for row in sort_and_limit_candidates(list(merged.values()), max_rows_per_class=max_rows_per_class)
+    ]
     return {
         "generated_at_utc": now_utc(),
         "mode": "thermal_core_candidate_generator",
@@ -998,6 +1006,7 @@ def build_payload(
             "feature_log": str(feature_log_jsonl),
             "day_state": str(day_state_json),
             "source_thermal_movement_audit": str(source_thermal_json),
+            "settlement_source_audit": str(settlement_source_audit_json),
         },
         "summary": summarize(rows),
         "rows": rows,
@@ -1009,6 +1018,7 @@ def run_thermal_core_candidate_generator(
     feature_log_jsonl: Path = DRY_RUN_FEATURE_LOG_JSONL,
     day_state_json: Path = DAY_STATE_JSON,
     source_thermal_json: Path = SOURCE_THERMAL_MOVEMENT_JSON,
+    settlement_source_audit_json: Path = SETTLEMENT_SOURCE_AUDIT_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     max_rows_per_class: int = DEFAULT_MAX_ROWS_PER_CLASS,
@@ -1018,6 +1028,7 @@ def run_thermal_core_candidate_generator(
         feature_log_jsonl=feature_log_jsonl,
         day_state_json=day_state_json,
         source_thermal_json=source_thermal_json,
+        settlement_source_audit_json=settlement_source_audit_json,
         max_rows_per_class=max_rows_per_class,
         max_feature_log_rows=max_feature_log_rows,
     )

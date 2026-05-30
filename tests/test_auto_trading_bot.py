@@ -24,6 +24,7 @@ def live_config(tmp_path: Path, **kwargs) -> AutoBotConfig:
     kwargs.setdefault("live_loss_streak_report_path", tmp_path / "micro_live_replay.json")
     kwargs.setdefault("live_autopsy_report_path", tmp_path / "micro_live_replay.json")
     kwargs.setdefault("source_thermal_movement_audit_path", tmp_path / "source_thermal_movement_audit.json")
+    kwargs.setdefault("settlement_source_audit_path", tmp_path / "polymarket_settlement_source_audit.json")
     kwargs.setdefault("live_min_order_size_shares", 0.01)
     return AutoBotConfig(**kwargs)
 
@@ -1172,6 +1173,66 @@ def test_live_order_blockers_accept_live_pool_permission(tmp_path: Path) -> None
     )
 
     assert not any(blocker.startswith("live_pool_") for blocker in blockers)
+
+
+def test_live_order_blockers_block_settlement_source_mismatch(tmp_path: Path) -> None:
+    settlement = tmp_path / "polymarket_settlement_source_audit.json"
+    settlement.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KDEN",
+                        "local_date": current_market_local_date("KDEN"),
+                        "source_match_status": "mismatch",
+                        "configured_station_hint": "KDEN",
+                        "polymarket_station_hint": "KBKF",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    order = {
+        "bucket_c": 82,
+        "city": "Denver",
+        "confidence": "high",
+        "edge_pct": -82.0,
+        "icao": "KDEN",
+        "local_date": current_market_local_date("KDEN"),
+        "no_price": 0.06,
+        "operator_action": "THERMAL CORE live corridor: post-peak upper NO",
+        "price": 0.06,
+        "priority": "high",
+        "priority_score": 100,
+        "rule_match": "thermal_core_live_corridor_post_peak_upper_NO",
+        "scanner_live_eligible": True,
+        "side": "NO",
+        "source": "thermal_core_live_corridor",
+        "thermal_core_corridor_decision": "pass_live_corridor",
+        "thermal_core_label": "post_peak_upper_NO",
+        "thermal_core_trade_permission": "live_micro_candidate",
+        "trust_level": "medium",
+    }
+
+    blockers = live_order_blockers(
+        order,
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_upper_no_corridor_guard_enabled=False,
+            settlement_source_audit_path=settlement,
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        ledger_rows=[],
+        shortlist_generated_at_utc=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        require_executor_ready=False,
+    )
+
+    assert "settlement_source_mismatch:KDEN!=KBKF" in blockers
 
 
 def test_good_trade_detector_blocks_thermal_live_when_model_spread_is_wide() -> None:

@@ -49,6 +49,10 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         calls.append("booster_audit")
         return {"summary": {"trust_level": "fallback_visible"}}
 
+    def settlement_source_audit_runner() -> dict:
+        calls.append("settlement_source_audit")
+        return {"summary": {"mismatches": 0}}
+
     def bucket_flip_simulator_runner() -> dict:
         calls.append("bucket_flip_simulator")
         return {"summary": {"new_plans_appended": 1}}
@@ -70,6 +74,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         hub_runner=hub_runner,
         quote_history_runner=quote_history_runner,
         booster_audit_runner=booster_audit_runner,
+        settlement_source_audit_runner=settlement_source_audit_runner,
         quote_enricher_runner=quote_enricher_runner,
         bucket_flip_watch_runner=bucket_flip_watch_runner,
         bucket_flip_v2_runner=bucket_flip_v2_runner,
@@ -88,6 +93,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
         "quote_history",
         "quote_enricher",
         "booster_audit",
+        "settlement_source_audit",
         "bucket_flip_watch",
         "bucket_flip_v2",
         "bucket_flip_simulator",
@@ -102,6 +108,8 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
     assert payload["quote_enricher_status"] == "ok"
     assert payload["booster_audit_status"] == "ok"
     assert payload["booster_audit_summary"]["trust_level"] == "fallback_visible"
+    assert payload["settlement_source_audit_status"] == "ok"
+    assert payload["settlement_source_audit_summary"]["mismatches"] == 0
     assert payload["bucket_flip_status"] == "ok"
     assert payload["bucket_flip_v2_summary"]["shadow_candidates"] == ["ZSPD"]
     assert payload["bucket_flip_missed_audit_summary"]["below_min_tick"] == 2
@@ -139,6 +147,10 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
         calls.append("quote_history")
         return {"summary": {}}
 
+    def settlement_source_audit_runner() -> dict:
+        calls.append("settlement_source_audit")
+        return {"summary": {"mismatches": 0}}
+
     def city_group_review_runner() -> dict:
         calls.append("city_group_review")
         return {"summary": {}}
@@ -148,6 +160,7 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
         hub_runner=hub_runner,
         quote_history_runner=quote_history_runner,
         quote_enricher_runner=quote_enricher_runner,
+        settlement_source_audit_runner=settlement_source_audit_runner,
         city_group_review_runner=city_group_review_runner,
         include_bucket_flip=False,
         output_json=tmp_path / "loop.json",
@@ -155,7 +168,7 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
         log_path=tmp_path / "loop.log",
     )
 
-    assert calls == ["topology", "hub", "quote_history", "quote_enricher", "city_group_review"]
+    assert calls == ["topology", "hub", "quote_history", "quote_enricher", "settlement_source_audit", "city_group_review"]
     assert payload["status"] == "degraded"
     assert payload["topology_status"] == "failed"
     assert payload["hub_health"]["last_good_cache_used"] is True

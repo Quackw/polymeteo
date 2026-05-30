@@ -37,6 +37,7 @@ from project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL, append_micro_en
 from project_paths import BASE_DIR, data_file
 from project_runtime import project_alerts_enabled
 from project_thermal_core import thermal_core_live_blockers
+from project_thermal_core import settlement_source_blockers as settlement_source_audit_blockers
 
 
 AUTO_BOT_LEDGER_JSONL = data_file("auto_bot_orders.jsonl")
@@ -51,6 +52,9 @@ CITY_MATURITY_JSON = BASE_DIR / "reports" / "analysis" / "city_maturity_report.j
 CITY_TRUST_RADAR_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_city_trust_radar.json"
 SOURCE_THERMAL_MOVEMENT_AUDIT_JSON = (
     BASE_DIR / "reports" / "analysis" / "source_thermal_movement_audit.json"
+)
+SETTLEMENT_SOURCE_AUDIT_JSON = (
+    BASE_DIR / "reports" / "analysis" / "polymarket_settlement_source_audit.json"
 )
 UPPER_NO_MICRO_LIVE_CORRIDOR_JSON = (
     BASE_DIR / "reports" / "analysis" / "thermal_core_upper_no_micro_live_corridor.json"
@@ -155,6 +159,7 @@ class AutoBotConfig:
     live_pool_guard_enabled: bool = False
     live_pool_report_path: Path = LIVE_POOL_BUILDER_JSON
     source_thermal_movement_audit_path: Path = SOURCE_THERMAL_MOVEMENT_AUDIT_JSON
+    settlement_source_audit_path: Path = SETTLEMENT_SOURCE_AUDIT_JSON
     notify_telegram_enabled: bool = True
     live_blocked_notification_ttl_minutes: int = 30
 
@@ -541,6 +546,31 @@ def source_truth_live_blockers(
             f"{icao}:actual={actual_bucket}:candidate={bucket}"
         ]
 
+    return []
+
+
+def settlement_source_live_blockers(
+    order: Mapping[str, Any],
+    *,
+    settlement_source_json: Path = SETTLEMENT_SOURCE_AUDIT_JSON,
+) -> List[str]:
+    """Block live if Polymarket rules disagree with configured station/source."""
+    icao = str(order.get("icao") or "").strip().upper()
+    local_date = str(order.get("local_date") or "").strip()
+    if not icao or not local_date:
+        return []
+    payload = read_json(settlement_source_json, {})
+    rows = payload.get("rows") if isinstance(payload, Mapping) else []
+    if not isinstance(rows, list):
+        return []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("icao") or "").strip().upper() != icao:
+            continue
+        if str(row.get("local_date") or "").strip() != local_date:
+            continue
+        return settlement_source_audit_blockers(row)
     return []
 
 
@@ -1499,6 +1529,12 @@ def live_order_blockers(
         source_truth_live_blockers(
             order,
             source_thermal_json=config.source_thermal_movement_audit_path,
+        )
+    )
+    blockers.extend(
+        settlement_source_live_blockers(
+            order,
+            settlement_source_json=config.settlement_source_audit_path,
         )
     )
     blockers.extend(market_date_blockers(order, now=current))

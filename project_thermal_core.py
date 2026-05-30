@@ -22,6 +22,7 @@ from project_paths import BASE_DIR, data_file
 
 DRY_RUN_FEATURE_LOG_JSONL = data_file("dry_run_feature_log.jsonl")
 DAY_STATE_JSON = data_file("day_state.json")
+SETTLEMENT_SOURCE_AUDIT_JSON = BASE_DIR / "reports" / "analysis" / "polymarket_settlement_source_audit.json"
 
 MAX_LIVE_ACTUAL_TEMP_AGE_MIN = 60.0
 DEGRADED_PASSPORT_ICAOS = {"HKO"}
@@ -30,6 +31,7 @@ THERMAL_SOURCE_BLOCK_LABELS = {
     "insufficient_thermal_trace",
     "actual_temp_stale_for_live",
     "city_passport_degraded_block",
+    "settlement_source_mismatch_block",
 }
 
 
@@ -108,6 +110,81 @@ def read_json(path: Path, default: Any) -> Any:
     except (OSError, json.JSONDecodeError):
         return default
     return payload if isinstance(payload, type(default)) else default
+
+
+def settlement_source_rows_by_key(
+    path: Path = SETTLEMENT_SOURCE_AUDIT_JSON,
+) -> dict[tuple[str, str], Mapping[str, Any]]:
+    payload = read_json(path, {})
+    rows = payload.get("rows") if isinstance(payload, Mapping) else []
+    output: dict[tuple[str, str], Mapping[str, Any]] = {}
+    if not isinstance(rows, list):
+        return output
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        local_date = str(row.get("local_date") or "").strip()
+        if icao and local_date:
+            output[(icao, local_date)] = row
+    return output
+
+
+def settlement_source_row_for(
+    icao: Any,
+    local_date: Any,
+    path: Path = SETTLEMENT_SOURCE_AUDIT_JSON,
+) -> Mapping[str, Any]:
+    code = str(icao or "").strip().upper()
+    day = str(local_date or "").strip()
+    if not code or not day:
+        return {}
+    return settlement_source_rows_by_key(path).get((code, day), {})
+
+
+def settlement_source_blockers(row: Mapping[str, Any]) -> list[str]:
+    status = str(row.get("source_match_status") or "").strip()
+    if not status:
+        return []
+    if status == "match":
+        return []
+    if status == "mismatch":
+        poly_station = str(row.get("polymarket_station_hint") or "").strip() or "unknown"
+        cfg_station = str(row.get("configured_station_hint") or "").strip() or "unknown"
+        return [f"settlement_source_mismatch:{cfg_station}!={poly_station}"]
+    if status == "event_missing":
+        return ["settlement_source_event_missing"]
+    return [f"settlement_source_not_clean:{status}"]
+
+
+def attach_settlement_source_context(
+    candidate: Mapping[str, Any],
+    audit_rows: Mapping[tuple[str, str], Mapping[str, Any]],
+) -> Dict[str, Any]:
+    output = dict(candidate)
+    key = (str(output.get("icao") or "").strip().upper(), str(output.get("local_date") or "").strip())
+    row = audit_rows.get(key, {})
+    if not row:
+        return output
+    blockers = settlement_source_blockers(row)
+    output.update(
+        {
+            "settlement_source_audit_status": row.get("source_match_status"),
+            "settlement_source_family": row.get("polymarket_resolution_family"),
+            "settlement_source_station": row.get("polymarket_station_hint"),
+            "settlement_source_configured_station": row.get("configured_station_hint"),
+            "settlement_source_hard_override_required": row.get("hard_override_required"),
+            "settlement_source_event_url": row.get("event_url"),
+        }
+    )
+    if blockers:
+        output["settlement_source_blockers"] = blockers
+        output["scanner_live_eligible"] = False
+        output["scanner_block_reason"] = "blocked_source_mismatch"
+        risk = str(output.get("thermal_core_source_risk") or "")
+        suffix = ";".join(blockers)
+        output["thermal_core_source_risk"] = f"{risk};{suffix}" if risk else suffix
+    return output
 
 
 def read_jsonl(path: Path) -> list[dict[str, Any]]:
