@@ -125,3 +125,130 @@ def test_v2_audit_ignores_non_printed_bucket_path(tmp_path: Path) -> None:
     )
 
     assert payload["summary"]["rows"] == 0
+
+
+def test_v2_audit_keeps_soft_pre_signal_when_weather_core_supports_low_price(tmp_path: Path) -> None:
+    history = tmp_path / "history"
+    append_jsonl(
+        history / "2026-05-29.jsonl",
+        [
+            {
+                "observed_at_utc": "2026-05-29T09:00:00+00:00",
+                "icao": "KLGA",
+                "city": "NYC",
+                "local_date": "2026-05-29",
+                "bucket_c": 70,
+                "market_unit": "F",
+                "side": "YES",
+                "price": 0.05,
+            },
+            {
+                "observed_at_utc": "2026-05-29T09:03:00+00:00",
+                "icao": "KLGA",
+                "city": "NYC",
+                "local_date": "2026-05-29",
+                "bucket_c": 70,
+                "market_unit": "F",
+                "side": "YES",
+                "price": 0.09,
+            },
+            {
+                "observed_at_utc": "2026-05-29T09:06:00+00:00",
+                "icao": "KLGA",
+                "city": "NYC",
+                "local_date": "2026-05-29",
+                "bucket_c": 70,
+                "market_unit": "F",
+                "side": "YES",
+                "price": 0.16,
+            },
+        ],
+    )
+    source = tmp_path / "source.json"
+    passport = tmp_path / "passport.json"
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KLGA",
+                    "local_date": "2026-05-29",
+                    "actual_bucket": 70,
+                    "source_grade": "B",
+                    "source_status": "warning",
+                    "opportunity_class": "confirmed_bucket_lag_candidate",
+                    "temperature_phase": "post_peak_or_stalling",
+                }
+            ]
+        },
+    )
+    write_json(passport, {"rows": []})
+
+    payload = build_payload(
+        quote_history_dir=history,
+        source_audit_json=source,
+        city_passport_json=passport,
+        generated_at_utc="2026-05-29T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["rows"] == 1
+    row = payload["rows"][0]
+    assert row["permission"] == "v2_soft_pre_signal"
+    assert row["entry_price"] == 0.16
+    assert row["soft_pre_signal"] is True
+    assert row["weather_core_required"] is True
+    assert row["weather_core_supported"] is True
+
+
+def test_v2_audit_blocks_soft_pre_signal_without_weather_core_support(tmp_path: Path) -> None:
+    history = tmp_path / "history"
+    append_jsonl(
+        history / "2026-05-29.jsonl",
+        [
+            {
+                "observed_at_utc": "2026-05-29T09:00:00+00:00",
+                "icao": "KLAX",
+                "city": "Los Angeles",
+                "local_date": "2026-05-29",
+                "bucket_c": 70,
+                "side": "YES",
+                "price": 0.05,
+            },
+            {
+                "observed_at_utc": "2026-05-29T09:06:00+00:00",
+                "icao": "KLAX",
+                "city": "Los Angeles",
+                "local_date": "2026-05-29",
+                "bucket_c": 70,
+                "side": "YES",
+                "price": 0.14,
+            },
+        ],
+    )
+    source = tmp_path / "source.json"
+    passport = tmp_path / "passport.json"
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KLAX",
+                    "local_date": "2026-05-29",
+                    "actual_bucket": 68,
+                    "source_grade": "B",
+                    "opportunity_class": "no_clear_trade_edge",
+                    "temperature_phase": "normal",
+                }
+            ]
+        },
+    )
+    write_json(passport, {"rows": []})
+
+    payload = build_payload(
+        quote_history_dir=history,
+        source_audit_json=source,
+        city_passport_json=passport,
+        generated_at_utc="2026-05-29T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["rows"] == 0

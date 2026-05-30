@@ -35,11 +35,15 @@ OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_bucket_flip_v2_quote_path_audit.csv"
 
 MIN_ENTRY_PRICE = 0.10
 MAX_ENTRY_PRICE = 0.65
+SOFT_PRE_SIGNAL_MIN_PRICE = 0.03
+SOFT_PRE_SIGNAL_MAX_PRICE = 0.20
+SOFT_PRE_SIGNAL_MIN_MOVE = 0.02
 STRONG_ENTRY_MAX_PRICE = 0.45
 TARGET_PRICE = 0.85
 FINAL_PRICE = 0.95
 MIN_MOVE = 0.25
 MAX_SOURCE_GRADE_FOR_LIVE = {"A", "B"}
+SOFT_PRE_SIGNAL_BLOCKED_GRADES = {"D"}
 DEFAULT_LOOKBACK_DAYS = 2
 
 
@@ -232,6 +236,49 @@ def grade_decision(*, source_grade: str, entry_price: Optional[float], max_price
     return "v2_shadow_candidate", blockers
 
 
+def soft_pre_signal_decision(
+    *,
+    source: Mapping[str, Any],
+    prices: Sequence[float],
+    points: int,
+) -> tuple[Optional[str], list[str]]:
+    if not prices:
+        return None, ["missing_quote_path"]
+    latest_price = prices[-1]
+    first_price = prices[0]
+    max_price = max(prices)
+    move = max_price - first_price
+    blockers: list[str] = []
+    source_grade = str(source.get("source_grade") or "")
+    source_status = str(source.get("source_status") or "").lower()
+    thermal_opportunity = str(source.get("thermal_opportunity") or "")
+    thermal_phase = str(source.get("thermal_phase") or "")
+
+    if source_grade in SOFT_PRE_SIGNAL_BLOCKED_GRADES:
+        blockers.append(f"source_grade_blocked:{source_grade}")
+    if source_status == "critical":
+        blockers.append("source_status_critical")
+    if points < 2:
+        blockers.append("insufficient_quote_path_points")
+    if not (SOFT_PRE_SIGNAL_MIN_PRICE <= latest_price <= SOFT_PRE_SIGNAL_MAX_PRICE):
+        blockers.append(
+            f"latest_price_outside_soft_band:{latest_price:.3f}"
+            f"!={SOFT_PRE_SIGNAL_MIN_PRICE:.2f}-{SOFT_PRE_SIGNAL_MAX_PRICE:.2f}"
+        )
+    if move < SOFT_PRE_SIGNAL_MIN_MOVE:
+        blockers.append(f"price_not_lifting_yet:{move:.3f}<{SOFT_PRE_SIGNAL_MIN_MOVE:.2f}")
+    if thermal_opportunity not in {
+        "confirmed_bucket_lag_candidate",
+        "confirmed_bucket_seen_late",
+        "post_peak_upper_NO_candidate",
+        "pre_peak_stall_upper_NO_candidate",
+    } and thermal_phase not in {"post_peak_or_stalling", "spent_or_plateau", "active_fast_warm"}:
+        blockers.append("weather_core_not_supportive")
+    if blockers:
+        return None, blockers
+    return "v2_soft_pre_signal", blockers
+
+
 def build_rows(history_rows: Sequence[Mapping[str, Any]], source_by_key: Mapping[tuple[str, str], Mapping[str, Any]]) -> list[Dict[str, Any]]:
     grouped = group_yes_rows(history_rows)
     output: list[Dict[str, Any]] = []
@@ -254,16 +301,25 @@ def build_rows(history_rows: Sequence[Mapping[str, Any]], source_by_key: Mapping
         max_price = max(prices)
         min_price = min(prices)
         move = max_price - (entry_price if entry_price is not None else min_price)
-        if max_price < TARGET_PRICE and move < MIN_MOVE and latest_price < FINAL_PRICE:
+        soft_decision, soft_blockers = soft_pre_signal_decision(source=source, prices=prices, points=len(rows))
+        if max_price < TARGET_PRICE and move < MIN_MOVE and latest_price < FINAL_PRICE and soft_decision is None:
             continue
         source_grade = str(source.get("source_grade") or "")
-        decision, blockers = grade_decision(
-            source_grade=source_grade,
-            entry_price=entry_price,
-            max_price=max_price,
-            latest_price=latest_price,
-            points=len(rows),
-        )
+        if soft_decision is not None and max_price < TARGET_PRICE:
+            decision, blockers = soft_decision, soft_blockers
+            entry = latest
+            entry_price = latest_price
+            target = None
+            final = None
+            move = max_price - min_price
+        else:
+            decision, blockers = grade_decision(
+                source_grade=source_grade,
+                entry_price=entry_price,
+                max_price=max_price,
+                latest_price=latest_price,
+                points=len(rows),
+            )
         output.append(
             {
                 "strategy": "printed_bucket_market_lag_v2",
@@ -280,6 +336,9 @@ def build_rows(history_rows: Sequence[Mapping[str, Any]], source_by_key: Mapping
                 "thermal_class": source.get("thermal_class"),
                 "thermal_phase": source.get("thermal_phase"),
                 "thermal_opportunity": source.get("thermal_opportunity"),
+                "weather_core_required": True,
+                "weather_core_supported": soft_decision is not None
+                or bool(source.get("actual_bucket") is not None and int(source.get("actual_bucket")) == bucket),
                 "quote_points": len(rows),
                 "first_seen_utc": first.get("observed_at_utc"),
                 "latest_seen_utc": latest.get("observed_at_utc"),
@@ -291,6 +350,8 @@ def build_rows(history_rows: Sequence[Mapping[str, Any]], source_by_key: Mapping
                 "max_price": round(max_price, 4),
                 "latest_price": round(latest_price, 4),
                 "move_from_entry": round(move, 4),
+                "soft_pre_signal": decision == "v2_soft_pre_signal",
+                "soft_pre_signal_band": f"{SOFT_PRE_SIGNAL_MIN_PRICE:.2f}-{SOFT_PRE_SIGNAL_MAX_PRICE:.2f}",
                 "price_path": price_path(rows),
                 "event_url": first.get("event_url"),
                 "read_only": True,
@@ -311,6 +372,7 @@ def summarize(rows: Sequence[Mapping[str, Any]], *, history_row_count: int, path
         "by_region": counter_dict(rows, "region"),
         "by_source_grade": counter_dict(rows, "source_grade"),
         "shadow_candidates": [row.get("icao") for row in rows if row.get("permission") == "v2_shadow_candidate"],
+        "soft_pre_signals": [row.get("icao") for row in rows if row.get("permission") == "v2_soft_pre_signal"],
         "paper_candidates": [row.get("icao") for row in rows if row.get("permission") == "v2_paper_candidate"],
         "completed_after_fact": [row.get("icao") for row in rows if row.get("permission") == "v2_completed_after_fact_learn"],
         "avg_move_from_entry": round(
@@ -337,6 +399,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- History rows scanned: **{summary.get('history_rows_scanned')}**",
         f"- By permission: `{summary.get('by_permission')}`",
         f"- By source grade: `{summary.get('by_source_grade')}`",
+        f"- Soft pre-signals: `{summary.get('soft_pre_signals')}`",
         f"- Shadow candidates: `{summary.get('shadow_candidates')}`",
         f"- Paper candidates: `{summary.get('paper_candidates')}`",
         "",
@@ -378,6 +441,9 @@ def build_payload(
             "min_entry_price": MIN_ENTRY_PRICE,
             "max_entry_price": MAX_ENTRY_PRICE,
             "strong_entry_max_price": STRONG_ENTRY_MAX_PRICE,
+            "soft_pre_signal_min_price": SOFT_PRE_SIGNAL_MIN_PRICE,
+            "soft_pre_signal_max_price": SOFT_PRE_SIGNAL_MAX_PRICE,
+            "soft_pre_signal_min_move": SOFT_PRE_SIGNAL_MIN_MOVE,
             "target_price": TARGET_PRICE,
             "final_price": FINAL_PRICE,
             "min_move": MIN_MOVE,
