@@ -120,3 +120,28 @@ def test_urgent_alert_requires_fresh_quote_enrichment(tmp_path: Path) -> None:
 
     assert payload["summary"]["actionable_candidates"] == 0
     assert "missing_fresh_quote_enrichment" in payload["candidate_rows"][0]["blockers"]
+
+
+def test_urgent_alert_ignores_pre_peak_stall_shadow_rows(tmp_path: Path) -> None:
+    combined, early, quotes, state = base_files(tmp_path, fresh_price=0.055)
+    early_payload = json.loads(early.read_text(encoding="utf-8"))
+    early_payload["rows"][0]["thermal_core_label"] = "pre_peak_stall_upper_NO"
+    early_payload["rows"][0]["thermal_core_trade_permission"] = "shadow_priority"
+    early_payload["rows"][0]["scanner_live_eligible"] = False
+    write_json(early, early_payload)
+    quote_payload = json.loads(quotes.read_text(encoding="utf-8"))
+    quote_payload["rows"][0]["thermal_core_label"] = "pre_peak_stall_upper_NO"
+    write_json(quotes, quote_payload)
+
+    payload = build_payload(
+        combined_audit_json=combined,
+        early_executor_json=early,
+        quote_enricher_json=quotes,
+        state_json=state,
+        alerts_enabled=False,
+        generated_at_utc="2026-05-29T12:01:00+00:00",
+    )
+
+    assert payload["summary"]["candidates_seen"] == 0
+    assert payload["summary"]["actionable_candidates"] == 0
+    assert payload["selected_rows"] == []

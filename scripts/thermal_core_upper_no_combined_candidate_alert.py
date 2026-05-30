@@ -32,7 +32,7 @@ OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_upper_no_combined_candidate_alert.jso
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_upper_no_combined_candidate_alert.md"
 STATE_JSON = data_file("thermal_core_upper_no_combined_candidate_alert_state.json")
 
-ALLOWED_LABELS = {"post_peak_upper_NO", "pre_peak_stall_upper_NO"}
+ALLOWED_LABELS = {"post_peak_upper_NO"}
 STRICT_CAP = 0.08
 MIN_TICK = 0.01
 MAX_SOURCE_TEMP_AGE_MIN = 30.0
