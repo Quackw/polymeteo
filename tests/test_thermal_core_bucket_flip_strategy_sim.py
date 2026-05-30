@@ -508,3 +508,65 @@ def test_bucket_flip_exit_monitor_prefers_connection_hub_cache(tmp_path: Path) -
     assert payload["summary"]["closed"] == 1
     assert payload["summary"]["wins"] == 1
     assert payload["rows"][0]["exit_status"] == "target_hit"
+
+
+def test_bucket_flip_exit_monitor_filters_large_snapshot_history(tmp_path: Path) -> None:
+    plans_jsonl = tmp_path / "plans.jsonl"
+    snapshots_jsonl = tmp_path / "snapshots.jsonl"
+    quote_cache_json = tmp_path / "quote_cache.json"
+    topology_json = tmp_path / "topology.json"
+    plans_jsonl.write_text(
+        json.dumps(
+            {
+                "plan_key": "wanted",
+                "timestamp_utc": "2026-05-28T06:15:00+00:00",
+                "strategy": "bucket_flip_printed_YES",
+                "icao": "RJTT",
+                "city": "Tokyo",
+                "local_date": "2026-05-28",
+                "side": "YES",
+                "bucket_c": 27,
+                "entry_price": 0.30,
+                "target_exit_price": 0.50,
+                "stop_price": 0.15,
+                "max_hold_minutes": 90,
+                "simulated_shares": 3.333333,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    noisy = [
+        {
+            "timestamp_utc": "2026-05-28T06:20:00+00:00",
+            "icao": "KSEA",
+            "local_date": "2026-05-28",
+            "side": "YES",
+            "bucket_c": 70,
+            "price": 0.99,
+        }
+        for _ in range(100)
+    ]
+    wanted = {
+        "timestamp_utc": "2026-05-28T06:45:00+00:00",
+        "icao": "RJTT",
+        "local_date": "2026-05-28",
+        "side": "YES",
+        "bucket_c": 27,
+        "price": 0.7,
+    }
+    snapshots_jsonl.write_text("\n".join(json.dumps(row) for row in [*noisy, wanted]) + "\n", encoding="utf-8")
+    write_json(quote_cache_json, {"rows": []})
+    write_json(topology_json, {"rows": []})
+
+    payload = build_exit_payload(
+        plans_jsonl=plans_jsonl,
+        quote_snapshots_jsonl=snapshots_jsonl,
+        connection_quote_cache_json=quote_cache_json,
+        topology_json=topology_json,
+        generated_at_utc="2026-05-28T06:45:00+00:00",
+        append_quote_snapshots_enabled=False,
+    )
+
+    assert payload["summary"]["quote_snapshot_rows"] == 1
+    assert payload["rows"][0]["exit_status"] == "target_hit"

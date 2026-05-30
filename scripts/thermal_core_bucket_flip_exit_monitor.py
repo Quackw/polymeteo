@@ -71,6 +71,29 @@ def read_jsonl(path: Path) -> list[Dict[str, Any]]:
     return rows
 
 
+def read_jsonl_matching_keys(
+    path: Path,
+    wanted_keys: set[tuple[str, str, str, str]],
+) -> list[Dict[str, Any]]:
+    if not path.exists() or not wanted_keys:
+        return []
+    rows: list[Dict[str, Any]] = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            row_key = key(row.get("icao"), row.get("local_date"), row.get("side"), row.get("bucket_c"))
+            if all(row_key) and row_key in wanted_keys:
+                rows.append(row)
+    return rows
+
+
 def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
     rows = [dict(row) for row in rows]
     if not rows:
@@ -393,9 +416,9 @@ def build_payload(
             quote_snapshots_jsonl,
             snapshots,
         )
-    snapshot_rows = read_jsonl(quote_snapshots_jsonl)
     wanted = {key(row.get("icao"), row.get("local_date"), row.get("side"), row.get("bucket_c")) for row in plans}
     wanted = {item for item in wanted if all(item)}
+    snapshot_rows = read_jsonl_matching_keys(quote_snapshots_jsonl, wanted)
     snapshot_index = build_snapshot_index(snapshot_rows, wanted)
     rows = [monitor_row(plan, snapshot_index, generated_dt=generated_dt) for plan in plans]
     return {

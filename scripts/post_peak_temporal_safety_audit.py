@@ -8,7 +8,9 @@ misread as a spent day before the normal heating window is over.
 from __future__ import annotations
 
 import json
+import os
 import sys
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Mapping, Sequence
@@ -31,6 +33,7 @@ from scripts.thermal_core_live_corridor import post_peak_temporal_blockers  # no
 
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "post_peak_temporal_safety_audit.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "post_peak_temporal_safety_audit.md"
+DEFAULT_MAX_FEATURE_ROWS = 25000
 
 
 def now_utc() -> str:
@@ -40,6 +43,25 @@ def now_utc() -> str:
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def read_recent_jsonl(path: Path, *, max_rows: int = DEFAULT_MAX_FEATURE_ROWS) -> list[Dict[str, Any]]:
+    if max_rows <= 0:
+        return read_jsonl(path)
+    if not path.exists():
+        return []
+    recent: deque[Dict[str, Any]] = deque(maxlen=max_rows)
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                recent.append(row)
+    return list(recent)
 
 
 def group_current_rows(rows: Sequence[Mapping[str, Any]], *, current: datetime) -> Dict[tuple[str, str], list[Mapping[str, Any]]]:
@@ -146,9 +168,10 @@ def build_payload(
     feature_log_jsonl: Path = DRY_RUN_FEATURE_LOG_JSONL,
     day_state_json: Path = DAY_STATE_JSON,
     current: datetime | None = None,
+    max_feature_rows: int = DEFAULT_MAX_FEATURE_ROWS,
 ) -> Dict[str, Any]:
     rows = build_rows(
-        feature_rows=read_jsonl(feature_log_jsonl),
+        feature_rows=read_recent_jsonl(feature_log_jsonl, max_rows=max_feature_rows),
         day_state_json=day_state_json,
         current=current,
     )
@@ -159,6 +182,7 @@ def build_payload(
         "source_paths": {
             "feature_log": str(feature_log_jsonl),
             "day_state": str(day_state_json),
+            "max_feature_rows": max_feature_rows,
         },
         "summary": summarize(rows),
         "rows": rows,
@@ -172,7 +196,8 @@ def run_post_peak_temporal_safety_audit(
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
 ) -> Dict[str, Any]:
-    payload = build_payload(feature_log_jsonl=feature_log_jsonl, day_state_json=day_state_json)
+    max_rows = int(os.getenv("POLYMETEO_POST_PEAK_TEMPORAL_MAX_FEATURE_ROWS", str(DEFAULT_MAX_FEATURE_ROWS)))
+    payload = build_payload(feature_log_jsonl=feature_log_jsonl, day_state_json=day_state_json, max_feature_rows=max_rows)
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")
