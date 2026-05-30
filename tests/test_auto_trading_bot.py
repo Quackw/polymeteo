@@ -1407,6 +1407,53 @@ def test_auto_trading_bot_live_sends_blocked_telegram_notification(tmp_path: Pat
     assert order["telegram_notification"] == {"ok": True, "status": "sent"}
 
 
+def test_auto_trading_bot_suppresses_duplicate_blocked_telegram_notification(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    notification_state = tmp_path / "telegram_dedupe.json"
+    write_live_ready_shortlist(shortlist)
+    sent_messages = []
+
+    cfg = live_config(
+        tmp_path,
+        mode="live",
+        live_trading_enabled=False,
+        live_require_runtime_healthy=False,
+        live_blocked_notification_ttl_minutes=30,
+    )
+
+    first = run_auto_trading_bot(
+        config=cfg,
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        notification_state_json=notification_state,
+        telegram_notifier=lambda message: sent_messages.append(message) or {"ok": True},
+    )
+    second = run_auto_trading_bot(
+        config=cfg,
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        notification_state_json=notification_state,
+        telegram_notifier=lambda message: sent_messages.append(message) or {"ok": True},
+    )
+
+    assert first["summary"]["telegram_notifications"] == 1
+    assert second["summary"]["telegram_notifications"] == 0
+    assert len(sent_messages) == 1
+    rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+    assert rows[0]["telegram_notification"] == {"ok": True, "status": "sent"}
+    assert rows[1]["telegram_notification"]["status"] == "suppressed_duplicate_live_blocked"
+
+
 def test_live_order_fill_alert_watcher_sends_when_order_becomes_filled(tmp_path: Path) -> None:
     ledger = tmp_path / "ledger.jsonl"
     state = tmp_path / "fill_state.json"

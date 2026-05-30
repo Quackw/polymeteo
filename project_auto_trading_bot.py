@@ -12,11 +12,12 @@ separate so live trading cannot be enabled accidentally.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
@@ -43,6 +44,7 @@ AUTO_BOT_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_auto_b
 AUTO_BOT_FILL_ALERT_STATE_JSON = data_file("auto_bot_fill_alert_state.json")
 AUTO_BOT_FILL_ALERT_REPORT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_fill_alerts.json"
 AUTO_BOT_KILL_SWITCH_PATH = data_file("auto_bot_kill_switch")
+AUTO_BOT_TELEGRAM_DEDUPE_JSON = data_file("auto_bot_telegram_dedupe.json")
 MICRO_LIVE_REPLAY_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_micro_live_replay.json"
 STRATEGY_SCOREBOARD_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_strategy_scoreboard.json"
 CITY_MATURITY_JSON = BASE_DIR / "reports" / "analysis" / "city_maturity_report.json"
@@ -153,6 +155,7 @@ class AutoBotConfig:
     live_pool_report_path: Path = LIVE_POOL_BUILDER_JSON
     source_thermal_movement_audit_path: Path = SOURCE_THERMAL_MOVEMENT_AUDIT_JSON
     notify_telegram_enabled: bool = True
+    live_blocked_notification_ttl_minutes: int = 30
 
 
 LiveExecutor = Callable[[Mapping[str, Any], AutoBotConfig], Mapping[str, Any]]
@@ -360,6 +363,10 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
             project_alerts_enabled()
             and bool_env(source.get("POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM"), default=True)
         ),
+        live_blocked_notification_ttl_minutes=int_env(
+            source.get("POLYMETEO_AUTO_BOT_BLOCKED_TG_TTL_MINUTES"),
+            default=30,
+        ),
     )
 
 
@@ -387,6 +394,77 @@ def read_jsonl_rows(path: Path) -> List[Dict[str, Any]]:
         if isinstance(payload, dict):
             rows.append(payload)
     return rows
+
+
+def live_blocked_notification_state_path(ledger_jsonl: Path) -> Path:
+    return ledger_jsonl.with_name(f"{ledger_jsonl.stem}_telegram_dedupe.json")
+
+
+def load_live_blocked_notification_state(path: Path) -> Dict[str, Any]:
+    if not path.exists():
+        return {"blocked_signatures": {}}
+    payload = read_json(path, {})
+    if not isinstance(payload, Mapping):
+        return {"blocked_signatures": {}}
+    signatures = payload.get("blocked_signatures")
+    if not isinstance(signatures, Mapping):
+        signatures = {}
+    return {"blocked_signatures": dict(signatures)}
+
+
+def save_live_blocked_notification_state(path: Path, state: Mapping[str, Any]) -> None:
+    write_json(path, dict(state))
+
+
+def live_blocked_notification_signature(row: Mapping[str, Any]) -> str:
+    execution = nested_mapping(row, "execution")
+    block_reason = first_text(row.get("block_reason"), execution.get("block_reason"))
+    normalized_blockers = [
+        part.strip()
+        for part in block_reason.replace("\n", ";").split(";")
+        if part.strip()
+    ][:8]
+    payload = {
+        "icao": str(row.get("icao") or "").upper(),
+        "local_date": str(row.get("local_date") or ""),
+        "side": str(row.get("side") or "").upper(),
+        "bucket_c": str(row.get("bucket_c") or ""),
+        "label": str(row.get("label") or row.get("strategy") or ""),
+        "blockers": normalized_blockers,
+    }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
+    return f"live_blocked:{payload['icao']}:{payload['local_date']}:{payload['side']}:{payload['bucket_c']}:{digest}"
+
+
+def should_send_blocked_live_notification(
+    row: Mapping[str, Any],
+    *,
+    state: Mapping[str, Any],
+    ttl_minutes: int,
+    now: Optional[datetime] = None,
+) -> tuple[bool, str, Optional[str]]:
+    signature = live_blocked_notification_signature(row)
+    ttl = timedelta(minutes=max(1, int(ttl_minutes or 1)))
+    current = now or datetime.now(timezone.utc)
+    signatures = state.get("blocked_signatures") if isinstance(state, Mapping) else {}
+    previous_value = signatures.get(signature) if isinstance(signatures, Mapping) else None
+    previous_dt = parse_datetime_utc(previous_value)
+    if previous_dt is not None and current - previous_dt < ttl:
+        return False, signature, previous_dt.isoformat()
+    return True, signature, previous_dt.isoformat() if previous_dt else None
+
+
+def mark_blocked_live_notification_sent(
+    state: Dict[str, Any],
+    signature: str,
+    *,
+    now: Optional[datetime] = None,
+) -> None:
+    current = now or datetime.now(timezone.utc)
+    signatures = state.setdefault("blocked_signatures", {})
+    if isinstance(signatures, dict):
+        signatures[signature] = current.replace(microsecond=0).isoformat()
 
 
 def _safe_float(value: Any, *, default: float = 0.0) -> float:
@@ -2100,6 +2178,7 @@ def run_auto_trading_bot(
     report_json: Path = AUTO_BOT_REPORT_JSON,
     live_executor: Optional[LiveExecutor] = None,
     telegram_notifier: Optional[TelegramNotifier] = None,
+    notification_state_json: Optional[Path] = None,
 ) -> Dict[str, Any]:
     cfg = config or load_auto_bot_config()
     generated_at = now_utc()
@@ -2109,6 +2188,8 @@ def run_auto_trading_bot(
         shortlist_payload.get("generated_at_utc") if isinstance(shortlist_payload, Mapping) else None
     )
     ledger_rows = read_jsonl_rows(ledger_jsonl)
+    notification_state_path = notification_state_json or live_blocked_notification_state_path(ledger_jsonl)
+    notification_state = load_live_blocked_notification_state(notification_state_path)
     seen = load_seen_keys(state_json)
     seen_for_selection = live_seen_signal_keys(ledger_rows) if cfg.mode == "live" else seen
     working_seen = set(seen_for_selection)
@@ -2264,14 +2345,41 @@ def run_auto_trading_bot(
             live_executor=live_executor,
             telegram_notifier=telegram_notifier,
         ):
-            ledger_rows_after_order = [*ledger_rows, ledger_row]
-            ledger_row["telegram_notification"] = send_live_order_notification(
-                ledger_row,
-                config=cfg,
-                ledger_rows_after_order=ledger_rows_after_order,
-                now=parse_datetime_utc(generated_at),
-                telegram_notifier=telegram_notifier,
-            )
+            should_notify = True
+            if ledger_row["execution_status"] == "live_blocked":
+                should_notify, signature, previous_sent_at = should_send_blocked_live_notification(
+                    ledger_row,
+                    state=notification_state,
+                    ttl_minutes=cfg.live_blocked_notification_ttl_minutes,
+                    now=parse_datetime_utc(generated_at),
+                )
+                ledger_row["telegram_dedupe_signature"] = signature
+                if not should_notify:
+                    ledger_row["telegram_notification"] = {
+                        "status": "suppressed_duplicate_live_blocked",
+                        "ok": False,
+                        "previous_sent_at_utc": previous_sent_at,
+                    }
+            if should_notify:
+                ledger_rows_after_order = [*ledger_rows, ledger_row]
+                ledger_row["telegram_notification"] = send_live_order_notification(
+                    ledger_row,
+                    config=cfg,
+                    ledger_rows_after_order=ledger_rows_after_order,
+                    now=parse_datetime_utc(generated_at),
+                    telegram_notifier=telegram_notifier,
+                )
+                if (
+                    ledger_row["execution_status"] == "live_blocked"
+                    and isinstance(ledger_row.get("telegram_notification"), Mapping)
+                    and ledger_row["telegram_notification"].get("ok")
+                ):
+                    mark_blocked_live_notification_sent(
+                        notification_state,
+                        str(ledger_row.get("telegram_dedupe_signature") or ""),
+                        now=parse_datetime_utc(generated_at),
+                    )
+                    save_live_blocked_notification_state(notification_state_path, notification_state)
         elif ledger_row["real_polymarket_order_sent"] and live_executor is not None and telegram_notifier is None:
             ledger_row["telegram_notification"] = {
                 "status": "skipped_injected_live_executor",
@@ -2337,6 +2445,7 @@ def run_auto_trading_bot(
             "live_upper_no_confirm_ok": cfg.live_upper_no_confirm == UPPER_NO_LIVE_CONFIRM_PHRASE,
             "live_upper_no_corridor_report_path": str(cfg.live_upper_no_corridor_report_path),
             "notify_telegram_enabled": cfg.notify_telegram_enabled,
+            "live_blocked_notification_ttl_minutes": cfg.live_blocked_notification_ttl_minutes,
         },
         "source_paths": {
             "daily_shortlist": str(shortlist_json),
