@@ -228,12 +228,16 @@ def bool_env(value: Any, *, default: bool = False) -> bool:
     return default
 
 
-def float_env(value: Any, *, default: float) -> float:
+def float_env(value: Any, *, default: float, allow_zero: bool = False) -> float:
     try:
         parsed = float(str(value).replace(",", "."))
     except (TypeError, ValueError):
         return default
-    return parsed if parsed > 0 else default
+    if parsed > 0:
+        return parsed
+    if allow_zero and parsed == 0:
+        return 0.0
+    return default
 
 
 def int_env(value: Any, *, default: int) -> int:
@@ -286,7 +290,11 @@ def load_auto_bot_config(env: Optional[Mapping[str, str]] = None) -> AutoBotConf
             default=35.0,
         ),
         live_daily_budget_usd=float_env(source.get("POLYMETEO_LIVE_DAILY_BUDGET_USD"), default=10.0),
-        live_total_budget_usd=float_env(source.get("POLYMETEO_LIVE_TOTAL_BUDGET_USD"), default=20.0),
+        live_total_budget_usd=float_env(
+            source.get("POLYMETEO_LIVE_TOTAL_BUDGET_USD"),
+            default=0.0,
+            allow_zero=True,
+        ),
         live_max_orders_per_day=int_env(source.get("POLYMETEO_LIVE_MAX_ORDERS_PER_DAY"), default=8),
         live_max_signal_age_minutes=int_env(source.get("POLYMETEO_LIVE_MAX_SIGNAL_AGE_MINUTES"), default=30),
         live_min_abs_edge_pct=float_env(source.get("POLYMETEO_LIVE_MIN_ABS_EDGE_PCT"), default=15.0),
@@ -1556,7 +1564,7 @@ def live_order_blockers(
         blockers.append(
             f"daily_budget:{usage['live_stake_today_usd'] + stake:.2f}>{config.live_daily_budget_usd:.2f}"
         )
-    if usage["live_stake_total_usd"] + stake > config.live_total_budget_usd:
+    if config.live_total_budget_usd > 0 and usage["live_stake_total_usd"] + stake > config.live_total_budget_usd:
         blockers.append(
             f"total_budget:{usage['live_stake_total_usd'] + stake:.2f}>{config.live_total_budget_usd:.2f}"
         )

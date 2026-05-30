@@ -1793,6 +1793,45 @@ def test_auto_trading_bot_live_blocks_daily_budget(tmp_path: Path) -> None:
     assert "daily_budget" in order["execution"]["block_reason"]
 
 
+def test_auto_trading_bot_live_allows_disabled_total_budget(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    write_live_ready_shortlist(shortlist)
+    old_trade = {
+        "ledger_timestamp_utc": "2026-05-17T09:00:00+00:00",
+        "stake_usd": 25.0,
+        "real_polymarket_order_sent": True,
+        "execution": {"real_polymarket_order_sent": True},
+    }
+    ledger.write_text(json.dumps(old_trade) + "\n", encoding="utf-8")
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_total_budget_usd=0,
+            live_daily_budget_usd=10,
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=lambda _order, _config: {"status": "live_submitted", "real_polymarket_order_sent": True},
+    )
+
+    assert payload["summary"]["live_orders"] == 1
+    order = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
+    assert "total_budget" not in json.dumps(order["execution"], ensure_ascii=False)
+
+
 def test_auto_trading_bot_live_blocks_expired_market_date(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"
