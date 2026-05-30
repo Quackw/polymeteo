@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
 
 REPORT_DIR = BASE_DIR / "reports" / "analysis"
 CANONICAL_DAY_STATE = BASE_DIR / "data" / "day_state.json"
@@ -151,6 +152,17 @@ def latest_topology_by_icao(rows: Iterable[Mapping[str, str]], local_date: str |
         if previous is None or int(row.get("open_child_market_count") or 0) > int(previous.get("open_child_market_count") or 0):
             out[icao] = row
     return out
+
+
+def active_polymarket_icaos() -> set[str]:
+    assignments = read_station_assignments().get("STATIONS")
+    if not isinstance(assignments, Mapping):
+        return set()
+    return {
+        str(icao or "").upper()
+        for icao, cfg in assignments.items()
+        if isinstance(cfg, Mapping) and cfg.get("polymarket_city")
+    }
 
 
 def row_status(issue_severity: Counter[str]) -> str:
@@ -431,6 +443,7 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
     runtime_cycle = runtime.get("cycle") if isinstance(runtime.get("cycle"), Mapping) else {}
 
     rows: list[dict[str, Any]] = []
+    active_icaos = active_polymarket_icaos()
     all_icaos = sorted(
         {
             *[str(key).upper() for key in canonical.keys()],
@@ -439,6 +452,8 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
             *[str(key).upper() for key in preview_rows.keys()],
         }
     )
+    if active_icaos:
+        all_icaos = [icao for icao in all_icaos if icao in active_icaos]
 
     for icao in all_icaos:
         state = canonical.get(icao) if isinstance(canonical, Mapping) else {}
@@ -573,6 +588,7 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
         },
         "summary": {
             "cities": len(rows),
+            "active_polymarket_cities": len(active_icaos),
             "status_counts": dict(status_counts),
             "issue_counts": dict(issue_counts),
             "runtime_age_min": runtime_age,

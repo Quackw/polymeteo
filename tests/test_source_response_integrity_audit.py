@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from scripts.source_response_integrity_audit import (
     actual_bucket_pending_intraday,
+    build_payload,
     classify_forecast_above_daymax,
     classify_grade_pressure,
     classify_row,
@@ -11,6 +12,42 @@ from scripts.source_response_integrity_audit import (
     effective_metar_age_from_state,
     observation_and_market_fresh,
 )
+
+
+def test_build_payload_filters_inactive_polymarket_cities(monkeypatch, tmp_path) -> None:
+    import scripts.source_response_integrity_audit as audit
+
+    canonical = tmp_path / "day_state.json"
+    legacy = tmp_path / "legacy.json"
+    runtime = tmp_path / "runtime.json"
+    thermal = tmp_path / "thermal.csv"
+    topology = tmp_path / "topology.csv"
+    preview = tmp_path / "preview.csv"
+    monkeypatch.setattr(audit, "CANONICAL_DAY_STATE", canonical)
+    monkeypatch.setattr(audit, "LEGACY_DAY_STATE", legacy)
+    monkeypatch.setattr(audit, "RUNTIME_STATE", runtime)
+    monkeypatch.setattr(audit, "SOURCE_THERMAL_CSV", thermal)
+    monkeypatch.setattr(audit, "TOPOLOGY_CSV", topology)
+    monkeypatch.setattr(audit, "PREVIEW_CSV", preview)
+    monkeypatch.setattr(
+        audit,
+        "read_station_assignments",
+        lambda: {"STATIONS": {"KBKF": {"polymarket_city": "denver"}, "KDEN": {"polymarket_city": None}}},
+    )
+    canonical.write_text(
+        '{"KBKF":{"date":"2026-05-30","day_max":20},"KDEN":{"date":"2026-05-30","day_max":21}}',
+        encoding="utf-8",
+    )
+    legacy.write_text("{}", encoding="utf-8")
+    runtime.write_text('{"generated_at":"2026-05-30T12:00:00+00:00","cycle":{"cycle_status":"running","updated_cities":["KBKF"]}}', encoding="utf-8")
+    thermal.write_text("icao,city,source_grade,scanned_strikes,actual_bucket,actual_bucket_scanned\nKBKF,Denver,B,20|21,20,true\nKDEN,Old Denver,D,,,\n", encoding="utf-8")
+    topology.write_text("icao,local_date,topology_status,open_child_market_count,city\nKBKF,2026-05-30,child_market_open,4,Denver\nKDEN,2026-05-30,missing,0,Old Denver\n", encoding="utf-8")
+    preview.write_text("icao,preview_verdict\nKBKF,\nKDEN,block_preview\n", encoding="utf-8")
+
+    payload = build_payload(now=datetime(2026, 5, 30, 12, 1, tzinfo=timezone.utc))
+
+    assert [row["icao"] for row in payload["rows"]] == ["KBKF"]
+    assert payload["summary"]["active_polymarket_cities"] == 1
 
 
 def test_classify_row_downgrades_fresh_intraday_missing_bucket_to_warning() -> None:
