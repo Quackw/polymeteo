@@ -98,6 +98,7 @@ GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_EDGE = 60.0
 GOOD_TRADE_CONTROLLED_ALL_CITY_MIN_PRICE = 0.01
 GOOD_TRADE_CONTROLLED_ALL_CITY_MAX_PRICE = 0.12
 THERMAL_CORE_POST_PEAK_ONLY_BLOCKER = "live_only_thermal_core_post_peak_upper_NO"
+WATCH_ONLY_BEFORE_AUTO_BOT_PREFIX = "watch_only_before_auto_bot"
 UPPER_NO_LIVE_LABELS = {"post_peak_upper_NO", "pre_peak_stall_upper_NO"}
 GOOD_TRADE_MAX_LIVE_MODEL_SPREAD_C = 2.5
 GOOD_TRADE_WARN_MODEL_SPREAD_C = 1.8
@@ -655,6 +656,21 @@ def upper_no_micro_live_corridor_blockers(order: Mapping[str, Any], config: Auto
         if live_orders_today_for_tier(config, "gold_tier") >= max_gold_day:
             blockers.append(f"upper_no_micro_live_gold_tier_daily_limit:{max_gold_day}")
     return blockers
+
+
+def live_candidate_pre_auto_bot_blocker(
+    order: Mapping[str, Any],
+    config: AutoBotConfig,
+) -> Optional[str]:
+    if config.mode != "live":
+        return None
+    if config.live_only_thermal_core_post_peak_no and not is_thermal_core_post_peak_upper_no(order):
+        return THERMAL_CORE_POST_PEAK_ONLY_BLOCKER
+    if is_thermal_core_upper_no_order(order):
+        blockers = upper_no_micro_live_corridor_blockers(order, config)
+        if blockers:
+            return f"{WATCH_ONLY_BEFORE_AUTO_BOT_PREFIX}:" + ";".join(blockers)
+    return None
 
 
 def matching_upper_no_corridor_row(order: Mapping[str, Any], rows: Any) -> Optional[Mapping[str, Any]]:
@@ -2253,20 +2269,25 @@ def run_auto_trading_bot(
             for row in side_rejected
         )
     candidates = [cap_order(row, cfg) for row in candidates if side_allowed(row, cfg)]
-    if cfg.mode == "live" and cfg.live_only_thermal_core_post_peak_no:
-        rejected = [row for row in candidates if not is_thermal_core_post_peak_upper_no(row)]
-        candidates = [row for row in candidates if is_thermal_core_post_peak_upper_no(row)]
-        skipped.extend(
-            {
-                "icao": row.get("icao"),
-                "local_date": row.get("local_date"),
-                "bucket_c": row.get("bucket_c"),
-                "side": row.get("side"),
-                "source": row.get("source"),
-                "reason": THERMAL_CORE_POST_PEAK_ONLY_BLOCKER,
-            }
-            for row in rejected
-        )
+    if cfg.mode == "live":
+        live_candidates: List[Dict[str, Any]] = []
+        for row in candidates:
+            blocker = live_candidate_pre_auto_bot_blocker(row, cfg)
+            if blocker:
+                skipped.append(
+                    {
+                        "icao": row.get("icao"),
+                        "local_date": row.get("local_date"),
+                        "bucket_c": row.get("bucket_c"),
+                        "side": row.get("side"),
+                        "source": row.get("source"),
+                        "reason": blocker,
+                        "live_route": "WATCH only",
+                    }
+                )
+                continue
+            live_candidates.append(row)
+        candidates = live_candidates
     max_orders = max(0, int(cfg.max_orders_per_run))
     if cfg.mode == "live":
         # Live mode should keep scanning the ranked shortlist until it either
@@ -2487,6 +2508,11 @@ def run_auto_trading_bot(
             "executed": executed,
             "blocked": blocked,
             "skipped": len(skipped),
+            "watch_only_before_auto_bot": sum(
+                1
+                for row in skipped
+                if str(row.get("reason") or "").startswith(WATCH_ONLY_BEFORE_AUTO_BOT_PREFIX)
+            ),
             "paper_orders": sum(1 for row in orders if row.get("execution_status") == "paper_recorded"),
             "live_orders": sum(1 for row in orders if row.get("real_polymarket_order_sent")),
             "good_trade_detector_pass": sum(

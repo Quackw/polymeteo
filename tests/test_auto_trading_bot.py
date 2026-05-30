@@ -1269,6 +1269,83 @@ def test_auto_trading_bot_live_only_thermal_core_blocks_old_no_tail_rows(tmp_pat
     assert payload["skipped"][0]["reason"] == THERMAL_CORE_POST_PEAK_ONLY_BLOCKER
 
 
+def test_auto_trading_bot_live_routes_upper_no_watch_rows_before_order_pipeline(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    local_date = current_market_local_date("LLBG") or datetime.now(timezone.utc).date().isoformat()
+    shortlist.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": generated_at,
+                "mode": "shadow_only",
+                "rows": [
+                    {
+                        "bucket_c": 27,
+                        "city": "Tel Aviv",
+                        "confidence": "high",
+                        "icao": "LLBG",
+                        "local_date": local_date,
+                        "model_spread_c": 0.4,
+                        "no_price": 0.49,
+                        "no_token_id": "tel-aviv-no-token",
+                        "operator_action": "THERMAL CORE OPERATOR REVIEW: post-peak upper NO",
+                        "priority": "high",
+                        "priority_score": 99.0,
+                        "rule_match": "thermal_core_post_peak_upper_NO",
+                        "scanner_live_eligible": False,
+                        "side": "NO",
+                        "source": "thermal_core_live_review",
+                        "strategy_code": "THERMAL_CORE_LIVE_REVIEW",
+                        "thermal_core_label": "post_peak_upper_NO",
+                        "thermal_core_trade_permission": "supports_live_no",
+                        "trust_level": "medium",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    sent_messages = []
+
+    def fail_executor(_order, _config):
+        raise AssertionError("watch-only rows must not reach the live executor")
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="live",
+            live_trading_enabled=True,
+            live_confirm="I_ACCEPT_REAL_MONEY_RISK",
+            live_upper_no_confirm="I_ACCEPT_UPPER_NO_REAL_MONEY_RISK",
+            live_upper_no_corridor_report_path=tmp_path / "missing_corridor.json",
+            live_max_signal_age_minutes=60,
+            live_require_runtime_healthy=False,
+            live_only_thermal_core_post_peak_no=True,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+        live_executor=fail_executor,
+        telegram_notifier=lambda message: sent_messages.append(message) or {"ok": True},
+    )
+
+    assert payload["summary"]["selected"] == 0
+    assert payload["summary"]["live_orders"] == 0
+    assert payload["summary"]["blocked"] == 0
+    assert payload["summary"]["watch_only_before_auto_bot"] == 1
+    assert not sent_messages
+    assert not ledger.exists()
+    assert payload["skipped"][0]["live_route"] == "WATCH only"
+    assert payload["skipped"][0]["reason"].startswith("watch_only_before_auto_bot:")
+
+
 def test_auto_trading_bot_live_scans_next_candidate_after_quote_local_block(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"
