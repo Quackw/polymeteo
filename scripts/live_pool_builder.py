@@ -28,6 +28,7 @@ PASSPORT_JSON = ANALYSIS_DIR / "city_passport_matrix.json"
 UPGRADE_JSON = ANALYSIS_DIR / "city_upgrade_path.json"
 STRATEGY_REGISTRY_JSON = ANALYSIS_DIR / "strategy_registry_status.json"
 UPPER_NO_CORRIDOR_JSON = ANALYSIS_DIR / "thermal_core_upper_no_micro_live_corridor.json"
+SOURCE_BACKFILL_JSON = ANALYSIS_DIR / "source_passport_backfill.json"
 OUTPUT_JSON = ANALYSIS_DIR / "live_pool_builder.json"
 OUTPUT_MD = ANALYSIS_DIR / "live_pool_builder.md"
 OUTPUT_CSV = ANALYSIS_DIR / "live_pool_builder.csv"
@@ -86,6 +87,14 @@ def strategy_status_map(registry_rows: Sequence[Mapping[str, Any]]) -> dict[str,
         str(row.get("strategy") or ""): str(row.get("status") or "unknown")
         for row in registry_rows
         if row.get("strategy")
+    }
+
+
+def active_market_icaos(source_backfill_rows: Sequence[Mapping[str, Any]]) -> set[str]:
+    return {
+        str(row.get("icao") or "").upper()
+        for row in source_backfill_rows
+        if row.get("icao") and row.get("polymarket_city") is not False
     }
 
 
@@ -293,19 +302,25 @@ def build_payload(
     upgrade_json: Path = UPGRADE_JSON,
     strategy_registry_json: Path = STRATEGY_REGISTRY_JSON,
     upper_no_corridor_json: Path = UPPER_NO_CORRIDOR_JSON,
+    source_backfill_json: Path = SOURCE_BACKFILL_JSON,
     generated_at_utc: Optional[str] = None,
 ) -> Dict[str, Any]:
     passport_payload = read_json(passport_json, {})
     upgrade_payload = read_json(upgrade_json, {})
     registry_payload = read_json(strategy_registry_json, {})
     corridor_payload = read_json(upper_no_corridor_json, {})
+    source_backfill_payload = read_json(source_backfill_json, {})
 
     upgrade_by_icao = keyed(rows(upgrade_payload))
     statuses = strategy_status_map(rows(registry_payload))
     allowed_corridor = corridor_allowed_map(rows(corridor_payload))
+    active_icaos = active_market_icaos(rows(source_backfill_payload))
+    passport_rows = rows(passport_payload)
+    if active_icaos:
+        passport_rows = [row for row in passport_rows if str(row.get("icao") or "").upper() in active_icaos]
     pool_rows = [
         build_row(row, upgrade_by_icao.get(str(row.get("icao") or "").upper()), statuses, allowed_corridor)
-        for row in rows(passport_payload)
+        for row in passport_rows
     ]
     pool_rows.sort(
         key=lambda row: (
@@ -337,9 +352,11 @@ def build_payload(
             "city_upgrade_path": str(upgrade_json),
             "strategy_registry_status": str(strategy_registry_json),
             "upper_no_micro_live_corridor": str(upper_no_corridor_json),
+            "source_passport_backfill": str(source_backfill_json),
         },
         "summary": {
             "cities": len(pool_rows),
+            "active_market_cities": len(active_icaos) if active_icaos else None,
             "by_permission": dict(permissions),
             "by_strategy": dict(strategies),
             "by_live_tier": dict(tiers),

@@ -206,3 +206,58 @@ def test_live_pool_keeps_yes_lag_shadow_until_exit_proof(tmp_path: Path) -> None
     assert row["permission"] == "shadow_only"
     assert "exit_rule_not_live_proven" in row["blockers"]
     assert payload["summary"]["shadow_only"] == 1
+
+
+def test_live_pool_filters_to_active_market_cities(tmp_path: Path) -> None:
+    passport = tmp_path / "passport.json"
+    upgrade = tmp_path / "upgrade.json"
+    registry = tmp_path / "registry.json"
+    corridor = tmp_path / "corridor.json"
+    source_backfill = tmp_path / "source_backfill.json"
+    write_json(
+        passport,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "rating": "B",
+                    "source_grade": "B",
+                    "source_status": "ok",
+                    "topology_status": "child_market_open",
+                    "actual_bucket_scanned": True,
+                    "hub_quote_rows": 10,
+                    "hub_accepting_rows": 10,
+                    "router_strategy": "none",
+                },
+                {
+                    "icao": "KDEN",
+                    "city": "Denver legacy",
+                    "rating": "B",
+                    "source_grade": "B",
+                    "source_status": "ok",
+                    "topology_status": "child_market_open",
+                    "actual_bucket_scanned": True,
+                    "hub_quote_rows": 10,
+                    "hub_accepting_rows": 10,
+                    "router_strategy": "none",
+                },
+            ]
+        },
+    )
+    write_json(upgrade, {"rows": []})
+    write_json(registry, {"rows": []})
+    write_json(corridor, {"rows": []})
+    write_json(source_backfill, {"rows": [{"icao": "KBKF", "polymarket_city": "Denver"}]})
+
+    payload = build_payload(
+        passport_json=passport,
+        upgrade_json=upgrade,
+        strategy_registry_json=registry,
+        upper_no_corridor_json=corridor,
+        source_backfill_json=source_backfill,
+    )
+
+    assert payload["summary"]["cities"] == 1
+    assert payload["summary"]["active_market_cities"] == 1
+    assert [row["icao"] for row in payload["rows"]] == ["KBKF"]

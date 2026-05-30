@@ -12,6 +12,7 @@ def write_json(path: Path, payload: dict) -> None:
 
 def test_city_passport_matrix_joins_all_city_layers(tmp_path: Path) -> None:
     hub = tmp_path / "hub.json"
+    backfill = tmp_path / "backfill.json"
     stabilization = tmp_path / "stabilization.json"
     source = tmp_path / "source.json"
     thermal = tmp_path / "thermal.json"
@@ -97,10 +98,12 @@ def test_city_passport_matrix_joins_all_city_layers(tmp_path: Path) -> None:
         },
     )
     write_json(live_gap, {"rows": []})
+    write_json(backfill, {"rows": []})
 
     payload = build_payload(
         stabilization_json=stabilization,
         source_json=source,
+        source_backfill_json=backfill,
         thermal_json=thermal,
         router_json=router,
         profile_json=profile,
@@ -130,6 +133,7 @@ def test_city_passport_matrix_keeps_hub_only_city_as_needs_data(tmp_path: Path) 
     payload = build_payload(
         stabilization_json=empty,
         source_json=empty,
+        source_backfill_json=empty,
         thermal_json=empty,
         router_json=empty,
         profile_json=empty,
@@ -171,3 +175,37 @@ def test_city_passport_matrix_uses_source_backfill_for_contract_grade(tmp_path: 
     assert row["source_grade"] == "B"
     assert row["source_status"] == "contract_ok"
     assert row["settlement_station"] == "KBKF"
+
+
+def test_city_passport_matrix_filters_to_active_market_cities(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.json"
+    hub = tmp_path / "hub.json"
+    backfill = tmp_path / "backfill.json"
+    write_json(empty, {"rows": []})
+    write_json(
+        hub,
+        {
+            "summary": {"status": "ok", "quote_rows": 2},
+            "rows": [
+                {"icao": "KBKF", "city": "Denver"},
+                {"icao": "KDEN", "city": "Denver legacy"},
+            ],
+        },
+    )
+    write_json(backfill, {"rows": [{"icao": "KBKF", "city": "Denver", "polymarket_city": "Denver"}]})
+
+    payload = build_payload(
+        stabilization_json=empty,
+        source_json=empty,
+        source_backfill_json=backfill,
+        thermal_json=empty,
+        router_json=empty,
+        profile_json=empty,
+        unblock_json=empty,
+        live_gap_json=empty,
+        hub_json=hub,
+    )
+
+    assert payload["summary"]["cities"] == 1
+    assert payload["summary"]["active_market_cities"] == 1
+    assert [row["icao"] for row in payload["rows"]] == ["KBKF"]

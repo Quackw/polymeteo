@@ -1407,6 +1407,81 @@ def test_auto_trading_bot_live_routes_upper_no_watch_rows_before_order_pipeline(
     assert payload["skipped"][0]["reason"].startswith("watch_only_before_auto_bot:")
 
 
+def test_auto_trading_bot_filters_inactive_market_rows_before_selection(tmp_path: Path) -> None:
+    shortlist = tmp_path / "shortlist.json"
+    state = tmp_path / "state.json"
+    ledger = tmp_path / "ledger.jsonl"
+    entries = tmp_path / "entries.jsonl"
+    report = tmp_path / "report.json"
+    pool = tmp_path / "live_pool.json"
+    generated_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    shortlist.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": generated_at,
+                "rows": [
+                    {
+                        "bucket_c": 27,
+                        "city": "Shanghai",
+                        "edge_pct": -20.0,
+                        "icao": "ZSPD",
+                        "local_date": current_market_local_date("ZSPD") or datetime.now(timezone.utc).date().isoformat(),
+                        "no_price": 0.2,
+                        "priority": "high",
+                        "priority_score": 40.0,
+                        "side": "NO",
+                        "trust_level": "medium",
+                    },
+                    {
+                        "bucket_c": 70,
+                        "city": "Denver legacy",
+                        "edge_pct": -20.0,
+                        "icao": "KDEN",
+                        "local_date": current_market_local_date("KDEN") or datetime.now(timezone.utc).date().isoformat(),
+                        "no_price": 0.2,
+                        "priority": "high",
+                        "priority_score": 40.0,
+                        "side": "NO",
+                        "trust_level": "medium",
+                    },
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    pool.write_text(
+        json.dumps(
+            {
+                "mode": "live_pool_builder",
+                "rows": [{"icao": "ZSPD", "permission": "watch_only"}],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    payload = run_auto_trading_bot(
+        config=live_config(
+            tmp_path,
+            mode="paper",
+            max_orders_per_run=10,
+            live_pool_guard_enabled=True,
+            live_pool_report_path=pool,
+            notify_telegram_enabled=False,
+        ),
+        shortlist_json=shortlist,
+        state_json=state,
+        ledger_jsonl=ledger,
+        entries_jsonl=entries,
+        report_json=report,
+    )
+
+    assert payload["summary"]["inactive_market_rows_filtered"] == 1
+    assert all(row.get("icao") != "KDEN" for row in payload["orders"])
+    assert all(row.get("icao") != "KDEN" for row in payload["skipped"])
+
+
 def test_auto_trading_bot_live_scans_next_candidate_after_quote_local_block(tmp_path: Path) -> None:
     shortlist = tmp_path / "shortlist.json"
     state = tmp_path / "state.json"

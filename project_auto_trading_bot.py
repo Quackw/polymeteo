@@ -510,6 +510,31 @@ def _rows_by_icao(payload: Any) -> Dict[str, Mapping[str, Any]]:
     return output
 
 
+def active_live_pool_icaos(live_pool_path: Path) -> set[str]:
+    payload = read_json(live_pool_path, {})
+    rows = payload.get("rows") if isinstance(payload, Mapping) else []
+    if not isinstance(rows, list):
+        return set()
+    return {
+        str(row.get("icao") or "").strip().upper()
+        for row in rows
+        if isinstance(row, Mapping) and row.get("icao")
+    }
+
+
+def filter_rows_to_active_live_pool(
+    candidate_rows: Sequence[Mapping[str, Any]],
+    config: AutoBotConfig,
+) -> tuple[list[Mapping[str, Any]], int]:
+    if not config.live_pool_guard_enabled:
+        return list(candidate_rows), 0
+    active_icaos = active_live_pool_icaos(config.live_pool_report_path)
+    if not active_icaos:
+        return list(candidate_rows), 0
+    filtered = [row for row in candidate_rows if str(row.get("icao") or "").strip().upper() in active_icaos]
+    return filtered, len(candidate_rows) - len(filtered)
+
+
 def source_truth_live_blockers(
     order: Mapping[str, Any],
     *,
@@ -2265,6 +2290,7 @@ def run_auto_trading_bot(
     generated_at = now_utc()
     shortlist_payload = read_json(shortlist_json, {})
     rows = shortlist_rows(shortlist_payload if isinstance(shortlist_payload, Mapping) else {})
+    rows, inactive_market_rows_filtered = filter_rows_to_active_live_pool(rows, cfg)
     shortlist_generated_at = (
         shortlist_payload.get("generated_at_utc") if isinstance(shortlist_payload, Mapping) else None
     )
@@ -2544,6 +2570,7 @@ def run_auto_trading_bot(
             "executed": executed,
             "blocked": blocked,
             "skipped": len(skipped),
+            "inactive_market_rows_filtered": inactive_market_rows_filtered,
             "watch_only_before_auto_bot": sum(
                 1
                 for row in skipped

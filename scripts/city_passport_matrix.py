@@ -152,6 +152,14 @@ def merge_source_backfill(target: Dict[str, Dict[str, Any]], payload: Mapping[st
         item["source_passport_backfill_grade"] = row.get("source_grade")
 
 
+def active_market_icaos(payload: Mapping[str, Any]) -> set[str]:
+    return {
+        norm_icao(row)
+        for row in rows(payload)
+        if norm_icao(row) and row.get("polymarket_city") is not False
+    }
+
+
 def merge_thermal(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) -> None:
     for row in rows(payload):
         icao = norm_icao(row)
@@ -310,13 +318,19 @@ def build_rows(payloads: Mapping[str, Mapping[str, Any]]) -> list[Dict[str, Any]
     merge_router(target, payloads.get("router", {}))
     merge_profile(target, payloads.get("profile", {}))
     merge_unblock(target, payloads.get("unblock", {}))
-    return sorted((fill_defaults(row) for row in target.values()), key=lambda row: (GRADE_ORDER.get(row["rating"], 9), row["icao"]))
+    active_icaos = active_market_icaos(payloads.get("source_backfill", {}))
+    values = target.values()
+    if active_icaos:
+        values = [row for row in values if norm_icao(row) in active_icaos]
+    return sorted((fill_defaults(row) for row in values), key=lambda row: (GRADE_ORDER.get(row["rating"], 9), row["icao"]))
 
 
 def summarize(passport_rows: Sequence[Mapping[str, Any]], payloads: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:
     hub_summary = summary(payloads.get("hub", {}))
+    active_icaos = active_market_icaos(payloads.get("source_backfill", {}))
     return {
         "cities": len(passport_rows),
+        "active_market_cities": len(active_icaos) if active_icaos else None,
         "by_rating": dict(Counter(str(row.get("rating")) for row in passport_rows)),
         "by_readiness": dict(Counter(str(row.get("readiness")) for row in passport_rows)),
         "by_profile": dict(Counter(str(row.get("profile")) for row in passport_rows)),
