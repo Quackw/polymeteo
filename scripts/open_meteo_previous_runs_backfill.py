@@ -70,6 +70,7 @@ STATION_COORDS = {
     "UUWW": {"lat": 55.5953, "lon": 37.2617, "tz": "Europe/Moscow"},
     "ZSPD": {"lat": 31.14, "lon": 121.81, "tz": "Asia/Shanghai"},
     "ZGSZ": {"lat": 22.6393, "lon": 113.8107, "tz": "Asia/Shanghai"},
+    "ZHHH": {"lat": 30.7838, "lon": 114.2081, "tz": "Asia/Shanghai"},
     "ZUUU": {"lat": 30.5785, "lon": 103.9471, "tz": "Asia/Shanghai"},
     "MMMX": {"lat": 19.4363, "lon": -99.0721, "tz": "America/Mexico_City"},
     "SAEZ": {"lat": -34.8222, "lon": -58.5358, "tz": "America/Argentina/Buenos_Aires"},
