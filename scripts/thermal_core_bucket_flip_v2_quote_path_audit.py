@@ -108,15 +108,20 @@ def rows_from_payload(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 def iter_jsonl(path: Path) -> Iterable[Dict[str, Any]]:
     if not path.exists():
         return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(row, dict):
-            yield row
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return
+    with handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                yield row
 
 
 def history_paths(history_dir: Path, *, generated_at_utc: str, lookback_days: int) -> list[Path]:
@@ -160,10 +165,18 @@ def source_index(source_rows: Sequence[Mapping[str, Any]], passport_rows: Sequen
     return index
 
 
-def load_history_rows(paths: Sequence[Path]) -> list[Mapping[str, Any]]:
+def load_history_rows(
+    paths: Sequence[Path],
+    *,
+    source_keys: set[tuple[str, str, int]] | None = None,
+) -> list[Mapping[str, Any]]:
     rows: list[Mapping[str, Any]] = []
     for path in paths:
-        rows.extend(iter_jsonl(path))
+        for row in iter_jsonl(path):
+            key = quote_group_key(row)
+            if source_keys is not None and key not in source_keys:
+                continue
+            rows.append(row)
     return rows
 
 
@@ -426,12 +439,18 @@ def build_payload(
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
     paths = history_paths(quote_history_dir, generated_at_utc=generated, lookback_days=lookback_days)
-    history_rows = load_history_rows(paths)
     source_payload = read_json(source_audit_json, {})
     passport_payload = read_json(city_passport_json, {})
     source_rows = rows_from_payload(source_payload if isinstance(source_payload, Mapping) else {})
     passport_rows = rows_from_payload(passport_payload if isinstance(passport_payload, Mapping) else {})
-    rows = build_rows(history_rows, source_index(source_rows, passport_rows))
+    source_by_key = source_index(source_rows, passport_rows)
+    source_keys = {
+        (icao, local_date, int(source.get("actual_bucket")))
+        for (icao, local_date), source in source_by_key.items()
+        if source.get("actual_bucket") is not None
+    }
+    history_rows = load_history_rows(paths, source_keys=source_keys)
+    rows = build_rows(history_rows, source_by_key)
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
