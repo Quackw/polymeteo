@@ -20,6 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from forecast.herbie_risk_filter import risk_context_for  # noqa: E402
 from scripts.thermal_core_live_corridor import safe_float  # noqa: E402
 
 
@@ -28,6 +29,7 @@ QUOTE_JSON = ANALYSIS_DIR / "thermal_core_quote_enricher.json"
 CORRIDOR_JSON = ANALYSIS_DIR / "thermal_core_live_corridor.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_strategy_router.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_strategy_router.md"
+HERBIE_RISK_JSON = ANALYSIS_DIR / "polymeteo_2_0_herbie_risk_filter.json"
 
 STRATEGY_PRIORITY = {
     "post_peak_upper_NO": 100,
@@ -51,6 +53,73 @@ PERMISSION_BY_DECISION = {
     "near_miss": "paper_near_miss",
     "block": "blocked",
 }
+HERBIE_CONFIRM_BONUS = 35.0
+HERBIE_AGAINST_PENALTY = 25.0
+HERBIE_WATCH_PENALTY = 8.0
+
+
+def side_bucket(row: Mapping[str, Any]) -> tuple[str, Optional[int]]:
+    side = str(row.get("side") or "").strip().upper()
+    bucket = safe_float(row.get("bucket_c"))
+    if bucket is None:
+        return side, None
+    return side, int(bucket + 0.5)
+
+
+def herbie_soft_context(row: Mapping[str, Any], *, risk_json: Path = HERBIE_RISK_JSON) -> Dict[str, Any]:
+    """Attach soft Herbie context without adding execution blockers.
+
+    Herbie is deliberately advisory here: it can nudge router priority and explain
+    risk, but it must not override live-corridor gates or create a hard block.
+    """
+
+    side, bucket = side_bucket(row)
+    risk = risk_context_for(
+        str(row.get("icao") or ""),
+        str(row.get("local_date") or ""),
+        target_bucket=bucket,
+        current_market_probability=row.get("fresh_price"),
+        risk_json=risk_json,
+    )
+    if not isinstance(risk, Mapping) or not risk.get("available"):
+        return {
+            "status": "no_herbie_confirmation",
+            "score_adjustment": 0.0,
+            "hard_block": False,
+            "action": None,
+            "severity": None,
+            "reason": "Herbie missing, stale, or not comparable to the live price",
+        }
+
+    action = str(risk.get("action") or "")
+    severity = str(risk.get("severity") or "")
+    reason = str(risk.get("short_reason") or "")
+    if side == "NO" and action == "NO_candidate_shadow":
+        status = "herbie_confirms"
+        score_adjustment = HERBIE_CONFIRM_BONUS
+    elif side == "YES" and action == "avoid_yes":
+        status = "herbie_against"
+        score_adjustment = -HERBIE_AGAINST_PENALTY
+    elif side == "YES" and action == "NO_candidate_shadow":
+        status = "herbie_against"
+        score_adjustment = -HERBIE_AGAINST_PENALTY
+    elif action == "watch_only":
+        status = "herbie_watch_only"
+        score_adjustment = -HERBIE_WATCH_PENALTY
+    else:
+        status = "herbie_observes"
+        score_adjustment = 0.0
+    return {
+        "status": status,
+        "score_adjustment": score_adjustment,
+        "hard_block": False,
+        "action": action,
+        "severity": severity or None,
+        "reason": reason or "Herbie risk layer attached as soft context",
+        "bucket_c": risk.get("bucket_c"),
+        "risk_score": risk.get("risk_score"),
+        "model_disagreement_status": risk.get("model_disagreement_status"),
+    }
 
 
 def now_utc() -> str:
@@ -127,12 +196,14 @@ def score_row(row: Mapping[str, Any]) -> float:
     priority_score = safe_float(row.get("priority_score"), 0.0) or 0.0
     price = safe_float(row.get("thermal_core_corridor_price"), safe_float(row.get("fresh_price"), 1.0)) or 1.0
     review_bonus = 80.0 if row.get("thermal_core_review_eligible") else 0.0
+    herbie_adjustment = safe_float(row.get("herbie_score_adjustment"), 0.0) or 0.0
     return (
         DECISION_PRIORITY.get(decision, 0)
         + STRATEGY_PRIORITY.get(label, 0)
         + corridor_score
         + priority_score / 10.0
         + review_bonus
+        + herbie_adjustment
         - price
     )
 
@@ -143,11 +214,11 @@ def explain_choice(row: Mapping[str, Any]) -> str:
     decision = str(row.get("thermal_core_corridor_decision") or "block")
     price = safe_float(row.get("thermal_core_corridor_price"), safe_float(row.get("fresh_price")))
     if decision == "pass_live_corridor":
-        return f"{phase}: {label} is the active live candidate at price {price:.3f}"
+        return f"{phase}: {label} is the active live candidate at price {price:.3f}; Herbie={row.get('herbie_status')}"
     if decision == "pass_shadow_corridor":
-        return f"{phase}: {label} is inside shadow corridor at price {price:.3f}"
+        return f"{phase}: {label} is inside shadow corridor at price {price:.3f}; Herbie={row.get('herbie_status')}"
     if row.get("thermal_core_review_eligible"):
-        return f"{phase}: {label} is review-eligible but not live-approved"
+        return f"{phase}: {label} is review-eligible but not live-approved; Herbie={row.get('herbie_status')}"
     blockers = row.get("thermal_core_corridor_blockers") or []
     if blockers:
         return f"{phase}: {label} is blocked by {', '.join(str(item) for item in blockers[:3])}"
@@ -172,6 +243,12 @@ def route_city(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         "router_score": round(score_row(selected), 3),
         "corridor_decision": selected.get("thermal_core_corridor_decision") or "block",
         "corridor_blockers": selected.get("thermal_core_corridor_blockers") or [],
+        "herbie_status": selected.get("herbie_status") or "no_herbie_confirmation",
+        "herbie_action": selected.get("herbie_action"),
+        "herbie_severity": selected.get("herbie_severity"),
+        "herbie_score_adjustment": selected.get("herbie_score_adjustment") or 0.0,
+        "herbie_reason": selected.get("herbie_reason"),
+        "herbie_hard_block": bool(selected.get("herbie_hard_block")),
         "review_eligible": bool(selected.get("thermal_core_review_eligible")),
         "reason": explain_choice(selected),
         "alternatives": [
@@ -181,6 +258,8 @@ def route_city(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
                 "bucket_c": row.get("bucket_c"),
                 "permission": permission_for(row),
                 "corridor_decision": row.get("thermal_core_corridor_decision") or "block",
+                "herbie_status": row.get("herbie_status") or "no_herbie_confirmation",
+                "herbie_score_adjustment": row.get("herbie_score_adjustment") or 0.0,
                 "price": row.get("thermal_core_corridor_price") or row.get("fresh_price"),
                 "score": round(score_row(row), 3),
             }
@@ -194,12 +273,21 @@ def build_payload(
     quote_json: Path = QUOTE_JSON,
     corridor_json: Path = CORRIDOR_JSON,
     generated_at_utc: Optional[str] = None,
+    herbie_risk_json: Path = HERBIE_RISK_JSON,
 ) -> Dict[str, Any]:
     quote_payload = read_json(quote_json, {})
     corridor_payload = read_json(corridor_json, {})
     quote_rows = quote_payload.get("rows") if isinstance(quote_payload.get("rows"), list) else []
     corridor_rows = corridor_payload.get("rows") if isinstance(corridor_payload.get("rows"), list) else []
     rows = merge_rows(quote_rows, corridor_rows)
+    for row in rows:
+        ctx = herbie_soft_context(row, risk_json=herbie_risk_json)
+        row["herbie_status"] = ctx.get("status")
+        row["herbie_action"] = ctx.get("action")
+        row["herbie_severity"] = ctx.get("severity")
+        row["herbie_score_adjustment"] = ctx.get("score_adjustment", 0.0)
+        row["herbie_reason"] = ctx.get("reason")
+        row["herbie_hard_block"] = bool(ctx.get("hard_block"))
     by_city: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in rows:
         by_city[str(row.get("icao") or "").upper()].append(row)
@@ -207,6 +295,7 @@ def build_payload(
     permissions = Counter(str(row.get("permission") or "unknown") for row in routed)
     strategies = Counter(str(row.get("selected_strategy") or "unknown") for row in routed)
     phases = Counter(str(row.get("phase") or "unknown") for row in routed)
+    herbie_statuses = Counter(str(row.get("herbie_status") or "no_herbie_confirmation") for row in routed)
     return {
         "generated_at_utc": generated_at_utc or now_utc(),
         "mode": "thermal_core_strategy_router",
@@ -216,6 +305,7 @@ def build_payload(
         "source_paths": {
             "quote_enricher": str(quote_json),
             "live_corridor": str(corridor_json),
+            "herbie_risk_filter": str(herbie_risk_json),
         },
         "summary": {
             "cities": len(routed),
@@ -227,6 +317,10 @@ def build_payload(
             "shadow": permissions.get("shadow", 0),
             "manual_review": permissions.get("manual_review", 0),
             "blocked": permissions.get("blocked", 0),
+            "by_herbie_status": dict(herbie_statuses),
+            "herbie_confirmed": herbie_statuses.get("herbie_confirms", 0),
+            "herbie_against": herbie_statuses.get("herbie_against", 0),
+            "no_herbie_confirmation": herbie_statuses.get("no_herbie_confirmation", 0),
         },
         "rows": routed,
     }
@@ -246,15 +340,17 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Cities: **{summary.get('cities')}**",
         f"- By permission: `{summary.get('by_permission')}`",
         f"- By selected strategy: `{summary.get('by_selected_strategy')}`",
+        f"- By Herbie status: `{summary.get('by_herbie_status')}`",
         "",
-        "| Permission | City | Strategy | Side | Bucket | Price | Reason |",
-        "|---|---|---|---|---:|---:|---|",
+        "| Permission | City | Strategy | Side | Bucket | Price | Herbie | Reason |",
+        "|---|---|---|---|---:|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         lines.append(
             f"| {row.get('permission')} | {row.get('city')} / `{row.get('icao')}` | "
             f"{row.get('selected_strategy')} | {row.get('selected_side')} | "
-            f"{row.get('selected_bucket_c')} | {row.get('selected_price')} | {row.get('reason')} |"
+            f"{row.get('selected_bucket_c')} | {row.get('selected_price')} | "
+            f"{row.get('herbie_status')} | {row.get('reason')} |"
         )
     return "\n".join(lines).rstrip() + "\n"
 

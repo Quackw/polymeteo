@@ -98,3 +98,77 @@ def test_router_groups_multiple_cities(tmp_path: Path) -> None:
     assert {item["icao"] for item in payload["rows"]} == {"EHAM", "KSEA"}
     assert payload["real_polymarket_order_sent"] is False
     assert payload["live_flags_changed"] is False
+
+
+def test_router_attaches_soft_herbie_confirmation_without_blocking(tmp_path: Path) -> None:
+    quote_json = tmp_path / "quote.json"
+    corridor_json = tmp_path / "corridor.json"
+    herbie_json = tmp_path / "herbie.json"
+    write_json(quote_json, {"rows": []})
+    write_json(
+        corridor_json,
+        {
+            "rows": [
+                row(
+                    thermal_core_corridor_decision="pass_live_corridor",
+                    thermal_core_corridor_blockers=[],
+                    bucket_c=23.0,
+                    side="NO",
+                    fresh_price=0.06,
+                )
+            ]
+        },
+    )
+    write_json(
+        herbie_json,
+        {
+            "rows": [
+                {
+                    "icao": "EHAM",
+                    "local_date": "2026-05-28",
+                    "bucket_c": 23.0,
+                    "market_probability": 0.06,
+                    "action": "NO_candidate_shadow",
+                    "severity": "medium",
+                    "risk_score": 7,
+                    "short_reason": "Herbie agrees upper bucket is overpriced",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(quote_json=quote_json, corridor_json=corridor_json, herbie_risk_json=herbie_json)
+
+    selected = payload["rows"][0]
+    assert selected["permission"] == "live_candidate"
+    assert selected["herbie_status"] == "herbie_confirms"
+    assert selected["herbie_hard_block"] is False
+    assert selected["herbie_score_adjustment"] > 0
+
+
+def test_router_missing_herbie_is_non_blocking_no_confirmation(tmp_path: Path) -> None:
+    quote_json = tmp_path / "quote.json"
+    corridor_json = tmp_path / "corridor.json"
+    herbie_json = tmp_path / "missing.json"
+    write_json(quote_json, {"rows": []})
+    write_json(
+        corridor_json,
+        {
+            "rows": [
+                row(
+                    thermal_core_corridor_decision="pass_live_corridor",
+                    thermal_core_corridor_blockers=[],
+                    bucket_c=23.0,
+                    side="NO",
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(quote_json=quote_json, corridor_json=corridor_json, herbie_risk_json=herbie_json)
+
+    selected = payload["rows"][0]
+    assert selected["permission"] == "live_candidate"
+    assert selected["herbie_status"] == "no_herbie_confirmation"
+    assert selected["herbie_hard_block"] is False
+    assert selected["herbie_score_adjustment"] == 0.0
