@@ -578,6 +578,60 @@ def test_audit_prefers_quote_rows_over_stale_topology_failure(tmp_path: Path) ->
     assert payload["summary"]["market_topology_unavailable"] == 0
 
 
+def test_audit_filters_to_active_polymarket_cities_when_backfill_exists(tmp_path: Path) -> None:
+    features = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    topology = tmp_path / "topology.json"
+    source_backfill = tmp_path / "source_backfill.json"
+    write_jsonl(
+        features,
+        [
+            {
+                "icao": "KBKF",
+                "city": "Denver",
+                "target_local_date": "2026-05-30",
+                "timestamp_utc": "2026-05-30T20:00:00Z",
+                "current_temp_c": 20.0,
+                "day_max_c": 20.0,
+                "strike_c": 68,
+                "market_prob": 0.70,
+            },
+            {
+                "icao": "KDEN",
+                "city": "Denver legacy",
+                "target_local_date": "2026-05-30",
+                "timestamp_utc": "2026-05-30T20:00:00Z",
+                "current_temp_c": 20.0,
+                "day_max_c": 20.0,
+                "strike_c": 68,
+                "market_prob": 0.70,
+            },
+        ],
+    )
+    day_state.write_text(
+        json.dumps(
+            {
+                "KBKF": {"date": "2026-05-30", "last_source_qc_info": {"source_quality_grade": "B"}},
+                "KDEN": {"date": "2026-05-30", "last_source_qc_info": {"source_quality_grade": "B"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology.write_text(json.dumps({"rows": []}), encoding="utf-8")
+    source_backfill.write_text(json.dumps({"rows": [{"icao": "KBKF", "polymarket_city": "Denver"}]}), encoding="utf-8")
+
+    payload = build_payload(
+        local_date="2026-05-30",
+        feature_log_jsonl=features,
+        day_state_json=day_state,
+        topology_json=topology,
+        source_backfill_json=source_backfill,
+    )
+
+    assert payload["summary"]["city_count"] == 1
+    assert [row["icao"] for row in payload["rows"]] == ["KBKF"]
+
+
 def test_run_audit_writes_outputs(tmp_path: Path) -> None:
     features = tmp_path / "features.jsonl"
     day_state = tmp_path / "day_state.json"

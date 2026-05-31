@@ -39,6 +39,7 @@ FEATURE_LOG_JSONL = data_file("dry_run_feature_log.jsonl")
 DAY_STATE_JSON = data_file("day_state.json")
 TOPOLOGY_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
 QUOTE_ENRICHER_JSON = ANALYSIS_DIR / "thermal_core_quote_enricher.json"
+SOURCE_BACKFILL_JSON = ANALYSIS_DIR / "source_passport_backfill.json"
 OUT_JSON = ANALYSIS_DIR / "source_thermal_movement_audit.json"
 OUT_CSV = ANALYSIS_DIR / "source_thermal_movement_audit.csv"
 OUT_MD = ANALYSIS_DIR / "source_thermal_movement_audit.md"
@@ -264,6 +265,17 @@ def _topology_index(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping
     return output
 
 
+def _active_market_icaos(source_backfill_json: Path) -> set[str]:
+    payload = read_json(source_backfill_json, {})
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    active = {
+        str(row.get("icao") or "").strip().upper()
+        for row in rows
+        if isinstance(row, Mapping) and row.get("icao") and row.get("polymarket_city") is not False
+    }
+    return {icao for icao in active if icao}
+
+
 def _yes_probability(row: Mapping[str, Any]) -> float | None:
     value = safe_float(row.get("market_prob") or row.get("yes_probability") or row.get("price"))
     if value is not None and value > 1.0:
@@ -476,6 +488,7 @@ def build_payload(
     day_state_json: Path = DAY_STATE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
     quote_enricher_json: Path = QUOTE_ENRICHER_JSON,
+    source_backfill_json: Path = SOURCE_BACKFILL_JSON,
 ) -> dict[str, Any]:
     day_state = read_json(day_state_json, {})
     if not isinstance(day_state, Mapping):
@@ -485,6 +498,7 @@ def build_payload(
     by_date_icao = _feature_index_by_date(feature_rows)
     quote_payload = read_json(quote_enricher_json, {})
     topology_payload = read_json(topology_json, {})
+    active_icaos = _active_market_icaos(source_backfill_json)
     topology_by_date_icao = _topology_index(topology_payload)
     for legacy_icao, canonical_icao in LEGACY_SUPPORT_ICAOS.items():
         if canonical_icao in day_state:
@@ -493,6 +507,8 @@ def build_payload(
                     by_date_icao.pop(key, None)
     feature_icaos_for_target = {icao for (date, icao) in by_date_icao if date == target_date}
     all_icaos = sorted(set(day_state) | feature_icaos_for_target)
+    if active_icaos:
+        all_icaos = [icao for icao in all_icaos if icao in active_icaos]
     rows: list[dict[str, Any]] = []
     for icao in all_icaos:
         city_state = day_state.get(icao) if isinstance(day_state.get(icao), Mapping) else {}
@@ -603,6 +619,7 @@ def build_payload(
             "day_state": str(day_state_json),
             "topology": str(topology_json),
             "quote_enricher": str(quote_enricher_json),
+            "source_passport_backfill": str(source_backfill_json),
         },
         "summary": summary,
         "rows": rows,
@@ -680,6 +697,7 @@ def run_audit(
     day_state_json: Path = DAY_STATE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
     quote_enricher_json: Path = QUOTE_ENRICHER_JSON,
+    source_backfill_json: Path = SOURCE_BACKFILL_JSON,
     output_json: Path = OUT_JSON,
     output_csv: Path = OUT_CSV,
     output_md: Path = OUT_MD,
@@ -690,6 +708,7 @@ def run_audit(
         day_state_json=day_state_json,
         topology_json=topology_json,
         quote_enricher_json=quote_enricher_json,
+        source_backfill_json=source_backfill_json,
     )
     write_outputs(payload, output_json=output_json, output_csv=output_csv, output_md=output_md)
     return payload

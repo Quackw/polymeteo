@@ -33,6 +33,7 @@ from scripts.thermal_core_live_corridor import post_peak_temporal_blockers  # no
 
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "post_peak_temporal_safety_audit.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "post_peak_temporal_safety_audit.md"
+SOURCE_BACKFILL_JSON = BASE_DIR / "reports" / "analysis" / "source_passport_backfill.json"
 DEFAULT_MAX_FEATURE_ROWS = 25000
 
 
@@ -43,6 +44,26 @@ def now_utc() -> str:
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+    return payload if isinstance(payload, type(default)) else default
+
+
+def active_market_icaos(source_backfill_json: Path = SOURCE_BACKFILL_JSON) -> set[str]:
+    payload = read_json(source_backfill_json, {})
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    return {
+        str(row.get("icao") or "").strip().upper()
+        for row in rows
+        if isinstance(row, Mapping) and row.get("icao") and row.get("polymarket_city") is not False
+    }
 
 
 def read_recent_jsonl(path: Path, *, max_rows: int = DEFAULT_MAX_FEATURE_ROWS) -> list[Dict[str, Any]]:
@@ -82,11 +103,15 @@ def build_rows(
     *,
     feature_rows: Sequence[Mapping[str, Any]],
     day_state_json: Path = DAY_STATE_JSON,
+    source_backfill_json: Path = SOURCE_BACKFILL_JSON,
     current: datetime | None = None,
 ) -> list[Dict[str, Any]]:
     current_dt = current or datetime.now(timezone.utc)
+    active_icaos = active_market_icaos(source_backfill_json)
     output: list[Dict[str, Any]] = []
     for (icao, local_date), rows in sorted(group_current_rows(feature_rows, current=current_dt).items()):
+        if active_icaos and icao not in active_icaos:
+            continue
         snapshot = build_thermal_core_snapshot_from_rows(
             icao=icao,
             local_date=local_date,
@@ -167,12 +192,14 @@ def build_payload(
     *,
     feature_log_jsonl: Path = DRY_RUN_FEATURE_LOG_JSONL,
     day_state_json: Path = DAY_STATE_JSON,
+    source_backfill_json: Path = SOURCE_BACKFILL_JSON,
     current: datetime | None = None,
     max_feature_rows: int = DEFAULT_MAX_FEATURE_ROWS,
 ) -> Dict[str, Any]:
     rows = build_rows(
         feature_rows=read_recent_jsonl(feature_log_jsonl, max_rows=max_feature_rows),
         day_state_json=day_state_json,
+        source_backfill_json=source_backfill_json,
         current=current,
     )
     return {
@@ -182,6 +209,7 @@ def build_payload(
         "source_paths": {
             "feature_log": str(feature_log_jsonl),
             "day_state": str(day_state_json),
+            "source_passport_backfill": str(source_backfill_json),
             "max_feature_rows": max_feature_rows,
         },
         "summary": summarize(rows),
