@@ -70,6 +70,29 @@ def read_jsonl(path: Path) -> list[Dict[str, Any]]:
     return rows
 
 
+def read_jsonl_filtered_by_keys(path: Path, wanted_keys: set[tuple[str, str, str]]) -> list[Dict[str, Any]]:
+    if not path.exists():
+        return []
+    if not wanted_keys:
+        return read_jsonl(path)
+    rows: list[Dict[str, Any]] = []
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return []
+    with handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and normalized_key(row) in wanted_keys:
+                rows.append(row)
+    return rows
+
+
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -498,6 +521,7 @@ def build_payload(
     generated = generated_at_utc or now_utc()
     generated_dt = parse_dt(generated) or datetime.now(timezone.utc)
     early_orders = read_jsonl(early_orders_jsonl)
+    wanted_keys = {normalized_key(order) for order in early_orders if all(normalized_key(order))}
     corridor = read_json(corridor_json, {})
     use_connection_cache = connection_quote_cache_json != CONNECTION_QUOTE_CACHE_JSON or topology_json == TOPOLOGY_JSON
     connection_cache = read_json(connection_quote_cache_json, {}) if use_connection_cache else {}
@@ -511,7 +535,7 @@ def build_payload(
         connection_snapshots = build_connection_quote_snapshots(connection_rows, generated_at_utc=generated)
         snapshots += connection_snapshots or build_topology_quote_snapshots(topology_rows, generated_at_utc=generated)
         snapshots_appended = append_jsonl(quote_snapshots_jsonl, snapshots)
-    snapshot_rows = read_jsonl(quote_snapshots_jsonl)
+    snapshot_rows = read_jsonl_filtered_by_keys(quote_snapshots_jsonl, wanted_keys)
     quote_index = build_quote_index(corridor_rows)
     snapshot_index = build_snapshot_index(snapshot_rows)
     rows = [monitor_row(order, quote_index, snapshot_index, generated_dt=generated_dt) for order in early_orders]

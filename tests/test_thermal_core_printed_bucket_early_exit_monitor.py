@@ -199,3 +199,47 @@ def test_printed_bucket_early_exit_uses_connection_hub_cache(tmp_path: Path) -> 
     assert row["exit_status"] == "target_hit"
     assert row["quote_match_source"] == "quote_snapshot_journal"
     assert payload["summary"]["quote_snapshots_appended"] == 1
+
+
+def test_printed_bucket_early_exit_filters_snapshot_history_to_order_keys(tmp_path: Path) -> None:
+    orders = tmp_path / "orders.jsonl"
+    snapshots = tmp_path / "snapshots.jsonl"
+    corridor = tmp_path / "corridor.json"
+    topology = tmp_path / "topology.json"
+    write_jsonl(orders, [early_order()])
+    write_json(corridor, {"rows": []})
+    write_json(topology, {"rows": []})
+    write_jsonl(
+        snapshots,
+        [
+            {
+                "timestamp_utc": "2026-05-24T12:05:00+00:00",
+                "icao": "LIMC",
+                "local_date": "2026-05-24",
+                "bucket_c": 30,
+                "side": "YES",
+                "yes_price": 0.71,
+            },
+            {
+                "timestamp_utc": "2026-05-24T12:05:00+00:00",
+                "icao": "KDEN",
+                "local_date": "2026-05-24",
+                "bucket_c": 70,
+                "side": "YES",
+                "yes_price": 0.99,
+            },
+        ],
+    )
+
+    payload = build_payload(
+        early_orders_jsonl=orders,
+        quote_snapshots_jsonl=snapshots,
+        corridor_json=corridor,
+        topology_json=topology,
+        generated_at_utc="2026-05-24T12:10:00+00:00",
+        append_quote_snapshots_enabled=False,
+    )
+
+    assert payload["summary"]["quote_snapshot_rows"] == 1
+    assert payload["rows"][0]["exit_status"] == "target_hit"
+    assert payload["rows"][0]["quote_sequence_count"] == 1
