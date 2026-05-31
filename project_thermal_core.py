@@ -207,6 +207,33 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def read_jsonl_for_feature_keys(path: Path, wanted_keys: set[tuple[str, str]]) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    if not wanted_keys:
+        return read_jsonl(path)
+    rows: list[dict[str, Any]] = []
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return rows
+    with handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(payload, dict):
+                continue
+            code = str(payload.get("icao") or "").strip().upper()
+            date_value = str(payload.get("target_local_date") or "").strip()
+            if (code, date_value) in wanted_keys:
+                rows.append(payload)
+    return rows
+
+
 def feature_rows_for(
     *,
     icao: str,
@@ -634,8 +661,18 @@ def annotate_rows(
 ) -> list[Dict[str, Any]]:
     snapshots: dict[tuple[str, str], Dict[str, Any]] = {}
     day_state = read_json(day_state_json, {})
+    wanted_keys: set[tuple[str, str]] = set()
+    for row in rows:
+        icao = str(row.get("icao") or "").strip().upper()
+        local_date = str(row.get("local_date") or "").strip()
+        if icao and not local_date:
+            city_state = day_state.get(icao) if isinstance(day_state, Mapping) else {}
+            if isinstance(city_state, Mapping):
+                local_date = str(city_state.get("date") or "").strip()
+        if icao and local_date:
+            wanted_keys.add((icao, local_date))
     feature_index: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-    for feature in read_jsonl(feature_log_jsonl):
+    for feature in read_jsonl_for_feature_keys(feature_log_jsonl, wanted_keys):
         code = str(feature.get("icao") or "").strip().upper()
         date_value = str(feature.get("target_local_date") or "").strip()
         if code and date_value:
