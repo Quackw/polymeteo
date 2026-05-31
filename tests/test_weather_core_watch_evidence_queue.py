@@ -88,6 +88,45 @@ def test_queue_dedupes_same_super_model_run(tmp_path: Path) -> None:
     assert second["summary"]["queue_rows"] == 1
 
 
+def test_queue_compacts_old_duplicate_runs_before_scoring(tmp_path: Path) -> None:
+    super_model = tmp_path / "super.json"
+    queue = tmp_path / "queue.jsonl"
+    history = tmp_path / "history"
+    write_json(super_model, {"generated_at_utc": "2026-05-31T09:00:00+00:00", "rows": []})
+    append_jsonl(
+        queue,
+        [
+            {
+                "evidence_id": "old-1",
+                "created_at_utc": "2026-05-31T08:00:00+00:00",
+                "icao": "RJTT",
+                "local_date": "2026-05-31",
+                "strategy": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket_c": 28,
+                "entry_price": 0.1,
+            },
+            {
+                "evidence_id": "old-2",
+                "created_at_utc": "2026-05-31T08:30:00+00:00",
+                "icao": "RJTT",
+                "local_date": "2026-05-31",
+                "strategy": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket_c": 28,
+                "entry_price": 0.1,
+            },
+        ],
+    )
+
+    payload = build_payload(super_model_json=super_model, queue_jsonl=queue, quote_history_dir=history)
+
+    assert payload["summary"]["raw_queue_rows"] == 2
+    assert payload["summary"]["deduped_queue_rows"] == 1
+    assert payload["summary"]["duplicate_rows_ignored"] == 1
+    assert payload["summary"]["queue_rows"] == 1
+
+
 def test_queue_marks_dead_when_price_never_moves(tmp_path: Path) -> None:
     super_model = tmp_path / "super.json"
     queue = tmp_path / "queue.jsonl"

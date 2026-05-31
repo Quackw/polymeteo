@@ -94,18 +94,32 @@ def iter_jsonl(path: Path) -> Iterable[Mapping[str, Any]]:
                 yield row
 
 
+def logical_evidence_key(row: Mapping[str, Any]) -> str:
+    bucket = safe_float(row.get("bucket_c"))
+    bucket_text = "" if bucket is None else str(round(bucket, 6))
+    return "|".join(
+        [
+            str(row.get("icao") or "").upper(),
+            str(row.get("local_date") or ""),
+            str(row.get("strategy") or ""),
+            str(row.get("side") or "").upper(),
+            bucket_text,
+        ]
+    )
+
+
 def append_jsonl_unique(path: Path, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    existing = {str(row.get("evidence_id") or "") for row in iter_jsonl(path)}
+    existing = {logical_evidence_key(row) for row in iter_jsonl(path)}
     appended: list[dict[str, Any]] = []
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         for row in rows:
-            evidence_id = str(row.get("evidence_id") or "")
-            if not evidence_id or evidence_id in existing:
+            evidence_key = logical_evidence_key(row)
+            if not evidence_key or evidence_key in existing:
                 continue
             payload = dict(row)
             handle.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
-            existing.add(evidence_id)
+            existing.add(evidence_key)
             appended.append(payload)
     return appended
 
@@ -118,9 +132,25 @@ def candidate_id(row: Mapping[str, Any], generated_at: str) -> str:
             str(row.get("strategy") or ""),
             str(row.get("side") or "").upper(),
             str(row.get("bucket_c") or ""),
-            str(generated_at or ""),
         ]
     )
+
+
+def compact_queue_rows(rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    by_key: dict[str, Mapping[str, Any]] = {}
+    for row in rows:
+        key = logical_evidence_key(row)
+        if not key:
+            continue
+        previous = by_key.get(key)
+        if previous is None:
+            by_key[key] = row
+            continue
+        previous_dt = parse_dt(previous.get("created_at_utc"))
+        current_dt = parse_dt(row.get("created_at_utc"))
+        if previous_dt is None or (current_dt is not None and current_dt < previous_dt):
+            by_key[key] = row
+    return list(by_key.values())
 
 
 def extract_watch_candidates(super_model: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -263,7 +293,8 @@ def build_payload(
     super_model = read_json(super_model_json)
     new_rows = extract_watch_candidates(super_model)
     appended = append_jsonl_unique(queue_jsonl, new_rows)
-    queue_rows = list(iter_jsonl(queue_jsonl))
+    raw_queue_rows = list(iter_jsonl(queue_jsonl))
+    queue_rows = compact_queue_rows(raw_queue_rows)
     quote_index = build_quote_history_index(queue_rows, quote_history_dir)
     scored = [score_candidate(row, quote_index) for row in queue_rows]
     by_outcome = Counter(str(row.get("outcome")) for row in scored)
@@ -288,6 +319,9 @@ def build_payload(
         "live_flags_changed": False,
         "summary": {
             "queue_rows": len(scored),
+            "raw_queue_rows": len(raw_queue_rows),
+            "deduped_queue_rows": len(queue_rows),
+            "duplicate_rows_ignored": max(0, len(raw_queue_rows) - len(queue_rows)),
             "new_rows_appended": len(appended),
             "by_outcome": dict(by_outcome),
             "by_strategy": dict(by_strategy),
