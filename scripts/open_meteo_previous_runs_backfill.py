@@ -74,6 +74,7 @@ STATION_COORDS = {
     "MMMX": {"lat": 19.4363, "lon": -99.0721, "tz": "America/Mexico_City"},
     "SAEZ": {"lat": -34.8222, "lon": -58.5358, "tz": "America/Argentina/Buenos_Aires"},
     "OEJN": {"lat": 21.6796, "lon": 39.1565, "tz": "Asia/Riyadh"},
+    "VILK": {"lat": 26.7606, "lon": 80.8893, "tz": "Asia/Kolkata"},
     "SBGR": {"lat": -23.4356, "lon": -46.4731, "tz": "America/Sao_Paulo"},
     "FACT": {"lat": -33.9648, "lon": 18.6017, "tz": "Africa/Johannesburg"},
 }
