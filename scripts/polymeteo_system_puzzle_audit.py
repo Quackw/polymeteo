@@ -36,6 +36,7 @@ KEY_REPORTS = {
     "corridor": "thermal_core_upper_no_micro_live_corridor.json",
     "auto_bot": "polymeteo_2_0_auto_bot.json",
     "strategy_registry": "strategy_registry_status.json",
+    "hard_source": "thermal_core_hard_source_drilldown.json",
 }
 SEVERITY_ORDER = {"info": 0, "warning": 1, "high": 2, "critical": 3}
 
@@ -221,14 +222,25 @@ def build_payload(
         )
     status_counts = source.get("status_counts") if isinstance(source.get("status_counts"), Mapping) else {}
     if int(status_counts.get("critical") or 0):
-        add_issue(
-            issues,
-            code="source_critical_rows",
-            severity="critical",
-            detail="Source response audit reports critical rows.",
-            next_action="Treat all affected rows as watch-only until source audit returns warning/ok.",
-            evidence=dict(source),
-        )
+        hard_source = summary(reports["hard_source"])
+        if hard_source.get("blocks_other_cities") is False:
+            add_issue(
+                issues,
+                code="source_critical_rows_isolated",
+                severity="warning",
+                detail="Source response audit has critical rows, but hard-source drilldown isolates them.",
+                next_action="Keep affected cities shadow-only; do not block clean cities because of isolated source repairs.",
+                evidence={"source": dict(source), "hard_source": dict(hard_source)},
+            )
+        else:
+            add_issue(
+                issues,
+                code="source_critical_rows",
+                severity="critical",
+                detail="Source response audit reports critical rows.",
+                next_action="Treat all affected rows as watch-only until source audit returns warning/ok.",
+                evidence=dict(source),
+            )
 
     live_pool = summary(reports["live_pool"])
     corridor_status = str(reports["corridor"].get("status") or "")
