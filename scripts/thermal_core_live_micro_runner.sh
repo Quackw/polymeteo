@@ -186,6 +186,7 @@ while true; do
     run_py scripts/polymeteo_2_0_live_fill_alert_watcher.py
     run_py scripts/polymeteo_system_puzzle_audit.py
     run_py scripts/polymeteo_super_model_edge_audit.py
+    run_py scripts/weather_core_watch_evidence_queue.py
     run_py scripts/release_31_readiness_audit.py
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
   } >> logs/thermal_core_live_micro_runner.log 2>&1
