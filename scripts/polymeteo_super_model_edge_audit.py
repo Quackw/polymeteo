@@ -166,6 +166,63 @@ def model_probability(candidate: Mapping[str, Any], prob_surface: Mapping[str, A
     return None, "unsupported_side"
 
 
+def inferred_weather_core_probability(
+    candidate: Mapping[str, Any],
+    passport: Mapping[str, Any] | None,
+) -> tuple[float | None, str]:
+    """Fallback probability when model surface coverage is missing.
+
+    This deliberately stays conservative. It is not a trade executor; it only
+    gives the super-model enough shape to rank candidates for evidence/live-gate
+    review instead of treating every uncovered city as unknown.
+    """
+
+    if not passport:
+        return None, "missing_probability_surface"
+    side = str(candidate.get("side") or "").upper()
+    strategy = str(candidate.get("strategy") or "")
+    bucket = safe_float(candidate.get("bucket_c"))
+    actual = safe_float(candidate.get("actual_market_bucket"))
+    if actual is None:
+        actual = safe_float(passport.get("actual_bucket"))
+    expected_gain = safe_float(passport.get("expected_remaining_gain_c"))
+    thermal_phase = str(passport.get("router_phase") or passport.get("day_state") or passport.get("thermal_phase") or "").lower()
+    readiness = str(passport.get("readiness") or "").lower()
+    if bucket is None or actual is None:
+        return None, "missing_probability_surface"
+
+    spent = any(token in thermal_phase for token in ("spent", "past_peak", "post_peak", "plateau", "stall"))
+    morning = any(token in thermal_phase for token in ("morning", "active_fast_warm", "normal_warm"))
+    if expected_gain is None:
+        expected_gain = 0.8 if spent else 1.8
+
+    if side == "NO" and "upper_NO" in strategy:
+        gap = bucket - actual
+        if gap <= 0:
+            return 0.05, "weather_core_inferred_upper_no_target_not_above_actual"
+        probability = 0.58 + min(0.24, max(0.0, gap - expected_gain) * 0.10)
+        if spent:
+            probability += 0.10
+        if morning:
+            probability -= 0.16
+        if "degraded" in readiness or "blocked" in readiness:
+            probability -= 0.08
+        return max(0.05, min(0.92, round(probability, 4))), "weather_core_inferred_upper_no"
+
+    if side == "YES" and strategy in {"confirmed_bucket_lag", "printed_bucket_market_lag", "yes_ladder_hot", "printed_bucket_market_lag_v2"}:
+        gap = abs(bucket - actual)
+        probability = 0.48 - min(0.30, gap * 0.18)
+        if spent:
+            probability += 0.18
+        if expected_gain <= 0.4:
+            probability += 0.08
+        if morning:
+            probability -= 0.12
+        return max(0.03, min(0.86, round(probability, 4))), "weather_core_inferred_yes_printed"
+
+    return None, "missing_probability_surface"
+
+
 def passport_maps(passport_payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
     indexed: dict[tuple[str, str], Mapping[str, Any]] = {}
     for row in rows(passport_payload):
@@ -230,11 +287,13 @@ def classify_candidate(
     price = safe_float(candidate.get("market_price"))
     prob, prob_source = model_probability(candidate, probability_surface)
     side = str(candidate.get("side") or "").upper()
-    edge = (prob - price) if prob is not None and price is not None else None
     strategy = str(candidate.get("strategy") or "")
     icao = str(candidate.get("icao") or "").upper()
     local_date = str(candidate.get("local_date") or "")
     passport_row = passport or {}
+    if prob is None:
+        prob, prob_source = inferred_weather_core_probability(candidate, passport_row)
+    edge = (prob - price) if prob is not None and price is not None else None
     source_grade = str(passport_row.get("source_grade") or passport_row.get("rating") or "unknown")
     readiness = str(passport_row.get("readiness") or "unknown")
     evidence = strategy_evidence(strategy, upper, bucket_score)
@@ -261,6 +320,8 @@ def classify_candidate(
 
     auto_key = (icao, local_date, strategy)
     auto_live_permitted = auto_key in auto_live_keys
+    inferred_only = str(prob_source).startswith("weather_core_inferred")
+
     if icao in hard_icaos:
         verdict = "blocked_source"
         next_action = "repair settlement/source trust before any live promotion"
@@ -273,6 +334,9 @@ def classify_candidate(
     elif auto_live_permitted:
         verdict = "live_gate_candidate"
         next_action = "existing live gates may execute; do not bypass them"
+    elif inferred_only:
+        verdict = "weather_core_watch_candidate"
+        next_action = "weather-core sees shape, but collect probability surface/quote-path proof before promotion"
     elif evidence["strategy_evidence_grade"] in {"strong", "paper_positive"}:
         verdict = "super_shadow_candidate"
         next_action = "track as high-quality shadow/paper; promote only through live pool"
@@ -388,6 +452,7 @@ def build_payload(*, analysis_dir: Path = ANALYSIS_DIR, generated_at_utc: str | 
             "top_candidate_count": len(top),
             "live_gate_candidates": by_verdict.get("live_gate_candidate", 0),
             "super_shadow_candidates": by_verdict.get("super_shadow_candidate", 0),
+            "weather_core_watch_candidates": by_verdict.get("weather_core_watch_candidate", 0),
             "blocked_source": by_verdict.get("blocked_source", 0),
             "collect_probability_or_edge": by_verdict.get("collect_probability_or_edge", 0),
             "hard_source_city_count": len(hard_icaos),
@@ -417,6 +482,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Rows: **{s.get('rows')}**",
         f"- Live gate candidates: **{s.get('live_gate_candidates')}**",
         f"- Super shadow candidates: **{s.get('super_shadow_candidates')}**",
+        f"- Weather-core watch candidates: **{s.get('weather_core_watch_candidates')}**",
         f"- Blocked source: **{s.get('blocked_source')}**",
         f"- Need probability/edge: **{s.get('collect_probability_or_edge')}**",
         f"- Probability surfaces: **{s.get('probability_surface_count')}**",
