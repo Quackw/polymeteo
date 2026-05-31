@@ -71,6 +71,10 @@ STATION_COORDS = {
     "ZSPD": {"lat": 31.14, "lon": 121.81, "tz": "Asia/Shanghai"},
     "ZGSZ": {"lat": 22.6393, "lon": 113.8107, "tz": "Asia/Shanghai"},
     "ZUUU": {"lat": 30.5785, "lon": 103.9471, "tz": "Asia/Shanghai"},
+    "MMMX": {"lat": 19.4363, "lon": -99.0721, "tz": "America/Mexico_City"},
+    "SAEZ": {"lat": -34.8222, "lon": -58.5358, "tz": "America/Argentina/Buenos_Aires"},
+    "OEJN": {"lat": 21.6796, "lon": 39.1565, "tz": "Asia/Riyadh"},
+    "SBGR": {"lat": -23.4356, "lon": -46.4731, "tz": "America/Sao_Paulo"},
 }
 STATION_ALIASES = {"LFPG": "LFPB"}
 
