@@ -189,6 +189,7 @@ while true; do
     run_py scripts/weather_core_watch_evidence_queue.py
     run_py scripts/weather_core_helicopter_promotion_matrix.py
     run_py scripts/weather_core_paper_first_simulator.py
+    run_py scripts/printed_bucket_v2_micro_live_rehearsal_gate.py
     run_py scripts/release_31_readiness_audit.py
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
   } >> logs/thermal_core_live_micro_runner.log 2>&1
