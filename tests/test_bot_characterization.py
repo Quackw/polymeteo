@@ -595,6 +595,7 @@ class BotCharacterizationTests(unittest.TestCase):
             "KSFO",
             "ZUCK",
             "SBGR",
+            "FACT",
             "OPKC",
             "CYYZ",
         )
@@ -606,9 +607,9 @@ class BotCharacterizationTests(unittest.TestCase):
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "Taipei", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington", "Singapore", "Denver", "Mexico City", "Beijing", "Buenos Aires", "Kuala Lumpur", "Manila", "Jeddah", "Lucknow", "Wuhan", "San Francisco", "Chongqing", "Sao Paulo", "Karachi", "Toronto"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "Taipei", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington", "Singapore", "Denver", "Mexico City", "Beijing", "Buenos Aires", "Kuala Lumpur", "Manila", "Jeddah", "Lucknow", "Wuhan", "San Francisco", "Chongqing", "Sao Paulo", "Cape Town", "Karachi", "Toronto"))
         ]
-        self.assertEqual(len(city_buttons), 45)
+        self.assertEqual(len(city_buttons), 46)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)

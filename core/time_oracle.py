@@ -65,6 +65,7 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "KSFO": "America/Los_Angeles",
     "ZUCK": "Asia/Shanghai",
     "SBGR": "America/Sao_Paulo",
+    "FACT": "Africa/Johannesburg",
     "OPKC": "Asia/Karachi",
     "CYYZ": "America/Toronto",
 }

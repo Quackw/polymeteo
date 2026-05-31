@@ -276,6 +276,8 @@ def rating_for(row: Mapping[str, Any]) -> str:
         return "D"
     if status == "shadow" and (row.get("hub_quote_rows") or row.get("quote_rows")):
         return "C"
+    if source_grade in {"A", "B", "C"} and (row.get("hub_quote_rows") or row.get("quote_rows")):
+        return "C"
     return "U"
 
 

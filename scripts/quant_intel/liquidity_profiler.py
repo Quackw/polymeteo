@@ -64,6 +64,7 @@ TIMEZONE_GROUPS: Dict[str, Tuple[int, Tuple[str, ...]]] = {
     "US_EAST": (-7, ("KLGA", "KATL", "KMIA")),
     "US_CENTRAL": (-8, ("KAUS", "KDAL", "KHOU", "KORD")),
     "US_PACIFIC": (-10, ("KLAX", "KSEA")),
+    "SOUTHERN_AFRICA": (-1, ("FACT",)),
 }
 
 CITY_SLUGS: Dict[str, str] = {
@@ -98,6 +99,7 @@ CITY_SLUGS: Dict[str, str] = {
     "LTAC": "ankara",
     "EFHK": "helsinki",
     "NZWN": "wellington",
+    "FACT": "cape-town",
 }
 
 

@@ -75,6 +75,7 @@ STATION_COORDS = {
     "SAEZ": {"lat": -34.8222, "lon": -58.5358, "tz": "America/Argentina/Buenos_Aires"},
     "OEJN": {"lat": 21.6796, "lon": 39.1565, "tz": "Asia/Riyadh"},
     "SBGR": {"lat": -23.4356, "lon": -46.4731, "tz": "America/Sao_Paulo"},
+    "FACT": {"lat": -33.9648, "lon": 18.6017, "tz": "Africa/Johannesburg"},
 }
 STATION_ALIASES = {"LFPG": "LFPB"}
 

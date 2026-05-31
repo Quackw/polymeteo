@@ -31,7 +31,7 @@ OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_city_profile_audit.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_city_profile_audit.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_city_profile_audit.csv"
 
-COASTAL_OR_MARINE = {"EGLC", "EHAM", "HKO", "KHOU", "KLAX", "KMIA", "KSEA", "LFPB", "LLBG", "LTFM", "NZWN", "RJTT", "RKPK", "RKSI", "ZGSZ", "ZSPD"}
+COASTAL_OR_MARINE = {"EGLC", "EHAM", "FACT", "HKO", "KHOU", "KLAX", "KMIA", "KSEA", "LFPB", "LLBG", "LTFM", "NZWN", "RJTT", "RKPK", "RKSI", "ZGSZ", "ZSPD"}
 CONTINENTAL_FAST = {"KDAL", "KAUS", "LEMD", "LTAC", "UUWW"}
 CONTINENTAL_MIXED = {"EDDM", "EFHK", "EPWA", "KATL", "KLGA", "KORD", "LIMC", "ZUUU"}
 US_F = {"KAUS", "KATL", "KDAL", "KHOU", "KLAX", "KLGA", "KMIA", "KORD", "KSEA"}

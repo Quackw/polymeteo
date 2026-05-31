@@ -37,6 +37,7 @@ REGIONAL_MODEL_LIBRARY: Mapping[str, Sequence[str]] = {
     "japan": ("jma_msm",),
     "us": ("hrrr", "rap", "nam", "nbm"),
     "oceania": ("bom_access_global", "ecmwf_ifs025", "gfs_seamless"),
+    "southern_africa": ("ecmwf_ifs025", "gfs_seamless", "icon_seamless"),
 }
 
 STATION_REGION_OVERRIDES: Mapping[str, str] = {
@@ -61,6 +62,7 @@ STATION_REGION_OVERRIDES: Mapping[str, str] = {
     "RCSS": "east_asia",
     "RJTT": "japan",
     "NZWN": "oceania",
+    "FACT": "southern_africa",
 }
 
 ACTUAL_SOURCE_OVERRIDES: Mapping[str, Sequence[str]] = {
@@ -76,6 +78,7 @@ ACTUAL_SOURCE_OVERRIDES: Mapping[str, Sequence[str]] = {
     "KHOU": ("KHOU METAR/WU intraday actual", "WU Houston Hobby closeout"),
     "KORD": ("KORD METAR/WU intraday actual", "WU Chicago O'Hare closeout"),
     "KMIA": ("KMIA METAR/WU intraday actual", "WU Miami International closeout"),
+    "FACT": ("FACT METAR/WU intraday actual", "WU Cape Town International closeout"),
 }
 
 REGIME_PRIORITY_MODELS: Mapping[str, Sequence[str]] = {

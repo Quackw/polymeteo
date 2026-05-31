@@ -52,6 +52,7 @@ REPLY_BTN = {
     "🇺🇸 san francisco": "sfo",
     "🇨🇳 chongqing": "ckg",
     "🇧🇷 sao paulo": "sao",
+    "🇿🇦 cape town": "cpt",
     "🇵🇰 karachi": "khi",
     "🇨🇦 toronto": "tor",
     "📊 анализ": "all",
@@ -110,6 +111,7 @@ COMMAND_TO_ICAO = {
     "sao": "SBGR", "saopaulo": "SBGR", "sao-paulo": "SBGR", "sbgr": "SBGR",
     "khi": "OPKC", "karachi": "OPKC", "opkc": "OPKC",
     "tor": "CYYZ", "toronto": "CYYZ", "cyyz": "CYYZ",
+    "cpt": "FACT", "capetown": "FACT", "cape-town": "FACT", "fact": "FACT",
 }
 
 TOMORROW_ERROR_LABELS = {
@@ -159,6 +161,7 @@ TOMORROW_ERROR_LABELS = {
     "SBGR": "Sao Paulo",
     "OPKC": "Karachi",
     "CYYZ": "Toronto",
+    "FACT": "Cape Town",
 }
 
 

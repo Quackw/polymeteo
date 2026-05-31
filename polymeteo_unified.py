@@ -1592,6 +1592,32 @@ STATIONS = {
         "shadow_note": "Sao Paulo/SBGR is shadow/watch only until plateau and storm timing behavior are proven.",
         "volatility_note": "SUBTROPICAL PLATEAU WINDOW: Sao Paulo/SBGR depends on cloud breaks, sea-breeze influence, and afternoon storm timing.",
     },
+    "FACT": {
+        "name": "Cape Town 🇿🇦",
+        "cmd": "cpt",
+        "source": "Weather Underground (FACT)",
+        "source_url": "https://www.wunderground.com/history/daily/za/cape-town/FACT",
+        "resolution_note": "🟡 Shadow-only: Cape Town/FACT onboarded from live Polymarket topology; trade alerts remain gated until settlement source is verified.",
+        "wu_location": "FACT:9:ZA",
+        "wu_api_key": WU_API_KEY,
+        "lat": -33.9648, "lon": 18.6017,
+        "tz": "Africa/Johannesburg",
+        "utc_offset": 2,
+        "peak_local": 15,
+        "metar_url": "https://tgftp.nws.noaa.gov/data/observations/metar/stations/FACT.TXT",
+        "taf_url": "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/FACT.TXT",
+        "avwx_url": "https://aviationweather.gov/api/data/metar?ids=FACT&format=json",
+        "alert_thresholds": [5.5, 10.5, 15.5, 20.5, 25.5, 30.5, 35.5, 40.5],
+        "polymarket_city": "cape-town",
+        "nearby_radius_deg": 0.9,
+        "wind_south_range": (120, 220),
+        "wind_west_range": (240, 330),
+        "wind_cold_range": (180, 300),
+        "uhi_correction": 0.6,
+        "shadow_mode": True,
+        "shadow_note": "Cape Town/FACT is shadow/watch only until sea-breeze, mountain-cloud, and source closeout behavior are proven.",
+        "volatility_note": "CAPE COAST WINDOW: Cape Town/FACT can flip on sea-breeze timing, mountain cloud, dry northerly warmth, and late marine cooling.",
+    },
     "OPKC": {
         "name": "Karachi 🇵🇰",
         "cmd": "khi",
@@ -1693,6 +1719,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "KSFO",  # San Francisco: live-topology shadow collection, no trade alerts.
     "ZUCK",  # Chongqing: live-topology shadow collection, no trade alerts.
     "SBGR",  # Sao Paulo: live-topology shadow collection, no trade alerts.
+    "FACT",  # Cape Town: live-topology shadow collection, no trade alerts.
     "OPKC",  # Karachi: live-topology shadow collection, no trade alerts.
     "CYYZ",  # Toronto: live-topology shadow collection, no trade alerts.
 )
@@ -1757,6 +1784,7 @@ UI_CITY_LABELS = {
     "KSFO": "🇺🇸 San Francisco",
     "ZUCK": "🇨🇳 Chongqing",
     "SBGR": "🇧🇷 Sao Paulo",
+    "FACT": "🇿🇦 Cape Town",
     "OPKC": "🇵🇰 Karachi",
     "CYYZ": "🇨🇦 Toronto",
 }

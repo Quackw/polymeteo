@@ -437,6 +437,7 @@ STATION_PROFILES: Dict[str, StationProfile] = {
     "SBGR": StationProfile("SBGR", "Sao Paulo", BASE_DIR / "reports" / "analysis" / "SBGR_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "SBGR_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
     "OPKC": StationProfile("OPKC", "Karachi", BASE_DIR / "reports" / "analysis" / "OPKC_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "OPKC_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
     "CYYZ": StationProfile("CYYZ", "Toronto", BASE_DIR / "reports" / "analysis" / "CYYZ_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "CYYZ_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
+    "FACT": StationProfile("FACT", "Cape Town", BASE_DIR / "reports" / "analysis" / "FACT_hourly_archive.csv", BASE_DIR / "reports" / "analysis" / "FACT_daily_max_series.csv", "timestamp_local", "temp_c", "local_date", "daily_max_c"),
 }
 
 DEFAULT_ANCHOR_TOLERANCE_C = 1.0
