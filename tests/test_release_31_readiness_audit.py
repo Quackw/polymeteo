@@ -21,7 +21,7 @@ def test_release_31_readiness_reports_ready_waiting_for_clean_trade(tmp_path: Pa
     write_json(tmp_path / "thermal_core_upper_no_micro_live_corridor.json", {"status": "blocked", "summary": {"allowed_rows": 0, "blocked_rows": 3}, "rows": []})
     write_json(tmp_path / "thermal_core_bucket_flip_v2_quote_path_audit.json", {"summary": {"rows": 2, "shadow_candidates": ["RJTT"], "soft_pre_signals": []}})
     write_json(tmp_path / "thermal_core_bucket_flip_strategy_scoreboard.json", {"summary": {"paper_pnl_usd": 12.3}})
-    write_json(tmp_path / "strategy_registry_status.json", {"summary": {"live_ready": 0}})
+    write_json(tmp_path / "strategy_registry_status.json", {"summary": {"live_ready": 0, "paper_live_rehearsal": 2, "paper_live_rehearsal_pairs": 10}})
     write_json(tmp_path / "thermal_core_trade_blocker_action_audit.json", {"summary": {"by_issue": {"price_too_expensive": 1}, "by_action_lane": {"wait_market": 1}}})
     write_json(tmp_path / "polymeteo_system_puzzle_audit.json", {"summary": {"highest_severity": "warning"}})
     write_json(tmp_path / "thermal_core_hard_source_drilldown.json", {"summary": {"hard_source_city_count": 0, "blocks_other_cities": False}})
@@ -32,6 +32,9 @@ def test_release_31_readiness_reports_ready_waiting_for_clean_trade(tmp_path: Pa
     assert payload["summary"]["hub_status"] == "ok"
     assert payload["summary"]["auto_live_allowed"] == 0
     assert payload["summary"]["settlement_mismatches"] == 0
+    assert payload["summary"]["strategy_registry_paper_live_rehearsal"] == 2
+    assert payload["summary"]["strategy_registry_paper_live_rehearsal_pairs"] == 10
+    assert "no_live_ready_strategy_yet" in {item["code"] for item in payload["blockers"]}
 
 
 def test_release_31_readiness_marks_critical_hub_or_settlement_blocker(tmp_path: Path) -> None:

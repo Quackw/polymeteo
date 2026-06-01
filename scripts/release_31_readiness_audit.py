@@ -126,12 +126,26 @@ def build_payload(*, analysis_dir: Path = ANALYSIS_DIR, generated_at_utc: str | 
             "Do not force trade; inspect price/source/time/model blockers.",
         )
     if int(registry_summary.get("live_ready") or 0) == 0:
-        add_blocker(
-            blockers,
-            "no_live_ready_strategy_registry",
-            "Strategy registry has zero live-ready strategies.",
-            "Promote only after closeout evidence and live gates agree.",
-        )
+        rehearsal_lanes = int(registry_summary.get("paper_live_rehearsal") or 0)
+        rehearsal_pairs = int(registry_summary.get("paper_live_rehearsal_pairs") or 0)
+        if rehearsal_lanes or rehearsal_pairs:
+            add_blocker(
+                blockers,
+                "no_live_ready_strategy_yet",
+                (
+                    "Strategy registry has zero live-ready strategies, but "
+                    f"{rehearsal_lanes} lane(s) / {rehearsal_pairs} pair(s) are in paper-live rehearsal."
+                ),
+                "Keep rehearsal running and collect forward closeout before money promotion.",
+                "info",
+            )
+        else:
+            add_blocker(
+                blockers,
+                "no_live_ready_strategy_registry",
+                "Strategy registry has zero live-ready strategies.",
+                "Promote only after closeout evidence and live gates agree.",
+            )
 
     by_issue = blocker_summary.get("by_issue") if isinstance(blocker_summary.get("by_issue"), Mapping) else {}
     by_action_lane = blocker_summary.get("by_action_lane") if isinstance(blocker_summary.get("by_action_lane"), Mapping) else {}
@@ -188,6 +202,8 @@ def build_payload(*, analysis_dir: Path = ANALYSIS_DIR, generated_at_utc: str | 
             "bucket_flip_v2_soft_pre": bucket_summary.get("soft_pre_signals"),
             "bucket_flip_scoreboard_pnl": bucket_score_summary.get("paper_pnl_usd"),
             "strategy_registry_live_ready": registry_summary.get("live_ready"),
+            "strategy_registry_paper_live_rehearsal": registry_summary.get("paper_live_rehearsal"),
+            "strategy_registry_paper_live_rehearsal_pairs": registry_summary.get("paper_live_rehearsal_pairs"),
             "trade_blocker_by_issue": dict(by_issue),
             "trade_blocker_by_action_lane": dict(by_action_lane),
             "puzzle_highest_severity": puzzle_summary.get("highest_severity"),

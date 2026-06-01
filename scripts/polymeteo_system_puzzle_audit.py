@@ -257,14 +257,29 @@ def build_payload(
 
     strategy = summary(reports["strategy_registry"])
     if int(strategy.get("live_ready") or 0) == 0:
-        add_issue(
-            issues,
-            code="no_live_ready_strategy",
-            severity="warning",
-            detail="Strategy registry has zero live_ready strategies.",
-            next_action="Promote only after closeout evidence, source truth, bucket-shape guard, and quote bridge are clean.",
-            evidence=dict(strategy),
-        )
+        rehearsal_count = int(strategy.get("paper_live_rehearsal") or 0)
+        rehearsal_pairs = int(strategy.get("paper_live_rehearsal_pairs") or 0)
+        if rehearsal_count or rehearsal_pairs:
+            add_issue(
+                issues,
+                code="no_live_ready_strategy_yet",
+                severity="info",
+                detail=(
+                    "Strategy registry has zero live_ready strategies, but "
+                    f"{rehearsal_count} strategy lane(s) / {rehearsal_pairs} pair(s) are in paper_live_rehearsal."
+                ),
+                next_action="Keep collecting forward closeout; do not promote rehearsal lanes to money automatically.",
+                evidence=dict(strategy),
+            )
+        else:
+            add_issue(
+                issues,
+                code="no_live_ready_strategy",
+                severity="warning",
+                detail="Strategy registry has zero live_ready strategies.",
+                next_action="Promote only after closeout evidence, source truth, bucket-shape guard, and quote bridge are clean.",
+                evidence=dict(strategy),
+            )
 
     auto_bot = summary(reports["auto_bot"])
     inactive_filtered = int(auto_bot.get("inactive_market_rows_filtered") or 0)

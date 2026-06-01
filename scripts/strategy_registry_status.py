@@ -28,6 +28,7 @@ PROMOTION_JSON = ANALYSIS_DIR / "thermal_core_strategy_promotion_audit.json"
 PATTERN_JSON = ANALYSIS_DIR / "thermal_core_pattern_inventory_audit.json"
 BUCKET_FLIP_SIM_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_strategy_simulator.json"
 BUCKET_FLIP_EXIT_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_exit_monitor.json"
+HELICOPTER_PROMOTION_GATE_JSON = ANALYSIS_DIR / "weather_core_helicopter_promotion_gate.json"
 PRE_PEAK_JSON = ANALYSIS_DIR / "thermal_core_pre_peak_stall_promotion_audit.json"
 YES_LP_EXIT_JSON = ANALYSIS_DIR / "thermal_core_yes_lp_exit_monitor.json"
 PRINTED_EARLY_EXIT_JSON = ANALYSIS_DIR / "thermal_core_printed_bucket_early_exit_monitor.json"
@@ -67,6 +68,13 @@ REGISTRY = [
         "side": "YES",
         "intent": "printed/current bucket market lag repricing",
         "canonical_status": "shadow",
+    },
+    {
+        "strategy": "printed_bucket_market_lag_v2",
+        "family": "yes_lag",
+        "side": "YES",
+        "intent": "pre-helicopter printed bucket lag v2 using quote path and local bucket ladder evidence",
+        "canonical_status": "paper",
     },
     {
         "strategy": "printed_bucket_market_lag_early",
@@ -130,13 +138,14 @@ REGISTRY = [
 
 STATUS_ORDER = {
     "live_ready": 0,
-    "active_dispatcher": 1,
-    "shadow": 2,
-    "paper": 3,
-    "research": 4,
-    "merged": 5,
-    "support": 6,
-    "blocked": 7,
+    "paper_live_rehearsal": 1,
+    "active_dispatcher": 2,
+    "shadow": 3,
+    "paper": 4,
+    "research": 5,
+    "merged": 6,
+    "support": 7,
+    "blocked": 8,
 }
 
 
@@ -193,6 +202,24 @@ def pattern_rows(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return {str(row.get("pattern") or row.get("class") or ""): row for row in rows(payload)}
 
 
+def rehearsal_counts(payload: Mapping[str, Any]) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    gate_summary = summary(payload)
+    ready_by_strategy = gate_summary.get("ready_by_strategy")
+    if isinstance(ready_by_strategy, Mapping):
+        for strategy, count in ready_by_strategy.items():
+            try:
+                counts[str(strategy)] += int(count)
+            except (TypeError, ValueError):
+                continue
+    for row in rows(payload):
+        if str(row.get("verdict") or "") == "paper_live_rehearsal":
+            strategy = str(row.get("strategy") or "")
+            if strategy and not ready_by_strategy:
+                counts[strategy] += 1
+    return counts
+
+
 def live_ready(strategy: str, upper_no_gap: Mapping[str, Any], promotion: Mapping[str, Any]) -> bool:
     if strategy == "post_peak_upper_NO":
         return int(upper_no_gap.get("needed_clean_closes") or 0) == 0 and not upper_no_gap.get("non_evidence_blockers")
@@ -207,10 +234,13 @@ def status_for(
     promotion: Mapping[str, Any],
     pattern: Mapping[str, Any],
     upper_no_gap: Mapping[str, Any],
+    rehearsal_count: int,
 ) -> str:
     strategy = str(item["strategy"])
     if live_ready(strategy, upper_no_gap, promotion):
         return "live_ready"
+    if rehearsal_count > 0:
+        return "paper_live_rehearsal"
     if active_count > 0:
         return "active_dispatcher"
     verdict = str(promotion.get("promotion_verdict") or "")
@@ -237,10 +267,13 @@ def reason_for(
     pattern: Mapping[str, Any],
     upper_no_gap: Mapping[str, Any],
     bucket_flip_exit: Mapping[str, Any],
+    rehearsal_count: int,
 ) -> str:
     strategy = str(item["strategy"])
     if status == "live_ready":
         return "evidence and gates allow manual live review; still no auto-live"
+    if status == "paper_live_rehearsal":
+        return f"{rehearsal_count} pair(s) passed helicopter/entry paper-live rehearsal gate; still no real-money permission"
     if active_count:
         return f"selected by dispatcher with actionable shadow/manual/live permission in {active_count} cities"
     if selected_count:
@@ -264,6 +297,8 @@ def next_action_for(status: str, item: Mapping[str, Any], reason: str) -> str:
     strategy = str(item["strategy"])
     if status == "live_ready":
         return "prepare manual $1 review package; do not enable auto-live"
+    if status == "paper_live_rehearsal":
+        return "run paper-live rehearsal and collect forward closeout before any real-money promotion"
     if status == "active_dispatcher":
         return "collect shadow closeout and keep strict gates"
     if status == "shadow":
@@ -288,6 +323,7 @@ def build_payload(
     pattern_json: Path = PATTERN_JSON,
     bucket_flip_sim_json: Path = BUCKET_FLIP_SIM_JSON,
     bucket_flip_exit_json: Path = BUCKET_FLIP_EXIT_JSON,
+    helicopter_promotion_gate_json: Path = HELICOPTER_PROMOTION_GATE_JSON,
     pre_peak_json: Path = PRE_PEAK_JSON,
     yes_lp_exit_json: Path = YES_LP_EXIT_JSON,
     printed_early_exit_json: Path = PRINTED_EARLY_EXIT_JSON,
@@ -300,6 +336,7 @@ def build_payload(
     pattern_payload = read_json(pattern_json, {})
     bucket_flip_sim_payload = read_json(bucket_flip_sim_json, {})
     bucket_flip_exit_payload = read_json(bucket_flip_exit_json, {})
+    helicopter_gate_payload = read_json(helicopter_promotion_gate_json, {})
     pre_peak_payload = read_json(pre_peak_json, {})
     yes_lp_exit_payload = read_json(yes_lp_exit_json, {})
     printed_early_payload = read_json(printed_early_exit_json, {})
@@ -309,6 +346,7 @@ def build_payload(
     selected, active = router_counts(router_payload if isinstance(router_payload, Mapping) else {})
     promotions = promotion_rows(promotion_payload if isinstance(promotion_payload, Mapping) else {})
     patterns = pattern_rows(pattern_payload if isinstance(pattern_payload, Mapping) else {})
+    rehearsal_by_strategy = rehearsal_counts(helicopter_gate_payload if isinstance(helicopter_gate_payload, Mapping) else {})
     gap = gap_summary(upper_no_gap_payload if isinstance(upper_no_gap_payload, Mapping) else {})
 
     output_rows: list[Dict[str, Any]] = []
@@ -325,6 +363,7 @@ def build_payload(
             promotion=promotion,
             pattern=pattern,
             upper_no_gap=gap,
+            rehearsal_count=rehearsal_by_strategy.get(strategy, 0),
         )
         reason = reason_for(
             item,
@@ -335,6 +374,7 @@ def build_payload(
             pattern=pattern,
             upper_no_gap=gap,
             bucket_flip_exit=bucket_flip_exit_payload if isinstance(bucket_flip_exit_payload, Mapping) else {},
+            rehearsal_count=rehearsal_by_strategy.get(strategy, 0),
         )
         output_rows.append(
             {
@@ -344,6 +384,7 @@ def build_payload(
                 "status": status,
                 "dispatcher_selected_cities": selected.get(strategy, 0),
                 "dispatcher_active_cities": active.get(strategy, 0),
+                "paper_live_rehearsal_pairs": rehearsal_by_strategy.get(strategy, 0),
                 "promotion_verdict": promotion.get("promotion_verdict"),
                 "pattern_status": pattern.get("status"),
                 "merged_into": item.get("merged_into"),
@@ -367,6 +408,7 @@ def build_payload(
             "thermal_core_pattern_inventory_audit": str(pattern_json),
             "thermal_core_bucket_flip_strategy_simulator": str(bucket_flip_sim_json),
             "thermal_core_bucket_flip_exit_monitor": str(bucket_flip_exit_json),
+            "weather_core_helicopter_promotion_gate": str(helicopter_promotion_gate_json),
             "thermal_core_pre_peak_stall_promotion_audit": str(pre_peak_json),
             "thermal_core_yes_lp_exit_monitor": str(yes_lp_exit_json),
             "thermal_core_printed_bucket_early_exit_monitor": str(printed_early_exit_json),
@@ -388,6 +430,8 @@ def build_payload(
             "dispatcher_selected_total": sum(selected.values()),
             "dispatcher_active_total": sum(active.values()),
             "live_ready": status_counts.get("live_ready", 0),
+            "paper_live_rehearsal": status_counts.get("paper_live_rehearsal", 0),
+            "paper_live_rehearsal_pairs": sum(rehearsal_by_strategy.values()),
             "active_dispatcher": status_counts.get("active_dispatcher", 0),
         },
         "rows": output_rows,
@@ -410,13 +454,14 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Dispatcher selected total: **{summary_value.get('dispatcher_selected_total')}**",
         f"- Dispatcher active total: **{summary_value.get('dispatcher_active_total')}**",
         "",
-        "| Status | Strategy | Family | Side | Selected | Active | Merged Into | Reason | Next Action |",
-        "| --- | --- | --- | --- | ---: | ---: | --- | --- | --- |",
+        "| Status | Strategy | Family | Side | Selected | Active | Rehearsal Pairs | Merged Into | Reason | Next Action |",
+        "| --- | --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |",
     ]
     for row in payload.get("rows") or []:
         lines.append(
             f"| {row.get('status')} | `{row.get('strategy')}` | {row.get('family')} | {row.get('side')} | "
             f"{row.get('dispatcher_selected_cities')} | {row.get('dispatcher_active_cities')} | "
+            f"{row.get('paper_live_rehearsal_pairs')} | "
             f"{row.get('merged_into') or ''} | {row.get('reason')} | {row.get('next_action')} |"
         )
     return "\n".join(lines).rstrip() + "\n"
@@ -429,6 +474,7 @@ FIELDNAMES = [
     "status",
     "dispatcher_selected_cities",
     "dispatcher_active_cities",
+    "paper_live_rehearsal_pairs",
     "promotion_verdict",
     "pattern_status",
     "merged_into",
