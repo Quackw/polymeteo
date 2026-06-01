@@ -43,18 +43,6 @@ STATIONS_DB = {
         "notes":             "Shadow-only: recent Polymarket Milan pages point to Malpensa/LIMC, but older hints mention Linate/LIML; keep source-conflict review before trading. Po Valley fog/cloud burnoff, Alpine foehn, and thunderstorms matter.",
         "polymarket_slug":   "highest-temperature-in-milan",
     },
-    "Rome": {
-        "icao":              "LIRF",
-        "name_full":         "Rome Fiumicino Airport",
-        "lat":               41.7999,
-        "lon":               12.2462,
-        "timezone":          "Europe/Rome",
-        "utc_offset":        "+2",
-        "resolution_source": "NOAA / weather.gov",
-        "peak_hour_utc":     "11-14",
-        "notes":             "Средиземноморский. Апрель: 16-22°C.",
-        "polymarket_slug":   "highest-temperature-in-rome",
-    },
 
     # ─── ТУРЦИЯ ───────────────────────────────────────
     "Ankara": {
@@ -122,18 +110,6 @@ STATIONS_DB = {
         "notes":             "Континентальный сухой. Апрель: 14-21°C. Потенциал сильного прогрева.",
         "polymarket_slug":   "highest-temperature-in-madrid",
     },
-    "Berlin": {
-        "icao":              "EDDB",
-        "name_full":         "Berlin Brandenburg Airport",
-        "lat":               52.3667,
-        "lon":               13.5033,
-        "timezone":          "Europe/Berlin",
-        "utc_offset":        "+2",
-        "resolution_source": "NOAA / weather.gov",
-        "peak_hour_utc":     "12-15",
-        "notes":             "Континентальный. Апрель: 7-14°C.",
-        "polymarket_slug":   "highest-temperature-in-berlin",
-    },
     "Amsterdam": {
         "icao":              "EHAM",
         "name_full":         "Amsterdam Schiphol Airport",
@@ -185,18 +161,6 @@ STATIONS_DB = {
     },
 
     # ─── БЛИЖНИЙ ВОСТОК ───────────────────────────────
-    "Dubai": {
-        "icao":              "OMDB",
-        "name_full":         "Dubai International Airport",
-        "lat":               25.2532,
-        "lon":               55.3657,
-        "timezone":          "Asia/Dubai",
-        "utc_offset":        "+4",
-        "resolution_source": "NOAA / weather.gov",
-        "peak_hour_utc":     "09-12",
-        "notes":             "Аридный. Апрель: 28-37°C. RMK T-код редко доступен.",
-        "polymarket_slug":   "highest-temperature-in-dubai",
-    },
     "Cairo": {
         "icao":              "HECA",
         "name_full":         "Cairo International Airport",
