@@ -3,11 +3,25 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.source_thermal_movement_audit import _opportunity_and_issues, build_payload, run_audit
+from scripts.source_thermal_movement_audit import _opportunity_and_issues, build_payload, read_jsonl, run_audit
 
 
 def write_jsonl(path: Path, rows: list[dict]) -> None:
     path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+
+def test_read_jsonl_can_tail_large_runtime_log(tmp_path: Path) -> None:
+    path = tmp_path / "features.jsonl"
+    write_jsonl(path, [{"row": 1}, {"row": 2}, {"row": 3}])
+
+    assert read_jsonl(path, max_rows=2) == [{"row": 2}, {"row": 3}]
+
+
+def test_read_jsonl_can_tail_by_bytes(tmp_path: Path) -> None:
+    path = tmp_path / "features.jsonl"
+    write_jsonl(path, [{"row": 1}, {"row": 2}, {"row": 3}])
+
+    assert read_jsonl(path, max_bytes=20) == [{"row": 3}]
 
 
 def test_opportunity_detects_pre_peak_stall_upper_no_candidate() -> None:

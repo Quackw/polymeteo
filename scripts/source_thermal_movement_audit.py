@@ -13,9 +13,10 @@ import argparse
 import csv
 import json
 import math
+import os
 import re
 import sys
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -36,6 +37,8 @@ from project_thermal_core import (  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 FEATURE_LOG_JSONL = data_file("dry_run_feature_log.jsonl")
+DEFAULT_FEATURE_TAIL_ROWS = int(os.environ.get("POLYMETEO_SOURCE_THERMAL_FEATURE_TAIL_ROWS", "250000"))
+DEFAULT_FEATURE_TAIL_BYTES = int(os.environ.get("POLYMETEO_SOURCE_THERMAL_FEATURE_TAIL_BYTES", str(64 * 1024 * 1024)))
 DAY_STATE_JSON = data_file("day_state.json")
 TOPOLOGY_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
 QUOTE_ENRICHER_JSON = ANALYSIS_DIR / "thermal_core_quote_enricher.json"
@@ -109,25 +112,43 @@ def read_json(path: Path, default: Any) -> Any:
     return payload if isinstance(payload, type(default)) else default
 
 
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
+def _tail_text(path: Path, *, max_bytes: int) -> str:
+    if max_bytes <= 0:
+        return path.read_text(encoding="utf-8", errors="ignore")
+    with path.open("rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        start = max(0, size - max_bytes)
+        handle.seek(start)
+        data = handle.read()
+    text = data.decode("utf-8", errors="ignore")
+    if start > 0:
+        _head, _sep, text = text.partition("\n")
+    return text
+
+
+def read_jsonl(path: Path, *, max_rows: int | None = None, max_bytes: int | None = None) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    rows: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] | deque[dict[str, Any]]
+    rows = deque(maxlen=max_rows) if max_rows and max_rows > 0 else []
     try:
-        handle = path.open("r", encoding="utf-8")
+        if max_bytes is not None:
+            lines = _tail_text(path, max_bytes=max_bytes).splitlines()
+        else:
+            lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
-        return rows
-    with handle:
-        for line in handle:
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(row, dict):
-                rows.append(row)
-    return rows
+        return list(rows)
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return list(rows)
 
 
 def _date_from_day_state(day_state: Mapping[str, Any]) -> str:
@@ -494,7 +515,9 @@ def build_payload(
     if not isinstance(day_state, Mapping):
         day_state = {}
     target_date = local_date or _date_from_day_state(day_state)
-    feature_rows = read_jsonl(feature_log_jsonl)
+    feature_tail_rows = None if local_date else DEFAULT_FEATURE_TAIL_ROWS
+    feature_tail_bytes = None if local_date else DEFAULT_FEATURE_TAIL_BYTES
+    feature_rows = read_jsonl(feature_log_jsonl, max_rows=feature_tail_rows, max_bytes=feature_tail_bytes)
     by_date_icao = _feature_index_by_date(feature_rows)
     quote_payload = read_json(quote_enricher_json, {})
     topology_payload = read_json(topology_json, {})
@@ -616,6 +639,8 @@ def build_payload(
         "schema_version": 1,
         "source_paths": {
             "feature_log": str(feature_log_jsonl),
+            "feature_log_tail_rows": feature_tail_rows,
+            "feature_log_tail_bytes": feature_tail_bytes,
             "day_state": str(day_state_json),
             "topology": str(topology_json),
             "quote_enricher": str(quote_enricher_json),
