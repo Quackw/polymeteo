@@ -232,6 +232,7 @@ while true; do
     run_py scripts/weather_core_helicopter_quality_audit.py
     run_py scripts/weather_core_helicopter_entry_simulator.py
     run_py scripts/weather_core_helicopter_promotion_gate.py
+    run_py scripts/weather_core_money_promotion_ladder.py
     run_py scripts/printed_bucket_market_lag_v2_money_promotion_audit.py
     run_py scripts/weather_core_pre_helicopter_detector.py
     run_py scripts/release_31_readiness_audit.py
