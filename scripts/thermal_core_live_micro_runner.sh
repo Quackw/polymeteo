@@ -100,6 +100,43 @@ with log_path.open("a", encoding="utf-8") as fh:
 PY
 }
 
+write_auto_bot_skipped_report() {
+  "$python_bin" - <<'PY' 9>&-
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+report_path = Path("reports/analysis/polymeteo_2_0_auto_bot.json")
+report_path.parent.mkdir(parents=True, exist_ok=True)
+payload = {
+    "schema_version": 1,
+    "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+    "mode": "auto_trading_bot_skipped",
+    "read_only": True,
+    "real_polymarket_order_sent": False,
+    "status": "skipped_by_runner",
+    "skip_reason": "POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT != 1",
+    "config": {
+        "mode": "shadow",
+        "enabled": False,
+        "notify_telegram": False,
+    },
+    "summary": {
+        "selected": 0,
+        "executed": 0,
+        "blocked": 0,
+        "live_orders": 0,
+        "paper_orders": 0,
+        "telegram_notifications": 0,
+        "skipped_by_runner": 1,
+    },
+}
+report_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+PY
+}
+
 while true; do
   cycle_ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   {
@@ -135,6 +172,7 @@ while true; do
       append_auto_bot_loop_log
     else
       echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') auto_trading_bot_skipped"
+      write_auto_bot_skipped_report
     fi
     run_py scripts/thermal_core_live_review.py
     run_py scripts/thermal_core_active_window_audit.py
