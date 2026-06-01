@@ -32,9 +32,12 @@ OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "runtime_artifact_rotation.md"
 DEFAULT_TARGETS = {
     "reports/analysis/preview_gate_history.csv": 250 * 1024 * 1024,
     "data/dry_run_feature_log.jsonl": 250 * 1024 * 1024,
+    "data/thermal_core_bucket_flip_quote_snapshots.jsonl": 250 * 1024 * 1024,
     "data/thermal_core_upper_no_early_quote_snapshots.jsonl": 250 * 1024 * 1024,
     "data/thermal_core_yes_lp_quote_snapshots.jsonl": 250 * 1024 * 1024,
+    "data/thermal_core_yes_lp_v2_quote_snapshots.jsonl": 250 * 1024 * 1024,
     "data/thermal_core_printed_bucket_early_quote_snapshots.jsonl": 250 * 1024 * 1024,
+    "data/polymarket_quote_history/*.jsonl": 250 * 1024 * 1024,
 }
 
 
@@ -103,6 +106,20 @@ def rotate_file(path: Path, *, max_bytes: int, apply: bool, generated_at_utc: st
     return row
 
 
+def expand_targets(targets: Mapping[str, int]) -> list[tuple[str, Path, int]]:
+    expanded: list[tuple[str, Path, int]] = []
+    for relative, max_bytes in targets.items():
+        if any(char in relative for char in "*?["):
+            matches = sorted(BASE_DIR.glob(relative))
+            if not matches:
+                expanded.append((relative, BASE_DIR / relative, max_bytes))
+            else:
+                expanded.extend((relative, path, max_bytes) for path in matches)
+            continue
+        expanded.append((relative, BASE_DIR / relative, max_bytes))
+    return expanded
+
+
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -145,10 +162,12 @@ def run_rotation(
     output_md: Path = OUTPUT_MD,
 ) -> dict[str, Any]:
     generated = now_utc()
-    rows = [
-        rotate_file(BASE_DIR / relative, max_bytes=max_bytes, apply=apply, generated_at_utc=generated)
-        for relative, max_bytes in targets.items()
-    ]
+    rows = []
+    for pattern, path, max_bytes in expand_targets(targets):
+        row = rotate_file(path, max_bytes=max_bytes, apply=apply, generated_at_utc=generated)
+        if pattern != row.get("path"):
+            row["target_pattern"] = pattern
+        rows.append(row)
     payload = {
         "generated_at_utc": generated,
         "mode": "runtime_artifact_rotation",

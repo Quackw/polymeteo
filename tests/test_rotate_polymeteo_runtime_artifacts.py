@@ -69,3 +69,29 @@ def test_rotation_preserves_csv_header(monkeypatch, tmp_path: Path) -> None:
 
     assert payload["summary"]["rotated_files"] == 1
     assert target.read_text(encoding="utf-8") == "a,b\n"
+
+
+def test_rotation_expands_glob_targets(monkeypatch, tmp_path: Path) -> None:
+    import scripts.rotate_polymeteo_runtime_artifacts as rotation
+
+    monkeypatch.setattr(rotation, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(rotation, "ARCHIVE_DIR", tmp_path / "archive" / "runtime_artifacts")
+    history = tmp_path / "data" / "polymarket_quote_history"
+    history.mkdir(parents=True)
+    first = history / "2026-06-01.jsonl"
+    second = history / "2026-06-02.jsonl"
+    first.write_text("x" * 20, encoding="utf-8")
+    second.write_text("y" * 3, encoding="utf-8")
+
+    payload = rotation.run_rotation(
+        apply=False,
+        targets={"data/polymarket_quote_history/*.jsonl": 10},
+        output_json=tmp_path / "report.json",
+        output_md=tmp_path / "report.md",
+    )
+
+    assert [row["path"] for row in payload["rows"]] == [
+        "data/polymarket_quote_history/2026-06-01.jsonl",
+        "data/polymarket_quote_history/2026-06-02.jsonl",
+    ]
+    assert payload["summary"]["oversized_files"] == 1
