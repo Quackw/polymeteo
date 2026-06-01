@@ -27,6 +27,7 @@ SOURCE_RESPONSE_JSON = REPORT_DIR / "source_response_integrity_audit.json"
 SOURCE_CONFLICT_JSON = REPORT_DIR / "source_conflict_sensitivity_audit.json"
 SOURCE_GRADE_JSON = REPORT_DIR / "source_grade_sensitivity_audit.json"
 SOURCE_THERMAL_JSON = REPORT_DIR / "source_thermal_movement_audit.json"
+SOURCE_PASSPORT_JSON = REPORT_DIR / "source_passport_backfill.json"
 
 OUTPUT_JSON = REPORT_DIR / "thermal_core_hard_source_drilldown.json"
 OUTPUT_CSV = REPORT_DIR / "thermal_core_hard_source_drilldown.csv"
@@ -66,6 +67,15 @@ def by_icao(payload: Any) -> dict[str, Mapping[str, Any]]:
         if icao:
             output[icao] = row
     return output
+
+
+def active_icaos_from_passport(payload: Any) -> set[str]:
+    active: set[str] = set()
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").upper()
+        if icao:
+            active.add(icao)
+    return active
 
 
 def fact_and_market_clean(source_row: Mapping[str, Any], thermal_row: Mapping[str, Any]) -> bool:
@@ -163,19 +173,27 @@ def build_payload(
     source_conflict_json: Path = SOURCE_CONFLICT_JSON,
     source_grade_json: Path = SOURCE_GRADE_JSON,
     source_thermal_json: Path = SOURCE_THERMAL_JSON,
+    source_passport_json: Path = SOURCE_PASSPORT_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     source_response = read_json(source_response_json, {})
     source_conflict = read_json(source_conflict_json, {})
     source_grade = read_json(source_grade_json, {})
     source_thermal = read_json(source_thermal_json, {})
+    source_passport = read_json(source_passport_json, {})
+    active_icaos = active_icaos_from_passport(source_passport)
 
     source_by_icao = by_icao(source_response)
     grade_by_icao = by_icao(source_grade)
     thermal_by_icao = by_icao(source_thermal)
-    hard_conflicts = [
-        row for row in rows(source_conflict) if row.get("classification") == "hard_source_conflict"
-    ]
+    hard_conflicts = []
+    for row in rows(source_conflict):
+        icao = str(row.get("icao") or "").upper()
+        if row.get("classification") != "hard_source_conflict":
+            continue
+        if active_icaos and icao not in active_icaos:
+            continue
+        hard_conflicts.append(row)
 
     out_rows: list[dict[str, Any]] = []
     for conflict in hard_conflicts:
@@ -234,6 +252,7 @@ def build_payload(
             "source_conflict_sensitivity_audit": str(source_conflict_json),
             "source_grade_sensitivity_audit": str(source_grade_json),
             "source_thermal_movement_audit": str(source_thermal_json),
+            "source_passport_backfill": str(source_passport_json),
         },
         "summary": {
             "hard_source_city_count": len(out_rows),
