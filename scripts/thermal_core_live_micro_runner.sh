@@ -263,6 +263,7 @@ while true; do
     run_py scripts/current_stake_readiness_board.py
     run_py scripts/strategy_quality_execution_board.py
     run_py scripts/strategy_inventory_quality_board.py
+    run_py scripts/pre_peak_stall_upper_no_drilldown.py
     run_py scripts/core_quality_execution_board.py
     run_py scripts/polymeteo_quality_command_center.py
     run_py scripts/quality_closure_action_plan.py
