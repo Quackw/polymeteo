@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts import bucket_probability_core_board as bpcb
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def temp_row(icao: str = "CYYZ", **overrides: object) -> dict:
+    row = {
+        "icao": icao,
+        "city": "Toronto",
+        "local_date": "2026-06-02",
+        "market_unit": "C",
+        "current_bucket": 19,
+        "day_max_bucket": 19,
+        "forecast_bucket": 20,
+        "next_bucket": 20,
+        "distance_to_next_bucket": 0.8,
+        "core_verdict": "watch",
+    }
+    row.update(overrides)
+    return row
+
+
+def heat_row(icao: str = "CYYZ", **overrides: object) -> dict:
+    row = {"icao": icao, "heating_path": "accelerating"}
+    row.update(overrides)
+    return row
+
+
+def weather_row(icao: str = "CYYZ", **overrides: object) -> dict:
+    row = {
+        "icao": icao,
+        "weather_trust_verdict": "supports_early_heating_path",
+        "weather_impact_score": 2.0,
+    }
+    row.update(overrides)
+    return row
+
+
+def confidence_row(icao: str = "CYYZ", **overrides: object) -> dict:
+    row = {"icao": icao, "core_confidence": "core_confidence_medium", "core_confidence_score": 55}
+    row.update(overrides)
+    return row
+
+
+def test_bucket_probability_core_uses_herbie_and_boosts_next_bucket(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(temp, {"rows": [temp_row()]})
+    write_json(heat, {"rows": [heat_row()]})
+    write_json(weather, {"rows": [weather_row()]})
+    write_json(confidence, {"rows": [confidence_row()]})
+    write_json(
+        herbie,
+        {
+            "surfaces": [
+                {
+                    "icao": "CYYZ",
+                    "generated_at_utc": "2026-06-02T12:00:00+00:00",
+                    "probabilities": {"19": 0.45, "20": 0.35, "21": 0.20},
+                    "best_bucket_c": 19,
+                    "best_probability": 0.45,
+                }
+            ]
+        },
+    )
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["probability_method"] == "herbie_probability_surface"
+    assert row["bucket_posture"] == "next_bucket_watch"
+    assert row["next_bucket_probability"] > 0.35
+    assert row["money_allowed_by_this_report"] is False
+
+
+def test_bucket_probability_core_converts_c_surface_to_f_market(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(temp, {"rows": [temp_row("KDAL", city="Dallas", market_unit="F", current_bucket=69, day_max_bucket=69, forecast_bucket=70, next_bucket=70)]})
+    write_json(heat, {"rows": [heat_row("KDAL")]})
+    write_json(weather, {"rows": [weather_row("KDAL")]})
+    write_json(confidence, {"rows": [confidence_row("KDAL")]})
+    write_json(herbie, {"surfaces": [{"icao": "KDAL", "probabilities": {"20": 0.7, "21": 0.3}}]})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    probs = payload["rows"][0]["probabilities"]
+    assert "68" in probs
+    assert "70" in probs
+
+
+def test_bucket_probability_core_marks_blocked_as_context_only(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(temp, {"rows": [temp_row("EPWA", core_verdict="blocked_late")]})
+    write_json(heat, {"rows": [heat_row("EPWA", heating_path="peak_locked")]})
+    write_json(weather, {"rows": [weather_row("EPWA", weather_trust_verdict="late_weather_context_only")]})
+    write_json(confidence, {"rows": [confidence_row("EPWA", core_confidence="core_blocked_late")]})
+    write_json(herbie, {"surfaces": []})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["bucket_posture"] == "weather_context_only"
+    assert "blocked:core_blocked_late" in row["adjustment_notes"]

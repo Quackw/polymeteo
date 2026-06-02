@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""Weather-first bucket probability core board.
+
+This layer turns core weather state into neighboring market-bucket
+probabilities. It joins Herbie probability surfaces, temperature/heating path,
+weather variables, and core confidence. It does not use market price to approve
+money; it only describes the weather-first bucket surface.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+from project_thermal_core import c_to_f, market_bucket_for_c, safe_float  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+TEMPERATURE_CORE_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
+HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
+WEATHER_IMPACT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
+CORE_CONFIDENCE_JSON = ANALYSIS_DIR / "core_confidence_board.json"
+HERBIE_PROB_JSON = ANALYSIS_DIR / "polymeteo_2_0_herbie_bucket_probabilities_latest.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
+OUTPUT_MD = ANALYSIS_DIR / "bucket_probability_core_board.md"
+OUTPUT_CSV = ANALYSIS_DIR / "bucket_probability_core_board.csv"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    value = payload.get("rows")
+    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao:
+            out[icao] = row
+    return out
+
+
+def herbie_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    surfaces = payload.get("surfaces")
+    if not isinstance(surfaces, list):
+        return {}
+    out: dict[str, Mapping[str, Any]] = {}
+    for surface in surfaces:
+        if not isinstance(surface, Mapping):
+            continue
+        icao = str(surface.get("icao") or surface.get("station") or "").strip().upper()
+        if not icao:
+            continue
+        key = str(surface.get("generated_at_utc") or surface.get("cycle_utc") or "")
+        old = out.get(icao)
+        old_key = str((old or {}).get("generated_at_utc") or (old or {}).get("cycle_utc") or "")
+        if old is None or key >= old_key:
+            out[icao] = surface
+    return out
+
+
+def normalize_probabilities(probabilities: Mapping[Any, Any]) -> dict[int, float]:
+    out: dict[int, float] = {}
+    for key, value in probabilities.items():
+        bucket = safe_float(key)
+        prob = safe_float(value)
+        if bucket is None or prob is None or prob <= 0:
+            continue
+        out[int(round(bucket))] = out.get(int(round(bucket)), 0.0) + float(prob)
+    total = sum(out.values())
+    if total <= 0:
+        return {}
+    return {bucket: prob / total for bucket, prob in sorted(out.items())}
+
+
+def c_probabilities_to_market(probabilities_c: Mapping[Any, Any], unit: str) -> dict[int, float]:
+    normalized = normalize_probabilities(probabilities_c)
+    if unit != "F":
+        return normalized
+    out: dict[int, float] = defaultdict(float)
+    for bucket_c, prob in normalized.items():
+        bucket_f = market_bucket_for_c(float(bucket_c), "F")
+        if bucket_f is not None:
+            out[bucket_f] += prob
+    total = sum(out.values())
+    return {bucket: prob / total for bucket, prob in sorted(out.items())} if total > 0 else {}
+
+
+def fallback_probabilities(temp: Mapping[str, Any]) -> dict[int, float]:
+    forecast_bucket = safe_float(temp.get("forecast_bucket") or temp.get("day_max_bucket") or temp.get("current_bucket"))
+    current_bucket = safe_float(temp.get("current_bucket") or temp.get("day_max_bucket"))
+    if forecast_bucket is None and current_bucket is None:
+        return {}
+    center = int(round(forecast_bucket if forecast_bucket is not None else current_bucket))
+    spread = 1.15
+    values = {}
+    for bucket in range(center - 2, center + 3):
+        values[bucket] = math.exp(-0.5 * ((bucket - center) / spread) ** 2)
+    return normalize_probabilities(values)
+
+
+def adjust_for_core(probabilities: dict[int, float], temp: Mapping[str, Any], heat: Mapping[str, Any], weather: Mapping[str, Any], confidence: Mapping[str, Any]) -> tuple[dict[int, float], list[str]]:
+    if not probabilities:
+        return {}, ["missing_probability_surface"]
+    adjusted = dict(probabilities)
+    notes: list[str] = []
+    current_bucket = safe_float(temp.get("day_max_bucket") or temp.get("current_bucket"))
+    next_bucket = safe_float(temp.get("next_bucket"))
+    heating_path = str(heat.get("heating_path") or "")
+    weather_trust = str(weather.get("weather_trust_verdict") or "")
+    core_conf = str(confidence.get("core_confidence") or "")
+    weather_score = safe_float(weather.get("weather_impact_score")) or 0.0
+
+    if next_bucket is not None and heating_path in {"accelerating", "building"}:
+        factor = 1.18 if heating_path == "accelerating" else 1.08
+        adjusted[int(round(next_bucket))] = adjusted.get(int(round(next_bucket)), 0.0) * factor
+        notes.append(f"heating_path_boost:{heating_path}")
+    if current_bucket is not None and heating_path in {"peak_locked", "stalling"}:
+        adjusted[int(round(current_bucket))] = adjusted.get(int(round(current_bucket)), 0.0) * 1.25
+        notes.append(f"peak_lock_current_bucket:{int(round(current_bucket))}")
+    if weather_trust == "supports_early_heating_path" and next_bucket is not None:
+        adjusted[int(round(next_bucket))] = adjusted.get(int(round(next_bucket)), 0.0) * 1.15
+        notes.append("weather_support_next_bucket")
+    if weather_trust == "weather_warns_against_bucket_chase" and next_bucket is not None:
+        adjusted[int(round(next_bucket))] = adjusted.get(int(round(next_bucket)), 0.0) * 0.72
+        notes.append("weather_warns_reduce_next_bucket")
+    if core_conf in {"core_blocked_late", "core_blocked_source"}:
+        notes.append(f"confidence_block:{core_conf}")
+    if weather_score < 0:
+        notes.append(f"negative_weather_score:{weather_score:.3f}")
+
+    total = sum(value for value in adjusted.values() if value > 0)
+    if total <= 0:
+        return {}, notes + ["empty_after_adjustment"]
+    return {bucket: prob / total for bucket, prob in sorted(adjusted.items()) if prob > 0}, notes
+
+
+def neighbor_window(probabilities: Mapping[int, float], temp: Mapping[str, Any]) -> dict[int, float]:
+    if not probabilities:
+        return {}
+    anchors = [
+        safe_float(temp.get("current_bucket")),
+        safe_float(temp.get("day_max_bucket")),
+        safe_float(temp.get("forecast_bucket")),
+        safe_float(temp.get("next_bucket")),
+    ]
+    present = [int(round(value)) for value in anchors if value is not None]
+    if not present:
+        best = max(probabilities, key=lambda bucket: probabilities[bucket])
+        present = [best]
+    lo = min(present) - 2
+    hi = max(present) + 2
+    selected = {bucket: prob for bucket, prob in probabilities.items() if lo <= bucket <= hi}
+    return selected or dict(probabilities)
+
+
+def compact(probabilities: Mapping[int, float], limit: int = 7) -> str:
+    items = sorted(probabilities.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    items.sort(key=lambda item: item[0])
+    return " / ".join(f"{bucket}:{prob*100:.1f}%" for bucket, prob in items)
+
+
+def bucket_posture(temp: Mapping[str, Any], confidence: Mapping[str, Any], probabilities: Mapping[int, float]) -> tuple[str, list[str]]:
+    notes: list[str] = []
+    core_conf = str(confidence.get("core_confidence") or "")
+    next_bucket = safe_float(temp.get("next_bucket"))
+    if not probabilities:
+        return "probability_missing", ["missing_probability_surface"]
+    best_bucket = max(probabilities, key=lambda bucket: probabilities[bucket])
+    best_prob = probabilities[best_bucket]
+    next_prob = probabilities.get(int(round(next_bucket)), 0.0) if next_bucket is not None else 0.0
+    if core_conf in {"core_blocked_source", "core_blocked_late"}:
+        return "weather_context_only", [f"blocked:{core_conf}"]
+    if best_prob >= 0.45 and core_conf == "core_confidence_high":
+        return "strong_bucket_focus", notes
+    if next_prob >= 0.25 and core_conf in {"core_confidence_high", "core_confidence_medium"}:
+        return "next_bucket_watch", notes
+    if best_prob >= 0.30 and core_conf in {"core_confidence_medium", "core_confidence_low"}:
+        return "best_bucket_watch", notes
+    return "broad_or_uncertain", notes
+
+
+def build_payload(
+    *,
+    temperature_core_json: Path = TEMPERATURE_CORE_JSON,
+    heating_path_json: Path = HEATING_PATH_JSON,
+    weather_impact_json: Path = WEATHER_IMPACT_JSON,
+    core_confidence_json: Path = CORE_CONFIDENCE_JSON,
+    herbie_prob_json: Path = HERBIE_PROB_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    temp_map = by_icao(read_json(temperature_core_json))
+    heat_map = by_icao(read_json(heating_path_json))
+    weather_map = by_icao(read_json(weather_impact_json))
+    confidence_map = by_icao(read_json(core_confidence_json))
+    herbie_map = herbie_by_icao(read_json(herbie_prob_json))
+    out_rows: list[dict[str, Any]] = []
+
+    for icao, temp in sorted(temp_map.items()):
+        heat = heat_map.get(icao, {})
+        weather = weather_map.get(icao, {})
+        confidence = confidence_map.get(icao, {})
+        unit = str(temp.get("market_unit") or "C").upper()
+        herbie = herbie_map.get(icao, {})
+        herbie_probs = c_probabilities_to_market(herbie.get("probabilities") or {}, unit)
+        raw_probs = herbie_probs or fallback_probabilities(temp)
+        method = "herbie_probability_surface" if herbie_probs else "fallback_forecast_bucket_normal"
+        adjusted, adjustment_notes = adjust_for_core(raw_probs, temp, heat, weather, confidence)
+        window_probs = neighbor_window(adjusted, temp)
+        posture, posture_notes = bucket_posture(temp, confidence, window_probs)
+        best_bucket = max(window_probs, key=lambda bucket: window_probs[bucket]) if window_probs else None
+        best_probability = window_probs.get(best_bucket) if best_bucket is not None else None
+        next_bucket = safe_float(temp.get("next_bucket"))
+        next_probability = window_probs.get(int(round(next_bucket)), 0.0) if next_bucket is not None else None
+        out_rows.append(
+            {
+                "icao": icao,
+                "city": temp.get("city"),
+                "local_date": temp.get("local_date"),
+                "market_unit": unit,
+                "probability_method": method,
+                "bucket_posture": posture,
+                "best_bucket": best_bucket,
+                "best_probability": None if best_probability is None else round(best_probability, 6),
+                "next_bucket": temp.get("next_bucket"),
+                "next_bucket_probability": None if next_probability is None else round(next_probability, 6),
+                "current_bucket": temp.get("current_bucket"),
+                "day_max_bucket": temp.get("day_max_bucket"),
+                "forecast_bucket": temp.get("forecast_bucket"),
+                "distance_to_next_bucket": temp.get("distance_to_next_bucket"),
+                "core_confidence": confidence.get("core_confidence"),
+                "core_confidence_score": confidence.get("core_confidence_score"),
+                "heating_path": heat.get("heating_path"),
+                "weather_trust_verdict": weather.get("weather_trust_verdict"),
+                "weather_impact_score": weather.get("weather_impact_score"),
+                "probabilities": {str(bucket): round(prob, 6) for bucket, prob in window_probs.items()},
+                "probability_summary": compact(window_probs),
+                "adjustment_notes": adjustment_notes + posture_notes,
+                "herbie_best_bucket_c": herbie.get("best_bucket_c"),
+                "herbie_best_probability": herbie.get("best_probability"),
+                "money_allowed_by_this_report": False,
+            }
+        )
+
+    order = {
+        "strong_bucket_focus": 0,
+        "next_bucket_watch": 1,
+        "best_bucket_watch": 2,
+        "broad_or_uncertain": 3,
+        "weather_context_only": 4,
+        "probability_missing": 5,
+    }
+    out_rows.sort(key=lambda row: (order.get(str(row.get("bucket_posture")), 9), -(safe_float(row.get("best_probability")) or 0.0), str(row.get("icao"))))
+    by_posture = Counter(str(row.get("bucket_posture")) for row in out_rows)
+    by_method = Counter(str(row.get("probability_method")) for row in out_rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "bucket_probability_core_board",
+        "read_only": True,
+        "real_orders_sent": 0,
+        "live_flags_changed": False,
+        "summary": {
+            "rows": len(out_rows),
+            "by_bucket_posture": dict(by_posture),
+            "by_probability_method": dict(by_method),
+            "next_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "next_bucket_watch"],
+            "best_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "best_bucket_watch"],
+            "strong_bucket_focus_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "strong_bucket_focus"],
+            "top_probability_focus": [
+                {
+                    "icao": row.get("icao"),
+                    "posture": row.get("bucket_posture"),
+                    "best_bucket": row.get("best_bucket"),
+                    "best_probability": row.get("best_probability"),
+                    "next_bucket_probability": row.get("next_bucket_probability"),
+                }
+                for row in out_rows[:8]
+            ],
+        },
+        "rows": out_rows,
+        "source_paths": {
+            "temperature_core_json": str(temperature_core_json),
+            "heating_path_json": str(heating_path_json),
+            "weather_impact_json": str(weather_impact_json),
+            "core_confidence_json": str(core_confidence_json),
+            "herbie_prob_json": str(herbie_prob_json),
+        },
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Bucket Probability Core Board",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only weather-first bucket probability**. No orders, no live flags, no risk-limit changes.",
+        "",
+        f"- Rows: **{summary.get('rows')}**",
+        f"- By posture: `{summary.get('by_bucket_posture')}`",
+        f"- By method: `{summary.get('by_probability_method')}`",
+        "",
+        "| Posture | ICAO | City | Unit | Best | Next | Core | Path | Weather | Probabilities |",
+        "|---|---:|---|---:|---:|---:|---|---|---|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {posture} | `{icao}` | {city} | {unit} | {best} ({best_p}) | {next_bucket} ({next_p}) | {core} | {path} | {weather} | {summary} |".format(
+                posture=row.get("bucket_posture"),
+                icao=row.get("icao"),
+                city=row.get("city"),
+                unit=row.get("market_unit"),
+                best=row.get("best_bucket"),
+                best_p=row.get("best_probability"),
+                next_bucket=row.get("next_bucket"),
+                next_p=row.get("next_bucket_probability"),
+                core=row.get("core_confidence"),
+                path=row.get("heating_path"),
+                weather=row.get("weather_trust_verdict"),
+                summary=row.get("probability_summary"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+CSV_FIELDS = [
+    "icao",
+    "city",
+    "local_date",
+    "market_unit",
+    "probability_method",
+    "bucket_posture",
+    "best_bucket",
+    "best_probability",
+    "next_bucket",
+    "next_bucket_probability",
+    "current_bucket",
+    "day_max_bucket",
+    "forecast_bucket",
+    "distance_to_next_bucket",
+    "core_confidence",
+    "core_confidence_score",
+    "heating_path",
+    "weather_trust_verdict",
+    "weather_impact_score",
+    "probability_summary",
+    "adjustment_notes",
+]
+
+
+def write_outputs(payload: Mapping[str, Any]) -> None:
+    OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
+    with OUTPUT_CSV.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in payload.get("rows") or []:
+            if isinstance(row, Mapping):
+                flat = dict(row)
+                flat["adjustment_notes"] = ";".join(str(item) for item in row.get("adjustment_notes") or [])
+                writer.writerow(flat)
+
+
+def run_bucket_probability_core_board() -> dict[str, Any]:
+    payload = build_payload()
+    write_outputs(payload)
+    return payload
+
+
+def main() -> int:
+    payload = run_bucket_probability_core_board()
+    print(json.dumps(payload.get("summary", {}), ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
