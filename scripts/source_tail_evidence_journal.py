@@ -37,6 +37,7 @@ JOURNAL_JSONL = ANALYSIS_DIR / "source_tail_evidence_journal.jsonl"
 SOURCE_TAILS = {"KBKF", "KMIA", "RPLL", "SBGR", "FACT", "OEJN", "SAEZ"}
 SAMPLE_BUILD_TARGETS = {"KMIA", "SBGR", "VILK"}
 REPAIR_HOLD_TARGETS = {"OPKC", "FACT", "KBKF", "OEJN", "RPLL", "SAEZ"}
+FOLLOWUP_TARGETS = SAMPLE_BUILD_TARGETS | REPAIR_HOLD_TARGETS
 
 
 def now_utc() -> str:
@@ -128,6 +129,42 @@ def repair_hold_reason(row: Mapping[str, Any]) -> str:
     if issues:
         return f"repair hold: {issues}"
     return str(row.get("evidence_needed") or "repair hold: awaiting clean evidence")
+
+
+def followup_target_rows(out_rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    row_map = {str(row.get("icao") or "").upper(): row for row in out_rows}
+    targets: list[dict[str, Any]] = []
+    for icao in sorted(FOLLOWUP_TARGETS):
+        row = row_map.get(icao)
+        if not row:
+            targets.append(
+                {
+                    "icao": icao,
+                    "present_in_repair_board": False,
+                    "status": "not_active_in_repair",
+                    "lane": "none",
+                    "clean_samples": "n/a",
+                    "reason": "not in current repair board; monitor for regression, no action this cycle",
+                }
+            )
+            continue
+        if icao in SAMPLE_BUILD_TARGETS:
+            reason = sample_build_reason(row)
+        else:
+            reason = repair_hold_reason(row)
+        targets.append(
+            {
+                "icao": icao,
+                "city": row.get("city"),
+                "present_in_repair_board": True,
+                "status": row.get("repair_status"),
+                "lane": row.get("evidence_lane"),
+                "clean_samples": f"{row.get('consecutive_pass')}/{row.get('required_clean_samples')}",
+                "remaining_clean_samples": row.get("remaining_clean_samples"),
+                "reason": reason,
+            }
+        )
+    return targets
 
 
 def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
@@ -233,6 +270,7 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
                 }
                 for row in repair_hold_rows
             ],
+            "followup_targets": followup_target_rows(out_rows),
             "top_collect_now": [
                 {
                     "icao": row.get("icao"),
@@ -293,6 +331,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Still blocked: **{summary.get('still_blocked')}**",
         f"- Sample build targets: `{summary.get('sample_build_targets')}`",
         f"- Repair hold targets: `{summary.get('repair_hold_targets')}`",
+        f"- Follow-up targets: `{summary.get('followup_targets')}`",
         "",
         "| Lane | ICAO | City | Status | Grade | Samples | Blockers | Evidence needed |",
         "|---|---:|---|---|---:|---:|---|---|",

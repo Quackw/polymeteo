@@ -141,10 +141,13 @@ def test_source_tail_evidence_journal_exposes_focus_target_groups(tmp_path: Path
 
     sample_targets = {row["icao"]: row for row in payload["summary"]["sample_build_targets"]}
     repair_targets = {row["icao"]: row for row in payload["summary"]["repair_hold_targets"]}
+    followup_targets = {row["icao"]: row for row in payload["summary"]["followup_targets"]}
 
     assert sample_targets["SBGR"]["remaining_clean_samples"] == 4
     assert "needs 4 more clean cycles" in sample_targets["SBGR"]["reason"]
     assert repair_targets["KBKF"]["reason"] == "repair hold: hard_conflict_not_advisory"
+    assert followup_targets["OPKC"]["status"] == "not_active_in_repair"
+    assert followup_targets["SBGR"]["present_in_repair_board"] is True
 
 
 def test_source_tail_evidence_journal_writes_jsonl_snapshot(tmp_path: Path, monkeypatch) -> None:
