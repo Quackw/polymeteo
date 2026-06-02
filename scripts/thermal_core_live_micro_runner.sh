@@ -274,6 +274,7 @@ while true; do
     run_py scripts/city_consistency_repair_worklist.py
     run_py scripts/city_repair_to_money_pipeline.py
     run_py scripts/printed_bucket_market_lag_v2_money_promotion_audit.py
+    run_py scripts/printed_bucket_market_lag_v2_noise_filter_board.py
     run_py scripts/city_topic_closure_board.py
     run_py scripts/all_city_simulation_coverage_board.py
     run_py scripts/release_31_readiness_audit.py
