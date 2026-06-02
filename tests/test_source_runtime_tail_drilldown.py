@@ -61,6 +61,54 @@ def test_tail_drilldown_identifies_advisory_qc_lag_with_fresh_obs(tmp_path: Path
     assert payload["summary"]["advisory_validation_icaos"] == ["RPLL"]
 
 
+def test_tail_drilldown_identifies_weak_runtime_grade_repair(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "source_flags": "metar_duplicate|stale_metar",
+                    "issues": "weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_lane": "weak_runtime_source_repair",
+                    "runtime_source_grade": "D",
+                    "fastest_obs_age_min": 4,
+                    "city_qc_age_min": 3,
+                }
+            ]
+        },
+    )
+    write_json(progress, {"rows": [{"icao": "KBKF", "repair_lane": "weak_runtime_source_repair", "repair_status": "still_blocked", "consecutive_pass": 0, "required_clean_samples": 3}]})
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "weak_runtime_grade"
+    assert row["next_action"].startswith("repair source/runtime")
+    assert payload["summary"]["weak_runtime_grade_icaos"] == ["KBKF"]
+
+
 def test_tail_drilldown_keeps_clear_to_watch_city_visible(tmp_path: Path) -> None:
     clearance = tmp_path / "clearance.json"
     progress = tmp_path / "progress.json"

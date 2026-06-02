@@ -88,10 +88,19 @@ def safe_int(value: Any, default: int = 0) -> int:
 def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | None, progress: Mapping[str, Any] | None) -> tuple[str, str]:
     lane = str((worklist or progress or {}).get("repair_lane") or "")
     issues = split_flags((source or {}).get("issues") or (worklist or {}).get("issues"))
+    flags = split_flags((source or {}).get("source_flags"))
     if lane == "stale_actual_repair":
-        if "stale_metar" in split_flags((source or {}).get("source_flags")) or "shadow_source_repair_obs_signal_stale_over_45m" in issues:
+        if "stale_metar" in flags or "shadow_source_repair_obs_signal_stale_over_45m" in issues:
             return "actual_stream_stale", "settlement mapping is fine, but live actual/METAR stream is stale or duplicated"
         return "actual_stream_repair", "actual stream must become fresh for several cycles"
+    if lane == "weak_runtime_source_repair":
+        if "weak_source_grade_D_live_block" in issues:
+            return "weak_runtime_grade", "runtime source grade is D; compare settlement actual against METAR/WU and keep money blocked"
+        if "source_conflict" in issues:
+            return "runtime_source_conflict", "runtime fact source conflicts with settlement/nowcast; resolve conflict before clean sampling"
+        if "stale_metar" in flags or "metar_duplicate" in flags:
+            return "actual_stream_stale", "runtime actual stream is fresh enough by age, but METAR/duplicate quality flags keep grade weak"
+        return "weak_runtime_source", "runtime source is still weak; require grade A/B before watch clearance"
     if lane == "advisory_conflict_validation":
         if "city_qc_stale_advisory_obs_fresh" in issues:
             return "advisory_qc_lag_obs_fresh", "obs is fresh; QC/advisory layer is lagging, so collect advisory-clean samples"
@@ -119,6 +128,12 @@ def next_action(cause: str, progress: Mapping[str, Any] | None) -> str:
         return f"keep advisory validation; needs {gap} more clean cycles and no settlement-bucket disagreement"
     if cause == "source_c_needs_evidence":
         return f"collect source-C closeout/evidence; needs {gap} more clean/evidence cycles before review"
+    if cause == "weak_runtime_grade":
+        return "repair source/runtime: lift runtime grade to A/B, remove weak_source_grade_D_live_block, then collect 3 clean cycles"
+    if cause == "runtime_source_conflict":
+        return "resolve source conflict against settlement actual; keep money blocked until conflict is advisory or gone"
+    if cause == "weak_runtime_source":
+        return "repair weak runtime source; require grade A/B and clean samples before watch clearance"
     return "normal monitoring"
 
 
@@ -183,6 +198,8 @@ def build_payload(
             "by_clearance_verdict": dict(by_verdict),
             "clear_to_watch_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "clear_to_watch"],
             "actual_stream_repair_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "actual_stream_stale"],
+            "weak_runtime_grade_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "weak_runtime_grade"],
+            "runtime_source_conflict_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "runtime_source_conflict"],
             "advisory_validation_icaos": [row.get("icao") for row in out_rows if str(row.get("root_cause")).startswith("advisory") or row.get("root_cause") == "nowcast_advisory_conflict"],
             "source_c_evidence_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "source_c_needs_evidence"],
         },
@@ -205,6 +222,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By root cause: `{s.get('by_root_cause')}`",
         f"- Clear to watch: `{s.get('clear_to_watch_icaos')}`",
         f"- Actual stream repair: `{s.get('actual_stream_repair_icaos')}`",
+        f"- Weak runtime grade: `{s.get('weak_runtime_grade_icaos')}`",
+        f"- Runtime source conflict: `{s.get('runtime_source_conflict_icaos')}`",
         f"- Advisory validation: `{s.get('advisory_validation_icaos')}`",
         f"- Source-C evidence: `{s.get('source_c_evidence_icaos')}`",
         "",

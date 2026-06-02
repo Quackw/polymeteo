@@ -175,6 +175,11 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     plan_rows = rows(read_json(QUALITY_PLAN_JSON))
 
     icaos = set(SOURCE_TAILS)
+    icaos.update(
+        icao
+        for icao in FOLLOWUP_TARGETS
+        if icao in progress_map or icao in work_map or icao in tail_map or icao in source_map
+    )
     icaos.update(icao for icao, row in progress_map.items() if row.get("repair_status") != "repair_ready_to_clear_to_watch")
     icaos.update(icao for icao, row in source_map.items() if row.get("repair_status") in {"still_blocked", "collecting_clean_samples"})
 

@@ -123,6 +123,16 @@ def test_source_tail_evidence_journal_exposes_focus_target_groups(tmp_path: Path
                     "consecutive_pass": 0,
                     "required_clean_samples": 6,
                 },
+                {
+                    "icao": "VILK",
+                    "city": "Lucknow",
+                    "repair_status": "repair_ready_to_clear_to_watch",
+                    "repair_lane": "advisory_conflict_validation",
+                    "sample_ok": True,
+                    "sample_blockers": [],
+                    "consecutive_pass": 6,
+                    "required_clean_samples": 6,
+                },
             ]
         },
     )
@@ -148,6 +158,8 @@ def test_source_tail_evidence_journal_exposes_focus_target_groups(tmp_path: Path
     assert repair_targets["KBKF"]["reason"] == "repair hold: hard_conflict_not_advisory"
     assert followup_targets["OPKC"]["status"] == "not_active_in_repair"
     assert followup_targets["SBGR"]["present_in_repair_board"] is True
+    assert followup_targets["VILK"]["status"] == "repair_ready_to_clear_to_watch"
+    assert followup_targets["VILK"]["clean_samples"] == "6/6"
 
 
 def test_source_tail_evidence_journal_writes_jsonl_snapshot(tmp_path: Path, monkeypatch) -> None:
