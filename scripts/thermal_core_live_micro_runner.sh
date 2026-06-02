@@ -230,6 +230,7 @@ while true; do
     run_py scripts/source_weak_grade_evidence_board.py
     run_py scripts/temperature_core_audit_board.py
     run_py scripts/heating_path_quality_board.py
+    run_py scripts/weather_variable_impact_board.py
     run_py scripts/thermal_core_remaining_blockers_audit.py
     run_py scripts/forecast_above_daymax_edge_audit.py
     run_py scripts/thermal_core_live_gap_audit.py
