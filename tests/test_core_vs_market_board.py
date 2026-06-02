@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts import core_vs_market_board as cvm
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def core_row(**overrides: object) -> dict:
+    row = {
+        "icao": "CYYZ",
+        "city": "Toronto",
+        "local_date": "2026-06-02",
+        "market_unit": "C",
+        "bucket_posture": "best_bucket_watch",
+        "best_bucket": 25,
+        "best_probability": 0.42,
+        "next_bucket": 26,
+        "next_bucket_probability": 0.18,
+        "probabilities": {"25": 0.42, "26": 0.18},
+        "core_confidence": "core_confidence_medium",
+        "heating_path": "accelerating",
+        "weather_trust_verdict": "supports_early_heating_path",
+        "probability_method": "fallback_forecast_bucket_normal",
+    }
+    row.update(overrides)
+    return row
+
+
+def quote_row(side: str, price: float, **overrides: object) -> dict:
+    row = {
+        "icao": "CYYZ",
+        "city": "Toronto",
+        "local_date": "2026-06-02",
+        "bucket_c": 25,
+        "market_unit": "C",
+        "side": side,
+        "price": price,
+        "active": True,
+        "closed": False,
+        "accepting_orders": True,
+        "timestamp_utc": "2026-06-02T12:00:00+00:00",
+    }
+    if side == "YES":
+        row["yes_price"] = price
+    else:
+        row["no_price"] = price
+    row.update(overrides)
+    return row
+
+
+def test_core_vs_market_marks_strong_weather_price_edge(tmp_path: Path) -> None:
+    core = tmp_path / "core.json"
+    quote = tmp_path / "quote.json"
+    write_json(core, {"rows": [core_row()]})
+    write_json(quote, {"rows": [quote_row("YES", 0.16), quote_row("NO", 0.84)]})
+
+    payload = cvm.build_payload(bucket_probability_json=core, quote_cache_json=quote)
+
+    best = next(row for row in payload["rows"] if row["target"] == "best")
+    assert best["market_verdict"] == "core_market_edge_strong_watch"
+    assert best["core_minus_yes_edge"] == 0.26
+    assert best["money_allowed_by_this_report"] is False
+
+
+def test_core_vs_market_keeps_blocked_core_as_context_only(tmp_path: Path) -> None:
+    core = tmp_path / "core.json"
+    quote = tmp_path / "quote.json"
+    write_json(core, {"rows": [core_row(bucket_posture="weather_context_only", core_confidence="core_blocked_late")]})
+    write_json(quote, {"rows": [quote_row("YES", 0.05), quote_row("NO", 0.95)]})
+
+    payload = cvm.build_payload(bucket_probability_json=core, quote_cache_json=quote)
+
+    best = next(row for row in payload["rows"] if row["target"] == "best")
+    assert best["market_verdict"] == "core_context_only"
+    assert "blocked_by_core:core_blocked_late" in best["notes"]
+
+
+def test_core_vs_market_reports_missing_quote(tmp_path: Path) -> None:
+    core = tmp_path / "core.json"
+    quote = tmp_path / "quote.json"
+    write_json(core, {"rows": [core_row()]})
+    write_json(quote, {"rows": []})
+
+    payload = cvm.build_payload(bucket_probability_json=core, quote_cache_json=quote)
+
+    assert payload["summary"]["missing_quote_rows"] == 2
+    assert {row["market_verdict"] for row in payload["rows"]} == {"missing_market_quote"}
