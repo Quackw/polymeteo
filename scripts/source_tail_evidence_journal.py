@@ -35,6 +35,8 @@ OUTPUT_CSV = ANALYSIS_DIR / "source_tail_evidence_board.csv"
 JOURNAL_JSONL = ANALYSIS_DIR / "source_tail_evidence_journal.jsonl"
 
 SOURCE_TAILS = {"KBKF", "KMIA", "RPLL", "SBGR", "FACT", "OEJN", "SAEZ"}
+SAMPLE_BUILD_TARGETS = {"KMIA", "SBGR", "VILK"}
+REPAIR_HOLD_TARGETS = {"OPKC", "FACT", "KBKF", "OEJN", "RPLL", "SAEZ"}
 
 
 def now_utc() -> str:
@@ -110,6 +112,24 @@ def evidence_lane(icao: str, progress: Mapping[str, Any], work: Mapping[str, Any
     return "collect_clean_samples", "collect clean samples until repair exit criteria pass"
 
 
+def sample_build_reason(row: Mapping[str, Any]) -> str:
+    remaining = safe_int(row.get("remaining_clean_samples"))
+    if row.get("sample_ok") is True:
+        return f"clean sample active; needs {remaining} more clean cycles"
+    blockers = ", ".join(as_list(row.get("sample_blockers"))) or "sample not clean yet"
+    return f"targeted sample build, but blocked by {blockers}"
+
+
+def repair_hold_reason(row: Mapping[str, Any]) -> str:
+    blockers = ", ".join(as_list(row.get("sample_blockers")))
+    issues = ", ".join(as_list(row.get("issues")))
+    if blockers:
+        return f"repair hold: {blockers}"
+    if issues:
+        return f"repair hold: {issues}"
+    return str(row.get("evidence_needed") or "repair hold: awaiting clean evidence")
+
+
 def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     progress_map = by_icao(read_json(PROGRESS_JSON))
     work_map = by_icao(read_json(WORKLIST_JSON))
@@ -174,6 +194,8 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     out_rows.sort(key=lambda row: (order.get(str(row.get("evidence_lane")), 9), str(row.get("priority") or "P9"), str(row.get("icao"))))
     by_lane = Counter(str(row.get("evidence_lane")) for row in out_rows)
     source_tail_rows = [row for row in out_rows if str(row.get("icao")) in SOURCE_TAILS]
+    sample_build_rows = [row for row in out_rows if str(row.get("icao")) in SAMPLE_BUILD_TARGETS]
+    repair_hold_rows = [row for row in out_rows if str(row.get("icao")) in REPAIR_HOLD_TARGETS]
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -188,6 +210,29 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             "still_blocked": sum(1 for row in out_rows if row.get("repair_status") == "still_blocked"),
             "ready_for_clear_review": sum(1 for row in out_rows if row.get("evidence_lane") == "ready_for_clear_review"),
             "remaining_source_tails": [row.get("icao") for row in source_tail_rows if row.get("evidence_lane") != "ready_for_clear_review"],
+            "sample_build_targets": [
+                {
+                    "icao": row.get("icao"),
+                    "city": row.get("city"),
+                    "status": row.get("repair_status"),
+                    "lane": row.get("evidence_lane"),
+                    "clean_samples": f"{row.get('consecutive_pass')}/{row.get('required_clean_samples')}",
+                    "remaining_clean_samples": row.get("remaining_clean_samples"),
+                    "reason": sample_build_reason(row),
+                }
+                for row in sample_build_rows
+            ],
+            "repair_hold_targets": [
+                {
+                    "icao": row.get("icao"),
+                    "city": row.get("city"),
+                    "status": row.get("repair_status"),
+                    "lane": row.get("evidence_lane"),
+                    "clean_samples": f"{row.get('consecutive_pass')}/{row.get('required_clean_samples')}",
+                    "reason": repair_hold_reason(row),
+                }
+                for row in repair_hold_rows
+            ],
             "top_collect_now": [
                 {
                     "icao": row.get("icao"),
@@ -246,6 +291,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Source tails: **{summary.get('source_tail_rows')}**",
         f"- By lane: `{summary.get('by_evidence_lane')}`",
         f"- Still blocked: **{summary.get('still_blocked')}**",
+        f"- Sample build targets: `{summary.get('sample_build_targets')}`",
+        f"- Repair hold targets: `{summary.get('repair_hold_targets')}`",
         "",
         "| Lane | ICAO | City | Status | Grade | Samples | Blockers | Evidence needed |",
         "|---|---:|---|---|---:|---:|---|---|",

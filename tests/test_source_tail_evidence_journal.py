@@ -92,6 +92,61 @@ def test_source_tail_evidence_journal_classifies_repair_lanes(tmp_path: Path, mo
     assert all(row["money_allowed_by_this_report"] is False for row in payload["rows"])
 
 
+def test_source_tail_evidence_journal_exposes_focus_target_groups(tmp_path: Path, monkeypatch) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    tail = tmp_path / "tail.json"
+    source = tmp_path / "source.json"
+    plan = tmp_path / "plan.json"
+
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "city": "Sao Paulo",
+                    "repair_status": "collecting_clean_samples",
+                    "repair_lane": "advisory_conflict_validation",
+                    "sample_ok": True,
+                    "sample_blockers": [],
+                    "consecutive_pass": 2,
+                    "required_clean_samples": 6,
+                },
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_status": "still_blocked",
+                    "repair_lane": "advisory_conflict_validation",
+                    "sample_ok": False,
+                    "sample_blockers": ["hard_conflict_not_advisory"],
+                    "consecutive_pass": 0,
+                    "required_clean_samples": 6,
+                },
+            ]
+        },
+    )
+    write_json(worklist, {"rows": []})
+    write_json(tail, {"rows": []})
+    write_json(source, {"rows": []})
+    write_json(plan, {"rows": []})
+
+    monkeypatch.setattr(stej, "PROGRESS_JSON", progress)
+    monkeypatch.setattr(stej, "WORKLIST_JSON", worklist)
+    monkeypatch.setattr(stej, "TAIL_JSON", tail)
+    monkeypatch.setattr(stej, "SOURCE_BOARD_JSON", source)
+    monkeypatch.setattr(stej, "QUALITY_PLAN_JSON", plan)
+
+    payload = stej.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+
+    sample_targets = {row["icao"]: row for row in payload["summary"]["sample_build_targets"]}
+    repair_targets = {row["icao"]: row for row in payload["summary"]["repair_hold_targets"]}
+
+    assert sample_targets["SBGR"]["remaining_clean_samples"] == 4
+    assert "needs 4 more clean cycles" in sample_targets["SBGR"]["reason"]
+    assert repair_targets["KBKF"]["reason"] == "repair hold: hard_conflict_not_advisory"
+
+
 def test_source_tail_evidence_journal_writes_jsonl_snapshot(tmp_path: Path, monkeypatch) -> None:
     output_json = tmp_path / "board.json"
     output_md = tmp_path / "board.md"
