@@ -256,6 +256,7 @@ while true; do
     run_py scripts/weather_core_signal_survival_board.py
     run_py scripts/weather_core_money_promotion_ladder.py
     run_py scripts/weather_core_forward_closeout_v2.py
+    run_py scripts/strategy_forward_monitor.py
     run_py scripts/signal_quality_execution_board.py
     run_py scripts/weather_core_manual_micro_package.py
     run_py scripts/city_money_readiness_board.py
