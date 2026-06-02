@@ -149,11 +149,10 @@ def build_payload(
 
     out_rows: list[dict[str, Any]] = []
     next_state: dict[str, Any] = {}
-    wanted = SOURCE_TARGETS | FORWARD_TARGETS
     for row in workbench_rows:
         icao = str(row.get("icao") or "").upper()
         layer = str(row.get("layer") or "")
-        if not ((layer == "source" and icao in SOURCE_TARGETS) or (layer == "signal" and icao in FORWARD_TARGETS)):
+        if not ((layer == "source" and icao) or (layer == "signal" and icao in FORWARD_TARGETS)):
             continue
         key = target_key(row)
         score = target_score(row)

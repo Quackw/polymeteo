@@ -127,3 +127,28 @@ def test_tracker_marks_forward_clean_target(tmp_path: Path) -> None:
     assert payload["summary"]["forward_clean_targets"] == ["RKSI"]
     row = next(row for row in payload["rows"] if row["icao"] == "RKSI" and row["layer"] == "signal")
     assert row["quality_score"] == 100
+
+
+def test_tracker_keeps_dynamic_source_rows_from_workbench(tmp_path: Path) -> None:
+    workbench = tmp_path / "workbench.json"
+    state = tmp_path / "state.json"
+    write_json(
+        workbench,
+        {
+            "rows": [
+                {
+                    "layer": "source",
+                    "icao": "OEJN",
+                    "city": "Jeddah",
+                    "work_action": "clear_sample_blockers",
+                    "blockers": ["hard_conflict_not_advisory"],
+                }
+            ]
+        },
+    )
+
+    payload = sftt.build_payload(workbench_json=workbench, state_json=state, generated_at_utc="2026-06-02T00:00:00+00:00")
+
+    assert ("source", "OEJN") in {(row["layer"], row["icao"]) for row in payload["rows"]}
+    row = next(row for row in payload["rows"] if row["icao"] == "OEJN" and row["layer"] == "source")
+    assert row["work_action"] == "clear_sample_blockers"

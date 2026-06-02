@@ -141,3 +141,27 @@ def test_runtime_worklist_allows_monitor_ok_for_clean_city(tmp_path: Path) -> No
     row = payload["rows"][0]
     assert row["repair_lane"] == "monitor_ok"
     assert payload["summary"]["monitor_ok"] == 1
+
+
+def test_runtime_worklist_drops_cleared_city_from_active_repair_rows(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    clearance = tmp_path / "clearance.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(response, {"rows": [{"icao": "OPKC", "status": "warning", "source_grade": "C", "fastest_obs_age_min": 2}]})
+    write_json(source, {"rows": [{"icao": "OPKC", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(clearance, {"rows": [{"icao": "OPKC", "clearance_verdict": "clear_to_watch"}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        clearance_json=clearance,
+        watch_icaos={"OPKC", "KBKF"},
+    )
+
+    assert [row["icao"] for row in payload["rows"]] == ["KBKF"]
+    assert payload["thresholds"]["cleared_to_watch_icaos"] == ["OPKC"]
+    assert payload["thresholds"]["active_repair_icaos"] == ["KBKF"]

@@ -33,6 +33,7 @@ SOURCE_PASSPORT_JSON = ANALYSIS_DIR / "source_passport_backfill.json"
 CITY_PASSPORT_JSON = ANALYSIS_DIR / "city_passport_matrix.json"
 HARD_SOURCE_JSON = ANALYSIS_DIR / "thermal_core_hard_source_drilldown.json"
 P0_JSON = ANALYSIS_DIR / "p0_source_settlement_repair_drilldown.json"
+CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_runtime_repair_worklist.md"
@@ -89,6 +90,16 @@ def split_flags(value: Any) -> set[str]:
 def hard_icaos(payload: Mapping[str, Any]) -> set[str]:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     return {str(item).upper() for item in summary.get("hard_source_icaos") or [] if item}
+
+
+def cleared_to_watch_icaos(payload: Mapping[str, Any]) -> set[str]:
+    cleared: set[str] = set()
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").upper()
+        verdict = str(row.get("clearance_verdict") or "")
+        if icao and verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}:
+            cleared.add(icao)
+    return cleared
 
 
 def repair_lane(source_response: Mapping[str, Any] | None, city_passport: Mapping[str, Any] | None, p0_row: Mapping[str, Any] | None) -> str:
@@ -240,6 +251,7 @@ def build_payload(
     city_passport_json: Path = CITY_PASSPORT_JSON,
     hard_source_json: Path = HARD_SOURCE_JSON,
     p0_json: Path = P0_JSON,
+    clearance_json: Path = CLEARANCE_JSON,
     watch_icaos: set[str] | None = None,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
@@ -248,7 +260,9 @@ def build_payload(
     city_passport = by_icao(read_json(city_passport_json))
     p0_rows = by_icao(read_json(p0_json))
     hard_set = hard_icaos(read_json(hard_source_json))
-    icaos = sorted(watch_icaos or WATCH_ICAOS)
+    cleared = cleared_to_watch_icaos(read_json(clearance_json))
+    requested_icaos = sorted(watch_icaos or WATCH_ICAOS)
+    icaos = [icao for icao in requested_icaos if icao not in cleared]
     out_rows = [
         build_row(
             icao,
@@ -273,7 +287,9 @@ def build_payload(
         "thresholds": {
             "good_obs_max_min": GOOD_OBS_MAX_MIN,
             "good_qc_max_min": GOOD_QC_MAX_MIN,
-            "watch_icaos": sorted(icaos),
+            "watch_icaos": sorted(requested_icaos),
+            "active_repair_icaos": sorted(icaos),
+            "cleared_to_watch_icaos": sorted(cleared & set(requested_icaos)),
         },
         "source_paths": {
             "source_response_json": str(source_response_json),
@@ -281,6 +297,7 @@ def build_payload(
             "city_passport_json": str(city_passport_json),
             "hard_source_json": str(hard_source_json),
             "p0_json": str(p0_json),
+            "clearance_json": str(clearance_json),
         },
     }
 
