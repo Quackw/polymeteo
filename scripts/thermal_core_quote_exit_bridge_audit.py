@@ -12,7 +12,7 @@ import csv
 import json
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence
 
@@ -80,6 +80,13 @@ def parse_dt(value: Any) -> Optional[datetime]:
     return parsed.astimezone(timezone.utc)
 
 
+def parse_date(value: Any) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
 def is_missing_quote(row: Mapping[str, Any]) -> bool:
     return str(row.get("exit_status") or "") in {"pending_quote_missing", "pending_timeout_quote_missing"}
 
@@ -93,6 +100,9 @@ def row_strategy(row: Mapping[str, Any], fallback: str) -> str:
 
 
 def row_age_class(row: Mapping[str, Any], generated_dt: datetime) -> str:
+    local_day = parse_date(row.get("local_date"))
+    if local_day is not None and local_day < generated_dt.date():
+        return "legacy"
     created = parse_dt(row.get("timestamp_utc"))
     if created is None:
         return "unknown_age"

@@ -125,8 +125,16 @@ def _quality_grade(
     stale_flags: Iterable[str],
     parse_flags: Iterable[str],
 ) -> str:
+    hard_conflict_flags = {
+        "wu_metar_divergence",
+        "pws_metar_divergence",
+        "taf_conflict",
+        "consensus_mixed",
+        "consensus_local_hotspot",
+        "consensus_local_cool_bias",
+    }
     penalty = 0
-    penalty += len(list(conflict_flags))
+    penalty += sum(1 for flag in conflict_flags if flag in hard_conflict_flags)
     penalty += len(list(parse_flags))
     if "stale_metar" in stale_flags:
         penalty += 2

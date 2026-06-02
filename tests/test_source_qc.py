@@ -100,6 +100,44 @@ class SourceQCTests(unittest.TestCase):
         self.assertNotIn("forecast_age_unknown", contract["stale_flags"])
         self.assertTrue(contract["verification_ready_flag"])
 
+    def test_advisory_weather_flags_do_not_degrade_clean_source_to_d(self):
+        contract = build_source_qc_contract(
+            cycle_utc="2026-06-01T18:35:00+00:00",
+            icao="OPKC",
+            state_row={
+                "metar_age_min": 5,
+                "forecast_full": {"hourly": {}},
+                "forecast_loaded_at": "2026-06-01T17:35:00+00:00",
+                "model_cycle_updated_at": "2026-06-01T18:20:00+00:00",
+                "model_maxes": {
+                    "gfs_seamless": 36.0,
+                    "ecmwf_ifs025": 37.0,
+                    "icon_seamless": 38.0,
+                },
+            },
+            metar={
+                "source": "NOAA txt",
+                "raw": "OPKC 011830Z 26018KT 9999 SCT030 30/25 Q1005",
+                "temp_c": 30.0,
+                "dewpoint_c": 25.0,
+                "wind_dir": "260",
+                "wind_kt": 18,
+            },
+            taf_raw="TAF OPKC 011700Z 0118/0218 26015KT 9999 SCT030",
+            taf_parsed={"_meta": {"parse_ok": True}},
+            nowcast_info={"status": "medium"},
+            temperature_contract={
+                "closeout_mode": True,
+                "conflict_flags": ["forecast_above_daymax_after_peak"],
+            },
+            now_utc=datetime(2026, 6, 1, 18, 35, tzinfo=timezone.utc),
+        )
+
+        self.assertIn("nowcast_conflict", contract["source_conflict_flags"])
+        self.assertIn("forecast_above_daymax_after_peak", contract["source_conflict_flags"])
+        self.assertIn("closeout_mode", contract["source_conflict_flags"])
+        self.assertNotEqual(contract["source_quality_grade"], "D")
+
     def test_reliability_profile_aggregates_verification_counters(self):
         counters = {}
         counters = update_verification_counters(

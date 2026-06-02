@@ -208,6 +208,64 @@ def test_live_pool_keeps_yes_lag_shadow_until_exit_proof(tmp_path: Path) -> None
     assert payload["summary"]["shadow_only"] == 1
 
 
+def test_live_pool_blocks_upper_no_missing_price_without_crashing(tmp_path: Path) -> None:
+    passport = tmp_path / "passport.json"
+    upgrade = tmp_path / "upgrade.json"
+    registry = tmp_path / "registry.json"
+    corridor = tmp_path / "corridor.json"
+    write_json(
+        passport,
+        {
+            "rows": [
+                {
+                    "icao": "KHOU",
+                    "city": "Houston",
+                    "rating": "B",
+                    "readiness": "shadow_candidate",
+                    "source_grade": "B",
+                    "source_status": "ok",
+                    "topology_status": "child_market_open",
+                    "actual_bucket_scanned": True,
+                    "hub_quote_rows": 20,
+                    "hub_accepting_rows": 20,
+                    "router_strategy": "post_peak_upper_NO",
+                    "router_side": "NO",
+                }
+            ]
+        },
+    )
+    write_json(upgrade, {"rows": []})
+    write_json(registry, {"rows": [{"strategy": "post_peak_upper_NO", "status": "shadow"}]})
+    write_json(
+        corridor,
+        {
+            "rows": [
+                {
+                    "icao": "KHOU",
+                    "label": "post_peak_upper_NO",
+                    "side": "NO",
+                    "corridor_gate": "ready_manual_only",
+                    "token_bridge_status": "quote_tokens_present",
+                    "quote_review_eligible": True,
+                    "model_spread_c": 1.5,
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        passport_json=passport,
+        upgrade_json=upgrade,
+        strategy_registry_json=registry,
+        upper_no_corridor_json=corridor,
+    )
+
+    row = payload["rows"][0]
+    assert row["permission"] == "blocked"
+    assert row["live_tier"] == "none"
+    assert "missing_entry_price" in row["blockers"]
+
+
 def test_live_pool_filters_to_active_market_cities(tmp_path: Path) -> None:
     passport = tmp_path / "passport.json"
     upgrade = tmp_path / "upgrade.json"

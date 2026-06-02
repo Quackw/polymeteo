@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Focused drilldown for the remaining runtime-source tails.
+
+The broad city layer is clean. This report keeps the remaining tail work
+small and explicit:
+
+- SBGR stale/weak actual stream
+- advisory conflicts such as KMIA/RPLL/SAEZ
+- source-C evidence cities such as FACT/OEJN
+
+Read-only: no live flags, no limits, no orders.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+SOURCE_RESPONSE_JSON = ANALYSIS_DIR / "source_response_integrity_audit.json"
+WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
+PROGRESS_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
+CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
+CITY_BOARD_JSON = ANALYSIS_DIR / "city_topic_closure_board.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
+OUTPUT_MD = ANALYSIS_DIR / "source_runtime_tail_drilldown.md"
+OUTPUT_CSV = ANALYSIS_DIR / "source_runtime_tail_drilldown.csv"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    data = payload.get("rows")
+    return [row for row in data if isinstance(row, Mapping)] if isinstance(data, list) else []
+
+
+def norm_icao(row: Mapping[str, Any]) -> str:
+    return str(row.get("icao") or row.get("ICAO") or "").strip().upper()
+
+
+def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = norm_icao(row)
+        if icao:
+            out[icao] = row
+    return out
+
+
+def split_flags(value: Any) -> set[str]:
+    if isinstance(value, list):
+        return {str(item) for item in value if str(item)}
+    return {item for item in str(value or "").replace(";", "|").split("|") if item}
+
+
+def safe_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(float(str(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | None, progress: Mapping[str, Any] | None) -> tuple[str, str]:
+    lane = str((worklist or progress or {}).get("repair_lane") or "")
+    issues = split_flags((source or {}).get("issues") or (worklist or {}).get("issues"))
+    if lane == "stale_actual_repair":
+        if "stale_metar" in split_flags((source or {}).get("source_flags")) or "shadow_source_repair_obs_signal_stale_over_45m" in issues:
+            return "actual_stream_stale", "settlement mapping is fine, but live actual/METAR stream is stale or duplicated"
+        return "actual_stream_repair", "actual stream must become fresh for several cycles"
+    if lane == "advisory_conflict_validation":
+        if "city_qc_stale_advisory_obs_fresh" in issues:
+            return "advisory_qc_lag_obs_fresh", "obs is fresh; QC/advisory layer is lagging, so collect advisory-clean samples"
+        if "nowcast_conflict_advisory" in issues:
+            return "nowcast_advisory_conflict", "fresh obs conflicts with nowcast/model; validate it stays advisory only"
+        return "advisory_validation", "validate advisory does not change settlement bucket"
+    if lane == "source_c_evidence_upgrade":
+        return "source_c_needs_evidence", "source is usable for watch, but needs closeout/evidence before money"
+    return "monitor", "no active runtime tail"
+
+
+def progress_gap(progress: Mapping[str, Any] | None) -> int:
+    if not progress:
+        return 0
+    return max(0, safe_int(progress.get("required_clean_samples")) - safe_int(progress.get("consecutive_pass")))
+
+
+def next_action(cause: str, progress: Mapping[str, Any] | None) -> str:
+    gap = progress_gap(progress)
+    if cause == "actual_stream_stale":
+        return "repair actual feed: fresh METAR/WU actual <20m, runtime grade A/B, then collect 3 clean cycles"
+    if cause == "advisory_qc_lag_obs_fresh":
+        return f"allow advisory-clean sampling; needs {gap} more clean cycles before watch clearance"
+    if cause == "nowcast_advisory_conflict":
+        return f"keep advisory validation; needs {gap} more clean cycles and no settlement-bucket disagreement"
+    if cause == "source_c_needs_evidence":
+        return f"collect source-C closeout/evidence; needs {gap} more clean/evidence cycles before review"
+    return "normal monitoring"
+
+
+def build_payload(
+    *,
+    source_response_json: Path = SOURCE_RESPONSE_JSON,
+    worklist_json: Path = WORKLIST_JSON,
+    progress_json: Path = PROGRESS_JSON,
+    clearance_json: Path = CLEARANCE_JSON,
+    city_board_json: Path = CITY_BOARD_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    source_map = by_icao(read_json(source_response_json))
+    worklist_map = by_icao(read_json(worklist_json))
+    progress_map = by_icao(read_json(progress_json))
+    clearance_map = by_icao(read_json(clearance_json))
+    city_map = by_icao(read_json(city_board_json))
+    icaos = sorted(set(worklist_map) | set(progress_map) | set(clearance_map))
+    out_rows: list[dict[str, Any]] = []
+    for icao in icaos:
+        source = source_map.get(icao)
+        worklist = worklist_map.get(icao)
+        progress = progress_map.get(icao)
+        clearance = clearance_map.get(icao)
+        city = city_map.get(icao)
+        cause, explanation = root_cause(source, worklist, progress)
+        verdict = str((clearance or {}).get("clearance_verdict") or "")
+        out_rows.append(
+            {
+                "icao": icao,
+                "city": (city or worklist or source or {}).get("city"),
+                "repair_lane": (worklist or progress or {}).get("repair_lane"),
+                "root_cause": cause,
+                "explanation": explanation,
+                "clearance_verdict": verdict,
+                "repair_status": (progress or {}).get("repair_status"),
+                "consecutive_pass": (progress or {}).get("consecutive_pass"),
+                "required_clean_samples": (progress or {}).get("required_clean_samples"),
+                "remaining_clean_samples": progress_gap(progress),
+                "runtime_source_grade": (worklist or source or {}).get("runtime_source_grade") or (source or {}).get("source_grade"),
+                "fastest_obs_age_min": (worklist or source or {}).get("fastest_obs_age_min"),
+                "city_qc_age_min": (worklist or source or {}).get("city_qc_age_min"),
+                "source_flags": (source or {}).get("source_flags"),
+                "issues": sorted(split_flags((source or {}).get("issues") or (worklist or {}).get("issues"))),
+                "money_allowed_by_this_report": False,
+                "next_action": next_action(cause, progress),
+            }
+        )
+    out_rows.sort(key=lambda row: (str(row.get("clearance_verdict") != "clear_to_watch"), str(row.get("root_cause")), str(row.get("icao"))))
+    by_cause = Counter(str(row.get("root_cause")) for row in out_rows)
+    by_verdict = Counter(str(row.get("clearance_verdict")) for row in out_rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "source_runtime_tail_drilldown",
+        "read_only": True,
+        "real_orders_sent": 0,
+        "live_flags_changed": False,
+        "summary": {
+            "rows": len(out_rows),
+            "by_root_cause": dict(by_cause),
+            "by_clearance_verdict": dict(by_verdict),
+            "clear_to_watch_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "clear_to_watch"],
+            "actual_stream_repair_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "actual_stream_stale"],
+            "advisory_validation_icaos": [row.get("icao") for row in out_rows if str(row.get("root_cause")).startswith("advisory") or row.get("root_cause") == "nowcast_advisory_conflict"],
+            "source_c_evidence_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "source_c_needs_evidence"],
+        },
+        "rows": out_rows,
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    s = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Source Runtime Tail Drilldown",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only runtime tail drilldown**. No orders, no live flags, no risk-limit changes.",
+        "",
+        "## Summary",
+        "",
+        f"- Rows: **{s.get('rows')}**",
+        f"- By root cause: `{s.get('by_root_cause')}`",
+        f"- Clear to watch: `{s.get('clear_to_watch_icaos')}`",
+        f"- Actual stream repair: `{s.get('actual_stream_repair_icaos')}`",
+        f"- Advisory validation: `{s.get('advisory_validation_icaos')}`",
+        f"- Source-C evidence: `{s.get('source_c_evidence_icaos')}`",
+        "",
+        "| ICAO | City | Cause | Verdict | Samples left | Runtime | Obs age | QC age | Next action |",
+        "|---:|---|---|---|---:|---:|---:|---:|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| `{icao}` | {city} | {cause} | {verdict} | {left} | {grade} | {obs} | {qc} | {action} |".format(
+                icao=row.get("icao"),
+                city=row.get("city"),
+                cause=row.get("root_cause"),
+                verdict=row.get("clearance_verdict"),
+                left=row.get("remaining_clean_samples"),
+                grade=row.get("runtime_source_grade"),
+                obs=row.get("fastest_obs_age_min"),
+                qc=row.get("city_qc_age_min"),
+                action=row.get("next_action"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def write_csv(payload: Mapping[str, Any], path: Path) -> None:
+    fields = [
+        "icao",
+        "city",
+        "repair_lane",
+        "root_cause",
+        "clearance_verdict",
+        "repair_status",
+        "consecutive_pass",
+        "required_clean_samples",
+        "remaining_clean_samples",
+        "runtime_source_grade",
+        "fastest_obs_age_min",
+        "city_qc_age_min",
+        "source_flags",
+        "next_action",
+        "issues",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in payload.get("rows") or []:
+            if isinstance(row, Mapping):
+                writer.writerow({field: row.get(field) if field != "issues" else ";".join(row.get("issues") or []) for field in fields})
+
+
+def run_source_runtime_tail_drilldown(
+    *,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> dict[str, Any]:
+    payload = build_payload()
+    output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(payload, output_csv)
+    return payload
+
+
+def main() -> int:
+    payload = run_source_runtime_tail_drilldown()
+    s = payload["summary"]
+    print(
+        "source_runtime_tail_drilldown "
+        f"rows={s['rows']} causes={s['by_root_cause']} clear={s['clear_to_watch_icaos']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

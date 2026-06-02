@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Review runtime-source repair progress before clearing cities to watch.
+
+This is the human/operator review layer between "clean samples collected" and
+"city can leave the repair queue". It is intentionally conservative and
+read-only: it does not mutate passports, live flags, limits, or orders.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+PROGRESS_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
+WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
+CITY_BOARD_JSON = ANALYSIS_DIR / "city_topic_closure_board.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
+OUTPUT_MD = ANALYSIS_DIR / "source_runtime_repair_clearance_review.md"
+OUTPUT_CSV = ANALYSIS_DIR / "source_runtime_repair_clearance_review.csv"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    data = payload.get("rows")
+    return [row for row in data if isinstance(row, Mapping)] if isinstance(data, list) else []
+
+
+def norm_icao(row: Mapping[str, Any]) -> str:
+    return str(row.get("icao") or row.get("ICAO") or "").strip().upper()
+
+
+def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = norm_icao(row)
+        if icao:
+            out[icao] = row
+    return out
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "n/a", "—"):
+        return default
+    try:
+        return float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+
+
+def verdict_for(progress: Mapping[str, Any], worklist: Mapping[str, Any] | None) -> tuple[str, list[str], str]:
+    status = str(progress.get("repair_status") or "")
+    lane = str(progress.get("repair_lane") or "")
+    blockers = list(progress.get("sample_blockers") or [])
+    obs_age = safe_float(progress.get("fastest_obs_age_min"))
+    runtime_grade = str(progress.get("runtime_source_grade") or "").upper()
+    if status == "still_blocked":
+        return "hold_repair", blockers or ["repair_sample_not_clean"], "repair source/runtime before clearing"
+    if status == "collecting_clean_samples":
+        return "continue_sampling", [], "keep collecting clean samples until required threshold"
+    if status == "evidence_ready_for_review":
+        return "clear_to_watch_with_evidence_note", [], "move to normal watch; keep source-C/evidence note before money"
+    if status != "repair_ready_to_clear_to_watch":
+        return "continue_sampling", [], "unknown progress state; keep sampling"
+    if obs_age is None or obs_age >= 20:
+        return "hold_repair", ["runtime_not_fresh_at_review"], "freshness slipped during clearance review"
+    if lane in {"stale_actual_repair", "weak_runtime_source_repair"} and runtime_grade not in {"A", "B"}:
+        return "hold_repair", ["runtime_grade_not_AB_at_review"], "runtime grade must be A/B before clearing source repair"
+    if worklist and worklist.get("hard_source_live_blocked") is True:
+        return "hold_repair", ["hard_source_live_blocked_at_review"], "hard-source block reappeared"
+    return "clear_to_watch", [], "move from repair queue to normal watch/shadow review"
+
+
+def build_payload(
+    *,
+    progress_json: Path = PROGRESS_JSON,
+    worklist_json: Path = WORKLIST_JSON,
+    city_board_json: Path = CITY_BOARD_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    progress = read_json(progress_json)
+    worklist_map = by_icao(read_json(worklist_json))
+    city_board = read_json(city_board_json)
+    city_map = by_icao(city_board)
+    out_rows: list[dict[str, Any]] = []
+    for row in rows(progress):
+        icao = norm_icao(row)
+        if not icao:
+            continue
+        worklist_row = worklist_map.get(icao)
+        verdict, blockers, action = verdict_for(row, worklist_row)
+        city_row = city_map.get(icao, {})
+        out_rows.append(
+            {
+                "icao": icao,
+                "city": row.get("city") or (worklist_row or {}).get("city") or city_row.get("city"),
+                "repair_lane": row.get("repair_lane"),
+                "repair_status": row.get("repair_status"),
+                "clearance_verdict": verdict,
+                "clearance_blockers": blockers,
+                "consecutive_pass": row.get("consecutive_pass"),
+                "required_clean_samples": row.get("required_clean_samples"),
+                "runtime_source_grade": row.get("runtime_source_grade"),
+                "fastest_obs_age_min": row.get("fastest_obs_age_min"),
+                "city_phase": city_row.get("phase"),
+                "next_action": action,
+                "money_allowed_by_this_report": False,
+            }
+        )
+    order = {"clear_to_watch": 0, "clear_to_watch_with_evidence_note": 1, "hold_repair": 2, "continue_sampling": 3}
+    out_rows.sort(key=lambda item: (order.get(str(item.get("clearance_verdict")), 9), str(item.get("icao"))))
+    by_verdict = Counter(str(row.get("clearance_verdict")) for row in out_rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "source_runtime_repair_clearance_review",
+        "read_only": True,
+        "real_orders_sent": 0,
+        "live_flags_changed": False,
+        "summary": {
+            "rows": len(out_rows),
+            "by_clearance_verdict": dict(by_verdict),
+            "clear_to_watch_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "clear_to_watch"],
+            "clear_to_watch_with_evidence_note_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "clear_to_watch_with_evidence_note"],
+            "hold_repair_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "hold_repair"],
+            "continue_sampling_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "continue_sampling"],
+        },
+        "rows": out_rows,
+        "source_paths": {
+            "progress_json": str(progress_json),
+            "worklist_json": str(worklist_json),
+            "city_board_json": str(city_board_json),
+        },
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    s = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Source Runtime Repair Clearance Review",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only clearance review**. No orders, no live flags, no risk-limit changes.",
+        "",
+        "## Summary",
+        "",
+        f"- Rows: **{s.get('rows')}**",
+        f"- By verdict: `{s.get('by_clearance_verdict')}`",
+        f"- Clear to watch: `{s.get('clear_to_watch_icaos')}`",
+        f"- Hold repair: `{s.get('hold_repair_icaos')}`",
+        "",
+        "| ICAO | City | Lane | Status | Verdict | Clean samples | Runtime | Obs age | Next action |",
+        "|---:|---|---|---|---|---:|---:|---:|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| `{icao}` | {city} | {lane} | {status} | {verdict} | {passed}/{required} | {runtime} | {obs} | {action} |".format(
+                icao=row.get("icao"),
+                city=row.get("city"),
+                lane=row.get("repair_lane"),
+                status=row.get("repair_status"),
+                verdict=row.get("clearance_verdict"),
+                passed=row.get("consecutive_pass"),
+                required=row.get("required_clean_samples"),
+                runtime=row.get("runtime_source_grade"),
+                obs=row.get("fastest_obs_age_min"),
+                action=row.get("next_action"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def write_csv(payload: Mapping[str, Any], path: Path) -> None:
+    fields = [
+        "icao",
+        "city",
+        "repair_lane",
+        "repair_status",
+        "clearance_verdict",
+        "clearance_blockers",
+        "consecutive_pass",
+        "required_clean_samples",
+        "runtime_source_grade",
+        "fastest_obs_age_min",
+        "city_phase",
+        "next_action",
+        "money_allowed_by_this_report",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in payload.get("rows") or []:
+            if isinstance(row, Mapping):
+                writer.writerow({field: row.get(field) if field != "clearance_blockers" else ";".join(row.get("clearance_blockers") or []) for field in fields})
+
+
+def run_source_runtime_repair_clearance_review(
+    *,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> dict[str, Any]:
+    payload = build_payload()
+    output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(payload, output_csv)
+    return payload
+
+
+def main() -> int:
+    payload = run_source_runtime_repair_clearance_review()
+    s = payload["summary"]
+    print(
+        "source_runtime_repair_clearance_review "
+        f"rows={s['rows']} verdicts={s['by_clearance_verdict']} clear={s['clear_to_watch_icaos']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

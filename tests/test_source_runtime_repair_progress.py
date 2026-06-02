@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.source_runtime_repair_progress import build_payload
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def test_progress_tracks_clean_advisory_samples(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "city": "Miami",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "B",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 5,
+                    "city_qc_age_min": 10,
+                    "hard_source_live_blocked": False,
+                    "issues": ["nowcast_conflict_advisory"],
+                    "next_action": "validate advisory",
+                }
+            ]
+        },
+    )
+    write_json(state, {"by_icao": {"KMIA": {"repair_lane": "advisory_conflict_validation", "consecutive_pass": 2, "consecutive_fail": 0}}})
+
+    payload = build_payload(worklist_json=worklist, state_json=state, generated_at_utc="2026-06-01T00:00:00+00:00")
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["consecutive_pass"] == 3
+    assert row["repair_status"] == "collecting_clean_samples"
+    assert payload["summary"]["collecting_clean_samples_icaos"] == ["KMIA"]
+
+
+def test_progress_allows_advisory_stale_qc_when_obs_is_fresh(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "RPLL",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "B",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 2,
+                    "city_qc_age_min": 58,
+                    "hard_source_live_blocked": False,
+                    "issues": ["city_qc_stale_advisory_obs_fresh", "nowcast_conflict_advisory"],
+                }
+            ]
+        },
+    )
+    write_json(state, {"by_icao": {"RPLL": {"repair_lane": "advisory_conflict_validation", "consecutive_pass": 0, "consecutive_fail": 4}}})
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["sample_blockers"] == []
+
+
+def test_progress_allows_source_c_evidence_stale_qc_when_obs_is_fresh(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "repair_lane": "source_c_evidence_upgrade",
+                    "runtime_source_grade": "C",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "hard_source_live_blocked": False,
+                    "fastest_obs_age_min": 5,
+                    "city_qc_age_min": 70,
+                    "issues": ["city_qc_stale_advisory_obs_fresh", "closeout_mode_active"],
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(worklist_json=worklist, state_json=state, generated_at_utc="2026-06-01T00:00:00+00:00")
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["repair_status"] == "collecting_clean_samples"
+    assert row["sample_blockers"] == []
+    assert row["consecutive_pass"] == 1
+    assert row["repair_status"] == "collecting_clean_samples"
+
+
+def test_progress_marks_advisory_ready_after_required_samples(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "SAEZ",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "B",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 1,
+                    "city_qc_age_min": 12,
+                    "hard_source_live_blocked": False,
+                    "issues": ["nowcast_conflict_advisory"],
+                }
+            ]
+        },
+    )
+    write_json(state, {"by_icao": {"SAEZ": {"repair_lane": "advisory_conflict_validation", "consecutive_pass": 5, "consecutive_fail": 0}}})
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["consecutive_pass"] == 6
+    assert row["repair_status"] == "repair_ready_to_clear_to_watch"
+    assert payload["summary"]["ready_for_review_icaos"] == ["SAEZ"]
+
+
+def test_progress_uses_sensitivity_audit_for_advisory_source_conflict(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    source_conflict = tmp_path / "source_conflict.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "B",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 1,
+                    "city_qc_age_min": 10,
+                    "hard_source_live_blocked": False,
+                    "issues": ["source_conflict"],
+                    "next_action": "validate advisory conflict",
+                }
+            ]
+        },
+    )
+    write_json(source_conflict, {"rows": [{"icao": "FACT", "classification": "advisory_taf_mapping_conflict"}]})
+
+    payload = build_payload(worklist_json=worklist, state_json=state, source_conflict_json=source_conflict)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["sample_blockers"] == []
+    assert row["repair_status"] == "collecting_clean_samples"
+
+
+def test_progress_keeps_hard_source_conflict_blocked(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    source_conflict = tmp_path / "source_conflict.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P0",
+                    "runtime_source_grade": "B",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 1,
+                    "city_qc_age_min": 10,
+                    "hard_source_live_blocked": False,
+                    "issues": ["source_conflict"],
+                    "next_action": "repair hard conflict",
+                }
+            ]
+        },
+    )
+    write_json(source_conflict, {"rows": [{"icao": "KBKF", "classification": "hard_source_conflict"}]})
+
+    payload = build_payload(worklist_json=worklist, state_json=state, source_conflict_json=source_conflict)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is False
+    assert "hard_conflict_not_advisory" in row["sample_blockers"]
+    assert row["repair_status"] == "still_blocked"
+
+
+def test_progress_keeps_stale_actual_blocked(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "repair_lane": "stale_actual_repair",
+                    "runtime_source_grade": "D",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 1400,
+                    "city_qc_age_min": 20,
+                    "hard_source_live_blocked": False,
+                    "issues": ["shadow_source_repair_obs_signal_stale_over_45m", "shadow_source_repair_weak_source_grade_D"],
+                }
+            ]
+        },
+    )
+    write_json(state, {"by_icao": {"SBGR": {"repair_lane": "stale_actual_repair", "consecutive_pass": 2, "consecutive_fail": 1}}})
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is False
+    assert row["consecutive_pass"] == 0
+    assert row["consecutive_fail"] == 2
+    assert "runtime_not_fresh_enough" in row["sample_blockers"]
+    assert row["repair_status"] == "still_blocked"

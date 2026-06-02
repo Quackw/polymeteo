@@ -78,6 +78,16 @@ def active_icaos_from_passport(payload: Any) -> set[str]:
     return active
 
 
+def settlement_mapping_ok(row: Mapping[str, Any] | None) -> bool:
+    if not row:
+        return False
+    return (
+        row.get("source_grade") in {"A", "B"}
+        and row.get("source_status") == "contract_ok"
+        and row.get("settlement_match_status") in {"match", "", None}
+    )
+
+
 def fact_and_market_clean(source_row: Mapping[str, Any], thermal_row: Mapping[str, Any]) -> bool:
     actual_bucket = source_row.get("actual_bucket") or thermal_row.get("actual_bucket")
     actual_scanned = source_row.get("actual_bucket_scanned")
@@ -182,6 +192,7 @@ def build_payload(
     source_thermal = read_json(source_thermal_json, {})
     source_passport = read_json(source_passport_json, {})
     active_icaos = active_icaos_from_passport(source_passport)
+    passport_by_icao = by_icao(source_passport)
 
     source_by_icao = by_icao(source_response)
     grade_by_icao = by_icao(source_grade)
@@ -196,12 +207,16 @@ def build_payload(
         hard_conflicts.append(row)
 
     out_rows: list[dict[str, Any]] = []
+    settlement_downgraded: list[str] = []
     for conflict in hard_conflicts:
         icao = str(conflict.get("icao") or "").upper()
         source_row = source_by_icao.get(icao, {})
         grade_row = grade_by_icao.get(icao, {})
         thermal_row = thermal_by_icao.get(icao, {})
         blockers = sorted(set(split_flags(conflict.get("blockers")) + split_flags(grade_row.get("blockers"))))
+        if settlement_mapping_ok(passport_by_icao.get(icao)):
+            settlement_downgraded.append(icao)
+            continue
         lane, priority, clearance_rule = repair_lane(blockers, source_row, thermal_row)
         out_rows.append(
             {
@@ -257,6 +272,7 @@ def build_payload(
         "summary": {
             "hard_source_city_count": len(out_rows),
             "hard_source_icaos": [row["icao"] for row in out_rows],
+            "settlement_downgraded_to_watch_icaos": settlement_downgraded,
             "blocker_counts": dict(blocker_counts),
             "repair_lane_counts": dict(repair_lane_counts),
             "repair_priority_counts": dict(repair_priority_counts),

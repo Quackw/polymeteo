@@ -27,6 +27,7 @@ from project_paths import BASE_DIR  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 LADDER_JSON = ANALYSIS_DIR / "weather_core_money_promotion_ladder.json"
 PRE_HELICOPTER_JSON = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.json"
+PRE_SIGNAL_JOURNAL_JSON = ANALYSIS_DIR / "weather_core_pre_signal_evidence_journal.json"
 OUTPUT_JSON = ANALYSIS_DIR / "weather_core_forward_closeout_v2.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_core_forward_closeout_v2.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_core_forward_closeout_v2.csv"
@@ -84,6 +85,22 @@ def pre_lookup(payload: Mapping[str, Any]) -> dict[tuple[str, str, str], Mapping
     return out
 
 
+def proven_pre_signal_lookup(payload: Mapping[str, Any]) -> dict[tuple[str, str, str], Mapping[str, Any]]:
+    out: dict[tuple[str, str, str], Mapping[str, Any]] = {}
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("outcome") or "") != "proven_pre_helicopter":
+            continue
+        key = pair_key(row)
+        current = out.get(key)
+        current_move = safe_float((current or {}).get("move_from_entry_to_max"), 0.0) or 0.0
+        row_move = safe_float(row.get("move_from_entry_to_max"), 0.0) or 0.0
+        if current is None or row_move > current_move:
+            out[key] = row
+    return out
+
+
 def classify_forward(row: Mapping[str, Any], pre: Mapping[str, Any] | None) -> tuple[str, list[str], str]:
     blockers = list(row.get("evidence_blockers") or [])
     if blockers:
@@ -128,15 +145,46 @@ def build_row(row: Mapping[str, Any], pre: Mapping[str, Any] | None) -> dict[str
     }
 
 
+def build_evidence_row(row: Mapping[str, Any], ladder_row: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    ladder_blockers = list((ladder_row or {}).get("blockers") or (ladder_row or {}).get("evidence_blockers") or [])
+    return {
+        "status": "forward_clean_evidence",
+        "next_action": "counts for signal quality; money still requires ladder/source/price gates",
+        "icao": row.get("icao"),
+        "city": row.get("city") or (ladder_row or {}).get("city"),
+        "strategy": row.get("strategy"),
+        "side": row.get("side"),
+        "bucket": row.get("bucket_c") or (ladder_row or {}).get("sample_bucket_c"),
+        "ladder": (ladder_row or {}).get("ladder") or "signal_evidence_only",
+        "score": row.get("score") or (ladder_row or {}).get("score"),
+        "best_entry": row.get("entry_price_used") or row.get("entry_price") or (ladder_row or {}).get("best_entry"),
+        "paper_pnl_usd": (ladder_row or {}).get("paper_pnl_usd"),
+        "source_grade": row.get("source_grade") or (ladder_row or {}).get("source_grade"),
+        "pre_verdict": row.get("verdict"),
+        "pre_priority": row.get("priority"),
+        "pre_score": row.get("score"),
+        "pre_price": row.get("entry_price_used") or row.get("entry_price"),
+        "pre_recent_move": row.get("recent_move"),
+        "pre_quote_age_minutes": row.get("quote_age_minutes"),
+        "pre_max_future_price": row.get("max_future_price"),
+        "pre_move_from_entry_to_max": row.get("move_from_entry_to_max"),
+        "proved_before_move": row.get("proved_before_move"),
+        "blockers": ladder_blockers,
+    }
+
+
 def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     by_status = Counter(str(row.get("status")) for row in rows)
     by_strategy = Counter(str(row.get("strategy")) for row in rows)
     by_blocker = Counter(blocker for row in rows for blocker in row.get("blockers") or [])
     clean = [row for row in rows if row.get("status") == "forward_clean"]
+    evidence_clean = [row for row in rows if row.get("status") == "forward_clean_evidence"]
     late = [row for row in rows if row.get("status") == "late_after_fact"]
     return {
         "rows": len(rows),
         "forward_clean": len(clean),
+        "forward_clean_evidence": len(evidence_clean),
+        "forward_quality_total": len(clean) + len(evidence_clean),
         "late_after_fact": len(late),
         "missing_forward_signal": by_status.get("missing_forward_signal", 0),
         "evidence_blocked": by_status.get("evidence_blocked", 0),
@@ -153,6 +201,19 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "pre_price": row.get("pre_price"),
             }
             for row in sorted(clean, key=lambda item: -(safe_int(item.get("score"))))[:5]
+        ],
+        "top_forward_clean_evidence": [
+            {
+                "icao": row.get("icao"),
+                "strategy": row.get("strategy"),
+                "side": row.get("side"),
+                "bucket": row.get("bucket"),
+                "entry": row.get("best_entry"),
+                "max": row.get("pre_max_future_price"),
+                "move": row.get("pre_move_from_entry_to_max"),
+                "ladder": row.get("ladder"),
+            }
+            for row in sorted(evidence_clean, key=lambda item: -(safe_float(item.get("pre_move_from_entry_to_max"), 0.0) or 0.0))[:5]
         ],
         "top_late_after_fact": [
             {
@@ -171,19 +232,36 @@ def build_payload(
     *,
     ladder_json: Path = LADDER_JSON,
     pre_helicopter_json: Path = PRE_HELICOPTER_JSON,
+    pre_signal_journal_json: Path = PRE_SIGNAL_JOURNAL_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     ladder = read_json(ladder_json)
     pre_by_pair = pre_lookup(read_json(pre_helicopter_json))
+    proven_by_pair = proven_pre_signal_lookup(read_json(pre_signal_journal_json))
     selected_ladders = {"manual_micro_ready", "auto_micro_ready", "paper_live_rehearsal"}
+    ladder_by_pair: dict[tuple[str, str, str], Mapping[str, Any]] = {}
     rows = []
     for row in ladder.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
+        ladder_by_pair[pair_key(row)] = row
         if str(row.get("ladder") or "") not in selected_ladders:
             continue
         rows.append(build_row(row, pre_by_pair.get(pair_key(row))))
-    rows.sort(key=lambda row: (row.get("status") != "forward_clean", row.get("status") != "late_after_fact", -(safe_int(row.get("score"))), str(row.get("icao"))))
+    existing_keys = {pair_key(row) for row in rows}
+    for key, row in proven_by_pair.items():
+        if key in existing_keys:
+            continue
+        rows.append(build_evidence_row(row, ladder_by_pair.get(key)))
+    rows.sort(
+        key=lambda row: (
+            row.get("status") != "forward_clean",
+            row.get("status") != "forward_clean_evidence",
+            row.get("status") != "late_after_fact",
+            -(safe_int(row.get("score"))),
+            str(row.get("icao")),
+        )
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -196,6 +274,7 @@ def build_payload(
         "source_paths": {
             "ladder_json": str(ladder_json),
             "pre_helicopter_json": str(pre_helicopter_json),
+            "pre_signal_journal_json": str(pre_signal_journal_json),
         },
     }
 
@@ -213,6 +292,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- Rows: **{s.get('rows')}**",
         f"- Forward clean: **{s.get('forward_clean')}**",
+        f"- Forward clean evidence: **{s.get('forward_clean_evidence')}**",
         f"- Late / after-fact: **{s.get('late_after_fact')}**",
         f"- Missing forward signal: **{s.get('missing_forward_signal')}**",
         f"- Evidence blocked: **{s.get('evidence_blocked')}**",
@@ -274,11 +354,16 @@ def run_weather_core_forward_closeout_v2(
     *,
     ladder_json: Path = LADDER_JSON,
     pre_helicopter_json: Path = PRE_HELICOPTER_JSON,
+    pre_signal_journal_json: Path = PRE_SIGNAL_JOURNAL_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> dict[str, Any]:
-    payload = build_payload(ladder_json=ladder_json, pre_helicopter_json=pre_helicopter_json)
+    payload = build_payload(
+        ladder_json=ladder_json,
+        pre_helicopter_json=pre_helicopter_json,
+        pre_signal_journal_json=pre_signal_journal_json,
+    )
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     output_md.write_text(render_markdown(payload), encoding="utf-8")
@@ -291,7 +376,7 @@ def main() -> None:
     s = payload["summary"]
     print(
         "weather_core_forward_closeout_v2 "
-        f"rows={s['rows']} clean={s['forward_clean']} late={s['late_after_fact']} "
+        f"rows={s['rows']} clean={s['forward_clean']} evidence={s['forward_clean_evidence']} late={s['late_after_fact']} "
         f"missing={s['missing_forward_signal']} evidence_blocked={s['evidence_blocked']}"
     )
 

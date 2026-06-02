@@ -2196,15 +2196,56 @@ def run_live_order_fill_alert_watcher(
     checked: List[Dict[str, Any]] = []
     errors: List[Dict[str, Any]] = []
     fills_notified = 0
+    live_candidates = [
+        row
+        for row in ledger_rows
+        if isinstance(row, Mapping) and is_live_order_fill_watch_candidate(row)
+    ]
 
+    status_fetcher_is_default = status_fetcher is None
     if status_fetcher is None:
-        from project_polymarket_live_executor import fetch_polymarket_order_status  # noqa: WPS433
+        from project_polymarket_live_executor import (  # noqa: WPS433
+            fetch_polymarket_order_status,
+            live_readiness,
+        )
+
+        readiness = live_readiness()
+        if readiness.get("status") != "ready" and live_candidates:
+            state_payload = {
+                "updated_at_utc": generated_at,
+                "notified_filled_order_ids": sorted(notified_ids),
+            }
+            write_json(state_json, state_payload)
+            report = {
+                "generated_at_utc": generated_at,
+                "schema_version": 1,
+                "mode": "live_order_fill_alert_watcher",
+                "status": "skipped_missing_live_credentials",
+                "source_paths": {
+                    "ledger": str(ledger_jsonl),
+                    "state": str(state_json),
+                },
+                "summary": {
+                    "live_orders_seen": len(live_candidates),
+                    "checked": 0,
+                    "fills_notified": 0,
+                    "errors": 0,
+                    "skipped_missing_live_credentials": len(live_candidates),
+                },
+                "live_readiness": {
+                    "status": readiness.get("status"),
+                    "missing": readiness.get("missing") or [],
+                    "blockers": readiness.get("blockers") or [],
+                },
+                "checked": [],
+                "errors": [],
+            }
+            write_json(report_json, report)
+            return report
 
         status_fetcher = fetch_polymarket_order_status
 
-    for row in ledger_rows:
-        if not isinstance(row, Mapping) or not is_live_order_fill_watch_candidate(row):
-            continue
+    for row in live_candidates:
         order_id = live_order_id_from_row(row)
         if order_id in notified_ids:
             continue
@@ -2262,7 +2303,9 @@ def run_live_order_fill_alert_watcher(
             "state": str(state_json),
         },
         "summary": {
-            "live_orders_seen": sum(1 for row in ledger_rows if isinstance(row, Mapping) and is_live_ledger_row(row)),
+            "live_orders_seen": len(live_candidates) if status_fetcher_is_default else sum(
+                1 for row in ledger_rows if isinstance(row, Mapping) and is_live_ledger_row(row)
+            ),
             "checked": len(checked),
             "fills_notified": fills_notified,
             "errors": len(errors),

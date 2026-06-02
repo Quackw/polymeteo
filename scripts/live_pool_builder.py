@@ -159,6 +159,7 @@ def decide_upper_no(
     base_blockers: Sequence[str],
 ) -> tuple[str, str, list[str], str, int]:
     blockers = list(base_blockers)
+    tier = "blocked"
     price = safe_float(
         corridor_row.get("candidate_no_price") if corridor_row else None,
         safe_float(passport_row.get("router_price")),

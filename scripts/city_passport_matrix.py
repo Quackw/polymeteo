@@ -28,8 +28,11 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 STABILIZATION_JSON = ANALYSIS_DIR / "stabilization_day_audit.json"
 SOURCE_JSON = ANALYSIS_DIR / "source_response_integrity_audit.json"
 SOURCE_BACKFILL_JSON = ANALYSIS_DIR / "source_passport_backfill.json"
+SOURCE_CONFLICT_JSON = ANALYSIS_DIR / "source_conflict_sensitivity_audit.json"
 THERMAL_JSON = ANALYSIS_DIR / "source_thermal_movement_audit.json"
 ROUTER_JSON = ANALYSIS_DIR / "thermal_core_strategy_router.json"
+ASSIGNMENT_JSON = ANALYSIS_DIR / "city_strategy_assignment_worklist.json"
+D_GROUP_JSON = ANALYSIS_DIR / "d_group_repair_worklist.json"
 PROFILE_JSON = ANALYSIS_DIR / "thermal_core_city_profile_audit.json"
 UNBLOCK_JSON = ANALYSIS_DIR / "degraded_city_live_unblock_audit.json"
 LIVE_GAP_JSON = ANALYSIS_DIR / "thermal_core_live_gap_audit.json"
@@ -117,6 +120,8 @@ def merge_source(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) 
         add_if_present(item, "source_flags", row.get("source_flags"))
         add_if_present(item, "fastest_obs_age_min", row.get("fastest_obs_age_min"))
         add_if_present(item, "fastest_obs_source", row.get("fastest_obs_source"))
+        add_if_present(item, "actual_bucket", row.get("actual_bucket"))
+        add_if_present(item, "actual_bucket_scanned", row.get("actual_bucket_scanned"))
         add_if_present(item, "day_state", row.get("day_state"))
         add_if_present(item, "temperature_phase", row.get("temperature_phase"))
         add_if_present(item, "day_max_c", row.get("day_max_c"))
@@ -150,6 +155,20 @@ def merge_source_backfill(target: Dict[str, Dict[str, Any]], payload: Mapping[st
             item["source_status"] = row.get("source_status")
         item["source_passport_backfill_status"] = row.get("source_status")
         item["source_passport_backfill_grade"] = row.get("source_grade")
+
+
+def merge_source_conflict(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) -> None:
+    for row in rows(payload):
+        icao = norm_icao(row)
+        if not icao:
+            continue
+        item = target.get(icao)
+        if item is None:
+            continue
+        add_if_present(item, "city", row.get("city"))
+        add_if_present(item, "source_conflict_classification", row.get("classification"))
+        add_if_present(item, "source_conflict_unblock_lane", row.get("unblock_lane"))
+        add_if_present(item, "source_conflict_next_action", row.get("next_action"))
 
 
 def active_market_icaos(payload: Mapping[str, Any]) -> set[str]:
@@ -196,6 +215,39 @@ def merge_router(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) 
         add_if_present(item, "router_reason", row.get("reason"))
         add_if_present(item, "corridor_decision", row.get("corridor_decision"))
         add_if_present(item, "corridor_blockers", row.get("corridor_blockers"))
+
+
+def merge_assignment(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) -> None:
+    for row in rows(payload):
+        icao = norm_icao(row)
+        if not icao:
+            continue
+        item = target.setdefault(icao, {"icao": icao})
+        if str(item.get("router_strategy") or "").strip().lower() in {"", "none", "unknown"}:
+            add_if_present(item, "router_strategy", row.get("suggested_strategy"))
+            item["router_permission"] = "watch_strategy"
+            item["router_phase"] = row.get("thermal_phase") or item.get("router_phase")
+            item["router_reason"] = (
+                "watch fallback from city_strategy_assignment_worklist: "
+                f"{row.get('assignment_confidence')} confidence; {row.get('promotion_bucket')}"
+            )
+            item["strategy_assignment_confidence"] = row.get("assignment_confidence")
+            item["strategy_assignment_score"] = row.get("assignment_score")
+            item["strategy_assignment_next_action"] = row.get("next_action")
+
+
+def merge_d_group_repair(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) -> None:
+    for row in rows(payload):
+        icao = norm_icao(row)
+        if not icao:
+            continue
+        item = target.setdefault(icao, {"icao": icao})
+        add_if_present(item, "city", row.get("city"))
+        add_if_present(item, "d_group_repair_lane", row.get("repair_lane"))
+        add_if_present(item, "d_group_target_level", row.get("target_level"))
+        add_if_present(item, "d_group_repair_priority", row.get("priority"))
+        add_if_present(item, "d_group_repair_next_action", row.get("next_action"))
+        add_if_present(item, "d_group_hard_source_live_blocked", row.get("hard_source_live_blocked"))
 
 
 def merge_profile(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) -> None:
@@ -260,14 +312,46 @@ def merge_hub(target: Dict[str, Dict[str, Any]], payload: Mapping[str, Any]) -> 
 def rating_for(row: Mapping[str, Any]) -> str:
     status = str(row.get("stabilization_status") or "").lower()
     source_status = str(row.get("source_status") or "").lower()
-    source_grade = str(row.get("source_grade") or "").upper()
     issues = "|".join(str(row.get(key) or "") for key in ("source_issues", "stabilization_reasons"))
     permission = str(row.get("router_permission") or "")
     lane = str(row.get("promotion_lane") or "")
+    d_target = str(row.get("d_group_target_level") or "")
+    d_hard_blocked = row.get("d_group_hard_source_live_blocked") is True
+    conflict_classification = str(row.get("source_conflict_classification") or "")
+    conflict_unblock_lane = str(row.get("source_conflict_unblock_lane") or "")
+    source_grade = str(
+        row.get("source_passport_backfill_grade")
+        if d_target.startswith("C/watch") and row.get("source_passport_backfill_grade")
+        else row.get("source_grade") or ""
+    ).upper()
+    backfill_grade = str(row.get("source_passport_backfill_grade") or "").upper()
+    backfill_status = str(row.get("source_passport_backfill_status") or "").lower()
     if permission == "live_candidate":
         return "A"
     if permission in {"manual_review", "shadow"}:
         return "B"
+    if (
+        d_target.startswith("C/watch")
+        and not d_hard_blocked
+        and source_grade in {"A", "B"}
+        and (row.get("hub_quote_rows") or row.get("quote_rows"))
+    ):
+        return "C"
+    if (
+        conflict_unblock_lane == "watch"
+        and backfill_status == "contract_ok"
+        and backfill_grade in {"A", "B"}
+        and (row.get("hub_quote_rows") or row.get("quote_rows"))
+    ):
+        return "C"
+    if (
+        conflict_classification.startswith("advisory_")
+        and backfill_status == "contract_ok"
+        and backfill_grade in {"A", "B"}
+        and row.get("actual_bucket_scanned") is True
+        and (row.get("hub_quote_rows") or row.get("quote_rows"))
+    ):
+        return "C"
     if status == "blocked" or source_status == "critical" or "actual_bucket_not_scanned" in issues:
         return "D"
     if status == "degraded" or source_grade in {"D", "F"} or "source_conflict" in issues:
@@ -316,8 +400,11 @@ def build_rows(payloads: Mapping[str, Mapping[str, Any]]) -> list[Dict[str, Any]
     merge_stabilization(target, payloads.get("stabilization", {}))
     merge_source(target, payloads.get("source", {}))
     merge_source_backfill(target, payloads.get("source_backfill", {}))
+    merge_source_conflict(target, payloads.get("source_conflict", {}))
     merge_thermal(target, payloads.get("thermal", {}))
     merge_router(target, payloads.get("router", {}))
+    merge_assignment(target, payloads.get("assignment", {}))
+    merge_d_group_repair(target, payloads.get("d_group", {}))
     merge_profile(target, payloads.get("profile", {}))
     merge_unblock(target, payloads.get("unblock", {}))
     active_icaos = active_market_icaos(payloads.get("source_backfill", {}))
@@ -349,8 +436,11 @@ def build_payload(
     stabilization_json: Path = STABILIZATION_JSON,
     source_json: Path = SOURCE_JSON,
     source_backfill_json: Path = SOURCE_BACKFILL_JSON,
+    source_conflict_json: Path = SOURCE_CONFLICT_JSON,
     thermal_json: Path = THERMAL_JSON,
     router_json: Path = ROUTER_JSON,
+    assignment_json: Path = ASSIGNMENT_JSON,
+    d_group_json: Path = D_GROUP_JSON,
     profile_json: Path = PROFILE_JSON,
     unblock_json: Path = UNBLOCK_JSON,
     live_gap_json: Path = LIVE_GAP_JSON,
@@ -361,8 +451,11 @@ def build_payload(
         "stabilization": read_json(stabilization_json, {}),
         "source": read_json(source_json, {}),
         "source_backfill": read_json(source_backfill_json, {}),
+        "source_conflict": read_json(source_conflict_json, {}),
         "thermal": read_json(thermal_json, {}),
         "router": read_json(router_json, {}),
+        "assignment": read_json(assignment_json, {}),
+        "d_group": read_json(d_group_json, {}),
         "profile": read_json(profile_json, {}),
         "unblock": read_json(unblock_json, {}),
         "live_gap": read_json(live_gap_json, {}),
@@ -380,8 +473,11 @@ def build_payload(
             "stabilization_day_audit": str(stabilization_json),
             "source_response_integrity_audit": str(source_json),
             "source_passport_backfill": str(source_backfill_json),
+            "source_conflict_sensitivity_audit": str(source_conflict_json),
             "source_thermal_movement_audit": str(thermal_json),
             "thermal_core_strategy_router": str(router_json),
+            "city_strategy_assignment_worklist": str(assignment_json),
+            "d_group_repair_worklist": str(d_group_json),
             "thermal_core_city_profile_audit": str(profile_json),
             "degraded_city_live_unblock_audit": str(unblock_json),
             "thermal_core_live_gap_audit": str(live_gap_json),
@@ -437,6 +533,8 @@ FIELDNAMES = [
     "source_status",
     "source_grade",
     "source_issues",
+    "source_conflict_classification",
+    "source_conflict_unblock_lane",
     "fastest_obs_age_min",
     "day_state",
     "temperature_phase",
@@ -462,6 +560,12 @@ FIELDNAMES = [
     "router_side",
     "router_bucket_c",
     "router_price",
+    "strategy_assignment_confidence",
+    "strategy_assignment_score",
+    "d_group_repair_lane",
+    "d_group_target_level",
+    "d_group_repair_priority",
+    "d_group_hard_source_live_blocked",
     "corridor_decision",
     "promotion_lane",
     "candidate_labels",

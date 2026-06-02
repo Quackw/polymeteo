@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.source_runtime_repair_clearance_review import build_payload
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def empty(path: Path) -> Path:
+    write_json(path, {"rows": []})
+    return path
+
+
+def test_clearance_review_clears_ready_advisory_city(tmp_path: Path) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "city": "Karachi",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "repair_ready_to_clear_to_watch",
+                    "consecutive_pass": 6,
+                    "required_clean_samples": 6,
+                    "runtime_source_grade": "C",
+                    "fastest_obs_age_min": 0,
+                }
+            ]
+        },
+    )
+    write_json(worklist, {"rows": [{"icao": "OPKC", "hard_source_live_blocked": False}]})
+
+    payload = build_payload(progress_json=progress, worklist_json=worklist, city_board_json=e)
+
+    row = payload["rows"][0]
+    assert row["clearance_verdict"] == "clear_to_watch"
+    assert payload["summary"]["clear_to_watch_icaos"] == ["OPKC"]
+    assert row["money_allowed_by_this_report"] is False
+
+
+def test_clearance_review_holds_stale_actual_until_grade_and_freshness_repair(tmp_path: Path) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "repair_lane": "stale_actual_repair",
+                    "repair_status": "repair_ready_to_clear_to_watch",
+                    "consecutive_pass": 3,
+                    "required_clean_samples": 3,
+                    "runtime_source_grade": "D",
+                    "fastest_obs_age_min": 1436,
+                }
+            ]
+        },
+    )
+    write_json(worklist, {"rows": [{"icao": "SBGR", "hard_source_live_blocked": False}]})
+
+    payload = build_payload(progress_json=progress, worklist_json=worklist, city_board_json=e)
+
+    row = payload["rows"][0]
+    assert row["clearance_verdict"] == "hold_repair"
+    assert "runtime_not_fresh_at_review" in row["clearance_blockers"]
+    assert payload["summary"]["hold_repair_icaos"] == ["SBGR"]
+
+
+def test_clearance_review_marks_source_c_as_watch_with_evidence_note(tmp_path: Path) -> None:
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "repair_lane": "source_c_evidence_upgrade",
+                    "repair_status": "evidence_ready_for_review",
+                    "consecutive_pass": 8,
+                    "required_clean_samples": 8,
+                    "runtime_source_grade": "C",
+                    "fastest_obs_age_min": 5,
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(progress_json=progress, worklist_json=e, city_board_json=e)
+
+    row = payload["rows"][0]
+    assert row["clearance_verdict"] == "clear_to_watch_with_evidence_note"
+    assert payload["summary"]["clear_to_watch_with_evidence_note_icaos"] == ["FACT"]

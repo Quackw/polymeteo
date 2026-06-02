@@ -17,6 +17,8 @@ def test_city_passport_matrix_joins_all_city_layers(tmp_path: Path) -> None:
     source = tmp_path / "source.json"
     thermal = tmp_path / "thermal.json"
     router = tmp_path / "router.json"
+    assignment = tmp_path / "assignment.json"
+    d_group = tmp_path / "d_group.json"
     profile = tmp_path / "profile.json"
     unblock = tmp_path / "unblock.json"
     live_gap = tmp_path / "live_gap.json"
@@ -84,6 +86,8 @@ def test_city_passport_matrix_joins_all_city_layers(tmp_path: Path) -> None:
             ]
         },
     )
+    write_json(assignment, {"rows": []})
+    write_json(d_group, {"rows": []})
     write_json(
         profile,
         {"rows": [{"icao": "EHAM", "profile": "marine/coastal brake", "phase": "spent_or_plateau", "plateau_proof": "strong_plateau_proof"}]},
@@ -106,6 +110,8 @@ def test_city_passport_matrix_joins_all_city_layers(tmp_path: Path) -> None:
         source_backfill_json=backfill,
         thermal_json=thermal,
         router_json=router,
+        assignment_json=assignment,
+        d_group_json=d_group,
         profile_json=profile,
         unblock_json=unblock,
         live_gap_json=live_gap,
@@ -136,6 +142,8 @@ def test_city_passport_matrix_keeps_hub_only_city_as_needs_data(tmp_path: Path) 
         source_backfill_json=empty,
         thermal_json=empty,
         router_json=empty,
+        assignment_json=empty,
+        d_group_json=empty,
         profile_json=empty,
         unblock_json=empty,
         live_gap_json=empty,
@@ -165,6 +173,7 @@ def test_city_passport_matrix_uses_source_backfill_for_contract_grade(tmp_path: 
         source_backfill_json=backfill,
         thermal_json=empty,
         router_json=empty,
+        assignment_json=empty,
         profile_json=empty,
         unblock_json=empty,
         live_gap_json=empty,
@@ -200,6 +209,7 @@ def test_city_passport_matrix_filters_to_active_market_cities(tmp_path: Path) ->
         source_backfill_json=backfill,
         thermal_json=empty,
         router_json=empty,
+        assignment_json=empty,
         profile_json=empty,
         unblock_json=empty,
         live_gap_json=empty,
@@ -209,3 +219,198 @@ def test_city_passport_matrix_filters_to_active_market_cities(tmp_path: Path) ->
     assert payload["summary"]["cities"] == 1
     assert payload["summary"]["active_market_cities"] == 1
     assert [row["icao"] for row in payload["rows"]] == ["KBKF"]
+
+
+def test_city_passport_matrix_uses_assignment_as_watch_strategy_fallback(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.json"
+    hub = tmp_path / "hub.json"
+    backfill = tmp_path / "backfill.json"
+    assignment = tmp_path / "assignment.json"
+    write_json(empty, {"rows": []})
+    write_json(hub, {"summary": {"status": "ok", "quote_rows": 1}, "rows": [{"icao": "KMIA", "city": "Miami"}]})
+    write_json(backfill, {"rows": [{"icao": "KMIA", "city": "Miami", "source_grade": "B", "source_status": "contract_ok", "polymarket_city": "Miami"}]})
+    write_json(
+        assignment,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "suggested_strategy": "pre_peak_stall_upper_NO",
+                    "assignment_confidence": "high",
+                    "assignment_score": 735,
+                    "promotion_bucket": "paper_first_candidate",
+                    "thermal_phase": "morning_build",
+                    "next_action": "assign strategy in passport/router as watch-only",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        stabilization_json=empty,
+        source_json=empty,
+        source_backfill_json=backfill,
+        thermal_json=empty,
+        router_json=empty,
+        assignment_json=assignment,
+        d_group_json=empty,
+        profile_json=empty,
+        unblock_json=empty,
+        live_gap_json=empty,
+        hub_json=hub,
+    )
+
+    row = payload["rows"][0]
+    assert row["router_strategy"] == "pre_peak_stall_upper_NO"
+    assert row["router_permission"] == "watch_strategy"
+    assert row["strategy_assignment_confidence"] == "high"
+
+
+def test_city_passport_matrix_promotes_repaired_d_city_to_c_watch(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.json"
+    hub = tmp_path / "hub.json"
+    source = tmp_path / "source.json"
+    backfill = tmp_path / "backfill.json"
+    d_group = tmp_path / "d_group.json"
+    write_json(empty, {"rows": []})
+    write_json(hub, {"summary": {"status": "ok", "quote_rows": 1}, "rows": [{"icao": "ZSPD", "city": "Shanghai"}]})
+    write_json(source, {"rows": [{"icao": "ZSPD", "source_grade": "C", "status": "warning", "issues": "source_conflict"}]})
+    write_json(backfill, {"rows": [{"icao": "ZSPD", "city": "Shanghai", "source_grade": "B", "source_status": "contract_ok", "polymarket_city": "Shanghai"}]})
+    write_json(d_group, {"rows": [{"icao": "ZSPD", "repair_lane": "watch_repair", "target_level": "C/watch after evidence check", "hard_source_live_blocked": False}]})
+
+    payload = build_payload(
+        stabilization_json=empty,
+        source_json=source,
+        source_backfill_json=backfill,
+        thermal_json=empty,
+        router_json=empty,
+        assignment_json=empty,
+        d_group_json=d_group,
+        profile_json=empty,
+        unblock_json=empty,
+        live_gap_json=empty,
+        hub_json=hub,
+    )
+
+    row = payload["rows"][0]
+    assert row["rating"] == "C"
+    assert row["readiness"] == "watch_shadow"
+    assert row["d_group_target_level"].startswith("C/watch")
+
+
+def test_city_passport_matrix_promotes_advisory_source_conflict_to_watch(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.json"
+    hub = tmp_path / "hub.json"
+    source = tmp_path / "source.json"
+    backfill = tmp_path / "backfill.json"
+    conflict = tmp_path / "conflict.json"
+    write_json(empty, {"rows": []})
+    write_json(hub, {"summary": {"status": "ok", "quote_rows": 1}, "rows": [{"icao": "HKO", "city": "Hong Kong"}]})
+    write_json(source, {"rows": [{"icao": "HKO", "source_grade": "C", "status": "warning", "issues": "nowcast_conflict_advisory"}]})
+    write_json(
+        backfill,
+        {
+            "rows": [
+                {
+                    "icao": "HKO",
+                    "city": "Hong Kong",
+                    "source_grade": "B",
+                    "source_status": "contract_ok",
+                    "polymarket_city": "Hong Kong",
+                }
+            ]
+        },
+    )
+    write_json(conflict, {"rows": [{"icao": "HKO", "classification": "advisory_nowcast_conflict", "unblock_lane": "watch"}]})
+
+    payload = build_payload(
+        stabilization_json=empty,
+        source_json=source,
+        source_backfill_json=backfill,
+        source_conflict_json=conflict,
+        thermal_json=empty,
+        router_json=empty,
+        assignment_json=empty,
+        d_group_json=empty,
+        profile_json=empty,
+        unblock_json=empty,
+        live_gap_json=empty,
+        hub_json=hub,
+    )
+
+    row = payload["rows"][0]
+    assert row["rating"] == "C"
+    assert row["readiness"] == "watch_shadow"
+    assert row["source_conflict_unblock_lane"] == "watch"
+
+
+def test_city_passport_matrix_promotes_clean_advisory_source_degraded_to_watch(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.json"
+    hub = tmp_path / "hub.json"
+    stabilization = tmp_path / "stabilization.json"
+    source = tmp_path / "source.json"
+    backfill = tmp_path / "backfill.json"
+    conflict = tmp_path / "conflict.json"
+    write_json(empty, {"rows": []})
+    write_json(hub, {"summary": {"status": "ok", "quote_rows": 1}, "rows": [{"icao": "LEMD", "city": "Madrid"}]})
+    write_json(stabilization, {"rows": [{"icao": "LEMD", "status": "degraded", "reasons": "source_conflict"}]})
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "LEMD",
+                    "source_grade": "C",
+                    "status": "warning",
+                    "issues": "source_conflict",
+                    "actual_bucket_scanned": True,
+                }
+            ]
+        },
+    )
+    write_json(
+        backfill,
+        {
+            "rows": [
+                {
+                    "icao": "LEMD",
+                    "city": "Madrid",
+                    "source_grade": "B",
+                    "source_status": "contract_ok",
+                    "polymarket_city": "Madrid",
+                }
+            ]
+        },
+    )
+    write_json(
+        conflict,
+        {
+            "rows": [
+                {
+                    "icao": "LEMD",
+                    "classification": "advisory_taf_mapping_conflict",
+                    "unblock_lane": "source_degraded",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        stabilization_json=stabilization,
+        source_json=source,
+        source_backfill_json=backfill,
+        source_conflict_json=conflict,
+        thermal_json=empty,
+        router_json=empty,
+        assignment_json=empty,
+        d_group_json=empty,
+        profile_json=empty,
+        unblock_json=empty,
+        live_gap_json=empty,
+        hub_json=hub,
+    )
+
+    row = payload["rows"][0]
+    assert row["rating"] == "C"
+    assert row["readiness"] == "watch_shadow"
+    assert row["source_conflict_classification"] == "advisory_taf_mapping_conflict"

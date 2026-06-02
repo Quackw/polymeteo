@@ -439,6 +439,9 @@ def classify(
         blockers.append(f"after_fact_price:{price:.3f}>={AFTER_FACT_PRICE:.2f}")
     elif MIN_PRICE <= price <= MAX_REHEARSAL_PRICE:
         score += 20
+    elif price < MIN_PRICE:
+        score += 8
+        blockers.append(f"price_below_rehearsal_floor:{price:.3f}<{MIN_PRICE:.2f}")
     elif price <= MAX_WATCH_PRICE:
         score += 8
         blockers.append(f"price_above_rehearsal_band:{price:.3f}>{MAX_REHEARSAL_PRICE:.2f}")

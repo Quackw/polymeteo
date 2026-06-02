@@ -9488,6 +9488,32 @@ def fetch_wu_current(icao):
         print(f"  [WU {icao}] {e}")
         return None
 
+def _wu_current_snapshot_fresh(st, max_age_min=10):
+    obs = st.get("last_wu_obs") or {}
+    stamp = obs.get("obs_epoch") if isinstance(obs, dict) else None
+    if stamp in (None, ""):
+        stamp = st.get("wu_time_utc")
+    if stamp in (None, ""):
+        return False
+    try:
+        if isinstance(stamp, (int, float)):
+            obs_dt = datetime.fromtimestamp(float(stamp), tz=timezone.utc)
+        else:
+            text = str(stamp).strip().replace("Z", "+00:00")
+            if len(text) >= 4 and text[2] == ":":
+                obs_dt = datetime.now(timezone.utc).replace(
+                    hour=int(text[:2]), minute=int(text[3:5]), second=0, microsecond=0
+                )
+                if obs_dt > datetime.now(timezone.utc):
+                    obs_dt -= timedelta(days=1)
+            else:
+                obs_dt = datetime.fromisoformat(text)
+                if obs_dt.tzinfo is None:
+                    obs_dt = obs_dt.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - obs_dt.astimezone(timezone.utc)).total_seconds() / 60.0 <= max_age_min
+    except Exception:
+        return False
+
 def get_odds(icao):
     """Возвращает словарь котировок. Живые если есть, иначе None."""
     odds = state[icao].get("live_odds", {})
@@ -14718,7 +14744,11 @@ def poll_station(icao):
             st.get("last_signal_snapshot") is not None
             or st.get("runtime_last_published_at") is not None
         )
-        if has_publishable_snapshot and not used_cached_metar:
+        if (
+            has_publishable_snapshot
+            and not used_cached_metar
+            and (not cfg.get("wu_location") or _wu_current_snapshot_fresh(st))
+        ):
             _append_moscow_live_archive_if_needed(icao)
             mark_station_success(
                 st,

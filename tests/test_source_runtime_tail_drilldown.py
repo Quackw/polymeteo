@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.source_runtime_tail_drilldown import build_payload
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def empty(path: Path) -> Path:
+    write_json(path, {"rows": []})
+    return path
+
+
+def test_tail_drilldown_identifies_sbgr_stale_actual(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(source, {"rows": [{"icao": "SBGR", "source_flags": "stale_metar|taf_conflict", "issues": "shadow_source_repair_obs_signal_stale_over_45m"}]})
+    write_json(worklist, {"rows": [{"icao": "SBGR", "city": "Sao Paulo", "repair_lane": "stale_actual_repair", "runtime_source_grade": "D", "fastest_obs_age_min": 1436}]})
+    write_json(progress, {"rows": [{"icao": "SBGR", "repair_lane": "stale_actual_repair", "repair_status": "still_blocked", "consecutive_pass": 0, "required_clean_samples": 3}]})
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "actual_stream_stale"
+    assert payload["summary"]["actual_stream_repair_icaos"] == ["SBGR"]
+
+
+def test_tail_drilldown_identifies_advisory_qc_lag_with_fresh_obs(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(source, {"rows": [{"icao": "RPLL", "issues": "city_qc_stale_advisory_obs_fresh|nowcast_conflict_advisory"}]})
+    write_json(worklist, {"rows": [{"icao": "RPLL", "repair_lane": "advisory_conflict_validation", "runtime_source_grade": "B", "fastest_obs_age_min": 2, "city_qc_age_min": 58}]})
+    write_json(progress, {"rows": [{"icao": "RPLL", "repair_lane": "advisory_conflict_validation", "repair_status": "collecting_clean_samples", "consecutive_pass": 1, "required_clean_samples": 6}]})
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "advisory_qc_lag_obs_fresh"
+    assert row["remaining_clean_samples"] == 5
+    assert payload["summary"]["advisory_validation_icaos"] == ["RPLL"]
+
+
+def test_tail_drilldown_keeps_clear_to_watch_city_visible(tmp_path: Path) -> None:
+    clearance = tmp_path / "clearance.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(progress, {"rows": [{"icao": "KBKF", "repair_lane": "advisory_conflict_validation", "repair_status": "repair_ready_to_clear_to_watch", "consecutive_pass": 6, "required_clean_samples": 6}]})
+    write_json(clearance, {"rows": [{"icao": "KBKF", "clearance_verdict": "clear_to_watch"}]})
+
+    payload = build_payload(source_response_json=e, worklist_json=e, progress_json=progress, clearance_json=clearance, city_board_json=e)
+
+    assert payload["summary"]["clear_to_watch_icaos"] == ["KBKF"]

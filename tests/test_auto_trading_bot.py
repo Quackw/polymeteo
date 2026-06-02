@@ -1800,6 +1800,63 @@ def test_live_order_fill_alert_watcher_dedupes_filled_order_alerts(tmp_path: Pat
     assert len(sent_messages) == 1
 
 
+def test_live_order_fill_alert_watcher_skips_api_when_live_credentials_missing(tmp_path: Path, monkeypatch) -> None:
+    for key in [
+        "POLYMETEO_POLYMARKET_PRIVATE_KEY",
+        "PRIVATE_KEY",
+        "POLYMETEO_POLYMARKET_API_KEY",
+        "POLYMARKET_API_KEY",
+        "API_KEY",
+        "POLYMETEO_POLYMARKET_API_SECRET",
+        "POLYMARKET_API_SECRET",
+        "SECRET",
+        "POLYMETEO_POLYMARKET_API_PASSPHRASE",
+        "POLYMARKET_API_PASSPHRASE",
+        "PASSPHRASE",
+        "POLYMETEO_POLYMARKET_FUNDER_ADDRESS",
+        "POLYMETEO_POLYMARKET_DEPOSIT_WALLET_ADDRESS",
+        "FUNDER_ADDRESS",
+    ]:
+        monkeypatch.delenv(key, raising=False)
+    ledger = tmp_path / "ledger.jsonl"
+    state = tmp_path / "fill_state.json"
+    report = tmp_path / "fill_report.json"
+    ledger.write_text(
+        json.dumps(
+            {
+                "city": "Tokyo",
+                "icao": "RJTT",
+                "side": "NO",
+                "bucket_c": 30,
+                "local_date": "2026-05-30",
+                "stake_usd": 1.0,
+                "no_price": 0.39,
+                "real_polymarket_order_sent": True,
+                "execution": {
+                    "real_polymarket_order_sent": True,
+                    "status": "live_submitted",
+                    "order_id": "old-live-order-1",
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    payload = run_live_order_fill_alert_watcher(
+        config=live_config(tmp_path, mode="live"),
+        ledger_jsonl=ledger,
+        state_json=state,
+        report_json=report,
+    )
+
+    assert payload["status"] == "skipped_missing_live_credentials"
+    assert payload["summary"]["live_orders_seen"] == 1
+    assert payload["summary"]["checked"] == 0
+    assert payload["summary"]["errors"] == 0
+    assert "POLYMETEO_POLYMARKET_PRIVATE_KEY" in payload["live_readiness"]["missing"]
+
+
 def test_live_execution_info_normalizes_clob_statuses() -> None:
     assert live_execution_info({"status": "live_submitted"})["status"] == "submitted"
     assert live_execution_info({"status": "live_blocked"})["status"] == "blocked"

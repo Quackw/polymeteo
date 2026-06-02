@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Runtime source repair worklist for weak/advisory cities.
+
+The settlement/source passport can be clean while the live runtime fact stream
+is still noisy: stale observations, weak runtime source grade, advisory nowcast
+conflict, or closeout-only evidence. This read-only report isolates those
+runtime tails and states the exact exit criteria for making a city good enough
+for money review.
+
+It never enables live trading, changes limits, or sends orders.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+SOURCE_RESPONSE_JSON = ANALYSIS_DIR / "source_response_integrity_audit.json"
+SOURCE_PASSPORT_JSON = ANALYSIS_DIR / "source_passport_backfill.json"
+CITY_PASSPORT_JSON = ANALYSIS_DIR / "city_passport_matrix.json"
+HARD_SOURCE_JSON = ANALYSIS_DIR / "thermal_core_hard_source_drilldown.json"
+P0_JSON = ANALYSIS_DIR / "p0_source_settlement_repair_drilldown.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
+OUTPUT_MD = ANALYSIS_DIR / "source_runtime_repair_worklist.md"
+OUTPUT_CSV = ANALYSIS_DIR / "source_runtime_repair_worklist.csv"
+
+WATCH_ICAOS = {"KBKF", "SBGR", "OPKC", "FACT", "OEJN", "KMIA", "RPLL", "SAEZ", "VILK"}
+GOOD_OBS_MAX_MIN = 20.0
+GOOD_QC_MAX_MIN = 45.0
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    data = payload.get("rows")
+    return [row for row in data if isinstance(row, Mapping)] if isinstance(data, list) else []
+
+
+def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or row.get("ICAO") or "").upper()
+        if icao:
+            out[icao] = row
+    return out
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        return float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+
+
+def split_flags(value: Any) -> set[str]:
+    if isinstance(value, list):
+        return {str(item) for item in value if str(item)}
+    return {item for item in str(value or "").replace(";", "|").split("|") if item}
+
+
+def hard_icaos(payload: Mapping[str, Any]) -> set[str]:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    return {str(item).upper() for item in summary.get("hard_source_icaos") or [] if item}
+
+
+def repair_lane(source_response: Mapping[str, Any] | None, city_passport: Mapping[str, Any] | None, p0_row: Mapping[str, Any] | None) -> str:
+    issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
+    status = str((source_response or {}).get("status") or "")
+    source_grade = str((source_response or {}).get("source_grade") or (city_passport or {}).get("source_grade") or "").upper()
+    obs_age = safe_float((source_response or {}).get("fastest_obs_age_min") or (city_passport or {}).get("fastest_obs_age_min"))
+    if status == "critical" or "city_qc_stale_over_90m" in issues:
+        return "integrity_critical_repair"
+    if obs_age is not None and obs_age >= 45:
+        return "stale_actual_repair"
+    if source_grade in {"D", "F"} or "weak_source_grade_D_live_block" in issues or "shadow_source_repair_weak_source_grade_D" in issues:
+        return "weak_runtime_source_repair"
+    if p0_row and str(p0_row.get("runtime_source_grade") or "").upper() in {"D", "F"}:
+        return "weak_runtime_source_repair"
+    if "source_conflict" in issues or "nowcast_conflict_advisory" in issues or "taf_conflict_advisory" in issues:
+        return "advisory_conflict_validation"
+    if source_grade == "C" or "medium_source_grade_C" in issues or "medium_source_grade_C_advisory" in issues:
+        return "source_c_evidence_upgrade"
+    if "closeout_mode_active" in issues:
+        return "closeout_evidence_only"
+    return "monitor_ok"
+
+
+def repair_checks(lane: str) -> list[str]:
+    if lane == "integrity_critical_repair":
+        return [
+            "refresh source_response_integrity_audit",
+            "verify fastest_obs_age_min < 20m",
+            "verify city_qc_age_min < 45m",
+            "ensure no critical status for 3 consecutive cycles",
+        ]
+    if lane == "stale_actual_repair":
+        return [
+            "refresh METAR/WU actual fact stream",
+            "confirm day_max/current actual bucket updates",
+            "ensure fastest_obs_age_min < 20m for 3 consecutive cycles",
+        ]
+    if lane == "weak_runtime_source_repair":
+        return [
+            "compare WU settlement fact against METAR/nearby source",
+            "refresh stale actual feed and remove grade D runtime condition",
+            "keep money blocked until runtime source grade is A/B",
+        ]
+    if lane == "advisory_conflict_validation":
+        return [
+            "log advisory conflict for repeated cycles",
+            "prove actual bucket and quote ladder remain coherent",
+            "downgrade advisory only if it does not alter settlement bucket",
+        ]
+    if lane == "source_c_evidence_upgrade":
+        return [
+            "collect closeout/evidence for this city",
+            "confirm source C is advisory, not settlement mismatch",
+            "promote only after repeated A/B-like behavior or clean closeout",
+        ]
+    if lane == "closeout_evidence_only":
+        return [
+            "collect settlement closeout",
+            "keep as watch/shadow until closeout proof is written",
+        ]
+    return ["monitor normally; no source repair action"]
+
+
+def exit_criteria(lane: str) -> list[str]:
+    common = [
+        "source passport stays contract_ok",
+        "settlement_match_status is match",
+        "hard_source_icaos does not contain city",
+    ]
+    if lane == "integrity_critical_repair":
+        return [*common, "source_response status is warning/ok, not critical", "city_qc_age_min < 45m", "fastest_obs_age_min < 20m"]
+    if lane == "stale_actual_repair":
+        return [*common, "fastest_obs_age_min < 20m", "actual bucket scanned"]
+    if lane == "weak_runtime_source_repair":
+        return [*common, "runtime/source_response source_grade is A/B", "no stale METAR/obs issue"]
+    if lane == "advisory_conflict_validation":
+        return [*common, "advisory remains non-hard for repeated cycles", "no bucket/settlement disagreement"]
+    if lane == "source_c_evidence_upgrade":
+        return [*common, "source grade improves to B or city has clean closeout proof"]
+    if lane == "closeout_evidence_only":
+        return [*common, "closeout row is written for the current market"]
+    return common
+
+
+def money_policy(lane: str) -> str:
+    if lane in {"monitor_ok", "closeout_evidence_only"}:
+        return "watch/shadow only until money ladder has forward evidence"
+    return "money blocked until repair exit criteria pass"
+
+
+def build_row(
+    icao: str,
+    source_response: Mapping[str, Any] | None,
+    source_passport: Mapping[str, Any] | None,
+    city_passport: Mapping[str, Any] | None,
+    p0_row: Mapping[str, Any] | None,
+    hard_set: set[str],
+) -> dict[str, Any]:
+    lane = repair_lane(source_response, city_passport, p0_row)
+    issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
+    city = (
+        (city_passport or {}).get("city")
+        or (source_response or {}).get("city")
+        or (source_passport or {}).get("city")
+        or (p0_row or {}).get("city")
+        or icao
+    )
+    return {
+        "icao": icao,
+        "city": city,
+        "repair_lane": lane,
+        "priority": "P0" if lane == "integrity_critical_repair" else "P1" if lane in {"stale_actual_repair", "weak_runtime_source_repair", "advisory_conflict_validation"} else "P2",
+        "source_response_status": (source_response or {}).get("status"),
+        "runtime_source_grade": (source_response or {}).get("source_grade") or (p0_row or {}).get("runtime_source_grade"),
+        "passport_source_grade": (source_passport or {}).get("source_grade"),
+        "passport_source_status": (source_passport or {}).get("source_status"),
+        "settlement_match_status": (source_passport or {}).get("settlement_match_status") or (p0_row or {}).get("settlement_match_status"),
+        "fastest_obs_age_min": (source_response or {}).get("fastest_obs_age_min") or (city_passport or {}).get("fastest_obs_age_min"),
+        "city_qc_age_min": (source_response or {}).get("city_qc_age_min"),
+        "hard_source_live_blocked": icao in hard_set,
+        "issues": sorted(issues),
+        "repair_checks": repair_checks(lane),
+        "exit_criteria": exit_criteria(lane),
+        "money_policy": money_policy(lane),
+        "next_action": f"{lane}: {repair_checks(lane)[0]}",
+    }
+
+
+def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    by_lane = Counter(str(row.get("repair_lane")) for row in out_rows)
+    by_priority = Counter(str(row.get("priority")) for row in out_rows)
+    good = [row for row in out_rows if row.get("repair_lane") == "monitor_ok"]
+    money_blocked = [row for row in out_rows if str(row.get("money_policy") or "").startswith("money blocked")]
+    return {
+        "rows": len(out_rows),
+        "by_repair_lane": dict(by_lane),
+        "by_priority": dict(by_priority),
+        "monitor_ok": len(good),
+        "money_blocked_until_repaired": len(money_blocked),
+        "repair_icaos": [row.get("icao") for row in out_rows if row.get("repair_lane") != "monitor_ok"],
+    }
+
+
+def build_payload(
+    *,
+    source_response_json: Path = SOURCE_RESPONSE_JSON,
+    source_passport_json: Path = SOURCE_PASSPORT_JSON,
+    city_passport_json: Path = CITY_PASSPORT_JSON,
+    hard_source_json: Path = HARD_SOURCE_JSON,
+    p0_json: Path = P0_JSON,
+    watch_icaos: set[str] | None = None,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    source_response = by_icao(read_json(source_response_json))
+    source_passport = by_icao(read_json(source_passport_json))
+    city_passport = by_icao(read_json(city_passport_json))
+    p0_rows = by_icao(read_json(p0_json))
+    hard_set = hard_icaos(read_json(hard_source_json))
+    icaos = sorted(watch_icaos or WATCH_ICAOS)
+    out_rows = [
+        build_row(
+            icao,
+            source_response.get(icao),
+            source_passport.get(icao),
+            city_passport.get(icao),
+            p0_rows.get(icao),
+            hard_set,
+        )
+        for icao in icaos
+    ]
+    out_rows.sort(key=lambda row: (str(row.get("priority")), str(row.get("repair_lane")), str(row.get("icao"))))
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "source_runtime_repair_worklist",
+        "read_only": True,
+        "real_orders_sent": 0,
+        "live_flags_changed": False,
+        "summary": summarize(out_rows),
+        "rows": out_rows,
+        "thresholds": {
+            "good_obs_max_min": GOOD_OBS_MAX_MIN,
+            "good_qc_max_min": GOOD_QC_MAX_MIN,
+            "watch_icaos": sorted(icaos),
+        },
+        "source_paths": {
+            "source_response_json": str(source_response_json),
+            "source_passport_json": str(source_passport_json),
+            "city_passport_json": str(city_passport_json),
+            "hard_source_json": str(hard_source_json),
+            "p0_json": str(p0_json),
+        },
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    s = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Source Runtime Repair Worklist",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only source repair**. No orders, no live flags, no risk-limit changes.",
+        "",
+        "## Summary",
+        "",
+        f"- Rows: **{s.get('rows')}**",
+        f"- By repair lane: `{s.get('by_repair_lane')}`",
+        f"- Money blocked until repaired: **{s.get('money_blocked_until_repaired')}**",
+        f"- Repair ICAOs: `{s.get('repair_icaos')}`",
+        "",
+        "| Priority | ICAO | City | Lane | Runtime grade | Passport | Obs age | QC age | Money policy | Next action |",
+        "|---|---:|---|---|---:|---|---:|---:|---|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {priority} | `{icao}` | {city} | {lane} | {runtime_grade} | {passport_grade}/{passport_status}/{settlement} | {obs} | {qc} | {money} | {action} |".format(
+                priority=row.get("priority"),
+                icao=row.get("icao"),
+                city=row.get("city"),
+                lane=row.get("repair_lane"),
+                runtime_grade=row.get("runtime_source_grade"),
+                passport_grade=row.get("passport_source_grade"),
+                passport_status=row.get("passport_source_status"),
+                settlement=row.get("settlement_match_status"),
+                obs=row.get("fastest_obs_age_min"),
+                qc=row.get("city_qc_age_min"),
+                money=row.get("money_policy"),
+                action=row.get("next_action"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def write_csv(payload: Mapping[str, Any], path: Path) -> None:
+    fields = [
+        "priority",
+        "icao",
+        "city",
+        "repair_lane",
+        "source_response_status",
+        "runtime_source_grade",
+        "passport_source_grade",
+        "passport_source_status",
+        "settlement_match_status",
+        "fastest_obs_age_min",
+        "city_qc_age_min",
+        "hard_source_live_blocked",
+        "money_policy",
+        "next_action",
+        "issues",
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in payload.get("rows") or []:
+            if isinstance(row, Mapping):
+                writer.writerow({field: row.get(field) if field != "issues" else ";".join(row.get("issues") or []) for field in fields})
+
+
+def run_source_runtime_repair_worklist(
+    *,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> dict[str, Any]:
+    payload = build_payload()
+    output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(payload, output_csv)
+    return payload
+
+
+def main() -> int:
+    payload = run_source_runtime_repair_worklist()
+    s = payload["summary"]
+    print(
+        "source_runtime_repair_worklist "
+        f"rows={s['rows']} lanes={s['by_repair_lane']} money_blocked={s['money_blocked_until_repaired']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

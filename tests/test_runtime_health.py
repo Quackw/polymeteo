@@ -612,6 +612,9 @@ class RuntimeHealthTests(unittest.TestCase):
             "metar_age_min",
             "metar_time_utc",
             "metar_fail_count",
+            "wu_temp",
+            "wu_time_utc",
+            "last_wu_obs",
         ]
         backup = {key: copy.deepcopy(st.get(key)) for key in keys}
         raw = "EHAM 171120Z 09010KT CAVOK 12/06 Q1013 NOSIG"
@@ -639,6 +642,9 @@ class RuntimeHealthTests(unittest.TestCase):
                 "metar_age_min": 3,
                 "metar_time_utc": "11:10",
                 "metar_fail_count": 0,
+                "wu_temp": 12,
+                "wu_time_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "last_wu_obs": {"obs_epoch": int(datetime.now(timezone.utc).timestamp()), "temp": 12},
             }
         )
 

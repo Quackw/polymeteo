@@ -179,6 +179,7 @@ while true; do
     run_py scripts/thermal_core_live_corridor.py
     run_py scripts/thermal_core_strategy_router.py
     run_py scripts/thermal_core_city_profile_audit.py
+    run_py scripts/city_strategy_assignment_worklist.py
     run_py scripts/city_passport_matrix.py
     run_py scripts/city_upgrade_path.py
     run_py scripts/polymarket_account_position_importer.py
@@ -190,6 +191,7 @@ while true; do
     run_py scripts/thermal_core_bucket_flip_v2_quote_path_audit.py
     run_py scripts/thermal_core_bucket_flip_strategy_simulator.py
     run_py scripts/thermal_core_bucket_flip_exit_monitor.py
+    run_py scripts/bucket_flip_quote_capture_repair_board.py
     run_py scripts/thermal_core_bucket_flip_strategy_scoreboard.py
     run_py scripts/thermal_core_yes_lp_repricing_simulator.py
     run_py scripts/thermal_core_yes_lp_exit_monitor.py
@@ -218,6 +220,14 @@ while true; do
     run_py scripts/source_grade_sensitivity_audit.py
     run_py scripts/hko_zgsz_source_conflict_drilldown.py
     run_py scripts/thermal_core_hard_source_drilldown.py
+    run_py scripts/p0_source_settlement_repair_drilldown.py
+    run_py scripts/source_runtime_repair_worklist.py
+    run_py scripts/source_runtime_repair_progress.py
+    run_py scripts/source_runtime_repair_clearance_review.py
+    run_py scripts/source_runtime_tail_drilldown.py
+    run_py scripts/source_quality_execution_board.py
+    run_py scripts/source_tail_evidence_journal.py
+    run_py scripts/source_weak_grade_evidence_board.py
     run_py scripts/thermal_core_remaining_blockers_audit.py
     run_py scripts/forecast_above_daymax_edge_audit.py
     run_py scripts/thermal_core_live_gap_audit.py
@@ -232,11 +242,28 @@ while true; do
     run_py scripts/weather_core_helicopter_quality_audit.py
     run_py scripts/weather_core_helicopter_entry_simulator.py
     run_py scripts/weather_core_helicopter_promotion_gate.py
+    run_py scripts/weather_core_pre_helicopter_detector.py
+    run_py scripts/weather_core_pre_signal_evidence_journal.py
+    run_py scripts/weather_core_signal_survival_board.py
     run_py scripts/weather_core_money_promotion_ladder.py
     run_py scripts/weather_core_forward_closeout_v2.py
+    run_py scripts/signal_quality_execution_board.py
     run_py scripts/weather_core_manual_micro_package.py
+    run_py scripts/city_money_readiness_board.py
+    run_py scripts/money_promotion_action_board.py
+    run_py scripts/current_stake_readiness_board.py
+    run_py scripts/strategy_quality_execution_board.py
+    run_py scripts/polymeteo_quality_command_center.py
+    run_py scripts/quality_closure_action_plan.py
+    run_py scripts/source_forward_quality_workbench.py
+    run_py scripts/source_forward_target_tracker.py
+    run_py scripts/d_group_repair_worklist.py
+    run_py scripts/city_strategy_assignment_worklist.py
+    run_py scripts/city_consistency_repair_worklist.py
+    run_py scripts/city_repair_to_money_pipeline.py
     run_py scripts/printed_bucket_market_lag_v2_money_promotion_audit.py
-    run_py scripts/weather_core_pre_helicopter_detector.py
+    run_py scripts/city_topic_closure_board.py
+    run_py scripts/all_city_simulation_coverage_board.py
     run_py scripts/release_31_readiness_audit.py
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
   } >> logs/thermal_core_live_micro_runner.log 2>&1

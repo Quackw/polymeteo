@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts import quality_closure_action_plan as qcap
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def test_quality_closure_action_plan_prioritizes_source_and_signal(tmp_path: Path, monkeypatch) -> None:
+    quality = tmp_path / "quality.json"
+    source = tmp_path / "source.json"
+    tail = tmp_path / "tail.json"
+    signal = tmp_path / "signal.json"
+
+    write_json(quality, {"summary": {"quality_close_percent": 60.0, "quality_open_required_gates": 2}})
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "city": "Miami",
+                    "action": "resolve_source_conflict_then_grade",
+                    "sample_blockers": ["runtime_grade_not_AB", "stale_or_weak_issue_still_present"],
+                    "consecutive_pass": 0,
+                    "required_clean_samples": 3,
+                },
+                {
+                    "icao": "OPKC",
+                    "city": "Karachi",
+                    "action": "monitor_clean_samples",
+                    "sample_blockers": [],
+                    "consecutive_pass": 4,
+                    "required_clean_samples": 6,
+                },
+            ]
+        },
+    )
+    write_json(
+        tail,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "issues": ["source_conflict", "weak_source_grade_D_live_block"],
+                    "source_flags": "nowcast_conflict|stale_metar",
+                }
+            ]
+        },
+    )
+    write_json(
+        signal,
+        {
+            "rows": [
+                {
+                    "icao": "RKSI",
+                    "city": "Seoul",
+                    "action": "ladder_shape_review",
+                    "score": 82,
+                    "current_price": 0.006,
+                    "blockers": ["ladder_shape_not_local"],
+                }
+            ]
+        },
+    )
+
+    monkeypatch.setattr(qcap, "QUALITY_CENTER_JSON", quality)
+    monkeypatch.setattr(qcap, "SOURCE_BOARD_JSON", source)
+    monkeypatch.setattr(qcap, "SOURCE_TAIL_JSON", tail)
+    monkeypatch.setattr(qcap, "SIGNAL_BOARD_JSON", signal)
+
+    payload = qcap.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+
+    assert payload["summary"]["quality_close_percent"] == 60.0
+    assert payload["summary"]["p0_rows"] == 1
+    assert payload["summary"]["p1_rows"] == 2
+    assert payload["rows"][0]["action"] == "repair_source_grade_conflict"
+    assert any(row["action"] == "wait_ladder_shape" for row in payload["rows"])
