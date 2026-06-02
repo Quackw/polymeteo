@@ -278,6 +278,7 @@ while true; do
     run_py scripts/printed_bucket_market_lag_v2_noise_filter_board.py
     run_py scripts/strategy_money_readiness_board.py
     run_py scripts/strategy_task_board.py
+    run_py scripts/strategy_filter_tightening_board.py
     run_py scripts/city_topic_closure_board.py
     run_py scripts/all_city_simulation_coverage_board.py
     run_py scripts/release_31_readiness_audit.py
