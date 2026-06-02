@@ -147,6 +147,11 @@ def tracked_core_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "heating_path": row.get("heating_path"),
                 "weather_trust_verdict": row.get("weather_trust_verdict"),
                 "probability_method": row.get("probability_method"),
+                "ladder_ok": row.get("ladder_ok"),
+                "ladder_blocker": row.get("ladder_blocker"),
+                "recent_lift_ok": row.get("recent_lift_ok"),
+                "recent_lift_move": row.get("recent_lift_move"),
+                "recent_lift_points": row.get("recent_lift_points"),
                 "event_url": row.get("event_url"),
             }
         )
@@ -388,6 +393,11 @@ def write_csv(payload: Mapping[str, Any], path: Path) -> None:
         "future_quote_points",
         "core_confidence",
         "heating_path",
+        "ladder_ok",
+        "ladder_blocker",
+        "recent_lift_ok",
+        "recent_lift_move",
+        "recent_lift_points",
         "detected_at_utc",
     ]
     path.parent.mkdir(parents=True, exist_ok=True)

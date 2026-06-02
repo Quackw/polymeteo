@@ -14,7 +14,7 @@ import json
 import math
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -29,6 +29,7 @@ from project_thermal_core import safe_float  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 BUCKET_PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
 QUOTE_CACHE_JSON = data_file("polymarket_connection_quote_cache.json")
+QUOTE_HISTORY_DIR = data_file("polymarket_quote_history")
 
 OUTPUT_JSON = ANALYSIS_DIR / "core_vs_market_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "core_vs_market_board.md"
@@ -39,6 +40,8 @@ EDGE_WATCH_MIN = 0.08
 EDGE_STRONG_MIN = 0.16
 CHEAP_YES_MAX = 0.25
 AFTER_FACT_YES_MIN = 0.80
+RECENT_LOOKBACK_MINUTES = 180.0
+MIN_RECENT_LIFT = 0.015
 
 
 def now_utc() -> str:
@@ -53,6 +56,21 @@ def read_json(path: Path) -> Mapping[str, Any]:
     except (OSError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, Mapping) else {}
+
+
+def parse_dt(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -126,6 +144,108 @@ def build_quote_index(payload: Mapping[str, Any]) -> dict[tuple[str, str, int], 
     return indexed
 
 
+def iter_jsonl(path: Path):
+    if not path.exists():
+        return
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return
+    with handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, Mapping):
+                yield row
+
+
+def quote_key_parts(row: Mapping[str, Any]) -> tuple[str, str, int] | None:
+    icao = str(row.get("icao") or "").strip().upper()
+    local_date = str(row.get("local_date") or "")
+    bucket = safe_float(row.get("bucket_c") if row.get("bucket_c") is not None else row.get("bucket"))
+    if not icao or not local_date or bucket is None:
+        return None
+    return icao, local_date, int(round(bucket))
+
+
+def build_recent_history_index(
+    quote_history_dir: Path,
+    quote_index: Mapping[tuple[str, str, int], Mapping[str, Any]],
+    *,
+    generated_at: datetime,
+) -> dict[tuple[str, str, int], list[float]]:
+    wanted = set(quote_index)
+    indexed: dict[tuple[str, str, int], list[float]] = {key: [] for key in wanted}
+    wanted_dates = {key[1] for key in wanted}
+    cutoff = generated_at - timedelta(minutes=RECENT_LOOKBACK_MINUTES)
+    for local_date in wanted_dates:
+        for row in iter_jsonl(quote_history_dir / f"{local_date}.jsonl"):
+            if str(row.get("side") or "").upper() != "YES":
+                continue
+            key = quote_key_parts(row)
+            if key not in indexed:
+                continue
+            observed = parse_dt(row.get("observed_at_utc") or row.get("cache_timestamp_utc") or row.get("timestamp_utc"))
+            if observed is None or observed < cutoff:
+                continue
+            price = safe_float(row.get("price") if row.get("price") is not None else row.get("yes_price"))
+            if price is not None:
+                indexed[key].append(price)
+    return indexed
+
+
+def recent_lift(history: list[float], current_price: float | None) -> dict[str, Any]:
+    prices = list(history)
+    if current_price is not None and (not prices or prices[-1] != current_price):
+        prices.append(current_price)
+    if len(prices) < 2:
+        return {"ok": False, "points": len(prices), "move": 0.0, "path": [round(price, 4) for price in prices[-6:]]}
+    move = prices[-1] - min(prices)
+    return {"ok": move >= MIN_RECENT_LIFT, "points": len(prices), "move": round(move, 6), "path": [round(price, 4) for price in prices[-6:]]}
+
+
+def ladder_shape(
+    quote_index: Mapping[tuple[str, str, int], Mapping[str, Any]],
+    *,
+    icao: str,
+    local_date: str,
+    bucket: int,
+    yes_price: float | None,
+) -> dict[str, Any]:
+    local_rows = [
+        row
+        for (row_icao, row_date, row_bucket), row in quote_index.items()
+        if row_icao == icao and row_date == local_date and abs(row_bucket - bucket) <= 1
+    ]
+    neighbor_prices = [
+        safe_float(row.get("yes_price"))
+        for row in local_rows
+        if int(row.get("bucket") or -999) != bucket and safe_float(row.get("yes_price")) is not None
+    ]
+    if yes_price is None:
+        return {"ok": False, "blocker": "missing_target_yes_price", "neighbors": []}
+    if not neighbor_prices:
+        return {"ok": False, "blocker": "missing_neighbor_ladder", "neighbors": []}
+    max_neighbor = max(neighbor_prices)
+    local_gap = max_neighbor - yes_price
+    ok = local_gap <= 0.40
+    return {
+        "ok": ok,
+        "blocker": None if ok else f"ladder_shape_not_local:{local_gap:.3f}>0.400",
+        "max_neighbor_yes": round(max_neighbor, 6),
+        "local_gap": round(local_gap, 6),
+        "neighbors": [
+            {"bucket": row.get("bucket"), "yes_price": safe_float(row.get("yes_price"))}
+            for row in local_rows
+            if int(row.get("bucket") or -999) != bucket
+        ],
+    }
+
+
 def target_buckets(core_row: Mapping[str, Any]) -> list[dict[str, Any]]:
     probabilities = parse_probabilities(core_row.get("probabilities"))
     targets: list[dict[str, Any]] = []
@@ -142,7 +262,14 @@ def target_buckets(core_row: Mapping[str, Any]) -> list[dict[str, Any]]:
     return targets
 
 
-def classify_row(core_row: Mapping[str, Any], target: Mapping[str, Any], quote: Mapping[str, Any] | None) -> tuple[str, list[str], float | None, float | None, float | None]:
+def classify_row(
+    core_row: Mapping[str, Any],
+    target: Mapping[str, Any],
+    quote: Mapping[str, Any] | None,
+    *,
+    ladder: Mapping[str, Any] | None = None,
+    lift: Mapping[str, Any] | None = None,
+) -> tuple[str, list[str], float | None, float | None, float | None]:
     notes: list[str] = []
     core_prob = safe_float(target.get("core_probability")) or 0.0
     core_posture = str(core_row.get("bucket_posture") or "")
@@ -177,6 +304,15 @@ def classify_row(core_row: Mapping[str, Any], target: Mapping[str, Any], quote: 
         return "after_fact_price", notes + [f"yes_after_fact:{yes_price:.3f}"], yes_price, no_price, edge
     if core_prob < MIN_ACTIONABLE_CORE_PROB:
         return "core_probability_too_low", notes + [f"core_probability_low:{core_prob:.3f}"], yes_price, no_price, edge
+    confirmation_blockers: list[str] = []
+    if not (ladder or {}).get("ok"):
+        confirmation_blockers.append(str((ladder or {}).get("blocker") or "ladder_shape_not_confirmed"))
+    if not (lift or {}).get("ok"):
+        confirmation_blockers.append(f"recent_lift_not_confirmed:{safe_float((lift or {}).get('move')) or 0.0:.3f}<{MIN_RECENT_LIFT:.3f}")
+    if "weather_warns_against_bucket_chase" in str(core_row.get("weather_trust_verdict") or ""):
+        confirmation_blockers.append("weather_warns_against_bucket_chase")
+    if confirmation_blockers and edge >= EDGE_WATCH_MIN:
+        return "core_market_edge_unconfirmed", notes + [f"core_edge:{edge:.3f}", *confirmation_blockers], yes_price, no_price, edge
     if edge >= EDGE_STRONG_MIN and yes_price <= CHEAP_YES_MAX:
         return "core_market_edge_strong_watch", notes + [f"core_edge:{edge:.3f}"], yes_price, no_price, edge
     if edge >= EDGE_WATCH_MIN:
@@ -190,10 +326,13 @@ def build_payload(
     *,
     bucket_probability_json: Path = BUCKET_PROBABILITY_JSON,
     quote_cache_json: Path = QUOTE_CACHE_JSON,
+    quote_history_dir: Path = QUOTE_HISTORY_DIR,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     core_payload = read_json(bucket_probability_json)
     quote_index = build_quote_index(read_json(quote_cache_json))
+    generated = parse_dt(generated_at_utc) if generated_at_utc else datetime.now(timezone.utc).replace(microsecond=0)
+    history_index = build_recent_history_index(quote_history_dir, quote_index, generated_at=generated)
     out_rows: list[dict[str, Any]] = []
     for core_row in rows(core_payload):
         icao = str(core_row.get("icao") or "").strip().upper()
@@ -203,7 +342,10 @@ def build_payload(
         for target in target_buckets(core_row):
             bucket = int(target["bucket"])
             quote = quote_index.get((icao, local_date, bucket))
-            verdict, notes, yes_price, no_price, edge = classify_row(core_row, target, quote)
+            quote_yes = safe_float((quote or {}).get("yes_price"))
+            ladder = ladder_shape(quote_index, icao=icao, local_date=local_date, bucket=bucket, yes_price=quote_yes)
+            lift = recent_lift(history_index.get((icao, local_date, bucket), []), quote_yes)
+            verdict, notes, yes_price, no_price, edge = classify_row(core_row, target, quote, ladder=ladder, lift=lift)
             core_probability = safe_float(target.get("core_probability")) or 0.0
             out_rows.append(
                 {
@@ -228,6 +370,14 @@ def build_payload(
                     "quote_accepting_orders": (quote or {}).get("accepting_orders"),
                     "liquidity": (quote or {}).get("liquidity"),
                     "quote_timestamp_utc": (quote or {}).get("timestamp_utc"),
+                    "ladder_ok": ladder.get("ok"),
+                    "ladder_blocker": ladder.get("blocker"),
+                    "ladder_max_neighbor_yes": ladder.get("max_neighbor_yes"),
+                    "ladder_local_gap": ladder.get("local_gap"),
+                    "recent_lift_ok": lift.get("ok"),
+                    "recent_lift_move": lift.get("move"),
+                    "recent_lift_points": lift.get("points"),
+                    "recent_price_path": lift.get("path"),
                     "event_url": (quote or {}).get("event_url"),
                     "notes": notes,
                     "money_allowed_by_this_report": False,
@@ -240,9 +390,10 @@ def build_payload(
         "market_richer_than_core": 3,
         "core_probability_too_low": 4,
         "after_fact_price": 5,
-        "missing_market_price": 6,
-        "missing_market_quote": 7,
-        "core_context_only": 8,
+        "core_market_edge_unconfirmed": 6,
+        "missing_market_price": 7,
+        "missing_market_quote": 8,
+        "core_context_only": 9,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("market_verdict")), 99), -(safe_float(row.get("core_minus_yes_edge")) or -9.0), str(row.get("icao")), str(row.get("target"))))
     by_verdict = Counter(str(row.get("market_verdict")) for row in out_rows)
@@ -257,6 +408,8 @@ def build_payload(
             "rows": len(out_rows),
             "by_market_verdict": dict(by_verdict),
             "edge_watch_icaos": sorted({row["icao"] for row in out_rows if str(row.get("market_verdict")).startswith("core_market_edge")}),
+            "confirmed_edge_watch_icaos": sorted({row["icao"] for row in out_rows if str(row.get("market_verdict")) in {"core_market_edge_strong_watch", "core_market_edge_watch"}}),
+            "unconfirmed_edge_rows": by_verdict.get("core_market_edge_unconfirmed", 0),
             "missing_quote_rows": by_verdict.get("missing_market_quote", 0),
             "context_only_rows": by_verdict.get("core_context_only", 0),
             "top_core_market_edges": [
@@ -276,6 +429,7 @@ def build_payload(
         "source_paths": {
             "bucket_probability_json": str(bucket_probability_json),
             "quote_cache_json": str(quote_cache_json),
+            "quote_history_dir": str(quote_history_dir),
         },
     }
 
@@ -293,14 +447,14 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By verdict: `{summary.get('by_market_verdict')}`",
         f"- Edge watch ICAOs: `{summary.get('edge_watch_icaos')}`",
         "",
-        "| Verdict | ICAO | Target | Bucket | Core P | YES | Edge | Core | Path | Notes |",
-        "|---|---:|---|---:|---:|---:|---:|---|---|---|",
+        "| Verdict | ICAO | Target | Bucket | Core P | YES | Edge | Ladder | Lift | Core | Notes |",
+        "|---|---:|---|---:|---:|---:|---:|---:|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| {verdict} | `{icao}` | {target} | {bucket} | {core_p} | {yes} | {edge} | {core} | {path} | {notes} |".format(
+            "| {verdict} | `{icao}` | {target} | {bucket} | {core_p} | {yes} | {edge} | {ladder} | {lift} | {core} | {notes} |".format(
                 verdict=row.get("market_verdict"),
                 icao=row.get("icao"),
                 target=row.get("target"),
@@ -308,8 +462,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
                 core_p=row.get("core_probability"),
                 yes=row.get("market_yes_price"),
                 edge=row.get("core_minus_yes_edge"),
+                ladder=row.get("ladder_ok"),
+                lift=row.get("recent_lift_ok"),
                 core=row.get("core_confidence"),
-                path=row.get("heating_path"),
                 notes=";".join(str(item) for item in row.get("notes") or []),
             )
         )
@@ -338,6 +493,14 @@ CSV_FIELDS = [
     "quote_accepting_orders",
     "liquidity",
     "quote_timestamp_utc",
+    "ladder_ok",
+    "ladder_blocker",
+    "ladder_max_neighbor_yes",
+    "ladder_local_gap",
+    "recent_lift_ok",
+    "recent_lift_move",
+    "recent_lift_points",
+    "recent_price_path",
     "event_url",
     "notes",
 ]
