@@ -23,6 +23,7 @@ def base_paths(tmp_path: Path) -> dict[str, Path]:
         "quote_cache_json": tmp_path / "quotes.json",
         "promotion_gate_json": tmp_path / "promotion.json",
         "city_passport_json": tmp_path / "passport.json",
+        "watch_evidence_json": tmp_path / "watch_evidence.json",
         "quote_history_dir": tmp_path / "history",
     }
 
@@ -47,6 +48,7 @@ def write_clean_case(paths: dict[str, Path], *, source_grade: str = "B", price: 
         },
     )
     write_json(paths["bucket_v2_json"], {"rows": []})
+    write_json(paths["watch_evidence_json"], {"rows": []})
     write_json(
         paths["quote_cache_json"],
         {
@@ -168,3 +170,132 @@ def test_missing_quote_is_blocked(tmp_path: Path) -> None:
 
     assert payload["rows"][0]["verdict"] == "blocked_pre_helicopter"
     assert "missing_fresh_quote" in payload["rows"][0]["blockers"]
+
+
+def write_watch_evidence_case(paths: dict[str, Path], *, current_price: float = 0.055) -> None:
+    write_json(paths["super_model_json"], {"rows": []})
+    write_json(paths["bucket_v2_json"], {"rows": []})
+    write_json(
+        paths["watch_evidence_json"],
+        {
+            "rows": [
+                {
+                    "outcome": "developing_or_partial",
+                    "icao": "UUWW",
+                    "city": "Moscow",
+                    "local_date": "2026-06-03",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "side": "YES",
+                    "bucket_c": 24,
+                    "source_grade": "B",
+                    "entry_price_used": 0.0325,
+                    "max_future_price": 0.21,
+                    "move_from_entry_to_max": 0.1775,
+                    "created_at_utc": "2026-06-03T14:11:00+00:00",
+                    "event_url": "https://polymarket.example/uww",
+                }
+            ]
+        },
+    )
+    write_json(
+        paths["quote_cache_json"],
+        {
+            "rows": [
+                {
+                    "icao": "UUWW",
+                    "city": "Moscow",
+                    "local_date": "2026-06-03",
+                    "bucket_c": 23,
+                    "side": "YES",
+                    "yes_price": 0.03,
+                    "no_price": 0.97,
+                    "timestamp_utc": "2026-06-03T14:19:00+00:00",
+                },
+                {
+                    "icao": "UUWW",
+                    "city": "Moscow",
+                    "local_date": "2026-06-03",
+                    "bucket_c": 24,
+                    "side": "YES",
+                    "yes_price": current_price,
+                    "no_price": 1 - current_price,
+                    "timestamp_utc": "2026-06-03T14:19:30+00:00",
+                    "event_url": "https://polymarket.example/uww",
+                },
+                {
+                    "icao": "UUWW",
+                    "city": "Moscow",
+                    "local_date": "2026-06-03",
+                    "bucket_c": 25,
+                    "side": "YES",
+                    "yes_price": 0.02,
+                    "no_price": 0.98,
+                    "timestamp_utc": "2026-06-03T14:19:00+00:00",
+                },
+            ]
+        },
+    )
+    write_json(
+        paths["promotion_gate_json"],
+        {
+            "rows": [
+                {
+                    "verdict": "paper_live_rehearsal",
+                    "icao": "UUWW",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "side": "YES",
+                }
+            ]
+        },
+    )
+    write_json(paths["city_passport_json"], {"rows": [{"icao": "UUWW", "local_date": "2026-06-03", "source_grade": "B"}]})
+    write_jsonl(
+        paths["quote_history_dir"] / "2026-06-03.jsonl",
+        [
+            {
+                "icao": "UUWW",
+                "local_date": "2026-06-03",
+                "side": "YES",
+                "bucket_c": 24,
+                "price": 0.0325,
+                "observed_at_utc": "2026-06-03T14:11:00+00:00",
+            },
+            {
+                "icao": "UUWW",
+                "local_date": "2026-06-03",
+                "side": "YES",
+                "bucket_c": 24,
+                "price": current_price,
+                "observed_at_utc": "2026-06-03T14:19:30+00:00",
+            },
+        ],
+    )
+
+
+def test_watch_evidence_queue_can_promote_cheap_forward_lift(tmp_path: Path) -> None:
+    paths = base_paths(tmp_path)
+    write_watch_evidence_case(paths)
+
+    payload = build_payload(generated_at_utc="2026-06-03T14:20:00+00:00", **paths)
+
+    assert payload["summary"]["pre_helicopter_rehearsal_candidates"] == 1
+    row = payload["rows"][0]
+    assert row["verdict"] == "pre_helicopter_rehearsal_candidate"
+    assert row["source_report"] == "weather_core_watch_evidence_queue"
+    assert row["weather_core_source"] == "watch_evidence_queue:developing_or_partial"
+    assert row["evidence_entry_price"] == 0.0325
+    assert row["current_price"] == 0.055
+    assert row["recent_move"] == 0.0225
+
+
+def test_watch_evidence_after_fact_keeps_early_entry_but_blocks_money(tmp_path: Path) -> None:
+    paths = base_paths(tmp_path)
+    write_watch_evidence_case(paths, current_price=0.91)
+
+    payload = build_payload(generated_at_utc="2026-06-03T14:20:00+00:00", **paths)
+
+    row = payload["rows"][0]
+    assert row["verdict"] == "blocked_pre_helicopter"
+    assert row["source_report"] == "weather_core_watch_evidence_queue"
+    assert row["evidence_entry_price"] == 0.0325
+    assert "after_fact_price:0.910>=0.80" in row["blockers"]

@@ -32,6 +32,7 @@ SUPER_MODEL_JSON = ANALYSIS_DIR / "polymeteo_super_model_edge_audit.json"
 BUCKET_V2_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_v2_quote_path_audit.json"
 PROMOTION_GATE_JSON = ANALYSIS_DIR / "weather_core_helicopter_promotion_gate.json"
 CITY_PASSPORT_JSON = ANALYSIS_DIR / "city_passport_matrix.json"
+WATCH_EVIDENCE_JSON = ANALYSIS_DIR / "weather_core_watch_evidence_queue.json"
 OUTPUT_JSON = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.csv"
@@ -192,6 +193,52 @@ def normalize_bucket_v2_candidates(payload: Mapping[str, Any]) -> list[dict[str,
                 "model_probability": None,
                 "edge": None,
                 "market_price": safe_float(row.get("latest_price") or row.get("entry_price")),
+                "event_url": row.get("event_url"),
+            }
+        )
+    return out
+
+
+def normalize_watch_evidence_candidates(payload: Mapping[str, Any], *, generated_at: datetime) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    cutoff = generated_at - timedelta(minutes=RECENT_LOOKBACK_MINUTES)
+    for row in rows(payload):
+        outcome = str(row.get("outcome") or "")
+        if outcome not in {"pending_quote_path", "developing_or_partial", "helicopter"}:
+            continue
+        created_at = parse_dt(row.get("created_at_utc"))
+        if created_at is None or created_at < cutoff or created_at > generated_at + timedelta(minutes=5):
+            continue
+        bucket = safe_float(row.get("bucket_c"))
+        entry_price = safe_float(row.get("entry_price_used"), safe_float(row.get("entry_price")))
+        max_price = safe_float(row.get("max_future_price"))
+        icao = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        side = str(row.get("side") or "").upper()
+        if not icao or not local_date or side not in {"YES", "NO"} or bucket is None or entry_price is None:
+            continue
+        if entry_price > MAX_WATCH_PRICE:
+            continue
+        out.append(
+            {
+                "source_report": "weather_core_watch_evidence_queue",
+                "weather_core_source": f"watch_evidence_queue:{outcome}",
+                "weather_core_supported": True,
+                "icao": icao,
+                "city": row.get("city"),
+                "local_date": local_date,
+                "strategy": row.get("strategy"),
+                "side": side,
+                "bucket_c": bucket,
+                "source_grade": row.get("source_grade"),
+                "model_probability": safe_float(row.get("model_probability")),
+                "edge": safe_float(row.get("edge")),
+                "market_price": entry_price,
+                "evidence_entry_price": entry_price,
+                "evidence_max_future_price": max_price,
+                "evidence_move_from_entry_to_max": safe_float(row.get("move_from_entry_to_max")),
+                "evidence_outcome": outcome,
+                "evidence_created_at_utc": row.get("created_at_utc"),
                 "event_url": row.get("event_url"),
             }
         )
@@ -505,6 +552,12 @@ def classify(
         "bucket_c": candidate.get("bucket_c"),
         "source_grade": source_grade,
         "weather_core_source": candidate.get("weather_core_source"),
+        "source_report": candidate.get("source_report"),
+        "evidence_entry_price": candidate.get("evidence_entry_price"),
+        "evidence_max_future_price": candidate.get("evidence_max_future_price"),
+        "evidence_move_from_entry_to_max": candidate.get("evidence_move_from_entry_to_max"),
+        "evidence_outcome": candidate.get("evidence_outcome"),
+        "evidence_created_at_utc": candidate.get("evidence_created_at_utc"),
         "promotion_verdict": promotion_verdict,
         "current_price": round(price, 4) if price is not None else None,
         "quote_age_minutes": round(quote_age, 2) if quote_age is not None else None,
@@ -600,6 +653,7 @@ def build_payload(
     quote_cache_json: Path = QUOTE_CACHE_JSON,
     promotion_gate_json: Path = PROMOTION_GATE_JSON,
     city_passport_json: Path = CITY_PASSPORT_JSON,
+    watch_evidence_json: Path = WATCH_EVIDENCE_JSON,
     quote_history_dir: Path = QUOTE_HISTORY_DIR,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
@@ -610,11 +664,13 @@ def build_payload(
     quote_cache = read_json(quote_cache_json, {})
     promotion_gate = read_json(promotion_gate_json, {})
     passport = read_json(city_passport_json, {})
+    watch_evidence = read_json(watch_evidence_json, {})
 
     candidates = dedupe_candidates(
         [
             *normalize_super_model_candidates(super_model),
             *normalize_bucket_v2_candidates(bucket_v2),
+            *normalize_watch_evidence_candidates(watch_evidence, generated_at=generated_dt),
         ]
     )
     quote_index = build_quote_index(quote_cache)
@@ -668,6 +724,7 @@ def build_payload(
             "quote_cache_json": str(quote_cache_json),
             "promotion_gate_json": str(promotion_gate_json),
             "city_passport_json": str(city_passport_json),
+            "watch_evidence_json": str(watch_evidence_json),
             "quote_history_dir": str(quote_history_dir),
         },
     }
@@ -701,6 +758,11 @@ def run_weather_core_pre_helicopter_detector(
             "score",
             "promotion_verdict",
             "weather_core_source",
+            "source_report",
+            "evidence_entry_price",
+            "evidence_max_future_price",
+            "evidence_move_from_entry_to_max",
+            "evidence_outcome",
             "blockers",
         ],
     )
