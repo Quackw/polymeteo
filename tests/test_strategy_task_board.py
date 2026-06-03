@@ -11,14 +11,22 @@ def write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def build(tmp_path: Path, rows: list[dict], coverage_rows: list[dict] | None = None) -> dict:
+def build(
+    tmp_path: Path,
+    rows: list[dict],
+    coverage_rows: list[dict] | None = None,
+    health_rows: list[dict] | None = None,
+) -> dict:
     readiness = tmp_path / "readiness.json"
     coverage = tmp_path / "coverage.json"
+    health = tmp_path / "health.json"
     write_json(readiness, {"rows": rows})
     write_json(coverage, {"rows": coverage_rows or []})
+    write_json(health, {"rows": health_rows or []})
     return board.build_payload(
         readiness_json=readiness,
         market_bucket_coverage_json=coverage,
+        bucket_ladder_health_json=health,
         generated_at_utc="2026-06-02T00:00:00+00:00",
     )
 
@@ -96,6 +104,14 @@ def test_strategy_task_board_adds_market_bucket_coverage_repair(tmp_path: Path) 
                 "move": 0.9245,
             }
         ],
+        [
+            {
+                "action": "repair_market_bucket_coverage",
+                "icao": "ZGSZ",
+                "local_date": "2026-06-03",
+                "market_gap_buckets": [34],
+            }
+        ],
     )
 
     assert payload["summary"]["by_task"]["repair_market_bucket_coverage"] == 1
@@ -120,6 +136,36 @@ def test_strategy_task_board_keeps_historical_market_bucket_repairs_out_of_p0(tm
                 "min_price": 0.075,
                 "max_price": 0.9995,
                 "move": 0.9245,
+            }
+        ],
+    )
+
+    assert payload["summary"]["by_task"].get("repair_market_bucket_coverage") is None
+    assert payload["summary"]["by_priority"].get("P0") is None
+
+
+def test_strategy_task_board_uses_bucket_ladder_health_as_current_gap_truth(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [],
+        [
+            {
+                "coverage_status": "missing_quote_helicopter",
+                "icao": "ZGSZ",
+                "local_date": "2026-06-03",
+                "bucket_c": 34,
+                "side": "YES",
+                "min_price": 0.075,
+                "max_price": 0.9995,
+                "move": 0.9245,
+            }
+        ],
+        [
+            {
+                "action": "backfill_market_bucket_coverage_lesson",
+                "icao": "ZGSZ",
+                "local_date": "2026-06-03",
+                "market_gap_buckets": [34],
             }
         ],
     )

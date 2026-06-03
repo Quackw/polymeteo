@@ -26,6 +26,7 @@ from project_paths import BASE_DIR  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 READINESS_JSON = ANALYSIS_DIR / "strategy_money_readiness_board.json"
 MARKET_BUCKET_COVERAGE_JSON = ANALYSIS_DIR / "market_bucket_coverage_audit.json"
+BUCKET_LADDER_HEALTH_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "strategy_task_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "strategy_task_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "strategy_task_board.csv"
@@ -238,6 +239,31 @@ def market_bucket_repair_priority(row: Mapping[str, Any], *, current_date: str |
     return "P3"
 
 
+def market_bucket_key(row: Mapping[str, Any]) -> tuple[str, str, int] | None:
+    icao = str(row.get("icao") or "").upper()
+    local_date = str(row.get("local_date") or "")
+    bucket = safe_float(row.get("bucket_c") if row.get("bucket_c") is not None else row.get("bucket"))
+    if not icao or not local_date or bucket is None:
+        return None
+    return icao, local_date, int(round(bucket))
+
+
+def current_market_gap_keys(bucket_ladder_health: Mapping[str, Any]) -> set[tuple[str, str, int]]:
+    keys: set[tuple[str, str, int]] = set()
+    for row in rows(bucket_ladder_health):
+        if row.get("action") != "repair_market_bucket_coverage":
+            continue
+        icao = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        if not icao or not local_date:
+            continue
+        for bucket in row.get("market_gap_buckets") or []:
+            parsed = safe_float(bucket)
+            if parsed is not None:
+                keys.add((icao, local_date, int(round(parsed))))
+    return keys
+
+
 def market_bucket_task(row: Mapping[str, Any]) -> dict[str, Any]:
     icao = str(row.get("icao") or "").upper()
     side = str(row.get("side") or "").upper()
@@ -283,10 +309,18 @@ def market_bucket_task(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def market_bucket_tasks(coverage: Mapping[str, Any], *, limit: int = 25, current_date: str | None = None) -> list[dict[str, Any]]:
+def market_bucket_tasks(
+    coverage: Mapping[str, Any],
+    *,
+    limit: int = 25,
+    current_date: str | None = None,
+    current_gap_keys: set[tuple[str, str, int]] | None = None,
+) -> list[dict[str, Any]]:
     candidates: list[Mapping[str, Any]] = []
     for row in rows(coverage):
         if row.get("coverage_status") != "missing_quote_helicopter":
+            continue
+        if current_gap_keys is not None and market_bucket_key(row) not in current_gap_keys:
             continue
         priority = market_bucket_repair_priority(row, current_date=current_date)
         if priority not in {"P0", "P1"}:
@@ -310,15 +344,18 @@ def build_payload(
     *,
     readiness_json: Path = READINESS_JSON,
     market_bucket_coverage_json: Path = MARKET_BUCKET_COVERAGE_JSON,
+    bucket_ladder_health_json: Path = BUCKET_LADDER_HEALTH_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     readiness = read_json(readiness_json)
     coverage = read_json(market_bucket_coverage_json)
+    bucket_ladder_health = read_json(bucket_ladder_health_json)
+    current_gap_keys = current_market_gap_keys(bucket_ladder_health) if bucket_ladder_health else None
     current_date = str((generated_at_utc or now_utc())[:10])
     task_rows: list[dict[str, Any]] = []
     for row in rows(readiness):
         task_rows.extend(tasks_for_strategy(row))
-    task_rows.extend(market_bucket_tasks(coverage, current_date=current_date))
+    task_rows.extend(market_bucket_tasks(coverage, current_date=current_date, current_gap_keys=current_gap_keys))
 
     task_rows.sort(
         key=lambda row: (
@@ -367,6 +404,7 @@ def build_payload(
         "source_paths": {
             "readiness_json": str(readiness_json),
             "market_bucket_coverage_json": str(market_bucket_coverage_json),
+            "bucket_ladder_health_json": str(bucket_ladder_health_json),
         },
     }
 
