@@ -32,6 +32,7 @@ SOURCE_BOARD_JSON = ANALYSIS_DIR / "source_quality_execution_board.json"
 SOURCE_TAIL_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
 SOURCE_RECONCILIATION_JSON = ANALYSIS_DIR / "source_core_blocker_reconciliation_board.json"
 SIGNAL_BOARD_JSON = ANALYSIS_DIR / "signal_quality_execution_board.json"
+BUCKET_LADDER_HEALTH_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "quality_closure_action_plan.json"
 OUTPUT_MD = ANALYSIS_DIR / "quality_closure_action_plan.md"
 OUTPUT_CSV = ANALYSIS_DIR / "quality_closure_action_plan.csv"
@@ -163,12 +164,31 @@ def signal_action(row: Mapping[str, Any]) -> tuple[str, str, int]:
     return "monitor_signal", f"{icao}: monitor signal blockers {blockers}", 1
 
 
+def bucket_ladder_action(row: Mapping[str, Any]) -> tuple[str, str, int, str]:
+    icao = str(row.get("icao") or "")
+    action = str(row.get("action") or "")
+    detail = str(row.get("detail") or "")
+    priority = str(row.get("priority") or "P1")
+    if action == "repair_market_bucket_coverage":
+        return action, f"{icao}: {detail}", max(1, safe_int(row.get("market_gap_rows"))), "P0"
+    if action in {"repair_quote_coverage", "repair_partial_quote_coverage"}:
+        missing = row.get("missing_quote_buckets")
+        remaining = len(missing) if isinstance(missing, list) else 1
+        return action, f"{icao}: {detail}", max(1, remaining), "P0" if action == "repair_quote_coverage" else "P1"
+    if action == "verify_quote_coverage":
+        return action, f"{icao}: {detail}", 1, "P1"
+    if action in {"repair_probability_surface", "collect_source_evidence", "run_clearance_review", "refresh_board_state"}:
+        return action, f"{icao}: {detail}", 1, "P1" if priority not in {"P0", "P1"} else priority
+    return action, f"{icao}: {detail}", 0, "P2"
+
+
 def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     quality = read_json(QUALITY_CENTER_JSON)
     source_rows = rows(read_json(SOURCE_BOARD_JSON))
     tail_map = by_icao(read_json(SOURCE_TAIL_JSON))
     reconciliation_rows = rows(read_json(SOURCE_RECONCILIATION_JSON))
     signal_rows = rows(read_json(SIGNAL_BOARD_JSON))
+    bucket_ladder_rows = rows(read_json(BUCKET_LADDER_HEALTH_JSON))
 
     plan_rows: list[dict[str, Any]] = []
     actionable_reconciliation = [
@@ -236,6 +256,33 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
                 "money_allowed_by_this_report": False,
             }
         )
+    for row in bucket_ladder_rows:
+        raw_action = str(row.get("action") or "")
+        if raw_action not in {
+            "repair_market_bucket_coverage",
+            "repair_quote_coverage",
+            "repair_partial_quote_coverage",
+            "verify_quote_coverage",
+            "repair_probability_surface",
+        }:
+            continue
+        action, detail, remaining, priority = bucket_ladder_action(row)
+        plan_rows.append(
+            {
+                "priority": priority,
+                "layer": "bucket_ladder",
+                "icao": row.get("icao"),
+                "city": row.get("city"),
+                "action": action,
+                "remaining_units": remaining,
+                "detail": detail,
+                "surface_status": row.get("surface_status"),
+                "quote_status": row.get("quote_status"),
+                "evidence_status": row.get("evidence_status"),
+                "source_status": row.get("source_status"),
+                "money_allowed_by_this_report": False,
+            }
+        )
     order = {"P0": 0, "P1": 1, "P2": 2}
     plan_rows.sort(key=lambda row: (order.get(str(row.get("priority")), 9), str(row.get("layer")), str(row.get("icao"))))
     by_action = Counter(str(row.get("action")) for row in plan_rows)
@@ -270,6 +317,29 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
                 for row in plan_rows
                 if row.get("layer") == "source" and row.get("action") == "collect_source_evidence"
             ],
+            "bucket_ladder_health_icaos": sorted(
+                {
+                    row.get("icao")
+                    for row in plan_rows
+                    if row.get("layer") == "bucket_ladder" and row.get("icao")
+                }
+            ),
+            "quote_coverage_repair_icaos": sorted(
+                {
+                    row.get("icao")
+                    for row in plan_rows
+                    if row.get("layer") == "bucket_ladder"
+                    and row.get("action") in {"repair_quote_coverage", "repair_partial_quote_coverage", "verify_quote_coverage"}
+                    and row.get("icao")
+                }
+            ),
+            "market_gap_repair_icaos": sorted(
+                {
+                    row.get("icao")
+                    for row in plan_rows
+                    if row.get("layer") == "bucket_ladder" and row.get("action") == "repair_market_bucket_coverage" and row.get("icao")
+                }
+            ),
             "next_three": [
                 {
                     "priority": row.get("priority"),
@@ -288,6 +358,7 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             "source_tail": str(SOURCE_TAIL_JSON),
             "source_reconciliation": str(SOURCE_RECONCILIATION_JSON),
             "signal_board": str(SIGNAL_BOARD_JSON),
+            "bucket_ladder_health": str(BUCKET_LADDER_HEALTH_JSON),
         },
     }
 
@@ -308,6 +379,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Runtime repair: `{s.get('source_runtime_repair_icaos')}`",
         f"- Clean samples: `{s.get('source_clean_sample_icaos')}`",
         f"- Source evidence watch: `{s.get('source_evidence_watch_icaos')}`",
+        f"- Bucket/ladder queue: `{s.get('bucket_ladder_health_icaos')}`",
+        f"- Quote coverage repair: `{s.get('quote_coverage_repair_icaos')}`",
+        f"- Market gap repair: `{s.get('market_gap_repair_icaos')}`",
         "",
         "| Priority | Layer | ICAO | City | Action | Remaining | Detail |",
         "|---|---|---:|---|---|---:|---|",

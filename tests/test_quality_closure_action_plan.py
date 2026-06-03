@@ -17,6 +17,7 @@ def test_quality_closure_action_plan_prioritizes_source_and_signal(tmp_path: Pat
     tail = tmp_path / "tail.json"
     reconciliation = tmp_path / "reconciliation.json"
     signal = tmp_path / "signal.json"
+    bucket_ladder = tmp_path / "bucket_ladder.json"
 
     write_json(quality, {"summary": {"quality_close_percent": 60.0, "quality_open_required_gates": 2}})
     write_json(
@@ -70,12 +71,14 @@ def test_quality_closure_action_plan_prioritizes_source_and_signal(tmp_path: Pat
             ]
         },
     )
+    write_json(bucket_ladder, {"rows": []})
 
     monkeypatch.setattr(qcap, "QUALITY_CENTER_JSON", quality)
     monkeypatch.setattr(qcap, "SOURCE_BOARD_JSON", source)
     monkeypatch.setattr(qcap, "SOURCE_TAIL_JSON", tail)
     monkeypatch.setattr(qcap, "SOURCE_RECONCILIATION_JSON", reconciliation)
     monkeypatch.setattr(qcap, "SIGNAL_BOARD_JSON", signal)
+    monkeypatch.setattr(qcap, "BUCKET_LADDER_HEALTH_JSON", bucket_ladder)
 
     payload = qcap.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
 
@@ -92,11 +95,13 @@ def test_quality_closure_action_plan_prefers_source_reconciliation(tmp_path: Pat
     tail = tmp_path / "tail.json"
     reconciliation = tmp_path / "reconciliation.json"
     signal = tmp_path / "signal.json"
+    bucket_ladder = tmp_path / "bucket_ladder.json"
 
     write_json(quality, {"summary": {"quality_close_percent": 75.0, "quality_open_required_gates": 1}})
     write_json(source, {"rows": [{"icao": "STALE", "city": "Old", "action": "resolve_source_conflict_then_grade"}]})
     write_json(tail, {"rows": []})
     write_json(signal, {"rows": []})
+    write_json(bucket_ladder, {"rows": []})
     write_json(
         reconciliation,
         {
@@ -114,6 +119,7 @@ def test_quality_closure_action_plan_prefers_source_reconciliation(tmp_path: Pat
     monkeypatch.setattr(qcap, "SOURCE_TAIL_JSON", tail)
     monkeypatch.setattr(qcap, "SOURCE_RECONCILIATION_JSON", reconciliation)
     monkeypatch.setattr(qcap, "SIGNAL_BOARD_JSON", signal)
+    monkeypatch.setattr(qcap, "BUCKET_LADDER_HEALTH_JSON", bucket_ladder)
 
     payload = qcap.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
 
@@ -122,3 +128,63 @@ def test_quality_closure_action_plan_prefers_source_reconciliation(tmp_path: Pat
     assert payload["summary"]["source_clean_sample_icaos"] == ["KMIA"]
     assert payload["summary"]["source_evidence_watch_icaos"] == ["CYYZ"]
     assert {row["icao"] for row in payload["rows"]} == {"KBKF", "KMIA", "CYYZ"}
+
+
+def test_quality_closure_action_plan_adds_bucket_ladder_tasks(tmp_path: Path, monkeypatch) -> None:
+    quality = tmp_path / "quality.json"
+    source = tmp_path / "source.json"
+    tail = tmp_path / "tail.json"
+    reconciliation = tmp_path / "reconciliation.json"
+    signal = tmp_path / "signal.json"
+    bucket_ladder = tmp_path / "bucket_ladder.json"
+
+    write_json(quality, {"summary": {"quality_close_percent": 80.0, "quality_open_required_gates": 1}})
+    write_json(source, {"rows": []})
+    write_json(tail, {"rows": []})
+    write_json(reconciliation, {"rows": []})
+    write_json(signal, {"rows": []})
+    write_json(
+        bucket_ladder,
+        {
+            "rows": [
+                {
+                    "priority": "P0",
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen",
+                    "action": "repair_market_bucket_coverage",
+                    "detail": "market moved buckets [34]",
+                    "market_gap_rows": 1,
+                    "surface_status": "surface_ok",
+                    "quote_status": "quote_ok",
+                    "evidence_status": "market_gap",
+                    "source_status": "source_ok",
+                },
+                {
+                    "priority": "P0",
+                    "icao": "KORD",
+                    "city": "Chicago",
+                    "action": "repair_quote_coverage",
+                    "detail": "missing market quotes for core buckets [79]",
+                    "missing_quote_buckets": [79],
+                    "surface_status": "surface_ok",
+                    "quote_status": "quote_missing",
+                    "evidence_status": "evidence_ok",
+                    "source_status": "source_ok",
+                },
+            ]
+        },
+    )
+
+    monkeypatch.setattr(qcap, "QUALITY_CENTER_JSON", quality)
+    monkeypatch.setattr(qcap, "SOURCE_BOARD_JSON", source)
+    monkeypatch.setattr(qcap, "SOURCE_TAIL_JSON", tail)
+    monkeypatch.setattr(qcap, "SOURCE_RECONCILIATION_JSON", reconciliation)
+    monkeypatch.setattr(qcap, "SIGNAL_BOARD_JSON", signal)
+    monkeypatch.setattr(qcap, "BUCKET_LADDER_HEALTH_JSON", bucket_ladder)
+
+    payload = qcap.build_payload(generated_at_utc="2026-06-03T00:00:00+00:00")
+
+    assert payload["summary"]["quote_coverage_repair_icaos"] == ["KORD"]
+    assert payload["summary"]["market_gap_repair_icaos"] == ["ZGSZ"]
+    assert {row["layer"] for row in payload["rows"]} == {"bucket_ladder"}
+    assert {row["action"] for row in payload["rows"]} == {"repair_market_bucket_coverage", "repair_quote_coverage"}
