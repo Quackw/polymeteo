@@ -105,10 +105,11 @@ def reconciliation_source_action(row: Mapping[str, Any]) -> tuple[str, str, int,
             "P0",
         )
     if category == "clean_sample_collection":
+        remaining = max(1, safe_int(row.get("required_clean_samples")) - safe_int(row.get("consecutive_pass")))
         return (
             "collect_clean_samples",
-            f"{icao}: source has moved past active repair; wait for required clean cycles",
-            1,
+            f"{icao}: source has moved past active repair; needs {remaining} more clean cycles",
+            remaining,
             "P1",
         )
     if category == "source_evidence_watch":

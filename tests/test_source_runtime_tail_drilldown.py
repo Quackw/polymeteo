@@ -119,3 +119,40 @@ def test_tail_drilldown_keeps_clear_to_watch_city_visible(tmp_path: Path) -> Non
     payload = build_payload(source_response_json=e, worklist_json=e, progress_json=progress, clearance_json=clearance, city_board_json=e)
 
     assert payload["summary"]["clear_to_watch_icaos"] == ["KBKF"]
+
+
+def test_tail_drilldown_surfaces_hard_advisory_conflict(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(source, {"rows": [{"icao": "RPLL", "issues": "source_conflict|preview_blocked"}]})
+    write_json(worklist, {"rows": [{"icao": "RPLL", "repair_lane": "advisory_conflict_validation", "runtime_source_grade": "C"}]})
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "RPLL",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "still_blocked",
+                    "sample_blockers": ["hard_conflict_not_advisory"],
+                    "consecutive_pass": 0,
+                    "required_clean_samples": 6,
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "hard_advisory_conflict"
+    assert row["next_action"].startswith("resolve hard source conflict")
+    assert payload["summary"]["hard_advisory_conflict_icaos"] == ["RPLL"]

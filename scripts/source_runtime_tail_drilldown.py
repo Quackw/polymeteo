@@ -89,6 +89,9 @@ def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | N
     lane = str((worklist or progress or {}).get("repair_lane") or "")
     issues = split_flags((source or {}).get("issues") or (worklist or {}).get("issues"))
     flags = split_flags((source or {}).get("source_flags"))
+    sample_blockers = split_flags((progress or {}).get("sample_blockers"))
+    if "hard_conflict_not_advisory" in sample_blockers:
+        return "hard_advisory_conflict", "source conflict is still hard, not advisory; clean samples cannot start"
     if lane == "stale_actual_repair":
         if "stale_metar" in flags or "shadow_source_repair_obs_signal_stale_over_45m" in issues:
             return "actual_stream_stale", "settlement mapping is fine, but live actual/METAR stream is stale or duplicated"
@@ -124,6 +127,8 @@ def next_action(cause: str, progress: Mapping[str, Any] | None) -> str:
         return "repair actual feed: fresh METAR/WU actual <20m, runtime grade A/B, then collect 3 clean cycles"
     if cause == "advisory_qc_lag_obs_fresh":
         return f"allow advisory-clean sampling; needs {gap} more clean cycles before watch clearance"
+    if cause == "advisory_validation":
+        return f"keep advisory validation; needs {gap} more clean cycles and no settlement-bucket disagreement"
     if cause == "nowcast_advisory_conflict":
         return f"keep advisory validation; needs {gap} more clean cycles and no settlement-bucket disagreement"
     if cause == "source_c_needs_evidence":
@@ -132,6 +137,8 @@ def next_action(cause: str, progress: Mapping[str, Any] | None) -> str:
         return "repair source/runtime: lift runtime grade to A/B, remove weak_source_grade_D_live_block, then collect 3 clean cycles"
     if cause == "runtime_source_conflict":
         return "resolve source conflict against settlement actual; keep money blocked until conflict is advisory or gone"
+    if cause == "hard_advisory_conflict":
+        return "resolve hard source conflict so it becomes advisory-only, then restart clean sample collection"
     if cause == "weak_runtime_source":
         return "repair weak runtime source; require grade A/B and clean samples before watch clearance"
     return "normal monitoring"
@@ -200,6 +207,7 @@ def build_payload(
             "actual_stream_repair_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "actual_stream_stale"],
             "weak_runtime_grade_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "weak_runtime_grade"],
             "runtime_source_conflict_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "runtime_source_conflict"],
+            "hard_advisory_conflict_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "hard_advisory_conflict"],
             "advisory_validation_icaos": [row.get("icao") for row in out_rows if str(row.get("root_cause")).startswith("advisory") or row.get("root_cause") == "nowcast_advisory_conflict"],
             "source_c_evidence_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "source_c_needs_evidence"],
         },
@@ -224,6 +232,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Actual stream repair: `{s.get('actual_stream_repair_icaos')}`",
         f"- Weak runtime grade: `{s.get('weak_runtime_grade_icaos')}`",
         f"- Runtime source conflict: `{s.get('runtime_source_conflict_icaos')}`",
+        f"- Hard advisory conflict: `{s.get('hard_advisory_conflict_icaos')}`",
         f"- Advisory validation: `{s.get('advisory_validation_icaos')}`",
         f"- Source-C evidence: `{s.get('source_c_evidence_icaos')}`",
         "",
