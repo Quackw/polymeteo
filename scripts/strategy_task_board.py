@@ -25,6 +25,7 @@ from project_paths import BASE_DIR  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 READINESS_JSON = ANALYSIS_DIR / "strategy_money_readiness_board.json"
+MARKET_BUCKET_COVERAGE_JSON = ANALYSIS_DIR / "market_bucket_coverage_audit.json"
 OUTPUT_JSON = ANALYSIS_DIR / "strategy_task_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "strategy_task_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "strategy_task_board.csv"
@@ -36,6 +37,7 @@ TASK_PRIORITY = {
     "build_manual_package": 2,
     "tighten_dead_segments": 3,
     "repair_quote_exit_or_source": 4,
+    "repair_market_bucket_coverage": 4,
     "paper_rehearsal_closeout": 5,
     "research_hold": 6,
 }
@@ -208,11 +210,108 @@ def tasks_for_strategy(row: Mapping[str, Any]) -> list[dict[str, Any]]:
     return tasks
 
 
-def build_payload(*, readiness_json: Path = READINESS_JSON, generated_at_utc: str | None = None) -> dict[str, Any]:
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed
+
+
+def market_bucket_repair_priority(row: Mapping[str, Any]) -> str:
+    side = str(row.get("side") or "").upper()
+    min_price = safe_float(row.get("min_price"), 1.0)
+    max_price = safe_float(row.get("max_price"), 0.0)
+    move = safe_float(row.get("move"), 0.0)
+    if side == "YES" and min_price is not None and max_price is not None and move is not None:
+        if min_price <= 0.25 and max_price >= 0.80 and move >= 0.50:
+            return "P0"
+        if min_price <= 0.40 and max_price >= 0.80 and move >= 0.35:
+            return "P1"
+    if max_price is not None and move is not None and max_price >= 0.80 and move >= 0.50:
+        return "P2"
+    return "P3"
+
+
+def market_bucket_task(row: Mapping[str, Any]) -> dict[str, Any]:
+    icao = str(row.get("icao") or "").upper()
+    side = str(row.get("side") or "").upper()
+    bucket = row.get("bucket_c")
+    local_date = row.get("local_date")
+    min_price = row.get("min_price")
+    max_price = row.get("max_price")
+    move = row.get("move")
+    priority = market_bucket_repair_priority(row)
+    return {
+        "task": "repair_market_bucket_coverage",
+        "priority": priority,
+        "strategy": "market_bucket_coverage",
+        "strategy_money_status": "repair_learning",
+        "strategy_money_score": None,
+        "reason": "market quote history shows a bucket move that evidence/forward boards did not track",
+        "next_action": (
+            "add this missing bucket to lesson/repair review; teach core+strategy to inspect market-driven "
+            "winner buckets, not only model-selected candidates"
+        ),
+        "top_candidates": [f"{icao}:{side}:{bucket}:{local_date}:{min_price}->{max_price}"],
+        "candidate_count": 1,
+        "helicopters": None,
+        "forward_clean": None,
+        "manual_micro_ready": 0,
+        "review_only": 1,
+        "allowlist_segments": None,
+        "tighten_segments": None,
+        "blockers": [
+            "missing_exact_bucket_evidence",
+            f"quote_move:{move}",
+            f"min_price:{min_price}",
+            f"max_price:{max_price}",
+        ],
+        "money_allowed_by_this_report": False,
+        "icao": icao,
+        "bucket": bucket,
+        "side": side,
+        "local_date": local_date,
+        "min_price": min_price,
+        "max_price": max_price,
+        "move": move,
+    }
+
+
+def market_bucket_tasks(coverage: Mapping[str, Any], *, limit: int = 25) -> list[dict[str, Any]]:
+    candidates: list[Mapping[str, Any]] = []
+    for row in rows(coverage):
+        if row.get("coverage_status") != "missing_quote_helicopter":
+            continue
+        priority = market_bucket_repair_priority(row)
+        if priority not in {"P0", "P1"}:
+            continue
+        candidates.append(row)
+    candidates.sort(
+        key=lambda row: (
+            market_bucket_repair_priority(row),
+            -(safe_float(row.get("move"), 0.0) or 0.0),
+            str(row.get("icao") or ""),
+            str(row.get("local_date") or ""),
+        )
+    )
+    return [market_bucket_task(row) for row in candidates[:limit]]
+
+
+def build_payload(
+    *,
+    readiness_json: Path = READINESS_JSON,
+    market_bucket_coverage_json: Path = MARKET_BUCKET_COVERAGE_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
     readiness = read_json(readiness_json)
+    coverage = read_json(market_bucket_coverage_json)
     task_rows: list[dict[str, Any]] = []
     for row in rows(readiness):
         task_rows.extend(tasks_for_strategy(row))
+    task_rows.extend(market_bucket_tasks(coverage))
 
     task_rows.sort(
         key=lambda row: (
@@ -258,7 +357,10 @@ def build_payload(*, readiness_json: Path = READINESS_JSON, generated_at_utc: st
             ],
         },
         "rows": task_rows,
-        "source_paths": {"readiness_json": str(readiness_json)},
+        "source_paths": {
+            "readiness_json": str(readiness_json),
+            "market_bucket_coverage_json": str(market_bucket_coverage_json),
+        },
     }
 
 
@@ -310,6 +412,13 @@ CSV_FIELDS = [
     "allowlist_segments",
     "tighten_segments",
     "blockers",
+    "icao",
+    "bucket",
+    "side",
+    "local_date",
+    "min_price",
+    "max_price",
+    "move",
 ]
 
 

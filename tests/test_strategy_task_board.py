@@ -11,10 +11,16 @@ def write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def build(tmp_path: Path, rows: list[dict]) -> dict:
+def build(tmp_path: Path, rows: list[dict], coverage_rows: list[dict] | None = None) -> dict:
     readiness = tmp_path / "readiness.json"
+    coverage = tmp_path / "coverage.json"
     write_json(readiness, {"rows": rows})
-    return board.build_payload(readiness_json=readiness, generated_at_utc="2026-06-02T00:00:00+00:00")
+    write_json(coverage, {"rows": coverage_rows or []})
+    return board.build_payload(
+        readiness_json=readiness,
+        market_bucket_coverage_json=coverage,
+        generated_at_utc="2026-06-02T00:00:00+00:00",
+    )
 
 
 def test_strategy_task_board_creates_forward_and_package_tasks(tmp_path: Path) -> None:
@@ -72,3 +78,29 @@ def test_strategy_task_board_keeps_paper_and_research_separate(tmp_path: Path) -
     by_strategy = {row["strategy"]: row["task"] for row in payload["rows"]}
     assert by_strategy["post_peak_upper_NO"] == "paper_rehearsal_closeout"
     assert by_strategy["bucket_flip_upper_NO"] == "research_hold"
+
+
+def test_strategy_task_board_adds_market_bucket_coverage_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [],
+        [
+            {
+                "coverage_status": "missing_quote_helicopter",
+                "icao": "ZGSZ",
+                "local_date": "2026-06-03",
+                "bucket_c": 34,
+                "side": "YES",
+                "min_price": 0.075,
+                "max_price": 0.9995,
+                "move": 0.9245,
+            }
+        ],
+    )
+
+    assert payload["summary"]["by_task"]["repair_market_bucket_coverage"] == 1
+    row = payload["rows"][0]
+    assert row["priority"] == "P0"
+    assert row["strategy"] == "market_bucket_coverage"
+    assert row["top_candidates"] == ["ZGSZ:YES:34:2026-06-03:0.075->0.9995"]
+    assert row["money_allowed_by_this_report"] is False
