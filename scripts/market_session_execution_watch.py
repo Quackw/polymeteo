@@ -38,6 +38,8 @@ FORWARD_MONITOR_JSON = ANALYSIS_DIR / "strategy_forward_monitor.json"
 PRE_HELICOPTER_JSON = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.json"
 ACTIVE_WINDOW_JSON = ANALYSIS_DIR / "thermal_core_active_window_audit.json"
 CITY_MONEY_JSON = ANALYSIS_DIR / "city_money_readiness_board.json"
+TEMPERATURE_CORE_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
+HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "market_session_execution_watch.json"
 OUTPUT_MD = ANALYSIS_DIR / "market_session_execution_watch.md"
@@ -254,10 +256,25 @@ def classify(
     forward_core: Mapping[str, Any] | None,
     pre: Mapping[str, Any] | None,
     city: Mapping[str, Any] | None,
+    temp_core: Mapping[str, Any] | None,
+    heating_path: Mapping[str, Any] | None,
 ) -> tuple[str, str]:
     city_status = str((city or {}).get("money_status") or (city or {}).get("status") or "")
+    core_verdict = str((temp_core or {}).get("core_verdict") or "")
+    temp_phase = str((temp_core or {}).get("temperature_phase") or "").lower()
+    thermal_class = str((temp_core or {}).get("thermal_class") or "").lower()
+    heating_state = str((heating_path or {}).get("heating_path") or "")
+    heating_blockers = listify((heating_path or {}).get("blockers"))
     if any("after_fact" in blocker or "late" in blocker for blocker in blockers):
         return "lesson_only_after_fact", "already late; keep as lesson, not an entry"
+    if (
+        core_verdict == "blocked_late"
+        or temp_phase in {"past_peak", "closing_day"}
+        or "post_peak_stall" in thermal_class
+        or heating_state in {"peak_locked", "stalling"}
+        or any("after_peak_or_closeout" in blocker for blocker in heating_blockers)
+    ):
+        return "lesson_only_after_fact", "local heating path is late/spent; keep as closeout lesson, not an entry"
     if city_status in {"blocked_repair", "runtime_repair", "blocked"}:
         return "city_repair_first", "city/source layer blocks this signal before money review"
     if money_status in MONEY_REVIEW_STATUSES and phase in ACTIVE_SESSION_PHASES:
@@ -307,6 +324,8 @@ def build_payload(
     pre_helicopter_json: Path = PRE_HELICOPTER_JSON,
     active_window_json: Path = ACTIVE_WINDOW_JSON,
     city_money_json: Path = CITY_MONEY_JSON,
+    temperature_core_json: Path = TEMPERATURE_CORE_JSON,
+    heating_path_json: Path = HEATING_PATH_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     generated_at = generated_at_utc or now_utc()
@@ -317,6 +336,8 @@ def build_payload(
     pre_payload = read_json(pre_helicopter_json)
     active_payload = read_json(active_window_json)
     city_payload = read_json(city_money_json)
+    temp_core_payload = read_json(temperature_core_json)
+    heating_payload = read_json(heating_path_json)
 
     money_exact = index_exact(money_payload)
     money_pair = index_pair(money_payload)
@@ -330,6 +351,8 @@ def build_payload(
     pre_pair = index_pair(pre_payload)
     active_by_icao = active_window_index(active_payload)
     city_by_icao = city_index(city_payload)
+    temp_core_by_icao = city_index(temp_core_payload)
+    heating_by_icao = city_index(heating_payload)
 
     output_rows: list[dict[str, Any]] = []
     keys = collect_keys(money_payload, decision_payload, forward_core_payload, forward_monitor_payload, pre_payload)
@@ -343,6 +366,8 @@ def build_payload(
         pre = match_row(probe, pre_exact, pre_pair)
         active = active_by_icao.get(icao)
         city = city_by_icao.get(icao)
+        temp_core = temp_core_by_icao.get(icao)
+        heating = heating_by_icao.get(icao)
         tz_name, local_time, local_hour, local_hour_float, region = local_context(icao, generated_at)
         phase = session_phase(local_hour_float, active)
         money_status = str((money or {}).get("money_status") or (decision or {}).get("decision") or "missing")
@@ -360,6 +385,8 @@ def build_payload(
             forward_core=forward_core,
             pre=pre,
             city=city,
+            temp_core=temp_core,
+            heating_path=heating,
         )
         price = (
             (money or {}).get("price")
@@ -393,6 +420,13 @@ def build_payload(
                 "forward_monitor_status": (forward_monitor or {}).get("monitor_status"),
                 "pre_signal_verdict": (pre or {}).get("verdict"),
                 "city_money_status": (city or {}).get("money_status") or (city or {}).get("status"),
+                "core_verdict": (temp_core or {}).get("core_verdict"),
+                "temperature_phase": (temp_core or {}).get("temperature_phase"),
+                "thermal_class": (temp_core or {}).get("thermal_class"),
+                "hours_to_peak": (temp_core or {}).get("hours_to_peak"),
+                "heating_path": (heating or {}).get("heating_path"),
+                "early_signal_verdict": (heating or {}).get("early_signal_verdict"),
+                "heating_path_explanation": (heating or {}).get("explanation"),
                 "blockers": blockers,
                 "money_allowed_by_this_report": False,
                 "real_orders_sent": 0,

@@ -21,6 +21,8 @@ def build(
     pre_rows: list[dict] | None = None,
     active_rows: list[dict] | None = None,
     city_rows: list[dict] | None = None,
+    temp_rows: list[dict] | None = None,
+    heating_rows: list[dict] | None = None,
     generated_at_utc: str = "2026-06-03T14:00:00+00:00",
 ) -> dict:
     money = tmp_path / "money.json"
@@ -30,6 +32,8 @@ def build(
     pre = tmp_path / "pre.json"
     active = tmp_path / "active.json"
     city = tmp_path / "city.json"
+    temp = tmp_path / "temp.json"
+    heating = tmp_path / "heating.json"
     write_json(money, {"rows": money_rows or []})
     write_json(decisions, {"rows": decision_rows or []})
     write_json(forward_core, {"rows": forward_core_rows or []})
@@ -37,6 +41,8 @@ def build(
     write_json(pre, {"rows": pre_rows or []})
     write_json(active, {"rows": active_rows or []})
     write_json(city, {"rows": city_rows or []})
+    write_json(temp, {"rows": temp_rows or []})
+    write_json(heating, {"rows": heating_rows or []})
     return board.build_payload(
         execution_money_json=money,
         strategy_decision_json=decisions,
@@ -45,6 +51,8 @@ def build(
         pre_helicopter_json=pre,
         active_window_json=active,
         city_money_json=city,
+        temperature_core_json=temp,
+        heating_path_json=heating,
         generated_at_utc=generated_at_utc,
     )
 
@@ -187,3 +195,66 @@ def test_global_session_watch_uses_fallback_for_city_without_history_window(tmp_
     assert row["active_window_source"] == "fallback_clock_window"
     assert row["region"] == "NORTH_AMERICA_EAST"
     assert row["session_phase"] in {"morning_build", "thermal_active"}
+
+
+def test_global_session_watch_demotes_late_heating_noise_to_lesson_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        money_rows=[
+            {
+                "icao": "EHAM",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket": 18,
+                "money_status": "watch_only",
+                "price": 0.07,
+            }
+        ],
+        pre_rows=[
+            {
+                "icao": "EHAM",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket_c": 18,
+                "verdict": "pre_helicopter_watch",
+                "current_price": 0.07,
+            }
+        ],
+        active_rows=[
+            {
+                "icao": "EHAM",
+                "active_warm_start_hour": 8.5,
+                "active_warm_end_hour": 11.0,
+                "peak_plateau_start_hour": 11.0,
+                "peak_plateau_end_hour": 14.0,
+                "post_peak_review_start_hour": 14.0,
+                "post_peak_review_end_hour": 16.0,
+            }
+        ],
+        temp_rows=[
+            {
+                "icao": "EHAM",
+                "core_verdict": "blocked_late",
+                "temperature_phase": "midday",
+                "thermal_class": "post_peak_stall",
+                "hours_to_peak": -0.75,
+            }
+        ],
+        heating_rows=[
+            {
+                "icao": "EHAM",
+                "heating_path": "peak_locked",
+                "early_signal_verdict": "not_early",
+                "explanation": "heating path is spent or after peak",
+                "blockers": ["after_peak_or_closeout"],
+            }
+        ],
+        generated_at_utc="2026-06-03T13:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["session_status"] == "lesson_only_after_fact"
+    assert row["core_verdict"] == "blocked_late"
+    assert row["heating_path"] == "peak_locked"
+    assert row["early_signal_verdict"] == "not_early"
+    assert payload["summary"]["after_fact_lessons"] == 1
