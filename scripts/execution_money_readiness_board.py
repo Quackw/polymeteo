@@ -32,6 +32,8 @@ CORE_ALIGNMENT_JSON = ANALYSIS_DIR / "core_strategy_city_alignment_board.json"
 FORWARD_MONITOR_JSON = ANALYSIS_DIR / "strategy_forward_monitor.json"
 CITY_MONEY_JSON = ANALYSIS_DIR / "city_money_readiness_board.json"
 PRE_HELICOPTER_JSON = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.json"
+TEMPERATURE_CORE_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
+HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "execution_money_readiness_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "execution_money_readiness_board.md"
@@ -43,7 +45,8 @@ MONEY_STATUS_ORDER = {
     "manual_micro_review": 1,
     "paper_rehearsal": 2,
     "watch_only": 3,
-    "blocked": 4,
+    "lesson_only": 4,
+    "blocked": 5,
 }
 
 
@@ -147,6 +150,24 @@ def city_index(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return out
 
 
+def timing_heating_late_or_spent(
+    temp_core: Mapping[str, Any] | None,
+    heating_path: Mapping[str, Any] | None,
+) -> bool:
+    temp_phase = str((temp_core or {}).get("temperature_phase") or "").lower()
+    thermal_class = str((temp_core or {}).get("thermal_class") or "").lower()
+    core_verdict = str((temp_core or {}).get("core_verdict") or "")
+    heating_state = str((heating_path or {}).get("heating_path") or "")
+    heating_blockers = listify((heating_path or {}).get("blockers"))
+    return (
+        core_verdict == "blocked_late"
+        or temp_phase in {"past_peak", "closing_day"}
+        or "post_peak_stall" in thermal_class
+        or heating_state in {"peak_locked", "stalling"}
+        or any("after_peak_or_closeout" in blocker for blocker in heating_blockers)
+    )
+
+
 def match_row(
     row: Mapping[str, Any],
     exact: Mapping[tuple[str, str, str, float | None], Mapping[str, Any]],
@@ -167,6 +188,8 @@ def base_status(decision: Mapping[str, Any]) -> str:
         return "paper_rehearsal"
     if name == "watch_only":
         return "watch_only"
+    if name == "lesson_only":
+        return "lesson_only"
     return "blocked"
 
 
@@ -176,6 +199,8 @@ def classify_money_status(
     forward: Mapping[str, Any] | None,
     city_money: Mapping[str, Any] | None,
     pre_signal: Mapping[str, Any] | None,
+    temp_core: Mapping[str, Any] | None,
+    heating_path: Mapping[str, Any] | None,
 ) -> tuple[str, str, list[str]]:
     blockers = listify(decision.get("blockers"))
     decision_name = str(decision.get("decision") or "")
@@ -209,7 +234,12 @@ def classify_money_status(
         return "blocked", "source/city layer blocks this signal", blockers
     if decision_name == "blocked_by_late_price" or alignment_name == "late_or_after_fact" or forward_status == "too_late_after_fact":
         blockers.append("late_or_after_fact")
-        return "blocked", "price/signal is after-fact; learning only", blockers
+        return "lesson_only", "price/signal is after-fact; learning only", blockers
+    if decision_name == "lesson_only" or timing_heating_late_or_spent(temp_core, heating_path):
+        blockers.append("timing_heating_late_or_spent")
+        if decision_name == "lesson_only":
+            blockers.append("strategy_decision:lesson_only")
+        return "lesson_only", "timing/heating path is late or spent; record closeout lesson only", blockers
     if decision_name.startswith("blocked"):
         blockers.append(f"strategy_decision:{decision_name}")
         return "blocked", "strategy decision blocks money work", blockers
@@ -248,6 +278,8 @@ def next_action_for(status: str) -> str:
         return "simulate/paper and close out outcome"
     if status == "watch_only":
         return "watch quote path and collect evidence"
+    if status == "lesson_only":
+        return "record closeout/graph lesson only; do not count as simulated entry"
     return "do not trade; repair blockers first"
 
 
@@ -258,8 +290,10 @@ def build_row(
     forward: Mapping[str, Any] | None,
     city_money: Mapping[str, Any] | None,
     pre_signal: Mapping[str, Any] | None,
+    temp_core: Mapping[str, Any] | None,
+    heating_path: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    status, reason, blockers = classify_money_status(decision, alignment, forward, city_money, pre_signal)
+    status, reason, blockers = classify_money_status(decision, alignment, forward, city_money, pre_signal, temp_core, heating_path)
     return {
         "money_status": status,
         "money_reason": reason,
@@ -280,6 +314,11 @@ def build_row(
         "forward_current_price": (forward or {}).get("current_price"),
         "pre_signal_verdict": (pre_signal or {}).get("verdict"),
         "pre_signal_priority": (pre_signal or {}).get("priority"),
+        "core_verdict": (temp_core or {}).get("core_verdict"),
+        "temperature_phase": (temp_core or {}).get("temperature_phase"),
+        "thermal_class": (temp_core or {}).get("thermal_class"),
+        "heating_path": (heating_path or {}).get("heating_path"),
+        "early_signal_verdict": (heating_path or {}).get("early_signal_verdict"),
         "source_city_money_status": (city_money or {}).get("money_status") or (city_money or {}).get("status"),
         "source_city_rating": (city_money or {}).get("rating"),
         "blockers": unique_list(blockers, limit=12),
@@ -297,6 +336,7 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     ready = [row for row in out_rows if row.get("money_status") == "manual_micro_ready"]
     review = [row for row in out_rows if row.get("money_status") == "manual_micro_review"]
     paper = [row for row in out_rows if row.get("money_status") == "paper_rehearsal"]
+    lessons = [row for row in out_rows if row.get("money_status") == "lesson_only"]
     focus_icaos = {"RJTT", "CYYZ", "WSSS", "ZGSZ", "ZHHH"}
     focus_rows = [row for row in out_rows if str(row.get("icao") or "").upper() in focus_icaos]
     return {
@@ -308,6 +348,7 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "manual_micro_review": by_status.get("manual_micro_review", 0),
         "paper_rehearsal": by_status.get("paper_rehearsal", 0),
         "watch_only": by_status.get("watch_only", 0),
+        "lesson_only": by_status.get("lesson_only", 0),
         "blocked": by_status.get("blocked", 0),
         "real_orders_sent": 0,
         "live_flags_changed": False,
@@ -345,6 +386,18 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             }
             for row in paper[:8]
         ],
+        "top_lesson_only": [
+            {
+                "icao": row.get("icao"),
+                "strategy": row.get("strategy"),
+                "side": row.get("side"),
+                "bucket": row.get("bucket"),
+                "core_verdict": row.get("core_verdict"),
+                "heating_path": row.get("heating_path"),
+                "reason": row.get("money_reason"),
+            }
+            for row in lessons[:8]
+        ],
         "focus_cases": [
             {
                 "icao": row.get("icao"),
@@ -369,6 +422,8 @@ def build_payload(
     forward_monitor_json: Path = FORWARD_MONITOR_JSON,
     city_money_json: Path = CITY_MONEY_JSON,
     pre_helicopter_json: Path = PRE_HELICOPTER_JSON,
+    temperature_core_json: Path = TEMPERATURE_CORE_JSON,
+    heating_path_json: Path = HEATING_PATH_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     decision_payload = read_json(strategy_decision_json)
@@ -376,6 +431,8 @@ def build_payload(
     forward_payload = read_json(forward_monitor_json)
     city_payload = read_json(city_money_json)
     pre_payload = read_json(pre_helicopter_json)
+    temp_payload = read_json(temperature_core_json)
+    heating_payload = read_json(heating_path_json)
 
     alignment_exact = index_by_signal(alignment_payload)
     alignment_pair = index_by_pair(alignment_payload)
@@ -384,6 +441,8 @@ def build_payload(
     city_by_icao = city_index(city_payload)
     pre_exact = pre_by_signal(pre_payload)
     pre_pair = index_by_pair(pre_payload)
+    temp_by_icao = city_index(temp_payload)
+    heating_by_icao = city_index(heating_payload)
 
     out_rows: list[dict[str, Any]] = []
     for decision in rows(decision_payload):
@@ -400,6 +459,8 @@ def build_payload(
                 forward=forward,
                 city_money=city_by_icao.get(icao),
                 pre_signal=pre_signal,
+                temp_core=temp_by_icao.get(icao),
+                heating_path=heating_by_icao.get(icao),
             )
         )
 
@@ -426,6 +487,8 @@ def build_payload(
             "forward_monitor": str(forward_monitor_json),
             "city_money": str(city_money_json),
             "pre_helicopter": str(pre_helicopter_json),
+            "temperature_core": str(temperature_core_json),
+            "heating_path": str(heating_path_json),
         },
     }
 
@@ -454,6 +517,7 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
         f"- manual_micro_review: {summary.get('manual_micro_review')}",
         f"- paper_rehearsal: {summary.get('paper_rehearsal')}",
         f"- watch_only: {summary.get('watch_only')}",
+        f"- lesson_only: {summary.get('lesson_only')}",
         f"- blocked: {summary.get('blocked')}",
         "",
         "## Top Manual Review",

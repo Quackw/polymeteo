@@ -19,23 +19,31 @@ def build(
     forward_rows: list[dict] | None = None,
     city_rows: list[dict] | None = None,
     pre_rows: list[dict] | None = None,
+    temp_rows: list[dict] | None = None,
+    heating_rows: list[dict] | None = None,
 ) -> dict:
     decisions = tmp_path / "decisions.json"
     alignment = tmp_path / "alignment.json"
     forward = tmp_path / "forward.json"
     city = tmp_path / "city.json"
     pre = tmp_path / "pre.json"
+    temp = tmp_path / "temp.json"
+    heating = tmp_path / "heating.json"
     write_json(decisions, {"rows": decision_rows or []})
     write_json(alignment, {"rows": alignment_rows or []})
     write_json(forward, {"rows": forward_rows or []})
     write_json(city, {"rows": city_rows or []})
     write_json(pre, {"rows": pre_rows or []})
+    write_json(temp, {"rows": temp_rows or []})
+    write_json(heating, {"rows": heating_rows or []})
     return board.build_payload(
         strategy_decision_json=decisions,
         core_alignment_json=alignment,
         forward_monitor_json=forward,
         city_money_json=city,
         pre_helicopter_json=pre,
+        temperature_core_json=temp,
+        heating_path_json=heating,
         generated_at_utc="2026-06-03T00:00:00+00:00",
     )
 
@@ -225,5 +233,85 @@ def test_execution_money_blocks_after_fact(tmp_path: Path) -> None:
     )
 
     row = payload["rows"][0]
-    assert row["money_status"] == "blocked"
+    assert row["money_status"] == "lesson_only"
     assert "late_or_after_fact" in row["blockers"]
+
+
+def test_execution_money_demotes_late_heating_paper_to_lesson_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        decision_rows=[
+            {
+                "icao": "EHAM",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket": 18,
+                "price": 0.07,
+                "decision": "paper_rehearsal",
+            }
+        ],
+        alignment_rows=[
+            {
+                "icao": "EHAM",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket": 18,
+                "alignment": "core_supports_needs_market_confirmation",
+            }
+        ],
+        temp_rows=[
+            {
+                "icao": "EHAM",
+                "core_verdict": "blocked_late",
+                "temperature_phase": "past_peak",
+                "thermal_class": "post_peak_stall",
+            }
+        ],
+        heating_rows=[
+            {
+                "icao": "EHAM",
+                "heating_path": "peak_locked",
+                "early_signal_verdict": "not_early",
+                "blockers": ["after_peak_or_closeout"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["money_status"] == "lesson_only"
+    assert row["next_action"] == "record closeout/graph lesson only; do not count as simulated entry"
+    assert row["recommended_stake_usd"] == 0
+    assert "timing_heating_late_or_spent" in row["blockers"]
+
+
+def test_execution_money_does_not_promote_strategy_lesson_only_from_pre_signal(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        decision_rows=[
+            {
+                "icao": "EHAM",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket": 18,
+                "price": 0.07,
+                "decision": "lesson_only",
+            }
+        ],
+        pre_rows=[
+            {
+                "icao": "EHAM",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket_c": 18,
+                "verdict": "pre_helicopter_rehearsal_candidate",
+                "priority": "urgent",
+                "price": 0.07,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["money_status"] == "lesson_only"
+    assert "strategy_decision:lesson_only" in row["blockers"]
+    assert payload["summary"]["paper_rehearsal"] == 0
+    assert payload["summary"]["lesson_only"] == 1
