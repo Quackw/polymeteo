@@ -20,6 +20,8 @@ def build(
     tightening_rows: list[dict] | None = None,
     action_rows: list[dict] | None = None,
     drilldown_rows: list[dict] | None = None,
+    temp_rows: list[dict] | None = None,
+    heating_rows: list[dict] | None = None,
 ) -> dict:
     playbook = tmp_path / "playbook.json"
     stake = tmp_path / "stake.json"
@@ -28,6 +30,8 @@ def build(
     tightening = tmp_path / "tightening.json"
     action = tmp_path / "action.json"
     drilldown = tmp_path / "drilldown.json"
+    temp = tmp_path / "temp.json"
+    heating = tmp_path / "heating.json"
     write_json(
         playbook,
         {
@@ -43,6 +47,8 @@ def build(
     write_json(tightening, {"rows": tightening_rows or []})
     write_json(action, {"rows": action_rows or []})
     write_json(drilldown, {"rows": drilldown_rows or []})
+    write_json(temp, {"rows": temp_rows or []})
+    write_json(heating, {"rows": heating_rows or []})
     return board.build_payload(
         playbook_json=playbook,
         stake_json=stake,
@@ -51,6 +57,8 @@ def build(
         tightening_json=tightening,
         money_action_json=action,
         pre_peak_drilldown_json=drilldown,
+        temperature_core_json=temp,
+        heating_path_json=heating,
         generated_at_utc="2026-06-02T00:00:00+00:00",
     )
 
@@ -146,3 +154,41 @@ def test_decision_board_blocks_dirty_source_before_strategy(tmp_path: Path) -> N
     row = payload["rows"][0]
     assert row["decision"] == "blocked_by_source"
     assert "city_money_status:blocked_repair" in row["blockers"]
+
+
+def test_decision_board_demotes_late_heating_paper_to_lesson_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        pre_rows=[
+            {
+                "verdict": "pre_helicopter_rehearsal_candidate",
+                "priority": "urgent",
+                "icao": "EHAM",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket_c": 18,
+                "current_price": 0.06,
+            }
+        ],
+        temp_rows=[
+            {
+                "icao": "EHAM",
+                "core_verdict": "blocked_late",
+                "temperature_phase": "past_peak",
+                "thermal_class": "post_peak_stall",
+            }
+        ],
+        heating_rows=[
+            {
+                "icao": "EHAM",
+                "heating_path": "peak_locked",
+                "early_signal_verdict": "not_early",
+                "blockers": ["after_peak_or_closeout"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["decision"] == "lesson_only"
+    assert row["next_action"] == "record closeout/graph lesson only; do not count as simulated entry"
+    assert "timing_heating_late_or_spent" in row["blockers"]

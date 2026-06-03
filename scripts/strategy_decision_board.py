@@ -6,6 +6,7 @@ recent strategy rows and produces a practical operator decision:
 
 - manual_micro_candidate: review package can be prepared; still no order
 - paper_rehearsal: useful training signal, no money
+- lesson_only: closeout/research evidence only, not a simulated entry
 - watch_only: observe quote path
 - blocked_by_late_price/source/filter/strategy_rule: do not trade
 
@@ -38,6 +39,8 @@ PRE_HELICOPTER_JSON = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.json"
 TIGHTENING_JSON = ANALYSIS_DIR / "strategy_filter_tightening_board.json"
 MONEY_ACTION_JSON = ANALYSIS_DIR / "money_promotion_action_board.json"
 PRE_PEAK_DRILLDOWN_JSON = ANALYSIS_DIR / "pre_peak_stall_upper_no_drilldown.json"
+TEMPERATURE_CORE_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
+HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "strategy_decision_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "strategy_decision_board.md"
@@ -146,6 +149,15 @@ def tightening_by_signal(payload: Mapping[str, Any]) -> dict[tuple[str, str, str
     return out
 
 
+def latest_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").upper()
+        if icao:
+            out[icao] = row
+    return out
+
+
 def collect_candidate_keys(*payloads: Mapping[str, Any]) -> set[tuple[str, str, str, float | None]]:
     keys: set[tuple[str, str, str, float | None]] = set()
     for payload in payloads:
@@ -195,13 +207,29 @@ def decision_for(
     pre: Mapping[str, Any] | None,
     money_action: Mapping[str, Any] | None,
     drilldown: Mapping[str, Any] | None,
+    temp_core: Mapping[str, Any] | None,
+    heating_path: Mapping[str, Any] | None,
     tighten_rows: Sequence[Mapping[str, Any]],
 ) -> tuple[str, str, list[str], int]:
     blockers = source_blockers(stake, forward, pre, money_action, drilldown)
     blockers.extend(str(row.get("tightening_action")) for row in tighten_rows if row.get("priority") == "P0")
+    temp_phase = str((temp_core or {}).get("temperature_phase") or "").lower()
+    thermal_class = str((temp_core or {}).get("thermal_class") or "").lower()
+    core_verdict = str((temp_core or {}).get("core_verdict") or "")
+    heating_state = str((heating_path or {}).get("heating_path") or "")
+    heating_blockers = listify((heating_path or {}).get("blockers"))
 
     if price is not None and price >= AFTER_FACT_PRICE:
         return "blocked_by_late_price", "price is already after-fact; learning only", blockers, 15
+    if (
+        core_verdict == "blocked_late"
+        or temp_phase in {"past_peak", "closing_day"}
+        or "post_peak_stall" in thermal_class
+        or heating_state in {"peak_locked", "stalling"}
+        or any("after_peak_or_closeout" in blocker for blocker in heating_blockers)
+    ):
+        blockers.append("timing_heating_late_or_spent")
+        return "lesson_only", "local timing/heating path is late or spent; keep closeout evidence only", blockers, 18
     if any(blocker in {"city_money_status:blocked_repair"} or blocker.startswith("source_grade:D") for blocker in blockers):
         return "blocked_by_source", "source/city layer blocks money; keep simulation only", blockers, 20
     if any(blocker in {"tighten_late_price", "tighten_no_lift"} for blocker in blockers):
@@ -242,6 +270,8 @@ def build_row(
     pre: Mapping[str, Any] | None,
     money_action: Mapping[str, Any] | None,
     drilldown: Mapping[str, Any] | None,
+    temp_core: Mapping[str, Any] | None,
+    heating_path: Mapping[str, Any] | None,
     tighten_rows: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
     icao, strategy, side, bucket = key
@@ -254,6 +284,8 @@ def build_row(
         pre=pre,
         money_action=money_action,
         drilldown=drilldown,
+        temp_core=temp_core,
+        heating_path=heating_path,
         tighten_rows=tighten_rows,
     )
     return {
@@ -273,6 +305,11 @@ def build_row(
         "pre_priority": (pre or {}).get("priority"),
         "money_action": (money_action or {}).get("action"),
         "drilldown_status": (drilldown or {}).get("drilldown_status"),
+        "core_verdict": (temp_core or {}).get("core_verdict"),
+        "temperature_phase": (temp_core or {}).get("temperature_phase"),
+        "thermal_class": (temp_core or {}).get("thermal_class"),
+        "heating_path": (heating_path or {}).get("heating_path"),
+        "early_signal_verdict": (heating_path or {}).get("early_signal_verdict"),
         "tightening_actions": [row.get("tightening_action") for row in tighten_rows],
         "blockers": blockers,
         "next_action": next_action_for(decision),
@@ -287,6 +324,8 @@ def next_action_for(decision: str) -> str:
         return "prepare manual package review; no automatic order"
     if decision == "paper_rehearsal":
         return "simulate/paper and close out outcome"
+    if decision == "lesson_only":
+        return "record closeout/graph lesson only; do not count as simulated entry"
     if decision == "watch_only":
         return "watch quote path until lift/death/forward_clean"
     if decision == "blocked_by_late_price":
@@ -307,6 +346,8 @@ def build_payload(
     tightening_json: Path = TIGHTENING_JSON,
     money_action_json: Path = MONEY_ACTION_JSON,
     pre_peak_drilldown_json: Path = PRE_PEAK_DRILLDOWN_JSON,
+    temperature_core_json: Path = TEMPERATURE_CORE_JSON,
+    heating_path_json: Path = HEATING_PATH_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     playbooks = playbook_by_strategy(read_json(playbook_json))
@@ -316,12 +357,16 @@ def build_payload(
     tightening_payload = read_json(tightening_json)
     money_action_payload = read_json(money_action_json)
     drilldown_payload = read_json(pre_peak_drilldown_json)
+    temp_core_payload = read_json(temperature_core_json)
+    heating_payload = read_json(heating_path_json)
 
     stake_by_pair = latest_by_pair(stake_payload)
     forward_by_signal = latest_by_signal(forward_payload)
     pre_by_signal = latest_by_signal(pre_payload)
     money_by_pair = latest_by_pair(money_action_payload)
     drill_by_pair = latest_by_pair(drilldown_payload)
+    temp_by_icao = latest_by_icao(temp_core_payload)
+    heating_by_icao = latest_by_icao(heating_payload)
     tight_by_signal = tightening_by_signal(tightening_payload)
     keys = collect_candidate_keys(stake_payload, forward_payload, pre_payload, money_action_payload, drilldown_payload, tightening_payload)
 
@@ -337,6 +382,8 @@ def build_payload(
                 pre=pre_by_signal.get(key),
                 money_action=money_by_pair.get(pair),
                 drilldown=drill_by_pair.get(pair),
+                temp_core=temp_by_icao.get(key[0]),
+                heating_path=heating_by_icao.get(key[0]),
                 tighten_rows=tight_by_signal.get(key, []),
             )
         )
@@ -345,10 +392,11 @@ def build_payload(
         "manual_micro_candidate": 0,
         "paper_rehearsal": 1,
         "watch_only": 2,
-        "blocked_by_late_price": 3,
-        "blocked_by_source": 4,
-        "blocked_by_filter": 5,
-        "blocked_by_strategy_rule": 6,
+        "lesson_only": 3,
+        "blocked_by_late_price": 4,
+        "blocked_by_source": 5,
+        "blocked_by_filter": 6,
+        "blocked_by_strategy_rule": 7,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("decision")), 9), -safe_int(row.get("decision_score")), str(row.get("icao"))))
     by_decision = Counter(str(row.get("decision")) for row in out_rows)
@@ -365,6 +413,7 @@ def build_payload(
             "by_decision": dict(by_decision),
             "manual_micro_candidate": by_decision.get("manual_micro_candidate", 0),
             "paper_rehearsal": by_decision.get("paper_rehearsal", 0),
+            "lesson_only": by_decision.get("lesson_only", 0),
             "watch_only": by_decision.get("watch_only", 0),
             "blocked": sum(count for key, count in by_decision.items() if key.startswith("blocked_")),
             "top_actions": [
@@ -389,6 +438,8 @@ def build_payload(
             "tightening_json": str(tightening_json),
             "money_action_json": str(money_action_json),
             "pre_peak_drilldown_json": str(pre_peak_drilldown_json),
+            "temperature_core_json": str(temperature_core_json),
+            "heating_path_json": str(heating_path_json),
         },
     }
 
@@ -444,6 +495,11 @@ CSV_FIELDS = [
     "pre_priority",
     "money_action",
     "drilldown_status",
+    "core_verdict",
+    "temperature_phase",
+    "thermal_class",
+    "heating_path",
+    "early_signal_verdict",
     "next_action",
     "blockers",
     "money_allowed_by_this_report",
