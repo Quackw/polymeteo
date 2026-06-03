@@ -15,6 +15,7 @@ def test_quality_closure_action_plan_prioritizes_source_and_signal(tmp_path: Pat
     quality = tmp_path / "quality.json"
     source = tmp_path / "source.json"
     tail = tmp_path / "tail.json"
+    reconciliation = tmp_path / "reconciliation.json"
     signal = tmp_path / "signal.json"
 
     write_json(quality, {"summary": {"quality_close_percent": 60.0, "quality_open_required_gates": 2}})
@@ -53,6 +54,7 @@ def test_quality_closure_action_plan_prioritizes_source_and_signal(tmp_path: Pat
             ]
         },
     )
+    write_json(reconciliation, {"rows": []})
     write_json(
         signal,
         {
@@ -72,6 +74,7 @@ def test_quality_closure_action_plan_prioritizes_source_and_signal(tmp_path: Pat
     monkeypatch.setattr(qcap, "QUALITY_CENTER_JSON", quality)
     monkeypatch.setattr(qcap, "SOURCE_BOARD_JSON", source)
     monkeypatch.setattr(qcap, "SOURCE_TAIL_JSON", tail)
+    monkeypatch.setattr(qcap, "SOURCE_RECONCILIATION_JSON", reconciliation)
     monkeypatch.setattr(qcap, "SIGNAL_BOARD_JSON", signal)
 
     payload = qcap.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
@@ -81,3 +84,41 @@ def test_quality_closure_action_plan_prioritizes_source_and_signal(tmp_path: Pat
     assert payload["summary"]["p1_rows"] == 2
     assert payload["rows"][0]["action"] == "repair_source_grade_conflict"
     assert any(row["action"] == "wait_ladder_shape" for row in payload["rows"])
+
+
+def test_quality_closure_action_plan_prefers_source_reconciliation(tmp_path: Path, monkeypatch) -> None:
+    quality = tmp_path / "quality.json"
+    source = tmp_path / "source.json"
+    tail = tmp_path / "tail.json"
+    reconciliation = tmp_path / "reconciliation.json"
+    signal = tmp_path / "signal.json"
+
+    write_json(quality, {"summary": {"quality_close_percent": 75.0, "quality_open_required_gates": 1}})
+    write_json(source, {"rows": [{"icao": "STALE", "city": "Old", "action": "resolve_source_conflict_then_grade"}]})
+    write_json(tail, {"rows": []})
+    write_json(signal, {"rows": []})
+    write_json(
+        reconciliation,
+        {
+            "rows": [
+                {"icao": "KBKF", "city": "Denver", "category": "runtime_repair_active", "repair_lane": "advisory_conflict_validation"},
+                {"icao": "KMIA", "city": "Miami", "category": "clean_sample_collection"},
+                {"icao": "CYYZ", "city": "Toronto", "category": "source_evidence_watch"},
+                {"icao": "OPKC", "city": "Karachi", "category": "cleared_normal_watch"},
+            ]
+        },
+    )
+
+    monkeypatch.setattr(qcap, "QUALITY_CENTER_JSON", quality)
+    monkeypatch.setattr(qcap, "SOURCE_BOARD_JSON", source)
+    monkeypatch.setattr(qcap, "SOURCE_TAIL_JSON", tail)
+    monkeypatch.setattr(qcap, "SOURCE_RECONCILIATION_JSON", reconciliation)
+    monkeypatch.setattr(qcap, "SIGNAL_BOARD_JSON", signal)
+
+    payload = qcap.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+
+    assert payload["summary"]["source_reconciliation_used"] is True
+    assert payload["summary"]["source_runtime_repair_icaos"] == ["KBKF"]
+    assert payload["summary"]["source_clean_sample_icaos"] == ["KMIA"]
+    assert payload["summary"]["source_evidence_watch_icaos"] == ["CYYZ"]
+    assert {row["icao"] for row in payload["rows"]} == {"KBKF", "KMIA", "CYYZ"}

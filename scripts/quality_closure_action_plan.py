@@ -30,6 +30,7 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 QUALITY_CENTER_JSON = ANALYSIS_DIR / "polymeteo_quality_command_center.json"
 SOURCE_BOARD_JSON = ANALYSIS_DIR / "source_quality_execution_board.json"
 SOURCE_TAIL_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
+SOURCE_RECONCILIATION_JSON = ANALYSIS_DIR / "source_core_blocker_reconciliation_board.json"
 SIGNAL_BOARD_JSON = ANALYSIS_DIR / "signal_quality_execution_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "quality_closure_action_plan.json"
 OUTPUT_MD = ANALYSIS_DIR / "quality_closure_action_plan.md"
@@ -93,6 +94,59 @@ def source_action(row: Mapping[str, Any], tail: Mapping[str, Any] | None) -> tup
     return "review_source_tail", f"{icao}: review source tail blockers {blockers}", 1
 
 
+def reconciliation_source_action(row: Mapping[str, Any]) -> tuple[str, str, int, str]:
+    icao = str(row.get("icao") or "")
+    category = str(row.get("category") or "")
+    if category == "runtime_repair_active":
+        return (
+            "repair_runtime_source",
+            f"{icao}: active runtime/source repair; fix `{row.get('repair_lane')}` then require clean samples",
+            1,
+            "P0",
+        )
+    if category == "clean_sample_collection":
+        return (
+            "collect_clean_samples",
+            f"{icao}: source has moved past active repair; wait for required clean cycles",
+            1,
+            "P1",
+        )
+    if category == "source_evidence_watch":
+        return (
+            "collect_source_evidence",
+            f"{icao}: core blocks money on source grade/evidence, but no runtime repair is active",
+            1,
+            "P1",
+        )
+    if category == "clearance_ready":
+        return (
+            "run_clearance_review",
+            f"{icao}: sample threshold passed; run/persist clear-to-watch review",
+            1,
+            "P1",
+        )
+    if category == "board_state_mismatch":
+        return (
+            "refresh_board_state",
+            f"{icao}: clearance and city-money/source boards disagree",
+            1,
+            "P0",
+        )
+    if category in {"cleared_normal_watch", "late_closeout_context", "late_not_source_repair", "warning_not_money_source_block"}:
+        return (
+            "normal_watch_or_lesson",
+            f"{icao}: not a source repair blocker; keep watch/lesson until timing and signal align",
+            0,
+            "P2",
+        )
+    return (
+        "review_source_reconciliation",
+        f"{icao}: review reconciliation category `{category}`",
+        1,
+        "P1",
+    )
+
+
 def signal_action(row: Mapping[str, Any]) -> tuple[str, str, int]:
     icao = str(row.get("icao") or "")
     action = str(row.get("action") or "")
@@ -112,23 +166,53 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     quality = read_json(QUALITY_CENTER_JSON)
     source_rows = rows(read_json(SOURCE_BOARD_JSON))
     tail_map = by_icao(read_json(SOURCE_TAIL_JSON))
+    reconciliation_rows = rows(read_json(SOURCE_RECONCILIATION_JSON))
     signal_rows = rows(read_json(SIGNAL_BOARD_JSON))
 
     plan_rows: list[dict[str, Any]] = []
-    for row in source_rows:
-        action, detail, remaining = source_action(row, tail_map.get(str(row.get("icao") or "").upper()))
-        plan_rows.append(
-            {
-                "priority": "P0" if action.startswith("repair") or action == "resolve_hard_conflict" else "P1",
-                "layer": "source",
-                "icao": row.get("icao"),
-                "city": row.get("city"),
-                "action": action,
-                "remaining_units": remaining,
-                "detail": detail,
-                "money_allowed_by_this_report": False,
-            }
-        )
+    actionable_reconciliation = [
+        row
+        for row in reconciliation_rows
+        if str(row.get("category") or "")
+        in {
+            "runtime_repair_active",
+            "clean_sample_collection",
+            "source_evidence_watch",
+            "clearance_ready",
+            "board_state_mismatch",
+        }
+    ]
+    if actionable_reconciliation:
+        for row in actionable_reconciliation:
+            action, detail, remaining, priority = reconciliation_source_action(row)
+            plan_rows.append(
+                {
+                    "priority": priority,
+                    "layer": "source",
+                    "icao": row.get("icao"),
+                    "city": row.get("city"),
+                    "action": action,
+                    "remaining_units": remaining,
+                    "detail": detail,
+                    "source_category": row.get("category"),
+                    "money_allowed_by_this_report": False,
+                }
+            )
+    else:
+        for row in source_rows:
+            action, detail, remaining = source_action(row, tail_map.get(str(row.get("icao") or "").upper()))
+            plan_rows.append(
+                {
+                    "priority": "P0" if action.startswith("repair") or action == "resolve_hard_conflict" else "P1",
+                    "layer": "source",
+                    "icao": row.get("icao"),
+                    "city": row.get("city"),
+                    "action": action,
+                    "remaining_units": remaining,
+                    "detail": detail,
+                    "money_allowed_by_this_report": False,
+                }
+            )
     for row in signal_rows[:6]:
         action, detail, remaining = signal_action(row)
         if action in {"after_fact_training_only", "too_expensive_for_forward"}:
@@ -169,6 +253,22 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             "p0_rows": sum(1 for row in plan_rows if row.get("priority") == "P0"),
             "p1_rows": sum(1 for row in plan_rows if row.get("priority") == "P1"),
             "by_action": dict(by_action),
+            "source_reconciliation_used": bool(actionable_reconciliation),
+            "source_runtime_repair_icaos": [
+                row.get("icao")
+                for row in plan_rows
+                if row.get("layer") == "source" and row.get("action") == "repair_runtime_source"
+            ],
+            "source_clean_sample_icaos": [
+                row.get("icao")
+                for row in plan_rows
+                if row.get("layer") == "source" and row.get("action") == "collect_clean_samples"
+            ],
+            "source_evidence_watch_icaos": [
+                row.get("icao")
+                for row in plan_rows
+                if row.get("layer") == "source" and row.get("action") == "collect_source_evidence"
+            ],
             "next_three": [
                 {
                     "priority": row.get("priority"),
@@ -185,6 +285,7 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             "quality_center": str(QUALITY_CENTER_JSON),
             "source_board": str(SOURCE_BOARD_JSON),
             "source_tail": str(SOURCE_TAIL_JSON),
+            "source_reconciliation": str(SOURCE_RECONCILIATION_JSON),
             "signal_board": str(SIGNAL_BOARD_JSON),
         },
     }
@@ -202,6 +303,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Quality close: **{s.get('quality_close_percent')}%**",
         f"- Open required gates: **{s.get('open_required_gates')}**",
         f"- P0/P1 rows: **{s.get('p0_rows')} / {s.get('p1_rows')}**",
+        f"- Source reconciliation used: **{s.get('source_reconciliation_used')}**",
+        f"- Runtime repair: `{s.get('source_runtime_repair_icaos')}`",
+        f"- Clean samples: `{s.get('source_clean_sample_icaos')}`",
+        f"- Source evidence watch: `{s.get('source_evidence_watch_icaos')}`",
         "",
         "| Priority | Layer | ICAO | City | Action | Remaining | Detail |",
         "|---|---|---:|---|---|---:|---|",

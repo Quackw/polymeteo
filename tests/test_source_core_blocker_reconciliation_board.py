@@ -127,3 +127,39 @@ def test_reconciliation_detects_city_money_clearance_mismatch(tmp_path: Path) ->
 
     assert by_icao(payload)["OPKC"]["category"] == "board_state_mismatch"
     assert payload["summary"]["board_state_mismatch_icaos"] == ["OPKC"]
+
+
+def test_reconciliation_marks_core_source_d_as_evidence_watch(tmp_path: Path) -> None:
+    core = tmp_path / "core.json"
+    city_money = tmp_path / "city_money.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        core,
+        {
+            "rows": [
+                {
+                    "icao": "CYYZ",
+                    "core_verdict": "blocked_source",
+                    "source_grade": "D",
+                    "core_blockers": ["source_grade:D"],
+                }
+            ]
+        },
+    )
+    write_json(city_money, {"rows": [{"icao": "CYYZ", "money_status": "blocked_repair", "repair_lane": "watch_repair"}]})
+
+    payload = build_payload(
+        temp_core_json=core,
+        source_response_json=e,
+        worklist_json=e,
+        progress_json=e,
+        clearance_json=e,
+        city_money_json=city_money,
+        core_error_json=e,
+    )
+
+    row = by_icao(payload)["CYYZ"]
+    assert row["category"] == "source_evidence_watch"
+    assert row["repair_lane"] == "watch_repair"
+    assert payload["summary"]["source_evidence_watch_icaos"] == ["CYYZ"]
+    assert payload["summary"]["core_source_block_without_repair_lane_icaos"] == []

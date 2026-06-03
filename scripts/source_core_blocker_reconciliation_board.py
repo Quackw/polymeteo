@@ -100,6 +100,7 @@ def source_repair_reason(
     repair_status = str((progress or {}).get("repair_status") or "")
     city_money_status = str((city_money or {}).get("money_status") or "")
     repair_lane = str((work or progress or city_money or {}).get("repair_lane") or "")
+    core_source_grade = str((core or {}).get("source_grade") or "")
 
     if work or progress:
         if repair_status == "still_blocked":
@@ -153,6 +154,20 @@ def source_repair_reason(
             "warning_not_money_source_block",
             "broad source warning exists, but no runtime repair lane is active",
             "keep watch; only block money if strategy/current signal also fails",
+        )
+
+    if core_verdict == "blocked_source" and repair_lane in {"watch_repair", "evidence_repair"}:
+        return (
+            "source_evidence_watch",
+            "core blocks money on source evidence quality, but this is not runtime repair",
+            "collect/refresh source evidence and keep simulation/watch only until core source grade clears",
+        )
+
+    if core_verdict == "blocked_source" and core_source_grade == "D" and city_money_status == "blocked_repair":
+        return (
+            "source_evidence_watch",
+            "core source grade is D for money, but no runtime repair row is active",
+            "collect source proof or align city-money watch_repair evidence before any money lane",
         )
 
     if core_verdict == "blocked_source":
@@ -231,14 +246,15 @@ def build_payload(
     order = {
         "runtime_repair_active": 0,
         "core_source_block_without_repair_lane": 1,
-        "board_state_mismatch": 2,
-        "clean_sample_collection": 3,
-        "clearance_ready": 4,
-        "late_closeout_context": 5,
-        "late_not_source_repair": 6,
-        "warning_not_money_source_block": 7,
-        "cleared_normal_watch": 8,
-        "normal_context": 9,
+        "source_evidence_watch": 2,
+        "board_state_mismatch": 3,
+        "clean_sample_collection": 4,
+        "clearance_ready": 5,
+        "late_closeout_context": 6,
+        "late_not_source_repair": 7,
+        "warning_not_money_source_block": 8,
+        "cleared_normal_watch": 9,
+        "normal_context": 10,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("category")), 99), str(row.get("icao"))))
     by_category = Counter(str(row.get("category")) for row in out_rows)
@@ -257,6 +273,7 @@ def build_payload(
             "cleared_normal_watch_icaos": [row["icao"] for row in out_rows if row.get("category") == "cleared_normal_watch"],
             "late_not_source_repair_icaos": [row["icao"] for row in out_rows if row.get("category") == "late_not_source_repair"],
             "late_closeout_context_icaos": [row["icao"] for row in out_rows if row.get("category") == "late_closeout_context"],
+            "source_evidence_watch_icaos": [row["icao"] for row in out_rows if row.get("category") == "source_evidence_watch"],
             "core_source_block_without_repair_lane_icaos": [row["icao"] for row in out_rows if row.get("category") == "core_source_block_without_repair_lane"],
             "board_state_mismatch_icaos": [row["icao"] for row in out_rows if row.get("category") == "board_state_mismatch"],
         },
@@ -287,6 +304,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Runtime repair active: `{s.get('runtime_repair_active_icaos')}`",
         f"- Clean sample collection: `{s.get('clean_sample_collection_icaos')}`",
         f"- Cleared normal watch: `{s.get('cleared_normal_watch_icaos')}`",
+        f"- Source evidence watch: `{s.get('source_evidence_watch_icaos')}`",
         f"- Core-source without repair lane: `{s.get('core_source_block_without_repair_lane_icaos')}`",
         "",
         "| Category | ICAO | City | Core | Source | Repair | Clearance | Money | Next action |",
