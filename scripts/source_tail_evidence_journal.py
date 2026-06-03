@@ -91,7 +91,9 @@ def first_value(*values: Any) -> Any:
 
 
 def evidence_lane(icao: str, progress: Mapping[str, Any], work: Mapping[str, Any], source: Mapping[str, Any]) -> tuple[str, str]:
-    blockers = set(as_list(progress.get("sample_blockers")) + as_list(source.get("sample_blockers")))
+    blockers = set(as_list(progress.get("sample_blockers")))
+    if not progress:
+        blockers.update(as_list(source.get("sample_blockers")))
     issues = set(as_list(work.get("issues")) + as_list(source.get("issues")))
     action = str(source.get("action") or "")
     repair_lane = str(first_value(progress.get("repair_lane"), work.get("repair_lane"), source.get("repair_lane")) or "")
@@ -193,7 +195,10 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
         required = safe_int(first_value(progress.get("required_clean_samples"), source.get("required_clean_samples")), 3)
         passed = safe_int(first_value(progress.get("consecutive_pass"), source.get("consecutive_pass")), 0)
         remaining = max(0, required - passed)
-        blockers = sorted(set(as_list(progress.get("sample_blockers")) + as_list(source.get("sample_blockers"))))
+        blockers = set(as_list(progress.get("sample_blockers")))
+        if not progress:
+            blockers.update(as_list(source.get("sample_blockers")))
+        blocker_list = sorted(blockers)
         issues = sorted(set(as_list(work.get("issues")) + as_list(tail.get("issues")) + as_list(source.get("issues"))))
         plan_actions = [
             str(row.get("action"))
@@ -217,7 +222,7 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
                 "required_clean_samples": required,
                 "remaining_clean_samples": remaining,
                 "sample_ok": progress.get("sample_ok"),
-                "sample_blockers": blockers,
+                "sample_blockers": blocker_list,
                 "issues": issues,
                 "plan_actions": sorted(set(plan_actions)),
                 "money_allowed_by_this_report": False,

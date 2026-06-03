@@ -162,6 +162,57 @@ def test_source_tail_evidence_journal_exposes_focus_target_groups(tmp_path: Path
     assert followup_targets["VILK"]["clean_samples"] == "6/6"
 
 
+def test_source_tail_evidence_journal_prefers_fresh_progress_blockers(tmp_path: Path, monkeypatch) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    tail = tmp_path / "tail.json"
+    source = tmp_path / "source.json"
+    plan = tmp_path / "plan.json"
+
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_status": "still_blocked",
+                    "repair_lane": "source_c_evidence_upgrade",
+                    "sample_blockers": ["missing_closeout_evidence_mode"],
+                    "consecutive_pass": 0,
+                    "required_clean_samples": 8,
+                }
+            ]
+        },
+    )
+    write_json(worklist, {"rows": [{"icao": "KBKF", "repair_lane": "source_c_evidence_upgrade"}]})
+    write_json(tail, {"rows": []})
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "sample_blockers": ["runtime_grade_not_AB", "stale_or_weak_issue_still_present"],
+                }
+            ]
+        },
+    )
+    write_json(plan, {"rows": []})
+
+    monkeypatch.setattr(stej, "PROGRESS_JSON", progress)
+    monkeypatch.setattr(stej, "WORKLIST_JSON", worklist)
+    monkeypatch.setattr(stej, "TAIL_JSON", tail)
+    monkeypatch.setattr(stej, "SOURCE_BOARD_JSON", source)
+    monkeypatch.setattr(stej, "QUALITY_PLAN_JSON", plan)
+
+    payload = stej.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+    row = next(row for row in payload["rows"] if row["icao"] == "KBKF")
+
+    assert row["evidence_lane"] == "collect_closeout_evidence"
+    assert row["sample_blockers"] == ["missing_closeout_evidence_mode"]
+
+
 def test_source_tail_evidence_journal_writes_jsonl_snapshot(tmp_path: Path, monkeypatch) -> None:
     output_json = tmp_path / "board.json"
     output_md = tmp_path / "board.md"
