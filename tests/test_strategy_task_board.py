@@ -104,3 +104,25 @@ def test_strategy_task_board_adds_market_bucket_coverage_repair(tmp_path: Path) 
     assert row["strategy"] == "market_bucket_coverage"
     assert row["top_candidates"] == ["ZGSZ:YES:34:2026-06-03:0.075->0.9995"]
     assert row["money_allowed_by_this_report"] is False
+
+
+def test_strategy_task_board_keeps_historical_market_bucket_repairs_out_of_p0(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [],
+        [
+            {
+                "coverage_status": "missing_quote_helicopter",
+                "icao": "ZGSZ",
+                "local_date": "2026-06-01",
+                "bucket_c": 34,
+                "side": "YES",
+                "min_price": 0.075,
+                "max_price": 0.9995,
+                "move": 0.9245,
+            }
+        ],
+    )
+
+    assert payload["summary"]["by_task"].get("repair_market_bucket_coverage") is None
+    assert payload["summary"]["by_priority"].get("P0") is None

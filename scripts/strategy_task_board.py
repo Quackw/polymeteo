@@ -220,7 +220,10 @@ def safe_float(value: Any, default: float | None = None) -> float | None:
     return parsed
 
 
-def market_bucket_repair_priority(row: Mapping[str, Any]) -> str:
+def market_bucket_repair_priority(row: Mapping[str, Any], *, current_date: str | None = None) -> str:
+    local_date = str(row.get("local_date") or "")
+    if current_date and local_date and local_date < current_date:
+        return "P2"
     side = str(row.get("side") or "").upper()
     min_price = safe_float(row.get("min_price"), 1.0)
     max_price = safe_float(row.get("max_price"), 0.0)
@@ -280,24 +283,27 @@ def market_bucket_task(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def market_bucket_tasks(coverage: Mapping[str, Any], *, limit: int = 25) -> list[dict[str, Any]]:
+def market_bucket_tasks(coverage: Mapping[str, Any], *, limit: int = 25, current_date: str | None = None) -> list[dict[str, Any]]:
     candidates: list[Mapping[str, Any]] = []
     for row in rows(coverage):
         if row.get("coverage_status") != "missing_quote_helicopter":
             continue
-        priority = market_bucket_repair_priority(row)
+        priority = market_bucket_repair_priority(row, current_date=current_date)
         if priority not in {"P0", "P1"}:
             continue
         candidates.append(row)
     candidates.sort(
         key=lambda row: (
-            market_bucket_repair_priority(row),
+            market_bucket_repair_priority(row, current_date=current_date),
             -(safe_float(row.get("move"), 0.0) or 0.0),
             str(row.get("icao") or ""),
             str(row.get("local_date") or ""),
         )
     )
-    return [market_bucket_task(row) for row in candidates[:limit]]
+    tasks = [market_bucket_task(row) for row in candidates[:limit]]
+    for task in tasks:
+        task["priority"] = market_bucket_repair_priority(task, current_date=current_date)
+    return tasks
 
 
 def build_payload(
@@ -308,10 +314,11 @@ def build_payload(
 ) -> dict[str, Any]:
     readiness = read_json(readiness_json)
     coverage = read_json(market_bucket_coverage_json)
+    current_date = str((generated_at_utc or now_utc())[:10])
     task_rows: list[dict[str, Any]] = []
     for row in rows(readiness):
         task_rows.extend(tasks_for_strategy(row))
-    task_rows.extend(market_bucket_tasks(coverage))
+    task_rows.extend(market_bucket_tasks(coverage, current_date=current_date))
 
     task_rows.sort(
         key=lambda row: (

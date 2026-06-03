@@ -106,7 +106,7 @@ def test_bucket_ladder_health_board_prioritizes_quote_and_market_gaps(tmp_path: 
 
     by_icao = {row["icao"]: row for row in payload["rows"]}
     assert by_icao["KORD"]["action"] == "repair_quote_coverage"
-    assert by_icao["KORD"]["missing_quote_buckets"] == [79]
+    assert by_icao["KORD"]["missing_quote_buckets"] == [78, 79, 80]
     assert by_icao["ZGSZ"]["action"] == "repair_market_bucket_coverage"
     assert by_icao["ZGSZ"]["priority"] == "P0"
 

@@ -128,6 +128,8 @@ def row_action(
             "repair_market_bucket_coverage",
             f"market moved buckets {market_gap_buckets}; add them to evidence/forward/task routing",
         )
+    if source_action_name in {"repair_source_runtime", "refresh_board_state"}:
+        return "P0", source_action_name, "source layer is the limiting gate for money-quality visibility"
     if quote_status == "quote_missing":
         return (
             "P0",
@@ -147,14 +149,11 @@ def row_action(
             "probability surface exists, but market quote bridge has no confirmed bucket quotes",
         )
     if source_action_name in {
-        "repair_source_runtime",
         "collect_clean_samples",
         "collect_source_evidence",
         "run_clearance_review",
-        "refresh_board_state",
     }:
-        priority = "P0" if source_action_name in {"repair_source_runtime", "refresh_board_state"} else "P1"
-        return priority, source_action_name, "source layer is the limiting gate for money-quality visibility"
+        return "P1", source_action_name, "source layer is the limiting gate for money-quality visibility"
     if surface_status != "surface_ok":
         return "P1", "repair_probability_surface", "probability surface is missing or too narrow for full bucket vision"
     return "P2", "watch_ok", "surface, quote, evidence, and source coverage are usable"
@@ -232,6 +231,9 @@ def build_payload(
         probability_buckets = list(surface_info.get("probability_buckets") or [])
         missing_buckets = sorted(quote_missing.get(key, set()))
         present_buckets = sorted(quote_present.get(key, set()))
+        if probability_buckets and (present_buckets or missing_buckets):
+            expected_missing = sorted(set(probability_buckets) - set(present_buckets) - set(missing_buckets))
+            missing_buckets = sorted(set(missing_buckets) | set(expected_missing))
         gap_buckets = sorted(
             {
                 bucket

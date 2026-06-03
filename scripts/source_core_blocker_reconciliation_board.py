@@ -102,6 +102,19 @@ def source_repair_reason(
     repair_lane = str((work or progress or city_money or {}).get("repair_lane") or "")
     core_source_grade = str((core or {}).get("source_grade") or "")
 
+    if clearance_verdict == "clear_to_watch":
+        if city_money_status == "blocked_repair":
+            return (
+                "board_state_mismatch",
+                "clearance says watch, but city-money still says blocked_repair",
+                "refresh city money board or align its source status terminology",
+            )
+        return (
+            "cleared_normal_watch",
+            "source repair is cleared; remaining blockers are strategy/time/price",
+            "keep normal watch/shadow, do not count as source repair",
+        )
+
     if work or progress:
         if repair_status == "still_blocked":
             return (
@@ -121,19 +134,6 @@ def source_repair_reason(
                 "source repair sample threshold passed",
                 "run clearance review and persist clear-to-watch",
             )
-
-    if clearance_verdict == "clear_to_watch":
-        if city_money_status == "blocked_repair":
-            return (
-                "board_state_mismatch",
-                "clearance says watch, but city-money still says blocked_repair",
-                "refresh city money board or align its source status terminology",
-            )
-        return (
-            "cleared_normal_watch",
-            "source repair is cleared; remaining blockers are strategy/time/price",
-            "keep normal watch/shadow, do not count as source repair",
-        )
 
     if "closeout_mode_active" in issues or "forecast_above_daymax_post_peak_edge" in issues:
         return (
