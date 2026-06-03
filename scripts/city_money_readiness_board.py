@@ -33,6 +33,7 @@ FORWARD_JSON = ANALYSIS_DIR / "weather_core_forward_closeout_v2.json"
 HARD_SOURCE_JSON = ANALYSIS_DIR / "thermal_core_hard_source_drilldown.json"
 UNBLOCK_JSON = ANALYSIS_DIR / "degraded_city_live_unblock_audit.json"
 REPAIR_PROGRESS_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
+REPAIR_WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "city_money_readiness_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "city_money_readiness_board.md"
@@ -49,10 +50,14 @@ LADDER_ORDER = {
 MONEY_RANK_ORDER = {
     "auto_micro_ready": 0,
     "manual_micro_ready": 1,
+    "manual_review_candidate": 2,
     "paper_live_rehearsal": 2,
-    "watch_repair": 3,
-    "blocked_repair": 4,
-    "watch_only": 5,
+    "money_wait_forward": 3,
+    "evidence_watch": 4,
+    "session_wait": 5,
+    "source_runtime_repair": 6,
+    "blocked_repair": 7,
+    "watch_only": 8,
 }
 
 
@@ -191,6 +196,14 @@ def repair_progress_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str
     return out
 
 
+def repair_worklist_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for icao, row in by_icao(payload).items():
+        if str(row.get("money_policy") or "") == "money blocked until repair exit criteria pass":
+            out[icao] = row
+    return out
+
+
 def d_group_repair_action(
     *,
     icao: str,
@@ -225,6 +238,43 @@ def money_status_for(passport: Mapping[str, Any], ladder: Mapping[str, Any] | No
     return "watch_only"
 
 
+def operational_status_for(
+    *,
+    money_status: str,
+    repair_lane: str,
+    repair_progress: Mapping[str, Any] | None,
+    ladder: Mapping[str, Any] | None,
+    forward: Mapping[str, Any] | None,
+    queue: Mapping[str, Any],
+    pre: Mapping[str, Any] | None,
+) -> str:
+    if repair_progress or repair_lane in {
+        "weak_runtime_source_repair",
+        "source_contract_repair",
+        "hard_source_repair",
+        "runtime_source_repair",
+        "mechanics_repair",
+        "advisory_conflict_validation",
+    }:
+        return "source_runtime_repair"
+    if money_status in {"auto_micro_ready", "manual_micro_ready"}:
+        return "manual_review_candidate"
+    if money_status == "paper_live_rehearsal":
+        return "evidence_watch"
+    forward_status = str((forward or {}).get("status") or "")
+    ladder_status = str((ladder or {}).get("ladder") or "")
+    blockers = [str(item) for item in (ladder or {}).get("blockers") or []]
+    if forward_status in {"late_after_fact", "missing_forward_signal"} or any("missing_current_pre_helicopter_signal" in item for item in blockers):
+        return "money_wait_forward"
+    if str((pre or {}).get("verdict") or "") in {"pre_helicopter_rehearsal_candidate", "pre_helicopter_watch"}:
+        return "evidence_watch"
+    if safe_int(queue.get("helicopters")) or safe_int(queue.get("pending_or_developing")):
+        return "evidence_watch"
+    if ladder_status == "blocked" or repair_lane in {"evidence_repair", "watch_repair"}:
+        return "evidence_watch"
+    return "session_wait"
+
+
 def build_row(
     icao: str,
     passport: Mapping[str, Any],
@@ -236,8 +286,9 @@ def build_row(
     hard: Mapping[str, Any] | None,
     unblock: Mapping[str, Any] | None,
     repair_progress: Mapping[str, Any] | None = None,
+    repair_worklist: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    is_d_group = bool(hard) or str(passport.get("rating") or "") == "D" or bool(repair_progress)
+    is_d_group = bool(hard) or str(passport.get("rating") or "") == "D" or bool(repair_progress) or bool(repair_worklist)
     needs_blocked_repair = is_d_group
     repair_lane = ""
     repair_action = ""
@@ -248,6 +299,9 @@ def build_row(
             repair_action = ";".join(str(item) for item in sample_blockers) or str(
                 repair_progress.get("next_action") or "collect clean runtime samples before money review"
             )
+        elif repair_worklist:
+            repair_lane = str(repair_worklist.get("repair_lane") or "source_runtime_repair")
+            repair_action = str(repair_worklist.get("next_action") or "complete source/runtime repair worklist")
         else:
             repair_lane, repair_action = d_group_repair_action(
                 icao=icao,
@@ -260,6 +314,15 @@ def build_row(
     money_status = money_status_for(passport, ladder, repair_lane)
     if needs_blocked_repair:
         money_status = "blocked_repair"
+    operational_status = operational_status_for(
+        money_status=money_status,
+        repair_lane=repair_lane,
+        repair_progress=repair_progress,
+        ladder=ladder,
+        forward=forward,
+        queue=queue,
+        pre=pre,
+    )
     blockers = []
     if ladder:
         blockers.extend(str(item) for item in ladder.get("blockers") or [])
@@ -269,6 +332,8 @@ def build_row(
         blockers.append(repair_lane or "blocked_repair_not_for_live")
     if repair_progress and repair_progress.get("sample_blockers"):
         blockers.extend(str(item) for item in repair_progress.get("sample_blockers") or [])
+    if repair_worklist and repair_worklist.get("issues"):
+        blockers.extend(str(item) for item in repair_worklist.get("issues") or [])
 
     return {
         "icao": icao,
@@ -288,6 +353,7 @@ def build_row(
         "pending_or_developing": safe_int(queue.get("pending_or_developing")),
         "best_helicopter": queue.get("best_helicopter"),
         "money_status": money_status,
+        "operational_status": operational_status,
         "money_score": (ladder or {}).get("score"),
         "money_strategy": (ladder or {}).get("strategy"),
         "money_side": (ladder or {}).get("side"),
@@ -301,6 +367,8 @@ def build_row(
         "d_group": is_d_group,
         "repair_lane": repair_lane,
         "repair_status": (repair_progress or {}).get("repair_status"),
+        "repair_priority": (repair_worklist or {}).get("priority"),
+        "repair_source_grade": (repair_worklist or {}).get("runtime_source_grade"),
         "repair_consecutive_pass": (repair_progress or {}).get("consecutive_pass"),
         "repair_required_clean_samples": (repair_progress or {}).get("required_clean_samples"),
         "repair_action": repair_action,
@@ -311,6 +379,7 @@ def build_row(
 
 def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     by_money = Counter(str(row.get("money_status")) for row in rows)
+    by_operational = Counter(str(row.get("operational_status")) for row in rows)
     by_rating = Counter(str(row.get("rating")) for row in rows)
     by_repair = Counter(str(row.get("repair_lane")) for row in rows if row.get("repair_lane"))
     top_money = [
@@ -330,9 +399,15 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "cities": len(rows),
         "by_rating": dict(by_rating),
         "by_money_status": dict(by_money),
+        "by_operational_status": dict(by_operational),
         "d_group_count": len(d_rows),
         "d_group_icaos": [row.get("icao") for row in d_rows],
         "d_group_repair_lanes": dict(by_repair),
+        "source_runtime_repair_count": by_operational.get("source_runtime_repair", 0),
+        "evidence_watch_count": by_operational.get("evidence_watch", 0),
+        "session_wait_count": by_operational.get("session_wait", 0),
+        "money_wait_forward_count": by_operational.get("money_wait_forward", 0),
+        "manual_review_candidate_count": by_operational.get("manual_review_candidate", 0),
         "total_helicopters": sum(safe_int(row.get("helicopters")) for row in rows),
         "manual_or_better": by_money.get("auto_micro_ready", 0) + by_money.get("manual_micro_ready", 0),
         "top_money_candidates": top_money,
@@ -350,6 +425,7 @@ def build_payload(
     hard_source_json: Path = HARD_SOURCE_JSON,
     unblock_json: Path = UNBLOCK_JSON,
     repair_progress_json: Path = REPAIR_PROGRESS_JSON,
+    repair_worklist_json: Path = REPAIR_WORKLIST_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     passport_map = by_icao(read_json(passport_json))
@@ -361,8 +437,9 @@ def build_payload(
     hard_map = hard_source_by_icao(read_json(hard_source_json))
     unblock_map = by_icao(read_json(unblock_json))
     repair_progress_map = repair_progress_by_icao(read_json(repair_progress_json))
+    repair_worklist_map = repair_worklist_by_icao(read_json(repair_worklist_json))
 
-    icaos = set(passport_map) | set(source_map) | set(queue_map) | set(ladder_map) | set(hard_map) | set(repair_progress_map)
+    icaos = set(passport_map) | set(source_map) | set(queue_map) | set(ladder_map) | set(hard_map) | set(repair_progress_map) | set(repair_worklist_map)
     rows = [
         build_row(
             icao,
@@ -375,6 +452,7 @@ def build_payload(
             hard_map.get(icao),
             unblock_map.get(icao),
             repair_progress_map.get(icao),
+            repair_worklist_map.get(icao),
         )
         for icao in sorted(icaos)
     ]
@@ -405,6 +483,7 @@ def build_payload(
             "hard_source_json": str(hard_source_json),
             "unblock_json": str(unblock_json),
             "repair_progress_json": str(repair_progress_json),
+            "repair_worklist_json": str(repair_worklist_json),
         },
     }
 
@@ -423,15 +502,21 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Cities: **{s.get('cities')}**",
         f"- Ratings: `{s.get('by_rating')}`",
         f"- Money status: `{s.get('by_money_status')}`",
+        f"- Operational status: `{s.get('by_operational_status')}`",
         f"- Total helicopters: **{s.get('total_helicopters')}**",
         f"- Manual or better: **{s.get('manual_or_better')}**",
-        f"- D-group: **{s.get('d_group_count')}** `{s.get('d_group_icaos')}`",
+        f"- Source/runtime repair: **{s.get('source_runtime_repair_count')}**",
+        f"- Evidence watch: **{s.get('evidence_watch_count')}**",
+        f"- Session wait: **{s.get('session_wait_count')}**",
+        f"- Money wait forward: **{s.get('money_wait_forward_count')}**",
+        f"- Manual review candidates: **{s.get('manual_review_candidate_count')}**",
+        f"- Legacy D/rating repair view: **{s.get('d_group_count')}** `{s.get('d_group_icaos')}`",
         f"- D-group repair lanes: `{s.get('d_group_repair_lanes')}`",
         "",
         "## Board",
         "",
-        "| Money | Score | ICAO | City | Rating | Strategy | Side | Bucket | Entry | Helicopters | Pre signal | Repair | Next action |",
-        "|---|---:|---:|---|---:|---|---:|---:|---:|---:|---|---|---|",
+        "| Operational | Money | Score | ICAO | City | Rating | Strategy | Side | Bucket | Entry | Helicopters | Pre signal | Repair | Next action |",
+        "|---|---|---:|---|---|---:|---|---:|---:|---:|---:|---|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
@@ -439,7 +524,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         pre = "/".join(str(item) for item in [row.get("pre_signal_verdict"), row.get("pre_signal_priority")] if item) or "—"
         repair = row.get("repair_lane") or "—"
         lines.append(
-            "| {money} | {score} | `{icao}` | {city} | {rating} | {strategy} | {side} | {bucket} | {entry} | {helicopters} | {pre} | {repair} | {action} |".format(
+            "| {operational} | {money} | {score} | `{icao}` | {city} | {rating} | {strategy} | {side} | {bucket} | {entry} | {helicopters} | {pre} | {repair} | {action} |".format(
+                operational=row.get("operational_status"),
                 money=row.get("money_status"),
                 score=row.get("money_score") if row.get("money_score") is not None else "—",
                 icao=row.get("icao"),
@@ -460,6 +546,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
 
 CSV_FIELDS = [
     "money_status",
+    "operational_status",
     "money_score",
     "icao",
     "city",
@@ -487,6 +574,9 @@ CSV_FIELDS = [
     "forward_status",
     "d_group",
     "repair_lane",
+    "repair_status",
+    "repair_priority",
+    "repair_source_grade",
     "repair_action",
     "blockers",
     "next_action",
@@ -525,7 +615,11 @@ def main() -> None:
     print(
         "city_money_readiness_board "
         f"cities={s['cities']} manual_or_better={s['manual_or_better']} "
-        f"d_group={s['d_group_count']} helicopters={s['total_helicopters']}"
+        f"source_runtime={s['source_runtime_repair_count']} "
+        f"wait_forward={s['money_wait_forward_count']} "
+        f"evidence={s['evidence_watch_count']} "
+        f"session_wait={s['session_wait_count']} "
+        f"d_legacy={s['d_group_count']} helicopters={s['total_helicopters']}"
     )
 
 

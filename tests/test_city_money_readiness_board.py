@@ -21,6 +21,7 @@ def test_board_promotes_city_money_status_from_ladder(tmp_path: Path) -> None:
     hard = tmp_path / "hard.json"
     unblock = tmp_path / "unblock.json"
     repair = tmp_path / "repair.json"
+    worklist = tmp_path / "worklist.json"
     write_json(passport, {"rows": [{"icao": "ZUCK", "city": "Chongqing", "rating": "C", "readiness": "watch_shadow"}]})
     write_json(source, {"rows": [{"icao": "ZUCK", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
     write_json(queue, {"rows": [{"icao": "ZUCK", "outcome": "helicopter", "strategy": "printed_bucket_market_lag_v2", "side": "YES", "bucket_c": 25, "entry_price_used": 0.1, "max_future_price": 0.9}]})
@@ -30,6 +31,7 @@ def test_board_promotes_city_money_status_from_ladder(tmp_path: Path) -> None:
     write_json(hard, {"rows": []})
     write_json(unblock, {"rows": []})
     write_json(repair, {"rows": []})
+    write_json(worklist, {"rows": []})
 
     payload = build_payload(
         passport_json=passport,
@@ -41,13 +43,16 @@ def test_board_promotes_city_money_status_from_ladder(tmp_path: Path) -> None:
         hard_source_json=hard,
         unblock_json=unblock,
         repair_progress_json=repair,
+        repair_worklist_json=worklist,
     )
 
     row = payload["rows"][0]
     assert row["icao"] == "ZUCK"
     assert row["money_status"] == "manual_micro_ready"
+    assert row["operational_status"] == "manual_review_candidate"
     assert row["helicopters"] == 1
     assert payload["summary"]["manual_or_better"] == 1
+    assert payload["summary"]["manual_review_candidate_count"] == 1
 
 
 def test_board_marks_explicit_d_group_as_blocked_repair(tmp_path: Path) -> None:
@@ -70,11 +75,13 @@ def test_board_marks_explicit_d_group_as_blocked_repair(tmp_path: Path) -> None:
         hard_source_json=hard,
         unblock_json=empty,
         repair_progress_json=empty,
+        repair_worklist_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "RKPK")
     assert row["d_group"] is True
     assert row["money_status"] == "blocked_repair"
+    assert row["operational_status"] == "source_runtime_repair"
     assert row["repair_lane"] == "hard_source_repair"
     assert row["repair_action"] == "P0 repair source before money"
 
@@ -93,6 +100,7 @@ def test_board_does_not_include_legacy_d_group_without_current_evidence(tmp_path
         hard_source_json=empty,
         unblock_json=empty,
         repair_progress_json=empty,
+        repair_worklist_json=empty,
     )
 
     assert payload["summary"]["d_group_count"] == 0
@@ -133,13 +141,63 @@ def test_board_marks_current_runtime_repair_progress_as_blocked(tmp_path: Path) 
         hard_source_json=empty,
         unblock_json=empty,
         repair_progress_json=repair,
+        repair_worklist_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "FACT")
     assert row["d_group"] is True
     assert row["money_status"] == "blocked_repair"
+    assert row["operational_status"] == "source_runtime_repair"
     assert row["repair_lane"] == "weak_runtime_source_repair"
     assert "runtime_grade_not_AB" in row["blockers"]
+
+
+def test_board_uses_runtime_repair_worklist_as_source_runtime_repair(tmp_path: Path) -> None:
+    passport = tmp_path / "passport.json"
+    source = tmp_path / "source.json"
+    empty = tmp_path / "empty.json"
+    worklist = tmp_path / "worklist.json"
+    write_json(passport, {"rows": [{"icao": "KMIA", "city": "Miami", "rating": "C", "readiness": "watch_shadow"}]})
+    write_json(source, {"rows": [{"icao": "KMIA", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(empty, {"rows": []})
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "C",
+                    "issues": ["nowcast_conflict_advisory"],
+                    "money_policy": "money blocked until repair exit criteria pass",
+                    "next_action": "advisory_conflict_validation: log advisory conflict for repeated cycles",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        passport_json=passport,
+        source_json=source,
+        queue_json=empty,
+        pre_helicopter_json=empty,
+        money_ladder_json=empty,
+        forward_json=empty,
+        hard_source_json=empty,
+        unblock_json=empty,
+        repair_progress_json=empty,
+        repair_worklist_json=worklist,
+    )
+
+    row = next(row for row in payload["rows"] if row["icao"] == "KMIA")
+    assert row["money_status"] == "blocked_repair"
+    assert row["operational_status"] == "source_runtime_repair"
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert row["repair_priority"] == "P1"
+    assert row["repair_source_grade"] == "C"
+    assert "nowcast_conflict_advisory" in row["blockers"]
+    assert payload["summary"]["source_runtime_repair_count"] == 1
 
 
 def test_board_ignores_legacy_hard_source_rows_for_non_p0_d_group(tmp_path: Path) -> None:
@@ -162,8 +220,81 @@ def test_board_ignores_legacy_hard_source_rows_for_non_p0_d_group(tmp_path: Path
         hard_source_json=hard,
         unblock_json=empty,
         repair_progress_json=empty,
+        repair_worklist_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "ZSPD")
     assert row["repair_lane"] == ""
     assert "hard_source_live_blocked" not in row["blockers"]
+
+
+def test_board_separates_evidence_watch_from_source_repair(tmp_path: Path) -> None:
+    passport = tmp_path / "passport.json"
+    source = tmp_path / "source.json"
+    queue = tmp_path / "queue.json"
+    empty = tmp_path / "empty.json"
+    ladder = tmp_path / "ladder.json"
+    write_json(passport, {"rows": [{"icao": "EPWA", "city": "Warsaw", "rating": "D", "readiness": "watch_shadow"}]})
+    write_json(source, {"rows": [{"icao": "EPWA", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(queue, {"rows": [{"icao": "EPWA", "outcome": "pending_quote_path", "strategy": "printed_bucket_market_lag_v2"}]})
+    write_json(
+        ladder,
+        {
+            "rows": [
+                {
+                    "icao": "EPWA",
+                    "ladder": "blocked",
+                    "score": 82,
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "blockers": ["missing_current_pre_helicopter_signal"],
+                }
+            ]
+        },
+    )
+    write_json(empty, {"rows": []})
+
+    payload = build_payload(
+        passport_json=passport,
+        source_json=source,
+        queue_json=queue,
+        pre_helicopter_json=empty,
+        money_ladder_json=ladder,
+        forward_json=empty,
+        hard_source_json=empty,
+        unblock_json=empty,
+        repair_progress_json=empty,
+        repair_worklist_json=empty,
+    )
+
+    row = next(row for row in payload["rows"] if row["icao"] == "EPWA")
+    assert row["money_status"] == "blocked_repair"
+    assert row["repair_lane"] == "evidence_repair"
+    assert row["operational_status"] == "money_wait_forward"
+    assert payload["summary"]["money_wait_forward_count"] == 1
+
+
+def test_board_marks_plain_watch_city_as_session_wait(tmp_path: Path) -> None:
+    passport = tmp_path / "passport.json"
+    source = tmp_path / "source.json"
+    empty = tmp_path / "empty.json"
+    write_json(passport, {"rows": [{"icao": "LEMD", "city": "Madrid", "rating": "C", "readiness": "watch_shadow"}]})
+    write_json(source, {"rows": [{"icao": "LEMD", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(empty, {"rows": []})
+
+    payload = build_payload(
+        passport_json=passport,
+        source_json=source,
+        queue_json=empty,
+        pre_helicopter_json=empty,
+        money_ladder_json=empty,
+        forward_json=empty,
+        hard_source_json=empty,
+        unblock_json=empty,
+        repair_progress_json=empty,
+        repair_worklist_json=empty,
+    )
+
+    row = next(row for row in payload["rows"] if row["icao"] == "LEMD")
+    assert row["money_status"] == "watch_only"
+    assert row["operational_status"] == "session_wait"
+    assert payload["summary"]["session_wait_count"] == 1
