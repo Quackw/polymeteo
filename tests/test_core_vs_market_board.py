@@ -131,3 +131,44 @@ def test_core_vs_market_reports_missing_quote(tmp_path: Path) -> None:
 
     assert payload["summary"]["missing_quote_rows"] == 2
     assert {row["market_verdict"] for row in payload["rows"]} == {"missing_market_quote"}
+
+
+def test_core_vs_market_scans_full_probability_surface_not_only_best_next(tmp_path: Path) -> None:
+    core = tmp_path / "core.json"
+    quote = tmp_path / "quote.json"
+    history = tmp_path / "history"
+    write_json(
+        core,
+        {
+            "rows": [
+                core_row(
+                    icao="ZGSZ",
+                    city="Shenzhen",
+                    best_bucket=32,
+                    best_probability=0.36,
+                    next_bucket=33,
+                    next_bucket_probability=0.24,
+                    probabilities={"32": 0.36, "33": 0.24, "34": 0.16, "35": 0.08},
+                    local_date="2026-06-03",
+                )
+            ]
+        },
+    )
+    write_json(
+        quote,
+        {
+            "rows": [
+                quote_row("YES", 0.18, icao="ZGSZ", city="Shenzhen", local_date="2026-06-03", bucket_c=32),
+                quote_row("YES", 0.40, icao="ZGSZ", city="Shenzhen", local_date="2026-06-03", bucket_c=33),
+                quote_row("YES", 0.21, icao="ZGSZ", city="Shenzhen", local_date="2026-06-03", bucket_c=34),
+                quote_row("YES", 0.08, icao="ZGSZ", city="Shenzhen", local_date="2026-06-03", bucket_c=35),
+            ]
+        },
+    )
+
+    payload = cvm.build_payload(bucket_probability_json=core, quote_cache_json=quote, quote_history_dir=history)
+
+    by_bucket = {row["bucket"]: row for row in payload["rows"]}
+    assert set(by_bucket) == {32, 33, 34, 35}
+    assert by_bucket[34]["target"] == "probability_surface"
+    assert by_bucket[34]["market_yes_price"] == 0.21

@@ -248,18 +248,29 @@ def ladder_shape(
 
 def target_buckets(core_row: Mapping[str, Any]) -> list[dict[str, Any]]:
     probabilities = parse_probabilities(core_row.get("probabilities"))
-    targets: list[dict[str, Any]] = []
+    targets_by_bucket: dict[int, dict[str, Any]] = {}
     best_bucket = safe_float(core_row.get("best_bucket"))
     next_bucket = safe_float(core_row.get("next_bucket"))
     if best_bucket is not None:
         bucket = int(round(best_bucket))
-        targets.append({"target": "best", "bucket": bucket, "core_probability": probabilities.get(bucket, safe_float(core_row.get("best_probability")) or 0.0)})
+        targets_by_bucket[bucket] = {
+            "target": "best",
+            "bucket": bucket,
+            "core_probability": probabilities.get(bucket, safe_float(core_row.get("best_probability")) or 0.0),
+        }
     if next_bucket is not None:
         bucket = int(round(next_bucket))
         prob = probabilities.get(bucket, safe_float(core_row.get("next_bucket_probability")) or 0.0)
-        if not any(target["bucket"] == bucket for target in targets):
-            targets.append({"target": "next", "bucket": bucket, "core_probability": prob})
-    return targets
+        targets_by_bucket.setdefault(
+            bucket,
+            {"target": "next", "bucket": bucket, "core_probability": prob},
+        )
+    for bucket, prob in sorted(probabilities.items()):
+        targets_by_bucket.setdefault(
+            int(bucket),
+            {"target": "probability_surface", "bucket": int(bucket), "core_probability": prob},
+        )
+    return list(targets_by_bucket.values())
 
 
 def classify_row(
