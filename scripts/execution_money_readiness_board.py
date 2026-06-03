@@ -183,14 +183,28 @@ def classify_money_status(
     forward_status = str((forward or {}).get("monitor_status") or "missing_forward_signal")
     city_status = str((city_money or {}).get("money_status") or (city_money or {}).get("status") or "")
     price = safe_float(decision.get("price") or decision.get("strategy_price") or (pre_signal or {}).get("price"))
+    city_source_blocked = city_status in {"blocked_repair", "source_repair", "excluded", "not_for_live"}
+    if not city_source_blocked and decision_name.startswith("blocked_by_source"):
+        decision_name = "watch_only"
+        blockers.append("stale_source_strategy_block_cleared")
 
     blockers.extend(listify((alignment or {}).get("blockers")))
     blockers.extend(f"forward:{item}" for item in listify((forward or {}).get("blockers")))
+    if not city_source_blocked:
+        blockers = [
+            blocker
+            for blocker in blockers
+            if not (
+                blocker.startswith("city_money_status:")
+                or blocker.startswith("city_repair_lane:")
+                or blocker.startswith("source_blocks_alignment")
+            )
+        ]
 
-    if city_status in {"blocked_repair", "source_repair", "excluded", "not_for_live"}:
+    if city_source_blocked:
         blockers.append(f"city_money_status:{city_status}")
         return "blocked", "city/source layer blocks money work", blockers
-    if decision_name.startswith("blocked_by_source") or alignment_name == "source_blocks_alignment":
+    if (decision_name.startswith("blocked_by_source") or alignment_name == "source_blocks_alignment") and city_source_blocked:
         blockers.append("source_blocks_alignment")
         return "blocked", "source/city layer blocks this signal", blockers
     if decision_name == "blocked_by_late_price" or alignment_name == "late_or_after_fact" or forward_status == "too_late_after_fact":

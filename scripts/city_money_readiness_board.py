@@ -34,6 +34,7 @@ HARD_SOURCE_JSON = ANALYSIS_DIR / "thermal_core_hard_source_drilldown.json"
 UNBLOCK_JSON = ANALYSIS_DIR / "degraded_city_live_unblock_audit.json"
 REPAIR_PROGRESS_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
 REPAIR_WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
+REPAIR_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "city_money_readiness_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "city_money_readiness_board.md"
@@ -204,6 +205,14 @@ def repair_worklist_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str
     return out
 
 
+def repair_clearance_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for icao, row in by_icao(payload).items():
+        if str(row.get("clearance_verdict") or "") == "clear_to_watch":
+            out[icao] = row
+    return out
+
+
 def d_group_repair_action(
     *,
     icao: str,
@@ -287,21 +296,25 @@ def build_row(
     unblock: Mapping[str, Any] | None,
     repair_progress: Mapping[str, Any] | None = None,
     repair_worklist: Mapping[str, Any] | None = None,
+    repair_clearance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    is_d_group = bool(hard) or str(passport.get("rating") or "") == "D" or bool(repair_progress) or bool(repair_worklist)
+    source_repair_cleared = str((repair_clearance or {}).get("clearance_verdict") or "") == "clear_to_watch"
+    active_repair_progress = None if source_repair_cleared else repair_progress
+    active_repair_worklist = None if source_repair_cleared else repair_worklist
+    is_d_group = bool(hard) or (str(passport.get("rating") or "") == "D" and not source_repair_cleared) or bool(active_repair_progress) or bool(active_repair_worklist)
     needs_blocked_repair = is_d_group
     repair_lane = ""
     repair_action = ""
     if needs_blocked_repair:
-        if repair_progress:
-            repair_lane = str(repair_progress.get("repair_lane") or "runtime_source_repair")
-            sample_blockers = repair_progress.get("sample_blockers") or []
+        if active_repair_progress:
+            repair_lane = str(active_repair_progress.get("repair_lane") or "runtime_source_repair")
+            sample_blockers = active_repair_progress.get("sample_blockers") or []
             repair_action = ";".join(str(item) for item in sample_blockers) or str(
-                repair_progress.get("next_action") or "collect clean runtime samples before money review"
+                active_repair_progress.get("next_action") or "collect clean runtime samples before money review"
             )
-        elif repair_worklist:
-            repair_lane = str(repair_worklist.get("repair_lane") or "source_runtime_repair")
-            repair_action = str(repair_worklist.get("next_action") or "complete source/runtime repair worklist")
+        elif active_repair_worklist:
+            repair_lane = str(active_repair_worklist.get("repair_lane") or "source_runtime_repair")
+            repair_action = str(active_repair_worklist.get("next_action") or "complete source/runtime repair worklist")
         else:
             repair_lane, repair_action = d_group_repair_action(
                 icao=icao,
@@ -314,15 +327,19 @@ def build_row(
     money_status = money_status_for(passport, ladder, repair_lane)
     if needs_blocked_repair:
         money_status = "blocked_repair"
+    if source_repair_cleared and money_status == "blocked_repair":
+        money_status = "watch_only"
     operational_status = operational_status_for(
         money_status=money_status,
         repair_lane=repair_lane,
-        repair_progress=repair_progress,
+        repair_progress=active_repair_progress,
         ladder=ladder,
         forward=forward,
         queue=queue,
         pre=pre,
     )
+    if source_repair_cleared and operational_status == "session_wait":
+        operational_status = "money_wait_forward"
     blockers = []
     if ladder:
         blockers.extend(str(item) for item in ladder.get("blockers") or [])
@@ -330,10 +347,12 @@ def build_row(
         blockers.append("hard_source_live_blocked")
     if needs_blocked_repair and not blockers:
         blockers.append(repair_lane or "blocked_repair_not_for_live")
-    if repair_progress and repair_progress.get("sample_blockers"):
-        blockers.extend(str(item) for item in repair_progress.get("sample_blockers") or [])
-    if repair_worklist and repair_worklist.get("issues"):
-        blockers.extend(str(item) for item in repair_worklist.get("issues") or [])
+    if active_repair_progress and active_repair_progress.get("sample_blockers"):
+        blockers.extend(str(item) for item in active_repair_progress.get("sample_blockers") or [])
+    if active_repair_worklist and active_repair_worklist.get("issues"):
+        blockers.extend(str(item) for item in active_repair_worklist.get("issues") or [])
+    if source_repair_cleared and not blockers:
+        blockers.append("missing_current_pre_helicopter_signal")
 
     return {
         "icao": icao,
@@ -366,14 +385,19 @@ def build_row(
         "forward_status": (forward or {}).get("status"),
         "d_group": is_d_group,
         "repair_lane": repair_lane,
-        "repair_status": (repair_progress or {}).get("repair_status"),
-        "repair_priority": (repair_worklist or {}).get("priority"),
-        "repair_source_grade": (repair_worklist or {}).get("runtime_source_grade"),
-        "repair_consecutive_pass": (repair_progress or {}).get("consecutive_pass"),
-        "repair_required_clean_samples": (repair_progress or {}).get("required_clean_samples"),
+        "repair_status": (active_repair_progress or {}).get("repair_status"),
+        "repair_priority": (active_repair_worklist or {}).get("priority"),
+        "repair_source_grade": (active_repair_worklist or {}).get("runtime_source_grade"),
+        "repair_consecutive_pass": (active_repair_progress or repair_clearance or {}).get("consecutive_pass"),
+        "repair_required_clean_samples": (active_repair_progress or repair_clearance or {}).get("required_clean_samples"),
+        "repair_clearance_verdict": (repair_clearance or {}).get("clearance_verdict"),
         "repair_action": repair_action,
         "blockers": blockers,
-        "next_action": repair_action or (ladder or {}).get("next_action") or passport.get("next_action") or "keep collecting evidence",
+        "next_action": repair_action
+        or ("source repair cleared; wait for current forward signal" if source_repair_cleared else "")
+        or (ladder or {}).get("next_action")
+        or passport.get("next_action")
+        or "keep collecting evidence",
     }
 
 
@@ -426,6 +450,7 @@ def build_payload(
     unblock_json: Path = UNBLOCK_JSON,
     repair_progress_json: Path = REPAIR_PROGRESS_JSON,
     repair_worklist_json: Path = REPAIR_WORKLIST_JSON,
+    repair_clearance_json: Path = REPAIR_CLEARANCE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     passport_map = by_icao(read_json(passport_json))
@@ -438,8 +463,18 @@ def build_payload(
     unblock_map = by_icao(read_json(unblock_json))
     repair_progress_map = repair_progress_by_icao(read_json(repair_progress_json))
     repair_worklist_map = repair_worklist_by_icao(read_json(repair_worklist_json))
+    repair_clearance_map = repair_clearance_by_icao(read_json(repair_clearance_json))
 
-    icaos = set(passport_map) | set(source_map) | set(queue_map) | set(ladder_map) | set(hard_map) | set(repair_progress_map) | set(repair_worklist_map)
+    icaos = (
+        set(passport_map)
+        | set(source_map)
+        | set(queue_map)
+        | set(ladder_map)
+        | set(hard_map)
+        | set(repair_progress_map)
+        | set(repair_worklist_map)
+        | set(repair_clearance_map)
+    )
     rows = [
         build_row(
             icao,
@@ -453,6 +488,7 @@ def build_payload(
             unblock_map.get(icao),
             repair_progress_map.get(icao),
             repair_worklist_map.get(icao),
+            repair_clearance_map.get(icao),
         )
         for icao in sorted(icaos)
     ]
@@ -484,6 +520,7 @@ def build_payload(
             "unblock_json": str(unblock_json),
             "repair_progress_json": str(repair_progress_json),
             "repair_worklist_json": str(repair_worklist_json),
+            "repair_clearance_json": str(repair_clearance_json),
         },
     }
 
@@ -577,6 +614,7 @@ CSV_FIELDS = [
     "repair_status",
     "repair_priority",
     "repair_source_grade",
+    "repair_clearance_verdict",
     "repair_action",
     "blockers",
     "next_action",

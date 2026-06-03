@@ -158,7 +158,7 @@ def test_execution_money_blocks_city_source_repair(tmp_path: Path) -> None:
                 "strategy": "printed_bucket_market_lag_v2",
                 "side": "YES",
                 "bucket": 19,
-                "decision": "paper_rehearsal",
+                "decision": "blocked_by_source",
             }
         ],
         city_rows=[{"icao": "SBGR", "money_status": "blocked_repair", "rating": "D"}],
@@ -167,6 +167,38 @@ def test_execution_money_blocks_city_source_repair(tmp_path: Path) -> None:
     row = payload["rows"][0]
     assert row["money_status"] == "blocked"
     assert "city_money_status:blocked_repair" in row["blockers"]
+
+
+def test_execution_money_ignores_stale_city_source_blocker_after_clearance(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        decision_rows=[
+            {
+                "icao": "OPKC",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket": 37,
+                "decision": "blocked_by_source",
+                "blockers": ["missing_current_pre_helicopter_signal", "city_money_status:blocked_repair", "city_repair_lane:watch_repair"],
+            }
+        ],
+        alignment_rows=[
+            {
+                "icao": "OPKC",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket": 37,
+                "alignment": "core_strategy_aligned",
+            }
+        ],
+        city_rows=[{"icao": "OPKC", "money_status": "manual_micro_ready", "rating": "C", "repair_clearance_verdict": "clear_to_watch"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["money_status"] == "watch_only"
+    assert "city_money_status:blocked_repair" not in row["blockers"]
+    assert "city_repair_lane:watch_repair" not in row["blockers"]
+    assert "stale_source_strategy_block_cleared" in row["blockers"]
 
 
 def test_execution_money_blocks_after_fact(tmp_path: Path) -> None:

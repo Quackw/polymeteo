@@ -44,6 +44,7 @@ def test_board_promotes_city_money_status_from_ladder(tmp_path: Path) -> None:
         unblock_json=unblock,
         repair_progress_json=repair,
         repair_worklist_json=worklist,
+        repair_clearance_json=worklist,
     )
 
     row = payload["rows"][0]
@@ -76,6 +77,7 @@ def test_board_marks_explicit_d_group_as_blocked_repair(tmp_path: Path) -> None:
         unblock_json=empty,
         repair_progress_json=empty,
         repair_worklist_json=empty,
+        repair_clearance_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "RKPK")
@@ -101,6 +103,7 @@ def test_board_does_not_include_legacy_d_group_without_current_evidence(tmp_path
         unblock_json=empty,
         repair_progress_json=empty,
         repair_worklist_json=empty,
+        repair_clearance_json=empty,
     )
 
     assert payload["summary"]["d_group_count"] == 0
@@ -142,6 +145,7 @@ def test_board_marks_current_runtime_repair_progress_as_blocked(tmp_path: Path) 
         unblock_json=empty,
         repair_progress_json=repair,
         repair_worklist_json=empty,
+        repair_clearance_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "FACT")
@@ -188,6 +192,7 @@ def test_board_uses_runtime_repair_worklist_as_source_runtime_repair(tmp_path: P
         unblock_json=empty,
         repair_progress_json=empty,
         repair_worklist_json=worklist,
+        repair_clearance_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "KMIA")
@@ -221,11 +226,71 @@ def test_board_ignores_legacy_hard_source_rows_for_non_p0_d_group(tmp_path: Path
         unblock_json=empty,
         repair_progress_json=empty,
         repair_worklist_json=empty,
+        repair_clearance_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "ZSPD")
     assert row["repair_lane"] == ""
     assert "hard_source_live_blocked" not in row["blockers"]
+
+
+def test_board_treats_cleared_source_repair_as_money_wait_not_blocked(tmp_path: Path) -> None:
+    passport = tmp_path / "passport.json"
+    source = tmp_path / "source.json"
+    empty = tmp_path / "empty.json"
+    worklist = tmp_path / "worklist.json"
+    clearance = tmp_path / "clearance.json"
+    write_json(passport, {"rows": [{"icao": "OPKC", "city": "Karachi", "rating": "D", "readiness": "watch_shadow"}]})
+    write_json(source, {"rows": [{"icao": "OPKC", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(empty, {"rows": []})
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "repair_lane": "watch_repair",
+                    "money_policy": "money blocked until repair exit criteria pass",
+                    "next_action": "collect closeout/market behavior evidence before money review",
+                }
+            ]
+        },
+    )
+    write_json(
+        clearance,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "clearance_verdict": "clear_to_watch",
+                    "consecutive_pass": 6,
+                    "required_clean_samples": 6,
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        passport_json=passport,
+        source_json=source,
+        queue_json=empty,
+        pre_helicopter_json=empty,
+        money_ladder_json=empty,
+        forward_json=empty,
+        hard_source_json=empty,
+        unblock_json=empty,
+        repair_progress_json=empty,
+        repair_worklist_json=worklist,
+        repair_clearance_json=clearance,
+    )
+
+    row = next(row for row in payload["rows"] if row["icao"] == "OPKC")
+    assert row["d_group"] is False
+    assert row["money_status"] == "watch_only"
+    assert row["operational_status"] == "money_wait_forward"
+    assert row["repair_lane"] == ""
+    assert row["repair_clearance_verdict"] == "clear_to_watch"
+    assert row["next_action"] == "source repair cleared; wait for current forward signal"
 
 
 def test_board_separates_evidence_watch_from_source_repair(tmp_path: Path) -> None:
@@ -264,6 +329,7 @@ def test_board_separates_evidence_watch_from_source_repair(tmp_path: Path) -> No
         unblock_json=empty,
         repair_progress_json=empty,
         repair_worklist_json=empty,
+        repair_clearance_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "EPWA")
@@ -292,6 +358,7 @@ def test_board_marks_plain_watch_city_as_session_wait(tmp_path: Path) -> None:
         unblock_json=empty,
         repair_progress_json=empty,
         repair_worklist_json=empty,
+        repair_clearance_json=empty,
     )
 
     row = next(row for row in payload["rows"] if row["icao"] == "LEMD")
