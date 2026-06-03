@@ -286,6 +286,7 @@ while true; do
     run_py scripts/execution_money_readiness_board.py
     run_py scripts/blocked_winners_vs_allowed_losers_audit.py
     run_py scripts/paper_pnl_attribution_board.py
+    run_py scripts/strategy_money_lane_board.py
     run_py scripts/market_session_execution_watch.py
     run_py scripts/us_daytime_execution_watch.py
     run_py scripts/city_topic_closure_board.py
