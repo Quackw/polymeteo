@@ -115,6 +115,7 @@ def build_quote_index(payload: Mapping[str, Any]) -> dict[tuple[str, str, int], 
                 "icao": icao,
                 "local_date": local_date,
                 "bucket": int(round(bucket)),
+                "bucket_label": row.get("bucket_label"),
                 "market_unit": row.get("market_unit"),
                 "city": row.get("city"),
                 "event_url": row.get("event_url"),
@@ -142,6 +143,49 @@ def build_quote_index(payload: Mapping[str, Any]) -> dict[tuple[str, str, int], 
         current["timestamp_utc"] = row.get("timestamp_utc") or row.get("observed_at_utc") or current.get("timestamp_utc")
         current["event_url"] = row.get("event_url") or current.get("event_url")
     return indexed
+
+
+def range_bound(row: Mapping[str, Any]) -> tuple[str, int] | None:
+    label = str(row.get("bucket_label") or "").strip()
+    bucket = safe_float(row.get("bucket"))
+    if bucket is None:
+        return None
+    if label.startswith(("≥", ">=")):
+        return "gte", int(round(bucket))
+    if label.startswith(("≤", "<=")):
+        return "lte", int(round(bucket))
+    return None
+
+
+def find_quote_for_bucket(
+    quote_index: Mapping[tuple[str, str, int], Mapping[str, Any]],
+    *,
+    icao: str,
+    local_date: str,
+    bucket: int,
+) -> Mapping[str, Any] | None:
+    exact = quote_index.get((icao, local_date, bucket))
+    if exact is not None:
+        return exact
+    range_matches: list[tuple[int, Mapping[str, Any]]] = []
+    for (row_icao, row_date, _row_bucket), row in quote_index.items():
+        if row_icao != icao or row_date != local_date:
+            continue
+        bound = range_bound(row)
+        if bound is None:
+            continue
+        kind, edge = bound
+        if kind == "gte" and bucket >= edge:
+            range_matches.append((abs(bucket - edge), row))
+        elif kind == "lte" and bucket <= edge:
+            range_matches.append((abs(bucket - edge), row))
+    if not range_matches:
+        return None
+    range_matches.sort(key=lambda item: item[0])
+    matched = dict(range_matches[0][1])
+    matched["range_bucket_match"] = True
+    matched["range_bucket_label"] = matched.get("bucket_label")
+    return matched
 
 
 def iter_jsonl(path: Path):
@@ -221,6 +265,17 @@ def ladder_shape(
         for (row_icao, row_date, row_bucket), row in quote_index.items()
         if row_icao == icao and row_date == local_date and abs(row_bucket - bucket) <= 1
     ]
+    if not local_rows:
+        target_row = find_quote_for_bucket(quote_index, icao=icao, local_date=local_date, bucket=bucket)
+        if target_row and target_row.get("range_bucket_match"):
+            return {
+                "ok": True,
+                "blocker": None,
+                "max_neighbor_yes": None,
+                "local_gap": None,
+                "neighbors": [],
+                "range_bucket_match": True,
+            }
     neighbor_prices = [
         safe_float(row.get("yes_price"))
         for row in local_rows
@@ -285,12 +340,15 @@ def classify_row(
     core_prob = safe_float(target.get("core_probability")) or 0.0
     core_posture = str(core_row.get("bucket_posture") or "")
     core_conf = str(core_row.get("core_confidence") or "")
+    range_note = []
+    if (quote or {}).get("range_bucket_match"):
+        range_note.append(f"range_bucket_match:{(quote or {}).get('range_bucket_label')}")
     if core_posture == "weather_context_only" or core_conf in {"core_blocked_late", "core_blocked_source"}:
         yes_price = safe_float((quote or {}).get("yes_price"))
         no_price = safe_float((quote or {}).get("no_price"))
         edge = None if yes_price is None else core_prob - yes_price
         quote_note = [] if quote is not None else ["missing_market_quote"]
-        return "core_context_only", quote_note + [f"blocked_by_core:{core_conf or core_posture}"], yes_price, no_price, edge
+        return "core_context_only", quote_note + range_note + [f"blocked_by_core:{core_conf or core_posture}"], yes_price, no_price, edge
     if quote is None:
         return "missing_market_quote", ["missing_market_quote"], None, None, None
 
@@ -312,9 +370,9 @@ def classify_row(
 
     edge = core_prob - yes_price
     if yes_price >= AFTER_FACT_YES_MIN:
-        return "after_fact_price", notes + [f"yes_after_fact:{yes_price:.3f}"], yes_price, no_price, edge
+        return "after_fact_price", notes + range_note + [f"yes_after_fact:{yes_price:.3f}"], yes_price, no_price, edge
     if core_prob < MIN_ACTIONABLE_CORE_PROB:
-        return "core_probability_too_low", notes + [f"core_probability_low:{core_prob:.3f}"], yes_price, no_price, edge
+        return "core_probability_too_low", notes + range_note + [f"core_probability_low:{core_prob:.3f}"], yes_price, no_price, edge
     confirmation_blockers: list[str] = []
     if not (ladder or {}).get("ok"):
         confirmation_blockers.append(str((ladder or {}).get("blocker") or "ladder_shape_not_confirmed"))
@@ -323,14 +381,14 @@ def classify_row(
     if "weather_warns_against_bucket_chase" in str(core_row.get("weather_trust_verdict") or ""):
         confirmation_blockers.append("weather_warns_against_bucket_chase")
     if confirmation_blockers and edge >= EDGE_WATCH_MIN:
-        return "core_market_edge_unconfirmed", notes + [f"core_edge:{edge:.3f}", *confirmation_blockers], yes_price, no_price, edge
+        return "core_market_edge_unconfirmed", notes + range_note + [f"core_edge:{edge:.3f}", *confirmation_blockers], yes_price, no_price, edge
     if edge >= EDGE_STRONG_MIN and yes_price <= CHEAP_YES_MAX:
-        return "core_market_edge_strong_watch", notes + [f"core_edge:{edge:.3f}"], yes_price, no_price, edge
+        return "core_market_edge_strong_watch", notes + range_note + [f"core_edge:{edge:.3f}"], yes_price, no_price, edge
     if edge >= EDGE_WATCH_MIN:
-        return "core_market_edge_watch", notes + [f"core_edge:{edge:.3f}"], yes_price, no_price, edge
+        return "core_market_edge_watch", notes + range_note + [f"core_edge:{edge:.3f}"], yes_price, no_price, edge
     if edge <= -EDGE_WATCH_MIN:
-        return "market_richer_than_core", notes + [f"market_over_core:{-edge:.3f}"], yes_price, no_price, edge
-    return "core_market_fair", notes + [f"edge_small:{edge:.3f}"], yes_price, no_price, edge
+        return "market_richer_than_core", notes + range_note + [f"market_over_core:{-edge:.3f}"], yes_price, no_price, edge
+    return "core_market_fair", notes + range_note + [f"edge_small:{edge:.3f}"], yes_price, no_price, edge
 
 
 def build_payload(
@@ -352,7 +410,7 @@ def build_payload(
             continue
         for target in target_buckets(core_row):
             bucket = int(target["bucket"])
-            quote = quote_index.get((icao, local_date, bucket))
+            quote = find_quote_for_bucket(quote_index, icao=icao, local_date=local_date, bucket=bucket)
             quote_yes = safe_float((quote or {}).get("yes_price"))
             ladder = ladder_shape(quote_index, icao=icao, local_date=local_date, bucket=bucket, yes_price=quote_yes)
             lift = recent_lift(history_index.get((icao, local_date, bucket), []), quote_yes)

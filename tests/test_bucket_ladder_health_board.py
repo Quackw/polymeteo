@@ -111,6 +111,50 @@ def test_bucket_ladder_health_board_prioritizes_quote_and_market_gaps(tmp_path: 
     assert by_icao["ZGSZ"]["priority"] == "P0"
 
 
+def test_bucket_ladder_health_board_demotes_gap_when_core_advanced_to_newer_surface(tmp_path: Path) -> None:
+    probability = tmp_path / "probability.json"
+    cvm = tmp_path / "cvm.json"
+    coverage = tmp_path / "coverage.json"
+    source = tmp_path / "source.json"
+    write_json(
+        probability,
+        {
+            "rows": [
+                {"icao": "ZGSZ", "city": "Shenzhen", "local_date": "2026-06-04", "probabilities": {"33": 0.2, "34": 0.5, "35": 0.3}},
+            ]
+        },
+    )
+    write_json(cvm, {"rows": []})
+    write_json(
+        coverage,
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "local_date": "2026-06-03",
+                    "bucket_c": 34,
+                    "coverage_status": "missing_winning_bucket",
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": []})
+
+    payload = blhb.build_payload(
+        bucket_probability_json=probability,
+        core_vs_market_json=cvm,
+        market_coverage_json=coverage,
+        source_reconciliation_json=source,
+        generated_at_utc="2026-06-03T17:00:00+00:00",
+    )
+
+    by_key = {(row["icao"], row["local_date"]): row for row in payload["rows"]}
+    gap = by_key[("ZGSZ", "2026-06-03")]
+    assert gap["action"] == "backfill_market_bucket_coverage_lesson"
+    assert gap["priority"] == "P2"
+    assert gap["latest_surface_date"] == "2026-06-04"
+
+
 def test_bucket_ladder_health_board_tracks_source_limits(tmp_path: Path) -> None:
     probability = tmp_path / "probability.json"
     cvm = tmp_path / "cvm.json"

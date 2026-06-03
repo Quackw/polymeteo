@@ -133,6 +133,46 @@ def test_core_vs_market_reports_missing_quote(tmp_path: Path) -> None:
     assert {row["market_verdict"] for row in payload["rows"]} == {"missing_market_quote"}
 
 
+def test_core_vs_market_matches_upper_range_bucket(tmp_path: Path) -> None:
+    core = tmp_path / "core.json"
+    quote = tmp_path / "quote.json"
+    write_json(
+        core,
+        {
+            "rows": [
+                core_row(
+                    icao="KORD",
+                    city="Chicago",
+                    local_date="2026-06-03",
+                    market_unit="F",
+                    bucket_posture="weather_context_only",
+                    core_confidence="core_blocked_source",
+                    best_bucket=83,
+                    best_probability=0.42,
+                    next_bucket=None,
+                    probabilities={"81": 0.12, "82": 0.22, "83": 0.42, "84": 0.18},
+                )
+            ]
+        },
+    )
+    write_json(
+        quote,
+        {
+            "rows": [
+                quote_row("YES", 0.9995, icao="KORD", city="Chicago", local_date="2026-06-03", bucket_c=74, bucket_label="≥74", market_unit="F"),
+                quote_row("NO", 0.0005, icao="KORD", city="Chicago", local_date="2026-06-03", bucket_c=74, bucket_label="≥74", market_unit="F"),
+            ]
+        },
+    )
+
+    payload = cvm.build_payload(bucket_probability_json=core, quote_cache_json=quote)
+
+    best = next(row for row in payload["rows"] if row["bucket"] == 83)
+    assert best["market_yes_price"] == 0.9995
+    assert "range_bucket_match:≥74" in best["notes"]
+    assert payload["summary"]["missing_quote_rows"] == 0
+
+
 def test_core_vs_market_scans_full_probability_surface_not_only_best_next(tmp_path: Path) -> None:
     core = tmp_path / "core.json"
     quote = tmp_path / "quote.json"

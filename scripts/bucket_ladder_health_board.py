@@ -173,10 +173,13 @@ def build_payload(
     source_rows = rows(read_json(source_reconciliation_json))
 
     surface: dict[tuple[str, str], dict[str, Any]] = {}
+    latest_surface_date_by_icao: dict[str, str] = {}
     for row in probability_rows:
         key = city_key(row)
         if not key[0]:
             continue
+        if key[1]:
+            latest_surface_date_by_icao[key[0]] = max(latest_surface_date_by_icao.get(key[0], ""), key[1])
         buckets = parse_probability_buckets(row.get("probabilities"))
         surface[key] = {
             "icao": key[0],
@@ -259,6 +262,10 @@ def build_payload(
             quote_status = "quote_unknown"
 
         evidence_status = "market_gap" if gap_buckets else "evidence_ok"
+        latest_surface_date = latest_surface_date_by_icao.get(icao, "")
+        is_current_gap = bool(local_date and local_date >= generated_date)
+        if latest_surface_date and local_date and local_date < latest_surface_date:
+            is_current_gap = False
         priority, action, detail = row_action(
             surface_status=surface_status,
             quote_status=quote_status,
@@ -266,7 +273,7 @@ def build_payload(
             source_action_name=source_action_name,
             missing_quote_buckets=missing_buckets,
             market_gap_buckets=gap_buckets,
-            current_date=bool(local_date and local_date >= generated_date),
+            current_date=is_current_gap,
         )
         health = "healthy" if action == "watch_ok" else action
         out_rows.append(
@@ -290,6 +297,7 @@ def build_payload(
                 "market_gap_rows": len(market_gaps.get(key, [])),
                 "cvm_verdicts": dict(cvm_verdicts.get(key, Counter())),
                 "source_category": source_row.get("category"),
+                "latest_surface_date": latest_surface_date or None,
                 "core_confidence": surface_info.get("core_confidence"),
                 "bucket_posture": surface_info.get("bucket_posture"),
                 "heating_path": surface_info.get("heating_path"),
