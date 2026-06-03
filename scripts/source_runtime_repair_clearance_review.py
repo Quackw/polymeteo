@@ -27,6 +27,7 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PROGRESS_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
 WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
 CITY_BOARD_JSON = ANALYSIS_DIR / "city_topic_closure_board.json"
+CLEARANCE_STATE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_state.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_runtime_repair_clearance_review.md"
@@ -63,6 +64,13 @@ def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
         if icao:
             out[icao] = row
     return out
+
+
+def clearance_state_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    state = payload.get("cleared_by_icao")
+    if not isinstance(state, Mapping):
+        return {}
+    return {str(icao).upper(): row for icao, row in state.items() if isinstance(row, Mapping)}
 
 
 def safe_float(value: Any, default: float | None = None) -> float | None:
@@ -102,17 +110,21 @@ def build_payload(
     progress_json: Path = PROGRESS_JSON,
     worklist_json: Path = WORKLIST_JSON,
     city_board_json: Path = CITY_BOARD_JSON,
+    clearance_state_json: Path = CLEARANCE_STATE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     progress = read_json(progress_json)
     worklist_map = by_icao(read_json(worklist_json))
     city_board = read_json(city_board_json)
     city_map = by_icao(city_board)
+    previous_cleared = clearance_state_by_icao(read_json(clearance_state_json))
     out_rows: list[dict[str, Any]] = []
+    seen_icaos: set[str] = set()
     for row in rows(progress):
         icao = norm_icao(row)
         if not icao:
             continue
+        seen_icaos.add(icao)
         worklist_row = worklist_map.get(icao)
         verdict, blockers, action = verdict_for(row, worklist_row)
         city_row = city_map.get(icao, {})
@@ -133,9 +145,47 @@ def build_payload(
                 "money_allowed_by_this_report": False,
             }
         )
+    for icao, row in sorted(previous_cleared.items()):
+        if icao in seen_icaos:
+            continue
+        out_rows.append(
+            {
+                "icao": icao,
+                "city": row.get("city"),
+                "repair_lane": row.get("repair_lane"),
+                "repair_status": "cleared_persisted",
+                "clearance_verdict": row.get("clearance_verdict") or "clear_to_watch",
+                "clearance_blockers": [],
+                "consecutive_pass": row.get("consecutive_pass"),
+                "required_clean_samples": row.get("required_clean_samples"),
+                "runtime_source_grade": row.get("runtime_source_grade"),
+                "fastest_obs_age_min": row.get("fastest_obs_age_min"),
+                "city_phase": row.get("city_phase"),
+                "next_action": "already cleared from source repair; keep normal watch/shadow only",
+                "money_allowed_by_this_report": False,
+            }
+        )
     order = {"clear_to_watch": 0, "clear_to_watch_with_evidence_note": 1, "hold_repair": 2, "continue_sampling": 3}
     out_rows.sort(key=lambda item: (order.get(str(item.get("clearance_verdict")), 9), str(item.get("icao"))))
     by_verdict = Counter(str(row.get("clearance_verdict")) for row in out_rows)
+    cleared_state = {
+        str(row.get("icao")).upper(): {
+            "icao": str(row.get("icao")).upper(),
+            "city": row.get("city"),
+            "repair_lane": row.get("repair_lane"),
+            "clearance_verdict": row.get("clearance_verdict"),
+            "consecutive_pass": row.get("consecutive_pass"),
+            "required_clean_samples": row.get("required_clean_samples"),
+            "runtime_source_grade": row.get("runtime_source_grade"),
+            "fastest_obs_age_min": row.get("fastest_obs_age_min"),
+            "city_phase": row.get("city_phase"),
+            "cleared_at_utc": (previous_cleared.get(str(row.get("icao")).upper()) or {}).get("cleared_at_utc")
+            or generated_at_utc
+            or now_utc(),
+        }
+        for row in out_rows
+        if str(row.get("clearance_verdict") or "") in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+    }
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -152,10 +202,12 @@ def build_payload(
             "continue_sampling_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "continue_sampling"],
         },
         "rows": out_rows,
+        "state": {"cleared_by_icao": cleared_state},
         "source_paths": {
             "progress_json": str(progress_json),
             "worklist_json": str(worklist_json),
             "city_board_json": str(city_board_json),
+            "clearance_state_json": str(clearance_state_json),
         },
     }
 
@@ -229,12 +281,14 @@ def run_source_runtime_repair_clearance_review(
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
+    clearance_state_json: Path = CLEARANCE_STATE_JSON,
 ) -> dict[str, Any]:
-    payload = build_payload()
+    payload = build_payload(clearance_state_json=clearance_state_json)
     output_json.parent.mkdir(parents=True, exist_ok=True)
-    output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output_json.write_text(json.dumps({k: v for k, v in payload.items() if k != "state"}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     output_md.write_text(render_markdown(payload), encoding="utf-8")
     write_csv(payload, output_csv)
+    clearance_state_json.write_text(json.dumps(payload["state"], ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return payload
 
 

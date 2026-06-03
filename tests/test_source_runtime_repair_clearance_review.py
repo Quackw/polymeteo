@@ -102,3 +102,92 @@ def test_clearance_review_marks_source_c_as_watch_with_evidence_note(tmp_path: P
     row = payload["rows"][0]
     assert row["clearance_verdict"] == "clear_to_watch_with_evidence_note"
     assert payload["summary"]["clear_to_watch_with_evidence_note_icaos"] == ["FACT"]
+
+
+def test_clearance_review_persists_cleared_city_after_it_leaves_progress(tmp_path: Path) -> None:
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    state = tmp_path / "state.json"
+    write_json(
+        state,
+        {
+            "cleared_by_icao": {
+                "VILK": {
+                    "icao": "VILK",
+                    "city": "Lucknow",
+                    "repair_lane": "advisory_conflict_validation",
+                    "clearance_verdict": "clear_to_watch",
+                    "consecutive_pass": 6,
+                    "required_clean_samples": 6,
+                    "runtime_source_grade": "B",
+                    "fastest_obs_age_min": 2,
+                    "cleared_at_utc": "2026-06-03T08:00:00+00:00",
+                }
+            }
+        },
+    )
+    write_json(progress, {"rows": []})
+
+    payload = build_payload(
+        progress_json=progress,
+        worklist_json=e,
+        city_board_json=e,
+        clearance_state_json=state,
+        generated_at_utc="2026-06-03T09:00:00+00:00",
+    )
+
+    assert payload["summary"]["clear_to_watch_icaos"] == ["VILK"]
+    row = payload["rows"][0]
+    assert row["repair_status"] == "cleared_persisted"
+    assert row["clearance_verdict"] == "clear_to_watch"
+    assert row["next_action"] == "already cleared from source repair; keep normal watch/shadow only"
+    assert payload["state"]["cleared_by_icao"]["VILK"]["cleared_at_utc"] == "2026-06-03T08:00:00+00:00"
+
+
+def test_clearance_review_does_not_persist_clearance_when_city_reappears_blocked(tmp_path: Path) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    e = empty(tmp_path / "empty.json")
+    state = tmp_path / "state.json"
+    write_json(
+        state,
+        {
+            "cleared_by_icao": {
+                "VILK": {
+                    "icao": "VILK",
+                    "city": "Lucknow",
+                    "repair_lane": "advisory_conflict_validation",
+                    "clearance_verdict": "clear_to_watch",
+                    "cleared_at_utc": "2026-06-03T08:00:00+00:00",
+                }
+            }
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "VILK",
+                    "city": "Lucknow",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "still_blocked",
+                    "sample_blockers": ["source_conflict"],
+                    "runtime_source_grade": "D",
+                    "fastest_obs_age_min": 50,
+                }
+            ]
+        },
+    )
+    write_json(worklist, {"rows": [{"icao": "VILK", "hard_source_live_blocked": True}]})
+
+    payload = build_payload(
+        progress_json=progress,
+        worklist_json=worklist,
+        city_board_json=e,
+        clearance_state_json=state,
+    )
+
+    assert payload["summary"]["clear_to_watch_icaos"] == []
+    assert payload["summary"]["hold_repair_icaos"] == ["VILK"]
+    assert "VILK" not in payload["state"]["cleared_by_icao"]
