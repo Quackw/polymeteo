@@ -284,6 +284,7 @@ while true; do
     run_py scripts/strategy_focus_execution_board.py
     run_py scripts/core_strategy_city_alignment_board.py
     run_py scripts/execution_money_readiness_board.py
+    run_py scripts/blocked_winners_vs_allowed_losers_audit.py
     run_py scripts/city_topic_closure_board.py
     run_py scripts/all_city_simulation_coverage_board.py
     run_py scripts/release_31_readiness_audit.py
