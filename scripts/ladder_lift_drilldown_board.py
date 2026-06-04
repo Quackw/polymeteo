@@ -106,10 +106,10 @@ def classify(row: Mapping[str, Any], money_row: Mapping[str, Any] | None, forwar
     low_price = price is not None and price <= 0.30
     lifting = move is not None and move >= 0.05
     blocker_text = " | ".join(blockers).lower()
+    if any(token in blocker_text for token in ("after_fact", "price_too_high", "winner_neighbor_afterfact")):
+        return "fair_block_late_price", "respect_hard_blocker", "price already late or after-fact"
     if any(token in blocker_text for token in ("source_not_ready:d", "source_grade:d", "weak_source_grade_d")):
         return "fair_block_source_repair", "repair_source_before_ladder", "source grade D blocks money before ladder/lift review"
-    if any(token in blocker_text for token in ("after_fact", "price_too_high")):
-        return "fair_block_late_price", "respect_hard_blocker", "price already late or after-fact"
     if "historical_pair_blocked_for_money" in blocker_text and low_price and lifting:
         return "review_too_strict_history", "review_history_blocker", "cheap bucket is lifting but historical pair blocks money"
     if "ladder_shape_not_local" in blocker_text and (low_price or lifting):

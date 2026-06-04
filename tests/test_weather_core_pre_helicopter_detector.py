@@ -161,6 +161,110 @@ def test_after_fact_price_is_blocked(tmp_path: Path) -> None:
     assert "after_fact_price:0.910>=0.80" in payload["rows"][0]["blockers"]
 
 
+def test_cheap_neighbor_is_blocked_when_adjacent_winner_afterfact(tmp_path: Path) -> None:
+    paths = base_paths(tmp_path)
+    write_json(
+        paths["super_model_json"],
+        {
+            "rows": [
+                {
+                    "super_model_verdict": "weather_core_watch_candidate",
+                    "icao": "WSSS",
+                    "city": "Singapore",
+                    "local_date": "2026-06-04",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "side": "YES",
+                    "bucket_c": 33,
+                    "source_grade": "B",
+                    "market_price": 0.005,
+                }
+            ]
+        },
+    )
+    write_json(paths["bucket_v2_json"], {"rows": []})
+    write_json(paths["watch_evidence_json"], {"rows": []})
+    write_json(
+        paths["quote_cache_json"],
+        {
+            "rows": [
+                {
+                    "icao": "WSSS",
+                    "city": "Singapore",
+                    "local_date": "2026-06-04",
+                    "bucket_c": 32,
+                    "side": "YES",
+                    "yes_price": 0.0005,
+                    "no_price": 0.9995,
+                    "timestamp_utc": "2026-06-04T06:59:00+00:00",
+                },
+                {
+                    "icao": "WSSS",
+                    "city": "Singapore",
+                    "local_date": "2026-06-04",
+                    "bucket_c": 33,
+                    "side": "YES",
+                    "yes_price": 0.005,
+                    "no_price": 0.995,
+                    "timestamp_utc": "2026-06-04T06:59:30+00:00",
+                },
+                {
+                    "icao": "WSSS",
+                    "city": "Singapore",
+                    "local_date": "2026-06-04",
+                    "bucket_c": 34,
+                    "side": "YES",
+                    "yes_price": 0.97,
+                    "no_price": 0.03,
+                    "timestamp_utc": "2026-06-04T06:59:30+00:00",
+                },
+            ]
+        },
+    )
+    write_json(
+        paths["promotion_gate_json"],
+        {
+            "rows": [
+                {
+                    "verdict": "paper_live_rehearsal",
+                    "icao": "WSSS",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "side": "YES",
+                }
+            ]
+        },
+    )
+    write_json(paths["city_passport_json"], {"rows": [{"icao": "WSSS", "local_date": "2026-06-04", "source_grade": "B"}]})
+    write_jsonl(
+        paths["quote_history_dir"] / "2026-06-04.jsonl",
+        [
+            {
+                "icao": "WSSS",
+                "local_date": "2026-06-04",
+                "side": "YES",
+                "bucket_c": 33,
+                "price": 0.004,
+                "observed_at_utc": "2026-06-04T06:50:00+00:00",
+            },
+            {
+                "icao": "WSSS",
+                "local_date": "2026-06-04",
+                "side": "YES",
+                "bucket_c": 33,
+                "price": 0.005,
+                "observed_at_utc": "2026-06-04T06:59:30+00:00",
+            },
+        ],
+    )
+
+    payload = build_payload(generated_at_utc="2026-06-04T07:00:00+00:00", **paths)
+
+    row = payload["rows"][0]
+    assert row["verdict"] == "blocked_pre_helicopter"
+    assert "winner_neighbor_afterfact:34@0.970>=0.80" in row["blockers"]
+    assert row["ladder_winner_neighbor_bucket"] == 34
+    assert row["ladder_winner_neighbor_price"] == 0.97
+
+
 def test_missing_quote_is_blocked(tmp_path: Path) -> None:
     paths = base_paths(tmp_path)
     write_clean_case(paths)

@@ -72,6 +72,29 @@ def test_drilldown_respects_late_price(tmp_path: Path) -> None:
     assert payload["summary"]["review_too_strict"] == 0
 
 
+def test_drilldown_respects_winner_neighbor_afterfact(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        pre_rows=[
+            {
+                "icao": "WSSS",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket_c": 33,
+                "current_price": 0.005,
+                "recent_move": 0.0,
+                "score": 92,
+                "blockers": ["winner_neighbor_afterfact:34@0.970>=0.80", "price_low_but_not_lifting_yet"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["drilldown_status"] == "fair_block_late_price"
+    assert row["next_repair"] == "respect_hard_blocker"
+    assert payload["summary"]["review_too_strict"] == 0
+
+
 def test_drilldown_watches_low_bucket_without_lift(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

@@ -153,7 +153,7 @@ def blocker_category(blocker: str) -> str:
         return "source_city"
     if any(token in b for token in ("ladder", "target_quote", "bucket_ladder", "quote_coverage")):
         return "ladder"
-    if any(token in b for token in ("after_fact", "late", "too_high", "above_rehearsal", "timing_heating", "spent")):
+    if any(token in b for token in ("after_fact", "winner_neighbor_afterfact", "late", "too_high", "above_rehearsal", "timing_heating", "spent")):
         return "price_timing"
     if any(token in b for token in ("missing_current_pre", "missing_current_forward", "not_lifting", "forward:", "pre_signal", "fresh_quote", "quote_stale", "stale")):
         return "forward_signal"
@@ -172,6 +172,7 @@ def hard_blocker(blocker: str) -> bool:
         token in b
         for token in (
             "after_fact",
+            "winner_neighbor_afterfact",
             "price_too_high",
             "source_not_ready:d",
             "source_grade:d",

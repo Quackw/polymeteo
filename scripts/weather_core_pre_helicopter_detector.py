@@ -43,6 +43,7 @@ MIN_PRICE = 0.01
 MAX_REHEARSAL_PRICE = 0.25
 MAX_WATCH_PRICE = 0.35
 AFTER_FACT_PRICE = 0.80
+WINNER_NEIGHBOR_AFTER_FACT_PRICE = 0.80
 MAX_QUOTE_AGE_MINUTES = 15.0
 RECENT_LOOKBACK_MINUTES = 180.0
 MIN_RECENT_MOVE = 0.015
@@ -333,6 +334,15 @@ def ladder_shape(candidate: Mapping[str, Any], ladder: Sequence[Mapping[str, Any
         return {"ok": False, "blocker": "missing_target_quote", "neighbors": local[:3]}
     max_neighbor = max(neighbor_prices) if neighbor_prices else None
     min_neighbor = min(neighbor_prices) if neighbor_prices else None
+    winner_neighbor = next(
+        (
+            row
+            for row in local
+            if safe_float(row.get("bucket_c")) != bucket
+            and (safe_float(row.get("price")) or 0.0) >= WINNER_NEIGHBOR_AFTER_FACT_PRICE
+        ),
+        None,
+    )
     local_gap = (max_neighbor - target_price) if max_neighbor is not None else 0.0
     ok = local_gap <= 0.40
     if side == "NO" and target_price >= 0.60:
@@ -343,6 +353,8 @@ def ladder_shape(candidate: Mapping[str, Any], ladder: Sequence[Mapping[str, Any
         "target_price": round(target_price, 4),
         "max_neighbor_price": round(max_neighbor, 4) if max_neighbor is not None else None,
         "min_neighbor_price": round(min_neighbor, 4) if min_neighbor is not None else None,
+        "winner_neighbor_bucket": winner_neighbor.get("bucket_c") if winner_neighbor else None,
+        "winner_neighbor_price": round(safe_float(winner_neighbor.get("price"), 0.0) or 0.0, 4) if winner_neighbor else None,
         "neighbors": [
             {
                 "bucket_c": row.get("bucket_c"),
@@ -498,6 +510,18 @@ def classify(
         score += 10
     else:
         blockers.append(str(ladder.get("blocker") or "ladder_shape_not_ok"))
+    winner_neighbor_price = safe_float(ladder.get("winner_neighbor_price"))
+    winner_neighbor_bucket = safe_float(ladder.get("winner_neighbor_bucket"))
+    if (
+        str(candidate.get("side") or "").upper() == "YES"
+        and price is not None
+        and price <= MAX_WATCH_PRICE
+        and winner_neighbor_price is not None
+        and winner_neighbor_price >= WINNER_NEIGHBOR_AFTER_FACT_PRICE
+    ):
+        blockers.append(
+            f"winner_neighbor_afterfact:{winner_neighbor_bucket:g}@{winner_neighbor_price:.3f}>={WINNER_NEIGHBOR_AFTER_FACT_PRICE:.2f}"
+        )
     if history.get("lifting"):
         score += 10
     elif safe_float(price) is not None and (safe_float(price) or 0.0) <= 0.12:
@@ -523,6 +547,7 @@ def classify(
                 "quote_stale",
                 "missing_current_price",
                 "after_fact_price",
+                "winner_neighbor_afterfact",
                 "price_too_high",
                 "historical_pair_blocked_for_money",
             )
@@ -567,6 +592,8 @@ def classify(
         "ladder_target_price": ladder.get("target_price"),
         "ladder_max_neighbor_price": ladder.get("max_neighbor_price"),
         "ladder_min_neighbor_price": ladder.get("min_neighbor_price"),
+        "ladder_winner_neighbor_bucket": ladder.get("winner_neighbor_bucket"),
+        "ladder_winner_neighbor_price": ladder.get("winner_neighbor_price"),
         "ladder_neighbors": ladder.get("neighbors"),
         "event_url": (quote or {}).get("event_url") or candidate.get("event_url"),
         "read_only": True,
@@ -712,6 +739,7 @@ def build_payload(
             "max_rehearsal_price": MAX_REHEARSAL_PRICE,
             "max_watch_price": MAX_WATCH_PRICE,
             "after_fact_price": AFTER_FACT_PRICE,
+            "winner_neighbor_after_fact_price": WINNER_NEIGHBOR_AFTER_FACT_PRICE,
             "max_quote_age_minutes": MAX_QUOTE_AGE_MINUTES,
             "recent_lookback_minutes": RECENT_LOOKBACK_MINUTES,
             "min_recent_move": MIN_RECENT_MOVE,
