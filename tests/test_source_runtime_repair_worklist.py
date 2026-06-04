@@ -44,6 +44,7 @@ def test_runtime_worklist_marks_integrity_critical_city(tmp_path: Path) -> None:
         city_passport_json=e,
         hard_source_json=e,
         p0_json=e,
+        brain_drilldown_json=e,
         watch_icaos={"KBKF"},
     )
 
@@ -69,6 +70,7 @@ def test_runtime_worklist_marks_weak_runtime_even_with_clean_passport(tmp_path: 
         city_passport_json=e,
         hard_source_json=e,
         p0_json=p0,
+        brain_drilldown_json=e,
         watch_icaos={"SBGR"},
     )
 
@@ -92,6 +94,7 @@ def test_runtime_worklist_marks_p0_runtime_grade_without_stale_age(tmp_path: Pat
         city_passport_json=e,
         hard_source_json=e,
         p0_json=p0,
+        brain_drilldown_json=e,
         watch_icaos={"OPKC"},
     )
 
@@ -113,6 +116,7 @@ def test_runtime_worklist_marks_advisory_conflict_validation(tmp_path: Path) -> 
         city_passport_json=e,
         hard_source_json=e,
         p0_json=e,
+        brain_drilldown_json=e,
         watch_icaos={"KMIA"},
     )
 
@@ -135,6 +139,7 @@ def test_runtime_worklist_allows_monitor_ok_for_clean_city(tmp_path: Path) -> No
         city_passport_json=e,
         hard_source_json=e,
         p0_json=e,
+        brain_drilldown_json=e,
         watch_icaos={"NZWN"},
     )
 
@@ -159,9 +164,47 @@ def test_runtime_worklist_drops_cleared_city_from_active_repair_rows(tmp_path: P
         hard_source_json=e,
         p0_json=e,
         clearance_json=clearance,
+        brain_drilldown_json=e,
         watch_icaos={"OPKC", "KBKF"},
     )
 
     assert [row["icao"] for row in payload["rows"]] == ["KBKF"]
     assert payload["thresholds"]["cleared_to_watch_icaos"] == ["OPKC"]
     assert payload["thresholds"]["active_repair_icaos"] == ["KBKF"]
+
+
+def test_runtime_worklist_registers_weather_brain_source_block(tmp_path: Path) -> None:
+    brain = tmp_path / "brain.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        brain,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "severity": "P1",
+                    "diagnostic_lane": "source_blocks_brain",
+                    "source_grade": "D",
+                    "source_trust": "source_repair_required",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=e,
+        source_passport_json=e,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        clearance_json=e,
+        brain_drilldown_json=brain,
+        watch_icaos=set(),
+    )
+
+    row = payload["rows"][0]
+    assert row["icao"] == "FACT"
+    assert row["repair_lane"] == "weak_runtime_source_repair"
+    assert row["brain_source_grade"] == "D"
+    assert payload["thresholds"]["brain_source_block_icaos"] == ["FACT"]

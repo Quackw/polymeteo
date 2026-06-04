@@ -142,14 +142,37 @@ def adjust_for_core(probabilities: dict[int, float], temp: Mapping[str, Any], he
         adjusted[int(round(next_bucket))] = adjusted.get(int(round(next_bucket)), 0.0) * factor
         notes.append(f"heating_path_boost:{heating_path}")
     if current_bucket is not None and heating_path in {"peak_locked", "stalling"}:
-        adjusted[int(round(current_bucket))] = adjusted.get(int(round(current_bucket)), 0.0) * 1.25
-        notes.append(f"peak_lock_current_bucket:{int(round(current_bucket))}")
+        current = int(round(current_bucket))
+        next_value = int(round(next_bucket)) if next_bucket is not None else current + 1
+        peak_mass = max(adjusted.values()) if adjusted else 0.0
+        adjusted[current] = max(adjusted.get(current, 0.0), peak_mass * 1.25)
+        adjusted[next_value] = max(adjusted.get(next_value, 0.0), peak_mass * 0.68)
+        if heating_path == "peak_locked":
+            for bucket in list(adjusted):
+                if bucket <= current + 1:
+                    continue
+                adjusted[bucket] = adjusted[bucket] * (0.35 ** (bucket - current - 1))
+        notes.append(f"peak_lock_current_bucket:{current}")
     if weather_trust == "supports_early_heating_path" and next_bucket is not None:
         adjusted[int(round(next_bucket))] = adjusted.get(int(round(next_bucket)), 0.0) * 1.15
         notes.append("weather_support_next_bucket")
     if weather_trust == "weather_warns_against_bucket_chase" and next_bucket is not None:
         adjusted[int(round(next_bucket))] = adjusted.get(int(round(next_bucket)), 0.0) * 0.72
         notes.append("weather_warns_reduce_next_bucket")
+    if weather_trust == "weather_warns_against_bucket_chase" and current_bucket is not None and weather_score <= -0.75:
+        current = int(round(current_bucket))
+        next_value = int(round(next_bucket)) if next_bucket is not None else current + 1
+        upper_anchor = max(current, next_value)
+        peak_mass = max(adjusted.values()) if adjusted else 0.0
+        adjusted[current] = max(adjusted.get(current, 0.0), peak_mass * 1.05)
+        adjusted[next_value] = max(adjusted.get(next_value, 0.0), peak_mass * 0.78)
+        for bucket in list(adjusted):
+            if bucket <= upper_anchor:
+                continue
+            distance = bucket - upper_anchor
+            adjusted[bucket] = adjusted[bucket] * (0.45 ** distance)
+        notes.append(f"weather_suppresses_upper_buckets_above:{upper_anchor}")
+        notes.append(f"weather_pull_to_current_bucket:{current}")
     if core_conf in {"core_blocked_late", "core_blocked_source"}:
         notes.append(f"confidence_block:{core_conf}")
     if weather_score < 0:

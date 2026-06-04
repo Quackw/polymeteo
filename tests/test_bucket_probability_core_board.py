@@ -138,3 +138,111 @@ def test_bucket_probability_core_marks_blocked_as_context_only(tmp_path: Path) -
     row = payload["rows"][0]
     assert row["bucket_posture"] == "weather_context_only"
     assert "blocked:core_blocked_late" in row["adjustment_notes"]
+
+
+def test_bucket_probability_core_suppresses_far_forecast_when_weather_warns_against_chase(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "KLAX",
+                    city="Los Angeles",
+                    market_unit="F",
+                    current_bucket=63,
+                    day_max_bucket=63,
+                    forecast_bucket=73,
+                    next_bucket=64,
+                    distance_to_next_bucket=0.7,
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("KLAX", heating_path="building")]})
+    write_json(
+        weather,
+        {
+            "rows": [
+                weather_row(
+                    "KLAX",
+                    weather_trust_verdict="weather_warns_against_bucket_chase",
+                    weather_impact_score=-2.25,
+                )
+            ]
+        },
+    )
+    write_json(confidence, {"rows": [confidence_row("KLAX", core_confidence="core_confidence_low")]})
+    write_json(herbie, {"surfaces": []})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["probability_method"] == "fallback_forecast_bucket_normal"
+    assert row["best_bucket"] <= 64
+    assert "weather_suppresses_upper_buckets_above:64" in row["adjustment_notes"]
+    assert "weather_pull_to_current_bucket:63" in row["adjustment_notes"]
+
+
+def test_bucket_probability_core_peak_locked_anchors_to_current_bucket_even_with_far_forecast(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "KLAX",
+                    city="Los Angeles",
+                    market_unit="F",
+                    current_bucket=63,
+                    day_max_bucket=63,
+                    forecast_bucket=79,
+                    next_bucket=64,
+                    distance_to_next_bucket=1.4,
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("KLAX", heating_path="peak_locked")]})
+    write_json(
+        weather,
+        {
+            "rows": [
+                weather_row(
+                    "KLAX",
+                    weather_trust_verdict="late_weather_context_only",
+                    weather_impact_score=-1.75,
+                )
+            ]
+        },
+    )
+    write_json(confidence, {"rows": [confidence_row("KLAX", core_confidence="core_blocked_late")]})
+    write_json(herbie, {"surfaces": []})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["bucket_posture"] == "weather_context_only"
+    assert row["best_bucket"] == 63
+    assert row["next_bucket_probability"] > 0
+    assert "peak_lock_current_bucket:63" in row["adjustment_notes"]

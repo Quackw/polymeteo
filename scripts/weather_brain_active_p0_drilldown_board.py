@@ -35,6 +35,7 @@ PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
 CORE_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
 SOURCE_WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
 SOURCE_PROGRESS_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
+SOURCE_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_active_p0_drilldown_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_active_p0_drilldown_board.md"
@@ -180,6 +181,10 @@ def choose_next_repair(lane: str, repairs: list[str]) -> str:
     return repairs[0] if repairs else "keep_collecting_truth"
 
 
+def source_clearance_map(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    return by_icao(payload)
+
+
 def build_payload(
     *,
     brain_json: Path = BRAIN_JSON,
@@ -192,6 +197,7 @@ def build_payload(
     core_json: Path = CORE_JSON,
     source_worklist_json: Path = SOURCE_WORKLIST_JSON,
     source_progress_json: Path = SOURCE_PROGRESS_JSON,
+    source_clearance_json: Path = SOURCE_CLEARANCE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     brain_map = by_icao(read_json(brain_json))
@@ -208,6 +214,7 @@ def build_payload(
     core_date_map = by_icao_date(read_json(core_json))
     source_worklist_map = by_icao(read_json(source_worklist_json))
     source_progress_map = by_icao(read_json(source_progress_json))
+    source_clearance = source_clearance_map(read_json(source_clearance_json))
     full_summary = read_json(full_json).get("summary") or {}
     active_p0 = set(str(item).upper() for item in full_summary.get("active_p0_icaos") or [])
     p1 = set(str(item).upper() for item in full_summary.get("p1_icaos") or [])
@@ -226,14 +233,21 @@ def build_payload(
         core = select_row(icao=icao, local_date=local_date, row_map=core_map, date_map=core_date_map)
         source_worklist = source_worklist_map.get(icao, {})
         source_progress = source_progress_map.get(icao, {})
+        clearance = source_clearance.get(icao, {})
         issues = listify(full.get("coverage_issues"))
         gaps = listify(gap.get("brain_gaps"))
         lane = choose_lane(issues, gaps)
         severity = str(full.get("severity") or gap.get("priority") or "")
         repairs = listify(full.get("repair_actions")) or listify(gap.get("repair_actions"))
-        source_repair_registered = bool(source_worklist or source_progress)
+        clearance_verdict = str(clearance.get("clearance_verdict") or "")
+        source_repair_registered = bool(source_worklist or source_progress or clearance)
+        source_cleared = clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
         if lane == "source_blocks_brain" and not source_repair_registered:
             repairs = ["register_active_source_block_in_source_repair_worklist"] + repairs
+        if lane == "source_blocks_brain" and source_cleared:
+            repairs = ["sync_brain_source_trust_with_clearance_review"] + [
+                repair for repair in repairs if repair != "register_active_source_block_in_source_repair_worklist"
+            ]
         out_rows.append(
             {
                 "severity": severity,
@@ -259,8 +273,9 @@ def build_payload(
                 "source_grade": core.get("source_grade"),
                 "source_status": ladder.get("source_status"),
                 "source_repair_registered": source_repair_registered,
+                "source_clearance_verdict": clearance_verdict or None,
                 "source_repair_lane": source_worklist.get("repair_lane") or source_progress.get("repair_lane"),
-                "source_repair_status": source_worklist.get("repair_status") or source_progress.get("repair_status"),
+                "source_repair_status": source_worklist.get("repair_status") or source_progress.get("repair_status") or clearance.get("repair_status"),
                 "ladder_action": ladder.get("action"),
                 "quote_status": ladder.get("quote_status"),
                 "surface_status": ladder.get("surface_status"),

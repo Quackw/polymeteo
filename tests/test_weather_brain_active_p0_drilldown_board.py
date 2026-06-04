@@ -20,6 +20,7 @@ def build(tmp_path: Path) -> dict:
     core = tmp_path / "core.json"
     source_worklist = tmp_path / "source_worklist.json"
     source_progress = tmp_path / "source_progress.json"
+    source_clearance = tmp_path / "source_clearance.json"
     write_json(
         brain,
         {
@@ -133,6 +134,7 @@ def build(tmp_path: Path) -> dict:
     )
     write_json(source_worklist, {"rows": []})
     write_json(source_progress, {"rows": []})
+    write_json(source_clearance, {"rows": []})
     return board.build_payload(
         brain_json=brain,
         gap_json=gap,
@@ -144,6 +146,7 @@ def build(tmp_path: Path) -> dict:
         core_json=core,
         source_worklist_json=source_worklist,
         source_progress_json=source_progress,
+        source_clearance_json=source_clearance,
         generated_at_utc="2026-06-04T00:00:00+00:00",
     )
 
@@ -162,3 +165,40 @@ def test_active_p0_drilldown_classifies_klax_and_fact(tmp_path: Path) -> None:
     assert by_icao["FACT"]["source_repair_registered"] is False
     assert by_icao["FACT"]["next_repair"] == "register_active_source_block_in_source_repair_worklist"
     assert by_icao["FACT"]["runner_gap"] == 0.065
+
+
+def test_active_p0_drilldown_uses_source_clearance_as_registered_repair(tmp_path: Path) -> None:
+    payload = build(tmp_path)
+    source_clearance = tmp_path / "source_clearance.json"
+    write_json(
+        source_clearance,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "clearance_verdict": "clear_to_watch",
+                    "repair_status": "cleared_persisted",
+                }
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        brain_json=tmp_path / "brain.json",
+        gap_json=tmp_path / "gap.json",
+        full_json=tmp_path / "full.json",
+        ladder_json=tmp_path / "ladder.json",
+        weather_json=tmp_path / "weather.json",
+        heating_json=tmp_path / "heating.json",
+        probability_json=tmp_path / "probability.json",
+        core_json=tmp_path / "core.json",
+        source_worklist_json=tmp_path / "source_worklist.json",
+        source_progress_json=tmp_path / "source_progress.json",
+        source_clearance_json=source_clearance,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+    fact = {row["icao"]: row for row in payload["rows"]}["FACT"]
+
+    assert fact["source_repair_registered"] is True
+    assert fact["source_clearance_verdict"] == "clear_to_watch"
+    assert fact["next_repair"] == "sync_brain_source_trust_with_clearance_review"
