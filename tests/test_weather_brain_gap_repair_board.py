@@ -173,3 +173,77 @@ def test_gap_repair_late_context_surface_missing_is_not_p0(tmp_path: Path) -> No
     assert row["priority"] == "P2"
     assert "late_context_only" in row["brain_gaps"]
     assert "probability_surface_weak" in row["brain_gaps"]
+
+
+def test_gap_repair_missing_bucket_surface_is_p1_without_active_focus(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KORD",
+                brain_verdict="brain_missing_bucket",
+                primary_bucket=None,
+                runner_up_buckets=[],
+                confidence=0,
+            )
+        ],
+        ladder_rows=[
+            {
+                "icao": "KORD",
+                "surface_status": "surface_missing",
+                "action": "repair_probability_surface",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["primary_repair"] == "repair_probability_surface"
+
+
+def test_gap_repair_late_verify_quote_coverage_is_p2(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "RJTT",
+                brain_verdict="brain_late_context",
+                heating_path="peak_locked",
+                source_trust="late_context_only",
+                confidence=0,
+            )
+        ],
+        ladder_rows=[
+            {
+                "icao": "RJTT",
+                "surface_status": "surface_ok",
+                "action": "verify_quote_coverage",
+            }
+        ],
+        heat_rows=[{"icao": "RJTT", "heating_path": "peak_locked"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert "bucket_vision_incomplete" in row["brain_gaps"]
+    assert "late_context_only" in row["brain_gaps"]
+
+
+def test_gap_repair_spent_source_block_is_p1_not_p0(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KMIA",
+                brain_verdict="brain_blocked_source",
+                heating_path="peak_locked",
+                source_trust="source_repair_required",
+                confidence=0,
+            )
+        ],
+        heat_rows=[{"icao": "KMIA", "heating_path": "peak_locked"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert "source_blocks_brain" in row["brain_gaps"]

@@ -67,6 +67,22 @@ def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return out
 
 
+def ladder_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao:
+            grouped.setdefault(icao, []).append(row)
+
+    def score(row: Mapping[str, Any]) -> tuple[int, str]:
+        action = str(row.get("action") or "")
+        is_historical_backfill = action == "backfill_market_bucket_coverage_lesson"
+        date = str(row.get("local_date") or row.get("latest_surface_date") or "")
+        return (0 if is_historical_backfill else 1, date)
+
+    return {icao: max(candidates, key=score) for icao, candidates in grouped.items()}
+
+
 def safe_float(value: Any, default: float | None = None) -> float | None:
     if value in (None, "", "—", "n/a"):
         return default
@@ -111,15 +127,32 @@ def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladde
     core = str(confidence.get("core_confidence") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or "")
     health = str(ladder.get("health_status") or ladder.get("bucket_ladder_health") or ladder.get("status") or "")
+    action = str(ladder.get("action") or "")
+    source_status = str(ladder.get("source_status") or "")
     blockers = " ".join(listify(ladder.get("blockers"))).lower()
-    if core == "core_blocked_source" or "source" in blockers:
+    source_repair_statuses = {
+        "source_runtime_repair",
+        "source_review",
+        "source_clean_sample_collection",
+    }
+    source_repair_actions = {
+        "repair_source_runtime",
+        "collect_clean_samples",
+    }
+    bucket_vision_actions = {
+        "repair_quote_coverage",
+        "repair_partial_quote_coverage",
+        "repair_market_bucket_coverage",
+        "backfill_market_bucket_coverage_lesson",
+    }
+    if source_status in source_repair_statuses or action in source_repair_actions or "source_runtime" in blockers:
         return "source_repair_required"
     if core == "core_blocked_late":
         return "late_context_only"
-    if "market_gap" in health or "quote_coverage" in blockers:
+    if action in bucket_vision_actions or "market_gap" in health or "quote_coverage" in blockers:
         return "bucket_vision_incomplete"
-    if weather_trust == "insufficient_weather_variables":
-        return "weather_variables_incomplete"
+    if core == "core_blocked_source":
+        return "low_or_watch_weather_trust"
     if core == "core_confidence_high" and weather_trust in {"supports_early_heating_path", "weather_context_watch"}:
         return "high_weather_trust"
     if core == "core_confidence_medium":
@@ -154,7 +187,7 @@ def confidence_score(confidence: Mapping[str, Any], probability: Mapping[str, An
     score = base * 0.65 + min(100.0, best_prob * 100.0) * 0.35
     if trust == "high_weather_trust":
         score += 8
-    elif trust in {"source_repair_required", "bucket_vision_incomplete", "weather_variables_incomplete"}:
+    elif trust in {"source_repair_required", "bucket_vision_incomplete"}:
         score -= 18
     if risk == "focused_bucket_risk":
         score += 6
@@ -236,7 +269,7 @@ def build_payload(
     weather_map = by_icao(read_json(weather_impact_json))
     confidence_map = by_icao(read_json(core_confidence_json))
     probability_map_by_icao = by_icao(read_json(bucket_probability_json))
-    ladder_map = by_icao(read_json(bucket_ladder_health_json))
+    ladder_map = ladder_by_icao(read_json(bucket_ladder_health_json))
     all_icaos = sorted(set(temp_map) | set(probability_map_by_icao) | set(confidence_map))
 
     out_rows: list[dict[str, Any]] = []

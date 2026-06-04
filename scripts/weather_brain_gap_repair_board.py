@@ -67,6 +67,22 @@ def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return out
 
 
+def ladder_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao:
+            grouped.setdefault(icao, []).append(row)
+
+    def score(row: Mapping[str, Any]) -> tuple[int, str]:
+        action = str(row.get("action") or "")
+        is_historical_backfill = action == "backfill_market_bucket_coverage_lesson"
+        date = str(row.get("local_date") or row.get("latest_surface_date") or "")
+        return (0 if is_historical_backfill else 1, date)
+
+    return {icao: max(candidates, key=score) for icao, candidates in grouped.items()}
+
+
 def latest_truth_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     out: dict[str, Mapping[str, Any]] = {}
     for row in rows(payload):
@@ -140,32 +156,42 @@ def classify(
     heating_path = str(heat.get("heating_path") or brain.get("heating_path") or "")
     confidence = safe_float(brain.get("confidence"), 0.0) or 0.0
     gap_to_runner = runner_gap(brain)
+    late_or_spent = brain_verdict == "brain_late_context" or heating_path == "peak_locked" or source_trust == "late_context_only"
 
     if source_trust == "source_repair_required" or brain_verdict == "brain_blocked_source":
+        source_priority = "P1" if late_or_spent else "P0"
         add_gap(
             gaps,
             repairs,
             priorities,
             gap="source_blocks_brain",
             repair="repair_or_clear_source_before_model_judgment",
-            priority="P0",
+            priority=source_priority,
         )
     if source_trust == "bucket_vision_incomplete" or ladder_action in {
         "repair_quote_coverage",
         "repair_partial_quote_coverage",
-        "verify_quote_coverage",
         "repair_market_bucket_coverage",
+        "verify_quote_coverage",
     }:
+        if late_or_spent:
+            vision_priority = "P2"
+        elif ladder_action == "verify_quote_coverage":
+            vision_priority = "P1"
+        else:
+            vision_priority = "P0"
         add_gap(
             gaps,
             repairs,
             priorities,
             gap="bucket_vision_incomplete",
             repair="repair_bucket_surface_or_ladder_coverage",
-            priority="P0",
+            priority=vision_priority,
         )
     if surface_status in {"surface_missing", "surface_narrow"} or brain_verdict == "brain_missing_bucket":
-        surface_priority = "P0" if active_brain or brain_verdict == "brain_missing_bucket" else "P2"
+        surface_priority = "P0" if active_brain else "P1"
+        if late_or_spent:
+            surface_priority = "P2"
         add_gap(
             gaps,
             repairs,
@@ -274,7 +300,7 @@ def build_payload(
 ) -> dict[str, Any]:
     brain_rows = rows(read_json(brain_json))
     truth_by_icao = latest_truth_by_icao(read_json(truth_audit_json))
-    ladder_by_icao = by_icao(read_json(bucket_ladder_health_json))
+    ladder_map = ladder_by_icao(read_json(bucket_ladder_health_json))
     weather_by_icao = by_icao(read_json(weather_impact_json))
     heat_by_icao = by_icao(read_json(heating_path_json))
 
@@ -284,7 +310,7 @@ def build_payload(
         if not icao:
             continue
         truth = truth_by_icao.get(icao, {})
-        ladder = ladder_by_icao.get(icao, {})
+        ladder = ladder_map.get(icao, {})
         weather = weather_by_icao.get(icao, {})
         heat = heat_by_icao.get(icao, {})
         priority, primary_repair, gaps, repairs, source_trust, score = classify(

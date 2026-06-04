@@ -117,3 +117,61 @@ def test_weather_brain_marks_vision_repair_before_bucket_confidence(tmp_path: Pa
     assert row["brain_verdict"] == "brain_bucket_vision_repair"
     assert row["source_trust"] == "bucket_vision_incomplete"
     assert "full bucket ladder/probability surface becomes complete" in row["what_would_change_my_mind"]
+
+
+def test_weather_brain_does_not_mix_missing_weather_variables_with_source_trust(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        weather=[weather_row(weather_trust_verdict="insufficient_weather_variables")],
+    )
+
+    row = payload["rows"][0]
+    assert row["weather_trust_verdict"] == "insufficient_weather_variables"
+    assert row["source_trust"] == "low_or_watch_weather_trust"
+    assert row["brain_verdict"] == "brain_primary_bucket_focus"
+
+
+def test_weather_brain_prefers_current_ladder_row_over_historical_backfill(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        conf=[confidence_row(core_confidence="core_blocked_source", core_confidence_score=0)],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "action": "backfill_market_bucket_coverage_lesson",
+                "local_date": "2026-06-03",
+                "surface_status": "surface_missing",
+            },
+            {
+                "icao": "ZGSZ",
+                "action": "watch_ok",
+                "local_date": "2026-06-04",
+                "surface_status": "surface_ok",
+                "source_status": "source_ok",
+            },
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_trust"] == "low_or_watch_weather_trust"
+    assert row["brain_verdict"] != "brain_blocked_source"
+
+
+def test_weather_brain_treats_bucket_coverage_as_vision_not_source_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        conf=[confidence_row(core_confidence="core_blocked_source", core_confidence_score=0)],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "action": "repair_market_bucket_coverage",
+                "local_date": "2026-06-04",
+                "surface_status": "surface_ok",
+                "source_status": "source_evidence_watch",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_trust"] == "bucket_vision_incomplete"
+    assert row["brain_verdict"] == "brain_bucket_vision_repair"
