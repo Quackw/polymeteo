@@ -146,6 +146,95 @@ def test_lesson_engine_does_not_train_from_context_only(tmp_path: Path) -> None:
     assert "until source/runtime trust is repaired" in row["brain_rule"]
 
 
+def test_lesson_engine_does_not_promote_pending_source_without_current_gap(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "CYYZ",
+                audit_verdict="pending_truth",
+                brain_verdict="brain_blocked_source",
+                source_trust="source_repair_required",
+                primary_bucket=30,
+                truth_bucket=None,
+                bucket_error=None,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert row["diagnosis_layer"] == "truth_pending"
+    assert row["lesson_type"] == "wait_for_truth_before_lesson"
+
+
+def test_lesson_engine_keeps_pending_source_when_current_gap_confirms_block(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "RPLL",
+                audit_verdict="pending_truth",
+                brain_verdict="brain_blocked_source",
+                source_trust="source_repair_required",
+                primary_bucket=35,
+                truth_bucket=None,
+                bucket_error=None,
+            )
+        ],
+        gap_rows=[
+            {
+                "icao": "RPLL",
+                "local_date": "2026-06-04",
+                "priority": "P1",
+                "brain_gaps": ["pending_truth", "source_blocks_brain"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["diagnosis_layer"] == "source_trust"
+    assert row["lesson_type"] == "repair_source_before_bucket_lesson"
+
+
+def test_rulebook_builds_core_rules_from_active_lessons(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "WSSS",
+                audit_verdict="wrong_bucket",
+                primary_bucket=33,
+                truth_bucket=34,
+                bucket_error=-1,
+                heating_path="accelerating",
+            ),
+            truth_row(
+                "RPLL",
+                audit_verdict="pending_truth",
+                brain_verdict="brain_blocked_source",
+                source_trust="source_repair_required",
+                primary_bucket=35,
+                truth_bucket=None,
+                bucket_error=None,
+            ),
+        ],
+        gap_rows=[
+            {"icao": "RPLL", "local_date": "2026-06-04", "brain_gaps": ["source_blocks_brain"]},
+        ],
+        heat_rows=[{"icao": "WSSS", "local_date": "2026-06-04", "heating_path": "accelerating", "hours_to_peak": None}],
+    )
+
+    rulebook = engine.build_rulebook(payload)
+    rule_ids = {row["rule_id"] for row in rulebook["rows"]}
+    assert "time_heating_bucket_alignment" in rule_ids
+    assert "source_trust_before_bucket_learning" in rule_ids
+    assert rulebook["core_law"] == "temperature=heating_path=time_of_day"
+    assert "WSSS" in rulebook["summary"]["affected_icaos"]
+    assert "RPLL" in rulebook["summary"]["affected_icaos"]
+
+
 def test_lesson_engine_summarizes_pattern_rules(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

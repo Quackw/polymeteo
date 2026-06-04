@@ -40,6 +40,9 @@ HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_lesson_engine.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_lesson_engine.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_lesson_engine.csv"
+RULEBOOK_JSON = ANALYSIS_DIR / "weather_brain_rulebook.json"
+RULEBOOK_MD = ANALYSIS_DIR / "weather_brain_rulebook.md"
+RULEBOOK_CSV = ANALYSIS_DIR / "weather_brain_rulebook.csv"
 
 MISS_VERDICTS = {"neighbor_miss", "wrong_bucket"}
 CLAIM_VERDICTS = {"exact_hit", "runner_up_hit", "neighbor_miss", "wrong_bucket"}
@@ -159,6 +162,8 @@ def diagnose_layer(
     brain_gaps = set(listify(gap.get("brain_gaps")))
     weather_trust = str(weather.get("weather_trust_verdict") or "")
 
+    if audit_verdict == "pending_truth" and "source_blocks_brain" not in brain_gaps:
+        return "truth_pending"
     if source_trust == "source_repair_required" or "source_blocks_brain" in brain_gaps:
         return "source_trust"
     if audit_verdict == "pending_truth":
@@ -374,6 +379,132 @@ def active_repairs(lesson_rows: Sequence[Mapping[str, Any]]) -> list[dict[str, A
     return out
 
 
+def rule_for_lesson_type(lesson_type: str, diagnosis_layer: str) -> dict[str, Any]:
+    if diagnosis_layer == "time_heating_bucket_alignment":
+        return {
+            "rule_id": "time_heating_bucket_alignment",
+            "priority": "P0",
+            "rule_type": "core_law",
+            "rule": "Choose bucket only after aligning temperature, heating path, and time of day.",
+            "trigger": "truth miss, neighbor miss, or unstable bucket choice while heating phase/peak timing is unclear",
+            "required_inputs": [
+                "current_temp_c",
+                "warm_rate_60m_c_h",
+                "hours_to_peak",
+                "temperature_phase",
+                "heating_path",
+                "day_max_c",
+            ],
+            "core_action": "keep primary and runner-up as joint hypothesis until heating/time separates them",
+            "what_would_change_my_mind": "fresh heating trace proves peak is locked or required rate is physically reachable",
+        }
+    if diagnosis_layer == "source_trust":
+        return {
+            "rule_id": "source_trust_before_bucket_learning",
+            "priority": "P1",
+            "rule_type": "quality_gate",
+            "rule": "Do not train a bucket lesson from a city while current source/runtime trust blocks the brain.",
+            "trigger": "gap board confirms source_blocks_brain or a non-pending truth row was blocked by source repair",
+            "required_inputs": ["source_trust", "source_clearance_verdict", "runtime_source_grade", "fastest_obs_age_min"],
+            "core_action": "repair or clear source first; then allow bucket lesson",
+            "what_would_change_my_mind": "source clearance review returns clear_to_watch or clear_to_watch_with_evidence_note",
+        }
+    if diagnosis_layer == "primary_vs_runner_up_selection" or lesson_type == "promote_runner_up_hypothesis":
+        return {
+            "rule_id": "primary_runner_up_joint_hypothesis",
+            "priority": "P1",
+            "rule_type": "bucket_selection",
+            "rule": "When truth repeatedly lands in runner-up, the brain must keep primary and runner-up together until weather separates them.",
+            "trigger": "truth audit verdict runner_up_hit",
+            "required_inputs": ["primary_bucket", "runner_up_buckets", "confidence", "bucket_risk", "heating_path"],
+            "core_action": "lower confidence and explain both buckets as competing hypotheses",
+            "what_would_change_my_mind": "runner-up probability separates or heating path makes one bucket physically implausible",
+        }
+    if diagnosis_layer == "weather_variable_reasoning":
+        return {
+            "rule_id": "weather_variables_explain_bucket",
+            "priority": "P1",
+            "rule_type": "weather_reasoning",
+            "rule": "A primary bucket must explain cloud, wind, moisture, precipitation, and observed heating impact.",
+            "trigger": "weather variables warn against bucket chase or are incomplete during active brain claim",
+            "required_inputs": ["cloud_signal", "wind_signal", "moisture_signal", "precip_signal", "warm_rate_60m_c_h"],
+            "core_action": "keep uncertain or reduce confidence until variables support the bucket",
+            "what_would_change_my_mind": "variables become complete and support the observed heating path",
+        }
+    if diagnosis_layer == "bucket_vision_or_surface":
+        return {
+            "rule_id": "complete_bucket_vision_before_claim",
+            "priority": "P1",
+            "rule_type": "vision_gate",
+            "rule": "Do not claim a primary bucket unless probability surface and neighbor bucket coverage are present.",
+            "trigger": "bucket_vision_incomplete or probability_surface_weak",
+            "required_inputs": ["primary_bucket", "runner_up_buckets", "surface_status", "quote_status"],
+            "core_action": "mark bucket_vision_repair and avoid learning from the incomplete surface",
+            "what_would_change_my_mind": "surface covers primary plus local neighbors for the city/date",
+        }
+    return {
+        "rule_id": "collect_more_truth",
+        "priority": "P2",
+        "rule_type": "observation",
+        "rule": "Wait for settled truth before changing core rules.",
+        "trigger": "pending_truth or context-only row",
+        "required_inputs": ["truth_bucket", "audit_verdict"],
+        "core_action": "keep collecting observations",
+        "what_would_change_my_mind": "truth audit produces exact_hit, runner_up_hit, neighbor_miss, or wrong_bucket",
+    }
+
+
+def build_rulebook(payload: Mapping[str, Any]) -> dict[str, Any]:
+    lesson_rows = [row for row in payload.get("rows") or [] if isinstance(row, Mapping)]
+    active = [row for row in lesson_rows if row.get("priority") in {"P0", "P1"}]
+    grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for row in active:
+        rule = rule_for_lesson_type(str(row.get("lesson_type") or ""), str(row.get("diagnosis_layer") or ""))
+        grouped[str(rule["rule_id"])].append(row)
+
+    rule_rows: list[dict[str, Any]] = []
+    for rule_id, values in grouped.items():
+        template = rule_for_lesson_type(str(values[0].get("lesson_type") or ""), str(values[0].get("diagnosis_layer") or ""))
+        affected = sorted({str(row.get("icao")) for row in values if row.get("icao")})
+        template.update(
+            {
+                "rule_id": rule_id,
+                "affected_icaos": affected,
+                "lesson_count": len(values),
+                "example_lesson_ids": [row.get("lesson_id") for row in values[:5]],
+                "model_quality_only": True,
+                "market_inputs_used": False,
+                "strategy_inputs_used": False,
+                "orders_sent": 0,
+            }
+        )
+        rule_rows.append(template)
+
+    priority_order = {"P0": 0, "P1": 1, "P2": 2}
+    rule_rows.sort(key=lambda row: (priority_order.get(str(row.get("priority")), 9), str(row.get("rule_id"))))
+    by_type = Counter(str(row.get("rule_type")) for row in rule_rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": payload.get("generated_at_utc") or now_utc(),
+        "mode": "weather_brain_rulebook",
+        "read_only": True,
+        "model_quality_only": True,
+        "market_inputs_used": False,
+        "strategy_inputs_used": False,
+        "orders_sent": 0,
+        "core_law": "temperature=heating_path=time_of_day",
+        "summary": {
+            "rules": len(rule_rows),
+            "by_rule_type": dict(by_type),
+            "p0_rules": [row.get("rule_id") for row in rule_rows if row.get("priority") == "P0"],
+            "p1_rules": [row.get("rule_id") for row in rule_rows if row.get("priority") == "P1"],
+            "affected_icaos": sorted({icao for row in rule_rows for icao in row.get("affected_icaos") or []}),
+        },
+        "rows": rule_rows,
+        "source_paths": {"lesson_engine_json": str(OUTPUT_JSON)},
+    }
+
+
 def build_payload(
     *,
     truth_audit_json: Path = TRUTH_AUDIT_JSON,
@@ -488,6 +619,39 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_rulebook_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Weather Brain Rulebook",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **core model rules only**. No prices, strategy boards, PnL, execution state, or orders.",
+        "",
+        f"Core law: **{payload.get('core_law')}**",
+        "",
+        f"- Rules: **{summary.get('rules')}**",
+        f"- By type: `{summary.get('by_rule_type')}`",
+        f"- Affected ICAOs: `{summary.get('affected_icaos')}`",
+        "",
+        "| Priority | Rule | Type | Affected | Core action |",
+        "|---|---|---|---|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {priority} | `{rule_id}` | {rule_type} | {affected} | {action} |".format(
+                priority=row.get("priority"),
+                rule_id=row.get("rule_id"),
+                rule_type=row.get("rule_type"),
+                affected=", ".join(str(item) for item in row.get("affected_icaos") or []),
+                action=row.get("core_action"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
 CSV_FIELDS = [
     "lesson_id",
     "priority",
@@ -542,9 +706,41 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
             writer.writerow(flat)
 
 
+def write_rulebook_outputs(payload: Mapping[str, Any]) -> None:
+    RULEBOOK_JSON.parent.mkdir(parents=True, exist_ok=True)
+    RULEBOOK_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    RULEBOOK_MD.write_text(render_rulebook_markdown(payload), encoding="utf-8")
+    fields = [
+        "rule_id",
+        "priority",
+        "rule_type",
+        "rule",
+        "trigger",
+        "required_inputs",
+        "core_action",
+        "what_would_change_my_mind",
+        "affected_icaos",
+        "lesson_count",
+        "example_lesson_ids",
+        "core_law",
+    ]
+    with RULEBOOK_CSV.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in payload.get("rows") or []:
+            if not isinstance(row, Mapping):
+                continue
+            flat = dict(row)
+            flat["required_inputs"] = ";".join(str(item) for item in row.get("required_inputs") or [])
+            flat["affected_icaos"] = ";".join(str(item) for item in row.get("affected_icaos") or [])
+            flat["example_lesson_ids"] = ";".join(str(item) for item in row.get("example_lesson_ids") or [])
+            writer.writerow(flat)
+
+
 def run_weather_brain_lesson_engine() -> dict[str, Any]:
     payload = build_payload()
     write_outputs(payload)
+    write_rulebook_outputs(build_rulebook(payload))
     return payload
 
 
