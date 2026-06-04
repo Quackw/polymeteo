@@ -196,3 +196,24 @@ def test_full_audit_flags_active_weather_disagreement(tmp_path: Path) -> None:
     row = payload["rows"][0]
     assert row["severity"] == "P0"
     assert "active_weather_disagrees_with_bucket_reasoning" in row["coverage_issues"]
+
+
+def test_full_audit_does_not_mark_late_weather_context_active(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[brain_row("EGLC", brain_verdict="brain_weather_watch", source_trust="medium_weather_trust")],
+        weather_rows=[
+            {
+                "icao": "EGLC",
+                "weather_trust_verdict": "late_weather_context_only",
+                "weather_source": "day_state",
+            }
+        ],
+        ladder_rows=[{"icao": "EGLC", "source_status": "source_late_context"}],
+        heat_rows=[{"icao": "EGLC", "heating_path": "accelerating"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["severity"] != "P0"
+    assert row["context_state"] == "spent_or_repair_tail"
+    assert "active_weather_disagrees_with_bucket_reasoning" not in row["coverage_issues"]

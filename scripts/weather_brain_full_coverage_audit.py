@@ -144,14 +144,16 @@ def classify_row(
     repair_priority = str(repair.get("priority") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict") or "")
     weather_source = str(weather.get("weather_source") or "")
+    ladder_source_status = str(ladder.get("source_status") or "")
     bucket_risk = str(brain.get("bucket_risk") or repair.get("bucket_risk") or "")
     brain_date = str(brain.get("local_date") or repair.get("local_date") or "")
     ladder_date = str(ladder.get("local_date") or "")
     stale_ladder = bool(brain_date and ladder_date and brain_date != ladder_date)
     gap = runner_gap(brain)
     primary_issue = primary_probability_issue(brain)
-    active_source_block = brain_verdict == "brain_blocked_source" and heating_path != "peak_locked" and source_trust != "late_context_only"
-    active = (brain_verdict in ACTIVE_VERDICTS or active_source_block) and heating_path != "peak_locked" and source_trust != "late_context_only" and not stale_ladder
+    late_context = heating_path == "peak_locked" or source_trust == "late_context_only" or weather_trust == "late_weather_context_only" or ladder_source_status == "source_late_context"
+    active_source_block = brain_verdict == "brain_blocked_source" and not late_context
+    active = (brain_verdict in ACTIVE_VERDICTS or active_source_block) and not late_context and not stale_ladder
 
     if primary_issue:
         add_issue(issues, repairs, primary_issue, "rebuild_brain_probability_surface_without_double_normalization")
