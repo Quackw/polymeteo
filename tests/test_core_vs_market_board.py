@@ -173,6 +173,51 @@ def test_core_vs_market_matches_upper_range_bucket(tmp_path: Path) -> None:
     assert payload["summary"]["missing_quote_rows"] == 0
 
 
+def test_core_vs_market_matches_us_two_degree_bucket_ranges(tmp_path: Path) -> None:
+    core = tmp_path / "core.json"
+    quote = tmp_path / "quote.json"
+    write_json(
+        core,
+        {
+            "rows": [
+                core_row(
+                    icao="KMIA",
+                    city="Miami",
+                    local_date="2026-06-04",
+                    market_unit="F",
+                    best_bucket=81,
+                    best_probability=0.28,
+                    next_bucket=79,
+                    next_bucket_probability=0.18,
+                    probabilities={"79": 0.18, "80": 0.27, "81": 0.28, "82": 0.21},
+                )
+            ]
+        },
+    )
+    write_json(
+        quote,
+        {
+            "rows": [
+                quote_row("YES", 0.25, icao="KMIA", city="Miami", local_date="2026-06-04", bucket_c=80, bucket_label="80", market_unit="F"),
+                quote_row("NO", 0.75, icao="KMIA", city="Miami", local_date="2026-06-04", bucket_c=80, bucket_label="80", market_unit="F"),
+                quote_row("YES", 0.02, icao="KMIA", city="Miami", local_date="2026-06-04", bucket_c=78, bucket_label="78", market_unit="F"),
+                quote_row("NO", 0.98, icao="KMIA", city="Miami", local_date="2026-06-04", bucket_c=78, bucket_label="78", market_unit="F"),
+                quote_row("YES", 0.63, icao="KMIA", city="Miami", local_date="2026-06-04", bucket_c=82, bucket_label="82", market_unit="F"),
+                quote_row("NO", 0.37, icao="KMIA", city="Miami", local_date="2026-06-04", bucket_c=82, bucket_label="82", market_unit="F"),
+            ]
+        },
+    )
+
+    payload = cvm.build_payload(bucket_probability_json=core, quote_cache_json=quote)
+
+    by_bucket = {row["bucket"]: row for row in payload["rows"]}
+    assert by_bucket[81]["market_yes_price"] == 0.25
+    assert "range_bucket_match:80" in by_bucket[81]["notes"]
+    assert by_bucket[79]["market_yes_price"] == 0.02
+    assert "range_bucket_match:78" in by_bucket[79]["notes"]
+    assert payload["summary"]["missing_quote_rows"] == 0
+
+
 def test_core_vs_market_scans_full_probability_surface_not_only_best_next(tmp_path: Path) -> None:
     core = tmp_path / "core.json"
     quote = tmp_path / "quote.json"

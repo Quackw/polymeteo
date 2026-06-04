@@ -157,6 +157,27 @@ def range_bound(row: Mapping[str, Any]) -> tuple[str, int] | None:
     return None
 
 
+def range_contains_bucket(row: Mapping[str, Any], bucket: int) -> bool:
+    bound = range_bound(row)
+    if bound is not None:
+        kind, edge = bound
+        if kind == "gte":
+            return bucket >= edge
+        if kind == "lte":
+            return bucket <= edge
+    market_unit = str(row.get("market_unit") or "").upper()
+    quote_bucket = safe_float(row.get("bucket"))
+    label = str(row.get("bucket_label") or "")
+    if market_unit == "F" and quote_bucket is not None:
+        low = int(round(quote_bucket))
+        if label.startswith(("≥", ">=", "≤", "<=")):
+            return False
+        # US Polymarket temperature buckets are often displayed as the lower
+        # bound of a 2F range, e.g. "80" means 80-81F.
+        return low <= bucket <= low + 1
+    return False
+
+
 def find_quote_for_bucket(
     quote_index: Mapping[tuple[str, str, int], Mapping[str, Any]],
     *,
@@ -171,14 +192,10 @@ def find_quote_for_bucket(
     for (row_icao, row_date, _row_bucket), row in quote_index.items():
         if row_icao != icao or row_date != local_date:
             continue
-        bound = range_bound(row)
-        if bound is None:
+        if not range_contains_bucket(row, bucket):
             continue
-        kind, edge = bound
-        if kind == "gte" and bucket >= edge:
-            range_matches.append((abs(bucket - edge), row))
-        elif kind == "lte" and bucket <= edge:
-            range_matches.append((abs(bucket - edge), row))
+        row_bucket = safe_float(row.get("bucket"))
+        range_matches.append((abs(bucket - int(round(row_bucket or bucket))), row))
     if not range_matches:
         return None
     range_matches.sort(key=lambda item: item[0])
