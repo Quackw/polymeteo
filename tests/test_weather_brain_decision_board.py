@@ -175,3 +175,28 @@ def test_weather_brain_treats_bucket_coverage_as_vision_not_source_repair(tmp_pa
     row = payload["rows"][0]
     assert row["source_trust"] == "bucket_vision_incomplete"
     assert row["brain_verdict"] == "brain_bucket_vision_repair"
+
+
+def test_weather_brain_does_not_renormalize_window_probabilities(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        prob=[
+            probability_row(
+                best_bucket=25,
+                best_probability=0.216955,
+                probabilities={
+                    "21": 0.007935,
+                    "22": 0.029857,
+                    "23": 0.080589,
+                    "24": 0.184178,
+                    "25": 0.216955,
+                    "26": 0.216451,
+                },
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["primary_bucket"] == 25
+    assert row["runner_up_buckets"][0]["bucket"] == 26
+    assert row["runner_up_buckets"][0]["probability"] == 0.216451

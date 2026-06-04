@@ -115,7 +115,9 @@ def probability_map(row: Mapping[str, Any]) -> dict[int, float]:
     total = sum(out.values())
     if total <= 0:
         return {}
-    return {bucket: value / total for bucket, value in sorted(out.items())}
+    if total > 1.01:
+        return {bucket: value / total for bucket, value in sorted(out.items())}
+    return dict(sorted(out.items()))
 
 
 def top_buckets(probabilities: Mapping[int, float], limit: int = 3) -> list[dict[str, Any]]:
