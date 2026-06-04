@@ -215,6 +215,38 @@ def compact(probabilities: Mapping[int, float], limit: int = 7) -> str:
     return " / ".join(f"{bucket}:{prob*100:.1f}%" for bucket, prob in items)
 
 
+def surface_diagnostics(probabilities: Mapping[int, float]) -> dict[str, Any]:
+    if not probabilities:
+        return {
+            "surface_concentration": "surface_missing",
+            "surface_width": 0,
+            "runner_gap": None,
+            "surface_entropy": None,
+        }
+    ranked = sorted(probabilities.items(), key=lambda item: (-item[1], item[0]))
+    best_prob = ranked[0][1]
+    runner_prob = ranked[1][1] if len(ranked) > 1 else 0.0
+    active = [(bucket, prob) for bucket, prob in probabilities.items() if prob >= 0.05]
+    entropy = -sum(prob * math.log(prob, 2) for prob in probabilities.values() if prob > 0)
+    max_entropy = math.log(max(1, len(probabilities)), 2)
+    normalized_entropy = entropy / max_entropy if max_entropy > 0 else 0.0
+    runner_gap_value = best_prob - runner_prob
+    if best_prob >= 0.45 and runner_gap_value >= 0.12:
+        concentration = "surface_concentrated"
+    elif runner_gap_value <= 0.08:
+        concentration = "surface_neighbor_blur"
+    elif len(active) >= 4 and best_prob < 0.35:
+        concentration = "surface_broad"
+    else:
+        concentration = "surface_watchable"
+    return {
+        "surface_concentration": concentration,
+        "surface_width": len(active),
+        "runner_gap": round(runner_gap_value, 6),
+        "surface_entropy": round(normalized_entropy, 6),
+    }
+
+
 def bucket_posture(temp: Mapping[str, Any], confidence: Mapping[str, Any], probabilities: Mapping[int, float]) -> tuple[str, list[str]]:
     notes: list[str] = []
     core_conf = str(confidence.get("core_confidence") or "")
@@ -262,6 +294,7 @@ def build_payload(
         method = "herbie_probability_surface" if herbie_probs else "fallback_forecast_bucket_normal"
         adjusted, adjustment_notes = adjust_for_core(raw_probs, temp, heat, weather, confidence)
         window_probs = neighbor_window(adjusted, temp)
+        diagnostics = surface_diagnostics(window_probs)
         posture, posture_notes = bucket_posture(temp, confidence, window_probs)
         best_bucket = max(window_probs, key=lambda bucket: window_probs[bucket]) if window_probs else None
         best_probability = window_probs.get(best_bucket) if best_bucket is not None else None
@@ -290,6 +323,7 @@ def build_payload(
                 "weather_impact_score": weather.get("weather_impact_score"),
                 "probabilities": {str(bucket): round(prob, 6) for bucket, prob in window_probs.items()},
                 "probability_summary": compact(window_probs),
+                **diagnostics,
                 "adjustment_notes": adjustment_notes + posture_notes,
                 "herbie_best_bucket_c": herbie.get("best_bucket_c"),
                 "herbie_best_probability": herbie.get("best_probability"),

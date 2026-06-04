@@ -209,6 +209,7 @@ def classify(
     if source_trust == "source_repair_required" and source_cleared:
         source_trust = "source_clearance_synced"
     bucket_risk = str(brain.get("bucket_risk") or "")
+    surface_concentration = str(brain.get("surface_concentration") or "")
     audit_verdict = str(truth.get("audit_verdict") or "")
     ladder_action = str(ladder.get("action") or "")
     surface_status = str(ladder.get("surface_status") or "")
@@ -263,13 +264,16 @@ def classify(
             repair="repair_probability_surface",
             priority=surface_priority,
         )
-    if bucket_risk == "broad_bucket_risk":
+    if bucket_risk == "broad_bucket_risk" or surface_concentration in {"surface_broad", "surface_neighbor_blur"}:
+        repair = "improve_surface_concentration_or_keep_uncertain"
+        if surface_concentration == "surface_neighbor_blur":
+            repair = "tighten_primary_vs_runner_weather_separation"
         add_gap(
             gaps,
             repairs,
             priorities,
             gap="surface_too_broad",
-            repair="improve_surface_concentration_or_keep_uncertain",
+            repair=repair,
             priority="P1",
         )
     if gap_to_runner is not None and gap_to_runner <= 0.08:
@@ -282,12 +286,15 @@ def classify(
             priority="P1",
         )
     if weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"}:
+        repair = "repair_weather_variable_weighting_or_heating_path"
+        if surface_concentration in {"surface_broad", "surface_neighbor_blur"}:
+            repair = "separate_weather_variables_from_neighbor_surface"
         add_gap(
             gaps,
             repairs,
             priorities,
             gap="weather_variables_disagree_with_heating",
-            repair="repair_weather_variable_weighting_or_heating_path",
+            repair=repair,
             priority="P1",
         )
     if weather_trust == "insufficient_weather_variables" and weather_source == "hourly_archive_date_gap":
@@ -358,6 +365,10 @@ def classify(
         score += 8
     score = max(0, min(100, score))
     primary_repair = repairs[0]
+    if weather_trust == "fragile_heating_path_weather_risk" and "repair_weather_variable_weighting_or_heating_path" in repairs:
+        primary_repair = "repair_weather_variable_weighting_or_heating_path"
+    elif weather_trust == "fragile_heating_path_weather_risk" and "separate_weather_variables_from_neighbor_surface" in repairs:
+        primary_repair = "separate_weather_variables_from_neighbor_surface"
     return priority, primary_repair, sorted(set(gaps)), sorted(set(repairs)), source_trust or "unknown", score
 
 
@@ -416,6 +427,10 @@ def build_payload(
                 "source_trust": source_trust,
                 "source_clearance_verdict": clearance.get("clearance_verdict"),
                 "bucket_risk": brain.get("bucket_risk"),
+                "surface_concentration": brain.get("surface_concentration"),
+                "surface_width": brain.get("surface_width"),
+                "surface_runner_gap": brain.get("surface_runner_gap"),
+                "surface_entropy": brain.get("surface_entropy"),
                 "truth_audit_verdict": truth.get("audit_verdict"),
                 "truth_bucket": truth.get("truth_bucket"),
                 "bucket_error": truth.get("bucket_error"),
@@ -425,6 +440,12 @@ def build_payload(
                 "market_gap_buckets": ladder.get("market_gap_buckets") or [],
                 "weather_trust_verdict": weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict"),
                 "weather_source": weather.get("weather_source"),
+                "weather_impact": weather.get("weather_impact"),
+                "weather_impact_score": weather.get("weather_impact_score"),
+                "cloud_signal": weather.get("cloud_signal"),
+                "moisture_signal": weather.get("moisture_signal"),
+                "wind_signal": weather.get("wind_signal"),
+                "precip_signal": weather.get("precip_signal"),
                 "brain_gaps": gaps,
                 "primary_repair": primary_repair,
                 "repair_actions": repairs,
@@ -528,6 +549,10 @@ CSV_FIELDS = [
     "source_trust",
     "source_clearance_verdict",
     "bucket_risk",
+    "surface_concentration",
+    "surface_width",
+    "surface_runner_gap",
+    "surface_entropy",
     "truth_audit_verdict",
     "truth_bucket",
     "bucket_error",
@@ -536,6 +561,12 @@ CSV_FIELDS = [
     "quote_status",
     "market_gap_buckets",
     "weather_trust_verdict",
+    "weather_impact",
+    "weather_impact_score",
+    "cloud_signal",
+    "moisture_signal",
+    "wind_signal",
+    "precip_signal",
     "brain_gaps",
     "primary_repair",
     "repair_actions",

@@ -87,6 +87,9 @@ def test_bucket_probability_core_uses_herbie_and_boosts_next_bucket(tmp_path: Pa
     assert row["probability_method"] == "herbie_probability_surface"
     assert row["bucket_posture"] == "next_bucket_watch"
     assert row["next_bucket_probability"] > 0.35
+    assert row["surface_concentration"] in {"surface_watchable", "surface_neighbor_blur"}
+    assert row["surface_width"] == 3
+    assert row["runner_gap"] is not None
     assert row["money_allowed_by_this_report"] is False
 
 
@@ -192,6 +195,32 @@ def test_bucket_probability_core_suppresses_far_forecast_when_weather_warns_agai
     assert row["best_bucket"] <= 64
     assert "weather_suppresses_upper_buckets_above:64" in row["adjustment_notes"]
     assert "weather_pull_to_current_bucket:63" in row["adjustment_notes"]
+
+
+def test_bucket_probability_core_reports_neighbor_blur_surface(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(temp, {"rows": [temp_row("KMIA", city="Miami", market_unit="F", current_bucket=80, day_max_bucket=81, forecast_bucket=81, next_bucket=82)]})
+    write_json(heat, {"rows": [heat_row("KMIA", heating_path="accelerating")]})
+    write_json(weather, {"rows": [weather_row("KMIA", weather_trust_verdict="weather_warns_against_bucket_chase", weather_impact_score=-1.75)]})
+    write_json(confidence, {"rows": [confidence_row("KMIA", core_confidence="core_confidence_medium")]})
+    write_json(herbie, {"surfaces": [{"icao": "KMIA", "probabilities": {"26": 0.20, "27": 0.25, "28": 0.25, "29": 0.20, "30": 0.10}}]})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["surface_concentration"] == "surface_neighbor_blur"
+    assert row["surface_width"] >= 4
+    assert row["runner_gap"] <= 0.08
 
 
 def test_bucket_probability_core_peak_locked_anchors_to_current_bucket_even_with_far_forecast(tmp_path: Path) -> None:

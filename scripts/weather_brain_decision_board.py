@@ -263,11 +263,20 @@ def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladde
 def bucket_risk(primary: int | None, runners: Sequence[Mapping[str, Any]], probability: Mapping[str, Any], heat: Mapping[str, Any], weather: Mapping[str, Any]) -> tuple[str, list[str]]:
     notes: list[str] = []
     best_prob = safe_float(probability.get("best_probability")) or 0.0
+    surface_concentration = str(probability.get("surface_concentration") or "")
+    surface_width = safe_float(probability.get("surface_width"))
+    surface_runner_gap = safe_float(probability.get("runner_gap"))
     heating_path = str(heat.get("heating_path") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or "")
     if primary is None:
         return "unknown_bucket_risk", ["missing_primary_bucket"]
     runner_prob = safe_float((runners[0] if runners else {}).get("probability")) or 0.0
+    if surface_concentration:
+        notes.append(surface_concentration)
+    if surface_width is not None and surface_width >= 4:
+        notes.append(f"surface_width:{int(surface_width)}")
+    if surface_runner_gap is not None and surface_runner_gap <= 0.08:
+        notes.append(f"runner_gap:{surface_runner_gap:.3f}")
     if runner_prob >= max(0.18, best_prob * 0.70):
         notes.append("neighbor_bucket_close")
     if heating_path in {"fragile", "stalling"}:
@@ -328,6 +337,7 @@ def why_this_bucket(
     parts = [
         f"primary={primary}",
         f"prob={safe_float(probability.get('best_probability'), 0.0) or 0.0:.1%}",
+        f"surface={probability.get('surface_concentration') or 'unknown'}",
         f"path={heat.get('heating_path') or 'unknown'}",
         f"weather={weather.get('weather_trust_verdict') or 'unknown'}",
         f"core={confidence.get('core_confidence') or 'unknown'}",
@@ -440,6 +450,10 @@ def build_payload(
                 "probability_method": probability.get("probability_method"),
                 "probability_summary": probability.get("probability_summary"),
                 "best_probability": probability.get("best_probability"),
+                "surface_concentration": probability.get("surface_concentration"),
+                "surface_width": probability.get("surface_width"),
+                "surface_runner_gap": probability.get("runner_gap"),
+                "surface_entropy": probability.get("surface_entropy"),
                 "core_confidence": confidence.get("core_confidence") or probability.get("core_confidence"),
                 "weather_trust_verdict": weather.get("weather_trust_verdict") or probability.get("weather_trust_verdict"),
                 "temperature_core_verdict": temp.get("core_verdict"),
@@ -571,6 +585,10 @@ CSV_FIELDS = [
     "probability_method",
     "probability_summary",
     "best_probability",
+    "surface_concentration",
+    "surface_width",
+    "surface_runner_gap",
+    "surface_entropy",
     "core_confidence",
     "weather_trust_verdict",
     "temperature_core_verdict",

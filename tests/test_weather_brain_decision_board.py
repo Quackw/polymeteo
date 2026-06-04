@@ -113,6 +113,30 @@ def test_weather_brain_keeps_neighbor_watch_when_surface_is_close(tmp_path: Path
     assert "neighbor_bucket_close" in row["bucket_risk_notes"]
 
 
+def test_weather_brain_explains_surface_concentration(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        prob=[
+            probability_row(
+                best_bucket=81,
+                best_probability=0.28108,
+                probabilities={"79": 0.18342, "80": 0.267696, "81": 0.28108, "82": 0.208803},
+                surface_concentration="surface_neighbor_blur",
+                surface_width=4,
+                runner_gap=0.013384,
+                surface_entropy=0.97,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["surface_concentration"] == "surface_neighbor_blur"
+    assert row["surface_width"] == 4
+    assert row["surface_runner_gap"] == 0.013384
+    assert "surface=surface_neighbor_blur" in row["why_this_bucket"]
+    assert "runner_gap:0.013" in row["bucket_risk_notes"]
+
+
 def test_weather_brain_marks_vision_repair_before_bucket_confidence(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

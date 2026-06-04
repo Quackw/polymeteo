@@ -118,6 +118,93 @@ def test_gap_repair_runner_up_too_close_is_p1(tmp_path: Path) -> None:
     assert "runner_up_too_close" in row["brain_gaps"]
 
 
+def test_gap_repair_uses_surface_concentration_for_neighbor_blur(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KMIA",
+                best_probability=0.28108,
+                runner_up_buckets=[{"bucket": 80, "probability": 0.267696}],
+                bucket_risk="broad_bucket_risk",
+                surface_concentration="surface_neighbor_blur",
+                surface_width=4,
+                surface_runner_gap=0.013384,
+                surface_entropy=0.97,
+                confidence=35,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["surface_concentration"] == "surface_neighbor_blur"
+    assert "surface_too_broad" in row["brain_gaps"]
+    assert "tighten_primary_vs_runner_weather_separation" in row["repair_actions"]
+
+
+def test_gap_repair_separates_weather_variables_from_neighbor_surface(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KMIA",
+                bucket_risk="broad_bucket_risk",
+                surface_concentration="surface_neighbor_blur",
+                surface_width=4,
+                surface_runner_gap=0.013384,
+            )
+        ],
+        weather_rows=[
+            {
+                "icao": "KMIA",
+                "weather_trust_verdict": "weather_warns_against_bucket_chase",
+                "weather_impact": "weather_suppresses_heating",
+                "weather_impact_score": -1.75,
+                "cloud_signal": "mixed_cloud_risk",
+                "moisture_signal": "humid_heating_suppression",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert "weather_variables_disagree_with_heating" in row["brain_gaps"]
+    assert "separate_weather_variables_from_neighbor_surface" in row["repair_actions"]
+    assert row["weather_impact"] == "weather_suppresses_heating"
+    assert row["moisture_signal"] == "humid_heating_suppression"
+
+
+def test_gap_repair_prioritizes_fragile_weather_weighting_over_broad_surface(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KORD",
+                bucket_risk="broad_bucket_risk",
+                surface_concentration="surface_watchable",
+                surface_width=5,
+                surface_runner_gap=0.111988,
+            )
+        ],
+        weather_rows=[
+            {
+                "icao": "KORD",
+                "weather_trust_verdict": "fragile_heating_path_weather_risk",
+                "weather_impact": "weather_neutral_or_mixed",
+                "weather_impact_score": -0.5,
+                "cloud_signal": "cloud_suppression",
+                "wind_signal": "calm_heating_support",
+                "precip_signal": "no_precip_signal",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert "surface_too_broad" in row["brain_gaps"]
+    assert "weather_variables_disagree_with_heating" in row["brain_gaps"]
+    assert row["primary_repair"] == "repair_weather_variable_weighting_or_heating_path"
+
+
 def test_gap_repair_truth_wrong_bucket_is_p0(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
