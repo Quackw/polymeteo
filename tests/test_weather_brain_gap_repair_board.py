@@ -1,0 +1,175 @@
+import json
+from pathlib import Path
+
+from scripts import weather_brain_gap_repair_board as board
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def brain_row(icao: str = "ZGSZ", **overrides: object) -> dict:
+    row = {
+        "icao": icao,
+        "city": "Shenzhen",
+        "local_date": "2026-06-04",
+        "brain_verdict": "brain_primary_bucket_focus",
+        "primary_bucket": 34,
+        "runner_up_buckets": [{"bucket": 35, "probability": 0.22}],
+        "best_probability": 0.58,
+        "confidence": 82,
+        "heating_path": "accelerating",
+        "source_trust": "high_weather_trust",
+        "bucket_risk": "focused_bucket_risk",
+        "why_this_bucket": "primary=34",
+    }
+    row.update(overrides)
+    return row
+
+
+def build(
+    tmp_path: Path,
+    *,
+    brain_rows: list[dict],
+    truth_rows: list[dict] | None = None,
+    ladder_rows: list[dict] | None = None,
+    weather_rows: list[dict] | None = None,
+    heat_rows: list[dict] | None = None,
+) -> dict:
+    brain = tmp_path / "brain.json"
+    truth = tmp_path / "truth.json"
+    ladder = tmp_path / "ladder.json"
+    weather = tmp_path / "weather.json"
+    heat = tmp_path / "heat.json"
+    write_json(brain, {"rows": brain_rows})
+    write_json(truth, {"rows": truth_rows or []})
+    write_json(ladder, {"rows": ladder_rows or []})
+    write_json(weather, {"rows": weather_rows or []})
+    write_json(heat, {"rows": heat_rows or []})
+    return board.build_payload(
+        brain_json=brain,
+        truth_audit_json=truth,
+        bucket_ladder_health_json=ladder,
+        weather_impact_json=weather,
+        heating_path_json=heat,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+
+def test_gap_repair_prioritizes_source_block_as_p0(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "RKPK",
+                brain_verdict="brain_blocked_source",
+                source_trust="source_repair_required",
+                confidence=0,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P0"
+    assert "source_blocks_brain" in row["brain_gaps"]
+    assert row["primary_repair"] == "repair_or_clear_source_before_model_judgment"
+
+
+def test_gap_repair_marks_broad_surface_as_p1(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "LIMC",
+                brain_verdict="brain_uncertain",
+                bucket_risk="broad_bucket_risk",
+                source_trust="low_or_watch_weather_trust",
+                confidence=21,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert "surface_too_broad" in row["brain_gaps"]
+
+
+def test_gap_repair_runner_up_too_close_is_p1(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "EDDM",
+                best_probability=0.35,
+                runner_up_buckets=[{"bucket": 20, "probability": 0.31}],
+                bucket_risk="neighbor_bucket_risk",
+                confidence=45,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert "runner_up_too_close" in row["brain_gaps"]
+
+
+def test_gap_repair_truth_wrong_bucket_is_p0(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[brain_row("ZGSZ")],
+        truth_rows=[
+            {
+                "icao": "ZGSZ",
+                "detected_at_utc": "2026-06-04T01:00:00+00:00",
+                "audit_verdict": "wrong_bucket",
+                "truth_bucket": 31,
+                "bucket_error": 3,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P0"
+    assert "truth_miss:wrong_bucket" in row["brain_gaps"]
+    assert row["primary_repair"] == "open_brain_lesson_and_repair_surface_heating_reason"
+
+
+def test_gap_repair_pending_truth_is_only_p2_when_no_other_gap(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[brain_row("LTAC", confidence=82)],
+        truth_rows=[{"icao": "LTAC", "detected_at_utc": "2026-06-04T01:00:00+00:00", "audit_verdict": "pending_truth"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert "pending_truth" in row["brain_gaps"]
+    assert row["primary_repair"] == "wait_for_truth_before_scoring"
+
+
+def test_gap_repair_late_context_surface_missing_is_not_p0(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "UUEE",
+                brain_verdict="brain_late_context",
+                heating_path="peak_locked",
+                confidence=0,
+            )
+        ],
+        ladder_rows=[
+            {
+                "icao": "UUEE",
+                "surface_status": "surface_missing",
+            }
+        ],
+        truth_rows=[{"icao": "UUEE", "detected_at_utc": "2026-06-04T01:00:00+00:00", "audit_verdict": "pending_truth"}],
+        heat_rows=[{"icao": "UUEE", "heating_path": "peak_locked"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert "late_context_only" in row["brain_gaps"]
+    assert "probability_surface_weak" in row["brain_gaps"]

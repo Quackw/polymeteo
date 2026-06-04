@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""Repair worklist for the weather brain.
+
+This board stays strictly on model quality. It joins the weather-brain decision
+board, truth audit, bucket-ladder health, and weather-variable impact to answer:
+where can the brain not think clearly, why, and what should be repaired first?
+
+It does not read market prices, strategy boards, PnL, execution state, or order
+journals.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+BRAIN_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
+TRUTH_AUDIT_JSON = ANALYSIS_DIR / "weather_brain_truth_audit.json"
+BUCKET_LADDER_HEALTH_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
+WEATHER_IMPACT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
+HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
+OUTPUT_MD = ANALYSIS_DIR / "weather_brain_gap_repair_board.md"
+OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_gap_repair_board.csv"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    data = payload.get("rows")
+    return [row for row in data if isinstance(row, Mapping)] if isinstance(data, list) else []
+
+
+def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao:
+            out[icao] = row
+    return out
+
+
+def latest_truth_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        key = str(row.get("detected_at_utc") or row.get("snapshot_hour_utc") or "")
+        old_key = str((out.get(icao) or {}).get("detected_at_utc") or (out.get(icao) or {}).get("snapshot_hour_utc") or "")
+        if icao not in out or key >= old_key:
+            out[icao] = row
+    return out
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def listify(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item)]
+    if value in (None, ""):
+        return []
+    return [part.strip() for part in str(value).replace(";", "|").split("|") if part.strip()]
+
+
+def runner_gap(row: Mapping[str, Any]) -> float | None:
+    best = safe_float(row.get("best_probability"))
+    runners = row.get("runner_up_buckets")
+    if best is None or not isinstance(runners, list) or not runners:
+        return None
+    runner = safe_float((runners[0] if isinstance(runners[0], Mapping) else {}).get("probability"))
+    return None if runner is None else round(best - runner, 6)
+
+
+def add_gap(gaps: list[str], repairs: list[str], priorities: list[str], *, gap: str, repair: str, priority: str) -> None:
+    gaps.append(gap)
+    repairs.append(repair)
+    priorities.append(priority)
+
+
+def classify(
+    *,
+    brain: Mapping[str, Any],
+    truth: Mapping[str, Any],
+    ladder: Mapping[str, Any],
+    weather: Mapping[str, Any],
+    heat: Mapping[str, Any],
+) -> tuple[str, str, list[str], list[str], str, int]:
+    gaps: list[str] = []
+    repairs: list[str] = []
+    priorities: list[str] = []
+    brain_verdict = str(brain.get("brain_verdict") or "")
+    active_brain = brain_verdict in {
+        "brain_primary_bucket_focus",
+        "brain_primary_with_neighbor_watch",
+        "brain_weather_watch",
+        "brain_uncertain",
+    }
+    source_trust = str(brain.get("source_trust") or "")
+    bucket_risk = str(brain.get("bucket_risk") or "")
+    audit_verdict = str(truth.get("audit_verdict") or "")
+    ladder_action = str(ladder.get("action") or "")
+    surface_status = str(ladder.get("surface_status") or "")
+    weather_trust = str(weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict") or "")
+    heating_path = str(heat.get("heating_path") or brain.get("heating_path") or "")
+    confidence = safe_float(brain.get("confidence"), 0.0) or 0.0
+    gap_to_runner = runner_gap(brain)
+
+    if source_trust == "source_repair_required" or brain_verdict == "brain_blocked_source":
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="source_blocks_brain",
+            repair="repair_or_clear_source_before_model_judgment",
+            priority="P0",
+        )
+    if source_trust == "bucket_vision_incomplete" or ladder_action in {
+        "repair_quote_coverage",
+        "repair_partial_quote_coverage",
+        "verify_quote_coverage",
+        "repair_market_bucket_coverage",
+    }:
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="bucket_vision_incomplete",
+            repair="repair_bucket_surface_or_ladder_coverage",
+            priority="P0",
+        )
+    if surface_status in {"surface_missing", "surface_narrow"} or brain_verdict == "brain_missing_bucket":
+        surface_priority = "P0" if active_brain or brain_verdict == "brain_missing_bucket" else "P2"
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="probability_surface_weak",
+            repair="repair_probability_surface",
+            priority=surface_priority,
+        )
+    if bucket_risk == "broad_bucket_risk":
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="surface_too_broad",
+            repair="improve_surface_concentration_or_keep_uncertain",
+            priority="P1",
+        )
+    if gap_to_runner is not None and gap_to_runner <= 0.08:
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="runner_up_too_close",
+            repair="keep_neighbor_bucket_watch_and_explain_risk",
+            priority="P1",
+        )
+    if weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"}:
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="weather_variables_disagree_with_heating",
+            repair="repair_weather_variable_weighting_or_heating_path",
+            priority="P1",
+        )
+    if weather_trust == "insufficient_weather_variables":
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="weather_variables_incomplete",
+            repair="collect_missing_weather_variables",
+            priority="P1",
+        )
+    if audit_verdict in {"neighbor_miss", "wrong_bucket"}:
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap=f"truth_miss:{audit_verdict}",
+            repair="open_brain_lesson_and_repair_surface_heating_reason",
+            priority="P0" if audit_verdict == "wrong_bucket" else "P1",
+        )
+    if audit_verdict == "runner_up_hit":
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="truth_was_runner_up",
+            repair="tighten_primary_vs_runner_selection",
+            priority="P1",
+        )
+    if brain_verdict == "brain_late_context" and heating_path == "peak_locked":
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="late_context_only",
+            repair="wait_for_next_active_window",
+            priority="P2",
+        )
+    if audit_verdict == "pending_truth":
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="pending_truth",
+            repair="wait_for_truth_before_scoring",
+            priority="P2",
+        )
+
+    if not gaps:
+        gaps = ["brain_clear_watch"]
+        repairs = ["no_repair_now_keep_collecting_truth"]
+        priorities = ["P2"]
+
+    priority_order = {"P0": 0, "P1": 1, "P2": 2}
+    priority = sorted(priorities, key=lambda item: priority_order.get(item, 9))[0]
+    score_base = {"P0": 100, "P1": 65, "P2": 25}.get(priority, 10)
+    score = score_base + max(0, len([gap for gap in gaps if gap not in {"pending_truth", "late_context_only"}]) - 1) * 5
+    if confidence < 25 and priority != "P2":
+        score += 8
+    score = max(0, min(100, score))
+    primary_repair = repairs[0]
+    return priority, primary_repair, sorted(set(gaps)), sorted(set(repairs)), source_trust or "unknown", score
+
+
+def build_payload(
+    *,
+    brain_json: Path = BRAIN_JSON,
+    truth_audit_json: Path = TRUTH_AUDIT_JSON,
+    bucket_ladder_health_json: Path = BUCKET_LADDER_HEALTH_JSON,
+    weather_impact_json: Path = WEATHER_IMPACT_JSON,
+    heating_path_json: Path = HEATING_PATH_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    brain_rows = rows(read_json(brain_json))
+    truth_by_icao = latest_truth_by_icao(read_json(truth_audit_json))
+    ladder_by_icao = by_icao(read_json(bucket_ladder_health_json))
+    weather_by_icao = by_icao(read_json(weather_impact_json))
+    heat_by_icao = by_icao(read_json(heating_path_json))
+
+    out_rows: list[dict[str, Any]] = []
+    for brain in brain_rows:
+        icao = str(brain.get("icao") or "").upper()
+        if not icao:
+            continue
+        truth = truth_by_icao.get(icao, {})
+        ladder = ladder_by_icao.get(icao, {})
+        weather = weather_by_icao.get(icao, {})
+        heat = heat_by_icao.get(icao, {})
+        priority, primary_repair, gaps, repairs, source_trust, score = classify(
+            brain=brain,
+            truth=truth,
+            ladder=ladder,
+            weather=weather,
+            heat=heat,
+        )
+        out_rows.append(
+            {
+                "priority": priority,
+                "repair_score": score,
+                "score": score,
+                "icao": icao,
+                "city": brain.get("city"),
+                "local_date": brain.get("local_date"),
+                "brain_verdict": brain.get("brain_verdict"),
+                "primary_bucket": brain.get("primary_bucket"),
+                "runner_up_buckets": brain.get("runner_up_buckets"),
+                "runner_gap": runner_gap(brain),
+                "confidence": brain.get("confidence"),
+                "heating_path": brain.get("heating_path"),
+                "source_trust": source_trust,
+                "bucket_risk": brain.get("bucket_risk"),
+                "truth_audit_verdict": truth.get("audit_verdict"),
+                "truth_bucket": truth.get("truth_bucket"),
+                "bucket_error": truth.get("bucket_error"),
+                "ladder_action": ladder.get("action"),
+                "surface_status": ladder.get("surface_status"),
+                "quote_status": ladder.get("quote_status"),
+                "weather_trust_verdict": weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict"),
+                "brain_gaps": gaps,
+                "primary_repair": primary_repair,
+                "repair_actions": repairs,
+                "why_this_bucket": brain.get("why_this_bucket"),
+                "model_quality_only": True,
+                "market_inputs_used": False,
+                "strategy_inputs_used": False,
+                "orders_sent": 0,
+            }
+        )
+
+    priority_order = {"P0": 0, "P1": 1, "P2": 2}
+    out_rows.sort(key=lambda row: (priority_order.get(str(row.get("priority")), 9), -int(row.get("repair_score") or 0), str(row.get("icao"))))
+    by_priority = Counter(str(row.get("priority")) for row in out_rows)
+    by_gap = Counter(gap for row in out_rows for gap in row.get("brain_gaps") or [])
+    by_repair = Counter(str(row.get("primary_repair")) for row in out_rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "weather_brain_gap_repair_board",
+        "read_only": True,
+        "model_quality_only": True,
+        "market_inputs_used": False,
+        "strategy_inputs_used": False,
+        "orders_sent": 0,
+        "summary": {
+            "rows": len(out_rows),
+            "by_priority": dict(by_priority),
+            "by_brain_gap": dict(by_gap),
+            "by_primary_repair": dict(by_repair),
+            "p0_icaos": [row["icao"] for row in out_rows if row.get("priority") == "P0"],
+            "p1_icaos": [row["icao"] for row in out_rows if row.get("priority") == "P1"],
+            "top_repairs": [
+                {
+                    "priority": row.get("priority"),
+                    "icao": row.get("icao"),
+                    "repair": row.get("primary_repair"),
+                    "gaps": row.get("brain_gaps"),
+                    "score": row.get("repair_score"),
+                }
+                for row in out_rows[:12]
+            ],
+        },
+        "rows": out_rows,
+        "source_paths": {
+            "brain_json": str(brain_json),
+            "truth_audit_json": str(truth_audit_json),
+            "bucket_ladder_health_json": str(bucket_ladder_health_json),
+            "weather_impact_json": str(weather_impact_json),
+            "heating_path_json": str(heating_path_json),
+        },
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Weather Brain Gap Repair Board",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **model-quality repair only**. No prices, strategy boards, PnL, execution state, or orders.",
+        "",
+        f"- Rows: **{summary.get('rows')}**",
+        f"- By priority: `{summary.get('by_priority')}`",
+        f"- By gap: `{summary.get('by_brain_gap')}`",
+        "",
+        "| Priority | ICAO | Verdict | Primary | Confidence | Gaps | Repair |",
+        "|---|---:|---|---:|---:|---|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {priority} | `{icao}` | {verdict} | {primary} | {confidence} | {gaps} | {repair} |".format(
+                priority=row.get("priority"),
+                icao=row.get("icao"),
+                verdict=row.get("brain_verdict"),
+                primary=row.get("primary_bucket"),
+                confidence=row.get("confidence"),
+                gaps=", ".join(str(item) for item in row.get("brain_gaps") or []),
+                repair=row.get("primary_repair"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+CSV_FIELDS = [
+    "priority",
+    "repair_score",
+    "icao",
+    "city",
+    "local_date",
+    "brain_verdict",
+    "primary_bucket",
+    "runner_up_buckets",
+    "runner_gap",
+    "confidence",
+    "heating_path",
+    "source_trust",
+    "bucket_risk",
+    "truth_audit_verdict",
+    "truth_bucket",
+    "bucket_error",
+    "ladder_action",
+    "surface_status",
+    "quote_status",
+    "weather_trust_verdict",
+    "brain_gaps",
+    "primary_repair",
+    "repair_actions",
+    "why_this_bucket",
+]
+
+
+def write_outputs(payload: Mapping[str, Any]) -> None:
+    OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
+    with OUTPUT_CSV.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in payload.get("rows") or []:
+            if not isinstance(row, Mapping):
+                continue
+            flat = dict(row)
+            flat["runner_up_buckets"] = json.dumps(row.get("runner_up_buckets") or [], ensure_ascii=False)
+            flat["brain_gaps"] = ";".join(str(item) for item in row.get("brain_gaps") or [])
+            flat["repair_actions"] = ";".join(str(item) for item in row.get("repair_actions") or [])
+            writer.writerow(flat)
+
+
+def run_weather_brain_gap_repair_board() -> dict[str, Any]:
+    payload = build_payload()
+    write_outputs(payload)
+    return payload
+
+
+def main() -> int:
+    payload = run_weather_brain_gap_repair_board()
+    summary = payload["summary"]
+    print(
+        "weather_brain_gap_repair_board "
+        f"rows={summary['rows']} priorities={summary['by_priority']} "
+        f"top={summary['top_repairs'][:3]}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

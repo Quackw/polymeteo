@@ -235,6 +235,7 @@ while true; do
     run_py scripts/bucket_probability_core_board.py
     run_py scripts/weather_brain_decision_board.py
     run_py scripts/weather_brain_truth_audit.py
+    run_py scripts/weather_brain_gap_repair_board.py
     run_py scripts/probability_calibration_board.py
     run_py scripts/core_vs_market_board.py
     run_py scripts/forward_core_evidence_board.py
