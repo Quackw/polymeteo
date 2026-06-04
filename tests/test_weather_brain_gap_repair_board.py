@@ -233,6 +233,37 @@ def test_gap_repair_late_verify_quote_coverage_is_p2(tmp_path: Path) -> None:
     assert "late_context_only" in row["brain_gaps"]
 
 
+def test_gap_repair_current_market_gap_stays_p0_even_when_late(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "ZBAA",
+                brain_verdict="brain_late_context",
+                heating_path="peak_locked",
+                source_trust="late_context_only",
+                confidence=18,
+            )
+        ],
+        ladder_rows=[
+            {
+                "icao": "ZBAA",
+                "local_date": "2026-06-04",
+                "surface_status": "surface_ok",
+                "quote_status": "quote_ok",
+                "action": "repair_market_bucket_coverage",
+                "market_gap_buckets": [25],
+            }
+        ],
+        heat_rows=[{"icao": "ZBAA", "heating_path": "peak_locked"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P0"
+    assert "bucket_vision_incomplete" in row["brain_gaps"]
+    assert row["primary_repair"] == "repair_bucket_surface_or_ladder_coverage"
+
+
 def test_gap_repair_spent_source_block_is_p1_not_p0(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

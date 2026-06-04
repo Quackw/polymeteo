@@ -161,6 +161,8 @@ def classify_row(
         add_issue(issues, repairs, "stale_ladder_context_mixed_into_current_brain", "join_ladder_by_city_and_local_date_before_scoring")
     if ladder_action == "backfill_market_bucket_coverage_lesson":
         add_issue(issues, repairs, "historical_lesson_selected_as_current_context", "prefer_current_ladder_row_before_brain_scoring")
+    if ladder_action == "repair_market_bucket_coverage" and not stale_ladder:
+        add_issue(issues, repairs, "current_market_bucket_gap_not_routed_to_brain", "route_market_gap_bucket_into_weather_brain_lessons")
     if active and ladder_action in {"repair_quote_coverage", "repair_partial_quote_coverage", "repair_market_bucket_coverage"}:
         add_issue(issues, repairs, "active_bucket_vision_gap", "repair_current_bucket_ladder_or_quote_coverage")
     if active and str(ladder.get("surface_status") or repair.get("surface_status") or "") in {"surface_missing", "surface_narrow"}:
@@ -183,13 +185,13 @@ def classify_row(
         add_issue(issues, repairs, "spent_source_block_not_active_decision", "keep_as_repair_tail_not_active_p0")
     if truth.get("audit_verdict") in {"wrong_bucket", "neighbor_miss"}:
         add_issue(issues, repairs, f"truth_miss_{truth.get('audit_verdict')}", "open_brain_lesson_for_bucket_selection")
-    if repair_priority == "P0" and not active:
+    if repair_priority == "P0" and not active and ladder_action != "repair_market_bucket_coverage":
         add_issue(issues, repairs, "p0_not_active_context", "downgrade_or_route_to_repair_tail")
 
     if not issues:
         add_issue(issues, repairs, "no_full_coverage_gap_detected", "keep_collecting_truth")
 
-    severity = "P0" if any(issue.startswith("active_") or issue.startswith("truth_miss") for issue in issues) else "P1"
+    severity = "P0" if any(issue.startswith("active_") or issue.startswith("truth_miss") or issue == "current_market_bucket_gap_not_routed_to_brain" for issue in issues) else "P1"
     if issues == ["no_full_coverage_gap_detected"]:
         severity = "P2"
     if "p0_not_active_context" in issues:

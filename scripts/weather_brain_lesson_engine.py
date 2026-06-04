@@ -162,6 +162,8 @@ def diagnose_layer(
     brain_gaps = set(listify(gap.get("brain_gaps")))
     weather_trust = str(weather.get("weather_trust_verdict") or "")
 
+    if "bucket_vision_incomplete" in brain_gaps or "probability_surface_weak" in brain_gaps:
+        return "bucket_vision_or_surface"
     if audit_verdict == "pending_truth" and "source_blocks_brain" not in brain_gaps:
         return "truth_pending"
     if source_trust == "source_repair_required" or "source_blocks_brain" in brain_gaps:
@@ -174,8 +176,6 @@ def diagnose_layer(
         return "time_heating_bucket_alignment"
     if weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk", "insufficient_weather_variables"}:
         return "weather_variable_reasoning"
-    if "bucket_vision_incomplete" in brain_gaps or "probability_surface_weak" in brain_gaps:
-        return "bucket_vision_or_surface"
     if audit_verdict == "runner_up_hit":
         return "primary_vs_runner_up_selection"
     if audit_verdict == "exact_hit":
@@ -209,7 +209,9 @@ def lesson_type_for(audit_verdict: str, layer: str) -> str:
     return "collect_more_brain_truth"
 
 
-def priority_for(audit_verdict: str, layer: str, confidence: float | None) -> str:
+def priority_for(audit_verdict: str, layer: str, confidence: float | None, gap_priority: str = "") -> str:
+    if layer == "bucket_vision_or_surface" and gap_priority == "P0":
+        return "P0"
     if audit_verdict == "wrong_bucket":
         return "P0"
     if audit_verdict == "neighbor_miss":
@@ -283,7 +285,7 @@ def lesson_row(
     confidence = safe_float(row.get("confidence"), 0.0)
     layer = diagnose_layer(row, gap, weather, heat)
     lesson_type = lesson_type_for(audit_verdict, layer)
-    priority = priority_for(audit_verdict, layer, confidence)
+    priority = priority_for(audit_verdict, layer, confidence, str(gap.get("priority") or ""))
     icao = str(row.get("icao") or "").upper()
     local_date = str(row.get("local_date") or "")
     primary = row.get("primary_bucket")
@@ -317,6 +319,7 @@ def lesson_row(
         "weather_impact": weather.get("weather_impact"),
         "gap_board_priority": gap.get("priority"),
         "gap_board_gaps": gap.get("brain_gaps") or [],
+        "market_gap_buckets": gap.get("market_gap_buckets") or [],
         "pattern_key": pattern_key(row, weather, heat),
         "brain_rule": brain_rule_for(row, layer, lesson_type),
         "repair_action": repair_action_for(layer, lesson_type),
@@ -438,9 +441,9 @@ def rule_for_lesson_type(lesson_type: str, diagnosis_layer: str) -> dict[str, An
             "rule_type": "vision_gate",
             "rule": "Do not claim a primary bucket unless probability surface and neighbor bucket coverage are present.",
             "trigger": "bucket_vision_incomplete or probability_surface_weak",
-            "required_inputs": ["primary_bucket", "runner_up_buckets", "surface_status", "quote_status"],
-            "core_action": "mark bucket_vision_repair and avoid learning from the incomplete surface",
-            "what_would_change_my_mind": "surface covers primary plus local neighbors for the city/date",
+            "required_inputs": ["primary_bucket", "runner_up_buckets", "surface_status", "quote_status", "evidence_status", "market_gap_buckets"],
+            "core_action": "route market-gap buckets into evidence and keep bucket_vision_repair until the local ladder is complete",
+            "what_would_change_my_mind": "surface/evidence routing covers primary, local neighbors, and any market-gap buckets for the city/date",
         }
     return {
         "rule_id": "collect_more_truth",
@@ -465,10 +468,16 @@ def build_rulebook(payload: Mapping[str, Any]) -> dict[str, Any]:
     rule_rows: list[dict[str, Any]] = []
     for rule_id, values in grouped.items():
         template = rule_for_lesson_type(str(values[0].get("lesson_type") or ""), str(values[0].get("diagnosis_layer") or ""))
+        priority_order = {"P0": 0, "P1": 1, "P2": 2}
+        highest_priority = sorted(
+            {str(row.get("priority") or "P2") for row in values},
+            key=lambda item: priority_order.get(item, 9),
+        )[0]
         affected = sorted({str(row.get("icao")) for row in values if row.get("icao")})
         template.update(
             {
                 "rule_id": rule_id,
+                "priority": highest_priority,
                 "affected_icaos": affected,
                 "lesson_count": len(values),
                 "example_lesson_ids": [row.get("lesson_id") for row in values[:5]],
@@ -678,9 +687,10 @@ CSV_FIELDS = [
     "bucket_risk",
     "weather_trust_verdict",
     "weather_impact",
-    "gap_board_priority",
-    "gap_board_gaps",
-    "pattern_key",
+        "gap_board_priority",
+        "gap_board_gaps",
+        "market_gap_buckets",
+        "pattern_key",
     "brain_rule",
     "repair_action",
     "why_this_bucket",
@@ -702,6 +712,7 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
             flat = dict(row)
             flat["runner_up_buckets"] = json.dumps(row.get("runner_up_buckets") or [], ensure_ascii=False)
             flat["gap_board_gaps"] = ";".join(str(item) for item in row.get("gap_board_gaps") or [])
+            flat["market_gap_buckets"] = ";".join(str(item) for item in row.get("market_gap_buckets") or [])
             flat["what_would_change_my_mind"] = ";".join(str(item) for item in row.get("what_would_change_my_mind") or [])
             writer.writerow(flat)
 

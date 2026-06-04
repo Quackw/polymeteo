@@ -235,6 +235,40 @@ def test_rulebook_builds_core_rules_from_active_lessons(tmp_path: Path) -> None:
     assert "RPLL" in rulebook["summary"]["affected_icaos"]
 
 
+def test_rulebook_promotes_current_bucket_vision_gap_to_p0(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "ZBAA",
+                audit_verdict="pending_truth",
+                brain_verdict="brain_late_context",
+                source_trust="late_context_only",
+                primary_bucket=26,
+                truth_bucket=None,
+                bucket_error=None,
+            )
+        ],
+        gap_rows=[
+            {
+                "icao": "ZBAA",
+                "local_date": "2026-06-04",
+                "priority": "P0",
+                "brain_gaps": ["bucket_vision_incomplete", "pending_truth", "late_context_only"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P0"
+    assert row["diagnosis_layer"] == "bucket_vision_or_surface"
+    assert row["lesson_type"] == "repair_bucket_surface_coverage"
+    rulebook = engine.build_rulebook(payload)
+    rules = {row["rule_id"]: row for row in rulebook["rows"]}
+    assert rules["complete_bucket_vision_before_claim"]["priority"] == "P0"
+    assert rules["complete_bucket_vision_before_claim"]["affected_icaos"] == ["ZBAA"]
+
+
 def test_lesson_engine_summarizes_pattern_rules(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

@@ -88,6 +88,38 @@ def test_full_audit_downgrades_spent_p0_to_repair_tail(tmp_path: Path) -> None:
     assert "p0_not_active_context" in row["coverage_issues"]
 
 
+def test_full_audit_keeps_current_market_gap_p0_after_late_context(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "ZBAA",
+                brain_verdict="brain_late_context",
+                source_trust="late_context_only",
+                heating_path="peak_locked",
+            )
+        ],
+        repair_rows=[{"icao": "ZBAA", "priority": "P0"}],
+        ladder_rows=[
+            {
+                "icao": "ZBAA",
+                "local_date": "2026-06-04",
+                "action": "repair_market_bucket_coverage",
+                "surface_status": "surface_ok",
+                "quote_status": "quote_ok",
+                "market_gap_buckets": [25],
+            }
+        ],
+        heat_rows=[{"icao": "ZBAA", "heating_path": "peak_locked"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["severity"] == "P0"
+    assert row["context_state"] == "spent_or_repair_tail"
+    assert "current_market_bucket_gap_not_routed_to_brain" in row["coverage_issues"]
+    assert "p0_not_active_context" not in row["coverage_issues"]
+
+
 def test_full_audit_prefers_current_ladder_over_historical_lesson(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

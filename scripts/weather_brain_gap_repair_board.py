@@ -207,7 +207,9 @@ def classify(
         "repair_market_bucket_coverage",
         "verify_quote_coverage",
     }:
-        if late_or_spent:
+        if ladder_action == "repair_market_bucket_coverage":
+            vision_priority = "P0"
+        elif late_or_spent:
             vision_priority = "P2"
         elif ladder_action == "verify_quote_coverage":
             vision_priority = "P1"
@@ -392,6 +394,7 @@ def build_payload(
                 "ladder_action": ladder.get("action"),
                 "surface_status": ladder.get("surface_status"),
                 "quote_status": ladder.get("quote_status"),
+                "market_gap_buckets": ladder.get("market_gap_buckets") or [],
                 "weather_trust_verdict": weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict"),
                 "weather_source": weather.get("weather_source"),
                 "brain_gaps": gaps,
@@ -503,6 +506,7 @@ CSV_FIELDS = [
     "ladder_action",
     "surface_status",
     "quote_status",
+    "market_gap_buckets",
     "weather_trust_verdict",
     "brain_gaps",
     "primary_repair",
@@ -523,6 +527,7 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
                 continue
             flat = dict(row)
             flat["runner_up_buckets"] = json.dumps(row.get("runner_up_buckets") or [], ensure_ascii=False)
+            flat["market_gap_buckets"] = ";".join(str(item) for item in row.get("market_gap_buckets") or [])
             flat["brain_gaps"] = ";".join(str(item) for item in row.get("brain_gaps") or [])
             flat["repair_actions"] = ";".join(str(item) for item in row.get("repair_actions") or [])
             writer.writerow(flat)
