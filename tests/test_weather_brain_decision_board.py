@@ -1,0 +1,119 @@
+import json
+from pathlib import Path
+
+from scripts import weather_brain_decision_board as brain
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def temp_row(icao: str = "ZGSZ", **overrides: object) -> dict:
+    row = {
+        "icao": icao,
+        "city": "Shenzhen",
+        "local_date": "2026-06-04",
+        "market_unit": "C",
+        "core_verdict": "watch",
+    }
+    row.update(overrides)
+    return row
+
+
+def heat_row(icao: str = "ZGSZ", **overrides: object) -> dict:
+    row = {"icao": icao, "heating_path": "accelerating"}
+    row.update(overrides)
+    return row
+
+
+def weather_row(icao: str = "ZGSZ", **overrides: object) -> dict:
+    row = {"icao": icao, "weather_trust_verdict": "supports_early_heating_path"}
+    row.update(overrides)
+    return row
+
+
+def confidence_row(icao: str = "ZGSZ", **overrides: object) -> dict:
+    row = {"icao": icao, "core_confidence": "core_confidence_high", "core_confidence_score": 85}
+    row.update(overrides)
+    return row
+
+
+def probability_row(icao: str = "ZGSZ", **overrides: object) -> dict:
+    row = {
+        "icao": icao,
+        "market_unit": "C",
+        "best_bucket": 34,
+        "best_probability": 0.58,
+        "probability_method": "herbie_probability_surface",
+        "probabilities": {"33": 0.16, "34": 0.58, "35": 0.26},
+        "probability_summary": "33:16.0% / 34:58.0% / 35:26.0%",
+    }
+    row.update(overrides)
+    return row
+
+
+def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob=None, ladder=None) -> dict:
+    temp_p = tmp_path / "temp.json"
+    heat_p = tmp_path / "heat.json"
+    weather_p = tmp_path / "weather.json"
+    conf_p = tmp_path / "conf.json"
+    prob_p = tmp_path / "prob.json"
+    ladder_p = tmp_path / "ladder.json"
+    write_json(temp_p, {"rows": temp or [temp_row()]})
+    write_json(heat_p, {"rows": heat or [heat_row()]})
+    write_json(weather_p, {"rows": weather or [weather_row()]})
+    write_json(conf_p, {"rows": conf or [confidence_row()]})
+    write_json(prob_p, {"rows": prob or [probability_row()]})
+    write_json(ladder_p, {"rows": ladder or []})
+    return brain.build_payload(
+        temperature_core_json=temp_p,
+        heating_path_json=heat_p,
+        weather_impact_json=weather_p,
+        core_confidence_json=conf_p,
+        bucket_probability_json=prob_p,
+        bucket_ladder_health_json=ladder_p,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+
+def test_weather_brain_focuses_primary_bucket_without_market_inputs(tmp_path: Path) -> None:
+    payload = build(tmp_path)
+
+    row = payload["rows"][0]
+    assert row["brain_verdict"] == "brain_primary_bucket_focus"
+    assert row["primary_bucket"] == 34
+    assert row["runner_up_buckets"][0]["bucket"] == 35
+    assert row["market_inputs_used"] is False
+    assert row["strategy_inputs_used"] is False
+    assert "primary=34" in row["why_this_bucket"]
+
+
+def test_weather_brain_keeps_neighbor_watch_when_surface_is_close(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        prob=[
+            probability_row(
+                best_bucket=34,
+                best_probability=0.38,
+                probabilities={"33": 0.29, "34": 0.38, "35": 0.33},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["brain_verdict"] == "brain_primary_with_neighbor_watch"
+    assert row["bucket_risk"] == "neighbor_bucket_risk"
+    assert "neighbor_bucket_close" in row["bucket_risk_notes"]
+
+
+def test_weather_brain_marks_vision_repair_before_bucket_confidence(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        ladder=[{"icao": "ZGSZ", "health_status": "market_gap", "blockers": ["repair_partial_quote_coverage"]}],
+    )
+
+    row = payload["rows"][0]
+    assert row["brain_verdict"] == "brain_bucket_vision_repair"
+    assert row["source_trust"] == "bucket_vision_incomplete"
+    assert "full bucket ladder/probability surface becomes complete" in row["what_would_change_my_mind"]

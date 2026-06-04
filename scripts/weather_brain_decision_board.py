@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""Weather-brain decision board.
+
+This is the head of the system: one weather-first bucket verdict per city.
+It deliberately does not read market prices, strategy boards, PnL, or execution
+state. The output answers: which bucket should the core look at, which neighbor
+buckets matter, how confident the weather brain is, and what would change its
+mind.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+TEMPERATURE_CORE_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
+HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
+WEATHER_IMPACT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
+CORE_CONFIDENCE_JSON = ANALYSIS_DIR / "core_confidence_board.json"
+BUCKET_PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
+BUCKET_LADDER_HEALTH_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
+OUTPUT_MD = ANALYSIS_DIR / "weather_brain_decision_board.md"
+OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_decision_board.csv"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    data = payload.get("rows")
+    return [row for row in data if isinstance(row, Mapping)] if isinstance(data, list) else []
+
+
+def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao:
+            out[icao] = row
+    return out
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def listify(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item)]
+    if value in (None, ""):
+        return []
+    return [part.strip() for part in str(value).replace(";", "|").split("|") if part.strip()]
+
+
+def probability_map(row: Mapping[str, Any]) -> dict[int, float]:
+    raw = row.get("probabilities")
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[int, float] = {}
+    for bucket, prob in raw.items():
+        b = safe_float(bucket)
+        p = safe_float(prob)
+        if b is None or p is None or p <= 0:
+            continue
+        out[int(round(b))] = p
+    total = sum(out.values())
+    if total <= 0:
+        return {}
+    return {bucket: value / total for bucket, value in sorted(out.items())}
+
+
+def top_buckets(probabilities: Mapping[int, float], limit: int = 3) -> list[dict[str, Any]]:
+    items = sorted(probabilities.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    return [{"bucket": bucket, "probability": round(prob, 6)} for bucket, prob in items]
+
+
+def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladder: Mapping[str, Any]) -> str:
+    core = str(confidence.get("core_confidence") or "")
+    weather_trust = str(weather.get("weather_trust_verdict") or "")
+    health = str(ladder.get("health_status") or ladder.get("bucket_ladder_health") or ladder.get("status") or "")
+    blockers = " ".join(listify(ladder.get("blockers"))).lower()
+    if core == "core_blocked_source" or "source" in blockers:
+        return "source_repair_required"
+    if core == "core_blocked_late":
+        return "late_context_only"
+    if "market_gap" in health or "quote_coverage" in blockers:
+        return "bucket_vision_incomplete"
+    if weather_trust == "insufficient_weather_variables":
+        return "weather_variables_incomplete"
+    if core == "core_confidence_high" and weather_trust in {"supports_early_heating_path", "weather_context_watch"}:
+        return "high_weather_trust"
+    if core == "core_confidence_medium":
+        return "medium_weather_trust"
+    return "low_or_watch_weather_trust"
+
+
+def bucket_risk(primary: int | None, runners: Sequence[Mapping[str, Any]], probability: Mapping[str, Any], heat: Mapping[str, Any], weather: Mapping[str, Any]) -> tuple[str, list[str]]:
+    notes: list[str] = []
+    best_prob = safe_float(probability.get("best_probability")) or 0.0
+    heating_path = str(heat.get("heating_path") or "")
+    weather_trust = str(weather.get("weather_trust_verdict") or "")
+    if primary is None:
+        return "unknown_bucket_risk", ["missing_primary_bucket"]
+    runner_prob = safe_float((runners[0] if runners else {}).get("probability")) or 0.0
+    if runner_prob >= max(0.18, best_prob * 0.70):
+        notes.append("neighbor_bucket_close")
+    if heating_path in {"fragile", "stalling"}:
+        notes.append(f"heating_path_{heating_path}")
+    if weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"}:
+        notes.append(weather_trust)
+    if best_prob >= 0.45 and not notes:
+        return "focused_bucket_risk", notes
+    if best_prob >= 0.30 and len(notes) <= 1:
+        return "neighbor_bucket_risk", notes
+    return "broad_bucket_risk", notes or ["probability_surface_broad"]
+
+
+def confidence_score(confidence: Mapping[str, Any], probability: Mapping[str, Any], trust: str, risk: str) -> int:
+    base = safe_float(confidence.get("core_confidence_score"), 0.0) or 0.0
+    best_prob = safe_float(probability.get("best_probability"), 0.0) or 0.0
+    score = base * 0.65 + min(100.0, best_prob * 100.0) * 0.35
+    if trust == "high_weather_trust":
+        score += 8
+    elif trust in {"source_repair_required", "bucket_vision_incomplete", "weather_variables_incomplete"}:
+        score -= 18
+    if risk == "focused_bucket_risk":
+        score += 6
+    elif risk == "broad_bucket_risk":
+        score -= 12
+    return max(0, min(100, int(round(score))))
+
+
+def brain_verdict(trust: str, risk: str, confidence: int, primary: int | None) -> str:
+    if primary is None:
+        return "brain_missing_bucket"
+    if trust == "source_repair_required":
+        return "brain_blocked_source"
+    if trust == "bucket_vision_incomplete":
+        return "brain_bucket_vision_repair"
+    if trust == "late_context_only":
+        return "brain_late_context"
+    if confidence >= 72 and risk == "focused_bucket_risk":
+        return "brain_primary_bucket_focus"
+    if confidence >= 55 and risk in {"focused_bucket_risk", "neighbor_bucket_risk"}:
+        return "brain_primary_with_neighbor_watch"
+    if confidence >= 40:
+        return "brain_weather_watch"
+    return "brain_uncertain"
+
+
+def why_this_bucket(
+    *,
+    primary: int | None,
+    probability: Mapping[str, Any],
+    heat: Mapping[str, Any],
+    weather: Mapping[str, Any],
+    confidence: Mapping[str, Any],
+    risk_notes: Sequence[str],
+) -> str:
+    if primary is None:
+        return "No primary bucket because probability surface is missing."
+    parts = [
+        f"primary={primary}",
+        f"prob={safe_float(probability.get('best_probability'), 0.0) or 0.0:.1%}",
+        f"path={heat.get('heating_path') or 'unknown'}",
+        f"weather={weather.get('weather_trust_verdict') or 'unknown'}",
+        f"core={confidence.get('core_confidence') or 'unknown'}",
+    ]
+    if risk_notes:
+        parts.append("risk=" + ",".join(str(item) for item in risk_notes[:4]))
+    return "; ".join(parts)
+
+
+def mind_changers(trust: str, risk: str, heat: Mapping[str, Any], weather: Mapping[str, Any], probability: Mapping[str, Any]) -> list[str]:
+    changes: list[str] = []
+    if trust == "source_repair_required":
+        changes.append("fresh trusted source clears source repair")
+    if trust == "bucket_vision_incomplete":
+        changes.append("full bucket ladder/probability surface becomes complete")
+    if risk in {"neighbor_bucket_risk", "broad_bucket_risk"}:
+        changes.append("neighbor bucket probability separates from primary")
+    if str(heat.get("heating_path") or "") in {"fragile", "building", "accelerating"}:
+        changes.append("heating path stalls or peak locks")
+    if str(weather.get("weather_trust_verdict") or "") in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"}:
+        changes.append("weather variables stop suppressing the bucket")
+    if safe_float(probability.get("best_probability"), 0.0) is not None and (safe_float(probability.get("best_probability"), 0.0) or 0.0) < 0.35:
+        changes.append("probability surface concentrates above 35% on one bucket")
+    return changes or ["new temperature trace changes primary bucket"]
+
+
+def build_payload(
+    *,
+    temperature_core_json: Path = TEMPERATURE_CORE_JSON,
+    heating_path_json: Path = HEATING_PATH_JSON,
+    weather_impact_json: Path = WEATHER_IMPACT_JSON,
+    core_confidence_json: Path = CORE_CONFIDENCE_JSON,
+    bucket_probability_json: Path = BUCKET_PROBABILITY_JSON,
+    bucket_ladder_health_json: Path = BUCKET_LADDER_HEALTH_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    temp_map = by_icao(read_json(temperature_core_json))
+    heat_map = by_icao(read_json(heating_path_json))
+    weather_map = by_icao(read_json(weather_impact_json))
+    confidence_map = by_icao(read_json(core_confidence_json))
+    probability_map_by_icao = by_icao(read_json(bucket_probability_json))
+    ladder_map = by_icao(read_json(bucket_ladder_health_json))
+    all_icaos = sorted(set(temp_map) | set(probability_map_by_icao) | set(confidence_map))
+
+    out_rows: list[dict[str, Any]] = []
+    for icao in all_icaos:
+        temp = temp_map.get(icao, {})
+        heat = heat_map.get(icao, {})
+        weather = weather_map.get(icao, {})
+        confidence = confidence_map.get(icao, {})
+        probability = probability_map_by_icao.get(icao, {})
+        ladder = ladder_map.get(icao, {})
+        probs = probability_map(probability)
+        primary = int(round(safe_float(probability.get("best_bucket")))) if safe_float(probability.get("best_bucket")) is not None else None
+        ranked = top_buckets(probs, limit=4)
+        runners = [item for item in ranked if item.get("bucket") != primary][:3]
+        trust = trust_label(confidence, weather, ladder)
+        risk, risk_notes = bucket_risk(primary, runners, probability, heat, weather)
+        score = confidence_score(confidence, probability, trust, risk)
+        verdict = brain_verdict(trust, risk, score, primary)
+        out_rows.append(
+            {
+                "icao": icao,
+                "city": temp.get("city") or probability.get("city") or confidence.get("city"),
+                "local_date": temp.get("local_date") or probability.get("local_date"),
+                "market_unit": temp.get("market_unit") or probability.get("market_unit"),
+                "brain_verdict": verdict,
+                "primary_bucket": primary,
+                "runner_up_buckets": runners,
+                "confidence": score,
+                "heating_path": heat.get("heating_path") or probability.get("heating_path"),
+                "source_trust": trust,
+                "bucket_risk": risk,
+                "bucket_risk_notes": risk_notes,
+                "why_this_bucket": why_this_bucket(
+                    primary=primary,
+                    probability=probability,
+                    heat=heat,
+                    weather=weather,
+                    confidence=confidence,
+                    risk_notes=risk_notes,
+                ),
+                "what_would_change_my_mind": mind_changers(trust, risk, heat, weather, probability),
+                "probability_method": probability.get("probability_method"),
+                "probability_summary": probability.get("probability_summary"),
+                "best_probability": probability.get("best_probability"),
+                "core_confidence": confidence.get("core_confidence") or probability.get("core_confidence"),
+                "weather_trust_verdict": weather.get("weather_trust_verdict") or probability.get("weather_trust_verdict"),
+                "temperature_core_verdict": temp.get("core_verdict"),
+                "read_only": True,
+                "market_inputs_used": False,
+                "strategy_inputs_used": False,
+                "orders_sent": 0,
+            }
+        )
+
+    order = {
+        "brain_primary_bucket_focus": 0,
+        "brain_primary_with_neighbor_watch": 1,
+        "brain_weather_watch": 2,
+        "brain_uncertain": 3,
+        "brain_bucket_vision_repair": 4,
+        "brain_blocked_source": 5,
+        "brain_late_context": 6,
+        "brain_missing_bucket": 7,
+    }
+    out_rows.sort(key=lambda row: (order.get(str(row.get("brain_verdict")), 99), -int(row.get("confidence") or 0), str(row.get("icao"))))
+    by_verdict = Counter(str(row.get("brain_verdict")) for row in out_rows)
+    by_risk = Counter(str(row.get("bucket_risk")) for row in out_rows)
+    by_trust = Counter(str(row.get("source_trust")) for row in out_rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "weather_brain_decision_board",
+        "read_only": True,
+        "market_inputs_used": False,
+        "strategy_inputs_used": False,
+        "orders_sent": 0,
+        "summary": {
+            "rows": len(out_rows),
+            "by_brain_verdict": dict(by_verdict),
+            "by_bucket_risk": dict(by_risk),
+            "by_source_trust": dict(by_trust),
+            "primary_focus": [
+                {
+                    "icao": row.get("icao"),
+                    "bucket": row.get("primary_bucket"),
+                    "confidence": row.get("confidence"),
+                    "risk": row.get("bucket_risk"),
+                }
+                for row in out_rows
+                if row.get("brain_verdict") == "brain_primary_bucket_focus"
+            ][:12],
+            "repair_needed": [
+                {
+                    "icao": row.get("icao"),
+                    "verdict": row.get("brain_verdict"),
+                    "reason": row.get("source_trust"),
+                }
+                for row in out_rows
+                if row.get("brain_verdict") in {"brain_bucket_vision_repair", "brain_blocked_source", "brain_missing_bucket"}
+            ][:12],
+        },
+        "rows": out_rows,
+        "source_paths": {
+            "temperature_core_json": str(temperature_core_json),
+            "heating_path_json": str(heating_path_json),
+            "weather_impact_json": str(weather_impact_json),
+            "core_confidence_json": str(core_confidence_json),
+            "bucket_probability_json": str(bucket_probability_json),
+            "bucket_ladder_health_json": str(bucket_ladder_health_json),
+        },
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Weather Brain Decision Board",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **weather-first brain only**. No market prices, strategy boards, PnL, or execution state are used.",
+        "",
+        f"- Rows: **{summary.get('rows')}**",
+        f"- By verdict: `{summary.get('by_brain_verdict')}`",
+        f"- By risk: `{summary.get('by_bucket_risk')}`",
+        "",
+        "| Verdict | ICAO | Primary | Runners | Confidence | Path | Trust | Risk | Why |",
+        "|---|---:|---:|---|---:|---|---|---|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        runners = ", ".join(f"{item.get('bucket')}:{safe_float(item.get('probability'), 0.0) or 0.0:.1%}" for item in row.get("runner_up_buckets") or [])
+        lines.append(
+            "| {verdict} | `{icao}` | {primary} | {runners} | {confidence} | {path} | {trust} | {risk} | {why} |".format(
+                verdict=row.get("brain_verdict"),
+                icao=row.get("icao"),
+                primary=row.get("primary_bucket"),
+                runners=runners,
+                confidence=row.get("confidence"),
+                path=row.get("heating_path"),
+                trust=row.get("source_trust"),
+                risk=row.get("bucket_risk"),
+                why=row.get("why_this_bucket"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+CSV_FIELDS = [
+    "icao",
+    "city",
+    "local_date",
+    "market_unit",
+    "brain_verdict",
+    "primary_bucket",
+    "runner_up_buckets",
+    "confidence",
+    "heating_path",
+    "source_trust",
+    "bucket_risk",
+    "bucket_risk_notes",
+    "why_this_bucket",
+    "what_would_change_my_mind",
+    "probability_method",
+    "probability_summary",
+    "best_probability",
+    "core_confidence",
+    "weather_trust_verdict",
+    "temperature_core_verdict",
+]
+
+
+def write_outputs(payload: Mapping[str, Any]) -> None:
+    OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
+    with OUTPUT_CSV.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in payload.get("rows") or []:
+            if not isinstance(row, Mapping):
+                continue
+            flat = dict(row)
+            flat["runner_up_buckets"] = json.dumps(row.get("runner_up_buckets") or [], ensure_ascii=False)
+            flat["bucket_risk_notes"] = ";".join(str(item) for item in row.get("bucket_risk_notes") or [])
+            flat["what_would_change_my_mind"] = ";".join(str(item) for item in row.get("what_would_change_my_mind") or [])
+            writer.writerow(flat)
+
+
+def run_weather_brain_decision_board() -> dict[str, Any]:
+    payload = build_payload()
+    write_outputs(payload)
+    return payload
+
+
+def main() -> int:
+    payload = run_weather_brain_decision_board()
+    summary = payload["summary"]
+    print(
+        "weather_brain_decision_board "
+        f"rows={summary['rows']} verdicts={summary['by_brain_verdict']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
