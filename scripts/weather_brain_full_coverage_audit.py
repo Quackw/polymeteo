@@ -143,13 +143,15 @@ def classify_row(
     ladder_action = str(ladder.get("action") or repair.get("ladder_action") or "")
     repair_priority = str(repair.get("priority") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict") or "")
+    weather_source = str(weather.get("weather_source") or "")
     bucket_risk = str(brain.get("bucket_risk") or repair.get("bucket_risk") or "")
     brain_date = str(brain.get("local_date") or repair.get("local_date") or "")
     ladder_date = str(ladder.get("local_date") or "")
     stale_ladder = bool(brain_date and ladder_date and brain_date != ladder_date)
     gap = runner_gap(brain)
     primary_issue = primary_probability_issue(brain)
-    active = brain_verdict in ACTIVE_VERDICTS and heating_path != "peak_locked" and source_trust != "late_context_only" and not stale_ladder
+    active_source_block = brain_verdict == "brain_blocked_source" and heating_path != "peak_locked" and source_trust != "late_context_only"
+    active = (brain_verdict in ACTIVE_VERDICTS or active_source_block) and heating_path != "peak_locked" and source_trust != "late_context_only" and not stale_ladder
 
     if primary_issue:
         add_issue(issues, repairs, primary_issue, "rebuild_brain_probability_surface_without_double_normalization")
@@ -161,12 +163,18 @@ def classify_row(
         add_issue(issues, repairs, "active_bucket_vision_gap", "repair_current_bucket_ladder_or_quote_coverage")
     if active and str(ladder.get("surface_status") or repair.get("surface_status") or "") in {"surface_missing", "surface_narrow"}:
         add_issue(issues, repairs, "active_probability_surface_gap", "repair_probability_surface_before_bucket_verdict")
+    if active_source_block:
+        add_issue(issues, repairs, "active_source_blocks_brain", "repair_or_clear_source_before_model_judgment")
     if gap is not None and gap <= 0.08:
         add_issue(issues, repairs, "runner_up_too_close_for_single_bucket_claim", "keep_primary_and_runner_up_as_joint_weather_hypothesis")
     if bucket_risk == "broad_bucket_risk":
         add_issue(issues, repairs, "surface_too_broad_for_confident_bucket", "lower_confidence_or_concentrate_probability_surface")
-    if weather_trust in {"insufficient_weather_variables", "weather_variables_incomplete"}:
+    if weather_trust in {"insufficient_weather_variables", "weather_variables_incomplete"} and weather_source == "hourly_archive_date_gap":
+        add_issue(issues, repairs, "weather_archive_date_gap_for_explanation", "backfill_or_refresh_hourly_weather_archive_for_brain_date")
+    elif weather_trust in {"insufficient_weather_variables", "weather_variables_incomplete"}:
         add_issue(issues, repairs, "weather_variables_missing_for_explanation", "restore_weather_variable_inputs_or_mark_explanation_incomplete")
+    if active and weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"}:
+        add_issue(issues, repairs, "active_weather_disagrees_with_bucket_reasoning", "reconcile_weather_variables_with_heating_path_before_bucket_claim")
     if weather_trust == "late_weather_context_only" and active:
         add_issue(issues, repairs, "active_brain_uses_late_weather_context", "separate_late_context_from_active_weather_reasoning")
     if brain_verdict == "brain_blocked_source" and heating_path == "peak_locked":
@@ -236,6 +244,7 @@ def build_payload(
                 "bucket_risk": brain.get("bucket_risk"),
                 "source_trust": brain.get("source_trust"),
                 "weather_trust_verdict": weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict"),
+                "weather_source": weather.get("weather_source"),
                 "heating_path": heat.get("heating_path") or brain.get("heating_path"),
                 "ladder_action": ladder.get("action") or repair.get("ladder_action"),
                 "surface_status": ladder.get("surface_status") or repair.get("surface_status"),

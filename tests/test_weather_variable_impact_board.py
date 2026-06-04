@@ -103,3 +103,68 @@ def test_weather_variables_report_missing_inputs(tmp_path: Path) -> None:
     row = payload["rows"][0]
     assert row["weather_trust_verdict"] == "insufficient_weather_variables"
     assert row["missing_variable_count"] == 3
+
+
+def test_weather_variables_fall_back_to_hourly_archive(tmp_path: Path) -> None:
+    temp = tmp_path / "temperature.json"
+    heat = tmp_path / "heat.json"
+    day = tmp_path / "day.json"
+    archive_dir = tmp_path / "analysis"
+    archive_dir.mkdir()
+    (archive_dir / "KLAX_hourly_archive.csv").write_text(
+        "\n".join(
+            [
+                "icao,city,timestamp_utc,timestamp_local,temp_c,dewpoint_c,wind_speed_kt,wind_dir_deg,pressure_hpa,visibility_m,cloud_cover_category,weather_codes,raw_metar,source",
+                "KLAX,Los Angeles,2026-05-27T19:53:00Z,2026-05-27 12:53 PDT,19.4,10.0,9.0,250,1014.2,16093,FEW,M,KLAX 271953Z 25009KT 10SM FEW025 19/10 A2995,IEM_ASOS",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    write_json(temp, {"rows": [temp_row("KLAX", city="Los Angeles", local_date="2026-05-27", current_temp_c=None)]})
+    write_json(heat, {"rows": [heat_row("KLAX", heating_path="accelerating")]})
+    write_json(day, {"KLAX": {}})
+
+    payload = wvib.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        day_state_json=day,
+        hourly_archive_dir=archive_dir,
+    )
+
+    row = payload["rows"][0]
+    assert row["weather_source"] == "hourly_archive"
+    assert row["raw_metar_present"] is True
+    assert row["missing_variable_count"] == 0
+    assert row["weather_trust_verdict"] in {"supports_early_heating_path", "weather_context_watch"}
+
+
+def test_weather_variables_report_hourly_archive_date_gap(tmp_path: Path) -> None:
+    temp = tmp_path / "temperature.json"
+    heat = tmp_path / "heat.json"
+    day = tmp_path / "day.json"
+    archive_dir = tmp_path / "analysis"
+    archive_dir.mkdir()
+    (archive_dir / "KLAX_hourly_archive.csv").write_text(
+        "\n".join(
+            [
+                "icao,city,timestamp_utc,timestamp_local,temp_c,dewpoint_c,wind_speed_kt,wind_dir_deg,pressure_hpa,visibility_m,cloud_cover_category,weather_codes,raw_metar,source",
+                "KLAX,Los Angeles,2026-05-26T19:53:00Z,2026-05-26 12:53 PDT,19.4,10.0,9.0,250,1014.2,16093,FEW,M,KLAX 261953Z 25009KT 10SM FEW025 19/10 A2995,IEM_ASOS",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    write_json(temp, {"rows": [temp_row("KLAX", city="Los Angeles", local_date="2026-05-27", current_temp_c=None)]})
+    write_json(heat, {"rows": [heat_row("KLAX", heating_path="accelerating")]})
+    write_json(day, {"KLAX": {}})
+
+    payload = wvib.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        day_state_json=day,
+        hourly_archive_dir=archive_dir,
+    )
+
+    row = payload["rows"][0]
+    assert row["weather_source"] == "hourly_archive_date_gap"
+    assert row["missing_variable_count"] == 3
+    assert row["weather_trust_verdict"] == "insufficient_weather_variables"

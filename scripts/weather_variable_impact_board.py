@@ -31,6 +31,7 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 TEMPERATURE_CORE_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
 HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 DAY_STATE_JSON = data_file("day_state.json")
+HOURLY_ARCHIVE_DIR = ANALYSIS_DIR
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_variable_impact_board.md"
@@ -132,6 +133,79 @@ def merge_weather(city_state: Mapping[str, Any]) -> dict[str, Any]:
     return weather
 
 
+def archive_weather_for_date(icao: str, local_date: str, archive_dir: Path = HOURLY_ARCHIVE_DIR) -> dict[str, Any]:
+    """Return the latest hourly archive weather row for an ICAO/local date."""
+    if not icao or not local_date:
+        return {}
+    path = archive_dir / f"{icao.upper()}_hourly_archive.csv"
+    if not path.exists():
+        return {}
+
+    best: dict[str, Any] = {}
+    best_key = ""
+    archive_rows = 0
+    try:
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                archive_rows += 1
+                row_date = str(row.get("timestamp_local") or row.get("timestamp_utc") or "")[:10]
+                if row_date != local_date:
+                    continue
+                key = str(row.get("timestamp_utc") or row.get("timestamp_local") or "")
+                if key >= best_key:
+                    best_key = key
+                    best = dict(row)
+    except OSError:
+        return {}
+    if not best:
+        return {
+            "weather_source": "hourly_archive_date_gap" if archive_rows else "hourly_archive_empty",
+            "archive_date_gap": True,
+        }
+
+    weather: dict[str, Any] = {
+        "temp_c": safe_float(best.get("temp_c")),
+        "dewpoint_c": safe_float(best.get("dewpoint_c")),
+        "wind_kt": safe_float(best.get("wind_speed_kt")),
+        "wind_dir": best.get("wind_dir_deg"),
+        "pressure_hpa": safe_float(best.get("pressure_hpa")),
+        "raw_metar": best.get("raw_metar") or "",
+        "weather_tokens": [best.get("weather_codes")] if best.get("weather_codes") not in (None, "", "M") else [],
+        "archive_timestamp_utc": best.get("timestamp_utc"),
+        "weather_source": "hourly_archive",
+    }
+    cloud = str(best.get("cloud_cover_category") or "").strip().upper()
+    if cloud and cloud != "M":
+        weather["cloud_tokens"] = [cloud]
+    raw = str(best.get("raw_metar") or "")
+    if raw:
+        parsed = parse_raw_metar(raw)
+        weather.update({k: v for k, v in parsed.items() if v is not None})
+    return {key: value for key, value in weather.items() if value not in (None, "", [])}
+
+
+def merge_weather_with_archive(
+    *,
+    city_state: Mapping[str, Any],
+    icao: str,
+    local_date: str,
+    archive_dir: Path = HOURLY_ARCHIVE_DIR,
+) -> dict[str, Any]:
+    weather = merge_weather(city_state)
+    archive = archive_weather_for_date(icao, local_date, archive_dir=archive_dir)
+    if not archive:
+        if weather:
+            weather.setdefault("weather_source", "day_state")
+        return weather
+    if archive.get("archive_date_gap") and not weather:
+        return archive
+    merged = dict(archive)
+    merged.update({key: value for key, value in weather.items() if value not in (None, "", [])})
+    if weather:
+        merged["weather_source"] = "day_state_with_archive_fallback"
+    return merged
+
+
 def cloud_impact(weather: Mapping[str, Any]) -> tuple[str, float, str]:
     cover = safe_float(weather.get("cloud_cover") or weather.get("cloud_cover_pct"))
     tokens = [str(item) for item in weather.get("cloud_tokens") or weather.get("sky") or []]
@@ -227,6 +301,7 @@ def build_payload(
     temperature_core_json: Path = TEMPERATURE_CORE_JSON,
     heating_path_json: Path = HEATING_PATH_JSON,
     day_state_json: Path = DAY_STATE_JSON,
+    hourly_archive_dir: Path = HOURLY_ARCHIVE_DIR,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     temp_map = by_icao(read_json(temperature_core_json))
@@ -236,8 +311,14 @@ def build_payload(
 
     for icao, temp in sorted(temp_map.items()):
         heat = heat_map.get(icao, {})
-        weather = merge_weather(day_city(day_state, icao))
-        temp_c = safe_float(temp.get("current_temp_c") or heat.get("current_temp_c"))
+        local_date = str(temp.get("local_date") or heat.get("local_date") or "")
+        weather = merge_weather_with_archive(
+            city_state=day_city(day_state, icao),
+            icao=icao,
+            local_date=local_date,
+            archive_dir=hourly_archive_dir,
+        )
+        temp_c = safe_float(temp.get("current_temp_c") or heat.get("current_temp_c") or weather.get("temp_c"))
         parts = [
             cloud_impact(weather),
             moisture_impact(temp_c, weather),
@@ -272,6 +353,8 @@ def build_payload(
                 "hours_to_peak": temp.get("hours_to_peak"),
                 "warm_rate_60m_c_h": temp.get("warm_rate_60m_c_h"),
                 "raw_metar_present": bool(weather.get("raw_metar")),
+                "weather_source": weather.get("weather_source") or "missing",
+                "archive_timestamp_utc": weather.get("archive_timestamp_utc"),
                 "metar_age_min": weather.get("metar_age_min"),
                 "source_freshness_score": weather.get("source_freshness_score"),
                 "source_parse_flags": weather.get("source_parse_flags"),
@@ -291,6 +374,7 @@ def build_payload(
     by_impact = Counter(str(row.get("weather_impact")) for row in out_rows)
     by_trust = Counter(str(row.get("weather_trust_verdict")) for row in out_rows)
     by_cloud = Counter(str(row.get("cloud_signal")) for row in out_rows)
+    by_source = Counter(str(row.get("weather_source")) for row in out_rows)
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -303,15 +387,18 @@ def build_payload(
             "by_weather_impact": dict(by_impact),
             "by_weather_trust_verdict": dict(by_trust),
             "by_cloud_signal": dict(by_cloud),
+            "by_weather_source": dict(by_source),
             "supports_early_heating_path_icaos": [row["icao"] for row in out_rows if row.get("weather_trust_verdict") == "supports_early_heating_path"],
             "weather_warns_icaos": [row["icao"] for row in out_rows if row.get("weather_trust_verdict") == "weather_warns_against_bucket_chase"],
             "insufficient_weather_icaos": [row["icao"] for row in out_rows if row.get("weather_trust_verdict") == "insufficient_weather_variables"],
+            "archive_date_gap_icaos": [row["icao"] for row in out_rows if row.get("weather_source") == "hourly_archive_date_gap"],
         },
         "rows": out_rows,
         "source_paths": {
             "temperature_core_json": str(temperature_core_json),
             "heating_path_json": str(heating_path_json),
             "day_state_json": str(day_state_json),
+            "hourly_archive_dir": str(hourly_archive_dir),
         },
     }
 
@@ -375,6 +462,8 @@ CSV_FIELDS = [
     "hours_to_peak",
     "warm_rate_60m_c_h",
     "raw_metar_present",
+    "weather_source",
+    "archive_timestamp_utc",
     "metar_age_min",
     "source_freshness_score",
     "source_parse_flags",

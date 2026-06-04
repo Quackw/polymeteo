@@ -138,3 +138,61 @@ def test_full_audit_flags_stale_ladder_context(tmp_path: Path) -> None:
     row = payload["rows"][0]
     assert row["severity"] == "P1"
     assert "stale_ladder_context_mixed_into_current_brain" in row["coverage_issues"]
+
+
+def test_full_audit_separates_weather_archive_date_gap(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[brain_row("KLAX", brain_verdict="brain_uncertain", source_trust="low_or_watch_weather_trust")],
+        weather_rows=[
+            {
+                "icao": "KLAX",
+                "weather_trust_verdict": "insufficient_weather_variables",
+                "weather_source": "hourly_archive_date_gap",
+            }
+        ],
+        heat_rows=[{"icao": "KLAX", "heating_path": "accelerating"}],
+    )
+
+    row = payload["rows"][0]
+    assert "weather_archive_date_gap_for_explanation" in row["coverage_issues"]
+    assert "weather_variables_missing_for_explanation" not in row["coverage_issues"]
+
+
+def test_full_audit_flags_active_source_block_as_p0(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "FACT",
+                brain_verdict="brain_blocked_source",
+                source_trust="source_repair_required",
+                heating_path="accelerating",
+            )
+        ],
+        heat_rows=[{"icao": "FACT", "heating_path": "accelerating"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["severity"] == "P0"
+    assert row["context_state"] == "active"
+    assert "active_source_blocks_brain" in row["coverage_issues"]
+
+
+def test_full_audit_flags_active_weather_disagreement(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[brain_row("KLAX", brain_verdict="brain_bucket_vision_repair", source_trust="bucket_vision_incomplete")],
+        weather_rows=[
+            {
+                "icao": "KLAX",
+                "weather_trust_verdict": "weather_warns_against_bucket_chase",
+                "weather_source": "day_state",
+            }
+        ],
+        heat_rows=[{"icao": "KLAX", "heating_path": "building"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["severity"] == "P0"
+    assert "active_weather_disagrees_with_bucket_reasoning" in row["coverage_issues"]

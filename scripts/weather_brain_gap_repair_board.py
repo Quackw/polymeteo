@@ -179,6 +179,7 @@ def classify(
     ladder_action = str(ladder.get("action") or "")
     surface_status = str(ladder.get("surface_status") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict") or "")
+    weather_source = str(weather.get("weather_source") or "")
     heating_path = str(heat.get("heating_path") or brain.get("heating_path") or "")
     confidence = safe_float(brain.get("confidence"), 0.0) or 0.0
     gap_to_runner = runner_gap(brain)
@@ -253,7 +254,16 @@ def classify(
             repair="repair_weather_variable_weighting_or_heating_path",
             priority="P1",
         )
-    if weather_trust == "insufficient_weather_variables":
+    if weather_trust == "insufficient_weather_variables" and weather_source == "hourly_archive_date_gap":
+        add_gap(
+            gaps,
+            repairs,
+            priorities,
+            gap="weather_archive_date_gap",
+            repair="backfill_or_refresh_hourly_weather_archive_for_brain_date",
+            priority="P1",
+        )
+    elif weather_trust == "insufficient_weather_variables":
         add_gap(
             gaps,
             repairs,
@@ -372,6 +382,7 @@ def build_payload(
                 "surface_status": ladder.get("surface_status"),
                 "quote_status": ladder.get("quote_status"),
                 "weather_trust_verdict": weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict"),
+                "weather_source": weather.get("weather_source"),
                 "brain_gaps": gaps,
                 "primary_repair": primary_repair,
                 "repair_actions": repairs,

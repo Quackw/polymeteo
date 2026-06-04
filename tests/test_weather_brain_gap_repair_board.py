@@ -273,3 +273,22 @@ def test_gap_repair_does_not_use_stale_ladder_row_for_current_brain(tmp_path: Pa
     row = payload["rows"][0]
     assert row["priority"] == "P2"
     assert "bucket_vision_incomplete" not in row["brain_gaps"]
+
+
+def test_gap_repair_separates_weather_archive_date_gap(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[brain_row("KLAX", brain_verdict="brain_uncertain", source_trust="low_or_watch_weather_trust")],
+        weather_rows=[
+            {
+                "icao": "KLAX",
+                "weather_trust_verdict": "insufficient_weather_variables",
+                "weather_source": "hourly_archive_date_gap",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert "weather_archive_date_gap" in row["brain_gaps"]
+    assert "weather_variables_incomplete" not in row["brain_gaps"]
+    assert "backfill_or_refresh_hourly_weather_archive_for_brain_date" in row["repair_actions"]
