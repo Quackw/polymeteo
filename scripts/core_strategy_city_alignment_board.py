@@ -29,6 +29,8 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 CORE_VS_MARKET_JSON = ANALYSIS_DIR / "core_vs_market_board.json"
 STRATEGY_DECISION_JSON = ANALYSIS_DIR / "strategy_decision_board.json"
 STRATEGY_FOCUS_JSON = ANALYSIS_DIR / "strategy_focus_execution_board.json"
+PRE_HELICOPTER_JSON = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.json"
+FORWARD_MONITOR_JSON = ANALYSIS_DIR / "strategy_forward_monitor.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "core_strategy_city_alignment_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "core_strategy_city_alignment_board.md"
@@ -86,7 +88,12 @@ def strategy_of(row: Mapping[str, Any]) -> str:
 
 
 def bucket_of(row: Mapping[str, Any]) -> int | None:
-    bucket = safe_float(row.get("bucket") or row.get("bucket_c") or row.get("sample_bucket_c"))
+    bucket = safe_float(
+        row.get("bucket")
+        or row.get("bucket_c")
+        or row.get("sample_bucket_c")
+        or row.get("inferred_bucket")
+    )
     return int(round(bucket)) if bucket is not None else None
 
 
@@ -101,6 +108,47 @@ def build_core_index(core_payload: Mapping[str, Any]) -> dict[tuple[str, int | N
         if key[0] and key[1] is not None:
             out[key] = row
     return out
+
+
+def pair_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
+    return (
+        str(row.get("icao") or "").upper(),
+        str(row.get("strategy") or ""),
+        str(row.get("side") or "").upper(),
+    )
+
+
+def build_bucket_hint_index(*payloads: Mapping[str, Any]) -> dict[tuple[str, str, str], Mapping[str, Any]]:
+    hints: dict[tuple[str, str, str], Mapping[str, Any]] = {}
+    for payload in payloads:
+        for row in rows(payload):
+            key = pair_key(row)
+            bucket = bucket_of(row)
+            if not key[0] or not key[1] or key[2] not in {"YES", "NO"} or bucket is None:
+                continue
+            current = hints.get(key)
+            current_score = safe_float((current or {}).get("score"), 0.0) or 0.0
+            new_score = safe_float(row.get("score"), 0.0) or 0.0
+            if current is None or new_score >= current_score:
+                hints[key] = row
+    return hints
+
+
+def enrich_decision_bucket(
+    decision: Mapping[str, Any],
+    bucket_hints: Mapping[tuple[str, str, str], Mapping[str, Any]],
+) -> dict[str, Any]:
+    enriched = dict(decision)
+    if bucket_of(enriched) is not None:
+        return enriched
+    hint = bucket_hints.get(pair_key(enriched))
+    hinted_bucket = bucket_of(hint or {})
+    if hinted_bucket is None:
+        return enriched
+    enriched["inferred_bucket"] = hinted_bucket
+    enriched["bucket_inferred_from"] = (hint or {}).get("source_report") or (hint or {}).get("verdict") or "current_pre_or_forward_monitor"
+    enriched["bucket_inference_price"] = (hint or {}).get("current_price")
+    return enriched
 
 
 def nearest_core(core_index: Mapping[tuple[str, int | None], Mapping[str, Any]], icao: str, bucket: int | None) -> Mapping[str, Any] | None:
@@ -172,7 +220,9 @@ def build_row(decision: Mapping[str, Any], core: Mapping[str, Any] | None) -> di
         "city": decision.get("city") or (core or {}).get("city"),
         "strategy": strategy,
         "side": decision.get("side"),
-        "bucket": decision.get("bucket"),
+        "bucket": decision.get("bucket") if decision.get("bucket") not in (None, "") else decision.get("inferred_bucket"),
+        "bucket_inferred_from": decision.get("bucket_inferred_from"),
+        "bucket_inference_price": decision.get("bucket_inference_price"),
         "strategy_decision": decision.get("decision"),
         "strategy_next_action": decision.get("next_action"),
         "strategy_price": decision.get("price"),
@@ -242,17 +292,23 @@ def build_payload(
     core_vs_market_json: Path = CORE_VS_MARKET_JSON,
     strategy_decision_json: Path = STRATEGY_DECISION_JSON,
     strategy_focus_json: Path = STRATEGY_FOCUS_JSON,
+    pre_helicopter_json: Path = PRE_HELICOPTER_JSON,
+    forward_monitor_json: Path = FORWARD_MONITOR_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     core_payload = read_json(core_vs_market_json)
     decision_payload = read_json(strategy_decision_json)
     focus_payload = read_json(strategy_focus_json)
+    pre_payload = read_json(pre_helicopter_json)
+    forward_payload = read_json(forward_monitor_json)
     core_index = build_core_index(core_payload)
+    bucket_hints = build_bucket_hint_index(pre_payload, forward_payload)
     out_rows: list[dict[str, Any]] = []
     for decision in rows(decision_payload):
         strategy = strategy_of(decision)
         if strategy not in TARGET_STRATEGIES:
             continue
+        decision = enrich_decision_bucket(decision, bucket_hints)
         icao = str(decision.get("icao") or "").upper()
         bucket = bucket_of(decision)
         core = nearest_core(core_index, icao, bucket)
@@ -285,6 +341,8 @@ def build_payload(
             "core_vs_market_json": str(core_vs_market_json),
             "strategy_decision_json": str(strategy_decision_json),
             "strategy_focus_json": str(strategy_focus_json),
+            "pre_helicopter_json": str(pre_helicopter_json),
+            "forward_monitor_json": str(forward_monitor_json),
         },
     }
 
@@ -337,6 +395,8 @@ CSV_FIELDS = [
     "strategy",
     "side",
     "bucket",
+    "bucket_inferred_from",
+    "bucket_inference_price",
     "strategy_decision",
     "strategy_price",
     "core_bucket",

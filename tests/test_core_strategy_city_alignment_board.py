@@ -16,17 +16,25 @@ def build(
     *,
     core_rows: list[dict] | None = None,
     decision_rows: list[dict] | None = None,
+    pre_rows: list[dict] | None = None,
+    forward_rows: list[dict] | None = None,
 ) -> dict:
     core = tmp_path / "core.json"
     decisions = tmp_path / "decisions.json"
     focus = tmp_path / "focus.json"
+    pre = tmp_path / "pre.json"
+    forward = tmp_path / "forward.json"
     write_json(core, {"rows": core_rows or []})
     write_json(decisions, {"rows": decision_rows or []})
     write_json(focus, {"summary": {"lane_status": {}}})
+    write_json(pre, {"rows": pre_rows or []})
+    write_json(forward, {"rows": forward_rows or []})
     return board.build_payload(
         core_vs_market_json=core,
         strategy_decision_json=decisions,
         strategy_focus_json=focus,
+        pre_helicopter_json=pre,
+        forward_monitor_json=forward,
         generated_at_utc="2026-06-02T00:00:00+00:00",
     )
 
@@ -130,6 +138,44 @@ def test_alignment_does_not_join_bucketless_strategy_to_city_core(tmp_path: Path
     row = payload["rows"][0]
     assert row["alignment"] == "strategy_without_bucket_core_link"
     assert row["core_bucket"] is None
+
+
+def test_alignment_infers_bucketless_strategy_from_current_pre_signal(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        core_rows=[
+            {
+                "icao": "WSSS",
+                "bucket": 33,
+                "core_probability": 0.44,
+                "market_verdict": "core_market_edge_watch",
+            }
+        ],
+        decision_rows=[
+            {
+                "icao": "WSSS",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "decision": "lesson_only",
+            }
+        ],
+        pre_rows=[
+            {
+                "icao": "WSSS",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket_c": 33,
+                "score": 90,
+                "current_price": 0.22,
+                "source_report": "weather_core_pre_helicopter_detector",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["bucket"] == 33
+    assert row["bucket_inferred_from"] == "weather_core_pre_helicopter_detector"
+    assert row["alignment"] == "core_strategy_aligned"
 
 
 def test_alignment_keeps_money_closed(tmp_path: Path) -> None:
