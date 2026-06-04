@@ -33,6 +33,7 @@ WEATHER_IMPACT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
 CORE_CONFIDENCE_JSON = ANALYSIS_DIR / "core_confidence_board.json"
 BUCKET_PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
 BUCKET_LADDER_HEALTH_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
+SOURCE_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_decision_board.md"
@@ -151,7 +152,7 @@ def top_buckets(probabilities: Mapping[int, float], limit: int = 3) -> list[dict
     return [{"bucket": bucket, "probability": round(prob, 6)} for bucket, prob in items]
 
 
-def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladder: Mapping[str, Any]) -> str:
+def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladder: Mapping[str, Any], clearance: Mapping[str, Any] | None = None) -> str:
     core = str(confidence.get("core_confidence") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or "")
     health = str(ladder.get("health_status") or ladder.get("bucket_ladder_health") or ladder.get("status") or "")
@@ -173,7 +174,9 @@ def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladde
         "repair_market_bucket_coverage",
         "backfill_market_bucket_coverage_lesson",
     }
-    if source_status in source_repair_statuses or action in source_repair_actions or "source_runtime" in blockers:
+    clearance_verdict = str((clearance or {}).get("clearance_verdict") or "")
+    source_cleared = clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+    if not source_cleared and (source_status in source_repair_statuses or action in source_repair_actions or "source_runtime" in blockers):
         return "source_repair_required"
     if core == "core_blocked_late":
         return "late_context_only"
@@ -290,6 +293,7 @@ def build_payload(
     core_confidence_json: Path = CORE_CONFIDENCE_JSON,
     bucket_probability_json: Path = BUCKET_PROBABILITY_JSON,
     bucket_ladder_health_json: Path = BUCKET_LADDER_HEALTH_JSON,
+    source_clearance_json: Path = SOURCE_CLEARANCE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     temp_map = by_icao(read_json(temperature_core_json))
@@ -300,6 +304,7 @@ def build_payload(
     ladder_payload = read_json(bucket_ladder_health_json)
     ladder_map = ladder_by_icao(ladder_payload)
     ladder_date_map = ladder_by_icao_date(ladder_payload)
+    clearance_map = by_icao(read_json(source_clearance_json))
     all_icaos = sorted(set(temp_map) | set(probability_map_by_icao) | set(confidence_map))
 
     out_rows: list[dict[str, Any]] = []
@@ -311,11 +316,12 @@ def build_payload(
         probability = probability_map_by_icao.get(icao, {})
         local_date = str(probability.get("local_date") or temp.get("local_date") or heat.get("local_date") or "")
         ladder = select_ladder_row(icao=icao, local_date=local_date, ladder_map=ladder_map, ladder_date_map=ladder_date_map)
+        clearance = clearance_map.get(icao, {})
         probs = probability_map(probability)
         primary = int(round(safe_float(probability.get("best_bucket")))) if safe_float(probability.get("best_bucket")) is not None else None
         ranked = top_buckets(probs, limit=4)
         runners = [item for item in ranked if item.get("bucket") != primary][:3]
-        trust = trust_label(confidence, weather, ladder)
+        trust = trust_label(confidence, weather, ladder, clearance)
         risk, risk_notes = bucket_risk(primary, runners, probability, heat, weather)
         score = confidence_score(confidence, probability, trust, risk)
         verdict = brain_verdict(trust, risk, score, primary)
@@ -331,6 +337,7 @@ def build_payload(
                 "confidence": score,
                 "heating_path": heat.get("heating_path") or probability.get("heating_path"),
                 "source_trust": trust,
+                "source_clearance_verdict": clearance.get("clearance_verdict"),
                 "bucket_risk": risk,
                 "bucket_risk_notes": risk_notes,
                 "why_this_bucket": why_this_bucket(
@@ -410,6 +417,7 @@ def build_payload(
             "core_confidence_json": str(core_confidence_json),
             "bucket_probability_json": str(bucket_probability_json),
             "bucket_ladder_health_json": str(bucket_ladder_health_json),
+            "source_clearance_json": str(source_clearance_json),
         },
     }
 
@@ -461,6 +469,7 @@ CSV_FIELDS = [
     "confidence",
     "heating_path",
     "source_trust",
+    "source_clearance_verdict",
     "bucket_risk",
     "bucket_risk_notes",
     "why_this_bucket",

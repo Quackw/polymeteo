@@ -36,23 +36,27 @@ def build(
     ladder_rows: list[dict] | None = None,
     weather_rows: list[dict] | None = None,
     heat_rows: list[dict] | None = None,
+    clearance_rows: list[dict] | None = None,
 ) -> dict:
     brain = tmp_path / "brain.json"
     truth = tmp_path / "truth.json"
     ladder = tmp_path / "ladder.json"
     weather = tmp_path / "weather.json"
     heat = tmp_path / "heat.json"
+    clearance = tmp_path / "clearance.json"
     write_json(brain, {"rows": brain_rows})
     write_json(truth, {"rows": truth_rows or []})
     write_json(ladder, {"rows": ladder_rows or []})
     write_json(weather, {"rows": weather_rows or []})
     write_json(heat, {"rows": heat_rows or []})
+    write_json(clearance, {"rows": clearance_rows or []})
     return board.build_payload(
         brain_json=brain,
         truth_audit_json=truth,
         bucket_ladder_health_json=ladder,
         weather_impact_json=weather,
         heating_path_json=heat,
+        source_clearance_json=clearance,
         generated_at_utc="2026-06-04T00:00:00+00:00",
     )
 
@@ -292,3 +296,25 @@ def test_gap_repair_separates_weather_archive_date_gap(tmp_path: Path) -> None:
     assert "weather_archive_date_gap" in row["brain_gaps"]
     assert "weather_variables_incomplete" not in row["brain_gaps"]
     assert "backfill_or_refresh_hourly_weather_archive_for_brain_date" in row["repair_actions"]
+
+
+def test_gap_repair_drops_source_block_after_clearance(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "FACT",
+                brain_verdict="brain_blocked_source",
+                heating_path="peak_locked",
+                source_trust="source_repair_required",
+                confidence=0,
+            )
+        ],
+        heat_rows=[{"icao": "FACT", "heating_path": "peak_locked"}],
+        clearance_rows=[{"icao": "FACT", "clearance_verdict": "clear_to_watch"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_trust"] == "source_clearance_synced"
+    assert "source_blocks_brain" not in row["brain_gaps"]
+    assert row["source_clearance_verdict"] == "clear_to_watch"

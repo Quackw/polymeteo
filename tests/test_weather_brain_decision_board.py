@@ -53,19 +53,21 @@ def probability_row(icao: str = "ZGSZ", **overrides: object) -> dict:
     return row
 
 
-def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob=None, ladder=None) -> dict:
+def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob=None, ladder=None, clearance=None) -> dict:
     temp_p = tmp_path / "temp.json"
     heat_p = tmp_path / "heat.json"
     weather_p = tmp_path / "weather.json"
     conf_p = tmp_path / "conf.json"
     prob_p = tmp_path / "prob.json"
     ladder_p = tmp_path / "ladder.json"
+    clearance_p = tmp_path / "clearance.json"
     write_json(temp_p, {"rows": temp or [temp_row()]})
     write_json(heat_p, {"rows": heat or [heat_row()]})
     write_json(weather_p, {"rows": weather or [weather_row()]})
     write_json(conf_p, {"rows": conf or [confidence_row()]})
     write_json(prob_p, {"rows": prob or [probability_row()]})
     write_json(ladder_p, {"rows": ladder or []})
+    write_json(clearance_p, {"rows": clearance or []})
     return brain.build_payload(
         temperature_core_json=temp_p,
         heating_path_json=heat_p,
@@ -73,6 +75,7 @@ def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob
         core_confidence_json=conf_p,
         bucket_probability_json=prob_p,
         bucket_ladder_health_json=ladder_p,
+        source_clearance_json=clearance_p,
         generated_at_utc="2026-06-04T00:00:00+00:00",
     )
 
@@ -226,3 +229,26 @@ def test_weather_brain_uses_ladder_row_matching_local_date(tmp_path: Path) -> No
     row = payload["rows"][0]
     assert row["source_trust"] == "high_weather_trust"
     assert row["brain_verdict"] == "brain_primary_bucket_focus"
+
+
+def test_weather_brain_syncs_cleared_source_with_decision_trust(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        conf=[confidence_row(core_confidence="core_blocked_late", core_confidence_score=5)],
+        heat=[heat_row(heating_path="peak_locked")],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-04",
+                "action": "collect_clean_samples",
+                "source_status": "source_clean_sample_collection",
+                "surface_status": "surface_ok",
+            }
+        ],
+        clearance=[{"icao": "ZGSZ", "clearance_verdict": "clear_to_watch"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_clearance_verdict"] == "clear_to_watch"
+    assert row["source_trust"] == "late_context_only"
+    assert row["brain_verdict"] == "brain_late_context"

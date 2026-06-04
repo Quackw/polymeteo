@@ -33,6 +33,7 @@ TRUTH_AUDIT_JSON = ANALYSIS_DIR / "weather_brain_truth_audit.json"
 BUCKET_LADDER_HEALTH_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
 WEATHER_IMPACT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
 HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
+SOURCE_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_gap_repair_board.md"
@@ -162,6 +163,7 @@ def classify(
     ladder: Mapping[str, Any],
     weather: Mapping[str, Any],
     heat: Mapping[str, Any],
+    clearance: Mapping[str, Any] | None = None,
 ) -> tuple[str, str, list[str], list[str], str, int]:
     gaps: list[str] = []
     repairs: list[str] = []
@@ -174,6 +176,10 @@ def classify(
         "brain_uncertain",
     }
     source_trust = str(brain.get("source_trust") or "")
+    clearance_verdict = str((clearance or {}).get("clearance_verdict") or "")
+    source_cleared = clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+    if source_trust == "source_repair_required" and source_cleared:
+        source_trust = "source_clearance_synced"
     bucket_risk = str(brain.get("bucket_risk") or "")
     audit_verdict = str(truth.get("audit_verdict") or "")
     ladder_action = str(ladder.get("action") or "")
@@ -185,7 +191,7 @@ def classify(
     gap_to_runner = runner_gap(brain)
     late_or_spent = brain_verdict == "brain_late_context" or heating_path == "peak_locked" or source_trust == "late_context_only"
 
-    if source_trust == "source_repair_required" or brain_verdict == "brain_blocked_source":
+    if source_trust == "source_repair_required" or (brain_verdict == "brain_blocked_source" and not source_cleared):
         source_priority = "P1" if late_or_spent else "P0"
         add_gap(
             gaps,
@@ -332,6 +338,7 @@ def build_payload(
     bucket_ladder_health_json: Path = BUCKET_LADDER_HEALTH_JSON,
     weather_impact_json: Path = WEATHER_IMPACT_JSON,
     heating_path_json: Path = HEATING_PATH_JSON,
+    source_clearance_json: Path = SOURCE_CLEARANCE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     brain_rows = rows(read_json(brain_json))
@@ -341,6 +348,7 @@ def build_payload(
     ladder_date_map = ladder_by_icao_date(ladder_payload)
     weather_by_icao = by_icao(read_json(weather_impact_json))
     heat_by_icao = by_icao(read_json(heating_path_json))
+    clearance_by_icao = by_icao(read_json(source_clearance_json))
 
     out_rows: list[dict[str, Any]] = []
     for brain in brain_rows:
@@ -352,12 +360,14 @@ def build_payload(
         ladder = select_ladder_row(icao=icao, local_date=local_date, ladder_map=ladder_map, ladder_date_map=ladder_date_map)
         weather = weather_by_icao.get(icao, {})
         heat = heat_by_icao.get(icao, {})
+        clearance = clearance_by_icao.get(icao, {})
         priority, primary_repair, gaps, repairs, source_trust, score = classify(
             brain=brain,
             truth=truth,
             ladder=ladder,
             weather=weather,
             heat=heat,
+            clearance=clearance,
         )
         out_rows.append(
             {
@@ -374,6 +384,7 @@ def build_payload(
                 "confidence": brain.get("confidence"),
                 "heating_path": brain.get("heating_path"),
                 "source_trust": source_trust,
+                "source_clearance_verdict": clearance.get("clearance_verdict"),
                 "bucket_risk": brain.get("bucket_risk"),
                 "truth_audit_verdict": truth.get("audit_verdict"),
                 "truth_bucket": truth.get("truth_bucket"),
@@ -433,6 +444,7 @@ def build_payload(
             "bucket_ladder_health_json": str(bucket_ladder_health_json),
             "weather_impact_json": str(weather_impact_json),
             "heating_path_json": str(heating_path_json),
+            "source_clearance_json": str(source_clearance_json),
         },
     }
 
@@ -483,6 +495,7 @@ CSV_FIELDS = [
     "confidence",
     "heating_path",
     "source_trust",
+    "source_clearance_verdict",
     "bucket_risk",
     "truth_audit_verdict",
     "truth_bucket",

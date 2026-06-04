@@ -96,7 +96,13 @@ def build(tmp_path: Path) -> dict:
         ladder,
         {
             "rows": [
-                {"icao": "KLAX", "local_date": "2026-06-04", "action": "repair_partial_quote_coverage", "quote_status": "quote_partial"},
+                {
+                    "icao": "KLAX",
+                    "local_date": "2026-06-04",
+                    "action": "repair_partial_quote_coverage",
+                    "quote_status": "quote_partial",
+                    "missing_quote_buckets": [73],
+                },
                 {"icao": "FACT", "local_date": "2026-06-04", "action": "collect_clean_samples", "quote_status": "quote_ok", "source_status": "source_clean_sample_collection"},
             ]
         },
@@ -157,6 +163,7 @@ def test_active_p0_drilldown_classifies_klax_and_fact(tmp_path: Path) -> None:
 
     assert payload["summary"]["active_p0_icaos"] == ["KLAX", "FACT"] or set(payload["summary"]["active_p0_icaos"]) == {"KLAX", "FACT"}
     assert by_icao["KLAX"]["diagnostic_lane"] == "bucket_vision_gap"
+    assert by_icao["KLAX"]["next_repair"] == "repair_primary_quote_coverage"
     assert "глаза" in by_icao["KLAX"]["head_impact"]
     assert by_icao["FACT"]["diagnostic_lane"] == "source_blocks_brain"
     assert "источник" in by_icao["FACT"]["head_impact"]
@@ -202,3 +209,39 @@ def test_active_p0_drilldown_uses_source_clearance_as_registered_repair(tmp_path
     assert fact["source_repair_registered"] is True
     assert fact["source_clearance_verdict"] == "clear_to_watch"
     assert fact["next_repair"] == "sync_brain_source_trust_with_clearance_review"
+
+
+def test_active_p0_drilldown_prioritizes_hold_repair_source_block(tmp_path: Path) -> None:
+    build(tmp_path)
+    source_clearance = tmp_path / "source_clearance.json"
+    write_json(
+        source_clearance,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "clearance_verdict": "hold_repair",
+                    "repair_status": "still_blocked",
+                }
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        brain_json=tmp_path / "brain.json",
+        gap_json=tmp_path / "gap.json",
+        full_json=tmp_path / "full.json",
+        ladder_json=tmp_path / "ladder.json",
+        weather_json=tmp_path / "weather.json",
+        heating_json=tmp_path / "heating.json",
+        probability_json=tmp_path / "probability.json",
+        core_json=tmp_path / "core.json",
+        source_worklist_json=tmp_path / "source_worklist.json",
+        source_progress_json=tmp_path / "source_progress.json",
+        source_clearance_json=source_clearance,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+    fact = {row["icao"]: row for row in payload["rows"]}["FACT"]
+
+    assert fact["source_clearance_verdict"] == "hold_repair"
+    assert fact["next_repair"] == "repair_or_clear_source_before_model_judgment"

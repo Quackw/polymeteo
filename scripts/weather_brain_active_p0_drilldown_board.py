@@ -168,7 +168,7 @@ def choose_next_repair(lane: str, repairs: list[str]) -> str:
                 return repair
     if lane == "bucket_vision_gap":
         for repair in repairs:
-            if "bucket" in repair or "quote" in repair or "ladder" in repair:
+            if "primary_quote" in repair or "quote" in repair or "bucket" in repair or "ladder" in repair:
                 return repair
     if lane == "weather_reasoning_conflict":
         for repair in repairs:
@@ -239,11 +239,24 @@ def build_payload(
         lane = choose_lane(issues, gaps)
         severity = str(full.get("severity") or gap.get("priority") or "")
         repairs = listify(full.get("repair_actions")) or listify(gap.get("repair_actions"))
+        missing_quote_buckets = ladder.get("missing_quote_buckets") if isinstance(ladder.get("missing_quote_buckets"), list) else []
+        primary_bucket = brain.get("primary_bucket")
+        if lane == "bucket_vision_gap" and missing_quote_buckets:
+            quote_repair = (
+                "repair_primary_quote_coverage"
+                if primary_bucket in missing_quote_buckets
+                else "repair_neighbor_quote_coverage"
+            )
+            repairs = [quote_repair] + [repair for repair in repairs if repair != quote_repair]
         clearance_verdict = str(clearance.get("clearance_verdict") or "")
         source_repair_registered = bool(source_worklist or source_progress or clearance)
         source_cleared = clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
         if lane == "source_blocks_brain" and not source_repair_registered:
             repairs = ["register_active_source_block_in_source_repair_worklist"] + repairs
+        if lane == "source_blocks_brain" and clearance_verdict == "hold_repair":
+            repairs = ["repair_or_clear_source_before_model_judgment"] + [
+                repair for repair in repairs if repair != "repair_or_clear_source_before_model_judgment"
+            ]
         if lane == "source_blocks_brain" and source_cleared:
             repairs = ["sync_brain_source_trust_with_clearance_review"] + [
                 repair for repair in repairs if repair != "register_active_source_block_in_source_repair_worklist"
@@ -279,7 +292,7 @@ def build_payload(
                 "ladder_action": ladder.get("action"),
                 "quote_status": ladder.get("quote_status"),
                 "surface_status": ladder.get("surface_status"),
-                "missing_quote_buckets": ladder.get("missing_quote_buckets"),
+                "missing_quote_buckets": missing_quote_buckets,
                 "probability_summary": brain.get("probability_summary") or probability.get("probability_summary"),
                 "coverage_issues": issues,
                 "brain_gaps": gaps,
