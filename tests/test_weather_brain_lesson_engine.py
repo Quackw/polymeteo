@@ -1,0 +1,161 @@
+import json
+from pathlib import Path
+
+from scripts import weather_brain_lesson_engine as engine
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def truth_row(icao: str = "ZGSZ", **overrides: object) -> dict:
+    row = {
+        "icao": icao,
+        "city": "Shenzhen",
+        "local_date": "2026-06-04",
+        "audit_verdict": "exact_hit",
+        "brain_verdict": "brain_primary_bucket_focus",
+        "primary_bucket": 34,
+        "runner_up_buckets": [{"bucket": 33, "probability": 0.21}],
+        "truth_bucket": 34,
+        "bucket_error": 0,
+        "confidence": 86,
+        "heating_path": "accelerating",
+        "source_trust": "high_weather_trust",
+        "bucket_risk": "focused_bucket_risk",
+        "why_this_bucket": "temperature/heating supports 34C",
+    }
+    row.update(overrides)
+    return row
+
+
+def build(
+    tmp_path: Path,
+    *,
+    truth_rows: list[dict],
+    gap_rows: list[dict] | None = None,
+    weather_rows: list[dict] | None = None,
+    heat_rows: list[dict] | None = None,
+) -> dict:
+    truth = tmp_path / "truth.json"
+    gap = tmp_path / "gap.json"
+    weather = tmp_path / "weather.json"
+    heat = tmp_path / "heat.json"
+    write_json(truth, {"rows": truth_rows})
+    write_json(gap, {"rows": gap_rows or []})
+    write_json(weather, {"rows": weather_rows or []})
+    write_json(heat, {"rows": heat_rows or []})
+    return engine.build_payload(
+        truth_audit_json=truth,
+        gap_repair_json=gap,
+        weather_impact_json=weather,
+        heating_path_json=heat,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+
+def test_lesson_engine_reinforces_exact_weather_reasoning(tmp_path: Path) -> None:
+    payload = build(tmp_path, truth_rows=[truth_row()])
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert row["lesson_type"] == "reinforce_primary_bucket_reasoning"
+    assert row["diagnosis_layer"] == "reinforce_weather_reasoning"
+    assert row["core_law"] == "temperature=heating_path=time_of_day"
+    assert row["model_quality_only"] is True
+    assert row["market_inputs_used"] is False
+
+
+def test_lesson_engine_promotes_runner_up_when_truth_was_runner(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                audit_verdict="runner_up_hit",
+                primary_bucket=34,
+                runner_up_buckets=[{"bucket": 33, "probability": 0.31}],
+                truth_bucket=33,
+                bucket_error=1,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["lesson_type"] == "promote_runner_up_hypothesis"
+    assert row["repair_action"] == "tighten_primary_vs_runner_up_weather_separation"
+    assert "runner-up" in row["brain_rule"]
+
+
+def test_lesson_engine_prioritizes_time_heating_bucket_alignment(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "WSSS",
+                audit_verdict="wrong_bucket",
+                primary_bucket=33,
+                truth_bucket=34,
+                bucket_error=-1,
+                heating_path="accelerating",
+                confidence=78,
+            )
+        ],
+        heat_rows=[
+            {
+                "icao": "WSSS",
+                "local_date": "2026-06-04",
+                "heating_path": "accelerating",
+                "current_temp_c": 32,
+                "day_max_c": 34,
+                "warm_rate_60m_c_h": 1.2,
+                "hours_to_peak": None,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P0"
+    assert row["lesson_type"] == "repair_time_heating_bucket_alignment"
+    assert row["diagnosis_layer"] == "time_heating_bucket_alignment"
+    assert row["repair_action"] == "add_or_tighten_time_heating_bucket_gate"
+    assert "time-of-day heating" in row["brain_rule"]
+
+
+def test_lesson_engine_does_not_train_from_context_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "RPLL",
+                audit_verdict="context_only_not_claimed",
+                brain_verdict="brain_blocked_source",
+                source_trust="source_repair_required",
+                primary_bucket=35,
+                truth_bucket=33,
+                bucket_error=2,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["diagnosis_layer"] == "source_trust"
+    assert row["lesson_type"] == "repair_source_before_bucket_lesson"
+    assert "until source/runtime trust is repaired" in row["brain_rule"]
+
+
+def test_lesson_engine_summarizes_pattern_rules(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row("ZGSZ"),
+            truth_row("WSSS", audit_verdict="runner_up_hit", primary_bucket=33, truth_bucket=34, bucket_error=-1),
+        ],
+    )
+
+    assert payload["summary"]["rows"] == 2
+    assert payload["summary"]["by_lesson_type"]["reinforce_primary_bucket_reasoning"] == 1
+    assert payload["summary"]["by_lesson_type"]["promote_runner_up_hypothesis"] == 1
+    assert payload["by_pattern"]

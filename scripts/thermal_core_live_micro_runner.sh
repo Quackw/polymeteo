@@ -239,6 +239,7 @@ while true; do
     run_py scripts/weather_brain_gap_repair_board.py
     run_py scripts/weather_brain_full_coverage_audit.py
     run_py scripts/weather_brain_active_p0_drilldown_board.py
+    run_py scripts/weather_brain_lesson_engine.py
     run_py scripts/probability_calibration_board.py
     run_py scripts/core_vs_market_board.py
     run_py scripts/forward_core_evidence_board.py
