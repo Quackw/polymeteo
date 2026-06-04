@@ -34,6 +34,7 @@ CORE_CONFIDENCE_JSON = ANALYSIS_DIR / "core_confidence_board.json"
 BUCKET_PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
 BUCKET_LADDER_HEALTH_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
 SOURCE_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
+RULEBOOK_JSON = ANALYSIS_DIR / "weather_brain_rulebook.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_decision_board.md"
@@ -65,6 +66,16 @@ def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
         icao = str(row.get("icao") or "").strip().upper()
         if icao:
             out[icao] = row
+    return out
+
+
+def rulebook_by_icao(payload: Mapping[str, Any]) -> dict[str, list[Mapping[str, Any]]]:
+    out: dict[str, list[Mapping[str, Any]]] = {}
+    for row in rows(payload):
+        for icao_raw in listify(row.get("affected_icaos")):
+            icao = str(icao_raw).strip().upper()
+            if icao:
+                out.setdefault(icao, []).append(row)
     return out
 
 
@@ -150,6 +161,64 @@ def probability_map(row: Mapping[str, Any]) -> dict[int, float]:
 def top_buckets(probabilities: Mapping[int, float], limit: int = 3) -> list[dict[str, Any]]:
     items = sorted(probabilities.items(), key=lambda item: (-item[1], item[0]))[:limit]
     return [{"bucket": bucket, "probability": round(prob, 6)} for bucket, prob in items]
+
+
+def bucket_int(value: Any) -> int | None:
+    parsed = safe_float(value)
+    return int(round(parsed)) if parsed is not None else None
+
+
+def apply_rulebook_memory(
+    *,
+    icao: str,
+    primary: int | None,
+    runners: Sequence[Mapping[str, Any]],
+    rules: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    out_runners = [dict(item) for item in runners]
+    existing = {bucket_int(item.get("bucket")) for item in out_runners}
+    if primary is not None:
+        existing.add(primary)
+
+    applied_rules: list[str] = []
+    focus_buckets: list[int] = []
+    lanes: list[str] = []
+    notes: list[str] = []
+
+    for rule in rules:
+        if rule.get("rule_type") != "city_weather_brain_rule":
+            continue
+        rule_id = str(rule.get("rule_id") or "")
+        focus = bucket_int(rule.get("focus_bucket"))
+        lane = str(rule.get("source_lesson_lane") or "")
+        if rule_id:
+            applied_rules.append(rule_id)
+        if lane:
+            lanes.append(lane)
+        if focus is None:
+            continue
+        if focus not in focus_buckets:
+            focus_buckets.append(focus)
+        if focus not in existing:
+            out_runners.append(
+                {
+                    "bucket": focus,
+                    "probability": None,
+                    "source": "weather_brain_rulebook",
+                    "rule_id": rule_id,
+                    "lesson_lane": lane,
+                }
+            )
+            existing.add(focus)
+            notes.append(f"rulebook_kept_{focus}_visible")
+
+    return out_runners[:5], {
+        "rulebook_applied": bool(applied_rules),
+        "applicable_rule_ids": applied_rules,
+        "rulebook_focus_buckets": focus_buckets,
+        "rulebook_city_lanes": sorted(set(lanes)),
+        "rulebook_adjustment_notes": notes,
+    }
 
 
 def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladder: Mapping[str, Any], clearance: Mapping[str, Any] | None = None) -> str:
@@ -285,6 +354,13 @@ def mind_changers(trust: str, risk: str, heat: Mapping[str, Any], weather: Mappi
     return changes or ["new temperature trace changes primary bucket"]
 
 
+def add_rulebook_mind_changers(changes: Sequence[str], rulebook_context: Mapping[str, Any]) -> list[str]:
+    out = list(changes)
+    if rulebook_context.get("rulebook_applied"):
+        out.append("city rulebook memory no longer matches live heating path")
+    return out
+
+
 def build_payload(
     *,
     temperature_core_json: Path = TEMPERATURE_CORE_JSON,
@@ -294,6 +370,7 @@ def build_payload(
     bucket_probability_json: Path = BUCKET_PROBABILITY_JSON,
     bucket_ladder_health_json: Path = BUCKET_LADDER_HEALTH_JSON,
     source_clearance_json: Path = SOURCE_CLEARANCE_JSON,
+    rulebook_json: Path = RULEBOOK_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     temp_map = by_icao(read_json(temperature_core_json))
@@ -305,6 +382,7 @@ def build_payload(
     ladder_map = ladder_by_icao(ladder_payload)
     ladder_date_map = ladder_by_icao_date(ladder_payload)
     clearance_map = by_icao(read_json(source_clearance_json))
+    rulebook_map = rulebook_by_icao(read_json(rulebook_json))
     all_icaos = sorted(set(temp_map) | set(probability_map_by_icao) | set(confidence_map))
 
     out_rows: list[dict[str, Any]] = []
@@ -321,6 +399,12 @@ def build_payload(
         primary = int(round(safe_float(probability.get("best_bucket")))) if safe_float(probability.get("best_bucket")) is not None else None
         ranked = top_buckets(probs, limit=4)
         runners = [item for item in ranked if item.get("bucket") != primary][:3]
+        runners, rulebook_context = apply_rulebook_memory(
+            icao=icao,
+            primary=primary,
+            runners=runners,
+            rules=rulebook_map.get(icao, []),
+        )
         trust = trust_label(confidence, weather, ladder, clearance)
         risk, risk_notes = bucket_risk(primary, runners, probability, heat, weather)
         score = confidence_score(confidence, probability, trust, risk)
@@ -348,7 +432,11 @@ def build_payload(
                     confidence=confidence,
                     risk_notes=risk_notes,
                 ),
-                "what_would_change_my_mind": mind_changers(trust, risk, heat, weather, probability),
+                "what_would_change_my_mind": add_rulebook_mind_changers(
+                    mind_changers(trust, risk, heat, weather, probability),
+                    rulebook_context,
+                ),
+                **rulebook_context,
                 "probability_method": probability.get("probability_method"),
                 "probability_summary": probability.get("probability_summary"),
                 "best_probability": probability.get("best_probability"),
@@ -418,6 +506,7 @@ def build_payload(
             "bucket_probability_json": str(bucket_probability_json),
             "bucket_ladder_health_json": str(bucket_ladder_health_json),
             "source_clearance_json": str(source_clearance_json),
+            "rulebook_json": str(rulebook_json),
         },
     }
 
@@ -474,6 +563,11 @@ CSV_FIELDS = [
     "bucket_risk_notes",
     "why_this_bucket",
     "what_would_change_my_mind",
+    "rulebook_applied",
+    "applicable_rule_ids",
+    "rulebook_focus_buckets",
+    "rulebook_city_lanes",
+    "rulebook_adjustment_notes",
     "probability_method",
     "probability_summary",
     "best_probability",
@@ -497,6 +591,10 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
             flat["runner_up_buckets"] = json.dumps(row.get("runner_up_buckets") or [], ensure_ascii=False)
             flat["bucket_risk_notes"] = ";".join(str(item) for item in row.get("bucket_risk_notes") or [])
             flat["what_would_change_my_mind"] = ";".join(str(item) for item in row.get("what_would_change_my_mind") or [])
+            flat["applicable_rule_ids"] = ";".join(str(item) for item in row.get("applicable_rule_ids") or [])
+            flat["rulebook_focus_buckets"] = ";".join(str(item) for item in row.get("rulebook_focus_buckets") or [])
+            flat["rulebook_city_lanes"] = ";".join(str(item) for item in row.get("rulebook_city_lanes") or [])
+            flat["rulebook_adjustment_notes"] = ";".join(str(item) for item in row.get("rulebook_adjustment_notes") or [])
             writer.writerow(flat)
 
 

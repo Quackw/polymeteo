@@ -150,6 +150,34 @@ def runner_gap(row: Mapping[str, Any]) -> float | None:
     return None if runner is None else round(best - runner, 6)
 
 
+def bucket_int(value: Any) -> int | None:
+    parsed = safe_float(value)
+    return int(round(parsed)) if parsed is not None else None
+
+
+def visible_buckets(row: Mapping[str, Any]) -> set[int]:
+    out: set[int] = set()
+    primary = bucket_int(row.get("primary_bucket"))
+    if primary is not None:
+        out.add(primary)
+    runners = row.get("runner_up_buckets")
+    if isinstance(runners, list):
+        for runner in runners:
+            if not isinstance(runner, Mapping):
+                continue
+            bucket = bucket_int(runner.get("bucket"))
+            if bucket is not None:
+                out.add(bucket)
+    return out
+
+
+def market_gap_visible_in_brain(brain: Mapping[str, Any], ladder: Mapping[str, Any]) -> bool:
+    gap_buckets = {bucket for item in listify(ladder.get("market_gap_buckets")) if (bucket := bucket_int(item)) is not None}
+    if not gap_buckets:
+        return False
+    return gap_buckets.issubset(visible_buckets(brain))
+
+
 def add_gap(gaps: list[str], repairs: list[str], priorities: list[str], *, gap: str, repair: str, priority: str) -> None:
     gaps.append(gap)
     repairs.append(repair)
@@ -208,7 +236,7 @@ def classify(
         "verify_quote_coverage",
     }:
         if ladder_action == "repair_market_bucket_coverage":
-            vision_priority = "P0"
+            vision_priority = "P2" if market_gap_visible_in_brain(brain, ladder) else "P0"
         elif late_or_spent:
             vision_priority = "P2"
         elif ladder_action == "verify_quote_coverage":

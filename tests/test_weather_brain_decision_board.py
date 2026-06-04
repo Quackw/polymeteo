@@ -53,7 +53,7 @@ def probability_row(icao: str = "ZGSZ", **overrides: object) -> dict:
     return row
 
 
-def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob=None, ladder=None, clearance=None) -> dict:
+def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob=None, ladder=None, clearance=None, rulebook=None) -> dict:
     temp_p = tmp_path / "temp.json"
     heat_p = tmp_path / "heat.json"
     weather_p = tmp_path / "weather.json"
@@ -61,6 +61,7 @@ def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob
     prob_p = tmp_path / "prob.json"
     ladder_p = tmp_path / "ladder.json"
     clearance_p = tmp_path / "clearance.json"
+    rulebook_p = tmp_path / "rulebook.json"
     write_json(temp_p, {"rows": temp or [temp_row()]})
     write_json(heat_p, {"rows": heat or [heat_row()]})
     write_json(weather_p, {"rows": weather or [weather_row()]})
@@ -68,6 +69,7 @@ def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob
     write_json(prob_p, {"rows": prob or [probability_row()]})
     write_json(ladder_p, {"rows": ladder or []})
     write_json(clearance_p, {"rows": clearance or []})
+    write_json(rulebook_p, {"rows": rulebook or []})
     return brain.build_payload(
         temperature_core_json=temp_p,
         heating_path_json=heat_p,
@@ -76,6 +78,7 @@ def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob
         bucket_probability_json=prob_p,
         bucket_ladder_health_json=ladder_p,
         source_clearance_json=clearance_p,
+        rulebook_json=rulebook_p,
         generated_at_utc="2026-06-04T00:00:00+00:00",
     )
 
@@ -252,3 +255,39 @@ def test_weather_brain_syncs_cleared_source_with_decision_trust(tmp_path: Path) 
     assert row["source_clearance_verdict"] == "clear_to_watch"
     assert row["source_trust"] == "late_context_only"
     assert row["brain_verdict"] == "brain_late_context"
+
+
+def test_weather_brain_applies_city_rulebook_memory_to_runner_hypothesis(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[temp_row("ZUUU", city="Chengdu")],
+        heat=[heat_row("ZUUU", heating_path="accelerating")],
+        weather=[weather_row("ZUUU")],
+        conf=[confidence_row("ZUUU")],
+        prob=[
+            probability_row(
+                "ZUUU",
+                best_bucket=31,
+                best_probability=0.41,
+                probabilities={"30": 0.25, "31": 0.41, "33": 0.20},
+            )
+        ],
+        rulebook=[
+            {
+                "rule_id": "city_zuuu_time_heating_early_detection",
+                "rule_type": "city_weather_brain_rule",
+                "affected_icaos": ["ZUUU"],
+                "source_lesson_lane": "time_heating_early_detection",
+                "focus_bucket": 32,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["rulebook_applied"] is True
+    assert row["applicable_rule_ids"] == ["city_zuuu_time_heating_early_detection"]
+    assert row["rulebook_focus_buckets"] == [32]
+    assert any(item["bucket"] == 32 and item["source"] == "weather_brain_rulebook" for item in row["runner_up_buckets"])
+    assert "city rulebook memory no longer matches live heating path" in row["what_would_change_my_mind"]
+    assert row["market_inputs_used"] is False
+    assert row["orders_sent"] == 0
