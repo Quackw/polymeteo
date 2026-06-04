@@ -83,6 +83,32 @@ def ladder_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return {icao: max(candidates, key=score) for icao, candidates in grouped.items()}
 
 
+def ladder_by_icao_date(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
+    out: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        local_date = str(row.get("local_date") or "")
+        if icao and local_date:
+            out[(icao, local_date)] = row
+    return out
+
+
+def select_ladder_row(
+    *,
+    icao: str,
+    local_date: str,
+    ladder_map: Mapping[str, Mapping[str, Any]],
+    ladder_date_map: Mapping[tuple[str, str], Mapping[str, Any]],
+) -> Mapping[str, Any]:
+    if local_date and (icao, local_date) in ladder_date_map:
+        return ladder_date_map[(icao, local_date)]
+    fallback = ladder_map.get(icao, {})
+    fallback_date = str(fallback.get("local_date") or "")
+    if local_date and fallback_date and fallback_date != local_date:
+        return {}
+    return fallback
+
+
 def latest_truth_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     out: dict[str, Mapping[str, Any]] = {}
     for row in rows(payload):
@@ -300,7 +326,9 @@ def build_payload(
 ) -> dict[str, Any]:
     brain_rows = rows(read_json(brain_json))
     truth_by_icao = latest_truth_by_icao(read_json(truth_audit_json))
-    ladder_map = ladder_by_icao(read_json(bucket_ladder_health_json))
+    ladder_payload = read_json(bucket_ladder_health_json)
+    ladder_map = ladder_by_icao(ladder_payload)
+    ladder_date_map = ladder_by_icao_date(ladder_payload)
     weather_by_icao = by_icao(read_json(weather_impact_json))
     heat_by_icao = by_icao(read_json(heating_path_json))
 
@@ -310,7 +338,8 @@ def build_payload(
         if not icao:
             continue
         truth = truth_by_icao.get(icao, {})
-        ladder = ladder_map.get(icao, {})
+        local_date = str(brain.get("local_date") or "")
+        ladder = select_ladder_row(icao=icao, local_date=local_date, ladder_map=ladder_map, ladder_date_map=ladder_date_map)
         weather = weather_by_icao.get(icao, {})
         heat = heat_by_icao.get(icao, {})
         priority, primary_repair, gaps, repairs, source_trust, score = classify(

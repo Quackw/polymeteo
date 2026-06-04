@@ -247,3 +247,29 @@ def test_gap_repair_spent_source_block_is_p1_not_p0(tmp_path: Path) -> None:
     row = payload["rows"][0]
     assert row["priority"] == "P1"
     assert "source_blocks_brain" in row["brain_gaps"]
+
+
+def test_gap_repair_does_not_use_stale_ladder_row_for_current_brain(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "EGLC",
+                local_date="2026-06-04",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+            )
+        ],
+        ladder_rows=[
+            {
+                "icao": "EGLC",
+                "local_date": "2026-06-03",
+                "surface_status": "surface_ok",
+                "action": "repair_market_bucket_coverage",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert "bucket_vision_incomplete" not in row["brain_gaps"]

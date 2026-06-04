@@ -119,3 +119,22 @@ def test_full_audit_flags_primary_not_top_probability(tmp_path: Path) -> None:
     row = payload["rows"][0]
     assert "primary_not_top_probability" in row["coverage_issues"]
     assert "rebuild_brain_probability_surface_without_double_normalization" in row["repair_actions"]
+
+
+def test_full_audit_flags_stale_ladder_context(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[brain_row("EGLC", local_date="2026-06-04")],
+        ladder_rows=[
+            {
+                "icao": "EGLC",
+                "local_date": "2026-06-03",
+                "action": "repair_market_bucket_coverage",
+            }
+        ],
+        heat_rows=[{"icao": "EGLC", "heating_path": "accelerating", "local_date": "2026-06-04"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["severity"] == "P1"
+    assert "stale_ladder_context_mixed_into_current_brain" in row["coverage_issues"]

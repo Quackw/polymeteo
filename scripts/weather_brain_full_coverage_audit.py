@@ -144,12 +144,17 @@ def classify_row(
     repair_priority = str(repair.get("priority") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict") or "")
     bucket_risk = str(brain.get("bucket_risk") or repair.get("bucket_risk") or "")
+    brain_date = str(brain.get("local_date") or repair.get("local_date") or "")
+    ladder_date = str(ladder.get("local_date") or "")
+    stale_ladder = bool(brain_date and ladder_date and brain_date != ladder_date)
     gap = runner_gap(brain)
     primary_issue = primary_probability_issue(brain)
-    active = brain_verdict in ACTIVE_VERDICTS and heating_path != "peak_locked" and source_trust != "late_context_only"
+    active = brain_verdict in ACTIVE_VERDICTS and heating_path != "peak_locked" and source_trust != "late_context_only" and not stale_ladder
 
     if primary_issue:
         add_issue(issues, repairs, primary_issue, "rebuild_brain_probability_surface_without_double_normalization")
+    if stale_ladder:
+        add_issue(issues, repairs, "stale_ladder_context_mixed_into_current_brain", "join_ladder_by_city_and_local_date_before_scoring")
     if ladder_action == "backfill_market_bucket_coverage_lesson":
         add_issue(issues, repairs, "historical_lesson_selected_as_current_context", "prefer_current_ladder_row_before_brain_scoring")
     if active and ladder_action in {"repair_quote_coverage", "repair_partial_quote_coverage", "repair_market_bucket_coverage"}:

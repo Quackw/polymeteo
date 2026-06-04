@@ -200,3 +200,29 @@ def test_weather_brain_does_not_renormalize_window_probabilities(tmp_path: Path)
     assert row["primary_bucket"] == 25
     assert row["runner_up_buckets"][0]["bucket"] == 26
     assert row["runner_up_buckets"][0]["probability"] == 0.216451
+
+
+def test_weather_brain_uses_ladder_row_matching_local_date(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        prob=[probability_row(local_date="2026-06-04")],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-03",
+                "action": "repair_market_bucket_coverage",
+                "surface_status": "surface_ok",
+            },
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-04",
+                "action": "watch_ok",
+                "surface_status": "surface_ok",
+                "source_status": "source_ok",
+            },
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_trust"] == "high_weather_trust"
+    assert row["brain_verdict"] == "brain_primary_bucket_focus"

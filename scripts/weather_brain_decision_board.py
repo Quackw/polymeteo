@@ -83,6 +83,32 @@ def ladder_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return {icao: max(candidates, key=score) for icao, candidates in grouped.items()}
 
 
+def ladder_by_icao_date(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
+    out: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        local_date = str(row.get("local_date") or "")
+        if icao and local_date:
+            out[(icao, local_date)] = row
+    return out
+
+
+def select_ladder_row(
+    *,
+    icao: str,
+    local_date: str,
+    ladder_map: Mapping[str, Mapping[str, Any]],
+    ladder_date_map: Mapping[tuple[str, str], Mapping[str, Any]],
+) -> Mapping[str, Any]:
+    if local_date and (icao, local_date) in ladder_date_map:
+        return ladder_date_map[(icao, local_date)]
+    fallback = ladder_map.get(icao, {})
+    fallback_date = str(fallback.get("local_date") or "")
+    if local_date and fallback_date and fallback_date != local_date:
+        return {}
+    return fallback
+
+
 def safe_float(value: Any, default: float | None = None) -> float | None:
     if value in (None, "", "—", "n/a"):
         return default
@@ -271,7 +297,9 @@ def build_payload(
     weather_map = by_icao(read_json(weather_impact_json))
     confidence_map = by_icao(read_json(core_confidence_json))
     probability_map_by_icao = by_icao(read_json(bucket_probability_json))
-    ladder_map = ladder_by_icao(read_json(bucket_ladder_health_json))
+    ladder_payload = read_json(bucket_ladder_health_json)
+    ladder_map = ladder_by_icao(ladder_payload)
+    ladder_date_map = ladder_by_icao_date(ladder_payload)
     all_icaos = sorted(set(temp_map) | set(probability_map_by_icao) | set(confidence_map))
 
     out_rows: list[dict[str, Any]] = []
@@ -281,7 +309,8 @@ def build_payload(
         weather = weather_map.get(icao, {})
         confidence = confidence_map.get(icao, {})
         probability = probability_map_by_icao.get(icao, {})
-        ladder = ladder_map.get(icao, {})
+        local_date = str(probability.get("local_date") or temp.get("local_date") or heat.get("local_date") or "")
+        ladder = select_ladder_row(icao=icao, local_date=local_date, ladder_map=ladder_map, ladder_date_map=ladder_date_map)
         probs = probability_map(probability)
         primary = int(round(safe_float(probability.get("best_bucket")))) if safe_float(probability.get("best_bucket")) is not None else None
         ranked = top_buckets(probs, limit=4)
