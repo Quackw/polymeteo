@@ -90,6 +90,69 @@ def test_weather_variables_warn_against_bucket_chase(tmp_path: Path) -> None:
     assert row["precip_signal"] == "precip_heating_block"
 
 
+def test_single_cloud_cap_does_not_veto_fast_accelerating_path(tmp_path: Path) -> None:
+    temp = tmp_path / "temperature.json"
+    heat = tmp_path / "heat.json"
+    day = tmp_path / "day.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "KORD",
+                    city="Chicago",
+                    current_temp_c=21.0,
+                    warm_rate_60m_c_h=2.89,
+                    hours_to_peak=5.9,
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("KORD", heating_path="accelerating")]})
+    write_json(
+        day,
+        {
+            "KORD": {
+                "last_good_metar_raw": "KORD 041300Z 22005KT 10SM BKN025 21/10 A2992",
+                "last_source_qc_info": {"metar_age_min": 3, "freshness_score": 0.87},
+            }
+        },
+    )
+
+    payload = wvib.build_payload(temperature_core_json=temp, heating_path_json=heat, day_state_json=day)
+
+    row = payload["rows"][0]
+    assert row["weather_impact_score"] == -1.0
+    assert row["cloud_signal"] == "cloud_suppression"
+    assert row["moisture_signal"] == "neutral_moisture"
+    assert row["precip_signal"] == "no_precip_signal"
+    assert row["weather_trust_verdict"] == "weather_context_watch"
+
+
+def test_cloud_plus_humid_air_still_warns_against_bucket_chase(tmp_path: Path) -> None:
+    temp = tmp_path / "temperature.json"
+    heat = tmp_path / "heat.json"
+    day = tmp_path / "day.json"
+    write_json(temp, {"rows": [temp_row("KMIA", city="Miami", current_temp_c=26.0, warm_rate_60m_c_h=2.6, hours_to_peak=5.6)]})
+    write_json(heat, {"rows": [heat_row("KMIA", heating_path="accelerating")]})
+    write_json(
+        day,
+        {
+            "KMIA": {
+                "last_good_metar_raw": "KMIA 041300Z 07009KT 10SM FEW020 FEW040 OVC080 26/22 A3001",
+                "last_source_qc_info": {"metar_age_min": 49, "freshness_score": 0.44},
+            }
+        },
+    )
+
+    payload = wvib.build_payload(temperature_core_json=temp, heating_path_json=heat, day_state_json=day)
+
+    row = payload["rows"][0]
+    assert row["cloud_signal"] == "cloud_suppression"
+    assert row["moisture_signal"] == "humid_heating_suppression"
+    assert row["weather_trust_verdict"] == "weather_warns_against_bucket_chase"
+
+
 def test_weather_variables_report_missing_inputs(tmp_path: Path) -> None:
     temp = tmp_path / "temperature.json"
     heat = tmp_path / "heat.json"

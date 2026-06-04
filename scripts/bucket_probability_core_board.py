@@ -148,8 +148,13 @@ def adjust_for_core(probabilities: dict[int, float], temp: Mapping[str, Any], he
         previous_value = current - 1
         if heating_path == "peak_locked":
             adjusted[previous_value] = max(adjusted.get(previous_value, 0.0), peak_mass * 0.35)
-        adjusted[current] = max(adjusted.get(current, 0.0), peak_mass * 1.25)
-        adjusted[next_value] = max(adjusted.get(next_value, 0.0), peak_mass * 0.68)
+        current_floor = 1.65 if heating_path == "peak_locked" else 1.25
+        next_floor = 0.55 if heating_path == "peak_locked" else 0.68
+        adjusted[current] = max(adjusted.get(current, 0.0), peak_mass * current_floor)
+        adjusted[next_value] = min(
+            max(adjusted.get(next_value, 0.0), peak_mass * next_floor),
+            peak_mass * next_floor,
+        )
         if heating_path == "peak_locked":
             for bucket in list(adjusted):
                 if bucket < current - 2:
@@ -159,6 +164,8 @@ def adjust_for_core(probabilities: dict[int, float], temp: Mapping[str, Any], he
                     continue
                 adjusted[bucket] = adjusted[bucket] * (0.35 ** (bucket - current - 1))
         notes.append(f"peak_lock_current_bucket:{current}")
+        if heating_path == "peak_locked":
+            notes.append(f"peak_lock_runner_caution:{next_value}")
     if weather_trust == "supports_early_heating_path" and next_bucket is not None:
         adjusted[int(round(next_bucket))] = adjusted.get(int(round(next_bucket)), 0.0) * 1.15
         notes.append("weather_support_next_bucket")
@@ -170,8 +177,23 @@ def adjust_for_core(probabilities: dict[int, float], temp: Mapping[str, Any], he
         next_value = int(round(next_bucket)) if next_bucket is not None else current + 1
         upper_anchor = max(current, next_value)
         peak_mass = max(adjusted.values()) if adjusted else 0.0
-        adjusted[current] = max(adjusted.get(current, 0.0), peak_mass * 1.05)
-        adjusted[next_value] = max(adjusted.get(next_value, 0.0), peak_mass * 0.78)
+        distance_to_next = safe_float(temp.get("distance_to_next_bucket"))
+        humid_cloud_cap = (
+            weather_score <= -1.5
+            and str(weather.get("cloud_signal") or "") == "cloud_suppression"
+            and str(weather.get("moisture_signal") or "") == "humid_heating_suppression"
+        )
+        strong_weather_cap = humid_cloud_cap and (distance_to_next is None or distance_to_next >= 1.0)
+        current_floor = 1.55 if humid_cloud_cap else 1.05
+        next_floor = 0.58 if strong_weather_cap else 0.78
+        adjusted[current] = max(adjusted.get(current, 0.0), peak_mass * current_floor)
+        if strong_weather_cap:
+            adjusted[next_value] = min(
+                max(adjusted.get(next_value, 0.0), peak_mass * next_floor),
+                peak_mass * next_floor,
+            )
+        else:
+            adjusted[next_value] = max(adjusted.get(next_value, 0.0), peak_mass * next_floor)
         for bucket in list(adjusted):
             if bucket <= upper_anchor:
                 continue
@@ -179,6 +201,10 @@ def adjust_for_core(probabilities: dict[int, float], temp: Mapping[str, Any], he
             adjusted[bucket] = adjusted[bucket] * (0.45 ** distance)
         notes.append(f"weather_suppresses_upper_buckets_above:{upper_anchor}")
         notes.append(f"weather_pull_to_current_bucket:{current}")
+        if humid_cloud_cap:
+            notes.append(f"humid_cloud_cap_anchors_primary:{current}")
+        if strong_weather_cap:
+            notes.append(f"humid_cloud_cap_separates_primary:{current}")
     if core_conf in {"core_blocked_late", "core_blocked_source"}:
         notes.append(f"confidence_block:{core_conf}")
     if weather_score < 0:
@@ -213,6 +239,51 @@ def compact(probabilities: Mapping[int, float], limit: int = 7) -> str:
     items = sorted(probabilities.items(), key=lambda item: (-item[1], item[0]))[:limit]
     items.sort(key=lambda item: item[0])
     return " / ".join(f"{bucket}:{prob*100:.1f}%" for bucket, prob in items)
+
+
+def bucket_roles(probabilities: Mapping[int, float], temp: Mapping[str, Any], heat: Mapping[str, Any], weather: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    if not probabilities:
+        return {}
+    current = safe_float(temp.get("current_bucket"))
+    day_max = safe_float(temp.get("day_max_bucket"))
+    forecast = safe_float(temp.get("forecast_bucket"))
+    next_bucket = safe_float(temp.get("next_bucket"))
+    heating_path = str(heat.get("heating_path") or "")
+    weather_trust = str(weather.get("weather_trust_verdict") or "")
+    anchors = {
+        "current_trace": int(round(current)) if current is not None else None,
+        "observed_day_max": int(round(day_max)) if day_max is not None else None,
+        "forecast_target": int(round(forecast)) if forecast is not None else None,
+        "next_threshold": int(round(next_bucket)) if next_bucket is not None else None,
+    }
+    best_bucket = max(probabilities, key=lambda bucket: probabilities[bucket])
+    out: dict[str, dict[str, Any]] = {}
+    for bucket, probability in sorted(probabilities.items()):
+        roles = [name for name, anchor in anchors.items() if anchor == bucket]
+        if not roles and abs(bucket - best_bucket) <= 1:
+            roles.append("neighbor_noise")
+        if not roles:
+            roles.append("tail_noise")
+        support: list[str] = []
+        if "observed_day_max" in roles or "current_trace" in roles:
+            support.append("temperature_trace")
+        if "forecast_target" in roles:
+            support.append("model_tmax")
+        if "next_threshold" in roles:
+            support.append("heating_path_threshold")
+        if "neighbor_noise" in roles or "tail_noise" in roles:
+            support.append("surface_shape")
+        if heating_path in {"peak_locked", "stalling"} and "next_threshold" in roles:
+            support.append("late_upper_neighbor_caution")
+        if weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"} and bucket > (anchors.get("observed_day_max") or anchors.get("current_trace") or bucket):
+            support.append("weather_suppression_caution")
+        out[str(bucket)] = {
+            "bucket": bucket,
+            "probability": round(probability, 6),
+            "roles": roles,
+            "support": support,
+        }
+    return out
 
 
 def surface_diagnostics(probabilities: Mapping[int, float]) -> dict[str, Any]:
@@ -295,6 +366,7 @@ def build_payload(
         adjusted, adjustment_notes = adjust_for_core(raw_probs, temp, heat, weather, confidence)
         window_probs = neighbor_window(adjusted, temp)
         diagnostics = surface_diagnostics(window_probs)
+        roles = bucket_roles(window_probs, temp, heat, weather)
         posture, posture_notes = bucket_posture(temp, confidence, window_probs)
         best_bucket = max(window_probs, key=lambda bucket: window_probs[bucket]) if window_probs else None
         best_probability = window_probs.get(best_bucket) if best_bucket is not None else None
@@ -322,6 +394,7 @@ def build_payload(
                 "weather_trust_verdict": weather.get("weather_trust_verdict"),
                 "weather_impact_score": weather.get("weather_impact_score"),
                 "probabilities": {str(bucket): round(prob, 6) for bucket, prob in window_probs.items()},
+                "bucket_roles": roles,
                 "probability_summary": compact(window_probs),
                 **diagnostics,
                 "adjustment_notes": adjustment_notes + posture_notes,

@@ -53,7 +53,24 @@ def probability_row(icao: str = "ZGSZ", **overrides: object) -> dict:
     return row
 
 
-def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob=None, ladder=None, clearance=None, rulebook=None) -> dict:
+def profile_row(icao: str = "ZGSZ", **overrides: object) -> dict:
+    row = {
+        "icao": icao,
+        "moisture_profile": "humid",
+        "water_proximity": "coastal_or_marine",
+        "thermal_style": "slow_heating_or_capped",
+        "cloud_behavior": "current_cloud_cap",
+        "wind_behavior": "sea_breeze_or_marine_wind_risk",
+        "bucket_behavior": "upper_bucket_requires_clear_dry_breakout",
+        "head_bias": "be_skeptical_of_upper_bucket_chase_without_clear_dry_breakout",
+        "profile_confidence": 70,
+        "profile_reasons": ["base_moisture=humid", "water=coastal_or_marine"],
+    }
+    row.update(overrides)
+    return row
+
+
+def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob=None, ladder=None, clearance=None, rulebook=None, profile=None) -> dict:
     temp_p = tmp_path / "temp.json"
     heat_p = tmp_path / "heat.json"
     weather_p = tmp_path / "weather.json"
@@ -62,6 +79,7 @@ def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob
     ladder_p = tmp_path / "ladder.json"
     clearance_p = tmp_path / "clearance.json"
     rulebook_p = tmp_path / "rulebook.json"
+    profile_p = tmp_path / "profile.json"
     write_json(temp_p, {"rows": temp or [temp_row()]})
     write_json(heat_p, {"rows": heat or [heat_row()]})
     write_json(weather_p, {"rows": weather or [weather_row()]})
@@ -70,6 +88,7 @@ def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob
     write_json(ladder_p, {"rows": ladder or []})
     write_json(clearance_p, {"rows": clearance or []})
     write_json(rulebook_p, {"rows": rulebook or []})
+    write_json(profile_p, {"rows": profile or []})
     return brain.build_payload(
         temperature_core_json=temp_p,
         heating_path_json=heat_p,
@@ -79,6 +98,7 @@ def build(tmp_path: Path, *, temp=None, heat=None, weather=None, conf=None, prob
         bucket_ladder_health_json=ladder_p,
         source_clearance_json=clearance_p,
         rulebook_json=rulebook_p,
+        city_profile_json=profile_p,
         generated_at_utc="2026-06-04T00:00:00+00:00",
     )
 
@@ -93,6 +113,18 @@ def test_weather_brain_focuses_primary_bucket_without_market_inputs(tmp_path: Pa
     assert row["market_inputs_used"] is False
     assert row["strategy_inputs_used"] is False
     assert "primary=34" in row["why_this_bucket"]
+
+
+def test_weather_brain_carries_city_profile_inside_view_without_changing_focus(tmp_path: Path) -> None:
+    payload = build(tmp_path, profile=[profile_row()])
+
+    row = payload["rows"][0]
+    assert row["brain_verdict"] == "brain_primary_bucket_focus"
+    assert row["city_profile"]["moisture_profile"] == "humid"
+    assert row["city_profile"]["bucket_behavior"] == "upper_bucket_requires_clear_dry_breakout"
+    assert row["city_profile_confidence"] == 70
+    assert "city_bias=be_skeptical_of_upper_bucket_chase_without_clear_dry_breakout" in row["why_this_bucket"]
+    assert "city profile needs clear/dry breakout before upper bucket chase" in row["what_would_change_my_mind"]
 
 
 def test_weather_brain_keeps_neighbor_watch_when_surface_is_close(tmp_path: Path) -> None:
@@ -135,6 +167,42 @@ def test_weather_brain_explains_surface_concentration(tmp_path: Path) -> None:
     assert row["surface_runner_gap"] == 0.013384
     assert "surface=surface_neighbor_blur" in row["why_this_bucket"]
     assert "runner_gap:0.013" in row["bucket_risk_notes"]
+
+
+def test_weather_brain_carries_bucket_roles_into_primary_and_runners(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        prob=[
+            probability_row(
+                best_bucket=82,
+                best_probability=0.365947,
+                probabilities={"81": 0.236095, "82": 0.365947, "83": 0.184},
+                bucket_roles={
+                    "81": {"bucket": 81, "roles": ["forecast_target"], "support": ["model_tmax"]},
+                    "82": {
+                        "bucket": 82,
+                        "roles": ["current_trace", "observed_day_max"],
+                        "support": ["temperature_trace"],
+                    },
+                    "83": {
+                        "bucket": 83,
+                        "roles": ["next_threshold"],
+                        "support": ["heating_path_threshold", "weather_suppression_caution"],
+                    },
+                },
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["primary_bucket"] == 82
+    assert row["primary_bucket_role"]["roles"] == ["current_trace", "observed_day_max"]
+    assert "role=current_trace,observed_day_max" in row["why_this_bucket"]
+    assert "support=temperature_trace" in row["why_this_bucket"]
+    by_bucket = {item["bucket"]: item for item in row["runner_up_buckets"]}
+    assert by_bucket[81]["roles"] == ["forecast_target"]
+    assert by_bucket[81]["support"] == ["model_tmax"]
+    assert by_bucket[83]["roles"] == ["next_threshold"]
 
 
 def test_weather_brain_marks_vision_repair_before_bucket_confidence(tmp_path: Path) -> None:

@@ -282,13 +282,35 @@ def overall_impact(parts: list[tuple[str, float, str]]) -> tuple[str, float]:
     return "weather_neutral_or_mixed", score
 
 
-def trust_verdict(heating_path: str, impact: str, score: float, missing_count: int) -> str:
+def trust_verdict(
+    heating_path: str,
+    impact: str,
+    score: float,
+    missing_count: int,
+    *,
+    parts: list[tuple[str, float, str]] | None = None,
+    warm_rate_60m_c_h: float | None = None,
+    hours_to_peak: float | None = None,
+) -> str:
     if missing_count >= 3:
         return "insufficient_weather_variables"
     if heating_path in {"peak_locked", "stalling"}:
         return "late_weather_context_only"
     if impact == "weather_supports_heating" and heating_path in {"building", "accelerating", "preheat"}:
         return "supports_early_heating_path"
+    signals = {part[0] for part in parts or []}
+    single_cloud_cap = (
+        "cloud_suppression" in signals
+        and signals.isdisjoint({"humid_heating_suppression", "precip_heating_block", "storm_heating_block"})
+    )
+    if (
+        heating_path in {"building", "accelerating"}
+        and single_cloud_cap
+        and score >= -1.25
+        and (warm_rate_60m_c_h or 0.0) >= 2.0
+        and (hours_to_peak is None or hours_to_peak >= 3.0)
+    ):
+        return "weather_context_watch"
     if impact == "weather_suppresses_heating":
         return "weather_warns_against_bucket_chase"
     if score < 0 and heating_path in {"building", "accelerating"}:
@@ -328,7 +350,15 @@ def build_payload(
         impact, score = overall_impact(parts)
         missing = sum(1 for name, _score, _reason in parts if name.endswith("_unknown"))
         heating_path = str(heat.get("heating_path") or "")
-        verdict = trust_verdict(heating_path, impact, score, missing)
+        verdict = trust_verdict(
+            heating_path,
+            impact,
+            score,
+            missing,
+            parts=parts,
+            warm_rate_60m_c_h=safe_float(temp.get("warm_rate_60m_c_h") or heat.get("warm_rate_60m_c_h")),
+            hours_to_peak=safe_float(temp.get("hours_to_peak") or heat.get("hours_to_peak")),
+        )
         out_rows.append(
             {
                 "icao": icao,

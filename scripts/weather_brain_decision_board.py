@@ -35,6 +35,7 @@ BUCKET_PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
 BUCKET_LADDER_HEALTH_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
 SOURCE_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 RULEBOOK_JSON = ANALYSIS_DIR / "weather_brain_rulebook.json"
+CITY_PROFILE_JSON = ANALYSIS_DIR / "weather_brain_city_profile_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_decision_board.md"
@@ -158,9 +159,29 @@ def probability_map(row: Mapping[str, Any]) -> dict[int, float]:
     return dict(sorted(out.items()))
 
 
-def top_buckets(probabilities: Mapping[int, float], limit: int = 3) -> list[dict[str, Any]]:
+def role_map(row: Mapping[str, Any]) -> dict[int, Mapping[str, Any]]:
+    raw = row.get("bucket_roles")
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[int, Mapping[str, Any]] = {}
+    for key, value in raw.items():
+        bucket = bucket_int(key)
+        if bucket is not None and isinstance(value, Mapping):
+            out[bucket] = value
+    return out
+
+
+def top_buckets(probabilities: Mapping[int, float], roles: Mapping[int, Mapping[str, Any]] | None = None, limit: int = 3) -> list[dict[str, Any]]:
     items = sorted(probabilities.items(), key=lambda item: (-item[1], item[0]))[:limit]
-    return [{"bucket": bucket, "probability": round(prob, 6)} for bucket, prob in items]
+    out = []
+    for bucket, prob in items:
+        role = roles.get(bucket, {}) if roles else {}
+        item = {"bucket": bucket, "probability": round(prob, 6)}
+        if role:
+            item["roles"] = role.get("roles") or []
+            item["support"] = role.get("support") or []
+        out.append(item)
+    return out
 
 
 def bucket_int(value: Any) -> int | None:
@@ -331,6 +352,7 @@ def why_this_bucket(
     weather: Mapping[str, Any],
     confidence: Mapping[str, Any],
     risk_notes: Sequence[str],
+    city_profile: Mapping[str, Any] | None = None,
 ) -> str:
     if primary is None:
         return "No primary bucket because probability surface is missing."
@@ -342,6 +364,20 @@ def why_this_bucket(
         f"weather={weather.get('weather_trust_verdict') or 'unknown'}",
         f"core={confidence.get('core_confidence') or 'unknown'}",
     ]
+    roles = role_map(probability).get(primary, {})
+    role_names = listify(roles.get("roles")) if roles else []
+    support = listify(roles.get("support")) if roles else []
+    if role_names:
+        parts.append("role=" + ",".join(role_names[:3]))
+    if support:
+        parts.append("support=" + ",".join(support[:3]))
+    if city_profile:
+        bias = str(city_profile.get("head_bias") or "")
+        bucket_behavior = str(city_profile.get("bucket_behavior") or "")
+        if bias:
+            parts.append(f"city_bias={bias}")
+        if bucket_behavior:
+            parts.append(f"city_bucket={bucket_behavior}")
     if risk_notes:
         parts.append("risk=" + ",".join(str(item) for item in risk_notes[:4]))
     return "; ".join(parts)
@@ -371,6 +407,20 @@ def add_rulebook_mind_changers(changes: Sequence[str], rulebook_context: Mapping
     return out
 
 
+def add_city_profile_mind_changers(changes: Sequence[str], city_profile: Mapping[str, Any]) -> list[str]:
+    out = list(changes)
+    bias = str(city_profile.get("head_bias") or "")
+    if bias == "be_skeptical_of_upper_bucket_chase_without_clear_dry_breakout":
+        out.append("city profile needs clear/dry breakout before upper bucket chase")
+    elif bias == "watch_wind_shift_before_trusting_late_heating_extension":
+        out.append("city profile needs wind shift check before late heating extension")
+    elif bias == "do_not_overweight_single_cloud_cap_against_fast_heating":
+        out.append("city profile says single cloud cap is weak against fast heating")
+    elif bias == "prefer_observed_day_max_until_cloud_or_moisture_breaks":
+        out.append("city profile keeps observed day max until cloud/moisture break")
+    return out
+
+
 def build_payload(
     *,
     temperature_core_json: Path = TEMPERATURE_CORE_JSON,
@@ -381,6 +431,7 @@ def build_payload(
     bucket_ladder_health_json: Path = BUCKET_LADDER_HEALTH_JSON,
     source_clearance_json: Path = SOURCE_CLEARANCE_JSON,
     rulebook_json: Path = RULEBOOK_JSON,
+    city_profile_json: Path = CITY_PROFILE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     temp_map = by_icao(read_json(temperature_core_json))
@@ -393,6 +444,7 @@ def build_payload(
     ladder_date_map = ladder_by_icao_date(ladder_payload)
     clearance_map = by_icao(read_json(source_clearance_json))
     rulebook_map = rulebook_by_icao(read_json(rulebook_json))
+    city_profile_map = by_icao(read_json(city_profile_json))
     all_icaos = sorted(set(temp_map) | set(probability_map_by_icao) | set(confidence_map))
 
     out_rows: list[dict[str, Any]] = []
@@ -405,10 +457,13 @@ def build_payload(
         local_date = str(probability.get("local_date") or temp.get("local_date") or heat.get("local_date") or "")
         ladder = select_ladder_row(icao=icao, local_date=local_date, ladder_map=ladder_map, ladder_date_map=ladder_date_map)
         clearance = clearance_map.get(icao, {})
+        city_profile = city_profile_map.get(icao, {})
         probs = probability_map(probability)
         primary = int(round(safe_float(probability.get("best_bucket")))) if safe_float(probability.get("best_bucket")) is not None else None
-        ranked = top_buckets(probs, limit=4)
+        roles = role_map(probability)
+        ranked = top_buckets(probs, roles=roles, limit=4)
         runners = [item for item in ranked if item.get("bucket") != primary][:3]
+        primary_role = dict(roles.get(primary, {})) if primary is not None and roles.get(primary) else {}
         runners, rulebook_context = apply_rulebook_memory(
             icao=icao,
             primary=primary,
@@ -427,6 +482,7 @@ def build_payload(
                 "market_unit": temp.get("market_unit") or probability.get("market_unit"),
                 "brain_verdict": verdict,
                 "primary_bucket": primary,
+                "primary_bucket_role": primary_role,
                 "runner_up_buckets": runners,
                 "confidence": score,
                 "heating_path": heat.get("heating_path") or probability.get("heating_path"),
@@ -441,14 +497,32 @@ def build_payload(
                     weather=weather,
                     confidence=confidence,
                     risk_notes=risk_notes,
+                    city_profile=city_profile,
                 ),
-                "what_would_change_my_mind": add_rulebook_mind_changers(
-                    mind_changers(trust, risk, heat, weather, probability),
-                    rulebook_context,
+                "what_would_change_my_mind": add_city_profile_mind_changers(
+                    add_rulebook_mind_changers(
+                        mind_changers(trust, risk, heat, weather, probability),
+                        rulebook_context,
+                    ),
+                    city_profile,
                 ),
                 **rulebook_context,
+                "city_profile": {
+                    "moisture_profile": city_profile.get("moisture_profile"),
+                    "water_proximity": city_profile.get("water_proximity"),
+                    "thermal_style": city_profile.get("thermal_style"),
+                    "cloud_behavior": city_profile.get("cloud_behavior"),
+                    "wind_behavior": city_profile.get("wind_behavior"),
+                    "bucket_behavior": city_profile.get("bucket_behavior"),
+                    "head_bias": city_profile.get("head_bias"),
+                }
+                if city_profile
+                else {},
+                "city_profile_confidence": city_profile.get("profile_confidence"),
+                "city_profile_reasons": city_profile.get("profile_reasons") or [],
                 "probability_method": probability.get("probability_method"),
                 "probability_summary": probability.get("probability_summary"),
+                "bucket_roles": probability.get("bucket_roles"),
                 "best_probability": probability.get("best_probability"),
                 "surface_concentration": probability.get("surface_concentration"),
                 "surface_width": probability.get("surface_width"),
@@ -521,6 +595,7 @@ def build_payload(
             "bucket_ladder_health_json": str(bucket_ladder_health_json),
             "source_clearance_json": str(source_clearance_json),
             "rulebook_json": str(rulebook_json),
+            "city_profile_json": str(city_profile_json),
         },
     }
 
@@ -568,6 +643,7 @@ CSV_FIELDS = [
     "market_unit",
     "brain_verdict",
     "primary_bucket",
+    "primary_bucket_role",
     "runner_up_buckets",
     "confidence",
     "heating_path",
@@ -577,6 +653,9 @@ CSV_FIELDS = [
     "bucket_risk_notes",
     "why_this_bucket",
     "what_would_change_my_mind",
+    "city_profile",
+    "city_profile_confidence",
+    "city_profile_reasons",
     "rulebook_applied",
     "applicable_rule_ids",
     "rulebook_focus_buckets",
@@ -584,6 +663,7 @@ CSV_FIELDS = [
     "rulebook_adjustment_notes",
     "probability_method",
     "probability_summary",
+    "bucket_roles",
     "best_probability",
     "surface_concentration",
     "surface_width",
@@ -606,9 +686,13 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
             if not isinstance(row, Mapping):
                 continue
             flat = dict(row)
+            flat["primary_bucket_role"] = json.dumps(row.get("primary_bucket_role") or {}, ensure_ascii=False)
             flat["runner_up_buckets"] = json.dumps(row.get("runner_up_buckets") or [], ensure_ascii=False)
+            flat["bucket_roles"] = json.dumps(row.get("bucket_roles") or {}, ensure_ascii=False)
             flat["bucket_risk_notes"] = ";".join(str(item) for item in row.get("bucket_risk_notes") or [])
             flat["what_would_change_my_mind"] = ";".join(str(item) for item in row.get("what_would_change_my_mind") or [])
+            flat["city_profile"] = json.dumps(row.get("city_profile") or {}, ensure_ascii=False)
+            flat["city_profile_reasons"] = ";".join(str(item) for item in row.get("city_profile_reasons") or [])
             flat["applicable_rule_ids"] = ";".join(str(item) for item in row.get("applicable_rule_ids") or [])
             flat["rulebook_focus_buckets"] = ";".join(str(item) for item in row.get("rulebook_focus_buckets") or [])
             flat["rulebook_city_lanes"] = ";".join(str(item) for item in row.get("rulebook_city_lanes") or [])

@@ -223,6 +223,180 @@ def test_bucket_probability_core_reports_neighbor_blur_surface(tmp_path: Path) -
     assert row["runner_gap"] <= 0.08
 
 
+def test_bucket_probability_core_separates_humid_cloud_primary_from_upper_runner(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "KMIA",
+                    city="Miami",
+                    market_unit="F",
+                    current_bucket=79,
+                    day_max_bucket=81,
+                    forecast_bucket=81,
+                    next_bucket=82,
+                    distance_to_next_bucket=1.4,
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("KMIA", heating_path="accelerating")]})
+    write_json(
+        weather,
+        {
+            "rows": [
+                weather_row(
+                    "KMIA",
+                    weather_trust_verdict="weather_warns_against_bucket_chase",
+                    weather_impact_score=-2.25,
+                    cloud_signal="cloud_suppression",
+                    moisture_signal="humid_heating_suppression",
+                )
+            ]
+        },
+    )
+    write_json(confidence, {"rows": [confidence_row("KMIA", core_confidence="core_blocked_source", core_confidence_score=0)]})
+    write_json(herbie, {"surfaces": []})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["best_bucket"] == 81
+    assert row["best_probability"] < 0.5
+    assert row["runner_gap"] >= 0.12
+    assert row["probabilities"]["81"] > row["probabilities"]["82"]
+    assert row["probabilities"]["81"] > row["probabilities"]["80"]
+    assert "humid_cloud_cap_separates_primary:81" in row["adjustment_notes"]
+
+
+def test_bucket_probability_core_anchors_observed_primary_when_humid_cloud_cap_is_near_next(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "KMIA",
+                    city="Miami",
+                    market_unit="F",
+                    current_bucket=82,
+                    day_max_bucket=82,
+                    forecast_bucket=81,
+                    next_bucket=83,
+                    distance_to_next_bucket=0.6,
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("KMIA", heating_path="accelerating")]})
+    write_json(
+        weather,
+        {
+            "rows": [
+                weather_row(
+                    "KMIA",
+                    weather_trust_verdict="weather_warns_against_bucket_chase",
+                    weather_impact_score=-2.25,
+                    cloud_signal="cloud_suppression",
+                    moisture_signal="humid_heating_suppression",
+                )
+            ]
+        },
+    )
+    write_json(confidence, {"rows": [confidence_row("KMIA", core_confidence="core_blocked_source", core_confidence_score=0)]})
+    write_json(herbie, {"surfaces": []})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["best_bucket"] == 82
+    assert row["best_probability"] < 0.5
+    assert row["runner_gap"] >= 0.08
+    assert row["probabilities"]["82"] > row["probabilities"]["81"]
+    assert row["probabilities"]["82"] > row["probabilities"]["83"]
+    assert "humid_cloud_cap_anchors_primary:82" in row["adjustment_notes"]
+
+
+def test_bucket_probability_core_labels_weather_bucket_roles(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "KMIA",
+                    city="Miami",
+                    market_unit="F",
+                    current_bucket=82,
+                    day_max_bucket=82,
+                    forecast_bucket=81,
+                    next_bucket=83,
+                    distance_to_next_bucket=0.6,
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("KMIA", heating_path="accelerating")]})
+    write_json(
+        weather,
+        {
+            "rows": [
+                weather_row(
+                    "KMIA",
+                    weather_trust_verdict="weather_warns_against_bucket_chase",
+                    weather_impact_score=-2.25,
+                    cloud_signal="cloud_suppression",
+                    moisture_signal="humid_heating_suppression",
+                )
+            ]
+        },
+    )
+    write_json(confidence, {"rows": [confidence_row("KMIA", core_confidence="core_blocked_source", core_confidence_score=0)]})
+    write_json(herbie, {"surfaces": []})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    roles = payload["rows"][0]["bucket_roles"]
+    assert set(roles["82"]["roles"]) == {"current_trace", "observed_day_max"}
+    assert "temperature_trace" in roles["82"]["support"]
+    assert roles["81"]["roles"] == ["forecast_target"]
+    assert "model_tmax" in roles["81"]["support"]
+    assert roles["83"]["roles"] == ["next_threshold"]
+    assert "weather_suppression_caution" in roles["83"]["support"]
+
+
 def test_bucket_probability_core_peak_locked_anchors_to_current_bucket_even_with_far_forecast(tmp_path: Path) -> None:
     temp = tmp_path / "temp.json"
     heat = tmp_path / "heat.json"
@@ -275,6 +449,49 @@ def test_bucket_probability_core_peak_locked_anchors_to_current_bucket_even_with
     assert row["best_bucket"] == 63
     assert row["next_bucket_probability"] > 0
     assert "peak_lock_current_bucket:63" in row["adjustment_notes"]
+
+
+def test_bucket_probability_core_peak_locked_separates_observed_primary_from_runner(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "EFHK",
+                    city="Helsinki",
+                    current_bucket=24,
+                    day_max_bucket=24,
+                    forecast_bucket=23,
+                    next_bucket=25,
+                    distance_to_next_bucket=1.0,
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("EFHK", heating_path="peak_locked")]})
+    write_json(weather, {"rows": [weather_row("EFHK", weather_trust_verdict="late_weather_context_only", weather_impact_score=0.5)]})
+    write_json(confidence, {"rows": [confidence_row("EFHK", core_confidence="core_blocked_late", core_confidence_score=5)]})
+    write_json(herbie, {"surfaces": []})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["best_bucket"] == 24
+    assert row["runner_gap"] >= 0.12
+    assert row["probabilities"]["24"] > row["probabilities"]["23"]
+    assert row["probabilities"]["24"] > row["probabilities"]["25"]
+    assert "peak_lock_runner_caution:25" in row["adjustment_notes"]
 
 
 def test_bucket_probability_core_peak_locked_drops_far_lower_tail_and_adds_local_neighbor(tmp_path: Path) -> None:

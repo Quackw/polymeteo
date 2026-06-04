@@ -234,9 +234,11 @@ while true; do
     run_py scripts/core_confidence_board.py
     run_py scripts/bucket_probability_core_board.py
     run_py scripts/bucket_ladder_health_board.py
+    run_py scripts/weather_brain_city_profile_board.py
     run_py scripts/weather_brain_decision_board.py
     run_py scripts/weather_brain_truth_audit.py
     run_py scripts/weather_brain_gap_repair_board.py
+    run_py scripts/weather_brain_settled_truth_monitor.py
     run_py scripts/weather_brain_full_coverage_audit.py
     run_py scripts/weather_brain_active_p0_drilldown_board.py
     run_py scripts/weather_brain_city_lesson_queue.py

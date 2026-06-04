@@ -178,6 +178,65 @@ def market_gap_visible_in_brain(brain: Mapping[str, Any], ladder: Mapping[str, A
     return gap_buckets.issubset(visible_buckets(brain))
 
 
+def role_explained_surface(brain: Mapping[str, Any], gap_to_runner: float | None) -> bool:
+    surface = str(brain.get("surface_concentration") or "")
+    if surface not in {"surface_watchable", "surface_concentrated"}:
+        return False
+    if gap_to_runner is None or gap_to_runner < 0.11:
+        return False
+    primary_role = brain.get("primary_bucket_role")
+    if not isinstance(primary_role, Mapping):
+        return False
+    primary_support = set(listify(primary_role.get("support")))
+    if not primary_support.intersection({"temperature_trace", "model_tmax"}):
+        return False
+    runners = brain.get("runner_up_buckets")
+    if not isinstance(runners, list) or not runners:
+        return False
+    explained_roles = {
+        "next_threshold",
+        "neighbor_noise",
+        "tail_noise",
+        "forecast_target",
+        "current_trace",
+    }
+    for runner in runners[:3]:
+        if not isinstance(runner, Mapping):
+            return False
+        roles = set(listify(runner.get("roles")))
+        if not roles or not roles.intersection(explained_roles):
+            return False
+    return True
+
+
+def weather_suppression_explained(brain: Mapping[str, Any], gap_to_runner: float | None) -> bool:
+    surface = str(brain.get("surface_concentration") or "")
+    if surface not in {"surface_watchable", "surface_concentrated"}:
+        return False
+    if gap_to_runner is None or gap_to_runner < 0.10:
+        return False
+    primary_role = brain.get("primary_bucket_role")
+    if not isinstance(primary_role, Mapping):
+        return False
+    primary_roles = set(listify(primary_role.get("roles")))
+    primary_support = set(listify(primary_role.get("support")))
+    if not primary_roles.intersection({"current_trace", "observed_day_max"}):
+        return False
+    if "temperature_trace" not in primary_support:
+        return False
+    runners = brain.get("runner_up_buckets")
+    if not isinstance(runners, list) or not runners:
+        return False
+    for runner in runners[:2]:
+        if not isinstance(runner, Mapping):
+            continue
+        support = set(listify(runner.get("support")))
+        roles = set(listify(runner.get("roles")))
+        if "weather_suppression_caution" in support or roles.intersection({"neighbor_noise", "tail_noise"}):
+            return True
+    return False
+
+
 def add_gap(gaps: list[str], repairs: list[str], priorities: list[str], *, gap: str, repair: str, priority: str) -> None:
     gaps.append(gap)
     repairs.append(repair)
@@ -219,6 +278,8 @@ def classify(
     confidence = safe_float(brain.get("confidence"), 0.0) or 0.0
     gap_to_runner = runner_gap(brain)
     late_or_spent = brain_verdict == "brain_late_context" or heating_path == "peak_locked" or source_trust == "late_context_only"
+    explained_surface = role_explained_surface(brain, gap_to_runner)
+    explained_weather_suppression = weather_suppression_explained(brain, gap_to_runner)
 
     if source_trust == "source_repair_required" or (brain_verdict == "brain_blocked_source" and not source_cleared):
         source_priority = "P1" if late_or_spent else "P0"
@@ -264,7 +325,7 @@ def classify(
             repair="repair_probability_surface",
             priority=surface_priority,
         )
-    if bucket_risk == "broad_bucket_risk" or surface_concentration in {"surface_broad", "surface_neighbor_blur"}:
+    if (bucket_risk == "broad_bucket_risk" and not explained_surface) or surface_concentration in {"surface_broad", "surface_neighbor_blur"}:
         repair = "improve_surface_concentration_or_keep_uncertain"
         if surface_concentration == "surface_neighbor_blur":
             repair = "tighten_primary_vs_runner_weather_separation"
@@ -285,7 +346,7 @@ def classify(
             repair="keep_neighbor_bucket_watch_and_explain_risk",
             priority="P1",
         )
-    if weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"}:
+    if weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"} and not explained_weather_suppression:
         repair = "repair_weather_variable_weighting_or_heating_path"
         if surface_concentration in {"surface_broad", "surface_neighbor_blur"}:
             repair = "separate_weather_variables_from_neighbor_surface"
