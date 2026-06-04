@@ -72,6 +72,29 @@ def test_drilldown_respects_late_price(tmp_path: Path) -> None:
     assert payload["summary"]["review_too_strict"] == 0
 
 
+def test_drilldown_separates_expensive_entry_from_afterfact(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        pre_rows=[
+            {
+                "icao": "RKPK",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "bucket_c": 24,
+                "current_price": 0.41,
+                "recent_move": 0.15,
+                "score": 90,
+                "blockers": ["price_too_high:0.410>0.35"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["drilldown_status"] == "fair_block_entry_too_high"
+    assert row["next_repair"] == "wait_for_cheaper_forward_clean_entry"
+    assert payload["summary"]["review_too_strict"] == 0
+
+
 def test_drilldown_respects_winner_neighbor_afterfact(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
