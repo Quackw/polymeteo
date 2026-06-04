@@ -145,10 +145,16 @@ def adjust_for_core(probabilities: dict[int, float], temp: Mapping[str, Any], he
         current = int(round(current_bucket))
         next_value = int(round(next_bucket)) if next_bucket is not None else current + 1
         peak_mass = max(adjusted.values()) if adjusted else 0.0
+        previous_value = current - 1
+        if heating_path == "peak_locked":
+            adjusted[previous_value] = max(adjusted.get(previous_value, 0.0), peak_mass * 0.35)
         adjusted[current] = max(adjusted.get(current, 0.0), peak_mass * 1.25)
         adjusted[next_value] = max(adjusted.get(next_value, 0.0), peak_mass * 0.68)
         if heating_path == "peak_locked":
             for bucket in list(adjusted):
+                if bucket < current - 2:
+                    adjusted[bucket] = 0.0
+                    continue
                 if bucket <= current + 1:
                     continue
                 adjusted[bucket] = adjusted[bucket] * (0.35 ** (bucket - current - 1))

@@ -246,3 +246,42 @@ def test_bucket_probability_core_peak_locked_anchors_to_current_bucket_even_with
     assert row["best_bucket"] == 63
     assert row["next_bucket_probability"] > 0
     assert "peak_lock_current_bucket:63" in row["adjustment_notes"]
+
+
+def test_bucket_probability_core_peak_locked_drops_far_lower_tail_and_adds_local_neighbor(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "LLBG",
+                    city="Tel Aviv",
+                    current_bucket=28,
+                    day_max_bucket=32,
+                    forecast_bucket=32,
+                    next_bucket=33,
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("LLBG", heating_path="peak_locked")]})
+    write_json(weather, {"rows": [weather_row("LLBG", weather_trust_verdict="late_weather_context_only", weather_impact_score=1.5)]})
+    write_json(confidence, {"rows": [confidence_row("LLBG", core_confidence="core_blocked_late")]})
+    write_json(herbie, {"surfaces": [{"icao": "LLBG", "probabilities": {"26": 0.08, "32": 0.55, "33": 0.30}}]})
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    probs = payload["rows"][0]["probabilities"]
+    assert "26" not in probs
+    assert {"31", "32", "33"} <= set(probs)
