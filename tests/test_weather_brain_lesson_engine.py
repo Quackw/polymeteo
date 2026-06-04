@@ -269,6 +269,60 @@ def test_rulebook_promotes_current_bucket_vision_gap_to_p0(tmp_path: Path) -> No
     assert rules["complete_bucket_vision_before_claim"]["affected_icaos"] == ["ZBAA"]
 
 
+def test_rulebook_ingests_city_lesson_queue_as_city_rules(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row("ZGSZ"),
+        ],
+    )
+    city_queue = tmp_path / "city_queue.json"
+    write_json(
+        city_queue,
+        {
+            "rows": [
+                {
+                    "lesson_id": "ZUUU|time_heating_early_detection|32",
+                    "priority": "P1",
+                    "icao": "ZUUU",
+                    "lesson_lane": "time_heating_early_detection",
+                    "focus_bucket": 32,
+                    "historical_gap_buckets": [30, 31, 32],
+                    "market_evidence_used_for_lesson": True,
+                    "market_inputs_used_for_core_decision": False,
+                    "orders_sent": 0,
+                },
+                {
+                    "lesson_id": "OEJN|runner_up_heating_rule|37",
+                    "priority": "P1",
+                    "icao": "OEJN",
+                    "lesson_lane": "runner_up_heating_rule",
+                    "focus_bucket": 37,
+                    "runner_up_buckets": [38],
+                    "market_evidence_used_for_lesson": True,
+                    "market_inputs_used_for_core_decision": False,
+                    "orders_sent": 0,
+                },
+            ]
+        },
+    )
+
+    rulebook = engine.build_rulebook(payload, city_lesson_queue_json=city_queue)
+    rules = {row["rule_id"]: row for row in rulebook["rows"]}
+
+    assert "city_zuuu_time_heating_early_detection" in rules
+    assert "city_oejn_runner_up_heating_rule" in rules
+    zuuu = rules["city_zuuu_time_heating_early_detection"]
+    assert zuuu["priority"] == "P1"
+    assert zuuu["affected_icaos"] == ["ZUUU"]
+    assert zuuu["focus_bucket"] == 32
+    assert zuuu["market_inputs_used_for_core_decision"] is False
+    assert zuuu["orders_sent"] == 0
+    assert "temperature" in zuuu["rule"]
+    assert "ZUUU" in rulebook["summary"]["affected_icaos"]
+    assert rulebook["summary"]["by_rule_type"]["city_weather_brain_rule"] == 2
+
+
 def test_lesson_engine_summarizes_pattern_rules(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
