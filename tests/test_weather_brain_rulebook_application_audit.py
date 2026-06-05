@@ -36,6 +36,15 @@ def city_rule(icao: str = "ZUUU", focus: int = 32) -> dict:
     }
 
 
+def reasoning_rule(icao: str = "KBKF") -> dict:
+    return {
+        "rule_id": "taf_vs_observed_heating_path",
+        "rule_type": "source_weather_reasoning",
+        "affected_icaos": [icao],
+        "priority": "P1",
+    }
+
+
 def test_rulebook_application_audit_confirms_applied_city_rule(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -79,7 +88,7 @@ def test_rulebook_application_audit_flags_rule_not_attached(tmp_path: Path) -> N
     row = payload["rows"][0]
     assert row["priority"] == "P0"
     assert row["application_status"] == "rule_not_applied"
-    assert row["next_repair"] == "wire_rulebook_city_rule_into_weather_brain_decision"
+    assert row["next_repair"] == "wire_rulebook_rule_into_weather_brain_decision"
 
 
 def test_rulebook_application_audit_flags_missing_focus_bucket(tmp_path: Path) -> None:
@@ -102,3 +111,53 @@ def test_rulebook_application_audit_flags_missing_focus_bucket(tmp_path: Path) -
     assert row["priority"] == "P0"
     assert row["application_status"] == "focus_bucket_not_visible"
     assert row["next_repair"] == "keep_rule_focus_bucket_visible_in_primary_or_runner_up"
+
+
+def test_rulebook_application_audit_confirms_applied_reasoning_rule(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        rules=[reasoning_rule()],
+        decisions=[
+            {
+                "icao": "KBKF",
+                "brain_verdict": "brain_uncertain",
+                "primary_bucket": 89,
+                "runner_up_buckets": [{"bucket": 88}],
+                "rulebook_applied": True,
+                "applicable_rule_ids": ["taf_vs_observed_heating_path"],
+                "rulebook_reasoning_rules": ["taf_vs_observed_heating_path"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "OK"
+    assert row["application_status"] == "applied_to_decision"
+    assert row["rule_type"] == "source_weather_reasoning"
+    assert row["next_repair"] == "validate_against_next_truth"
+    assert payload["summary"]["applied_reasoning_rule_icaos"] == ["KBKF"]
+
+
+def test_rulebook_application_audit_does_not_require_taf_rule_in_peak_locked_context(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        rules=[reasoning_rule("MMMX")],
+        decisions=[
+            {
+                "icao": "MMMX",
+                "brain_verdict": "brain_uncertain",
+                "primary_bucket": 26,
+                "runner_up_buckets": [{"bucket": 25}, {"bucket": 27}],
+                "heating_path": "peak_locked",
+                "weather_trust_verdict": "late_weather_context_only",
+                "rulebook_applied": False,
+                "applicable_rule_ids": [],
+                "rulebook_reasoning_rules": [],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "OK"
+    assert row["application_status"] == "rule_waiting_for_applicable_context"
+    assert row["next_repair"] == "wait_for_active_weather_phase_before_applying_rule"

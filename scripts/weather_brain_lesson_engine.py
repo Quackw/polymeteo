@@ -37,6 +37,7 @@ GAP_REPAIR_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
 WEATHER_IMPACT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
 HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 CITY_LESSON_QUEUE_JSON = ANALYSIS_DIR / "weather_brain_city_lesson_queue.json"
+SIGNAL_TIMING_JSON = ANALYSIS_DIR / "weather_brain_signal_timing_audit.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_lesson_engine.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_lesson_engine.md"
@@ -157,12 +158,22 @@ def diagnose_layer(
     gap: Mapping[str, Any],
     weather: Mapping[str, Any],
     heat: Mapping[str, Any],
+    timing: Mapping[str, Any] | None = None,
 ) -> str:
     audit_verdict = str(row.get("audit_verdict") or "")
+    timing = timing or {}
+    timing_class = str(timing.get("timing_class") or "")
+    timing_learning = bool(timing.get("timing_learning_candidate"))
+    if timing_learning and timing_class in {"after_fact", "late_context"}:
+        return "timing_detection"
     source_trust = str(row.get("source_trust") or "")
     brain_gaps = set(listify(gap.get("brain_gaps")))
     weather_trust = str(weather.get("weather_trust_verdict") or "")
 
+    if "taf_conflict_blocks_brain" in brain_gaps:
+        return "taf_vs_observed_heating_path"
+    if "nowcast_or_source_conflict_blocks_brain" in brain_gaps:
+        return "source_trust"
     if "bucket_vision_incomplete" in brain_gaps or "probability_surface_weak" in brain_gaps:
         return "bucket_vision_or_surface"
     if audit_verdict == "pending_truth" and "source_blocks_brain" not in brain_gaps:
@@ -187,6 +198,8 @@ def diagnose_layer(
 
 
 def lesson_type_for(audit_verdict: str, layer: str) -> str:
+    if layer == "timing_detection":
+        return "repair_late_timing_detection"
     if audit_verdict == "exact_hit":
         return "reinforce_primary_bucket_reasoning"
     if audit_verdict == "runner_up_hit":
@@ -197,6 +210,8 @@ def lesson_type_for(audit_verdict: str, layer: str) -> str:
         return "repair_time_heating_bucket_alignment"
     if layer == "source_trust":
         return "repair_source_before_bucket_lesson"
+    if layer == "taf_vs_observed_heating_path":
+        return "repair_taf_vs_observed_heating_path"
     if layer == "weather_variable_reasoning":
         return "repair_weather_variable_bucket_reasoning"
     if layer == "bucket_vision_or_surface":
@@ -211,8 +226,12 @@ def lesson_type_for(audit_verdict: str, layer: str) -> str:
 
 
 def priority_for(audit_verdict: str, layer: str, confidence: float | None, gap_priority: str = "") -> str:
+    if layer == "timing_detection":
+        return "P1"
     if layer == "bucket_vision_or_surface" and gap_priority == "P0":
         return "P0"
+    if audit_verdict == "pending_truth" and gap_priority not in {"P0", "P1"}:
+        return "P2"
     if audit_verdict == "wrong_bucket":
         return "P0"
     if audit_verdict == "neighbor_miss":
@@ -220,6 +239,8 @@ def priority_for(audit_verdict: str, layer: str, confidence: float | None, gap_p
     if audit_verdict == "runner_up_hit":
         return "P1"
     if layer in {"source_trust", "bucket_vision_or_surface", "weather_variable_reasoning"}:
+        return "P1"
+    if layer == "taf_vs_observed_heating_path":
         return "P1"
     return "P2"
 
@@ -245,6 +266,18 @@ def brain_rule_for(row: Mapping[str, Any], layer: str, lesson_type: str) -> str:
         return f"Pattern worked: heating `{heating}` and source/weather context supported primary `{primary}`; preserve this rule."
     if layer == "source_trust":
         return "Do not learn a bucket rule from this row until source/runtime trust is repaired or explicitly cleared."
+    if layer == "taf_vs_observed_heating_path":
+        return (
+            "When observed heating is fast and fresh corroborating observations support the current bucket, "
+            "do not let a stale/contradictory TAF veto the weather brain by itself. Treat TAF as a caution "
+            "and require observed heating path, current temperature, hours-to-peak, and neighbor bucket separation."
+        )
+    if layer == "timing_detection":
+        return (
+            "After-fact or late-context rows must become timing repairs: identify why the head saw the bucket late, "
+            "then define the earlier weather-only signal that should have appeared from temperature phase, heating path, "
+            "runner/neighbor surface, and remaining time before peak lock."
+        )
     if layer == "weather_variable_reasoning":
         return "Bucket choice must explain cloud, wind, moisture, precipitation, and observed heating impact before becoming primary."
     if layer == "bucket_vision_or_surface":
@@ -263,6 +296,10 @@ def repair_action_for(layer: str, lesson_type: str) -> str:
         return "tighten_primary_vs_runner_up_weather_separation"
     if layer == "source_trust":
         return "repair_source_runtime_before_learning_bucket_rule"
+    if layer == "timing_detection":
+        return "add_timing_learning_loop_for_late_or_after_fact_signal"
+    if layer == "taf_vs_observed_heating_path":
+        return "add_taf_vs_observed_heating_rule"
     if layer == "weather_variable_reasoning":
         return "add_weather_variable_explanation_to_bucket_verdict"
     if layer == "bucket_vision_or_surface":
@@ -281,10 +318,12 @@ def lesson_row(
     gap: Mapping[str, Any],
     weather: Mapping[str, Any],
     heat: Mapping[str, Any],
+    timing: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     audit_verdict = str(row.get("audit_verdict") or "unknown")
     confidence = safe_float(row.get("confidence"), 0.0)
-    layer = diagnose_layer(row, gap, weather, heat)
+    timing = timing or {}
+    layer = diagnose_layer(row, gap, weather, heat, timing)
     lesson_type = lesson_type_for(audit_verdict, layer)
     priority = priority_for(audit_verdict, layer, confidence, str(gap.get("priority") or ""))
     icao = str(row.get("icao") or "").upper()
@@ -326,6 +365,11 @@ def lesson_row(
         "repair_action": repair_action_for(layer, lesson_type),
         "why_this_bucket": row.get("why_this_bucket"),
         "what_would_change_my_mind": row.get("what_would_change_my_mind") or [],
+        "timing_class": timing.get("timing_class"),
+        "late_detection_reason": timing.get("late_detection_reason"),
+        "expected_early_signal": timing.get("expected_early_signal"),
+        "timing_repair_action": timing.get("timing_repair_action"),
+        "timing_learning_candidate": bool(timing.get("timing_learning_candidate")),
         "core_law": "temperature=heating_path=time_of_day",
         "model_quality_only": True,
         "market_inputs_used": False,
@@ -402,6 +446,25 @@ def rule_for_lesson_type(lesson_type: str, diagnosis_layer: str) -> dict[str, An
             "core_action": "keep primary and runner-up as joint hypothesis until heating/time separates them",
             "what_would_change_my_mind": "fresh heating trace proves peak is locked or required rate is physically reachable",
         }
+    if diagnosis_layer == "timing_detection":
+        return {
+            "rule_id": "timing_learning_late_or_after_fact",
+            "priority": "P1",
+            "rule_type": "timing_learning",
+            "rule": "Late-context and after-fact rows must create a repair that names the missed earlier weather signal.",
+            "trigger": "signal timing audit marks after_fact or late_context while truth/repair flow has a claimed row",
+            "required_inputs": [
+                "timing_class",
+                "late_detection_reason",
+                "expected_early_signal",
+                "heating_path",
+                "temperature_phase",
+                "hours_to_peak",
+                "runner_up_buckets",
+            ],
+            "core_action": "add the expected early signal to the next decision explanation before peak lock or market after-fact context",
+            "what_would_change_my_mind": "timing audit shows live_window/early_value_watch or the row was correctly blocked before any model claim",
+        }
     if diagnosis_layer == "source_trust":
         return {
             "rule_id": "source_trust_before_bucket_learning",
@@ -412,6 +475,26 @@ def rule_for_lesson_type(lesson_type: str, diagnosis_layer: str) -> dict[str, An
             "required_inputs": ["source_trust", "source_clearance_verdict", "runtime_source_grade", "fastest_obs_age_min"],
             "core_action": "repair or clear source first; then allow bucket lesson",
             "what_would_change_my_mind": "source clearance review returns clear_to_watch or clear_to_watch_with_evidence_note",
+        }
+    if diagnosis_layer == "taf_vs_observed_heating_path":
+        return {
+            "rule_id": "taf_vs_observed_heating_path",
+            "priority": "P1",
+            "rule_type": "source_weather_reasoning",
+            "rule": "A TAF conflict should not veto the bucket brain when fresh observed heating and corroborating observations support the current heating path.",
+            "trigger": "gap board reports taf_conflict_blocks_brain during accelerating/pre-peak heating",
+            "required_inputs": [
+                "current_temp_c",
+                "warm_rate_60m_c_h",
+                "hours_to_peak",
+                "heating_path",
+                "taf_conflict",
+                "fastest_obs_age_min",
+                "corroborating_observation_source",
+                "runner_up_buckets",
+            ],
+            "core_action": "treat TAF as caution; keep primary/runner-up weather hypothesis alive until observed heating slows, peak locks, or truth settles",
+            "what_would_change_my_mind": "observed heating stalls, corroborating observations disappear, or TAF aligns with a physically lower bucket before peak",
         }
     if diagnosis_layer == "primary_vs_runner_up_selection" or lesson_type == "promote_runner_up_hypothesis":
         return {
@@ -622,16 +705,19 @@ def build_payload(
     gap_repair_json: Path = GAP_REPAIR_JSON,
     weather_impact_json: Path = WEATHER_IMPACT_JSON,
     heating_path_json: Path = HEATING_PATH_JSON,
+    signal_timing_json: Path = SIGNAL_TIMING_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     truth_payload = read_json(truth_audit_json)
     gap_by_key = by_icao_date(read_json(gap_repair_json))
     weather_by_key = by_icao_date(read_json(weather_impact_json))
     heat_by_key = by_icao_date(read_json(heating_path_json))
+    timing_by_key = by_icao_date(read_json(signal_timing_json))
     weather_latest = latest_by_icao(read_json(weather_impact_json))
     heat_latest = latest_by_icao(read_json(heating_path_json))
 
     out_rows: list[dict[str, Any]] = []
+    timing_repair_keys: set[tuple[str, str]] = set()
     for truth_row in rows(truth_payload):
         icao = str(truth_row.get("icao") or "").upper()
         local_date = str(truth_row.get("local_date") or "")
@@ -641,7 +727,13 @@ def build_payload(
         gap = gap_by_key.get(key, {})
         weather = weather_by_key.get(key, weather_latest.get(icao, {}))
         heat = heat_by_key.get(key, heat_latest.get(icao, {}))
-        out_rows.append(lesson_row(truth_row, gap, weather, heat))
+        timing = timing_by_key.get(key, {})
+        if timing.get("timing_learning_candidate") and str(timing.get("timing_class") or "") in {"after_fact", "late_context"}:
+            if key in timing_repair_keys:
+                timing = {}
+            else:
+                timing_repair_keys.add(key)
+        out_rows.append(lesson_row(truth_row, gap, weather, heat, timing))
 
     priority_order = {"P0": 0, "P1": 1, "P2": 2}
     out_rows.sort(
@@ -686,6 +778,7 @@ def build_payload(
             "gap_repair_json": str(gap_repair_json),
             "weather_impact_json": str(weather_impact_json),
             "heating_path_json": str(heating_path_json),
+            "signal_timing_json": str(signal_timing_json),
         },
     }
 
@@ -795,6 +888,11 @@ CSV_FIELDS = [
         "pattern_key",
     "brain_rule",
     "repair_action",
+    "timing_class",
+    "late_detection_reason",
+    "expected_early_signal",
+    "timing_repair_action",
+    "timing_learning_candidate",
     "why_this_bucket",
     "what_would_change_my_mind",
     "core_law",

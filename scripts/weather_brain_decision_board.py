@@ -195,6 +195,10 @@ def apply_rulebook_memory(
     primary: int | None,
     runners: Sequence[Mapping[str, Any]],
     rules: Sequence[Mapping[str, Any]],
+    source_response_flags: Any = None,
+    source_response_issues: Any = None,
+    heating_path: Any = None,
+    observed_buckets: Sequence[Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     out_runners = [dict(item) for item in runners]
     existing = {bucket_int(item.get("bucket")) for item in out_runners}
@@ -204,12 +208,42 @@ def apply_rulebook_memory(
     applied_rules: list[str] = []
     focus_buckets: list[int] = []
     lanes: list[str] = []
+    reasoning_rules: list[str] = []
     notes: list[str] = []
+    flags = {str(item).strip() for item in listify(source_response_flags)}
+    issues = {str(item).strip() for item in listify(source_response_issues)}
+    path = str(heating_path or "").strip().lower()
 
     for rule in rules:
-        if rule.get("rule_type") != "city_weather_brain_rule":
-            continue
         rule_id = str(rule.get("rule_id") or "")
+        rule_type = str(rule.get("rule_type") or "")
+        if rule_type == "source_weather_reasoning" and rule_id == "taf_vs_observed_heating_path":
+            has_taf_conflict = "taf_conflict" in flags or any("taf_conflict" in issue for issue in issues)
+            live_heating_path = path in {"accelerating", "building", "pre_peak", "pre-peak", "warming", "fast_warm"}
+            if not has_taf_conflict or not live_heating_path:
+                continue
+            if rule_id:
+                applied_rules.append(rule_id)
+                reasoning_rules.append(rule_id)
+            notes.append("rulebook_taf_conflict_treated_as_caution_when_observed_heating_is_fast")
+            for observed in observed_buckets or []:
+                observed_bucket = bucket_int(observed)
+                if observed_bucket is None or observed_bucket in existing:
+                    continue
+                out_runners.append(
+                    {
+                        "bucket": observed_bucket,
+                        "probability": None,
+                        "source": "observed_heating_path",
+                        "rule_id": rule_id,
+                        "support": ["fresh_observed_heating"],
+                    }
+                )
+                existing.add(observed_bucket)
+                notes.append(f"rulebook_kept_observed_{observed_bucket}_visible")
+            continue
+        if rule_type != "city_weather_brain_rule":
+            continue
         focus = bucket_int(rule.get("focus_bucket"))
         lane = str(rule.get("source_lesson_lane") or "")
         if rule_id:
@@ -238,25 +272,44 @@ def apply_rulebook_memory(
         "applicable_rule_ids": applied_rules,
         "rulebook_focus_buckets": focus_buckets,
         "rulebook_city_lanes": sorted(set(lanes)),
+        "rulebook_reasoning_rules": reasoning_rules,
         "rulebook_adjustment_notes": notes,
     }
 
 
-def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladder: Mapping[str, Any], clearance: Mapping[str, Any] | None = None) -> str:
+def trust_label(
+    confidence: Mapping[str, Any],
+    weather: Mapping[str, Any],
+    ladder: Mapping[str, Any],
+    clearance: Mapping[str, Any] | None = None,
+    temp: Mapping[str, Any] | None = None,
+) -> str:
     core = str(confidence.get("core_confidence") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or "")
+    brain_gate = str((temp or {}).get("brain_gate_recommendation") or "")
     health = str(ladder.get("health_status") or ladder.get("bucket_ladder_health") or ladder.get("status") or "")
     action = str(ladder.get("action") or "")
     source_status = str(ladder.get("source_status") or "")
     blockers = " ".join(listify(ladder.get("blockers"))).lower()
     source_repair_statuses = {
         "source_runtime_repair",
-        "source_review",
         "source_clean_sample_collection",
     }
     source_repair_actions = {
         "repair_source_runtime",
         "collect_clean_samples",
+    }
+    normalized_non_hard_gate = {
+        "advisory_watch",
+        "source_clear",
+    }
+    normalized_non_hard_conflicts = {
+        "advisory_nowcast_conflict",
+        "advisory_taf_mapping_conflict",
+        "candidate_for_advisory_downgrade",
+        "grade_only_watch",
+        "late_context_conflict_watch",
+        "no_source_conflict",
     }
     bucket_vision_actions = {
         "repair_quote_coverage",
@@ -265,11 +318,24 @@ def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladde
         "backfill_market_bucket_coverage_lesson",
     }
     clearance_verdict = str((clearance or {}).get("clearance_verdict") or "")
+    conflict_class = str((temp or {}).get("source_conflict_class") or "")
     source_cleared = clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
-    if not source_cleared and (source_status in source_repair_statuses or action in source_repair_actions or "source_runtime" in blockers):
+    normalized_source_ready = (
+        brain_gate in normalized_non_hard_gate
+        or conflict_class in normalized_non_hard_conflicts
+    )
+    if brain_gate == "source_repair_required":
         return "source_repair_required"
     if core == "core_blocked_late":
         return "late_context_only"
+    if (
+        not normalized_source_ready
+        and not source_cleared
+        and (source_status in source_repair_statuses or action in source_repair_actions or "source_runtime" in blockers)
+    ):
+        return "source_repair_required"
+    if core == "core_bucket_hold_watch":
+        return "bucket_hold_watch"
     if action in bucket_vision_actions or "market_gap" in health or "quote_coverage" in blockers:
         return "bucket_vision_incomplete"
     if core == "core_blocked_source":
@@ -279,6 +345,34 @@ def trust_label(confidence: Mapping[str, Any], weather: Mapping[str, Any], ladde
     if core == "core_confidence_medium":
         return "medium_weather_trust"
     return "low_or_watch_weather_trust"
+
+
+def core_confidence_with_temperature_verdict(confidence: Mapping[str, Any], temp: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(confidence)
+    temp_verdict = str(temp.get("core_verdict") or "")
+    source_grade = str(temp.get("source_grade") or "").upper()
+    blockers = [str(item) for item in temp.get("core_blockers") or []]
+    hard_source_blockers = [
+        blocker
+        for blocker in blockers
+        if blocker.startswith("source_grade:") or blocker.startswith("source_status:") or blocker.startswith("source_repair:")
+    ]
+    existing_core = str(out.get("core_confidence") or "")
+    if temp_verdict == "blocked_source":
+        out["core_confidence"] = "core_blocked_source"
+        out.setdefault("core_confidence_score", 0)
+    elif temp_verdict == "blocked_late" and existing_core != "core_bucket_hold_watch":
+        out["core_confidence"] = "core_blocked_late"
+        out.setdefault("core_confidence_score", 5)
+    elif (
+        temp_verdict in {"watch", "paper"}
+        and str(out.get("core_confidence") or "") in {"core_blocked_source", "core_blocked_late"}
+        and source_grade in {"A", "B", "C"}
+        and not hard_source_blockers
+    ):
+        out["core_confidence"] = "core_confidence_medium"
+        out["core_confidence_score"] = max(safe_float(out.get("core_confidence_score"), 0.0) or 0.0, 45)
+    return out
 
 
 def bucket_risk(primary: int | None, runners: Sequence[Mapping[str, Any]], probability: Mapping[str, Any], heat: Mapping[str, Any], weather: Mapping[str, Any]) -> tuple[str, list[str]]:
@@ -333,6 +427,10 @@ def brain_verdict(trust: str, risk: str, confidence: int, primary: int | None) -
         return "brain_blocked_source"
     if trust == "bucket_vision_incomplete":
         return "brain_bucket_vision_repair"
+    if trust == "bucket_hold_watch":
+        if confidence >= 35 and risk in {"focused_bucket_risk", "neighbor_bucket_risk", "broad_bucket_risk"}:
+            return "brain_bucket_hold_market_catchup"
+        return "brain_weather_watch"
     if trust == "late_context_only":
         return "brain_late_context"
     if confidence >= 72 and risk == "focused_bucket_risk":
@@ -389,6 +487,9 @@ def mind_changers(trust: str, risk: str, heat: Mapping[str, Any], weather: Mappi
         changes.append("fresh trusted source clears source repair")
     if trust == "bucket_vision_incomplete":
         changes.append("full bucket ladder/probability surface becomes complete")
+    if trust == "bucket_hold_watch":
+        changes.append("current bucket loses observed day-max support")
+        changes.append("upper runner separates above primary")
     if risk in {"neighbor_bucket_risk", "broad_bucket_risk"}:
         changes.append("neighbor bucket probability separates from primary")
     if str(heat.get("heating_path") or "") in {"fragile", "building", "accelerating"}:
@@ -402,8 +503,10 @@ def mind_changers(trust: str, risk: str, heat: Mapping[str, Any], weather: Mappi
 
 def add_rulebook_mind_changers(changes: Sequence[str], rulebook_context: Mapping[str, Any]) -> list[str]:
     out = list(changes)
-    if rulebook_context.get("rulebook_applied"):
+    if rulebook_context.get("rulebook_city_lanes"):
         out.append("city rulebook memory no longer matches live heating path")
+    if "taf_vs_observed_heating_path" in set(listify(rulebook_context.get("rulebook_reasoning_rules"))):
+        out.append("observed heating path slows or fresh observations stop corroborating the bucket")
     return out
 
 
@@ -452,7 +555,7 @@ def build_payload(
         temp = temp_map.get(icao, {})
         heat = heat_map.get(icao, {})
         weather = weather_map.get(icao, {})
-        confidence = confidence_map.get(icao, {})
+        confidence = core_confidence_with_temperature_verdict(confidence_map.get(icao, {}), temp)
         probability = probability_map_by_icao.get(icao, {})
         local_date = str(probability.get("local_date") or temp.get("local_date") or heat.get("local_date") or "")
         ladder = select_ladder_row(icao=icao, local_date=local_date, ladder_map=ladder_map, ladder_date_map=ladder_date_map)
@@ -469,10 +572,17 @@ def build_payload(
             primary=primary,
             runners=runners,
             rules=rulebook_map.get(icao, []),
+            source_response_flags=temp.get("source_response_flags"),
+            source_response_issues=temp.get("source_response_issues"),
+            heating_path=heat.get("heating_path") or probability.get("heating_path"),
+            observed_buckets=[temp.get("current_bucket"), temp.get("day_max_bucket")],
         )
-        trust = trust_label(confidence, weather, ladder, clearance)
+        trust = trust_label(confidence, weather, ladder, clearance, temp)
         risk, risk_notes = bucket_risk(primary, runners, probability, heat, weather)
         score = confidence_score(confidence, probability, trust, risk)
+        confidence_cap = safe_float(temp.get("brain_gate_confidence_cap"))
+        if confidence_cap is not None:
+            score = min(score, int(round(confidence_cap)))
         verdict = brain_verdict(trust, risk, score, primary)
         out_rows.append(
             {
@@ -531,6 +641,19 @@ def build_payload(
                 "core_confidence": confidence.get("core_confidence") or probability.get("core_confidence"),
                 "weather_trust_verdict": weather.get("weather_trust_verdict") or probability.get("weather_trust_verdict"),
                 "temperature_core_verdict": temp.get("core_verdict"),
+                "temperature_core_source_grade": temp.get("source_grade"),
+                "temperature_core_source_response_grade": temp.get("source_response_grade"),
+                "temperature_core_source_response_issues": temp.get("source_response_issues"),
+                "temperature_core_source_response_flags": temp.get("source_response_flags"),
+                "temperature_core_source_role": temp.get("source_role"),
+                "temperature_core_primary_observed_source": temp.get("primary_observed_source"),
+                "temperature_core_settlement_reference_source": temp.get("settlement_reference_source"),
+                "temperature_core_source_conflict_class": temp.get("source_conflict_class"),
+                "temperature_core_brain_gate_recommendation": temp.get("brain_gate_recommendation"),
+                "temperature_core_brain_gate_confidence_cap": temp.get("brain_gate_confidence_cap"),
+                "temperature_core_brain_gate_reason": temp.get("brain_gate_reason"),
+                "temperature_core_settlement_detached": temp.get("settlement_detached"),
+                "temperature_core_blockers": temp.get("core_blockers") or [],
                 "read_only": True,
                 "market_inputs_used": False,
                 "strategy_inputs_used": False,
@@ -541,12 +664,13 @@ def build_payload(
     order = {
         "brain_primary_bucket_focus": 0,
         "brain_primary_with_neighbor_watch": 1,
-        "brain_weather_watch": 2,
-        "brain_uncertain": 3,
-        "brain_bucket_vision_repair": 4,
-        "brain_blocked_source": 5,
-        "brain_late_context": 6,
-        "brain_missing_bucket": 7,
+        "brain_bucket_hold_market_catchup": 2,
+        "brain_weather_watch": 3,
+        "brain_uncertain": 4,
+        "brain_bucket_vision_repair": 5,
+        "brain_blocked_source": 6,
+        "brain_late_context": 7,
+        "brain_missing_bucket": 8,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("brain_verdict")), 99), -int(row.get("confidence") or 0), str(row.get("icao"))))
     by_verdict = Counter(str(row.get("brain_verdict")) for row in out_rows)
@@ -660,6 +784,7 @@ CSV_FIELDS = [
     "applicable_rule_ids",
     "rulebook_focus_buckets",
     "rulebook_city_lanes",
+    "rulebook_reasoning_rules",
     "rulebook_adjustment_notes",
     "probability_method",
     "probability_summary",
@@ -696,6 +821,7 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
             flat["applicable_rule_ids"] = ";".join(str(item) for item in row.get("applicable_rule_ids") or [])
             flat["rulebook_focus_buckets"] = ";".join(str(item) for item in row.get("rulebook_focus_buckets") or [])
             flat["rulebook_city_lanes"] = ";".join(str(item) for item in row.get("rulebook_city_lanes") or [])
+            flat["rulebook_reasoning_rules"] = ";".join(str(item) for item in row.get("rulebook_reasoning_rules") or [])
             flat["rulebook_adjustment_notes"] = ";".join(str(item) for item in row.get("rulebook_adjustment_notes") or [])
             writer.writerow(flat)
 

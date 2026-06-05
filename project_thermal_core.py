@@ -352,6 +352,39 @@ def latest_feature_row(rows: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
     return sorted(rows, key=key)[-1] if rows else {}
 
 
+def day_state_temperature_point(
+    *,
+    icao: str,
+    local_date: str,
+    city_state: Mapping[str, Any],
+) -> Optional[TempPoint]:
+    """Bridge a fresh observed METAR into the core when feature rows are absent."""
+    if str(city_state.get("date") or "") != str(local_date or ""):
+        return None
+    metar = city_state.get("last_good_metar")
+    if not isinstance(metar, Mapping):
+        return None
+    temp_c = (
+        safe_float(metar.get("temp_c_precise"))
+        or safe_float(metar.get("temp_c"))
+        or safe_float(city_state.get("current_temp_c"))
+        or safe_float(city_state.get("current_temp"))
+    )
+    if temp_c is None:
+        return None
+    dt = parse_utc(city_state.get("last_good_metar_at") or metar.get("timestamp_utc") or metar.get("generated_at_utc"))
+    if dt is None:
+        return None
+    return TempPoint(
+        utc=dt,
+        local=local_dt(icao, dt),
+        current_c=temp_c,
+        day_max_c=safe_float(city_state.get("day_max")) or temp_c,
+        predicted_max_c=safe_float(city_state.get("predicted_max_c") or city_state.get("forecast_max_c")),
+        model_max_c=safe_float(city_state.get("model_max_avg")),
+    )
+
+
 def current_local_date(icao: str, now: Optional[datetime] = None) -> str:
     anchor = now or datetime.now(timezone.utc)
     return local_dt(icao, anchor).date().isoformat()
@@ -453,11 +486,17 @@ def build_thermal_core_snapshot_from_rows(
     code = str(icao or "").strip().upper()
     points = unique_temp_points(code, rows)
     latest = latest_feature_row(rows)
-    latest_point = points[-1] if points else None
     day_state_payload = read_json(day_state_json, {})
     city_state = day_state_payload.get(code) if isinstance(day_state_payload, Mapping) else {}
     if not isinstance(city_state, Mapping):
         city_state = {}
+    trace_source = "feature_log" if points else "none"
+    if not points:
+        fallback_point = day_state_temperature_point(icao=code, local_date=local_date, city_state=city_state)
+        if fallback_point is not None:
+            points = [fallback_point]
+            trace_source = "day_state_metar"
+    latest_point = points[-1] if points else None
     state_day_max_c = (
         safe_float(city_state.get("day_max"))
         if str(city_state.get("date") or "") == str(local_date or "")
@@ -532,6 +571,7 @@ def build_thermal_core_snapshot_from_rows(
         classes.append("normal_day")
     return {
         "thermal_core_available": bool(points),
+        "thermal_core_trace_source": trace_source,
         "thermal_core_points": len(points),
         "thermal_core_first_local": points[0].local.strftime("%H:%M") if points else None,
         "thermal_core_last_local": latest_point.local.strftime("%H:%M") if latest_point else None,

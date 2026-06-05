@@ -95,6 +95,28 @@ def confidence_for(
     if core_verdict == "blocked_missing_trace":
         return "core_confidence_low", "collect_temperature_trace", ["missing or stale temperature trace"], 10
     if core_verdict == "blocked_late" or heating_path in {"peak_locked", "stalling"}:
+        current_bucket = safe_float(temp.get("current_bucket"))
+        day_max_bucket = safe_float(temp.get("day_max_bucket"))
+        forecast_bucket = safe_float(temp.get("forecast_bucket"))
+        primary_trace_aligned = (
+            day_max_bucket is not None
+            and (
+                current_bucket is None
+                or abs(day_max_bucket - current_bucket) <= 1.0
+            )
+            and (
+                forecast_bucket is None
+                or abs(day_max_bucket - forecast_bucket) <= 1.0
+            )
+        )
+        source_grade = str(temp.get("source_grade") or "").upper()
+        source_ok = source_grade in {"A", "B", "C", ""}
+        hard_weather_block = weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"} and weather_score <= -2.5
+        if heating_path == "peak_locked" and primary_trace_aligned and source_ok and not hard_weather_block:
+            blockers.append("peak_locked_primary_trace_aligned")
+            if weather_score < 0:
+                blockers.append(f"negative_weather_impact:{weather_score:.3f}")
+            return "core_bucket_hold_watch", "bucket_hold_market_catchup_watch", blockers, 48
         return "core_blocked_late", "late_context_only", ["after peak or heating path spent"], 5
 
     if forward_status == "forward_clean":
@@ -207,6 +229,7 @@ def build_payload(
     order = {
         "core_confidence_high": 0,
         "core_confidence_medium": 1,
+        "core_bucket_hold_watch": 2,
         "core_confidence_low": 2,
         "core_watch_only": 3,
         "core_blocked_source": 4,
@@ -233,9 +256,10 @@ def build_payload(
             "weather_first_signal_ready": [
                 row["icao"]
                 for row in out_rows
-                if row.get("core_confidence") in {"core_confidence_high", "core_confidence_medium"}
+                if row.get("core_confidence") in {"core_confidence_high", "core_confidence_medium", "core_bucket_hold_watch"}
                 and row.get("core_verdict") == "watch"
             ],
+            "bucket_hold_watch_icaos": [row["icao"] for row in out_rows if row.get("core_confidence") == "core_bucket_hold_watch"],
             "manual_review_candidates": [
                 row["icao"]
                 for row in out_rows

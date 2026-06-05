@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "defaults": {
+    "brain_truth_domain": "weather_physics",
+    "source_role": "weather_fact_primary",
+    "primary_observed_source": "metar",
+    "backup_observed_sources": [
+      "wu",
+      "pws"
+    ],
+    "settlement_reference_source": "market_station",
+    "settlement_station_hint": "topology_station",
+    "bucket_rounding_mode": "nearest_integer",
+    "expected_peak_window_local": "12:00-17:00",
+    "settlement_detached": true,
+    "known_failure_modes": [
+      "source_conflict",
+      "stale_metar",
+      "nowcast_conflict",
+      "taf_conflict",
+      "preview_blocked"
+    ]
+  },
+  "icaos": {
+    "CYYZ": {
+      "expected_peak_window_local": "13:00-18:00"
+    },
+    "KATL": {
+      "expected_peak_window_local": "13:00-18:00"
+    },
+    "KLGA": {
+      "expected_peak_window_local": "13:00-18:00"
+    },
+    "KORD": {
+      "expected_peak_window_local": "13:00-18:00",
+      "known_failure_modes": [
+        "source_conflict",
+        "nowcast_conflict",
+        "preview_blocked",
+        "boundary_bucket_flip"
+      ]
+    },
+    "KMIA": {
+      "expected_peak_window_local": "13:00-18:00",
+      "known_failure_modes": [
+        "source_conflict",
+        "marine_bias",
+        "preview_blocked"
+      ]
+    },
+    "MMMX": {
+      "primary_observed_source": "wu",
+      "backup_observed_sources": [
+        "metar",
+        "pws"
+      ],
+      "expected_peak_window_local": "13:00-17:00",
+      "known_failure_modes": [
+        "taf_conflict",
+        "thin_air_peak_reversal",
+        "preview_blocked"
+      ]
+    },
+    "RPLL": {
+      "primary_observed_source": "wu",
+      "backup_observed_sources": [
+        "metar",
+        "pws"
+      ],
+      "expected_peak_window_local": "11:00-16:00"
+    },
+    "ZGSZ": {
+      "primary_observed_source": "wu",
+      "backup_observed_sources": [
+        "metar",
+        "pws"
+      ],
+      "expected_peak_window_local": "12:00-17:00",
+      "known_failure_modes": [
+        "source_conflict",
+        "coastal_peak_lock",
+        "preview_blocked"
+      ]
+    },
+    "ZUUU": {
+      "primary_observed_source": "wu",
+      "backup_observed_sources": [
+        "metar",
+        "pws"
+      ],
+      "expected_peak_window_local": "12:00-17:00",
+      "known_failure_modes": [
+        "source_conflict",
+        "basin_heat_stall",
+        "closeout_mode_active",
+        "preview_blocked"
+      ]
+    }
+  }
+}

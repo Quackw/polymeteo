@@ -178,6 +178,25 @@ def market_gap_visible_in_brain(brain: Mapping[str, Any], ladder: Mapping[str, A
     return gap_buckets.issubset(visible_buckets(brain))
 
 
+def taf_conflict_mitigated_by_rule(brain: Mapping[str, Any], weather_trust: str, heating_path: str) -> bool:
+    if weather_trust == "insufficient_weather_variables":
+        return False
+    if heating_path not in {"accelerating", "building"}:
+        return False
+    applied = set(listify(brain.get("applicable_rule_ids"))) | set(listify(brain.get("rulebook_reasoning_rules")))
+    if "taf_vs_observed_heating_path" not in applied:
+        return False
+    runners = brain.get("runner_up_buckets")
+    if not isinstance(runners, list):
+        return False
+    for runner in runners:
+        if not isinstance(runner, Mapping):
+            continue
+        if runner.get("source") == "observed_heating_path" and runner.get("rule_id") == "taf_vs_observed_heating_path":
+            return True
+    return False
+
+
 def role_explained_surface(brain: Mapping[str, Any], gap_to_runner: float | None) -> bool:
     surface = str(brain.get("surface_concentration") or "")
     if surface not in {"surface_watchable", "surface_concentrated"}:
@@ -237,6 +256,36 @@ def weather_suppression_explained(brain: Mapping[str, Any], gap_to_runner: float
     return False
 
 
+def fast_heating_cloud_cap_explained(
+    *,
+    brain: Mapping[str, Any],
+    weather: Mapping[str, Any],
+    heat: Mapping[str, Any],
+    gap_to_runner: float | None,
+) -> bool:
+    """Treat a single cloud cap as caution, not P1, when fast heating dominates."""
+
+    if gap_to_runner is None or gap_to_runner < 0.10:
+        return False
+    if str(brain.get("surface_concentration") or "") not in {"surface_watchable", "surface_concentrated"}:
+        return False
+    if str(heat.get("heating_path") or brain.get("heating_path") or "") not in {"building", "accelerating"}:
+        return False
+    profile = brain.get("city_profile")
+    profile = profile if isinstance(profile, Mapping) else {}
+    if str(profile.get("head_bias") or "") != "do_not_overweight_single_cloud_cap_against_fast_heating":
+        return False
+    if str(weather.get("cloud_signal") or "") != "cloud_suppression":
+        return False
+    if str(weather.get("wind_signal") or "") != "calm_heating_support":
+        return False
+    if str(weather.get("precip_signal") or "") not in {"", "no_precip_signal"}:
+        return False
+    if str(weather.get("moisture_signal") or "") == "humid_heating_suppression":
+        return False
+    return True
+
+
 def add_gap(gaps: list[str], repairs: list[str], priorities: list[str], *, gap: str, repair: str, priority: str) -> None:
     gaps.append(gap)
     repairs.append(repair)
@@ -263,14 +312,24 @@ def classify(
         "brain_uncertain",
     }
     source_trust = str(brain.get("source_trust") or "")
+    core_confidence = str(brain.get("core_confidence") or "")
+    temperature_core_verdict = str(brain.get("temperature_core_verdict") or "")
+    source_issues = set(listify(brain.get("temperature_core_source_response_issues")))
+    source_flags = set(listify(brain.get("temperature_core_source_response_flags")))
+    source_conflict_class = str(brain.get("temperature_core_source_conflict_class") or "")
     clearance_verdict = str((clearance or {}).get("clearance_verdict") or "")
-    source_cleared = clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
-    if source_trust == "source_repair_required" and source_cleared:
-        source_trust = "source_clearance_synced"
     bucket_risk = str(brain.get("bucket_risk") or "")
     surface_concentration = str(brain.get("surface_concentration") or "")
     audit_verdict = str(truth.get("audit_verdict") or "")
     ladder_action = str(ladder.get("action") or "")
+    ladder_source_status = str(ladder.get("source_status") or "")
+    source_cleared = (
+        clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+        and ladder_action != "collect_source_evidence"
+        and ladder_source_status != "source_evidence_watch"
+    )
+    if source_trust == "source_repair_required" and source_cleared:
+        source_trust = "source_clearance_synced"
     surface_status = str(ladder.get("surface_status") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict") or "")
     weather_source = str(weather.get("weather_source") or "")
@@ -278,18 +337,57 @@ def classify(
     confidence = safe_float(brain.get("confidence"), 0.0) or 0.0
     gap_to_runner = runner_gap(brain)
     late_or_spent = brain_verdict == "brain_late_context" or heating_path == "peak_locked" or source_trust == "late_context_only"
+    not_active_source_window = late_or_spent or heating_path == "preheat"
     explained_surface = role_explained_surface(brain, gap_to_runner)
-    explained_weather_suppression = weather_suppression_explained(brain, gap_to_runner)
+    explained_weather_suppression = weather_suppression_explained(brain, gap_to_runner) or fast_heating_cloud_cap_explained(
+        brain=brain,
+        weather=weather,
+        heat=heat,
+        gap_to_runner=gap_to_runner,
+    )
 
-    if source_trust == "source_repair_required" or (brain_verdict == "brain_blocked_source" and not source_cleared):
+    explicit_source_repair = source_trust == "source_repair_required" or (brain_verdict == "brain_blocked_source" and not source_cleared)
+    core_confidence_source_block = core_confidence == "core_blocked_source" and not source_cleared
+    if explicit_source_repair or core_confidence_source_block:
         source_priority = "P1" if late_or_spent else "P0"
+        if core_confidence_source_block and not explicit_source_repair:
+            source_priority = "P2" if not_active_source_window else "P1"
+        source_gap = "source_blocks_brain"
+        source_repair = "repair_or_clear_source_before_model_judgment"
+        if source_conflict_class == "advisory_taf_mapping_conflict" or (
+            "source_conflict" in source_issues and ("taf_conflict_advisory" in source_issues or "taf_conflict" in source_flags)
+        ):
+            source_gap = "taf_conflict_blocks_brain"
+            source_repair = "resolve_taf_conflict_against_observed_heating_path"
+        elif source_conflict_class in {"hard_source_conflict", "advisory_nowcast_conflict", "candidate_for_advisory_downgrade"} or "source_conflict" in source_issues:
+            source_gap = "nowcast_or_source_conflict_blocks_brain"
+            source_repair = "resolve_nowcast_or_source_conflict_before_bucket_judgment"
+        if source_gap == "taf_conflict_blocks_brain" and taf_conflict_mitigated_by_rule(brain, weather_trust, heating_path):
+            add_gap(
+                gaps,
+                repairs,
+                priorities,
+                gap="taf_conflict_mitigated_by_observed_heating_rule",
+                repair="validate_taf_rule_against_next_truth",
+                priority="P2",
+            )
+        else:
+            add_gap(
+                gaps,
+                repairs,
+                priorities,
+                gap=source_gap,
+                repair=source_repair,
+                priority=source_priority,
+            )
+    if temperature_core_verdict == "blocked_missing_trace":
         add_gap(
             gaps,
             repairs,
             priorities,
-            gap="source_blocks_brain",
-            repair="repair_or_clear_source_before_model_judgment",
-            priority=source_priority,
+            gap="temperature_trace_missing",
+            repair="restore_temperature_trace_before_bucket_judgment",
+            priority="P2" if late_or_spent else "P1",
         )
     if source_trust == "bucket_vision_incomplete" or ladder_action in {
         "repair_quote_coverage",
@@ -327,36 +425,43 @@ def classify(
         )
     if (bucket_risk == "broad_bucket_risk" and not explained_surface) or surface_concentration in {"surface_broad", "surface_neighbor_blur"}:
         repair = "improve_surface_concentration_or_keep_uncertain"
+        surface_priority = "P1"
         if surface_concentration == "surface_neighbor_blur":
             repair = "tighten_primary_vs_runner_weather_separation"
+        if brain_verdict == "brain_uncertain" and surface_concentration in {"surface_broad", "surface_watchable", "surface_neighbor_blur"}:
+            surface_priority = "P2"
         add_gap(
             gaps,
             repairs,
             priorities,
             gap="surface_too_broad",
             repair=repair,
-            priority="P1",
+            priority=surface_priority,
         )
     if gap_to_runner is not None and gap_to_runner <= 0.08:
+        runner_priority = "P2" if brain_verdict == "brain_uncertain" else "P1"
         add_gap(
             gaps,
             repairs,
             priorities,
             gap="runner_up_too_close",
             repair="keep_neighbor_bucket_watch_and_explain_risk",
-            priority="P1",
+            priority=runner_priority,
         )
     if weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"} and not explained_weather_suppression:
         repair = "repair_weather_variable_weighting_or_heating_path"
+        weather_priority = "P1"
         if surface_concentration in {"surface_broad", "surface_neighbor_blur"}:
             repair = "separate_weather_variables_from_neighbor_surface"
+        if brain_verdict == "brain_uncertain":
+            weather_priority = "P2"
         add_gap(
             gaps,
             repairs,
             priorities,
             gap="weather_variables_disagree_with_heating",
             repair=repair,
-            priority="P1",
+            priority=weather_priority,
         )
     if weather_trust == "insufficient_weather_variables" and weather_source == "hourly_archive_date_gap":
         add_gap(
@@ -426,7 +531,13 @@ def classify(
         score += 8
     score = max(0, min(100, score))
     primary_repair = repairs[0]
-    if weather_trust == "fragile_heating_path_weather_risk" and "repair_weather_variable_weighting_or_heating_path" in repairs:
+    if "resolve_taf_conflict_against_observed_heating_path" in repairs:
+        primary_repair = "resolve_taf_conflict_against_observed_heating_path"
+    elif "resolve_nowcast_or_source_conflict_before_bucket_judgment" in repairs:
+        primary_repair = "resolve_nowcast_or_source_conflict_before_bucket_judgment"
+    elif "repair_or_clear_source_before_model_judgment" in repairs:
+        primary_repair = "repair_or_clear_source_before_model_judgment"
+    elif weather_trust == "fragile_heating_path_weather_risk" and "repair_weather_variable_weighting_or_heating_path" in repairs:
         primary_repair = "repair_weather_variable_weighting_or_heating_path"
     elif weather_trust == "fragile_heating_path_weather_risk" and "separate_weather_variables_from_neighbor_surface" in repairs:
         primary_repair = "separate_weather_variables_from_neighbor_surface"
@@ -484,6 +595,7 @@ def build_payload(
                 "runner_up_buckets": brain.get("runner_up_buckets"),
                 "runner_gap": runner_gap(brain),
                 "confidence": brain.get("confidence"),
+                "core_confidence": brain.get("core_confidence"),
                 "heating_path": brain.get("heating_path"),
                 "source_trust": source_trust,
                 "source_clearance_verdict": clearance.get("clearance_verdict"),
@@ -606,6 +718,7 @@ CSV_FIELDS = [
     "runner_up_buckets",
     "runner_gap",
     "confidence",
+    "core_confidence",
     "heating_path",
     "source_trust",
     "source_clearance_verdict",

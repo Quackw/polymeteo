@@ -8,23 +8,26 @@ def write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def build_queue(tmp_path: Path, *, decisions=None, ladders=None, gaps=None) -> dict:
+def build_queue(tmp_path: Path, *, decisions=None, ladders=None, gaps=None, rulebook=None) -> dict:
     decision = tmp_path / "decision.json"
     ladder = tmp_path / "ladder.json"
     gap = tmp_path / "gap.json"
     weather = tmp_path / "weather.json"
     heat = tmp_path / "heat.json"
+    rules = tmp_path / "rulebook.json"
     write_json(decision, {"rows": decisions or []})
     write_json(ladder, {"rows": ladders or []})
     write_json(gap, {"rows": gaps or []})
     write_json(weather, {"rows": []})
     write_json(heat, {"rows": []})
+    write_json(rules, {"rows": rulebook or []})
     return queue.build_payload(
         decision_json=decision,
         gap_repair_json=gap,
         ladder_json=ladder,
         weather_impact_json=weather,
         heating_path_json=heat,
+        rulebook_json=rules,
         generated_at_utc="2026-06-04T00:00:00+00:00",
     )
 
@@ -102,3 +105,21 @@ def test_city_lesson_queue_separates_historical_memory_from_active_learning(tmp_
     assert rows["NZWN"]["historical_lesson_queue"] is True
     assert rows["KLGA"]["lesson_lane"] == "us_timing_history_pattern"
     assert 80 in rows["KLGA"]["historical_gap_buckets"]
+
+
+def test_city_lesson_queue_closes_active_learning_when_rulebook_integrated(tmp_path: Path) -> None:
+    payload = build_queue(
+        tmp_path,
+        rulebook=[
+            {"rule_id": "city_oejn_runner_up_heating_rule"},
+            {"rule_id": "city_wmkk_tropical_humidity_heating_rule"},
+            {"rule_id": "city_zuuu_time_heating_early_detection"},
+        ],
+    )
+    rows = by_icao(payload)
+
+    assert payload["summary"]["active_repair_learning"] == []
+    assert payload["summary"]["rulebook_integrated"] == ["OEJN", "WMKK", "ZUUU"]
+    assert rows["OEJN"]["priority"] == "P2"
+    assert rows["OEJN"]["rulebook_integrated"] is True
+    assert rows["ZUUU"]["expected_rule_id"] == "city_zuuu_time_heating_early_detection"

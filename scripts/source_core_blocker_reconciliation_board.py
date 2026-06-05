@@ -3,7 +3,7 @@
 
 This board separates three cases that look similar in broad dashboards:
 
-- real runtime source repair: money must stay blocked until repair clears;
+- real runtime source repair: brain-quality confidence must stay blocked until repair clears;
 - cleared/normal watch: source is no longer the blocker, even if late/context
   boards still show warnings;
 - late/closeout/context-only rows: useful for learning, not source repair.
@@ -80,8 +80,48 @@ def split_flags(value: Any) -> set[str]:
     return {item for item in str(value or "").replace(";", "|").split("|") if item}
 
 
+def safe_float(value: Any) -> float | None:
+    if value in (None, "", "n/a"):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def safe_int(value: Any) -> int | None:
+    parsed = safe_float(value)
+    return int(round(parsed)) if parsed is not None else None
+
+
 def source_blocker_set(core: Mapping[str, Any]) -> set[str]:
     return {str(item) for item in core.get("core_blockers") or [] if str(item)}
+
+
+def source_core_temperature_mismatch(core: Mapping[str, Any] | None, source: Mapping[str, Any] | None) -> dict[str, Any]:
+    source_bucket = safe_int((source or {}).get("actual_bucket"))
+    core_day_bucket = safe_int((core or {}).get("day_max_bucket"))
+    core_current_bucket = safe_int((core or {}).get("current_bucket"))
+    source_day_max_c = safe_float((source or {}).get("day_max_c"))
+    core_day_max_c = safe_float((core or {}).get("day_max_c"))
+    bucket_delta_candidates = [
+        abs(source_bucket - candidate)
+        for candidate in (core_day_bucket, core_current_bucket)
+        if source_bucket is not None and candidate is not None
+    ]
+    temp_delta = abs(source_day_max_c - core_day_max_c) if source_day_max_c is not None and core_day_max_c is not None else None
+    bucket_delta = min(bucket_delta_candidates) if bucket_delta_candidates else None
+    is_mismatch = (bucket_delta is not None and bucket_delta >= 2) or (temp_delta is not None and temp_delta >= 0.8)
+    return {
+        "source_actual_bucket": source_bucket,
+        "core_day_max_bucket": core_day_bucket,
+        "core_current_bucket": core_current_bucket,
+        "source_day_max_c": source_day_max_c,
+        "core_day_max_c": core_day_max_c,
+        "source_core_bucket_delta": bucket_delta,
+        "source_core_day_max_delta_c": round(temp_delta, 3) if temp_delta is not None else None,
+        "source_core_temp_mismatch": is_mismatch,
+    }
 
 
 def source_repair_reason(
@@ -101,25 +141,52 @@ def source_repair_reason(
     city_money_status = str((city_money or {}).get("money_status") or "")
     repair_lane = str((work or progress or city_money or {}).get("repair_lane") or "")
     core_source_grade = str((core or {}).get("source_grade") or "")
+    core_conflict_class = str((core or {}).get("source_conflict_class") or "")
+    advisory_conflict = core_conflict_class in {
+        "advisory_taf_mapping_conflict",
+        "advisory_nowcast_conflict",
+        "candidate_for_advisory_downgrade",
+        "grade_only_watch",
+    }
+    temp_mismatch = source_core_temperature_mismatch(core, source)
+    hard_current_source_block = core_verdict == "blocked_source" and (
+        core_source_grade in {"D", "F"}
+        or "weak_source_grade_D_live_block" in issues
+        or (core_conflict_class == "hard_source_conflict")
+        or ("source_conflict" in issues and not advisory_conflict)
+        or any(item.startswith("source_grade:") or item.startswith("source_status:") for item in blockers)
+    )
 
     if clearance_verdict == "clear_to_watch":
+        if hard_current_source_block:
+            return (
+                "stale_clearance_current_source_block",
+                "clearance is stale against current source evidence; live source still blocks brain confidence",
+                "rerun source repair/clearance review after current source conflict clears",
+            )
+        if core_verdict == "blocked_late":
+            return (
+                "cleared_normal_watch",
+                "source repair is cleared; remaining blocker is only late timing/context, not source confidence",
+                "keep normal quality watch, do not count as source repair",
+            )
         if city_money_status == "blocked_repair":
             return (
                 "board_state_mismatch",
-                "clearance says watch, but city-money still says blocked_repair",
-                "refresh city money board or align its source status terminology",
+                "clearance says watch, but downstream readiness still says blocked_repair",
+                "refresh downstream readiness boards or align source status terminology",
             )
         return (
             "cleared_normal_watch",
-            "source repair is cleared; remaining blockers are strategy/time/price",
-            "keep normal watch/shadow, do not count as source repair",
+            "source repair is cleared; remaining blockers are timing/context/model quality",
+            "keep normal quality watch, do not count as source repair",
         )
 
     if work or progress:
         if repair_status == "still_blocked":
             return (
                 "runtime_repair_active",
-                "source layer is actively blocking core/money",
+                "source layer is actively blocking core brain-quality confidence",
                 "repair runtime/source, then collect clean samples",
             )
         if repair_status == "collecting_clean_samples":
@@ -151,26 +218,44 @@ def source_repair_reason(
 
     if blockers == {"note:source_status:warning"} or (not repair_lane and "preview_blocked" in issues):
         return (
-            "warning_not_money_source_block",
+            "warning_not_brain_source_block",
             "broad source warning exists, but no runtime repair lane is active",
-            "keep watch; only block money if strategy/current signal also fails",
+            "keep watch; only block brain-quality confidence if current source evidence also fails",
         )
 
     if core_verdict == "blocked_source" and repair_lane in {"watch_repair", "evidence_repair"}:
+        if temp_mismatch.get("source_core_temp_mismatch"):
+            return (
+                "source_temp_trace_mismatch",
+                "source response and temperature core disagree on the observed temperature bucket",
+                "align source response, day-state, and feature trace before trusting brain bucket",
+            )
         return (
             "source_evidence_watch",
-            "core blocks money on source evidence quality, but this is not runtime repair",
-            "collect/refresh source evidence and keep simulation/watch only until core source grade clears",
+            "core blocks brain-quality confidence on source evidence quality, but this is not runtime repair",
+            "collect/refresh source evidence and keep quality watch until core source grade clears",
         )
 
     if core_verdict == "blocked_source" and core_source_grade == "D" and city_money_status == "blocked_repair":
+        if temp_mismatch.get("source_core_temp_mismatch"):
+            return (
+                "source_temp_trace_mismatch",
+                "source response and temperature core disagree on the observed temperature bucket",
+                "align source response, day-state, and feature trace before trusting brain bucket",
+            )
         return (
             "source_evidence_watch",
-            "core source grade is D for money, but no runtime repair row is active",
-            "collect source proof or align city-money watch_repair evidence before any money lane",
+            "core source grade is D for brain-quality confidence, but no runtime repair row is active",
+            "collect source proof or align downstream watch_repair evidence before clearing brain confidence",
         )
 
     if core_verdict == "blocked_source":
+        if temp_mismatch.get("source_core_temp_mismatch"):
+            return (
+                "source_temp_trace_mismatch",
+                "source response and temperature core disagree on the observed temperature bucket",
+                "align source response, day-state, and feature trace before trusting brain bucket",
+            )
         return (
             "core_source_block_without_repair_lane",
             "core says source-blocked but no runtime repair worklist row exists",
@@ -214,6 +299,7 @@ def build_payload(
         progress = progress_map.get(icao)
         clearance = clearance_map.get(icao)
         city_money = city_money_map.get(icao)
+        temp_mismatch = source_core_temperature_mismatch(core, source)
         category, reason, next_action = source_repair_reason(
             core=core,
             source=source,
@@ -233,6 +319,7 @@ def build_payload(
                 "core_blockers": sorted(source_blocker_set(core or {})),
                 "source_grade": (source or work or {}).get("source_grade") or (work or {}).get("runtime_source_grade"),
                 "source_issues": sorted(split_flags((source or {}).get("issues"))),
+                **temp_mismatch,
                 "repair_lane": (work or progress or city_money or {}).get("repair_lane"),
                 "repair_status": (progress or {}).get("repair_status"),
                 "consecutive_pass": (progress or {}).get("consecutive_pass"),
@@ -241,7 +328,7 @@ def build_payload(
                 "city_money_status": (city_money or {}).get("money_status"),
                 "city_operational_status": (city_money or {}).get("operational_status"),
                 "core_error_type": (error_map.get(icao) or {}).get("error_type"),
-                "money_allowed_by_this_report": False,
+                "brain_quality_only_report": True,
             }
         )
 
@@ -249,12 +336,14 @@ def build_payload(
         "runtime_repair_active": 0,
         "core_source_block_without_repair_lane": 1,
         "source_evidence_watch": 2,
+        "source_temp_trace_mismatch": 2,
+        "stale_clearance_current_source_block": 2,
         "board_state_mismatch": 3,
         "clean_sample_collection": 4,
         "clearance_ready": 5,
         "late_closeout_context": 6,
         "late_not_source_repair": 7,
-        "warning_not_money_source_block": 8,
+        "warning_not_brain_source_block": 8,
         "cleared_normal_watch": 9,
         "normal_context": 10,
     }
@@ -276,6 +365,12 @@ def build_payload(
             "late_not_source_repair_icaos": [row["icao"] for row in out_rows if row.get("category") == "late_not_source_repair"],
             "late_closeout_context_icaos": [row["icao"] for row in out_rows if row.get("category") == "late_closeout_context"],
             "source_evidence_watch_icaos": [row["icao"] for row in out_rows if row.get("category") == "source_evidence_watch"],
+            "source_temp_trace_mismatch_icaos": [
+                row["icao"] for row in out_rows if row.get("category") == "source_temp_trace_mismatch"
+            ],
+            "stale_clearance_current_source_block_icaos": [
+                row["icao"] for row in out_rows if row.get("category") == "stale_clearance_current_source_block"
+            ],
             "core_source_block_without_repair_lane_icaos": [row["icao"] for row in out_rows if row.get("category") == "core_source_block_without_repair_lane"],
             "board_state_mismatch_icaos": [row["icao"] for row in out_rows if row.get("category") == "board_state_mismatch"],
         },
@@ -309,7 +404,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Source evidence watch: `{s.get('source_evidence_watch_icaos')}`",
         f"- Core-source without repair lane: `{s.get('core_source_block_without_repair_lane_icaos')}`",
         "",
-        "| Category | ICAO | City | Core | Source | Repair | Clearance | Money | Next action |",
+        "| Category | ICAO | City | Core | Source | Repair | Clearance | Downstream readiness | Next action |",
         "|---|---:|---|---|---:|---|---|---|---|",
     ]
     for row in payload.get("rows") or []:
@@ -349,7 +444,7 @@ CSV_FIELDS = [
     "core_error_type",
     "reason",
     "next_action",
-    "money_allowed_by_this_report",
+    "brain_quality_only_report",
 ]
 
 

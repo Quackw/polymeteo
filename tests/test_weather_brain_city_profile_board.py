@@ -77,3 +77,27 @@ def test_city_profile_marks_buckley_as_fast_continental(tmp_path: Path) -> None:
     assert row["water_proximity"] == "inland"
     assert row["thermal_style"] == "fast_continental_heating"
     assert row["head_bias"] == "do_not_overweight_single_cloud_cap_against_fast_heating"
+
+
+def test_city_profile_marks_qingdao_as_humid_marine_city(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp_rows=[{"icao": "ZSQD", "city": "Qingdao", "local_date": "2026-06-05"}],
+        weather_rows=[
+            {
+                "icao": "ZSQD",
+                "cloud_signal": "cloud_suppression",
+                "moisture_signal": "humid_heating_suppression",
+                "wind_signal": "neutral_wind",
+                "precip_signal": "no_precip_signal",
+                "missing_variable_count": 0,
+            }
+        ],
+        heat_rows=[{"icao": "ZSQD", "heating_path": "building"}],
+        probability_rows=[{"icao": "ZSQD", "surface_concentration": "surface_watchable"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["moisture_profile"] == "humid"
+    assert row["water_proximity"] == "coastal_or_marine"
+    assert row["bucket_behavior"] == "upper_bucket_requires_clear_dry_breakout"

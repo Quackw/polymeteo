@@ -28,7 +28,7 @@ from project_paths import BASE_DIR  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
 STATE_JSON = ANALYSIS_DIR / "source_runtime_repair_progress_state.json"
-SOURCE_CONFLICT_JSON = ANALYSIS_DIR / "source_conflict_sensitivity_audit.json"
+SOURCE_CONFLICT_JSON = ANALYSIS_DIR / "source_conflict_resolution_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_runtime_repair_progress.md"
 OUTPUT_CSV = ANALYSIS_DIR / "source_runtime_repair_progress.csv"
@@ -83,14 +83,21 @@ def conflict_classification_by_icao(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     for row in rows(read_json(path)):
         icao = str(row.get("icao") or "").upper()
-        classification = str(row.get("classification") or "")
+        classification = str(row.get("conflict_class") or row.get("classification") or "")
         if icao and classification:
             out[icao] = classification
     return out
 
 
 def runtime_grade(row: Mapping[str, Any]) -> str:
-    return str(row.get("runtime_source_grade") or "").upper()
+    effective = str(row.get("effective_brain_grade") or "").upper()
+    if effective in {"A", "B", "C", "D", "F"}:
+        return effective
+    grade = str(row.get("runtime_source_grade") or "").upper()
+    issues = issue_set(row)
+    if "weak_source_grade_D_obs_support_advisory" in issues and "weak_source_grade_D_live_block" not in issues:
+        return "C"
+    return grade
 
 
 def passport_ok(row: Mapping[str, Any]) -> bool:
@@ -119,7 +126,7 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
     lane = str(row.get("repair_lane") or "")
     icao = str(row.get("icao") or "").upper()
     issues = issue_set(row)
-    conflict_classification = str((conflict_map or {}).get(icao) or "")
+    conflict_classification = str(row.get("source_conflict_class") or (conflict_map or {}).get(icao) or "")
     blockers: list[str] = []
     if not passport_ok(row):
         blockers.append("passport_or_settlement_not_clean")
@@ -146,7 +153,10 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
     elif lane == "source_c_evidence_upgrade":
         if runtime_grade(row) != "C":
             blockers.append("runtime_not_source_C_sample")
-        if "closeout_mode_active" not in issues:
+        if (
+            "closeout_mode_active" not in issues
+            and conflict_classification != "late_context_conflict_watch"
+        ):
             blockers.append("missing_closeout_evidence_mode")
     elif lane == "closeout_evidence_only":
         if "closeout_mode_active" not in issues:
@@ -205,6 +215,9 @@ def build_payload(
             "required_clean_samples": required,
             "repair_status": status,
             "runtime_source_grade": row.get("runtime_source_grade"),
+            "effective_brain_grade": row.get("effective_brain_grade"),
+            "source_conflict_class": row.get("source_conflict_class"),
+            "brain_gate_recommendation": row.get("brain_gate_recommendation"),
             "passport_source_grade": row.get("passport_source_grade"),
             "fastest_obs_age_min": row.get("fastest_obs_age_min"),
             "city_qc_age_min": row.get("city_qc_age_min"),

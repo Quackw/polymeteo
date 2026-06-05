@@ -44,6 +44,11 @@ ACTIVE_VERDICTS = {
     "brain_uncertain",
     "brain_bucket_vision_repair",
 }
+SINGLE_BUCKET_CLAIM_VERDICTS = {
+    "brain_primary_bucket_focus",
+    "brain_primary_with_neighbor_watch",
+    "brain_weather_watch",
+}
 
 
 def now_utc() -> str:
@@ -138,10 +143,10 @@ def classify_row(
     issues: list[str] = []
     repairs: list[str] = []
     brain_verdict = str(brain.get("brain_verdict") or "")
+    repair_priority = str(repair.get("priority") or "")
     heating_path = str(heat.get("heating_path") or brain.get("heating_path") or "")
     source_trust = str(brain.get("source_trust") or "")
     ladder_action = str(ladder.get("action") or repair.get("ladder_action") or "")
-    repair_priority = str(repair.get("priority") or "")
     weather_trust = str(weather.get("weather_trust_verdict") or brain.get("weather_trust_verdict") or "")
     weather_source = str(weather.get("weather_source") or "")
     ladder_source_status = str(ladder.get("source_status") or "")
@@ -170,14 +175,20 @@ def classify_row(
     if active_source_block:
         add_issue(issues, repairs, "active_source_blocks_brain", "repair_or_clear_source_before_model_judgment")
     if gap is not None and gap <= 0.08:
-        add_issue(issues, repairs, "runner_up_too_close_for_single_bucket_claim", "keep_primary_and_runner_up_as_joint_weather_hypothesis")
+        if brain_verdict in (SINGLE_BUCKET_CLAIM_VERDICTS | {"brain_bucket_vision_repair"}):
+            add_issue(issues, repairs, "runner_up_too_close_for_single_bucket_claim", "keep_primary_and_runner_up_as_joint_weather_hypothesis")
+        else:
+            add_issue(issues, repairs, "runner_up_close_but_brain_kept_uncertain", "keep_primary_and_runner_up_as_joint_weather_hypothesis")
     if bucket_risk == "broad_bucket_risk":
-        add_issue(issues, repairs, "surface_too_broad_for_confident_bucket", "lower_confidence_or_concentrate_probability_surface")
+        if brain_verdict in SINGLE_BUCKET_CLAIM_VERDICTS:
+            add_issue(issues, repairs, "surface_too_broad_for_confident_bucket", "lower_confidence_or_concentrate_probability_surface")
+        else:
+            add_issue(issues, repairs, "surface_broad_but_brain_kept_uncertain", "keep_uncertain_until_surface_concentrates")
     if weather_trust in {"insufficient_weather_variables", "weather_variables_incomplete"} and weather_source == "hourly_archive_date_gap":
         add_issue(issues, repairs, "weather_archive_date_gap_for_explanation", "backfill_or_refresh_hourly_weather_archive_for_brain_date")
     elif weather_trust in {"insufficient_weather_variables", "weather_variables_incomplete"}:
         add_issue(issues, repairs, "weather_variables_missing_for_explanation", "restore_weather_variable_inputs_or_mark_explanation_incomplete")
-    if active and weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"}:
+    if active and brain_verdict in (SINGLE_BUCKET_CLAIM_VERDICTS | {"brain_bucket_vision_repair"}) and weather_trust in {"weather_warns_against_bucket_chase", "fragile_heating_path_weather_risk"}:
         add_issue(issues, repairs, "active_weather_disagrees_with_bucket_reasoning", "reconcile_weather_variables_with_heating_path_before_bucket_claim")
     if weather_trust == "late_weather_context_only" and active:
         add_issue(issues, repairs, "active_brain_uses_late_weather_context", "separate_late_context_from_active_weather_reasoning")
@@ -194,6 +205,14 @@ def classify_row(
     severity = "P0" if any(issue.startswith("active_") or issue.startswith("truth_miss") or issue == "current_market_bucket_gap_not_routed_to_brain" for issue in issues) else "P1"
     if issues == ["no_full_coverage_gap_detected"]:
         severity = "P2"
+    if issues == ["surface_broad_but_brain_kept_uncertain"]:
+        severity = "P2"
+    if set(issues).issubset({"surface_broad_but_brain_kept_uncertain", "runner_up_close_but_brain_kept_uncertain"}):
+        severity = "P2"
+    if repair_priority == "P1" and any(
+        issue not in {"surface_broad_but_brain_kept_uncertain", "no_full_coverage_gap_detected"} for issue in issues
+    ):
+        severity = "P1"
     if "p0_not_active_context" in issues:
         severity = "P1"
     return severity, sorted(set(issues)), sorted(set(repairs)), "active" if active else "spent_or_repair_tail"

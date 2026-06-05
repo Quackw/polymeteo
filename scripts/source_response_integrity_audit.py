@@ -22,6 +22,16 @@ if str(ROOT) not in sys.path:
 
 from project_paths import BASE_DIR  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
+from scripts.source_brain_policy import (  # noqa: E402
+    SETTLEMENT_ADAPTER_REGISTRY_JSON,
+    SOURCE_CONFLICT_POLICY_JSON,
+    SOURCE_REGISTRY_JSON,
+    brain_gate_recommendation,
+    effective_brain_grade,
+    normalized_conflict_class,
+    settlement_registry_entry,
+    source_registry_entry,
+)
 
 REPORT_DIR = BASE_DIR / "reports" / "analysis"
 CANONICAL_DAY_STATE = BASE_DIR / "data" / "day_state.json"
@@ -200,6 +210,78 @@ FORECAST_ABOVE_HARD_BLOCKER_FLAGS = {
     "metar_age_unknown",
 }
 
+SUPPORT_ONLY_NOWCAST_FLAGS = {
+    "closeout_mode",
+    "consensus_sparse_support",
+    "forecast_above_daymax_after_peak",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "nowcast_conflict",
+    "stale_metar",
+}
+
+
+def support_only_nowcast_conflict(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when nowcast conflict is only a stale-support disagreement.
+
+    These rows still carry a fresh WU/PWS fact and a visible actual bucket, but
+    the slower METAR/nearby support layer is stale enough to trip the generic
+    nowcast-conflict bit. That should be treated as advisory unless we also see
+    an explicit source divergence or TAF disagreement.
+    """
+
+    if "nowcast_conflict" not in flag_set:
+        return False
+    if {"wu_metar_divergence", "pws_metar_divergence", "taf_conflict"} & flag_set:
+        return False
+    if "stale_metar" not in flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    if row.get("topology_status") in {"", None, "missing"}:
+        return False
+    fastest_source = str(row.get("fastest_obs_source") or "").lower()
+    if fastest_source not in {"wu", "pws"}:
+        return False
+    obs_age = safe_float(row.get("fastest_obs_age_min"))
+    if obs_age is None or obs_age >= OBS_STALE_WARNING_MIN:
+        return False
+    return flag_set <= SUPPORT_ONLY_NOWCAST_FLAGS
+
+
+def grade_d_obs_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when grade D is caused by stale support, not stale fact.
+
+    Some hourly-METAR cities carry ``stale_metar`` while a fresher WU/PWS fact,
+    the actual bucket, and market scan coverage are already present. For the
+    weather brain this is a source-quality note, not a reason to pretend the
+    observed bucket is invisible. Hard divergence/nowcast/TAF conflicts still
+    stay blocking.
+    """
+
+    if str(row.get("source_grade") or "").upper() != "D":
+        return False
+    if support_only_nowcast_conflict(row, flag_set):
+        return True
+    if "stale_metar" not in flag_set:
+        return False
+    if HARD_SOURCE_CONFLICT_FLAGS & flag_set or "nowcast_conflict" in flag_set:
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    fastest_source = str(row.get("fastest_obs_source") or "").lower()
+    if fastest_source not in {"wu", "pws"}:
+        return False
+    obs_age = safe_float(row.get("fastest_obs_age_min"))
+    return obs_age is not None and obs_age < OBS_STALE_WARNING_MIN
+
 
 def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     """Split real source conflicts from conservative nowcast-only advisories.
@@ -211,14 +293,35 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     """
 
     source_grade = str(row.get("source_grade") or "").upper()
+    grade_d_obs_advisory = grade_d_obs_support_advisory(row, flag_set)
     hard_source_flags = HARD_SOURCE_CONFLICT_FLAGS & flag_set
-    if (
+    taf_post_peak_clean = (
         hard_source_flags == {"taf_conflict"}
-        and "forecast_above_daymax_after_peak" not in flag_set
+        and "forecast_above_daymax_after_peak" in flag_set
         and source_grade in {"A", "B", "C"}
         and fact_and_market_scan_clean(row)
+        and str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+    )
+    if (
+        hard_source_flags == {"taf_conflict"}
+        and (
+            ("forecast_above_daymax_after_peak" not in flag_set and source_grade in {"A", "B", "C"} and fact_and_market_scan_clean(row))
+            or taf_post_peak_clean
+        )
     ):
         return "taf_advisory"
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
+    if late_context and (source_grade in {"A", "B", "C"} or grade_d_obs_advisory) and fact_and_market_scan_clean(row):
+        conflict_bits = {"nowcast_conflict", "taf_conflict", "wu_metar_divergence", "pws_metar_divergence"} & flag_set
+        if conflict_bits and "taf_conflict" not in conflict_bits:
+            return "late_advisory"
+    if support_only_nowcast_conflict(row, flag_set):
+        return "advisory"
     if hard_source_flags:
         return "hard"
     if (
@@ -309,9 +412,21 @@ def classify_forecast_above_daymax(row: Mapping[str, Any], flag_set: set[str]) -
         return ""
     if "closeout_mode" not in flag_set:
         return "hard"
-    if FORECAST_ABOVE_HARD_BLOCKER_FLAGS & flag_set:
+    grade_d_obs_advisory = grade_d_obs_support_advisory(row, flag_set)
+    hard_flags = FORECAST_ABOVE_HARD_BLOCKER_FLAGS & flag_set
+    if (
+        hard_flags == {"taf_conflict"}
+        and str(row.get("source_grade") or "").upper() in {"A", "B", "C"}
+        and fact_and_market_scan_clean(row)
+        and str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+    ):
+        return "post_peak_edge"
+    if hard_flags and not (grade_d_obs_advisory and hard_flags <= {"stale_metar"}):
         return "hard"
-    if str(row.get("source_grade") or "").upper() not in {"A", "B", "C"}:
+    if (
+        str(row.get("source_grade") or "").upper() not in {"A", "B", "C"}
+        and not grade_d_obs_advisory
+    ):
         return "hard"
     if not fact_and_market_scan_clean(row):
         return "hard"
@@ -375,7 +490,9 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
         # a live-trading block, not necessarily a broken system. Keep it visible
         # without drowning out true transport/linkage failures such as stale
         # observations or an unscanned actual bucket.
-        if (
+        if grade_d_obs_support_advisory(row, flag_set):
+            issues.append(("warning", "weak_source_grade_D_obs_support_advisory"))
+        elif (
             row.get("source_grade") == "D"
             and quote_scan_coverage_present
             and actual_bucket_scanned
@@ -395,6 +512,8 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
         issues.append(("warning", "source_conflict"))
     elif source_conflict_class == "taf_advisory":
         issues.append(("warning", "taf_conflict_advisory"))
+    elif source_conflict_class == "late_advisory":
+        issues.append(("warning", "late_context_conflict_advisory"))
     elif source_conflict_class == "advisory":
         issues.append(("warning", "nowcast_conflict_advisory"))
     if classify_forecast_above_daymax(row, flag_set) == "post_peak_edge":
@@ -424,7 +543,13 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
     return row_status(severity), [name for _, name in issues]
 
 
-def build_payload(now: datetime | None = None) -> dict[str, Any]:
+def build_payload(
+    now: datetime | None = None,
+    *,
+    source_registry_json: Path = SOURCE_REGISTRY_JSON,
+    source_policy_json: Path = SOURCE_CONFLICT_POLICY_JSON,
+    settlement_adapter_json: Path = SETTLEMENT_ADAPTER_REGISTRY_JSON,
+) -> dict[str, Any]:
     now = now or utc_now()
     canonical = read_json(CANONICAL_DAY_STATE, {})
     legacy = read_json(LEGACY_DAY_STATE, {})
@@ -544,8 +669,40 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
             "preview_blocking_reason": preview.get("blocking_reason"),
         }
         status, issues = classify_row(row)
+        registry = source_registry_entry(icao, source_registry_json)
+        settlement = settlement_registry_entry(icao, settlement_adapter_json)
+        conflict_class = normalized_conflict_class(issues)
+        gate_grade = effective_brain_grade(
+            raw_source_grade=row.get("source_grade"),
+            issues=issues,
+            policy_json=source_policy_json,
+        )
+        gate, confidence_cap, gate_reason = brain_gate_recommendation(
+            effective_grade=gate_grade,
+            conflict_class=conflict_class,
+            issues=issues,
+            policy_json=source_policy_json,
+        )
         row["status"] = status
         row["issues"] = "|".join(issues)
+        row["source_role"] = registry.get("source_role")
+        row["primary_observed_source"] = registry.get("primary_observed_source")
+        row["backup_observed_sources"] = registry.get("backup_observed_sources") or []
+        row["settlement_reference_source"] = registry.get("settlement_reference_source")
+        row["settlement_station_hint"] = registry.get("settlement_station_hint")
+        row["bucket_rounding_mode"] = registry.get("bucket_rounding_mode")
+        row["expected_peak_window_local"] = registry.get("expected_peak_window_local")
+        row["known_failure_modes"] = registry.get("known_failure_modes") or []
+        row["brain_truth_domain"] = registry.get("brain_truth_domain")
+        row["settlement_detached"] = bool(registry.get("settlement_detached", True))
+        row["settlement_rounding_rule"] = settlement.get("rounding_rule")
+        row["settlement_day_window"] = settlement.get("official_day_window")
+        row["settlement_note"] = settlement.get("settlement_note")
+        row["source_conflict_class"] = conflict_class
+        row["effective_brain_grade"] = gate_grade
+        row["brain_gate_recommendation"] = gate
+        row["brain_gate_confidence_cap"] = confidence_cap
+        row["brain_gate_reason"] = gate_reason
         if "actual_bucket_pending_intraday" in issues:
             row["next_action"] = "wait for first usable intraday day_max/actual bucket; keep no-trade"
         elif "actual_bucket_missing" in issues:
@@ -569,6 +726,8 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
         rows.append(row)
 
     status_counts = Counter(row["status"] for row in rows)
+    gate_counts = Counter(str(row.get("brain_gate_recommendation") or "") for row in rows)
+    conflict_counts = Counter(str(row.get("source_conflict_class") or "") for row in rows)
     issue_counts: Counter[str] = Counter()
     for row in rows:
         for issue in str(row.get("issues") or "").split("|"):
@@ -585,6 +744,9 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
             "source_thermal": str(SOURCE_THERMAL_CSV),
             "topology": str(TOPOLOGY_CSV),
             "preview": str(PREVIEW_CSV),
+            "source_registry_json": str(source_registry_json),
+            "source_policy_json": str(source_policy_json),
+            "settlement_adapter_json": str(settlement_adapter_json),
         },
         "summary": {
             "cities": len(rows),
@@ -596,8 +758,11 @@ def build_payload(now: datetime | None = None) -> dict[str, Any]:
             "legacy_state_conflicts": sum(1 for row in rows if row.get("legacy_state_conflict")),
             "actual_bucket_not_scanned": issue_counts.get("actual_bucket_not_scanned", 0),
             "weak_source_rows": issue_counts.get("weak_source_grade_D", 0) + issue_counts.get("weak_source_grade_F", 0),
+            "brain_gate_counts": dict(gate_counts),
+            "source_conflict_class_counts": dict(conflict_counts),
         },
         "rows": rows,
+        "brain_truth_principle": "temperature_equals_heating_equals_time_of_day",
     }
 
 
@@ -625,6 +790,14 @@ def write_csv(path: Path, rows: list[Mapping[str, Any]]) -> None:
         "topology_status",
         "open_child_market_count",
         "preview_verdict",
+        "source_role",
+        "primary_observed_source",
+        "settlement_reference_source",
+        "source_conflict_class",
+        "effective_brain_grade",
+        "brain_gate_recommendation",
+        "brain_gate_confidence_cap",
+        "brain_gate_reason",
         "issues",
         "next_action",
     ]
@@ -652,11 +825,13 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Runtime age: **{summary.get('runtime_age_min')} min** (`{summary.get('runtime_cycle_status')}`)",
         f"- Legacy root day_state conflicts: **{summary.get('legacy_state_conflicts')}**",
         f"- Actual bucket not scanned: **{summary.get('actual_bucket_not_scanned')}**",
+        f"- Brain gates: `{summary.get('brain_gate_counts')}`",
+        f"- Conflict classes: `{summary.get('source_conflict_class_counts')}`",
         f"- Issue counts: `{summary.get('issue_counts')}`",
         "",
         "## City Rows",
         "",
-        "| Status | City | Source | Obs age | QC age | Move | Max | Scanned | Topology | Preview | Issues | Next action |",
+        "| Status | City | Source | Obs age | QC age | Move | Max | Conflict | Gate | Preview | Issues | Next action |",
         "|---|---|---|---:|---:|---|---:|---|---|---|---|---|",
     ]
     def sort_key(row: Mapping[str, Any]) -> tuple[int, str]:
@@ -671,8 +846,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"{row.get('city_qc_age_min') if row.get('city_qc_age_min') is not None else ''} | "
             f"{row.get('thermal_movement') or row.get('day_state') or ''} | "
             f"{row.get('day_max_c') if row.get('day_max_c') is not None else ''} | "
-            f"{row.get('scanned_strikes') or ''} | "
-            f"{row.get('topology_status')}:{row.get('open_child_market_count')} | "
+            f"{row.get('source_conflict_class') or ''} | "
+            f"{row.get('brain_gate_recommendation') or ''} | "
             f"{row.get('preview_verdict') or ''} | "
             f"{row.get('issues') or ''} | "
             f"{row.get('next_action') or ''} |"

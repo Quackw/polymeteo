@@ -30,6 +30,7 @@ from project_thermal_core import (  # noqa: E402
     current_local_date,
     infer_market_unit,
     market_bucket_for_c,
+    parse_utc,
     read_jsonl_for_feature_keys,
     safe_float,
 )
@@ -38,6 +39,8 @@ from project_thermal_core import (  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 CITY_PASSPORT_JSON = ANALYSIS_DIR / "city_passport_matrix.json"
 SOURCE_REPAIR_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
+SOURCE_RESPONSE_JSON = ANALYSIS_DIR / "source_response_integrity_audit.json"
+SOURCE_CONFLICT_RESOLUTION_JSON = ANALYSIS_DIR / "source_conflict_resolution_board.json"
 HERBIE_PROB_JSON = ANALYSIS_DIR / "polymeteo_2_0_herbie_bucket_probabilities_latest.json"
 DAY_STATE_JSON = data_file("day_state.json")
 FEATURE_LOG_JSONL = data_file("dry_run_feature_log.jsonl")
@@ -161,20 +164,70 @@ def day_state_info(day_state: Mapping[str, Any], icao: str) -> Mapping[str, Any]
     return info if isinstance(info, Mapping) else {}
 
 
-def source_blockers(repair: Mapping[str, Any] | None, passport: Mapping[str, Any]) -> list[str]:
+def issue_tokens(row: Mapping[str, Any] | None) -> set[str]:
+    raw = str((row or {}).get("issues") or "")
+    return {token.strip() for token in raw.replace(",", "|").split("|") if token.strip()}
+
+
+def effective_source_grade(
+    passport: Mapping[str, Any],
+    source_response: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None = None,
+) -> str:
+    resolution_grade = str((source_resolution or {}).get("effective_brain_grade") or "").upper()
+    if resolution_grade in {"A", "B", "C", "D", "F"}:
+        return resolution_grade
+    passport_grade = str(passport.get("source_grade") or "").upper()
+    response_grade = str((source_response or {}).get("source_grade") or "").upper()
+    issues = issue_tokens(source_response)
+    if "weak_source_grade_D_obs_support_advisory" in issues and "weak_source_grade_D_live_block" not in issues:
+        return "C"
+    if "weak_source_grade_D_live_block" in issues:
+        return response_grade or "D"
+    if response_grade in {"A", "B", "C"}:
+        return response_grade
+    return passport_grade
+
+
+def source_blockers(
+    repair: Mapping[str, Any] | None,
+    passport: Mapping[str, Any],
+    source_response: Mapping[str, Any] | None = None,
+    source_resolution: Mapping[str, Any] | None = None,
+) -> list[str]:
     blockers: list[str] = []
-    if repair and str(repair.get("repair_status") or "") == "still_blocked":
-        blockers.append(f"source_repair:{repair.get('repair_lane') or 'unknown'}")
-        for item in repair.get("sample_blockers") or []:
-            blockers.append(f"source:{item}")
     source_status = str(passport.get("source_status") or "")
     if source_status not in {"", "contract_ok"}:
         if source_status in {"warning", "review", "advisory"}:
             blockers.append(f"note:source_status:{source_status}")
         else:
             blockers.append(f"source_status:{source_status}")
-    if str(passport.get("source_grade") or "").upper() in {"D", "F"}:
-        blockers.append(f"source_grade:{passport.get('source_grade')}")
+    response_issues = issue_tokens(source_response)
+    grade = effective_source_grade(passport, source_response, source_resolution)
+    gate = str((source_resolution or {}).get("brain_gate_recommendation") or "")
+    conflict_class = str((source_resolution or {}).get("conflict_class") or "")
+    gate_reason = str((source_resolution or {}).get("brain_gate_reason") or "")
+    if repair and str(repair.get("repair_status") or "") == "still_blocked":
+        if (
+            gate == "source_repair_required"
+            or conflict_class == "hard_source_conflict"
+            or (not gate and not conflict_class)
+        ):
+            blockers.append(f"source_repair:{repair.get('repair_lane') or 'unknown'}")
+            for item in repair.get("sample_blockers") or []:
+                blockers.append(f"source:{item}")
+        else:
+            blockers.append(f"note:source_repair_stale:{repair.get('repair_lane') or 'unknown'}")
+    if grade in {"D", "F"}:
+        blockers.append(f"source_grade:{grade}")
+    if conflict_class and conflict_class != "no_source_conflict":
+        blockers.append(f"note:source_conflict_class:{conflict_class}")
+    if gate_reason and gate != "source_repair_required":
+        blockers.append(f"note:brain_gate_reason:{gate_reason}")
+    if source_response and response_issues and not {"weak_source_grade_D_live_block"} & response_issues:
+        for issue in sorted(response_issues):
+            if issue.endswith("_advisory") or issue in {"preview_blocked", "nowcast_conflict_advisory"}:
+                blockers.append(f"note:source_issue:{issue}")
     return blockers
 
 
@@ -205,6 +258,8 @@ def build_payload(
     *,
     city_passport_json: Path = CITY_PASSPORT_JSON,
     source_repair_json: Path = SOURCE_REPAIR_JSON,
+    source_response_json: Path = SOURCE_RESPONSE_JSON,
+    source_conflict_resolution_json: Path = SOURCE_CONFLICT_RESOLUTION_JSON,
     herbie_prob_json: Path = HERBIE_PROB_JSON,
     day_state_json: Path = DAY_STATE_JSON,
     feature_log_jsonl: Path = FEATURE_LOG_JSONL,
@@ -212,10 +267,13 @@ def build_payload(
 ) -> dict[str, Any]:
     passport_payload = read_json(city_passport_json)
     repair_map = by_icao(read_json(source_repair_json))
+    source_response_map = by_icao(read_json(source_response_json))
+    source_resolution_map = by_icao(read_json(source_conflict_resolution_json))
     day_state = read_json(day_state_json)
     feature_dates = latest_feature_dates(feature_log_jsonl)
     herbie_map = herbie_by_icao(read_json(herbie_prob_json))
     generated = generated_at_utc or now_utc()
+    generated_dt = parse_utc(generated)
     passport_rows = rows(passport_payload)
     wanted_keys: set[tuple[str, str]] = set()
     for passport in passport_rows:
@@ -245,9 +303,12 @@ def build_payload(
             local_date=local_date,
             rows=feature_index.get((icao, local_date), []),
             day_state_json=day_state_json,
+            now=generated_dt,
         )
         day_info = day_state_info(day_state, icao)
         repair = repair_map.get(icao)
+        source_response = source_response_map.get(icao)
+        source_resolution = source_resolution_map.get(icao)
         observed_c = safe_float(snapshot.get("thermal_core_day_max_c")) or safe_float(snapshot.get("thermal_core_current_c"))
         current_c = safe_float(snapshot.get("thermal_core_current_c"))
         day_max_c = safe_float(snapshot.get("thermal_core_day_max_c"))
@@ -258,9 +319,14 @@ def build_payload(
         next_bucket, distance = next_bucket_distance(observed_c=observed_c, unit=unit)
         hours_left = safe_float(day_info.get("hours_to_peak"))
         req_next = required_rate(distance, hours_left)
-        blockers = source_blockers(repair, passport)
+        source_grade = effective_source_grade(passport, source_response, source_resolution)
+        blockers = source_blockers(repair, passport, source_response, source_resolution)
         if not snapshot.get("thermal_core_available"):
             blockers.append("missing_thermal_trace")
+        elif "insufficient_thermal_trace" in str(snapshot.get("thermal_core_class") or ""):
+            blockers.append("note:insufficient_thermal_trace")
+        if snapshot.get("thermal_core_trace_source") == "day_state_metar":
+            blockers.append("note:temperature_trace_bridge:day_state_metar")
         if current_c is None:
             blockers.append("missing_current_temp")
         if day_max_c is None:
@@ -293,12 +359,29 @@ def build_payload(
                 "closeout_mode": day_info.get("closeout_mode"),
                 "day_state": day_info.get("state"),
                 "thermal_class": snapshot.get("thermal_core_class"),
+                "thermal_trace_source": snapshot.get("thermal_core_trace_source"),
                 "warm_rate_30m_c_h": snapshot.get("thermal_core_warm_rate_30m_c_h"),
                 "warm_rate_60m_c_h": snapshot.get("thermal_core_warm_rate_60m_c_h"),
                 "warm_rate_120m_c_h": snapshot.get("thermal_core_warm_rate_120m_c_h"),
                 "peak_local": snapshot.get("thermal_core_peak_local"),
                 "post_peak_stall_h": snapshot.get("thermal_core_post_peak_stall_h"),
-                "source_grade": passport.get("source_grade"),
+                "source_grade": source_grade,
+                "passport_source_grade": passport.get("source_grade"),
+                "source_response_grade": (source_response or {}).get("source_grade"),
+                "source_response_status": (source_response or {}).get("status"),
+                "source_response_issues": (source_response or {}).get("issues"),
+                "source_response_flags": (source_response or {}).get("source_flags"),
+                "source_role": (source_resolution or {}).get("source_role"),
+                "primary_observed_source": (source_resolution or {}).get("primary_observed_source"),
+                "backup_observed_sources": (source_resolution or {}).get("backup_observed_sources") or [],
+                "settlement_reference_source": (source_resolution or {}).get("settlement_reference_source"),
+                "settlement_station_hint": (source_resolution or {}).get("settlement_station_hint"),
+                "brain_truth_domain": (source_resolution or {}).get("brain_truth_domain"),
+                "settlement_detached": (source_resolution or {}).get("settlement_detached"),
+                "source_conflict_class": (source_resolution or {}).get("conflict_class"),
+                "brain_gate_recommendation": (source_resolution or {}).get("brain_gate_recommendation"),
+                "brain_gate_confidence_cap": (source_resolution or {}).get("brain_gate_confidence_cap"),
+                "brain_gate_reason": (source_resolution or {}).get("brain_gate_reason"),
                 "source_repair_status": (repair or {}).get("repair_status"),
                 "source_repair_lane": (repair or {}).get("repair_lane"),
                 "repair_clean_samples": (
@@ -338,6 +421,8 @@ def build_payload(
         "source_paths": {
             "city_passport_json": str(city_passport_json),
             "source_repair_json": str(source_repair_json),
+            "source_response_json": str(source_response_json),
+            "source_conflict_resolution_json": str(source_conflict_resolution_json),
             "herbie_prob_json": str(herbie_prob_json),
             "day_state_json": str(day_state_json),
             "feature_log_jsonl": str(feature_log_jsonl),

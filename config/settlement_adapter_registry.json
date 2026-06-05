@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "defaults": {
+    "rounding_rule": "nearest_integer",
+    "official_day_window": "local_calendar_day",
+    "settlement_source": "market_station",
+    "detached_from_weather_brain": true
+  },
+  "icaos": {
+    "KORD": {
+      "settlement_note": "watch boundary buckets separately from physics confidence"
+    },
+    "MMMX": {
+      "settlement_note": "taf_vs_observed conflicts can diverge from raw weather trace near peak"
+    },
+    "ZGSZ": {
+      "settlement_note": "peak_locked coastal cases need explicit settlement-vs-physics audit"
+    },
+    "ZUUU": {
+      "settlement_note": "closeout mode can distort settle-facing interpretation after physics peak"
+    }
+  }
+}

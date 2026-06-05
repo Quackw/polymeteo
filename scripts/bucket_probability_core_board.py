@@ -160,6 +160,12 @@ def adjust_for_core(probabilities: dict[int, float], temp: Mapping[str, Any], he
                 if bucket < current - 2:
                     adjusted[bucket] = 0.0
                     continue
+                if bucket < current - 1:
+                    adjusted[bucket] = min(
+                        adjusted.get(bucket, 0.0) * (0.20 ** (current - bucket - 1)),
+                        peak_mass * 0.12,
+                    )
+                    continue
                 if bucket <= current + 1:
                     continue
                 adjusted[bucket] = adjusted[bucket] * (0.35 ** (bucket - current - 1))
@@ -327,6 +333,14 @@ def bucket_posture(temp: Mapping[str, Any], confidence: Mapping[str, Any], proba
     best_bucket = max(probabilities, key=lambda bucket: probabilities[bucket])
     best_prob = probabilities[best_bucket]
     next_prob = probabilities.get(int(round(next_bucket)), 0.0) if next_bucket is not None else 0.0
+    day_max_bucket = safe_float(temp.get("day_max_bucket") or temp.get("current_bucket"))
+    runner_prob = sorted(probabilities.values(), reverse=True)[1] if len(probabilities) > 1 else 0.0
+    if core_conf == "core_bucket_hold_watch":
+        if day_max_bucket is not None and best_bucket == int(round(day_max_bucket)) and best_prob >= 0.45 and (best_prob - runner_prob) >= 0.15:
+            notes.append(f"bucket_hold_primary:{best_bucket}")
+            notes.append(f"runner_gap:{best_prob - runner_prob:.3f}")
+            return "bucket_hold_watch", notes
+        return "weather_context_only", [f"blocked:{core_conf}", "hold_surface_not_separated"]
     if core_conf in {"core_blocked_source", "core_blocked_late"}:
         return "weather_context_only", [f"blocked:{core_conf}"]
     if best_prob >= 0.45 and core_conf == "core_confidence_high":
@@ -407,8 +421,9 @@ def build_payload(
     order = {
         "strong_bucket_focus": 0,
         "next_bucket_watch": 1,
-        "best_bucket_watch": 2,
-        "broad_or_uncertain": 3,
+        "bucket_hold_watch": 2,
+        "best_bucket_watch": 3,
+        "broad_or_uncertain": 4,
         "weather_context_only": 4,
         "probability_missing": 5,
     }
@@ -427,6 +442,7 @@ def build_payload(
             "by_bucket_posture": dict(by_posture),
             "by_probability_method": dict(by_method),
             "next_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "next_bucket_watch"],
+            "bucket_hold_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "bucket_hold_watch"],
             "best_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "best_bucket_watch"],
             "strong_bucket_focus_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "strong_bucket_focus"],
             "top_probability_focus": [

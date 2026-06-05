@@ -80,6 +80,111 @@ def test_gap_repair_prioritizes_source_block_as_p0(tmp_path: Path) -> None:
     assert row["primary_repair"] == "repair_or_clear_source_before_model_judgment"
 
 
+def test_gap_repair_names_taf_conflict_source_block(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KBKF",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+                core_confidence="core_blocked_source",
+                temperature_core_source_response_issues="weak_source_grade_D_live_block|source_conflict|taf_conflict_advisory|preview_blocked",
+                confidence=27,
+            )
+        ],
+        heat_rows=[{"icao": "KBKF", "heating_path": "accelerating"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert "taf_conflict_blocks_brain" in row["brain_gaps"]
+    assert "source_blocks_brain" not in row["brain_gaps"]
+    assert row["primary_repair"] == "resolve_taf_conflict_against_observed_heating_path"
+
+
+def test_gap_repair_names_taf_conflict_from_source_flags(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KBKF",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+                core_confidence="core_blocked_source",
+                temperature_core_source_response_issues="weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                temperature_core_source_response_flags="consensus_sparse_support|stale_metar|taf_conflict",
+                confidence=27,
+            )
+        ],
+        heat_rows=[{"icao": "KBKF", "heating_path": "accelerating"}],
+    )
+
+    row = payload["rows"][0]
+    assert "taf_conflict_blocks_brain" in row["brain_gaps"]
+    assert row["primary_repair"] == "resolve_taf_conflict_against_observed_heating_path"
+
+
+def test_gap_repair_uses_normalized_source_conflict_class(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "CYYZ",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+                core_confidence="core_blocked_source",
+                temperature_core_source_response_issues="preview_blocked",
+                temperature_core_source_conflict_class="candidate_for_advisory_downgrade",
+                confidence=22,
+            )
+        ],
+        heat_rows=[{"icao": "CYYZ", "heating_path": "accelerating"}],
+    )
+
+    row = payload["rows"][0]
+    assert "nowcast_or_source_conflict_blocks_brain" in row["brain_gaps"]
+    assert row["primary_repair"] == "resolve_nowcast_or_source_conflict_before_bucket_judgment"
+
+
+def test_gap_repair_demotes_taf_conflict_when_rulebook_keeps_observed_bucket_visible(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KBKF",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+                core_confidence="core_blocked_source",
+                temperature_core_source_response_issues="weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                temperature_core_source_response_flags="consensus_sparse_support|stale_metar|taf_conflict",
+                applicable_rule_ids=["taf_vs_observed_heating_path"],
+                rulebook_reasoning_rules=["taf_vs_observed_heating_path"],
+                runner_up_buckets=[
+                    {"bucket": 85, "probability": 0.24},
+                    {"bucket": 88, "source": "observed_heating_path", "rule_id": "taf_vs_observed_heating_path"},
+                ],
+                confidence=27,
+            )
+        ],
+        weather_rows=[
+            {
+                "icao": "KBKF",
+                "weather_trust_verdict": "weather_context_watch",
+                "weather_impact": "weather_neutral_or_mixed",
+            }
+        ],
+        heat_rows=[{"icao": "KBKF", "heating_path": "accelerating"}],
+        truth_rows=[{"icao": "KBKF", "audit_verdict": "pending_truth"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert "taf_conflict_mitigated_by_observed_heating_rule" in row["brain_gaps"]
+    assert "taf_conflict_blocks_brain" not in row["brain_gaps"]
+    assert "validate_taf_rule_against_next_truth" in row["repair_actions"]
+
+
 def test_gap_repair_marks_broad_surface_as_p1(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -322,6 +427,55 @@ def test_gap_repair_prioritizes_fragile_weather_weighting_over_broad_surface(tmp
     assert row["primary_repair"] == "repair_weather_variable_weighting_or_heating_path"
 
 
+def test_gap_repair_demotes_single_cloud_cap_when_fast_heating_profile_explains_it(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "MMMX",
+                brain_verdict="brain_uncertain",
+                bucket_risk="broad_bucket_risk",
+                surface_concentration="surface_watchable",
+                surface_width=5,
+                surface_runner_gap=0.11043,
+                best_probability=0.351,
+                confidence=0,
+                primary_bucket_role={"bucket": 21, "roles": ["forecast_target"], "support": ["model_tmax"]},
+                runner_up_buckets=[
+                    {"bucket": 20, "probability": 0.240343, "roles": ["neighbor_noise"], "support": ["surface_shape"]},
+                    {"bucket": 22, "probability": 0.240343, "roles": ["current_trace", "observed_day_max"], "support": ["temperature_trace"]},
+                    {
+                        "bucket": 23,
+                        "probability": 0.091228,
+                        "roles": ["next_threshold"],
+                        "support": ["heating_path_threshold", "weather_suppression_caution"],
+                    },
+                ],
+                city_profile={"head_bias": "do_not_overweight_single_cloud_cap_against_fast_heating"},
+            )
+        ],
+        weather_rows=[
+            {
+                "icao": "MMMX",
+                "weather_trust_verdict": "fragile_heating_path_weather_risk",
+                "weather_impact": "weather_neutral_or_mixed",
+                "weather_impact_score": -0.5,
+                "cloud_signal": "cloud_suppression",
+                "moisture_signal": "neutral_moisture",
+                "wind_signal": "calm_heating_support",
+                "precip_signal": "no_precip_signal",
+            }
+        ],
+        heat_rows=[{"icao": "MMMX", "heating_path": "accelerating"}],
+        truth_rows=[{"icao": "MMMX", "detected_at_utc": "2026-06-04T01:00:00+00:00", "audit_verdict": "pending_truth"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert "weather_variables_disagree_with_heating" not in row["brain_gaps"]
+    assert row["primary_repair"] == "wait_for_truth_before_scoring"
+
+
 def test_gap_repair_truth_wrong_bucket_is_p0(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -521,6 +675,28 @@ def test_gap_repair_spent_source_block_is_p1_not_p0(tmp_path: Path) -> None:
     assert "source_blocks_brain" in row["brain_gaps"]
 
 
+def test_gap_repair_demotes_core_only_source_block_outside_active_window(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "RCSS",
+                brain_verdict="brain_uncertain",
+                core_confidence="core_blocked_source",
+                source_trust="low_or_watch_weather_trust",
+                confidence=1,
+                heating_path="preheat",
+            )
+        ],
+        heat_rows=[{"icao": "RCSS", "heating_path": "preheat"}],
+        truth_rows=[{"icao": "RCSS", "detected_at_utc": "2026-06-04T01:00:00+00:00", "audit_verdict": "pending_truth"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert "source_blocks_brain" in row["brain_gaps"]
+
+
 def test_gap_repair_does_not_use_stale_ladder_row_for_current_brain(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -566,6 +742,30 @@ def test_gap_repair_separates_weather_archive_date_gap(tmp_path: Path) -> None:
     assert "backfill_or_refresh_hourly_weather_archive_for_brain_date" in row["repair_actions"]
 
 
+def test_gap_repair_marks_missing_temperature_trace_before_bucket_judgment(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "HKO",
+                brain_verdict="brain_uncertain",
+                core_confidence="core_confidence_low",
+                temperature_core_verdict="blocked_missing_trace",
+                heating_path="preheat",
+                source_trust="low_or_watch_weather_trust",
+                confidence=7,
+            )
+        ],
+        heat_rows=[{"icao": "HKO", "heating_path": "preheat"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert "temperature_trace_missing" in row["brain_gaps"]
+    assert "restore_temperature_trace_before_bucket_judgment" in row["repair_actions"]
+    assert row["primary_repair"] == "restore_temperature_trace_before_bucket_judgment"
+
+
 def test_gap_repair_drops_source_block_after_clearance(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -586,3 +786,62 @@ def test_gap_repair_drops_source_block_after_clearance(tmp_path: Path) -> None:
     assert row["source_trust"] == "source_clearance_synced"
     assert "source_blocks_brain" not in row["brain_gaps"]
     assert row["source_clearance_verdict"] == "clear_to_watch"
+
+
+def test_gap_repair_does_not_drop_source_block_when_current_ladder_requires_evidence(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "RPLL",
+                brain_verdict="brain_uncertain",
+                core_confidence="core_blocked_source",
+                source_trust="low_or_watch_weather_trust",
+                confidence=0,
+            )
+        ],
+        ladder_rows=[
+            {
+                "icao": "RPLL",
+                "action": "collect_source_evidence",
+                "source_status": "source_evidence_watch",
+            }
+        ],
+        clearance_rows=[{"icao": "RPLL", "clearance_verdict": "clear_to_watch"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_clearance_verdict"] == "clear_to_watch"
+    assert "source_blocks_brain" in row["brain_gaps"]
+    assert row["primary_repair"] == "repair_or_clear_source_before_model_judgment"
+
+
+def test_gap_repair_keeps_core_blocked_source_ahead_of_weather_weighting(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "MMMX",
+                brain_verdict="brain_uncertain",
+                core_confidence="core_blocked_source",
+                source_trust="low_or_watch_weather_trust",
+                confidence=0,
+            )
+        ],
+        weather_rows=[
+            {
+                "icao": "MMMX",
+                "weather_trust_verdict": "fragile_heating_path_weather_risk",
+                "weather_impact": "weather_neutral_or_mixed",
+                "weather_impact_score": -0.5,
+                "cloud_signal": "cloud_suppression",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["core_confidence"] == "core_blocked_source"
+    assert "source_blocks_brain" in row["brain_gaps"]
+    assert "weather_variables_disagree_with_heating" in row["brain_gaps"]
+    assert row["primary_repair"] == "repair_or_clear_source_before_model_judgment"

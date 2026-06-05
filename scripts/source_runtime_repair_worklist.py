@@ -35,6 +35,8 @@ HARD_SOURCE_JSON = ANALYSIS_DIR / "thermal_core_hard_source_drilldown.json"
 P0_JSON = ANALYSIS_DIR / "p0_source_settlement_repair_drilldown.json"
 CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 WEATHER_BRAIN_ACTIVE_DRILLDOWN_JSON = ANALYSIS_DIR / "weather_brain_active_p0_drilldown_board.json"
+WEATHER_BRAIN_GAP_REPAIR_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
+SOURCE_CONFLICT_RESOLUTION_JSON = ANALYSIS_DIR / "source_conflict_resolution_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_runtime_repair_worklist.md"
@@ -43,6 +45,12 @@ OUTPUT_CSV = ANALYSIS_DIR / "source_runtime_repair_worklist.csv"
 WATCH_ICAOS = {"KBKF", "SBGR", "OPKC", "FACT", "OEJN", "KMIA", "RPLL", "SAEZ", "VILK"}
 GOOD_OBS_MAX_MIN = 20.0
 GOOD_QC_MAX_MIN = 45.0
+ADVISORY_CONFLICT_CLASSES = {
+    "advisory_taf_mapping_conflict",
+    "advisory_nowcast_conflict",
+    "candidate_for_advisory_downgrade",
+    "grade_only_watch",
+}
 
 
 def now_utc() -> str:
@@ -88,6 +96,51 @@ def split_flags(value: Any) -> set[str]:
     return {item for item in str(value or "").replace(";", "|").split("|") if item}
 
 
+def normalized_conflict_class(
+    source_response: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None,
+) -> str:
+    return str(
+        (source_resolution or {}).get("conflict_class")
+        or (source_response or {}).get("source_conflict_class")
+        or ""
+    )
+
+
+def normalized_gate(
+    source_response: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None,
+) -> str:
+    return str(
+        (source_resolution or {}).get("brain_gate_recommendation")
+        or (source_response or {}).get("brain_gate_recommendation")
+        or ""
+    )
+
+
+def effective_runtime_grade(
+    source_response: Mapping[str, Any] | None,
+    city_passport: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None,
+) -> str:
+    normalized = str(
+        (source_resolution or {}).get("effective_brain_grade")
+        or (source_response or {}).get("effective_brain_grade")
+        or ""
+    ).upper()
+    if normalized in {"A", "B", "C", "D", "F"}:
+        return normalized
+    issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
+    raw_grade = str(
+        (source_response or {}).get("source_grade")
+        or (city_passport or {}).get("source_grade")
+        or ""
+    ).upper()
+    if "weak_source_grade_D_obs_support_advisory" in issues and "weak_source_grade_D_live_block" not in issues:
+        return "C"
+    return raw_grade
+
+
 def hard_icaos(payload: Mapping[str, Any]) -> set[str]:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     return {str(item).upper() for item in summary.get("hard_source_icaos") or [] if item}
@@ -116,33 +169,64 @@ def weather_brain_source_block_rows(payload: Mapping[str, Any]) -> dict[str, Map
     return out
 
 
+def weather_brain_gap_source_block_rows(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").upper()
+        priority = str(row.get("priority") or "").upper()
+        gaps = split_flags(row.get("brain_gaps"))
+        primary_repair = str(row.get("primary_repair") or "")
+        source_trust = str(row.get("source_trust") or "")
+        if not icao or priority not in {"P0", "P1"}:
+            continue
+        if (
+            {"source_blocks_brain", "nowcast_or_source_conflict_blocks_brain"} & gaps
+            or primary_repair in {
+                "repair_or_clear_source_before_model_judgment",
+                "resolve_nowcast_or_source_conflict_before_bucket_judgment",
+            }
+            or source_trust == "source_repair_required"
+        ):
+            out[icao] = row
+    return out
+
+
 def repair_lane(
     source_response: Mapping[str, Any] | None,
     city_passport: Mapping[str, Any] | None,
     p0_row: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None = None,
     brain_source_block: Mapping[str, Any] | None = None,
 ) -> str:
+    has_runtime_response = bool(source_response)
     issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
     status = str((source_response or {}).get("status") or "")
-    source_grade = str((source_response or {}).get("source_grade") or (city_passport or {}).get("source_grade") or "").upper()
+    source_grade = effective_runtime_grade(source_response, city_passport, source_resolution)
+    conflict_class = normalized_conflict_class(source_response, source_resolution)
+    gate = normalized_gate(source_response, source_resolution)
+    p0_runtime_grade = str((p0_row or {}).get("runtime_source_grade") or "").upper()
     obs_age = safe_float((source_response or {}).get("fastest_obs_age_min") or (city_passport or {}).get("fastest_obs_age_min"))
     if status == "critical" or "city_qc_stale_over_90m" in issues:
         return "integrity_critical_repair"
     if obs_age is not None and obs_age >= 45:
         return "stale_actual_repair"
-    if source_grade in {"D", "F"} or "weak_source_grade_D_live_block" in issues or "shadow_source_repair_weak_source_grade_D" in issues:
+    if "weak_source_grade_D_obs_support_advisory" in issues and "weak_source_grade_D_live_block" not in issues:
+        return "advisory_conflict_validation"
+    if conflict_class in ADVISORY_CONFLICT_CLASSES:
+        return "advisory_conflict_validation"
+    if gate == "source_repair_required" or source_grade in {"D", "F"} or "weak_source_grade_D_live_block" in issues or "shadow_source_repair_weak_source_grade_D" in issues:
         return "weak_runtime_source_repair"
-    if p0_row and str(p0_row.get("runtime_source_grade") or "").upper() in {"D", "F"}:
+    if "source_conflict" in issues or "nowcast_conflict_advisory" in issues or "taf_conflict_advisory" in issues:
+        return "advisory_conflict_validation"
+    if source_grade == "C" or "medium_source_grade_C" in issues or "medium_source_grade_C_advisory" in issues:
+        return "source_c_evidence_upgrade"
+    if p0_runtime_grade in {"D", "F"} and not has_runtime_response:
         return "weak_runtime_source_repair"
     if brain_source_block:
         brain_grade = str(brain_source_block.get("source_grade") or "").upper()
         if brain_grade in {"D", "F"}:
             return "weak_runtime_source_repair"
         return "brain_source_block_registration"
-    if "source_conflict" in issues or "nowcast_conflict_advisory" in issues or "taf_conflict_advisory" in issues:
-        return "advisory_conflict_validation"
-    if source_grade == "C" or "medium_source_grade_C" in issues or "medium_source_grade_C_advisory" in issues:
-        return "source_c_evidence_upgrade"
     if "closeout_mode_active" in issues:
         return "closeout_evidence_only"
     return "monitor_ok"
@@ -230,10 +314,14 @@ def build_row(
     city_passport: Mapping[str, Any] | None,
     p0_row: Mapping[str, Any] | None,
     hard_set: set[str],
+    source_resolution: Mapping[str, Any] | None = None,
     brain_source_block: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    lane = repair_lane(source_response, city_passport, p0_row, brain_source_block)
+    lane = repair_lane(source_response, city_passport, p0_row, source_resolution, brain_source_block)
     issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
+    effective_grade = effective_runtime_grade(source_response, city_passport, source_resolution)
+    conflict_class = normalized_conflict_class(source_response, source_resolution)
+    gate = normalized_gate(source_response, source_resolution)
     city = (
         (city_passport or {}).get("city")
         or (source_response or {}).get("city")
@@ -249,6 +337,10 @@ def build_row(
         "priority": "P0" if lane == "integrity_critical_repair" else "P1" if lane in {"stale_actual_repair", "weak_runtime_source_repair", "advisory_conflict_validation"} else "P2",
         "source_response_status": (source_response or {}).get("status"),
         "runtime_source_grade": (source_response or {}).get("source_grade") or (p0_row or {}).get("runtime_source_grade"),
+        "effective_brain_grade": effective_grade,
+        "source_conflict_class": conflict_class,
+        "brain_gate_recommendation": gate,
+        "brain_gate_reason": (source_resolution or {}).get("brain_gate_reason") or (source_response or {}).get("brain_gate_reason"),
         "brain_source_grade": (brain_source_block or {}).get("source_grade"),
         "brain_source_severity": (brain_source_block or {}).get("severity"),
         "passport_source_grade": (source_passport or {}).get("source_grade"),
@@ -289,6 +381,8 @@ def build_payload(
     p0_json: Path = P0_JSON,
     clearance_json: Path = CLEARANCE_JSON,
     brain_drilldown_json: Path = WEATHER_BRAIN_ACTIVE_DRILLDOWN_JSON,
+    brain_gap_json: Path = WEATHER_BRAIN_GAP_REPAIR_JSON,
+    source_conflict_resolution_json: Path = SOURCE_CONFLICT_RESOLUTION_JSON,
     watch_icaos: set[str] | None = None,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
@@ -296,11 +390,18 @@ def build_payload(
     source_passport = by_icao(read_json(source_passport_json))
     city_passport = by_icao(read_json(city_passport_json))
     p0_rows = by_icao(read_json(p0_json))
+    source_resolution = by_icao(read_json(source_conflict_resolution_json))
     hard_set = hard_icaos(read_json(hard_source_json))
     cleared = cleared_to_watch_icaos(read_json(clearance_json))
     brain_source_blocks = weather_brain_source_block_rows(read_json(brain_drilldown_json))
-    requested_icaos = sorted(set(watch_icaos or WATCH_ICAOS) | set(brain_source_blocks))
-    icaos = [icao for icao in requested_icaos if icao not in cleared]
+    brain_gap_source_blocks = weather_brain_gap_source_block_rows(read_json(brain_gap_json))
+    requested_icaos = sorted(set(watch_icaos or WATCH_ICAOS) | set(brain_source_blocks) | set(brain_gap_source_blocks))
+    icaos: list[str] = []
+    for icao in requested_icaos:
+        gate = normalized_gate(source_response.get(icao), source_resolution.get(icao))
+        if icao in cleared and gate != "source_repair_required":
+            continue
+        icaos.append(icao)
     out_rows = [
         build_row(
             icao,
@@ -309,7 +410,8 @@ def build_payload(
             city_passport.get(icao),
             p0_rows.get(icao),
             hard_set,
-            brain_source_blocks.get(icao),
+            source_resolution.get(icao),
+            brain_source_blocks.get(icao) or brain_gap_source_blocks.get(icao),
         )
         for icao in icaos
     ]
@@ -329,7 +431,7 @@ def build_payload(
             "watch_icaos": sorted(requested_icaos),
             "active_repair_icaos": sorted(icaos),
             "cleared_to_watch_icaos": sorted(cleared & set(requested_icaos)),
-            "brain_source_block_icaos": sorted(brain_source_blocks),
+            "brain_source_block_icaos": sorted(set(brain_source_blocks) | set(brain_gap_source_blocks)),
         },
         "source_paths": {
             "source_response_json": str(source_response_json),
@@ -339,6 +441,8 @@ def build_payload(
             "p0_json": str(p0_json),
             "clearance_json": str(clearance_json),
             "brain_drilldown_json": str(brain_drilldown_json),
+            "brain_gap_json": str(brain_gap_json),
+            "source_conflict_resolution_json": str(source_conflict_resolution_json),
         },
     }
 
@@ -392,6 +496,10 @@ def write_csv(payload: Mapping[str, Any], path: Path) -> None:
         "repair_lane",
         "source_response_status",
         "runtime_source_grade",
+        "effective_brain_grade",
+        "source_conflict_class",
+        "brain_gate_recommendation",
+        "brain_gate_reason",
         "brain_source_grade",
         "brain_source_severity",
         "passport_source_grade",

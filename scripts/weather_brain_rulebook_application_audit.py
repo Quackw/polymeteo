@@ -94,11 +94,11 @@ def visible_buckets(decision: Mapping[str, Any]) -> list[int]:
     return out
 
 
-def city_rule_rows(rulebook: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+def application_rule_rows(rulebook: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [
         row
         for row in rows(rulebook)
-        if row.get("rule_type") == "city_weather_brain_rule"
+        if row.get("rule_type") in {"city_weather_brain_rule", "source_weather_reasoning"}
     ]
 
 
@@ -110,20 +110,38 @@ def issue_priority(status: str) -> str:
     return "OK"
 
 
+def rule_applicable_now(rule: Mapping[str, Any], decision: Mapping[str, Any]) -> bool:
+    rule_id = str(rule.get("rule_id") or "")
+    if rule_id != "taf_vs_observed_heating_path":
+        return True
+    heating_path = str(decision.get("heating_path") or "")
+    weather_trust = str(decision.get("weather_trust_verdict") or "")
+    if heating_path == "peak_locked" or weather_trust == "late_weather_context_only":
+        return False
+    return heating_path in {"building", "accelerating"}
+
+
 def rule_application_row(rule: Mapping[str, Any], decision: Mapping[str, Any]) -> dict[str, Any]:
     affected = [str(item).upper() for item in listify(rule.get("affected_icaos")) if str(item)]
     icao = affected[0] if affected else ""
     rule_id = str(rule.get("rule_id") or "")
+    rule_type = str(rule.get("rule_type") or "")
     focus = bucket_int(rule.get("focus_bucket"))
     applied = rule_id in {str(item) for item in listify(decision.get("applicable_rule_ids"))}
     visible = visible_buckets(decision)
 
+    applicable_now = bool(decision) and rule_applicable_now(rule, decision)
+
     if not decision:
         status = "decision_missing"
+    elif applied and rule_type == "city_weather_brain_rule" and focus is not None and focus not in visible:
+        status = "focus_bucket_not_visible"
+    elif applied:
+        status = "applied_to_decision"
+    elif not applicable_now:
+        status = "rule_waiting_for_applicable_context"
     elif not applied:
         status = "rule_not_applied"
-    elif focus is not None and focus not in visible:
-        status = "focus_bucket_not_visible"
     else:
         status = "applied_to_decision"
 
@@ -131,7 +149,7 @@ def rule_application_row(rule: Mapping[str, Any], decision: Mapping[str, Any]) -
         "priority": issue_priority(status),
         "icao": icao,
         "rule_id": rule_id,
-        "rule_type": rule.get("rule_type"),
+        "rule_type": rule_type,
         "source_lesson_lane": rule.get("source_lesson_lane"),
         "focus_bucket": focus,
         "decision_local_date": decision.get("local_date"),
@@ -159,6 +177,8 @@ def meaning_for_status(status: str) -> str:
         return "the rule was read, but the bucket it protects is still absent from the hypothesis"
     if status == "decision_missing":
         return "no next decision row exists for this city yet"
+    if status == "rule_waiting_for_applicable_context":
+        return "rule is wired, but the current weather phase is not one where it should apply"
     return "wait for next decision cycle"
 
 
@@ -166,11 +186,13 @@ def repair_for_status(status: str) -> str:
     if status == "applied_to_decision":
         return "validate_against_next_truth"
     if status == "rule_not_applied":
-        return "wire_rulebook_city_rule_into_weather_brain_decision"
+        return "wire_rulebook_rule_into_weather_brain_decision"
     if status == "focus_bucket_not_visible":
         return "keep_rule_focus_bucket_visible_in_primary_or_runner_up"
     if status == "decision_missing":
         return "wait_or_repair_city_decision_input_coverage"
+    if status == "rule_waiting_for_applicable_context":
+        return "wait_for_active_weather_phase_before_applying_rule"
     return "wait_for_next_cycle"
 
 
@@ -189,7 +211,7 @@ def build_payload(
 
     out_rows = [
         rule_application_row(rule, decisions.get(str((listify(rule.get("affected_icaos")) or [""])[0]).upper(), {}))
-        for rule in city_rule_rows(rulebook)
+        for rule in application_rule_rows(rulebook)
     ]
     out_rows.sort(key=lambda row: ({"P0": 0, "P1": 1, "OK": 2}.get(str(row.get("priority")), 9), str(row.get("icao"))))
     by_status = Counter(str(row.get("application_status")) for row in out_rows)
@@ -212,7 +234,16 @@ def build_payload(
             "by_priority": dict(by_priority),
             "active_p0_rule_application_icaos": [row.get("icao") for row in out_rows if row.get("priority") == "P0"],
             "active_p1_rule_application_icaos": [row.get("icao") for row in out_rows if row.get("priority") == "P1"],
-            "applied_city_rule_icaos": [row.get("icao") for row in out_rows if row.get("application_status") == "applied_to_decision"],
+            "applied_city_rule_icaos": [
+                row.get("icao")
+                for row in out_rows
+                if row.get("application_status") == "applied_to_decision" and row.get("rule_type") == "city_weather_brain_rule"
+            ],
+            "applied_reasoning_rule_icaos": [
+                row.get("icao")
+                for row in out_rows
+                if row.get("application_status") == "applied_to_decision" and row.get("rule_type") == "source_weather_reasoning"
+            ],
             "active_gap_p0_icaos": gap_summary.get("p0_icaos") or [],
             "active_gap_p1_icaos": gap_summary.get("p1_icaos") or [],
             "truth_rows": truth_summary.get("rows") or len(rows(truth_payload)),

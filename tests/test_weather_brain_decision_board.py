@@ -145,6 +145,50 @@ def test_weather_brain_keeps_neighbor_watch_when_surface_is_close(tmp_path: Path
     assert "neighbor_bucket_close" in row["bucket_risk_notes"]
 
 
+def test_weather_brain_names_bucket_hold_market_catchup(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[temp_row("RJTT", city="Tokyo", core_verdict="blocked_late")],
+        heat=[heat_row("RJTT", heating_path="peak_locked")],
+        weather=[weather_row("RJTT", weather_trust_verdict="late_weather_context_only")],
+        conf=[confidence_row("RJTT", core_confidence="core_bucket_hold_watch", core_confidence_score=48)],
+        prob=[
+            probability_row(
+                "RJTT",
+                city="Tokyo",
+                best_bucket=20,
+                best_probability=0.58,
+                probabilities={"19": 0.20, "20": 0.58, "21": 0.22},
+                bucket_posture="bucket_hold_watch",
+                bucket_roles={
+                    "20": {
+                        "bucket": 20,
+                        "probability": 0.58,
+                        "roles": ["current_trace", "observed_day_max", "forecast_target"],
+                        "support": ["temperature_trace", "model_tmax"],
+                    }
+                },
+                surface_concentration="surface_concentrated",
+                runner_gap=0.36,
+            )
+        ],
+        ladder=[
+            {
+                "icao": "RJTT",
+                "local_date": "2026-06-04",
+                "action": "watch_ok",
+                "source_status": "source_ok",
+                "surface_status": "surface_ok",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_trust"] == "bucket_hold_watch"
+    assert row["brain_verdict"] == "brain_bucket_hold_market_catchup"
+    assert "current bucket loses observed day-max support" in row["what_would_change_my_mind"]
+
+
 def test_weather_brain_explains_surface_concentration(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -349,6 +393,177 @@ def test_weather_brain_syncs_cleared_source_with_decision_trust(tmp_path: Path) 
     assert row["brain_verdict"] == "brain_late_context"
 
 
+def test_weather_brain_keeps_late_context_ahead_of_sampling_repair_status(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[temp_row(core_verdict="blocked_late", brain_gate_recommendation="advisory_watch")],
+        conf=[confidence_row(core_confidence="core_blocked_late", core_confidence_score=5)],
+        heat=[heat_row(heating_path="peak_locked")],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-04",
+                "action": "backfill_market_bucket_coverage_lesson",
+                "source_status": "source_clean_sample_collection",
+                "surface_status": "surface_ok",
+            }
+        ],
+        clearance=[{"icao": "ZGSZ", "clearance_verdict": "continue_sampling"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_clearance_verdict"] == "continue_sampling"
+    assert row["temperature_core_verdict"] == "blocked_late"
+    assert row["source_trust"] == "late_context_only"
+    assert row["brain_verdict"] == "brain_late_context"
+
+
+def test_weather_brain_keeps_soft_source_warning_out_of_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        conf=[confidence_row(core_confidence="core_blocked_source", core_confidence_score=0)],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-04",
+                "action": "normal_watch_or_lesson",
+                "source_status": "source_warning",
+                "surface_status": "surface_ok",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_trust"] == "low_or_watch_weather_trust"
+    assert row["brain_verdict"] != "brain_blocked_source"
+
+
+def test_weather_brain_lets_fresh_temperature_core_late_clear_stale_source_confidence(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[temp_row(core_verdict="blocked_late")],
+        conf=[confidence_row(core_confidence="core_blocked_source", core_confidence_score=0)],
+        heat=[heat_row(heating_path="peak_locked")],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-04",
+                "action": "watch_ok",
+                "source_status": "source_late_context",
+                "surface_status": "surface_ok",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["temperature_core_verdict"] == "blocked_late"
+    assert row["core_confidence"] == "core_blocked_late"
+    assert row["source_trust"] == "late_context_only"
+    assert row["brain_verdict"] == "brain_late_context"
+
+
+def test_weather_brain_lets_fresh_temperature_core_watch_clear_stale_source_confidence(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[
+            temp_row(
+                core_verdict="watch",
+                source_grade="B",
+                core_blockers=["note:source_status:warning", "note:source_issue:preview_blocked"],
+            )
+        ],
+        conf=[confidence_row(core_confidence="core_blocked_source", core_confidence_score=0)],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-04",
+                "action": "watch_ok",
+                "source_status": "source_ok",
+                "surface_status": "surface_ok",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["temperature_core_verdict"] == "watch"
+    assert row["core_confidence"] == "core_confidence_medium"
+    assert row["source_trust"] == "medium_weather_trust"
+    assert row["brain_verdict"] != "brain_blocked_source"
+
+
+def test_weather_brain_does_not_clear_stale_source_confidence_when_fresh_core_still_has_hard_source_grade(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[temp_row(core_verdict="watch", source_grade="D", core_blockers=["source_grade:D"])],
+        conf=[confidence_row(core_confidence="core_blocked_source", core_confidence_score=0)],
+    )
+
+    row = payload["rows"][0]
+    assert row["temperature_core_verdict"] == "watch"
+    assert row["core_confidence"] == "core_blocked_source"
+    assert row["source_trust"] == "low_or_watch_weather_trust"
+
+
+def test_weather_brain_ignores_stale_ladder_source_repair_when_normalized_gate_is_advisory(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[
+            temp_row(
+                core_verdict="watch",
+                source_grade="C",
+                source_conflict_class="candidate_for_advisory_downgrade",
+                brain_gate_recommendation="advisory_watch",
+                brain_gate_confidence_cap=58,
+                core_blockers=[
+                    "note:source_status:warning",
+                    "note:source_issue:weak_source_grade_D_obs_support_advisory",
+                ],
+            )
+        ],
+        conf=[confidence_row(core_confidence="core_blocked_source", core_confidence_score=0)],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-04",
+                "action": "collect_clean_samples",
+                "source_status": "source_runtime_repair",
+                "surface_status": "surface_ok",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["temperature_core_verdict"] == "watch"
+    assert row["core_confidence"] == "core_confidence_medium"
+    assert row["source_trust"] == "medium_weather_trust"
+    assert row["brain_verdict"] != "brain_blocked_source"
+
+
+def test_weather_brain_applies_brain_gate_confidence_cap(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[
+            temp_row(
+                core_verdict="watch",
+                source_grade="C",
+                brain_gate_recommendation="advisory_watch",
+                brain_gate_confidence_cap=40,
+                brain_gate_reason="advisory_nowcast_conflict",
+                source_role="weather_fact_primary",
+                primary_observed_source="metar",
+                settlement_reference_source="market_station",
+                settlement_detached=True,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["confidence"] == 40
+    assert row["brain_verdict"] == "brain_weather_watch"
+    assert row["temperature_core_brain_gate_recommendation"] == "advisory_watch"
+    assert row["temperature_core_source_role"] == "weather_fact_primary"
+
+
 def test_weather_brain_applies_city_rulebook_memory_to_runner_hypothesis(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -381,5 +596,54 @@ def test_weather_brain_applies_city_rulebook_memory_to_runner_hypothesis(tmp_pat
     assert row["rulebook_focus_buckets"] == [32]
     assert any(item["bucket"] == 32 and item["source"] == "weather_brain_rulebook" for item in row["runner_up_buckets"])
     assert "city rulebook memory no longer matches live heating path" in row["what_would_change_my_mind"]
+    assert row["market_inputs_used"] is False
+    assert row["orders_sent"] == 0
+
+
+def test_weather_brain_applies_taf_vs_observed_heating_reasoning_rule(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[
+            temp_row(
+                "KBKF",
+                city="Denver Buckley",
+                market_unit="F",
+                current_bucket=88,
+                day_max_bucket=88,
+                source_response_flags=["taf_conflict", "stale_metar"],
+                source_response_issues=["source_conflict"],
+            )
+        ],
+        heat=[heat_row("KBKF", heating_path="accelerating")],
+        weather=[weather_row("KBKF", weather_trust_verdict="dry_air_heating_support")],
+        conf=[confidence_row("KBKF")],
+        prob=[
+            probability_row(
+                "KBKF",
+                market_unit="F",
+                best_bucket=86,
+                best_probability=0.44,
+                probabilities={"84": 0.08, "85": 0.24, "86": 0.44, "87": 0.24},
+            )
+        ],
+        rulebook=[
+            {
+                "rule_id": "taf_vs_observed_heating_path",
+                "rule_type": "source_weather_reasoning",
+                "affected_icaos": ["KBKF"],
+                "priority": "P1",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["rulebook_applied"] is True
+    assert row["applicable_rule_ids"] == ["taf_vs_observed_heating_path"]
+    assert row["rulebook_reasoning_rules"] == ["taf_vs_observed_heating_path"]
+    assert "rulebook_taf_conflict_treated_as_caution_when_observed_heating_is_fast" in row["rulebook_adjustment_notes"]
+    assert "rulebook_kept_observed_88_visible" in row["rulebook_adjustment_notes"]
+    assert any(item["bucket"] == 88 and item["source"] == "observed_heating_path" for item in row["runner_up_buckets"])
+    assert "observed heating path slows or fresh observations stop corroborating the bucket" in row["what_would_change_my_mind"]
+    assert row["rulebook_focus_buckets"] == []
     assert row["market_inputs_used"] is False
     assert row["orders_sent"] == 0

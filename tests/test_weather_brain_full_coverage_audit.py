@@ -172,6 +172,48 @@ def test_full_audit_flags_stale_ladder_context(tmp_path: Path) -> None:
     assert "stale_ladder_context_mixed_into_current_brain" in row["coverage_issues"]
 
 
+def test_full_audit_keeps_broad_surface_as_p2_when_brain_is_uncertain(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KMIA",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+                bucket_risk="broad_bucket_risk",
+                best_probability=0.35,
+                runner_up_buckets=[{"bucket": 81, "probability": 0.22}],
+            )
+        ],
+        heat_rows=[{"icao": "KMIA", "heating_path": "accelerating"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["severity"] == "P2"
+    assert row["coverage_issues"] == ["surface_broad_but_brain_kept_uncertain"]
+
+
+def test_full_audit_keeps_broad_surface_p1_when_brain_claims_single_bucket(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain_rows=[
+            brain_row(
+                "KMIA",
+                brain_verdict="brain_weather_watch",
+                source_trust="medium_weather_trust",
+                bucket_risk="broad_bucket_risk",
+                best_probability=0.35,
+                runner_up_buckets=[{"bucket": 81, "probability": 0.22}],
+            )
+        ],
+        heat_rows=[{"icao": "KMIA", "heating_path": "accelerating"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["severity"] == "P1"
+    assert "surface_too_broad_for_confident_bucket" in row["coverage_issues"]
+
+
 def test_full_audit_separates_weather_archive_date_gap(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

@@ -123,6 +123,47 @@ def test_core_confidence_blocks_late_path(tmp_path: Path) -> None:
     assert row["next_action"] == "late_context_only"
 
 
+def test_core_confidence_promotes_peak_locked_primary_hold_watch(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    pre = tmp_path / "pre.json"
+    forward = tmp_path / "forward.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "RJTT",
+                    city="Tokyo",
+                    core_verdict="blocked_late",
+                    current_bucket=20,
+                    day_max_bucket=20,
+                    forecast_bucket=20,
+                    source_grade="C",
+                )
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("RJTT", heating_path="peak_locked")]})
+    write_json(weather, {"rows": [weather_row("RJTT", weather_trust_verdict="late_weather_context_only", weather_impact_score=-0.5)]})
+    write_json(pre, {"rows": []})
+    write_json(forward, {"rows": []})
+
+    payload = ccb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        pre_helicopter_json=pre,
+        forward_closeout_json=forward,
+    )
+
+    row = payload["rows"][0]
+    assert row["core_confidence"] == "core_bucket_hold_watch"
+    assert row["next_action"] == "bucket_hold_market_catchup_watch"
+    assert "RJTT" in payload["summary"]["bucket_hold_watch_icaos"]
+
+
 def test_core_confidence_low_when_weather_warns_but_path_is_active(tmp_path: Path) -> None:
     temp = tmp_path / "temp.json"
     heat = tmp_path / "heat.json"

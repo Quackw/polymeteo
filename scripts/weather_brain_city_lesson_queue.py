@@ -31,6 +31,7 @@ GAP_REPAIR_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
 LADDER_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
 WEATHER_IMPACT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
 HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
+RULEBOOK_JSON = ANALYSIS_DIR / "weather_brain_rulebook.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_city_lesson_queue.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_city_lesson_queue.md"
@@ -159,6 +160,10 @@ def latest_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return out
 
 
+def rulebook_rule_ids(payload: Mapping[str, Any]) -> set[str]:
+    return {str(row.get("rule_id") or "") for row in rows(payload) if row.get("rule_id")}
+
+
 def listify(value: Any) -> list[Any]:
     if isinstance(value, list):
         return value
@@ -235,6 +240,7 @@ def lesson_row(
     weather: Mapping[str, Any],
     heat: Mapping[str, Any],
     gap: Mapping[str, Any],
+    integrated_rule_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     city = decision.get("city") or ladder.get("city") or gap.get("city") or profile.get("city")
     local_date = (
@@ -253,16 +259,21 @@ def lesson_row(
     evidence_buckets = unique_ints([focus_bucket, *runner_buckets, *gap_buckets])
     issue = derive_issue(profile, decision, ladder, gap)
     lesson_id = f"{icao}|{profile.get('lesson_lane')}|{focus_bucket}"
+    expected_rule_id = f"city_{icao.lower()}_{profile.get('lesson_lane')}"
+    rulebook_integrated = expected_rule_id in (integrated_rule_ids or set())
+    priority = "P2" if rulebook_integrated else profile.get("priority")
 
     return {
         "lesson_id": lesson_id,
-        "priority": profile.get("priority"),
+        "priority": priority,
         "icao": icao,
         "city": city,
         "local_date": local_date,
         "lesson_lane": profile.get("lesson_lane"),
-        "active_repair_learning": profile.get("priority") == "P1",
-        "historical_lesson_queue": profile.get("priority") == "P2",
+        "active_repair_learning": priority == "P1",
+        "historical_lesson_queue": priority == "P2" and not rulebook_integrated,
+        "rulebook_integrated": rulebook_integrated,
+        "expected_rule_id": expected_rule_id,
         "primary_bucket": primary_bucket,
         "focus_bucket": focus_bucket,
         "runner_up_buckets": runner_buckets,
@@ -308,6 +319,7 @@ def build_payload(
     ladder_json: Path = LADDER_JSON,
     weather_impact_json: Path = WEATHER_IMPACT_JSON,
     heating_path_json: Path = HEATING_PATH_JSON,
+    rulebook_json: Path = RULEBOOK_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     decisions = latest_by_icao(read_json(decision_json))
@@ -315,6 +327,7 @@ def build_payload(
     ladders = latest_by_icao(read_json(ladder_json))
     weather = latest_by_icao(read_json(weather_impact_json))
     heat = latest_by_icao(read_json(heating_path_json))
+    integrated_rules = rulebook_rule_ids(read_json(rulebook_json))
 
     out_rows: list[dict[str, Any]] = []
     for icao, profile in CITY_LESSON_PROFILES.items():
@@ -327,6 +340,7 @@ def build_payload(
                 weather.get(icao, {}),
                 heat.get(icao, {}),
                 gaps.get(icao, {}),
+                integrated_rules,
             )
         )
 
@@ -352,6 +366,7 @@ def build_payload(
             "rows": len(out_rows),
             "active_repair_learning": [row["icao"] for row in out_rows if row.get("active_repair_learning")],
             "historical_lesson_queue": [row["icao"] for row in out_rows if row.get("historical_lesson_queue")],
+            "rulebook_integrated": [row["icao"] for row in out_rows if row.get("rulebook_integrated")],
             "by_priority": dict(by_priority),
             "by_lesson_lane": dict(by_lane),
             "next_repairs": [
@@ -366,6 +381,7 @@ def build_payload(
             "ladder_json": str(ladder_json),
             "weather_impact_json": str(weather_impact_json),
             "heating_path_json": str(heating_path_json),
+            "rulebook_json": str(rulebook_json),
         },
     }
 

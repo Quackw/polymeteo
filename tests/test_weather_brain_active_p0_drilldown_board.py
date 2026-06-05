@@ -174,6 +174,48 @@ def test_active_p0_drilldown_classifies_klax_and_fact(tmp_path: Path) -> None:
     assert by_icao["FACT"]["runner_gap"] == 0.065
 
 
+def test_active_p0_drilldown_ignores_full_audit_target_when_gap_repair_is_p2(tmp_path: Path) -> None:
+    build(tmp_path)
+    gap = tmp_path / "gap.json"
+    write_json(
+        gap,
+        {
+            "rows": [
+                {
+                    "icao": "KLAX",
+                    "priority": "P2",
+                    "brain_gaps": ["pending_truth"],
+                    "repair_actions": ["wait_for_truth_before_scoring"],
+                },
+                {
+                    "icao": "FACT",
+                    "priority": "P0",
+                    "brain_gaps": ["source_blocks_brain"],
+                    "repair_actions": ["repair_or_clear_source_before_model_judgment"],
+                },
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        brain_json=tmp_path / "brain.json",
+        gap_json=gap,
+        full_json=tmp_path / "full.json",
+        ladder_json=tmp_path / "ladder.json",
+        weather_json=tmp_path / "weather.json",
+        heating_json=tmp_path / "heating.json",
+        probability_json=tmp_path / "probability.json",
+        core_json=tmp_path / "core.json",
+        source_worklist_json=tmp_path / "source_worklist.json",
+        source_progress_json=tmp_path / "source_progress.json",
+        source_clearance_json=tmp_path / "source_clearance.json",
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+    assert [row["icao"] for row in payload["rows"]] == ["FACT"]
+    assert payload["summary"]["active_p0_icaos"] == ["FACT"]
+
+
 def test_active_p0_drilldown_uses_source_clearance_as_registered_repair(tmp_path: Path) -> None:
     payload = build(tmp_path)
     source_clearance = tmp_path / "source_clearance.json"

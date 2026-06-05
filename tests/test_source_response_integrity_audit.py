@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 from scripts.source_response_integrity_audit import (
@@ -10,7 +11,9 @@ from scripts.source_response_integrity_audit import (
     classify_row,
     classify_source_conflict,
     effective_metar_age_from_state,
+    grade_d_obs_support_advisory,
     observation_and_market_fresh,
+    support_only_nowcast_conflict,
 )
 
 
@@ -48,6 +51,70 @@ def test_build_payload_filters_inactive_polymarket_cities(monkeypatch, tmp_path)
 
     assert [row["icao"] for row in payload["rows"]] == ["KBKF"]
     assert payload["summary"]["active_polymarket_cities"] == 1
+
+
+def test_build_payload_populates_source_brain_gate_fields(monkeypatch, tmp_path) -> None:
+    import scripts.source_response_integrity_audit as audit
+
+    canonical = tmp_path / "day_state.json"
+    legacy = tmp_path / "legacy.json"
+    runtime = tmp_path / "runtime.json"
+    thermal = tmp_path / "thermal.csv"
+    topology = tmp_path / "topology.csv"
+    preview = tmp_path / "preview.csv"
+    monkeypatch.setattr(audit, "CANONICAL_DAY_STATE", canonical)
+    monkeypatch.setattr(audit, "LEGACY_DAY_STATE", legacy)
+    monkeypatch.setattr(audit, "RUNTIME_STATE", runtime)
+    monkeypatch.setattr(audit, "SOURCE_THERMAL_CSV", thermal)
+    monkeypatch.setattr(audit, "TOPOLOGY_CSV", topology)
+    monkeypatch.setattr(audit, "PREVIEW_CSV", preview)
+    monkeypatch.setattr(audit, "read_station_assignments", lambda: {"STATIONS": {"KATL": {"polymarket_city": "atlanta"}}})
+    canonical.write_text(
+        json.dumps(
+            {
+                "KATL": {
+                    "date": "2026-06-05",
+                    "day_max": 31,
+                    "last_source_qc_info": {
+                        "cycle_utc": "2026-06-05T12:00:00+00:00",
+                        "source_quality_grade": "D",
+                        "stale_flags": ["stale_metar"],
+                        "source_conflict_flags": ["consensus_sparse_support"],
+                        "metar_age_min": 90,
+                        "wu_present": True,
+                        "wu_age_min": 4
+                    },
+                    "last_day_state_info": {"state": "BUILDING", "temperature_phase": "morning_build"}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    legacy.write_text("{}", encoding="utf-8")
+    runtime.write_text('{"generated_at":"2026-06-05T12:01:00+00:00","cycle":{"cycle_status":"running","updated_cities":["KATL"]}}', encoding="utf-8")
+    thermal.write_text(
+        "icao,city,source_grade,source_flags,scanned_strikes,actual_bucket,actual_bucket_scanned\n"
+        "KATL,Atlanta,D,consensus_sparse_support|metar_duplicate|nearby_partly_stale|stale_metar,30|31|32,31,true\n",
+        encoding="utf-8",
+    )
+    topology.write_text(
+        "icao,local_date,topology_status,open_child_market_count,city\n"
+        "KATL,2026-06-05,child_market_open,3,Atlanta\n",
+        encoding="utf-8",
+    )
+    preview.write_text("icao,preview_verdict\nKATL,block_preview\n", encoding="utf-8")
+
+    payload = build_payload(now=datetime(2026, 6, 5, 12, 2, tzinfo=timezone.utc))
+
+    row = payload["rows"][0]
+    assert row["source_role"] == "weather_fact_primary"
+    assert row["primary_observed_source"] == "metar"
+    assert row["source_conflict_class"] == "candidate_for_advisory_downgrade"
+    assert row["effective_brain_grade"] == "C"
+    assert row["brain_gate_recommendation"] == "advisory_watch"
+    assert row["brain_gate_confidence_cap"] == 58
+    assert row["settlement_detached"] is True
+    assert payload["summary"]["brain_gate_counts"]["advisory_watch"] == 1
 
 
 def test_classify_row_downgrades_fresh_intraday_missing_bucket_to_warning() -> None:
@@ -104,6 +171,34 @@ def test_classify_row_keeps_stale_missing_bucket_critical() -> None:
     assert "actual_bucket_missing" in issues
 
 
+def test_classify_row_downgrades_post_peak_conflict_to_late_context_advisory() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 4.0,
+        "fastest_obs_age_min": 3.0,
+        "source_grade": "B",
+        "source_flags": "closeout_mode|nowcast_conflict|wu_metar_divergence|forecast_above_daymax_after_peak",
+        "scanned_strikes": "17|18|19|20",
+        "actual_bucket": "18",
+        "actual_bucket_scanned": True,
+        "day_max_c": 18.2,
+        "day_state": "STALLING",
+        "temperature_phase": "past_peak",
+        "thermal_movement": "post_peak_or_stalling",
+        "thermal_opportunity": "settled_actual_bucket",
+        "topology_status": "child_market_open",
+        "open_child_market_count": 4,
+        "preview_verdict": "block_preview",
+    }
+
+    status, issues = classify_row(row)
+
+    assert status == "warning"
+    assert "late_context_conflict_advisory" in issues
+    assert "source_conflict" not in issues
+
+
 def test_classify_row_treats_covered_grade_d_as_live_block_warning() -> None:
     status, issues = classify_row(
         {
@@ -127,6 +222,63 @@ def test_classify_row_treats_covered_grade_d_as_live_block_warning() -> None:
     assert "source_conflict" in issues
     assert "source_conflict_or_closeout_flag" not in issues
     assert "weak_source_grade_D" not in issues
+
+
+def test_classify_row_treats_grade_d_with_fresh_wu_actual_as_source_advisory() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 4.0,
+        "fastest_obs_source": "wu",
+        "source_grade": "D",
+        "source_flags": "consensus_sparse_support|metar_duplicate|nearby_partly_stale|stale_metar",
+        "scanned_strikes": "49|50|51|52|53|54|55|56|57|58|59|60|61|62|63",
+        "actual_bucket": "61",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 11,
+        "preview_verdict": "block_preview",
+    }
+
+    status, issues = classify_row(row)
+
+    assert status == "warning"
+    assert grade_d_obs_support_advisory(row, set(row["source_flags"].split("|"))) is True
+    assert "weak_source_grade_D_obs_support_advisory" in issues
+    assert "weak_source_grade_D_live_block" not in issues
+    assert "weak_source_grade_D" not in issues
+    assert "source_conflict" not in issues
+
+
+def test_classify_row_downgrades_support_only_nowcast_grade_d_to_advisory() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 4.0,
+        "fastest_obs_source": "wu",
+        "source_grade": "D",
+        "source_flags": "consensus_sparse_support|metar_duplicate|nearby_partly_stale|nowcast_conflict|stale_metar",
+        "scanned_strikes": "79|80|81|82|83",
+        "actual_bucket": "82",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 4,
+        "preview_verdict": "block_preview",
+    }
+
+    status, issues = classify_row(row)
+    flags = set(row["source_flags"].split("|"))
+
+    assert status == "warning"
+    assert support_only_nowcast_conflict(row, flags) is True
+    assert grade_d_obs_support_advisory(row, flags) is True
+    assert classify_source_conflict(row, flags) == "advisory"
+    assert "weak_source_grade_D_obs_support_advisory" in issues
+    assert "nowcast_conflict_advisory" in issues
+    assert "weak_source_grade_D_live_block" not in issues
+    assert "source_conflict" not in issues
 
 
 def test_fresh_last_good_metar_overrides_stale_qc_age() -> None:
@@ -454,7 +606,7 @@ def test_classify_row_keeps_forecast_above_daymax_with_taf_conflict_hard() -> No
         "city_qc_age_min": 5.0,
         "fastest_obs_age_min": 3.0,
         "source_grade": "C",
-        "source_flags": "closeout_mode|forecast_above_daymax_after_peak|taf_conflict",
+        "source_flags": "closeout_mode|forecast_above_daymax_after_peak|taf_conflict|wu_metar_divergence",
         "scanned_strikes": "30|31|32",
         "actual_bucket": "31",
         "actual_bucket_scanned": True,
@@ -468,3 +620,95 @@ def test_classify_row_keeps_forecast_above_daymax_with_taf_conflict_hard() -> No
     assert classify_forecast_above_daymax(row, flags) == "hard"
     assert "source_conflict" in issues
     assert "forecast_above_daymax_post_peak_edge" not in issues
+
+
+def test_classify_row_downgrades_post_peak_taf_forecast_conflict_with_clean_fact() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 5.0,
+        "fastest_obs_source": "metar",
+        "source_grade": "C",
+        "source_flags": "closeout_mode|consensus_sparse_support|forecast_above_daymax_after_peak|taf_conflict",
+        "scanned_strikes": "16|17|18|19|20|21|22|23|24|25|26|27|28",
+        "actual_bucket": "25",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 11,
+        "preview_verdict": "block_preview",
+        "temperature_phase": "past_peak",
+        "day_state": "NEUTRAL",
+        "thermal_movement": "post_peak_or_stalling",
+    }
+
+    status, issues = classify_row(row)
+    flags = set(row["source_flags"].split("|"))
+
+    assert status == "warning"
+    assert classify_source_conflict(row, flags) == "taf_advisory"
+    assert classify_forecast_above_daymax(row, flags) == "post_peak_edge"
+    assert "taf_conflict_advisory" in issues
+    assert "forecast_above_daymax_post_peak_edge" in issues
+    assert "source_conflict" not in issues
+    assert "medium_source_grade_C_advisory" in issues
+    assert "medium_source_grade_C" not in issues
+
+
+def test_classify_row_downgrades_obs_supported_grade_d_post_peak_edge() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 2.0,
+        "fastest_obs_source": "wu",
+        "source_grade": "D",
+        "source_flags": "closeout_mode|consensus_sparse_support|forecast_above_daymax_after_peak|metar_duplicate|nearby_all_stale|stale_metar",
+        "scanned_strikes": "28|29|30",
+        "actual_bucket": "29",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 3,
+        "preview_verdict": "block_preview",
+        "temperature_phase": "past_peak",
+        "day_state": "PEAK_LOCKED",
+        "thermal_movement": "post_peak_or_stalling",
+    }
+
+    status, issues = classify_row(row)
+    flags = set(row["source_flags"].split("|"))
+
+    assert status == "warning"
+    assert grade_d_obs_support_advisory(row, flags) is True
+    assert classify_forecast_above_daymax(row, flags) == "post_peak_edge"
+    assert "weak_source_grade_D_obs_support_advisory" in issues
+    assert "forecast_above_daymax_post_peak_edge" in issues
+    assert "source_conflict" not in issues
+
+
+def test_classify_row_keeps_obs_supported_grade_d_with_live_nowcast_conflict_hard() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 3.0,
+        "fastest_obs_source": "wu",
+        "source_grade": "D",
+        "source_flags": "closeout_mode|consensus_sparse_support|nowcast_conflict|metar_duplicate|nearby_partly_stale|pws_metar_divergence|stale_metar",
+        "scanned_strikes": "18|19|20",
+        "actual_bucket": "19",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 3,
+        "preview_verdict": "block_preview",
+        "temperature_phase": "past_peak",
+        "day_state": "STALLING",
+        "thermal_movement": "post_peak_or_stalling",
+    }
+
+    status, issues = classify_row(row)
+
+    assert status == "warning"
+    assert support_only_nowcast_conflict(row, set(row["source_flags"].split("|"))) is False
+    assert "weak_source_grade_D_live_block" in issues
+    assert "source_conflict" in issues

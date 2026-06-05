@@ -109,6 +109,40 @@ def test_progress_allows_source_c_evidence_stale_qc_when_obs_is_fresh(tmp_path: 
     assert row["repair_status"] == "collecting_clean_samples"
 
 
+def test_progress_allows_late_context_source_c_sample_without_closeout_flag(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "CYYZ",
+                    "city": "Toronto",
+                    "repair_lane": "source_c_evidence_upgrade",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "source_conflict_class": "late_context_conflict_watch",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "hard_source_live_blocked": False,
+                    "fastest_obs_age_min": 4,
+                    "city_qc_age_min": 12,
+                    "issues": ["medium_source_grade_C_advisory", "late_context_conflict_advisory", "preview_blocked"],
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(worklist_json=worklist, state_json=state, generated_at_utc="2026-06-01T00:00:00+00:00")
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["sample_blockers"] == []
+    assert row["repair_status"] == "collecting_clean_samples"
+
+
 def test_progress_marks_advisory_ready_after_required_samples(tmp_path: Path) -> None:
     worklist = tmp_path / "worklist.json"
     state = tmp_path / "state.json"
@@ -138,6 +172,70 @@ def test_progress_marks_advisory_ready_after_required_samples(tmp_path: Path) ->
     assert row["consecutive_pass"] == 6
     assert row["repair_status"] == "repair_ready_to_clear_to_watch"
     assert payload["summary"]["ready_for_review_icaos"] == ["SAEZ"]
+
+
+def test_progress_treats_obs_supported_grade_d_as_advisory_sample(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "D",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 2,
+                    "city_qc_age_min": 8,
+                    "hard_source_live_blocked": False,
+                    "issues": ["weak_source_grade_D_obs_support_advisory", "preview_blocked"],
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["sample_blockers"] == []
+    assert row["repair_status"] == "collecting_clean_samples"
+
+
+def test_progress_prefers_effective_brain_grade_and_worklist_conflict_class(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "CYYZ",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "D",
+                    "effective_brain_grade": "B",
+                    "source_conflict_class": "advisory_nowcast_conflict",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 3,
+                    "city_qc_age_min": 12,
+                    "hard_source_live_blocked": False,
+                    "issues": ["source_conflict"],
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["effective_brain_grade"] == "B"
+    assert row["source_conflict_class"] == "advisory_nowcast_conflict"
+    assert row["repair_status"] == "collecting_clean_samples"
 
 
 def test_progress_uses_sensitivity_audit_for_advisory_source_conflict(tmp_path: Path) -> None:

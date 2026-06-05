@@ -37,20 +37,24 @@ def build(
     gap_rows: list[dict] | None = None,
     weather_rows: list[dict] | None = None,
     heat_rows: list[dict] | None = None,
+    timing_rows: list[dict] | None = None,
 ) -> dict:
     truth = tmp_path / "truth.json"
     gap = tmp_path / "gap.json"
     weather = tmp_path / "weather.json"
     heat = tmp_path / "heat.json"
+    timing = tmp_path / "timing.json"
     write_json(truth, {"rows": truth_rows})
     write_json(gap, {"rows": gap_rows or []})
     write_json(weather, {"rows": weather_rows or []})
     write_json(heat, {"rows": heat_rows or []})
+    write_json(timing, {"rows": timing_rows or []})
     return engine.build_payload(
         truth_audit_json=truth,
         gap_repair_json=gap,
         weather_impact_json=weather,
         heating_path_json=heat,
+        signal_timing_json=timing,
         generated_at_utc="2026-06-04T00:00:00+00:00",
     )
 
@@ -198,6 +202,88 @@ def test_lesson_engine_keeps_pending_source_when_current_gap_confirms_block(tmp_
     assert row["lesson_type"] == "repair_source_before_bucket_lesson"
 
 
+def test_lesson_engine_demotes_pending_source_when_gap_is_only_validation(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "KATL",
+                audit_verdict="pending_truth",
+                brain_verdict="brain_blocked_source",
+                source_trust="source_repair_required",
+                primary_bucket=82,
+                truth_bucket=None,
+                bucket_error=None,
+            )
+        ],
+        gap_rows=[
+            {
+                "icao": "KATL",
+                "local_date": "2026-06-04",
+                "priority": "P2",
+                "brain_gaps": ["pending_truth", "late_context_only"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert row["diagnosis_layer"] == "truth_pending"
+    assert payload["summary"]["active_repairs"] == []
+
+
+def test_lesson_engine_turns_taf_conflict_gap_into_rulebook_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "KBKF",
+                audit_verdict="pending_truth",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+                primary_bucket=89,
+                truth_bucket=None,
+                bucket_error=None,
+                heating_path="accelerating",
+                confidence=2,
+            )
+        ],
+        gap_rows=[
+            {
+                "icao": "KBKF",
+                "local_date": "2026-06-04",
+                "priority": "P1",
+                "brain_gaps": ["pending_truth", "surface_too_broad", "taf_conflict_blocks_brain"],
+                "primary_repair": "resolve_taf_conflict_against_observed_heating_path",
+            }
+        ],
+        heat_rows=[
+            {
+                "icao": "KBKF",
+                "local_date": "2026-06-04",
+                "heating_path": "accelerating",
+                "current_temp_c": 31.0,
+                "day_max_c": 31.0,
+                "warm_rate_60m_c_h": 5.248,
+                "hours_to_peak": 1.19,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["diagnosis_layer"] == "taf_vs_observed_heating_path"
+    assert row["lesson_type"] == "repair_taf_vs_observed_heating_path"
+    assert row["repair_action"] == "add_taf_vs_observed_heating_rule"
+    assert "TAF" in row["brain_rule"]
+
+    rulebook = engine.build_rulebook(payload)
+    rules = {row["rule_id"]: row for row in rulebook["rows"]}
+    assert "taf_vs_observed_heating_path" in rules
+    assert rules["taf_vs_observed_heating_path"]["priority"] == "P1"
+    assert rules["taf_vs_observed_heating_path"]["affected_icaos"] == ["KBKF"]
+
+
 def test_rulebook_builds_core_rules_from_active_lessons(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -221,7 +307,7 @@ def test_rulebook_builds_core_rules_from_active_lessons(tmp_path: Path) -> None:
             ),
         ],
         gap_rows=[
-            {"icao": "RPLL", "local_date": "2026-06-04", "brain_gaps": ["source_blocks_brain"]},
+            {"icao": "RPLL", "local_date": "2026-06-04", "priority": "P1", "brain_gaps": ["source_blocks_brain"]},
         ],
         heat_rows=[{"icao": "WSSS", "local_date": "2026-06-04", "heating_path": "accelerating", "hours_to_peak": None}],
     )
@@ -336,3 +422,52 @@ def test_lesson_engine_summarizes_pattern_rules(tmp_path: Path) -> None:
     assert payload["summary"]["by_lesson_type"]["reinforce_primary_bucket_reasoning"] == 1
     assert payload["summary"]["by_lesson_type"]["promote_runner_up_hypothesis"] == 1
     assert payload["by_pattern"]
+
+
+def test_lesson_engine_turns_after_fact_timing_into_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        truth_rows=[
+            truth_row(
+                "ZBAA",
+                audit_verdict="exact_hit",
+                brain_verdict="brain_late_context",
+                source_trust="late_context_only",
+                primary_bucket=26,
+                truth_bucket=26,
+                bucket_error=0,
+            )
+        ],
+        gap_rows=[
+            {
+                "icao": "ZBAA",
+                "local_date": "2026-06-04",
+                "priority": "P2",
+                "brain_gaps": ["late_context_only"],
+            }
+        ],
+        timing_rows=[
+            {
+                "icao": "ZBAA",
+                "local_date": "2026-06-04",
+                "timing_class": "after_fact",
+                "timing_learning_candidate": True,
+                "late_detection_reason": "market_already_repriced",
+                "expected_early_signal": "pre_move_bucket_watch_from_heating_path_and_neighbor_surface",
+                "timing_repair_action": "add_pre_move_timing_watch_before_after_fact",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["diagnosis_layer"] == "timing_detection"
+    assert row["lesson_type"] == "repair_late_timing_detection"
+    assert row["repair_action"] == "add_timing_learning_loop_for_late_or_after_fact_signal"
+    assert row["late_detection_reason"] == "market_already_repriced"
+    assert row["expected_early_signal"] == "pre_move_bucket_watch_from_heating_path_and_neighbor_surface"
+
+    rulebook = engine.build_rulebook(payload)
+    rules = {row["rule_id"]: row for row in rulebook["rows"]}
+    assert rules["timing_learning_late_or_after_fact"]["rule_type"] == "timing_learning"
+    assert rules["timing_learning_late_or_after_fact"]["affected_icaos"] == ["ZBAA"]

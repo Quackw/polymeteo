@@ -30,6 +30,7 @@ BUCKET_PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
 CORE_VS_MARKET_JSON = ANALYSIS_DIR / "core_vs_market_board.json"
 MARKET_COVERAGE_JSON = ANALYSIS_DIR / "market_bucket_coverage_audit.json"
 SOURCE_RECONCILIATION_JSON = ANALYSIS_DIR / "source_core_blocker_reconciliation_board.json"
+SOURCE_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "bucket_ladder_health_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "bucket_ladder_health_board.md"
@@ -82,16 +83,65 @@ def parse_probability_buckets(value: Any) -> set[int]:
     return out
 
 
+def parse_bucket_roles(value: Any) -> dict[int, Mapping[str, Any]]:
+    if not isinstance(value, Mapping):
+        return {}
+    out: dict[int, Mapping[str, Any]] = {}
+    for key, role in value.items():
+        bucket = bucket_key(key)
+        if bucket is not None and isinstance(role, Mapping):
+            out[bucket] = role
+    return out
+
+
+def critical_missing_quote_buckets(
+    missing_buckets: list[int],
+    bucket_roles: Mapping[int, Mapping[str, Any]],
+    probabilities: Mapping[str, Any],
+) -> list[int]:
+    critical_roles = {
+        "current_trace",
+        "observed_day_max",
+        "forecast_target",
+        "next_threshold",
+    }
+    critical: list[int] = []
+    for bucket in missing_buckets:
+        role = bucket_roles.get(bucket, {})
+        roles = {str(item) for item in role.get("roles") or []} if isinstance(role, Mapping) else set()
+        probability = safe_float(probabilities.get(str(bucket)) if isinstance(probabilities, Mapping) else None) or 0.0
+        if roles.intersection(critical_roles) or probability >= 0.12:
+            critical.append(bucket)
+    return critical
+
+
 def city_key(row: Mapping[str, Any]) -> tuple[str, str]:
     return str(row.get("icao") or "").upper(), str(row.get("local_date") or "")
 
 
-def source_health(category: str) -> tuple[str, str]:
+def source_health(
+    category: str,
+    clearance_verdict: str = "",
+    clearance_repair_status: str = "",
+) -> tuple[str, str]:
+    clearance_persisted = (
+        clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+        and clearance_repair_status == "cleared_persisted"
+    )
+    if category in {"stale_clearance_current_source_block", "source_temp_trace_mismatch"}:
+        if clearance_persisted:
+            return "source_ok", "none"
+        return "source_evidence_watch", "collect_source_evidence"
+    if clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}:
+        return "source_ok", "none"
     if category == "runtime_repair_active":
         return "source_runtime_repair", "repair_source_runtime"
     if category == "clean_sample_collection":
         return "source_clean_sample_collection", "collect_clean_samples"
-    if category in {"source_evidence_watch", "core_source_block_without_repair_lane"}:
+    if category in {
+        "source_evidence_watch",
+        "core_source_block_without_repair_lane",
+    }:
         return "source_evidence_watch", "collect_source_evidence"
     if category == "clearance_ready":
         return "source_clearance_ready", "run_clearance_review"
@@ -99,7 +149,7 @@ def source_health(category: str) -> tuple[str, str]:
         return "source_board_mismatch", "refresh_board_state"
     if category in {"late_closeout_context", "late_not_source_repair"}:
         return "source_late_context", "lesson_only_late"
-    if category in {"warning_not_money_source_block"}:
+    if category in {"warning_not_money_source_block", "warning_not_brain_source_block"}:
         return "source_warning", "normal_watch_or_lesson"
     if category:
         return "source_review", "review_source_reconciliation"
@@ -112,7 +162,9 @@ def row_action(
     quote_status: str,
     evidence_status: str,
     source_action_name: str,
+    heating_path: str,
     missing_quote_buckets: list[int],
+    critical_missing_quote_buckets: list[int],
     market_gap_buckets: list[int],
     current_date: bool,
 ) -> tuple[str, str, str]:
@@ -121,7 +173,7 @@ def row_action(
             return (
                 "P2",
                 "backfill_market_bucket_coverage_lesson",
-                f"historical market gap buckets {market_gap_buckets}; backfill as lesson, not current money blocker",
+                f"historical market gap buckets {market_gap_buckets}; backfill as lesson, not current brain-quality blocker",
             )
         return (
             "P0",
@@ -129,7 +181,7 @@ def row_action(
             f"market moved buckets {market_gap_buckets}; add them to evidence/forward/task routing",
         )
     if source_action_name in {"repair_source_runtime", "refresh_board_state"}:
-        return "P0", source_action_name, "source layer is the limiting gate for money-quality visibility"
+        return "P0", source_action_name, "source layer is the limiting gate for brain-quality visibility"
     if quote_status == "quote_missing":
         return (
             "P0",
@@ -137,10 +189,16 @@ def row_action(
             f"missing market quotes for core buckets {missing_quote_buckets}",
         )
     if quote_status == "quote_partial":
+        if not critical_missing_quote_buckets:
+            return (
+                "P2",
+                "verify_noncritical_quote_coverage",
+                f"partial quotes only miss non-critical tail buckets {missing_quote_buckets}; keep as quality cleanup",
+            )
         return (
             "P1",
             "repair_partial_quote_coverage",
-            f"partial market quotes; missing core buckets {missing_quote_buckets}",
+            f"partial market quotes; missing critical core buckets {critical_missing_quote_buckets}",
         )
     if quote_status == "quote_unknown" and surface_status == "surface_ok":
         return (
@@ -153,7 +211,9 @@ def row_action(
         "collect_source_evidence",
         "run_clearance_review",
     }:
-        return "P1", source_action_name, "source layer is the limiting gate for money-quality visibility"
+        if heating_path == "peak_locked":
+            return "P2", source_action_name, "source quality evidence remains useful, but peak-locked context no longer blocks current brain vision"
+        return "P1", source_action_name, "source layer is the limiting gate for brain-quality visibility"
     if surface_status != "surface_ok":
         return "P1", "repair_probability_surface", "probability surface is missing or too narrow for full bucket vision"
     return "P2", "watch_ok", "surface, quote, evidence, and source coverage are usable"
@@ -165,12 +225,16 @@ def build_payload(
     core_vs_market_json: Path = CORE_VS_MARKET_JSON,
     market_coverage_json: Path = MARKET_COVERAGE_JSON,
     source_reconciliation_json: Path = SOURCE_RECONCILIATION_JSON,
+    source_clearance_json: Path = SOURCE_CLEARANCE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     probability_rows = rows(read_json(bucket_probability_json))
     cvm_rows = rows(read_json(core_vs_market_json))
     market_gap_rows = rows(read_json(market_coverage_json))
     source_rows = rows(read_json(source_reconciliation_json))
+    clearance_by_icao = {
+        str(row.get("icao") or "").upper(): row for row in rows(read_json(source_clearance_json)) if str(row.get("icao") or "")
+    }
 
     surface: dict[tuple[str, str], dict[str, Any]] = {}
     latest_surface_date_by_icao: dict[str, str] = {}
@@ -181,12 +245,15 @@ def build_payload(
         if key[1]:
             latest_surface_date_by_icao[key[0]] = max(latest_surface_date_by_icao.get(key[0], ""), key[1])
         buckets = parse_probability_buckets(row.get("probabilities"))
+        bucket_roles = parse_bucket_roles(row.get("bucket_roles"))
         surface[key] = {
             "icao": key[0],
             "city": row.get("city"),
             "local_date": key[1],
             "market_unit": row.get("market_unit"),
             "probability_buckets": sorted(buckets),
+            "probabilities": row.get("probabilities") if isinstance(row.get("probabilities"), Mapping) else {},
+            "bucket_roles": bucket_roles,
             "bucket_posture": row.get("bucket_posture"),
             "core_confidence": row.get("core_confidence"),
             "heating_path": row.get("heating_path"),
@@ -230,7 +297,14 @@ def build_payload(
         icao, local_date = key
         surface_info = surface.get(key, {})
         source_row = source_by_icao.get(icao, {})
-        source_status, source_action_name = source_health(str(source_row.get("category") or ""))
+        clearance_row = clearance_by_icao.get(icao) or {}
+        clearance_verdict = str(clearance_row.get("clearance_verdict") or source_row.get("clearance_verdict") or "")
+        clearance_repair_status = str(clearance_row.get("repair_status") or "")
+        source_status, source_action_name = source_health(
+            str(source_row.get("category") or ""),
+            clearance_verdict,
+            clearance_repair_status,
+        )
         probability_buckets = list(surface_info.get("probability_buckets") or [])
         missing_buckets = sorted(quote_missing.get(key, set()))
         present_buckets = sorted(quote_present.get(key, set()))
@@ -244,6 +318,12 @@ def build_payload(
                 if (bucket := bucket_key(row.get("bucket_c") if row.get("bucket_c") is not None else row.get("bucket"))) is not None
             }
         )
+        critical_missing = critical_missing_quote_buckets(
+            missing_buckets,
+            surface_info.get("bucket_roles") or {},
+            surface_info.get("probabilities") or {},
+        )
+        quote_coverage_scope = "critical_gap" if critical_missing else ("tail_gap" if missing_buckets else "complete")
 
         if not probability_buckets:
             surface_status = "surface_missing"
@@ -271,7 +351,9 @@ def build_payload(
             quote_status=quote_status,
             evidence_status=evidence_status,
             source_action_name=source_action_name,
+            heating_path=str(surface_info.get("heating_path") or ""),
             missing_quote_buckets=missing_buckets,
+            critical_missing_quote_buckets=critical_missing,
             market_gap_buckets=gap_buckets,
             current_date=is_current_gap,
         )
@@ -293,10 +375,13 @@ def build_payload(
                 "probability_buckets": probability_buckets,
                 "quote_present_buckets": present_buckets,
                 "missing_quote_buckets": missing_buckets,
+                "critical_missing_quote_buckets": critical_missing,
+                "quote_coverage_scope": quote_coverage_scope,
                 "market_gap_buckets": gap_buckets,
                 "market_gap_rows": len(market_gaps.get(key, [])),
                 "cvm_verdicts": dict(cvm_verdicts.get(key, Counter())),
                 "source_category": source_row.get("category"),
+                "source_clearance_verdict": clearance_verdict or None,
                 "latest_surface_date": latest_surface_date or None,
                 "core_confidence": surface_info.get("core_confidence"),
                 "bucket_posture": surface_info.get("bucket_posture"),
@@ -329,6 +414,7 @@ def build_payload(
             "by_evidence_status": dict(by_evidence),
             "by_source_status": dict(by_source),
             "quote_coverage_repair_icaos": sorted({row["icao"] for row in out_rows if row.get("action") in {"repair_quote_coverage", "repair_partial_quote_coverage"}}),
+            "noncritical_quote_cleanup_icaos": sorted({row["icao"] for row in out_rows if row.get("action") == "verify_noncritical_quote_coverage"}),
             "market_gap_repair_icaos": sorted({row["icao"] for row in out_rows if row.get("action") == "repair_market_bucket_coverage"}),
             "historical_market_gap_lesson_icaos": sorted({row["icao"] for row in out_rows if row.get("action") == "backfill_market_bucket_coverage_lesson"}),
             "source_runtime_repair_icaos": sorted({row["icao"] for row in out_rows if row.get("source_status") == "source_runtime_repair"}),
@@ -349,6 +435,7 @@ def build_payload(
             "core_vs_market_json": str(core_vs_market_json),
             "market_coverage_json": str(market_coverage_json),
             "source_reconciliation_json": str(source_reconciliation_json),
+            "source_clearance_json": str(source_clearance_json),
         },
     }
 
@@ -360,7 +447,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"Generated: `{payload.get('generated_at_utc')}`",
         "",
-        "Mode: **read-only bucket/ladder visibility audit**. No orders, no live flags, no risk-limit changes.",
+        "Mode: **read-only bucket/ladder visibility audit**. Quality-only: no orders, no live flags, no risk-limit changes.",
         "",
         f"- Rows: **{summary.get('rows')}**",
         f"- P0/P1 rows: **{summary.get('p0_rows')} / {summary.get('p1_rows')}**",
@@ -404,8 +491,11 @@ CSV_FIELDS = [
     "probability_buckets",
     "quote_present_buckets",
     "missing_quote_buckets",
+    "critical_missing_quote_buckets",
+    "quote_coverage_scope",
     "market_gap_buckets",
     "source_category",
+    "source_clearance_verdict",
 ]
 
 

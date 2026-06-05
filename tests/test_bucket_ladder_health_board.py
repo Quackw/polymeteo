@@ -111,6 +111,112 @@ def test_bucket_ladder_health_board_prioritizes_quote_and_market_gaps(tmp_path: 
     assert by_icao["ZGSZ"]["priority"] == "P0"
 
 
+def test_bucket_ladder_health_board_demotes_noncritical_tail_quote_gap(tmp_path: Path) -> None:
+    probability = tmp_path / "probability.json"
+    cvm = tmp_path / "cvm.json"
+    coverage = tmp_path / "coverage.json"
+    source = tmp_path / "source.json"
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "LEMD",
+                    "city": "Madrid",
+                    "local_date": "2026-06-04",
+                    "probabilities": {"26": 0.078, "27": 0.244, "28": 0.356, "29": 0.244, "30": 0.078},
+                    "bucket_roles": {
+                        "26": {"roles": ["tail_noise"], "support": ["surface_shape"]},
+                        "27": {"roles": ["neighbor_noise"], "support": ["surface_shape"]},
+                        "28": {"roles": ["forecast_target"], "support": ["model_tmax"]},
+                        "29": {"roles": ["neighbor_noise"], "support": ["surface_shape"]},
+                        "30": {"roles": ["observed_day_max"], "support": ["temperature_trace"]},
+                    },
+                }
+            ]
+        },
+    )
+    write_json(
+        cvm,
+        {
+            "rows": [
+                {"icao": "LEMD", "local_date": "2026-06-04", "bucket": 26, "market_verdict": "missing_market_quote"},
+                {"icao": "LEMD", "local_date": "2026-06-04", "bucket": 27, "market_yes_price": 0.1},
+                {"icao": "LEMD", "local_date": "2026-06-04", "bucket": 28, "market_yes_price": 0.5},
+                {"icao": "LEMD", "local_date": "2026-06-04", "bucket": 29, "market_yes_price": 0.3},
+                {"icao": "LEMD", "local_date": "2026-06-04", "bucket": 30, "market_yes_price": 0.1},
+            ]
+        },
+    )
+    write_json(coverage, {"rows": []})
+    write_json(source, {"rows": []})
+
+    payload = blhb.build_payload(
+        bucket_probability_json=probability,
+        core_vs_market_json=cvm,
+        market_coverage_json=coverage,
+        source_reconciliation_json=source,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert row["action"] == "verify_noncritical_quote_coverage"
+    assert row["quote_coverage_scope"] == "tail_gap"
+    assert row["critical_missing_quote_buckets"] == []
+
+
+def test_bucket_ladder_health_board_keeps_critical_quote_gap_as_repair(tmp_path: Path) -> None:
+    probability = tmp_path / "probability.json"
+    cvm = tmp_path / "cvm.json"
+    coverage = tmp_path / "coverage.json"
+    source = tmp_path / "source.json"
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "KSFO",
+                    "city": "San Francisco",
+                    "local_date": "2026-06-04",
+                    "probabilities": {"67": 0.133, "68": 0.628, "69": 0.209},
+                    "bucket_roles": {
+                        "67": {"roles": ["neighbor_noise"], "support": ["surface_shape"]},
+                        "68": {"roles": ["current_trace", "observed_day_max"], "support": ["temperature_trace"]},
+                        "69": {"roles": ["next_threshold"], "support": ["heating_path_threshold"]},
+                    },
+                }
+            ]
+        },
+    )
+    write_json(
+        cvm,
+        {
+            "rows": [
+                {"icao": "KSFO", "local_date": "2026-06-04", "bucket": 67, "market_yes_price": 0.2},
+                {"icao": "KSFO", "local_date": "2026-06-04", "bucket": 68, "market_verdict": "missing_market_quote"},
+                {"icao": "KSFO", "local_date": "2026-06-04", "bucket": 69, "market_yes_price": 0.3},
+            ]
+        },
+    )
+    write_json(coverage, {"rows": []})
+    write_json(source, {"rows": []})
+
+    payload = blhb.build_payload(
+        bucket_probability_json=probability,
+        core_vs_market_json=cvm,
+        market_coverage_json=coverage,
+        source_reconciliation_json=source,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["action"] == "repair_partial_quote_coverage"
+    assert row["quote_coverage_scope"] == "critical_gap"
+    assert row["critical_missing_quote_buckets"] == [68]
+
+
 def test_bucket_ladder_health_board_demotes_gap_when_core_advanced_to_newer_surface(tmp_path: Path) -> None:
     probability = tmp_path / "probability.json"
     cvm = tmp_path / "cvm.json"
@@ -176,6 +282,258 @@ def test_bucket_ladder_health_board_tracks_source_limits(tmp_path: Path) -> None
     row = payload["rows"][0]
     assert row["source_status"] == "source_runtime_repair"
     assert row["action"] == "repair_source_runtime"
+
+
+def test_bucket_ladder_health_board_uses_clearance_to_clear_stale_source_tail(tmp_path: Path) -> None:
+    probability = tmp_path / "probability.json"
+    cvm = tmp_path / "cvm.json"
+    coverage = tmp_path / "coverage.json"
+    source = tmp_path / "source.json"
+    clearance = tmp_path / "clearance.json"
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "local_date": "2026-06-04",
+                    "probabilities": {"17": 0.2, "18": 0.5, "19": 0.3},
+                }
+            ]
+        },
+    )
+    write_json(
+        cvm,
+        {
+            "rows": [
+                {"icao": "FACT", "local_date": "2026-06-04", "bucket": 17, "market_verdict": "core_market_fair", "market_yes_price": 0.2},
+                {"icao": "FACT", "local_date": "2026-06-04", "bucket": 18, "market_verdict": "core_market_fair", "market_yes_price": 0.5},
+                {"icao": "FACT", "local_date": "2026-06-04", "bucket": 19, "market_verdict": "core_market_fair", "market_yes_price": 0.3},
+            ]
+        },
+    )
+    write_json(coverage, {"rows": []})
+    write_json(source, {"rows": [{"icao": "FACT", "city": "Cape Town", "category": "clean_sample_collection"}]})
+    write_json(clearance, {"rows": [{"icao": "FACT", "clearance_verdict": "clear_to_watch"}]})
+
+    payload = blhb.build_payload(
+        bucket_probability_json=probability,
+        core_vs_market_json=cvm,
+        market_coverage_json=coverage,
+        source_reconciliation_json=source,
+        source_clearance_json=clearance,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["source_status"] == "source_ok"
+    assert row["source_clearance_verdict"] == "clear_to_watch"
+    assert row["action"] == "watch_ok"
+
+
+def test_bucket_ladder_health_board_does_not_let_stale_clearance_override_current_source_block(tmp_path: Path) -> None:
+    probability = tmp_path / "probability.json"
+    cvm = tmp_path / "cvm.json"
+    coverage = tmp_path / "coverage.json"
+    source = tmp_path / "source.json"
+    clearance = tmp_path / "clearance.json"
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "RPLL",
+                    "city": "Manila",
+                    "local_date": "2026-06-05",
+                    "probabilities": {"27": 0.2, "28": 0.3, "29": 0.5},
+                }
+            ]
+        },
+    )
+    write_json(
+        cvm,
+        {
+            "rows": [
+                {"icao": "RPLL", "local_date": "2026-06-05", "bucket": 27, "market_verdict": "core_market_fair", "market_yes_price": 0.2},
+                {"icao": "RPLL", "local_date": "2026-06-05", "bucket": 28, "market_verdict": "core_market_fair", "market_yes_price": 0.3},
+                {"icao": "RPLL", "local_date": "2026-06-05", "bucket": 29, "market_verdict": "core_market_fair", "market_yes_price": 0.5},
+            ]
+        },
+    )
+    write_json(coverage, {"rows": []})
+    write_json(source, {"rows": [{"icao": "RPLL", "city": "Manila", "category": "stale_clearance_current_source_block"}]})
+    write_json(clearance, {"rows": [{"icao": "RPLL", "clearance_verdict": "clear_to_watch"}]})
+
+    payload = blhb.build_payload(
+        bucket_probability_json=probability,
+        core_vs_market_json=cvm,
+        market_coverage_json=coverage,
+        source_reconciliation_json=source,
+        source_clearance_json=clearance,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["source_status"] == "source_evidence_watch"
+    assert row["source_clearance_verdict"] == "clear_to_watch"
+    assert row["action"] == "collect_source_evidence"
+    assert row["priority"] == "P1"
+
+
+def test_bucket_ladder_health_board_clears_persisted_stale_clearance_tail(tmp_path: Path) -> None:
+    probability = tmp_path / "probability.json"
+    cvm = tmp_path / "cvm.json"
+    coverage = tmp_path / "coverage.json"
+    source = tmp_path / "source.json"
+    clearance = tmp_path / "clearance.json"
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "RPLL",
+                    "city": "Manila",
+                    "local_date": "2026-06-05",
+                    "heating_path": "accelerating",
+                    "probabilities": {"29": 0.1, "30": 0.55, "31": 0.2, "32": 0.13},
+                }
+            ]
+        },
+    )
+    write_json(
+        cvm,
+        {
+            "rows": [
+                {"icao": "RPLL", "local_date": "2026-06-05", "bucket": 29, "market_verdict": "core_market_fair", "market_yes_price": 0.1},
+                {"icao": "RPLL", "local_date": "2026-06-05", "bucket": 30, "market_verdict": "core_market_fair", "market_yes_price": 0.55},
+                {"icao": "RPLL", "local_date": "2026-06-05", "bucket": 31, "market_verdict": "core_market_fair", "market_yes_price": 0.2},
+                {"icao": "RPLL", "local_date": "2026-06-05", "bucket": 32, "market_verdict": "core_market_fair", "market_yes_price": 0.13},
+            ]
+        },
+    )
+    write_json(coverage, {"rows": []})
+    write_json(source, {"rows": [{"icao": "RPLL", "city": "Manila", "category": "stale_clearance_current_source_block"}]})
+    write_json(
+        clearance,
+        {
+            "rows": [
+                {
+                    "icao": "RPLL",
+                    "clearance_verdict": "clear_to_watch",
+                    "repair_status": "cleared_persisted",
+                    "consecutive_pass": 3,
+                    "required_clean_samples": 3,
+                }
+            ]
+        },
+    )
+
+    payload = blhb.build_payload(
+        bucket_probability_json=probability,
+        core_vs_market_json=cvm,
+        market_coverage_json=coverage,
+        source_reconciliation_json=source,
+        source_clearance_json=clearance,
+        generated_at_utc="2026-06-05T00:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["source_status"] == "source_ok"
+    assert row["source_clearance_verdict"] == "clear_to_watch"
+    assert row["action"] == "watch_ok"
+    assert row["priority"] == "P2"
+
+
+def test_bucket_ladder_health_board_keeps_brain_source_warning_soft(tmp_path: Path) -> None:
+    probability = tmp_path / "probability.json"
+    cvm = tmp_path / "cvm.json"
+    coverage = tmp_path / "coverage.json"
+    source = tmp_path / "source.json"
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "KAUS",
+                    "city": "Austin",
+                    "local_date": "2026-06-04",
+                    "probabilities": {"90": 0.2, "91": 0.5, "92": 0.3},
+                }
+            ]
+        },
+    )
+    write_json(
+        cvm,
+        {
+            "rows": [
+                {"icao": "KAUS", "local_date": "2026-06-04", "bucket": 90, "market_verdict": "core_market_fair", "market_yes_price": 0.2},
+                {"icao": "KAUS", "local_date": "2026-06-04", "bucket": 91, "market_verdict": "core_market_fair", "market_yes_price": 0.5},
+                {"icao": "KAUS", "local_date": "2026-06-04", "bucket": 92, "market_verdict": "core_market_fair", "market_yes_price": 0.3},
+            ]
+        },
+    )
+    write_json(coverage, {"rows": []})
+    write_json(source, {"rows": [{"icao": "KAUS", "city": "Austin", "category": "warning_not_brain_source_block"}]})
+
+    payload = blhb.build_payload(
+        bucket_probability_json=probability,
+        core_vs_market_json=cvm,
+        market_coverage_json=coverage,
+        source_reconciliation_json=source,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["source_status"] == "source_warning"
+    assert row["action"] == "watch_ok"
+
+
+def test_bucket_ladder_health_board_demotes_peak_locked_source_evidence_tail(tmp_path: Path) -> None:
+    probability = tmp_path / "probability.json"
+    cvm = tmp_path / "cvm.json"
+    coverage = tmp_path / "coverage.json"
+    source = tmp_path / "source.json"
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "city": "Miami",
+                    "local_date": "2026-06-04",
+                    "probabilities": {"82": 0.2, "83": 0.5, "84": 0.3},
+                    "heating_path": "peak_locked",
+                }
+            ]
+        },
+    )
+    write_json(
+        cvm,
+        {
+            "rows": [
+                {"icao": "KMIA", "local_date": "2026-06-04", "bucket": 82, "market_yes_price": 0.2},
+                {"icao": "KMIA", "local_date": "2026-06-04", "bucket": 83, "market_yes_price": 0.5},
+                {"icao": "KMIA", "local_date": "2026-06-04", "bucket": 84, "market_yes_price": 0.3},
+            ]
+        },
+    )
+    write_json(coverage, {"rows": []})
+    write_json(source, {"rows": [{"icao": "KMIA", "city": "Miami", "category": "source_evidence_watch"}]})
+
+    payload = blhb.build_payload(
+        bucket_probability_json=probability,
+        core_vs_market_json=cvm,
+        market_coverage_json=coverage,
+        source_reconciliation_json=source,
+        generated_at_utc="2026-06-04T00:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P2"
+    assert row["action"] == "collect_source_evidence"
+    assert row["source_status"] == "source_evidence_watch"
+    assert "no longer blocks current brain vision" in row["detail"]
 
 
 def test_bucket_ladder_health_board_verifies_unknown_quotes(tmp_path: Path) -> None:

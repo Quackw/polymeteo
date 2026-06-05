@@ -218,7 +218,12 @@ def build_payload(
     full_summary = read_json(full_json).get("summary") or {}
     active_p0 = set(str(item).upper() for item in full_summary.get("active_p0_icaos") or [])
     p1 = set(str(item).upper() for item in full_summary.get("p1_icaos") or [])
-    targets = sorted(active_p0 | p1)
+    active_gap_targets = {
+        icao
+        for icao, row in gap_map.items()
+        if str(row.get("priority") or "").upper() in {"P0", "P1"}
+    }
+    targets = sorted((active_p0 | p1).intersection(active_gap_targets))
 
     out_rows: list[dict[str, Any]] = []
     for icao in targets:
