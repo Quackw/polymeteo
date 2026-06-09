@@ -1123,6 +1123,48 @@ def test_weather_brain_block_without_trade_price_is_brain_not_price(tmp_path: Pa
     assert row["diagnostic_blocker_reason_group"] == "brain_gate:blocked_by_city_profile_upper_chase_caution"
 
 
+def test_strategy_without_bucket_is_brain_not_price_even_in_entry_window(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KBKF",
+                city="Denver",
+                local_date="2026-06-09",
+                strategy="printed_bucket_market_lag_v2",
+                side="YES",
+                strategy_bucket=None,
+                strategy_price=None,
+                weather_brain_gate="strategy_without_bucket",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="KBKF",
+                local_date="2026-06-09",
+                primary_bucket=88,
+                candidate_next_bucket=89,
+                entry_timing_state="entry_window",
+                signal_state={"status": "active", "reasons": ["model_strategy_core_agree"]},
+                market_comparison={
+                    "candidate_market_yes_price": 0.225,
+                    "candidate_market_no_price": 0.775,
+                    "candidate_core_probability": 0.243735,
+                },
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["entry_price_defaulted"] is True
+    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["diagnostic_blocker_class"] == "brain"
+    assert row["diagnostic_blocker_subclass"] == "brain_strategy_without_bucket"
+    assert row["diagnostic_blocker_reason_group"] == "brain_strategy_without_bucket"
+
+
 def test_bucket_hold_watch_does_not_open_paper_lane(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

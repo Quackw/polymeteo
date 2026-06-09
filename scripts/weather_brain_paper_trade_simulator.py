@@ -500,6 +500,8 @@ def diagnostic_blocker_class(
         return "core_market"
     if permission == "paper_blocked_by_weather_brain":
         return "brain"
+    if str(row.get("weather_brain_gate") or "") == "strategy_without_bucket" or bucket_int(row.get("strategy_bucket")) is None:
+        return "brain"
     if raw_entry_price(row, preflip) is None:
         return "price"
     if permission == "paper_blocked_by_signal_state":
