@@ -28,8 +28,34 @@
     "KATL": {
       "expected_peak_window_local": "13:00-18:00"
     },
+    "KBKF": {
+      "primary_observed_source": "wu",
+      "backup_observed_sources": [
+        "metar",
+        "pws"
+      ],
+      "expected_peak_window_local": "13:00-18:00",
+      "known_failure_modes": [
+        "taf_missing_support",
+        "stale_metar_support",
+        "nowcast_conflict",
+        "closeout_review_required",
+        "preview_blocked"
+      ]
+    },
     "KLGA": {
       "expected_peak_window_local": "13:00-18:00"
+    },
+    "LLBG": {
+      "expected_peak_window_local": "12:00-17:00",
+      "known_failure_modes": [
+        "pws_metar_divergence",
+        "consensus_local_hotspot",
+        "source_conflict",
+        "runner_up_too_close",
+        "surface_too_broad",
+        "preview_blocked"
+      ]
     },
     "KORD": {
       "expected_peak_window_local": "13:00-18:00",
@@ -58,6 +84,25 @@
       "known_failure_modes": [
         "taf_conflict",
         "thin_air_peak_reversal",
+        "preview_blocked"
+      ]
+    },
+    "HKO": {
+      "source_role": "settlement_daily_primary_with_airport_support",
+      "primary_observed_source": "hko_daily_extract",
+      "backup_observed_sources": [
+        "vhhh_metar",
+        "vhhh_taf"
+      ],
+      "settlement_reference_source": "hko_daily_extract_absolute_daily_max",
+      "settlement_station_hint": "HKO",
+      "support_hourly_icao": "VHHH",
+      "taf_context_policy": "support_only_optional",
+      "expected_peak_window_local": "12:00-17:00",
+      "known_failure_modes": [
+        "airport_support_can_diverge_from_urban_settlement",
+        "taf_missing_support_optional",
+        "late_context_conflict",
         "preview_blocked"
       ]
     },

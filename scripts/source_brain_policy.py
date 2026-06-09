@@ -79,6 +79,8 @@ def normalized_conflict_class(issues: Any) -> str:
         return "advisory_nowcast_conflict"
     if "weak_source_grade_D_obs_support_advisory" in issue_set:
         return "candidate_for_advisory_downgrade"
+    if "weak_source_grade_D_intraday_pending" in issue_set:
+        return "grade_only_watch"
     if "medium_source_grade_C_advisory" in issue_set or "medium_source_grade_C" in issue_set:
         return "grade_only_watch"
     return "no_source_conflict"

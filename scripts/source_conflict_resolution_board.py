@@ -73,18 +73,27 @@ def build_payload(
             continue
         registry = source_registry_entry(icao, source_registry_json)
         settlement = settlement_registry_entry(icao, settlement_adapter_json)
-        conflict_class = normalized_conflict_class(row.get("issues"))
-        grade = effective_brain_grade(
-            raw_source_grade=row.get("source_grade"),
-            issues=row.get("issues"),
-            policy_json=source_policy_json,
-        )
-        gate, cap, reason = brain_gate_recommendation(
-            effective_grade=grade,
-            conflict_class=conflict_class,
-            issues=row.get("issues"),
-            policy_json=source_policy_json,
-        )
+        conflict_class = str(row.get("source_conflict_class") or "")
+        if not conflict_class:
+            conflict_class = normalized_conflict_class(row.get("issues"))
+        grade = str(row.get("effective_brain_grade") or "").upper()
+        if grade not in {"A", "B", "C", "D", "F"}:
+            grade = effective_brain_grade(
+                raw_source_grade=row.get("source_grade"),
+                issues=row.get("issues"),
+                policy_json=source_policy_json,
+            )
+        gate = str(row.get("brain_gate_recommendation") or "")
+        cap = row.get("brain_gate_confidence_cap")
+        reason = str(row.get("brain_gate_reason") or "")
+        if not gate:
+            gate, cap, reason = brain_gate_recommendation(
+                effective_grade=grade,
+                conflict_class=conflict_class,
+                issues=row.get("issues"),
+                policy_json=source_policy_json,
+            )
+        confidence_cap = int(cap) if isinstance(cap, (int, float)) else None
         out_rows.append(
             {
                 "icao": icao,
@@ -106,7 +115,7 @@ def build_payload(
                 "effective_brain_grade": grade,
                 "conflict_class": conflict_class,
                 "brain_gate_recommendation": gate,
-                "brain_gate_confidence_cap": cap,
+                "brain_gate_confidence_cap": confidence_cap,
                 "brain_gate_reason": reason,
                 "status": row.get("status"),
                 "issues": row.get("issues"),

@@ -175,6 +175,65 @@ def test_runtime_worklist_uses_normalized_conflict_resolution_board(tmp_path: Pa
     assert row["brain_gate_recommendation"] == "advisory_watch"
 
 
+def test_runtime_worklist_prefers_resolution_when_source_response_stays_harder(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "LLBG",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "effective_brain_grade": "D",
+                    "source_conflict_class": "hard_source_conflict",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "brain_gate_reason": "effective_grade_hard_block",
+                    "issues": "weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                    "fastest_obs_age_min": 5,
+                    "city_qc_age_min": 10,
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "LLBG", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "LLBG",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "late_context_conflict_watch",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "late_context_conflict_watch",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"LLBG"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "monitor_ok"
+    assert row["effective_brain_grade"] == "C"
+    assert row["source_conflict_class"] == "late_context_conflict_watch"
+    assert row["brain_gate_recommendation"] == "advisory_watch"
+
+
 def test_runtime_worklist_keeps_late_context_conflict_watch_out_of_repair_lane(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"
@@ -291,6 +350,65 @@ def test_runtime_worklist_downgrades_obs_supported_grade_d_into_advisory_lane(tm
     row = payload["rows"][0]
     assert row["repair_lane"] == "advisory_conflict_validation"
     assert row["runtime_source_grade"] == "D"
+
+
+def test_runtime_worklist_prefers_fresh_source_audit_over_stale_resolution(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "status": "warning",
+                    "source_grade": "B",
+                    "issues": "late_context_conflict_advisory|preview_blocked",
+                    "source_conflict_class": "late_context_conflict_watch",
+                    "effective_brain_grade": "B",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "late_context_conflict_watch",
+                    "fastest_obs_age_min": 8,
+                    "city_qc_age_min": 8,
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "effective_brain_grade": "D",
+                    "conflict_class": "hard_source_conflict",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "brain_gate_reason": "effective_grade_hard_block",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KBKF"},
+    )
+
+    row = payload["rows"][0]
+    assert row["effective_brain_grade"] == "B"
+    assert row["source_conflict_class"] == "late_context_conflict_watch"
+    assert row["brain_gate_recommendation"] == "advisory_watch"
+    assert row["repair_lane"] == "monitor_ok"
 
 
 def test_runtime_worklist_allows_monitor_ok_for_clean_city(tmp_path: Path) -> None:

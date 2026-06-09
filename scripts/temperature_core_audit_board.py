@@ -169,14 +169,61 @@ def issue_tokens(row: Mapping[str, Any] | None) -> set[str]:
     return {token.strip() for token in raw.replace(",", "|").split("|") if token.strip()}
 
 
+NON_HARD_GATES = {"", "advisory_watch", "source_clear"}
+
+
+def is_hard_gate(value: Any) -> bool:
+    return str(value or "") == "source_repair_required"
+
+
+def choose_normalized_source(
+    source_response: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    response_gate = str((source_response or {}).get("brain_gate_recommendation") or "")
+    resolution_gate = str((source_resolution or {}).get("brain_gate_recommendation") or "")
+    if response_gate in NON_HARD_GATES and is_hard_gate(resolution_gate):
+        return source_response
+    if resolution_gate in NON_HARD_GATES and is_hard_gate(response_gate):
+        return source_resolution
+    return source_resolution or source_response
+
+
+def normalized_source_value(
+    source_response: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None,
+    *,
+    response_key: str,
+    resolution_key: str | None = None,
+) -> Any:
+    resolution_key = resolution_key or response_key
+    preferred = choose_normalized_source(source_response, source_resolution)
+    if preferred is source_resolution:
+        resolution_value = (source_resolution or {}).get(resolution_key)
+        if resolution_value not in (None, "", [], {}):
+            return resolution_value
+        return (source_response or {}).get(response_key)
+    response_value = (source_response or {}).get(response_key)
+    if response_value not in (None, "", [], {}):
+        return response_value
+    return (source_resolution or {}).get(resolution_key)
+
+
 def effective_source_grade(
     passport: Mapping[str, Any],
     source_response: Mapping[str, Any] | None,
     source_resolution: Mapping[str, Any] | None = None,
 ) -> str:
+    preferred = choose_normalized_source(source_response, source_resolution)
+    preferred_grade = str((preferred or {}).get("effective_brain_grade") or "").upper()
+    if preferred_grade in {"A", "B", "C", "D", "F"}:
+        return preferred_grade
     resolution_grade = str((source_resolution or {}).get("effective_brain_grade") or "").upper()
     if resolution_grade in {"A", "B", "C", "D", "F"}:
         return resolution_grade
+    response_grade_normalized = str((source_response or {}).get("effective_brain_grade") or "").upper()
+    if response_grade_normalized in {"A", "B", "C", "D", "F"}:
+        return response_grade_normalized
     passport_grade = str(passport.get("source_grade") or "").upper()
     response_grade = str((source_response or {}).get("source_grade") or "").upper()
     issues = issue_tokens(source_response)
@@ -204,9 +251,17 @@ def source_blockers(
             blockers.append(f"source_status:{source_status}")
     response_issues = issue_tokens(source_response)
     grade = effective_source_grade(passport, source_response, source_resolution)
-    gate = str((source_resolution or {}).get("brain_gate_recommendation") or "")
-    conflict_class = str((source_resolution or {}).get("conflict_class") or "")
-    gate_reason = str((source_resolution or {}).get("brain_gate_reason") or "")
+    gate = str(normalized_source_value(source_response, source_resolution, response_key="brain_gate_recommendation") or "")
+    conflict_class = str(
+        normalized_source_value(
+            source_response,
+            source_resolution,
+            response_key="source_conflict_class",
+            resolution_key="conflict_class",
+        )
+        or ""
+    )
+    gate_reason = str(normalized_source_value(source_response, source_resolution, response_key="brain_gate_reason") or "")
     if repair and str(repair.get("repair_status") or "") == "still_blocked":
         if (
             gate == "source_repair_required"
@@ -378,10 +433,27 @@ def build_payload(
                 "settlement_station_hint": (source_resolution or {}).get("settlement_station_hint"),
                 "brain_truth_domain": (source_resolution or {}).get("brain_truth_domain"),
                 "settlement_detached": (source_resolution or {}).get("settlement_detached"),
-                "source_conflict_class": (source_resolution or {}).get("conflict_class"),
-                "brain_gate_recommendation": (source_resolution or {}).get("brain_gate_recommendation"),
-                "brain_gate_confidence_cap": (source_resolution or {}).get("brain_gate_confidence_cap"),
-                "brain_gate_reason": (source_resolution or {}).get("brain_gate_reason"),
+                "source_conflict_class": normalized_source_value(
+                    source_response,
+                    source_resolution,
+                    response_key="source_conflict_class",
+                    resolution_key="conflict_class",
+                ),
+                "brain_gate_recommendation": normalized_source_value(
+                    source_response,
+                    source_resolution,
+                    response_key="brain_gate_recommendation",
+                ),
+                "brain_gate_confidence_cap": normalized_source_value(
+                    source_response,
+                    source_resolution,
+                    response_key="brain_gate_confidence_cap",
+                ),
+                "brain_gate_reason": normalized_source_value(
+                    source_response,
+                    source_resolution,
+                    response_key="brain_gate_reason",
+                ),
                 "source_repair_status": (repair or {}).get("repair_status"),
                 "source_repair_lane": (repair or {}).get("repair_lane"),
                 "repair_clean_samples": (

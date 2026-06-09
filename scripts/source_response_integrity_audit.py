@@ -40,6 +40,7 @@ RUNTIME_STATE = BASE_DIR / "runtime" / "polymeteo_minute_state.json"
 SOURCE_THERMAL_CSV = REPORT_DIR / "source_thermal_movement_audit.csv"
 TOPOLOGY_CSV = REPORT_DIR / "polymarket_weather_topology_watchdog.csv"
 PREVIEW_CSV = REPORT_DIR / "preview_gate_log.csv"
+MATURITY_CSV = REPORT_DIR / "city_maturity_report.csv"
 
 OUT_JSON = REPORT_DIR / "source_response_integrity_audit.json"
 OUT_CSV = REPORT_DIR / "source_response_integrity_audit.csv"
@@ -50,6 +51,71 @@ CITY_QC_STALE_CRITICAL_MIN = 90
 OBS_STALE_WARNING_MIN = 25
 OBS_STALE_CRITICAL_MIN = 45
 RUNTIME_STALE_WARNING_MIN = 20
+
+
+def preview_fallback_from_maturity(maturity_row: Mapping[str, Any]) -> dict[str, str] | None:
+    if not maturity_row:
+        return None
+    decision = str(maturity_row.get("decision") or "").strip()
+    stage = str(maturity_row.get("maturity_stage") or "").strip()
+    readiness = str(maturity_row.get("trade_readiness") or "").strip()
+    remaining = str(maturity_row.get("remaining_forward_days") or "").strip()
+    base_status = str(maturity_row.get("base_status") or "").strip()
+    base_reason = str(maturity_row.get("blocking_reason") or "").strip()
+    base_reason_lower = base_reason.lower()
+
+    if base_status == "BASE_CONFIG_ERROR" or readiness == "blocked":
+        reason = "preview gate blocked: city base/config/data contract is not ready"
+        if base_reason:
+            reason = f"{reason}: {base_reason}"
+        return {"blocking_gates": "base_config_error", "blocking_reason": reason}
+    if readiness == "live_micro_allowed_by_current_guardrails":
+        return {
+            "preview_verdict": "needs_review",
+            "blocking_gates": "policy_artifact_gap",
+            "blocking_reason": "preview gate needs review: city is live-micro mature, but nightly policy rows are missing",
+        }
+    if decision == "PROMOTION_REVIEW":
+        return {
+            "preview_verdict": "needs_review",
+            "blocking_gates": "promotion_review_required",
+            "blocking_reason": "preview gate needs review: city passed forward floor, but promotion review has not been applied to policy rows",
+        }
+    if remaining in {"0", "0.0"} and (
+        "promotion review" in base_reason_lower
+        or "promotion-review" in base_reason_lower
+        or "нужен promotion review" in base_reason_lower
+        or "forward-пол набран" in base_reason_lower
+    ):
+        return {
+            "preview_verdict": "needs_review",
+            "blocking_gates": "promotion_review_required",
+            "blocking_reason": "preview gate needs review: forward collection floor is met, but promotion review has not been applied",
+        }
+    if "closeout" in stage or decision == "BLOCK_CLOSEOUT_REVIEW":
+        return {
+            "blocking_gates": "closeout_review_required",
+            "blocking_reason": "preview gate blocked: settlement/source closeout review is still required for this city",
+        }
+    if remaining and remaining not in {"0", "0.0"}:
+        return {
+            "blocking_gates": "forward_collection_required",
+            "blocking_reason": f"preview gate blocked: city needs {remaining} more forward snapshot day(s)",
+        }
+    if decision.startswith("HOLD_WEAK_EDGE"):
+        return {
+            "blocking_gates": "weak_edge_review_required",
+            "blocking_reason": "preview gate blocked: forward floor is met but closed NO/avoid evidence is not yet strong enough",
+        }
+    if decision.startswith("HOLD_SUPPORT") or "support" in stage:
+        return {
+            "blocking_gates": "support_only_policy",
+            "blocking_reason": "preview gate blocked: city is support-only and not a trading base",
+        }
+    return {
+        "blocking_gates": "maturity_policy_block",
+        "blocking_reason": "preview gate blocked: city has maturity coverage but is not approved for preview/live action",
+    }
 
 
 def observation_and_market_fresh(row: Mapping[str, Any]) -> bool:
@@ -221,6 +287,138 @@ SUPPORT_ONLY_NOWCAST_FLAGS = {
     "stale_metar",
 }
 
+LATE_CONTEXT_LOCAL_HOTSPOT_FLAGS = {
+    "closeout_mode",
+    "consensus_local_bias_detected",
+    "consensus_local_hotspot",
+    "consensus_sparse_support",
+    "nowcast_conflict",
+    "pws_metar_divergence",
+}
+
+LATE_CONTEXT_PWS_METAR_SUPPORT_FLAGS = {
+    "closeout_mode",
+    "consensus_mixed",
+    "consensus_mixed_support",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "pws_duplicate",
+    "pws_metar_divergence",
+}
+
+SUPPORTED_PWS_NOWCAST_ADVISORY_FLAGS = {
+    "consensus_mixed",
+    "consensus_mixed_support",
+    "consensus_wide_consensus_spread",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "nowcast_conflict",
+    "pws_duplicate",
+    "pws_metar_divergence",
+}
+
+LATE_CONTEXT_WU_PRIMARY_SUPPORT_FLAGS = {
+    "closeout_mode",
+    "consensus_sparse_support",
+    "forecast_above_daymax_after_peak",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nowcast_conflict",
+    "stale_metar",
+    "taf_conflict",
+    "wu_metar_divergence",
+}
+
+METAR_WU_SUPPORT_DIVERGENCE_FLAGS = {
+    "closeout_mode",
+    "consensus_sparse_support",
+    "forecast_above_daymax_after_peak",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "stale_metar",
+    "wu_metar_divergence",
+}
+
+WU_PRIMARY_TAF_SUPPORT_FLAGS = {
+    "closeout_mode",
+    "consensus_sparse_support",
+    "forecast_above_daymax_after_peak",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nowcast_conflict",
+    "stale_metar",
+    "taf_conflict",
+}
+
+WU_PRIMARY_TAF_MISSING_SUPPORT_FLAGS = {
+    "consensus_sparse_support",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "nowcast_conflict",
+    "stale_metar",
+    "taf_missing",
+    "wu_metar_soft_divergence",
+}
+
+LATE_CONTEXT_METAR_WU_SUPPORT_FLAGS = {
+    "closeout_mode",
+    "consensus_sparse_support",
+    "forecast_above_daymax_after_peak",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nowcast_conflict",
+    "stale_metar",
+    "taf_conflict",
+    "wu_metar_divergence",
+}
+
+LATE_CONTEXT_WU_METAR_SUPPORT_FLAGS = {
+    "closeout_mode",
+    "consensus_sparse_support",
+    "forecast_above_daymax_after_peak",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "nowcast_conflict",
+    "stale_metar",
+    "taf_conflict",
+    "wu_metar_divergence",
+}
+
+SOFT_WU_METAR_SUPPORT_FLAGS = {
+    "consensus_sparse_support",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "stale_metar",
+    "wu_metar_divergence",
+    "wu_metar_soft_divergence",
+}
+
+CLEAN_OBS_SUPPORT_DIVERGENCE_FLAGS = {
+    "consensus_sparse_support",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "stale_metar",
+    "wu_metar_divergence",
+}
+
+LATE_CONTEXT_CLEAN_METAR_WU_TAF_NOWCAST_FLAGS = {
+    "closeout_mode",
+    "consensus_sparse_support",
+    "forecast_above_daymax_after_peak",
+    "metar_duplicate",
+    "nearby_all_stale",
+    "nearby_partly_stale",
+    "nowcast_conflict",
+    "taf_conflict",
+    "wu_metar_divergence",
+}
+
 
 def support_only_nowcast_conflict(row: Mapping[str, Any], flag_set: set[str]) -> bool:
     """Return true when nowcast conflict is only a stale-support disagreement.
@@ -254,6 +452,527 @@ def support_only_nowcast_conflict(row: Mapping[str, Any], flag_set: set[str]) ->
     return flag_set <= SUPPORT_ONLY_NOWCAST_FLAGS
 
 
+def late_context_local_hotspot_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true for post-peak local-hotspot divergence that should stay advisory.
+
+    Some closeout/post-peak cities can show a fresh, scanned actual bucket while
+    PWS-vs-METAR disagrees because a local hotspot lingers after the peak. That
+    is useful context, but once the observed bucket and market scan are clean it
+    should not be promoted into the same hard source failure bucket as a live
+    transport or broad-source divergence.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if "pws_metar_divergence" not in flag_set or "nowcast_conflict" not in flag_set:
+        return False
+    if {"wu_metar_divergence", "taf_conflict", "stale_metar"} & flag_set:
+        return False
+    if not {"consensus_local_hotspot", "consensus_local_bias_detected"} & flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
+    if not late_context:
+        return False
+    return flag_set <= LATE_CONTEXT_LOCAL_HOTSPOT_FLAGS
+
+
+def late_context_pws_metar_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true for supported PWS/METAR split in late/post-peak context.
+
+    This is the EGLC-like case: WU/METAR agree, PWS is slightly warmer, source
+    split sample is still tiny, and the city is already in post-peak/noisy
+    market context. That should stay out of Telegram, but it should not look
+    like the LLBG-style hard source bug where PWS has no support and diverges
+    strongly from METAR.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if "pws_metar_divergence" not in flag_set:
+        return False
+    if {"wu_metar_divergence", "taf_conflict", "stale_metar", "nowcast_conflict"} & flag_set:
+        return False
+    if not {"consensus_mixed", "consensus_mixed_support", "pws_duplicate"} & flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
+    if not late_context:
+        return False
+    pws_support = safe_float(row.get("pws_support_rate"))
+    pws_divergence = safe_float(row.get("pws_metar_divergence_rate"))
+    pws_delta = safe_float(row.get("pws_metar_delta_c"))
+    wu_delta = safe_float(row.get("wu_metar_delta_c"))
+    if pws_support is None or pws_support < 0.8:
+        return False
+    if pws_divergence is not None and pws_divergence > 0.1:
+        return False
+    if pws_delta is None or abs(pws_delta) > 2.0:
+        return False
+    if wu_delta is not None and abs(wu_delta) > 1.0:
+        return False
+    return flag_set <= LATE_CONTEXT_PWS_METAR_SUPPORT_FLAGS
+
+
+def supported_pws_nowcast_conflict_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when PWS/nowcast friction is support noise, not source failure.
+
+    EGLC-like rows can have fresh WU/METAR agreement while a warmer PWS support
+    trace and stale nearby layer trip generic nowcast/source conflict. Keep that
+    out of Telegram, but classify it as source advisory so the real blocker can
+    remain weather-variable or surface quality.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if not {"nowcast_conflict", "pws_metar_divergence"} <= flag_set:
+        return False
+    if {"wu_metar_divergence", "taf_conflict", "stale_metar"} & flag_set:
+        return False
+    if not {"consensus_mixed", "consensus_mixed_support", "pws_duplicate"} & flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    fastest_source = str(row.get("fastest_obs_source") or "").lower()
+    if fastest_source not in {"metar", "wu"}:
+        return False
+    pws_support = safe_float(row.get("pws_support_rate"))
+    pws_divergence = safe_float(row.get("pws_metar_divergence_rate"))
+    pws_delta = safe_float(row.get("pws_metar_delta_c"))
+    wu_delta = safe_float(row.get("wu_metar_delta_c"))
+    trust = safe_float(row.get("observation_trust_score"))
+    consistency = safe_float(row.get("source_consistency_score"))
+    if pws_support is None or pws_support < 0.8:
+        return False
+    if pws_divergence is not None and pws_divergence > 0.1:
+        return False
+    if pws_delta is None or abs(pws_delta) > 3.0:
+        return False
+    if wu_delta is not None and abs(wu_delta) > 1.0:
+        return False
+    if trust is not None and trust < 0.6:
+        clean_primary_observation = (
+            trust >= 0.4
+            and fastest_source == "wu"
+            and wu_delta is not None
+            and abs(wu_delta) <= 0.5
+            and consistency is not None
+            and consistency >= 0.5
+            and pws_support >= 0.9
+            and (pws_divergence is None or pws_divergence <= 0.05)
+            and abs(pws_delta) <= 2.0
+        )
+        if not clean_primary_observation:
+            return False
+    if consistency is not None and consistency < 0.5:
+        return False
+    return flag_set <= SUPPORTED_PWS_NOWCAST_ADVISORY_FLAGS
+
+
+def clean_observed_support_divergence_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when divergence flags are stale but observed sources agree.
+
+    OEJN-like rows can carry old support flags such as ``wu_metar_divergence``
+    while the current observed evidence is clean: fresh METAR, WU agrees with
+    METAR, nearby support is high, and source consistency/trust are strong.
+    Those rows still should not jump into Telegram if preview/closeout gates
+    block them, but they should not be represented as source repair required.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"A", "B", "C"}:
+        return False
+    if "wu_metar_divergence" not in flag_set:
+        return False
+    if {"pws_metar_divergence", "taf_conflict", "nowcast_conflict"} & flag_set:
+        return False
+    if not fact_and_market_scan_clean(row, max_obs_age_min=12.0):
+        return False
+    wu_delta = safe_float(row.get("wu_metar_delta_c"))
+    if wu_delta is None or abs(wu_delta) > 1.0:
+        return False
+    consistency = safe_float(row.get("source_consistency_score"))
+    trust = safe_float(row.get("observation_trust_score"))
+    nearby_support = safe_float(row.get("nearby_support_rate"))
+    pws_divergence = safe_float(row.get("pws_metar_divergence_rate"))
+    if consistency is None or consistency < 0.9:
+        return False
+    if trust is None or trust < 0.8:
+        return False
+    if nearby_support is not None and nearby_support < 0.8:
+        return False
+    if pws_divergence is not None and pws_divergence > 0.1:
+        return False
+    return flag_set <= CLEAN_OBS_SUPPORT_DIVERGENCE_FLAGS
+
+
+def late_context_clean_metar_wu_taf_nowcast_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true for late TAF/nowcast friction when observed truth is clean.
+
+    This is the ZBAA-like closeout case: TAF/nowcast/support flags still look
+    noisy, but the actual bucket is scanned, WU is fresh, WU agrees with METAR,
+    and observation trust is good. That should stay out of Telegram, but it is
+    not the same as a live source divergence where observed truth is unreliable.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"B", "C"}:
+        return False
+    if not {"nowcast_conflict", "taf_conflict", "wu_metar_divergence"} <= flag_set:
+        return False
+    if "forecast_above_daymax_after_peak" not in flag_set:
+        return False
+    if "pws_metar_divergence" in flag_set:
+        return False
+    primary_source = str(row.get("primary_observed_source") or "").lower()
+    fastest_source = str(row.get("fastest_obs_source") or "").lower()
+    if primary_source not in {"metar", "wu"} or fastest_source not in {"metar", "wu"}:
+        return False
+    if not fact_and_market_scan_clean(row, max_obs_age_min=12.0):
+        return False
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT", "UNSTABLE"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
+    if not late_context:
+        return False
+    wu_delta = safe_float(row.get("wu_metar_delta_c"))
+    consistency = safe_float(row.get("source_consistency_score"))
+    trust = safe_float(row.get("observation_trust_score"))
+    if wu_delta is None or abs(wu_delta) > 0.5:
+        return False
+    if consistency is None or consistency < 0.5:
+        return False
+    if trust is None:
+        return False
+    if trust < 0.75:
+        metar_age = safe_float(row.get("metar_age_min"))
+        fresh_wu_confirms_recent_metar = (
+            trust >= 0.55
+            and fastest_source == "wu"
+            and metar_age is not None
+            and metar_age <= 30.0
+            and abs(wu_delta) <= 0.25
+            and consistency >= 0.55
+        )
+        if not fresh_wu_confirms_recent_metar:
+            return False
+    return flag_set <= LATE_CONTEXT_CLEAN_METAR_WU_TAF_NOWCAST_FLAGS
+
+
+def late_context_wu_primary_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true for WU-primary closeout rows where stale METAR support is the only drag.
+
+    Chengdu-like rows can be physically clean on the observed WU bucket while
+    the slower METAR/nearby support layer and late TAF disagreement keep the
+    generic grade at D. In closeout/post-peak context that should be tracked as
+    late-context evidence, not as a fresh hard source transport failure.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if str(row.get("primary_observed_source") or "").lower() != "wu":
+        return False
+    if str(row.get("fastest_obs_source") or "").lower() != "wu":
+        return False
+    if "wu_metar_divergence" not in flag_set:
+        return False
+    if "forecast_above_daymax_after_peak" not in flag_set:
+        return False
+    if not {"nowcast_conflict", "taf_conflict"} & flag_set:
+        return False
+    if "stale_metar" not in flag_set:
+        return False
+    if "pws_metar_divergence" in flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
+    if not late_context:
+        return False
+    return flag_set <= LATE_CONTEXT_WU_PRIMARY_SUPPORT_FLAGS
+
+
+def metar_wu_support_divergence_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when METAR-vs-WU divergence is only sparse/stale support noise.
+
+    These rows still have a fresh observed actual bucket and full scan coverage,
+    but one of the observation sources lags enough to trip a generic
+    ``wu_metar_divergence`` flag. Treat that as advisory unless we also see
+    TAF/nowcast/PWS conflict.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if "wu_metar_divergence" not in flag_set:
+        return False
+    if {"pws_metar_divergence", "taf_conflict", "nowcast_conflict"} & flag_set:
+        return False
+    primary_source = str(row.get("primary_observed_source") or "").lower()
+    fastest_source = str(row.get("fastest_obs_source") or "").lower()
+    if primary_source not in {"metar", "wu"}:
+        return False
+    if fastest_source not in {"metar", "wu"}:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    if source_grade == "D":
+        metar_age = safe_float(row.get("metar_age_min"))
+        if metar_age is None or metar_age > OBS_STALE_WARNING_MIN:
+            return False
+    return flag_set <= METAR_WU_SUPPORT_DIVERGENCE_FLAGS
+
+
+def soft_wu_metar_divergence_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when wu/metar divergence is explicitly marked soft support-only.
+
+    This covers fast-heating intraday rows where the observed bucket and market
+    scan are already clean, the only drag is a stale/duplicate METAR support
+    layer, and the source feed explicitly labels the divergence as soft rather
+    than a real live nowcast split.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if "wu_metar_divergence" not in flag_set:
+        return False
+    if {"nowcast_conflict", "taf_conflict", "pws_metar_divergence"} & flag_set:
+        return False
+    primary_source = str(row.get("primary_observed_source") or "").lower()
+    fastest_source = str(row.get("fastest_obs_source") or "").lower()
+    if primary_source not in {"metar", "wu"}:
+        return False
+    if fastest_source not in {"metar", "wu"}:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    if "stale_metar" not in flag_set:
+        return False
+    metar_age = safe_float(row.get("metar_age_min"))
+    if metar_age is None or metar_age <= OBS_STALE_WARNING_MIN:
+        return False
+    if "wu_metar_soft_divergence" in flag_set:
+        return flag_set <= SOFT_WU_METAR_SUPPORT_FLAGS
+    return (
+        source_grade == "D"
+        and primary_source == "metar"
+        and fastest_source == "wu"
+        and flag_set <= METAR_WU_SUPPORT_DIVERGENCE_FLAGS
+    )
+
+
+def stale_metar_wu_support_divergence_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when stale METAR support lags a fresh WU fact.
+
+    LEMD-like rows can show a visible actual bucket and fresh WU observation
+    while the METAR support layer is old enough to create a WU/METAR split.
+    That is source caution, not a fresh hard transport/source failure. Keep it
+    out of Telegram, but do not require a source repair before normal late
+    context handling.
+    """
+
+    if str(row.get("source_grade") or "").upper() != "D":
+        return False
+    if "wu_metar_divergence" not in flag_set:
+        return False
+    if {"nowcast_conflict", "taf_conflict", "pws_metar_divergence"} & flag_set:
+        return False
+    if str(row.get("primary_observed_source") or "").lower() != "metar":
+        return False
+    if str(row.get("fastest_obs_source") or "").lower() != "wu":
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    metar_age = safe_float(row.get("metar_age_min"))
+    if metar_age is None or metar_age <= OBS_STALE_WARNING_MIN:
+        return False
+    wu_delta = safe_float(row.get("wu_metar_delta_c"))
+    if wu_delta is None or abs(wu_delta) > 2.0:
+        return False
+    consistency = safe_float(row.get("source_consistency_score"))
+    if consistency is not None and consistency < 0.65:
+        return False
+    nearby_support = safe_float(row.get("nearby_support_rate"))
+    if nearby_support is not None and nearby_support < 0.75:
+        return False
+    return flag_set <= METAR_WU_SUPPORT_DIVERGENCE_FLAGS - {"stale_metar"}
+
+
+def wu_primary_taf_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when WU-primary fact is clean and TAF conflict is support-only.
+
+    Mexico-City-like rows can have a fresh WU fact plus scanned actual bucket
+    while slower METAR support and TAF disagreement keep the generic runtime
+    source grade at D. That should stay advisory unless we also see a direct
+    source divergence such as WU-vs-METAR or PWS conflict.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if str(row.get("primary_observed_source") or "").lower() != "wu":
+        return False
+    if str(row.get("fastest_obs_source") or "").lower() != "wu":
+        return False
+    if "taf_conflict" not in flag_set:
+        return False
+    if "stale_metar" not in flag_set:
+        return False
+    if {"wu_metar_divergence", "pws_metar_divergence"} & flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    return flag_set <= WU_PRIMARY_TAF_SUPPORT_FLAGS
+
+
+def wu_primary_taf_missing_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true when missing TAF is only support friction for a fresh WU fact.
+
+    Some market stations settle from a WU station while METAR/TAF context is
+    supporting evidence. If the WU observation is fresh, the actual bucket is
+    visible, and market scan coverage is present, missing TAF context should
+    stay advisory until it combines with a real source divergence.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if str(row.get("primary_observed_source") or "").lower() != "wu":
+        return False
+    if str(row.get("fastest_obs_source") or "").lower() != "wu":
+        return False
+    if "taf_missing" not in flag_set or "nowcast_conflict" not in flag_set:
+        return False
+    if "stale_metar" not in flag_set:
+        return False
+    if {"taf_conflict", "wu_metar_divergence", "pws_metar_divergence"} & flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    return flag_set <= WU_PRIMARY_TAF_MISSING_SUPPORT_FLAGS
+
+
+def late_context_metar_wu_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true for metar-primary late rows where WU is fresher but only support is stale.
+
+    These rows are already in late/closeout context, the actual bucket is
+    visible, and the disagreement comes from stale METAR support versus a
+    fresher WU trace. That should remain a late-context advisory, not a fresh
+    hard runtime source failure.
+    """
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if str(row.get("primary_observed_source") or "").lower() != "metar":
+        return False
+    if str(row.get("fastest_obs_source") or "").lower() != "wu":
+        return False
+    if "stale_metar" not in flag_set:
+        return False
+    if not ({"nowcast_conflict", "taf_conflict", "wu_metar_divergence"} & flag_set):
+        return False
+    if "pws_metar_divergence" in flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
+    if not late_context:
+        return False
+    return flag_set <= LATE_CONTEXT_METAR_WU_SUPPORT_FLAGS
+
+
+def late_context_wu_metar_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    """Return true for wu-primary late rows where fresher METAR is only support friction."""
+
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"B", "C", "D"}:
+        return False
+    if str(row.get("primary_observed_source") or "").lower() != "wu":
+        return False
+    if str(row.get("fastest_obs_source") or "").lower() != "metar":
+        return False
+    if "wu_metar_divergence" not in flag_set:
+        return False
+    if not ({"nowcast_conflict", "taf_conflict"} & flag_set):
+        return False
+    if "pws_metar_divergence" in flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
+    if not late_context:
+        return False
+    return flag_set <= LATE_CONTEXT_WU_METAR_SUPPORT_FLAGS
+
+
 def grade_d_obs_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
     """Return true when grade D is caused by stale support, not stale fact.
 
@@ -266,6 +985,32 @@ def grade_d_obs_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> 
 
     if str(row.get("source_grade") or "").upper() != "D":
         return False
+    if late_context_wu_primary_support_advisory(row, flag_set):
+        return True
+    if late_context_metar_wu_support_advisory(row, flag_set):
+        return True
+    if late_context_wu_metar_support_advisory(row, flag_set):
+        return True
+    if soft_wu_metar_divergence_advisory(row, flag_set):
+        return True
+    if stale_metar_wu_support_divergence_advisory(row, flag_set):
+        return True
+    if metar_wu_support_divergence_advisory(row, flag_set):
+        return True
+    if late_context_clean_metar_wu_taf_nowcast_advisory(row, flag_set):
+        return True
+    if wu_primary_taf_support_advisory(row, flag_set):
+        return True
+    if wu_primary_taf_missing_support_advisory(row, flag_set):
+        return True
+    if late_context_local_hotspot_advisory(row, flag_set):
+        return True
+    if late_context_pws_metar_support_advisory(row, flag_set):
+        return True
+    if supported_pws_nowcast_conflict_advisory(row, flag_set):
+        return True
+    if clean_observed_support_divergence_advisory(row, flag_set):
+        return True
     if support_only_nowcast_conflict(row, flag_set):
         return True
     if "stale_metar" not in flag_set:
@@ -295,12 +1040,18 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
     source_grade = str(row.get("source_grade") or "").upper()
     grade_d_obs_advisory = grade_d_obs_support_advisory(row, flag_set)
     hard_source_flags = HARD_SOURCE_CONFLICT_FLAGS & flag_set
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
     taf_post_peak_clean = (
         hard_source_flags == {"taf_conflict"}
         and "forecast_above_daymax_after_peak" in flag_set
         and source_grade in {"A", "B", "C"}
         and fact_and_market_scan_clean(row)
-        and str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        and late_context
     )
     if (
         hard_source_flags == {"taf_conflict"}
@@ -310,12 +1061,37 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
         )
     ):
         return "taf_advisory"
-    late_context = (
-        "closeout_mode" in flag_set
-        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
-        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
-        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
-    )
+    if late_context_wu_primary_support_advisory(row, flag_set):
+        return "late_advisory"
+    if late_context_metar_wu_support_advisory(row, flag_set):
+        return "late_advisory"
+    if late_context_wu_metar_support_advisory(row, flag_set):
+        return "late_advisory"
+    if soft_wu_metar_divergence_advisory(row, flag_set):
+        return "late_advisory" if late_context else "advisory"
+    if stale_metar_wu_support_divergence_advisory(row, flag_set):
+        return "late_advisory" if late_context else "advisory"
+    if metar_wu_support_divergence_advisory(row, flag_set):
+        return "late_advisory" if late_context else "advisory"
+    if late_context_clean_metar_wu_taf_nowcast_advisory(row, flag_set):
+        return "late_advisory"
+    if wu_primary_taf_support_advisory(row, flag_set):
+        return "taf_advisory"
+    if wu_primary_taf_missing_support_advisory(row, flag_set):
+        return "advisory"
+    if late_context_local_hotspot_advisory(row, flag_set):
+        return "late_advisory"
+    if late_context_pws_metar_support_advisory(row, flag_set):
+        return "late_advisory"
+    if supported_pws_nowcast_conflict_advisory(row, flag_set):
+        return "advisory"
+    if clean_observed_support_divergence_advisory(row, flag_set):
+        return "late_advisory" if late_context else "advisory"
+    if actual_bucket_pending_intraday(row):
+        if "taf_conflict" in flag_set and source_grade in {"A", "B", "C"}:
+            return "taf_advisory"
+        if "nowcast_conflict" in flag_set and source_grade in {"A", "B", "C"} and not hard_source_flags:
+            return "advisory"
     if late_context and (source_grade in {"A", "B", "C"} or grade_d_obs_advisory) and fact_and_market_scan_clean(row):
         conflict_bits = {"nowcast_conflict", "taf_conflict", "wu_metar_divergence", "pws_metar_divergence"} & flag_set
         if conflict_bits and "taf_conflict" not in conflict_bits:
@@ -393,11 +1169,19 @@ def actual_bucket_pending_intraday(row: Mapping[str, Any], *, max_obs_age_min: f
             return False
     except (TypeError, ValueError):
         return False
-    if row.get("day_max_c") is not None:
-        return False
     phase = str(row.get("temperature_phase") or "").lower()
     day_state = str(row.get("day_state") or "").lower()
     movement = str(row.get("thermal_movement") or "").lower()
+    if row.get("day_max_c") is not None:
+        day_max_time_local = str(row.get("day_max_time_local") or "")
+        rollover_carry = (
+            day_max_time_local.startswith(("00:", "01:"))
+            and phase in {"morning_build", "pre_sunrise"}
+            and day_state in {"pre_sunrise", "preheat"}
+            and movement in {"", "normal", "insufficient_trace"}
+        )
+        if not rollover_carry:
+            return False
     if phase in {"past_peak", "closing_day"} or day_state in {"stalled", "peak_locked", "closeout"}:
         return False
     if movement == "post_peak_or_stalling":
@@ -412,13 +1196,32 @@ def classify_forecast_above_daymax(row: Mapping[str, Any], flag_set: set[str]) -
         return ""
     if "closeout_mode" not in flag_set:
         return "hard"
+    if late_context_wu_primary_support_advisory(row, flag_set):
+        return "post_peak_edge"
+    if late_context_metar_wu_support_advisory(row, flag_set) and "forecast_above_daymax_after_peak" in flag_set:
+        return "post_peak_edge"
+    if metar_wu_support_divergence_advisory(row, flag_set) and "forecast_above_daymax_after_peak" in flag_set:
+        return "post_peak_edge"
+    if late_context_clean_metar_wu_taf_nowcast_advisory(row, flag_set):
+        return "post_peak_edge"
+    if wu_primary_taf_support_advisory(row, flag_set) and "forecast_above_daymax_after_peak" in flag_set:
+        return "post_peak_edge"
+    if wu_primary_taf_missing_support_advisory(row, flag_set) and "forecast_above_daymax_after_peak" in flag_set:
+        return "post_peak_edge"
     grade_d_obs_advisory = grade_d_obs_support_advisory(row, flag_set)
+    late_context = (
+        "closeout_mode" in flag_set
+        or str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        or str(row.get("day_state") or "").upper() in {"STALLING", "PEAK_LOCKED", "CLOSEOUT"}
+        or str(row.get("thermal_movement") or "").lower() == "post_peak_or_stalling"
+    )
     hard_flags = FORECAST_ABOVE_HARD_BLOCKER_FLAGS & flag_set
     if (
-        hard_flags == {"taf_conflict"}
+        "taf_conflict" in hard_flags
+        and hard_flags <= {"taf_conflict", "stale_metar"}
         and str(row.get("source_grade") or "").upper() in {"A", "B", "C"}
         and fact_and_market_scan_clean(row)
-        and str(row.get("temperature_phase") or "").lower() in {"past_peak", "closing_day"}
+        and late_context
     ):
         return "post_peak_edge"
     if hard_flags and not (grade_d_obs_advisory and hard_flags <= {"stale_metar"}):
@@ -443,6 +1246,26 @@ def classify_grade_pressure(row: Mapping[str, Any], flag_set: set[str]) -> str:
 
     if str(row.get("source_grade") or "").upper() != "C":
         return ""
+    if late_context_wu_primary_support_advisory(row, flag_set):
+        return "advisory"
+    if late_context_metar_wu_support_advisory(row, flag_set):
+        return "advisory"
+    if late_context_wu_metar_support_advisory(row, flag_set):
+        return "advisory"
+    if soft_wu_metar_divergence_advisory(row, flag_set):
+        return "advisory"
+    if stale_metar_wu_support_divergence_advisory(row, flag_set):
+        return "advisory"
+    if metar_wu_support_divergence_advisory(row, flag_set):
+        return "advisory"
+    if late_context_clean_metar_wu_taf_nowcast_advisory(row, flag_set):
+        return "advisory"
+    if wu_primary_taf_support_advisory(row, flag_set):
+        return "advisory"
+    if wu_primary_taf_missing_support_advisory(row, flag_set):
+        return "advisory"
+    if supported_pws_nowcast_conflict_advisory(row, flag_set):
+        return "advisory"
     if not fact_and_market_scan_clean(row):
         return "hard"
     if "forecast_above_daymax_after_peak" in flag_set and classify_forecast_above_daymax(row, flag_set) != "post_peak_edge":
@@ -490,7 +1313,9 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
         # a live-trading block, not necessarily a broken system. Keep it visible
         # without drowning out true transport/linkage failures such as stale
         # observations or an unscanned actual bucket.
-        if grade_d_obs_support_advisory(row, flag_set):
+        if row.get("source_grade") == "D" and actual_bucket_pending_intraday(row):
+            issues.append(("warning", "weak_source_grade_D_intraday_pending"))
+        elif grade_d_obs_support_advisory(row, flag_set):
             issues.append(("warning", "weak_source_grade_D_obs_support_advisory"))
         elif (
             row.get("source_grade") == "D"
@@ -556,6 +1381,7 @@ def build_payload(
     runtime = read_json(RUNTIME_STATE, {})
     thermal_rows = {str(row.get("icao") or "").upper(): row for row in read_csv(SOURCE_THERMAL_CSV)}
     preview_rows = {str(row.get("icao") or "").upper(): row for row in read_csv(PREVIEW_CSV)}
+    maturity_rows = {str(row.get("icao") or "").upper(): row for row in read_csv(MATURITY_CSV)}
     local_date = None
     for station in canonical.values():
         if isinstance(station, Mapping) and station.get("date"):
@@ -589,7 +1415,24 @@ def build_payload(
         day_info = state.get("last_day_state_info") if isinstance(state.get("last_day_state_info"), Mapping) else {}
         thermal = thermal_rows.get(icao, {})
         topology = topology_rows.get(icao, {})
-        preview = preview_rows.get(icao, {})
+        preview = dict(preview_rows.get(icao, {}))
+        preview_text = " ".join(
+            [
+                str(preview.get("blocking_gates") or ""),
+                str(preview.get("blocking_reason") or ""),
+            ]
+        ).lower()
+        if (
+            "policy_missing" in preview_text
+            or "nightly policy rows are missing" in preview_text
+            or "base_config_error" in preview_text
+            or "base/config/data contract" in preview_text
+            or "forward_collection_required" in preview_text
+            or "forward snapshot" in preview_text
+        ):
+            maturity_preview = preview_fallback_from_maturity(maturity_rows.get(icao, {}))
+            if maturity_preview:
+                preview.update(maturity_preview)
         scanned_strikes_text = str(thermal.get("scanned_strikes") or "")
         quote_scan_count = len([item for item in scanned_strikes_text.split("|") if item])
         topology_status_raw = str(topology.get("topology_status") or "missing")
@@ -604,6 +1447,9 @@ def build_payload(
         metar_age, qc_metar_age, metar_age_source = effective_metar_age_from_state(qc, state, now=now)
         wu_age = safe_float(qc.get("wu_age_min")) if qc.get("wu_present") else None
         pws_age = safe_float(qc.get("pws_age_min")) if qc.get("pws_present") else None
+        reliability = state.get("last_source_reliability_info") if isinstance(
+            state.get("last_source_reliability_info"), Mapping
+        ) else {}
         obs_candidates = [value for value in (metar_age, wu_age, pws_age) if value is not None]
         fastest_obs_age = min(obs_candidates) if obs_candidates else None
         fastest_obs_source = ""
@@ -621,6 +1467,9 @@ def build_payload(
                 str(legacy_state.get("date") or "") != str(state.get("date") or "")
                 or safe_float(legacy_state.get("day_max")) != safe_float(state.get("day_max"))
             )
+
+        registry = source_registry_entry(icao, source_registry_json)
+        settlement = settlement_registry_entry(icao, settlement_adapter_json)
 
         row: dict[str, Any] = {
             "icao": icao,
@@ -642,6 +1491,18 @@ def build_payload(
             "metar_age_source": metar_age_source,
             "wu_age_min": wu_age,
             "pws_age_min": pws_age,
+            "metar_observation_key": qc.get("metar_observation_key"),
+            "wu_observation_key": qc.get("wu_observation_key"),
+            "pws_observation_key": qc.get("pws_observation_key"),
+            "wu_metar_delta_c": safe_float(qc.get("wu_metar_delta")),
+            "pws_metar_delta_c": safe_float(qc.get("pws_metar_delta")),
+            "source_consistency_score": safe_float(qc.get("source_consistency_score")),
+            "observation_trust_score": safe_float(qc.get("observation_trust_score")),
+            "pws_support_rate": safe_float(reliability.get("pws_support_rate")),
+            "pws_metar_divergence_rate": safe_float(reliability.get("pws_metar_divergence_rate")),
+            "nearby_support_rate": safe_float(reliability.get("nearby_support_rate")),
+            "source_reliability_score": safe_float(reliability.get("reliability_score")),
+            "source_reliability_sample_size": reliability.get("sample_size"),
             "fastest_obs_source": fastest_obs_source,
             "fastest_obs_age_min": fastest_obs_age,
             "day_max_c": safe_float(state.get("day_max")) if state else safe_float(thermal.get("day_max_c")),
@@ -666,11 +1527,23 @@ def build_payload(
             "unit": topology.get("unit"),
             "preview_verdict": preview.get("preview_verdict"),
             "preview_action_candidate": preview.get("action_candidate"),
+            "preview_blocking_gates": preview.get("blocking_gates"),
             "preview_blocking_reason": preview.get("blocking_reason"),
+            "source_role": registry.get("source_role"),
+            "primary_observed_source": registry.get("primary_observed_source"),
+            "backup_observed_sources": registry.get("backup_observed_sources") or [],
+            "settlement_reference_source": registry.get("settlement_reference_source"),
+            "settlement_station_hint": registry.get("settlement_station_hint"),
+            "bucket_rounding_mode": registry.get("bucket_rounding_mode"),
+            "expected_peak_window_local": registry.get("expected_peak_window_local"),
+            "known_failure_modes": registry.get("known_failure_modes") or [],
+            "brain_truth_domain": registry.get("brain_truth_domain"),
+            "settlement_detached": bool(registry.get("settlement_detached", True)),
+            "settlement_rounding_rule": settlement.get("rounding_rule"),
+            "settlement_day_window": settlement.get("official_day_window"),
+            "settlement_note": settlement.get("settlement_note"),
         }
         status, issues = classify_row(row)
-        registry = source_registry_entry(icao, source_registry_json)
-        settlement = settlement_registry_entry(icao, settlement_adapter_json)
         conflict_class = normalized_conflict_class(issues)
         gate_grade = effective_brain_grade(
             raw_source_grade=row.get("source_grade"),
@@ -685,19 +1558,6 @@ def build_payload(
         )
         row["status"] = status
         row["issues"] = "|".join(issues)
-        row["source_role"] = registry.get("source_role")
-        row["primary_observed_source"] = registry.get("primary_observed_source")
-        row["backup_observed_sources"] = registry.get("backup_observed_sources") or []
-        row["settlement_reference_source"] = registry.get("settlement_reference_source")
-        row["settlement_station_hint"] = registry.get("settlement_station_hint")
-        row["bucket_rounding_mode"] = registry.get("bucket_rounding_mode")
-        row["expected_peak_window_local"] = registry.get("expected_peak_window_local")
-        row["known_failure_modes"] = registry.get("known_failure_modes") or []
-        row["brain_truth_domain"] = registry.get("brain_truth_domain")
-        row["settlement_detached"] = bool(registry.get("settlement_detached", True))
-        row["settlement_rounding_rule"] = settlement.get("rounding_rule")
-        row["settlement_day_window"] = settlement.get("official_day_window")
-        row["settlement_note"] = settlement.get("settlement_note")
         row["source_conflict_class"] = conflict_class
         row["effective_brain_grade"] = gate_grade
         row["brain_gate_recommendation"] = gate
@@ -744,6 +1604,7 @@ def build_payload(
             "source_thermal": str(SOURCE_THERMAL_CSV),
             "topology": str(TOPOLOGY_CSV),
             "preview": str(PREVIEW_CSV),
+            "maturity": str(MATURITY_CSV),
             "source_registry_json": str(source_registry_json),
             "source_policy_json": str(source_policy_json),
             "settlement_adapter_json": str(settlement_adapter_json),
@@ -779,6 +1640,17 @@ def write_csv(path: Path, rows: list[Mapping[str, Any]]) -> None:
         "metar_age_min",
         "qc_metar_age_min",
         "metar_age_source",
+        "wu_age_min",
+        "pws_age_min",
+        "wu_metar_delta_c",
+        "pws_metar_delta_c",
+        "source_consistency_score",
+        "observation_trust_score",
+        "pws_support_rate",
+        "pws_metar_divergence_rate",
+        "nearby_support_rate",
+        "source_reliability_score",
+        "source_reliability_sample_size",
         "city_qc_age_min",
         "day_max_c",
         "day_state",
@@ -790,6 +1662,7 @@ def write_csv(path: Path, rows: list[Mapping[str, Any]]) -> None:
         "topology_status",
         "open_child_market_count",
         "preview_verdict",
+        "preview_blocking_gates",
         "source_role",
         "primary_observed_source",
         "settlement_reference_source",

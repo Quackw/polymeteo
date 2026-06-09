@@ -7,8 +7,14 @@
     "detached_from_weather_brain": true
   },
   "icaos": {
+    "KBKF": {
+      "settlement_note": "WU KBKF is the settlement-facing station context; METAR/TAF are support evidence and missing TAF must not override a fresh scanned WU bucket by itself"
+    },
     "KORD": {
       "settlement_note": "watch boundary buckets separately from physics confidence"
+    },
+    "LLBG": {
+      "settlement_note": "PWS/METAR divergence and local-hotspot rows need source repair before strict promotion"
     },
     "MMMX": {
       "settlement_note": "taf_vs_observed conflicts can diverge from raw weather trace near peak"

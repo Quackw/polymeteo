@@ -51,6 +51,7 @@ ADVISORY_CONFLICT_CLASSES = {
     "candidate_for_advisory_downgrade",
     "grade_only_watch",
 }
+NON_HARD_GATES = {"", "advisory_watch", "source_clear"}
 
 
 def now_utc() -> str:
@@ -96,26 +97,41 @@ def split_flags(value: Any) -> set[str]:
     return {item for item in str(value or "").replace(";", "|").split("|") if item}
 
 
+def is_hard_gate(value: Any) -> bool:
+    return str(value or "") == "source_repair_required"
+
+
+def choose_normalized_source(
+    source_response: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    response_gate = str((source_response or {}).get("brain_gate_recommendation") or "")
+    resolution_gate = str((source_resolution or {}).get("brain_gate_recommendation") or "")
+    if response_gate in NON_HARD_GATES and is_hard_gate(resolution_gate):
+        return source_response
+    if resolution_gate in NON_HARD_GATES and is_hard_gate(response_gate):
+        return source_resolution
+    return source_resolution or source_response
+
+
 def normalized_conflict_class(
     source_response: Mapping[str, Any] | None,
     source_resolution: Mapping[str, Any] | None,
 ) -> str:
-    return str(
-        (source_resolution or {}).get("conflict_class")
-        or (source_response or {}).get("source_conflict_class")
-        or ""
-    )
+    preferred = choose_normalized_source(source_response, source_resolution)
+    if preferred is source_resolution:
+        return str((source_resolution or {}).get("conflict_class") or (source_response or {}).get("source_conflict_class") or "")
+    return str((source_response or {}).get("source_conflict_class") or (source_resolution or {}).get("conflict_class") or "")
 
 
 def normalized_gate(
     source_response: Mapping[str, Any] | None,
     source_resolution: Mapping[str, Any] | None,
 ) -> str:
-    return str(
-        (source_resolution or {}).get("brain_gate_recommendation")
-        or (source_response or {}).get("brain_gate_recommendation")
-        or ""
-    )
+    preferred = choose_normalized_source(source_response, source_resolution)
+    if preferred is source_resolution:
+        return str((source_resolution or {}).get("brain_gate_recommendation") or (source_response or {}).get("brain_gate_recommendation") or "")
+    return str((source_response or {}).get("brain_gate_recommendation") or (source_resolution or {}).get("brain_gate_recommendation") or "")
 
 
 def effective_runtime_grade(
@@ -123,6 +139,10 @@ def effective_runtime_grade(
     city_passport: Mapping[str, Any] | None,
     source_resolution: Mapping[str, Any] | None,
 ) -> str:
+    preferred = choose_normalized_source(source_response, source_resolution)
+    normalized = str((preferred or {}).get("effective_brain_grade") or "").upper()
+    if normalized in {"A", "B", "C", "D", "F"}:
+        return normalized
     normalized = str(
         (source_resolution or {}).get("effective_brain_grade")
         or (source_response or {}).get("effective_brain_grade")
@@ -198,9 +218,12 @@ def repair_lane(
     source_resolution: Mapping[str, Any] | None = None,
     brain_source_block: Mapping[str, Any] | None = None,
 ) -> str:
+    preferred = choose_normalized_source(source_response, source_resolution)
     has_runtime_response = bool(source_response)
-    issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
-    status = str((source_response or {}).get("status") or "")
+    preferred_issues = (preferred or {}).get("issues") if preferred is not None else None
+    issues = split_flags(preferred_issues if preferred_issues not in (None, "") else (source_response or {}).get("issues") if preferred is None else (city_passport or {}).get("source_issues"))
+    preferred_status = (preferred or {}).get("status") if preferred is not None else None
+    status = str(preferred_status if preferred_status not in (None, "") else (source_response or {}).get("status") if preferred is None else "")
     source_grade = effective_runtime_grade(source_response, city_passport, source_resolution)
     conflict_class = normalized_conflict_class(source_response, source_resolution)
     gate = normalized_gate(source_response, source_resolution)
@@ -214,6 +237,8 @@ def repair_lane(
         return "advisory_conflict_validation"
     if conflict_class in ADVISORY_CONFLICT_CLASSES:
         return "advisory_conflict_validation"
+    if conflict_class == "late_context_conflict_watch":
+        return "monitor_ok"
     if gate == "source_repair_required" or source_grade in {"D", "F"} or "weak_source_grade_D_live_block" in issues or "shadow_source_repair_weak_source_grade_D" in issues:
         return "weak_runtime_source_repair"
     if "source_conflict" in issues or "nowcast_conflict_advisory" in issues or "taf_conflict_advisory" in issues:
