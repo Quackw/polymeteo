@@ -57,6 +57,20 @@ def test_weatherbot_integration_builds_shadow_rows(tmp_path):
                         "truth_finality": "provisional",
                         "warning_flags": "",
                     },
+                    {
+                        "icao": "TEST",
+                        "city": "Test City",
+                        "local_date": "2026-05-12",
+                        "bucket_c": 30,
+                        "weather_probability": 0.18,
+                        "market_probability": 0.08,
+                        "observed_max_c": 29.35,
+                        "forecast_tmax_c": 30.1,
+                        "mean_true_tmax_c": 29.8,
+                        "day_state": "afternoon_build",
+                        "truth_finality": "provisional",
+                        "warning_flags": "against_strong_market_leader",
+                    },
                 ]
             }
         ),
@@ -77,3 +91,4 @@ def test_weatherbot_integration_builds_shadow_rows(tmp_path):
     assert hot_rows[0]["ladder_legs"][0]["label"] == "hot_breakout"
     next_rows = [row for row in payload["rows"] if row["v2_action"] == "YES_next_bucket_breakout"]
     assert next_rows[0]["ladder_legs"][0]["label"] == "next_bucket_breakout"
+    assert all(row["bucket_c"] != 30 for row in next_rows)

@@ -13,6 +13,7 @@ ACTIVE_GLOBAL_MODELS = ("gfs_seamless", "ecmwf_ifs025", "icon_seamless")
 ACTIVE_REGIONAL_MODELS: Mapping[str, Sequence[str]] = {
     "RJTT": ("jma_msm",),
     "ZSPD": ("cma_grapes_global",),
+    "ZSQD": ("cma_grapes_global",),
     "RKSI": ("kma_ldps",),
     "RKPK": ("kma_ldps",),
 }

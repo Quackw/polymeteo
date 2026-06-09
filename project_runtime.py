@@ -219,7 +219,7 @@ def telegram_request(
     suppress_conflict: bool = True,
 ) -> Dict:
     endpoint = "telegram"
-    block_reason = telegram_message_block_reason(method, params)
+    block_reason = telegram_message_block_reason(method, params, source=source)
     if block_reason:
         log_event_throttled(
             source,
@@ -274,7 +274,7 @@ def telegram_request_with_token(
         return {"ok": False}
 
     endpoint = "telegram"
-    block_reason = telegram_message_block_reason(method, params)
+    block_reason = telegram_message_block_reason(method, params, source=source)
     if block_reason:
         log_event_throttled(
             source,
@@ -316,11 +316,22 @@ def telegram_request_with_token(
         return {"ok": False}
 
 
-def telegram_message_block_reason(method: str, params: Optional[Dict]) -> Optional[str]:
+def telegram_message_block_reason(
+    method: str,
+    params: Optional[Dict],
+    *,
+    source: str = "TG",
+) -> Optional[str]:
     """Hard stop for legacy push-alert spam before it reaches Telegram."""
     method_name = str(method or "")
     if not telegram_outbound_enabled() and method_name != "getUpdates":
         return "telegram_outbound_disabled"
+    if (
+        str(source or "") == "UnifiedTG"
+        and method_name != "getUpdates"
+        and not _env_bool("POLYMETEO_UNIFIED_TG_ENABLED", False)
+    ):
+        return "unified_tg_disabled"
     if method_name != "sendMessage":
         return None
     if not isinstance(params, dict):

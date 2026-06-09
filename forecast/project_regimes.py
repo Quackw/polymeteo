@@ -53,13 +53,13 @@ def compute_weather_regime(
         summary = "в таких городах поздний сдвиг на 1-2°C ещё может перевернуть исход рядом с границей"
         trading_note = "для Москвы и похожих станций особенно важен запас по бакету, если день ещё не закрыт"
         score = 0.54
-    elif station == "ZSPD" and (
+    elif station in {"ZSPD", "ZSQD"} and (
         rain_penalty <= -0.5
         or cloud_penalty <= -0.8
         or nowcast_status in {"medium", "high"}
     ):
-        regime = "shanghai_regime_switch"
-        title = "shanghai: влажный переходный режим"
+        regime = "china_coastal_regime_switch"
+        title = "china coast: влажный переходный режим"
         summary = "облачность, влага и смена фона могут быстро сломать прямолинейный сценарий прогрева"
         trading_note = "по Шанхаю особенно важно не брать сигнал без свежего подтверждения nowcast"
         score = 0.56

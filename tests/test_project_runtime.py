@@ -69,6 +69,52 @@ class ProjectPathsTests(unittest.TestCase):
 
         self.assertIsNone(reason)
 
+    def test_unified_tg_is_disabled_by_default(self):
+        old_outbound = os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED")
+        old_unified = os.environ.get("POLYMETEO_UNIFIED_TG_ENABLED")
+        os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = "true"
+        os.environ.pop("POLYMETEO_UNIFIED_TG_ENABLED", None)
+        try:
+            reason = telegram_message_block_reason(
+                "sendMessage",
+                {"text": "Старая runtime-карточка"},
+                source="UnifiedTG",
+            )
+        finally:
+            if old_outbound is None:
+                os.environ.pop("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = old_outbound
+            if old_unified is None:
+                os.environ.pop("POLYMETEO_UNIFIED_TG_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_UNIFIED_TG_ENABLED"] = old_unified
+
+        self.assertEqual(reason, "unified_tg_disabled")
+
+    def test_weather_brain_preflip_tg_is_not_blocked_by_unified_gate(self):
+        old_outbound = os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED")
+        old_unified = os.environ.get("POLYMETEO_UNIFIED_TG_ENABLED")
+        os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = "true"
+        os.environ.pop("POLYMETEO_UNIFIED_TG_ENABLED", None)
+        try:
+            reason = telegram_message_block_reason(
+                "sendMessage",
+                {"text": "🧠 <b>Погодный сигнал</b>"},
+                source="WeatherBrainPreFlipTG",
+            )
+        finally:
+            if old_outbound is None:
+                os.environ.pop("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = old_outbound
+            if old_unified is None:
+                os.environ.pop("POLYMETEO_UNIFIED_TG_ENABLED", None)
+            else:
+                os.environ["POLYMETEO_UNIFIED_TG_ENABLED"] = old_unified
+
+        self.assertIsNone(reason)
+
     def test_telegram_outbound_mute_blocks_all_outbound_methods(self):
         old_value = os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED")
         os.environ["POLYMETEO_TELEGRAM_OUTBOUND_ENABLED"] = "false"

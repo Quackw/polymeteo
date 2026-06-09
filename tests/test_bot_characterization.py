@@ -138,14 +138,23 @@ class BotCharacterizationTests(unittest.TestCase):
             )
         )
 
-    def test_start_command_shows_menu_and_reply_keyboard(self):
+    def test_start_command_sends_signal_only_notice(self):
         calls = []
-        self._patch("send_menu", lambda chat_id=None: calls.append(("menu", chat_id)))
-        self._patch("send_reply_keyboard", lambda chat_id=None: calls.append(("reply_keyboard", chat_id)))
+        self._patch("send_signal_only_notice", lambda chat_id=None: calls.append(("signal_only", chat_id)))
+        self._patch("unified_signal_only_telegram_mode", lambda: True)
 
         pm.handle_command("chat-1", "/start")
 
-        self.assertEqual(calls, [("menu", "chat-1"), ("reply_keyboard", "chat-1")])
+        self.assertEqual(calls, [("signal_only", "chat-1")])
+
+    def test_status_command_is_suppressed_to_signal_only_notice_when_mode_enabled(self):
+        calls = []
+        self._patch("send_signal_only_notice", lambda chat_id=None: calls.append(("signal_only", chat_id)))
+        self._patch("unified_signal_only_telegram_mode", lambda: True)
+
+        pm.handle_command("chat-1", "/status")
+
+        self.assertEqual(calls, [("signal_only", "chat-1")])
 
     def test_reply_button_routes_through_callback_map(self):
         calls = []
@@ -558,6 +567,7 @@ class BotCharacterizationTests(unittest.TestCase):
             "LTAC",
             "EGLC",
             "ZSPD",
+            "ZSQD",
             "ZGSZ",
             "ZUUU",
             "RJTT",
@@ -602,14 +612,14 @@ class BotCharacterizationTests(unittest.TestCase):
 
         self.assertEqual(pm.TELEGRAM_ACTIVE_ICAOS, expected)
         self.assertEqual(tuple(pm.iter_ui_icaos()), expected)
-        self.assertEqual(len(pm.build_inline_city_rows()), 23)
+        self.assertEqual(len(pm.build_inline_city_rows()), 24)
         city_buttons = [
             button
             for row in pm.build_reply_keyboard_rows()
             for button in row
-            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "Taipei", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington", "Singapore", "Denver", "Mexico City", "Beijing", "Buenos Aires", "Kuala Lumpur", "Manila", "Jeddah", "Lucknow", "Wuhan", "San Francisco", "Chongqing", "Sao Paulo", "Cape Town", "Karachi", "Toronto"))
+            if any(label in button["text"] for label in ("Tel Aviv", "Istanbul", "Moscow", "Ankara", "London", "Shanghai", "Qingdao", "Shenzhen", "Chengdu", "Tokyo", "Seoul", "Busan", "Hong Kong", "Taipei", "NYC", "LA", "Seattle", "Austin", "Dallas", "Atlanta", "Houston", "Chicago", "Miami", "Milan", "Munich", "Paris", "Warsaw", "Amsterdam", "Madrid", "Helsinki", "Wellington", "Singapore", "Denver", "Mexico City", "Beijing", "Buenos Aires", "Kuala Lumpur", "Manila", "Jeddah", "Lucknow", "Wuhan", "San Francisco", "Chongqing", "Sao Paulo", "Cape Town", "Karachi", "Toronto"))
         ]
-        self.assertEqual(len(city_buttons), 46)
+        self.assertEqual(len(city_buttons), 47)
 
     def test_station_local_day_uses_iana_timezone_for_asian_markets(self):
         now_utc = datetime(2026, 4, 30, 15, 1, tzinfo=timezone.utc)
@@ -2005,6 +2015,15 @@ class BotCharacterizationTests(unittest.TestCase):
         pm.handle_callback("cb-1", "chat-1", "menu")
 
         self.assertEqual(calls, [("menu", "chat-1"), ("reply_keyboard", "chat-1")])
+
+    def test_callback_menu_is_suppressed_to_signal_only_notice_when_mode_enabled(self):
+        calls = []
+        self._patch("send_signal_only_notice", lambda chat_id=None: calls.append(("signal_only", chat_id)))
+        self._patch("unified_signal_only_telegram_mode", lambda: True)
+
+        pm.handle_callback("cb-1", "chat-1", "menu")
+
+        self.assertEqual(calls, [("signal_only", "chat-1")])
 
     def test_callback_active_city_routes_to_station_analysis_card(self):
         calls = []

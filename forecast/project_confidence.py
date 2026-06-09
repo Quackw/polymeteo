@@ -7,6 +7,7 @@ CITY_HIGH_SPREAD_PENALTY = {
     "RKPK": 4,
     "UUWW": 2,
     "ZSPD": 2,
+    "ZSQD": 3,
     "EDDM": 2,
 }
 

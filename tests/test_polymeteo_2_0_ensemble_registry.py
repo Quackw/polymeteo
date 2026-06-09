@@ -25,6 +25,12 @@ def test_expected_active_models_include_regional_only_where_needed():
         "icon_seamless",
         "cma_grapes_global",
     ]
+    assert expected_active_models("ZSQD") == [
+        "gfs_seamless",
+        "ecmwf_ifs025",
+        "icon_seamless",
+        "cma_grapes_global",
+    ]
     assert expected_active_models("RKSI") == [
         "gfs_seamless",
         "ecmwf_ifs025",

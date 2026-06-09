@@ -523,6 +523,30 @@ STATIONS = {
         "wind_cold_range":  (310, 50),    # NW/N/NE - cold Siberian air (wraparound at 0°)
         "uhi_correction":   1.0,          # megacity, significant UHI
     },
+    "ZSQD": {
+        "name":       "Qingdao 🇨🇳",
+        "cmd":        "tao",
+        "source":     "Weather Underground (ZSQD)",
+        "source_url": "https://www.wunderground.com/history/daily/cn/qingdao/ZSQD",
+        "resolution_note": "🟡 Shadow-only: Polymarket Qingdao resolves on WU Qingdao Jiaodong/ZSQD whole-degree Celsius history.",
+        "wu_location": "ZSQD:9:CN",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 36.3619, "lon": 120.0881,
+        "tz": "Asia/Shanghai",
+        "utc_offset": 8,
+        "peak_local": 14,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/ZSQD.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/ZSQD.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=ZSQD&format=json",
+        "alert_thresholds": [20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5],
+        "polymarket_city": "qingdao",
+        "wind_south_range": (120, 220),
+        "wind_west_range":  (240, 320),
+        "wind_cold_range":  (330, 80),
+        "uhi_correction":   0.4,
+        "shadow_note":      "Qingdao/ZSQD onboarded from live Polymarket topology; Telegram trade alerts remain gated.",
+        "volatility_note": "YELLOW SEA WINDOW: Qingdao/ZSQD is marine-limited; cloud ceiling, humidity, and sea breeze can cap upper buckets quickly.",
+    },
     "ZGSZ": {
         "name":       "Shenzhen / Bao'an 🇨🇳",
         "cmd":        "szx",
@@ -1578,6 +1602,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "LTAC",  # Ankara: visible in bot, but market alerts stay gated below.
     "EGLC",  # London: visible in bot as guarded/watch, alerts stay gated below.
     "ZSPD",  # Shanghai
+    "ZSQD",  # Qingdao: Yellow Sea marine shadow collection, no trade alerts.
     "ZGSZ",  # Shenzhen: Pearl River Delta shadow collection, no trade alerts.
     "ZUUU",  # Chengdu: Sichuan Basin volatility shadow collection, no trade alerts.
     "RJTT",  # Tokyo
@@ -1638,6 +1663,7 @@ UI_CITY_LABELS = {
     "LTFM": "🇹🇷 Istanbul",
     "EGLC": "🇬🇧 London",
     "ZSPD": "🇨🇳 Shanghai",
+    "ZSQD": "🇨🇳 Qingdao",
     "ZGSZ": "🇨🇳 Shenzhen",
     "ZUUU": "🇨🇳 Chengdu",
     "RJTT": "🇯🇵 Tokyo",
@@ -4952,12 +4978,25 @@ def split_telegram_message(text, limit=3900):
 
     return parts
 
-def send_tg(msg, chat_id=None):
+
+def unified_signal_only_telegram_mode():
+    return get_env_bool("POLYMETEO_UNIFIED_SIGNAL_ONLY_TG", False)
+
+
+def send_tg(msg, chat_id=None, *, allow_signal_only=False):
     if not telegram_outbound_enabled():
         log_event_throttled(
             "UnifiedTG",
             "send_tg suppressed: telegram_outbound_disabled",
             throttle_key="UnifiedTG:telegram:send_tg:suppressed:telegram_outbound_disabled",
+            window_sec=3600,
+        )
+        return
+    if unified_signal_only_telegram_mode() and not allow_signal_only:
+        log_event_throttled(
+            "UnifiedTG",
+            "send_tg suppressed: unified_signal_only_mode",
+            throttle_key="UnifiedTG:telegram:send_tg:suppressed:signal_only",
             window_sec=3600,
         )
         return
@@ -5948,6 +5987,14 @@ def send_menu(chat_id=None):
         "parse_mode": "HTML",
         "reply_markup": keyboard
     })
+
+
+def send_signal_only_notice(chat_id=None):
+    send_tg(
+        "Подключено. Бот работает в signal-only режиме: здесь приходят только сигналы новой головы.",
+        chat_id,
+        allow_signal_only=True,
+    )
 
 def answer_callback(callback_id, text=""):
     if callback_id:
@@ -12796,6 +12843,9 @@ def handle_callback(callback_id, chat_id, data):
         if _handle_shadow_trade_callback(callback_id, data):
             return
         answer_callback(callback_id)
+        if unified_signal_only_telegram_mode():
+            send_signal_only_notice(chat_id)
+            return
         city_icao = resolve_callback_city_icao(data, STATIONS)
         if city_icao:
             print(f"    -> build_station_analysis({city_icao})")
@@ -12881,6 +12931,9 @@ def handle_command(chat_id, text):
         return
 
     cmd = text.strip().lower().split()[0]
+    if unified_signal_only_telegram_mode():
+        send_signal_only_notice(chat_id)
+        return
     if cmd in ["/parnight", "/nightparis"]:
         send_tg(build_paris_tmin_telegram_card(log_request=True), chat_id)
         return
@@ -12909,10 +12962,9 @@ def handle_command(chat_id, text):
         return
 
     if cmd in ["/help", "/start", "/menu"]:
-        send_menu(chat_id)
-        send_reply_keyboard(chat_id)
+        send_signal_only_notice(chat_id)
     elif cmd in ["/hide", "/hide_menu"]:
-        hide_reply_keyboard(chat_id)
+        send_signal_only_notice(chat_id)
     elif cmd in ["/all", "/analysis", "/анализ"]:
         send_tg(build_full_summary(), chat_id)
     elif cmd in ["/tomorrow", "/завтра"]:
@@ -12942,7 +12994,7 @@ def handle_command(chat_id, text):
             chat_id,
         )
     else:
-        send_menu(chat_id)
+        send_signal_only_notice(chat_id)
 
 # ─────────────────────────────────────────────────────────
 # АЛЕРТЫ
@@ -13938,7 +13990,7 @@ def morning_briefing():
         time.sleep(60)
 
 def startup_verification():
-    """Проверяем старт после первичной загрузки, не пугая незавершёнными моделями."""
+    """Проверяем старт после первичной загрузки без Telegram-карточек."""
     if not telegram_outbound_enabled():
         log_event("UnifiedTG", "startup verification skipped: telegram_outbound_disabled")
         return
@@ -13996,7 +14048,8 @@ def startup_verification():
         lines.append("⏳ Часть моделей ещё догружается. Это не авария: бот уже работает по METAR/WU, модели подтянутся в фоне.")
     else:
         lines.append("🚨 Некоторые станции действительно без данных!")
-    send_tg("\n".join(lines))
+    summary_text = lines[-1] if lines else "startup verification complete"
+    log_event("UnifiedTG", f"startup verification kept internal: {summary_text}")
 
 def model_refresher():
     """Обновляем модели каждые 30 мин."""
@@ -15619,11 +15672,14 @@ def main():
     threading.Thread(target=init_startup_warmup, daemon=True).start()  # FAST STARTUP WARMUP
     threading.Thread(target=init_heavy_data,    daemon=True).start()  # BACKGROUND LOAD
     telegram_output_enabled = telegram_outbound_enabled()
-    if not SERVER_SAFE_COLLECTOR_ONLY and telegram_output_enabled:
+    unified_signal_only = unified_signal_only_telegram_mode()
+    if not SERVER_SAFE_COLLECTOR_ONLY and telegram_output_enabled and not unified_signal_only:
         threading.Thread(target=auto_summary,       daemon=True).start()
         threading.Thread(target=morning_briefing,   daemon=True).start()
     elif not telegram_output_enabled:
         print("  ℹ️ Telegram outbound disabled: auto summary and morning briefing not started")
+    elif unified_signal_only:
+        print("  ℹ️ Unified Telegram signal-only mode: legacy menu/briefing flows not started")
     threading.Thread(target=model_refresher,    daemon=True).start()
     # threading.Thread(target=odds_refresher,     daemon=True).start()  # disabled: quotes not needed
     threading.Thread(target=midnight_resetter,  daemon=True).start()
@@ -15634,14 +15690,20 @@ def main():
     threading.Thread(target=data_watchdog,        daemon=True).start()  # DATA WATCHDOG
     threading.Thread(target=startup_verification, daemon=True).start()  # STARTUP CHECK
     threading.Thread(target=utc_offset_updater,   daemon=True).start()  # DST UPDATER (PASS 10)
-    if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES and not SERVER_SAFE_COLLECTOR_ONLY:
+    if (
+        not SERVER_SAFE_DISABLE_STRATEGY_SURFACES
+        and not SERVER_SAFE_COLLECTOR_ONLY
+        and not unified_signal_only
+    ):
         threading.Thread(target=edge_scanner,         daemon=True).start()  # EDGE ALERTS (1-10¢)
     threading.Thread(target=backtest_snapshot_logger, daemon=True).start()  # BACKTEST DATASET
-    if not SERVER_SAFE_DISABLE_STRATEGY_SURFACES and not SERVER_SAFE_COLLECTOR_ONLY:
+    if (
+        not SERVER_SAFE_DISABLE_STRATEGY_SURFACES
+        and not SERVER_SAFE_COLLECTOR_ONLY
+        and not unified_signal_only
+    ):
         scan_cheap_no_markets()  # disabled for now
 
-    if not SERVER_SAFE_COLLECTOR_ONLY and telegram_output_enabled:
-        send_reply_keyboard()   # постоянное меню внизу чата
     time.sleep(1)
 
     while True:

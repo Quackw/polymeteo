@@ -38,6 +38,7 @@ BASE_MODEL_WEIGHTS: Dict[str, float] = {
 REGIONAL_MODEL_BONUS: Dict[str, Dict[str, float]] = {
     "RJTT": {"jma_msm": 0.45},
     "ZSPD": {"cma_grapes_global": 0.35},
+    "ZSQD": {"cma_grapes_global": 0.35},
     "LTAC": {"icon_seamless": 0.10},
     "LTFM": {"ecmwf_ifs025": 0.10, "icon_seamless": 0.10},
     "LLBG": {"ecmwf_ifs025": 0.10},
