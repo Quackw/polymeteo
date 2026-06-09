@@ -39,6 +39,7 @@ Purpose:
 - Runner defaults stay live-disabled.
 - Legacy/near-deal/auto-bot paths stay gated by explicit env flags.
 - Telegram gate audit stays strict.
+- Pre-flip Telegram watcher stays deduplicated and gated.
 - Strict paper Telegram watcher stays on paper/watch-only behavior.
 
 Use this after runner script edits, Telegram gate docs edits, or cleanup near

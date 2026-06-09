@@ -11,4 +11,5 @@ fi
 "$python_bin" -m pytest \
   tests/test_thermal_core_live_micro_runner_safety.py \
   tests/test_weather_brain_telegram_gate_audit.py \
+  tests/test_weather_brain_pre_flip_telegram_watcher.py \
   tests/test_weather_brain_strict_paper_telegram_watcher.py

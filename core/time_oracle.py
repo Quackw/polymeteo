@@ -21,6 +21,7 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "LTAC": "Europe/Istanbul",
     "EGLC": "Europe/London",
     "ZSPD": "Asia/Shanghai",
+    "ZSQD": "Asia/Shanghai",
     "RJTT": "Asia/Tokyo",
     "EDDM": "Europe/Berlin",
     "LFPG": "Europe/Paris",
