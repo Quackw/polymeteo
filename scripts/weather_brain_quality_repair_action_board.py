@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""Read-only action board for calibration/source/probability repairs.
+
+This board does not alter forecast, Telegram, trading, live flags, or risk
+limits. It only turns existing diagnostic boards into a prioritized repair list.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+CALIBRATION_JSON = ANALYSIS_DIR / "weather_brain_calibration_source_scoring_board.json"
+GAP_REPAIR_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
+PROBABILITY_JSON = ANALYSIS_DIR / "probability_calibration_board.json"
+CALIBRATION_HARDENING_JSON = ANALYSIS_DIR / "weather_brain_calibration_hardening_board.json"
+SOURCE_DRILLDOWN_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json"
+PROBABILITY_REPAIR_JSON = ANALYSIS_DIR / "weather_brain_probability_repair_board.json"
+SETTLEMENT_VERIFICATION_JSON = ANALYSIS_DIR / "weather_brain_settlement_city_verification_board.json"
+CONSENSUS_SHADOW_JSON = ANALYSIS_DIR / "weather_brain_consensus_vs_primary_shadow_board.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.json"
+OUTPUT_MD = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.md"
+OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.csv"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    value = payload.get("rows")
+    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    value = payload.get("summary")
+    return value if isinstance(value, Mapping) else {}
+
+
+def executive_summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    value = payload.get("executive_summary")
+    return value if isinstance(value, Mapping) else {}
+
+
+def calibration_city_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    report = payload.get("forecast_calibration_report")
+    if not isinstance(report, Mapping):
+        return []
+    value = report.get("by_city")
+    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def city_trust_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    value = payload.get("city_trust_matrix")
+    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def source_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    value = payload.get("source_scoring_table")
+    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def add_action(
+    out: list[dict[str, Any]],
+    *,
+    priority: str,
+    domain: str,
+    icao: str,
+    issue: str,
+    action: str,
+    evidence: str,
+    safety: str,
+) -> None:
+    out.append(
+        {
+            "priority": priority,
+            "domain": domain,
+            "icao": icao or "ALL",
+            "issue": issue,
+            "recommended_action": action,
+            "evidence": evidence,
+            "safety": safety,
+            "read_only": True,
+            "core_forecast_logic_changed": False,
+            "trading_logic_changed": False,
+            "telegram_sent": 0,
+            "orders_sent": 0,
+            "live_flags_changed": False,
+            "risk_limits_changed": False,
+        }
+    )
+
+
+def build_source_actions(calibration_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    trust_by_icao = {str(row.get("icao") or "").upper(): row for row in city_trust_rows(calibration_payload)}
+    for row in source_rows(calibration_payload):
+        status = str(row.get("operational_status") or "")
+        if status not in {"blocked", "noisy"}:
+            continue
+        icao = str(row.get("icao") or "").upper()
+        trust = trust_by_icao.get(icao, {})
+        add_action(
+            out,
+            priority="P1" if status == "blocked" else "P2",
+            domain="source_reliability",
+            icao=icao,
+            issue=f"source_status={status}; conflict={row.get('conflict_class')}",
+            action=(
+                "keep Telegram suppressed for this city until source conflict is repaired/cleared"
+                if status == "blocked"
+                else "keep city conditional and collect more source truth before promotion"
+            ),
+            evidence=(
+                f"score={row.get('reliability_score')}; grade={row.get('effective_brain_grade')}; "
+                f"tg_risk={trust.get('telegram_candidate_risk')}"
+            ),
+            safety="diagnostic advisory only; no gate/live/risk change",
+        )
+
+
+def build_calibration_actions(calibration_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    for row in calibration_city_rows(calibration_payload):
+        quality = str(row.get("quality") or "")
+        bias = safe_float(row.get("bias"))
+        mae = safe_float(row.get("mae"))
+        if quality not in {"needs_penalty_or_review", "needs_light_penalty"}:
+            continue
+        issue = "systematic_underforecast" if bias is not None and bias < -1.0 else "calibration_penalty_candidate"
+        add_action(
+            out,
+            priority="P1" if quality == "needs_penalty_or_review" else "P2",
+            domain="forecast_calibration",
+            icao=str(row.get("icao") or "").upper(),
+            issue=f"{issue}; quality={quality}",
+            action="apply as shadow confidence-cap candidate; validate by city/regime before any decision influence",
+            evidence=f"rows={row.get('rows')}; bias={bias}; mae={mae}; usable_hit_rate={row.get('usable_hit_rate')}",
+            safety="shadow-only; do not change core forecast logic",
+        )
+
+
+def build_gap_actions(gap_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    for row in rows(gap_payload):
+        priority = str(row.get("priority") or "")
+        if priority not in {"P0", "P1", "P2"}:
+            continue
+        if priority == "P2" and len(out) >= 30:
+            continue
+        add_action(
+            out,
+            priority=priority,
+            domain="brain_gap_repair",
+            icao=str(row.get("icao") or "").upper(),
+            issue=";".join(str(item) for item in (row.get("brain_gaps") or [])) or "brain_gap",
+            action=str(row.get("primary_repair") or "review_gap_repair"),
+            evidence=(
+                f"brain_verdict={row.get('brain_verdict')}; runner_gap={row.get('runner_gap')}; "
+                f"surface={row.get('surface_concentration')}; weather={row.get('weather_trust_verdict')}"
+            ),
+            safety="model-quality repair list only",
+        )
+
+
+def apply_source_drilldown_context(actions: list[dict[str, Any]], source_payload: Mapping[str, Any]) -> None:
+    source_by_icao = source_drilldown_context_by_icao(source_payload)
+    for action in actions:
+        domain = str(action.get("domain") or "")
+        if domain not in {"brain_gap_repair", "source_reliability"}:
+            continue
+        icao = str(action.get("icao") or "").strip().upper()
+        source_row = source_by_icao.get(icao)
+        if not source_row:
+            continue
+        issue = str(action.get("issue") or "").lower()
+        if domain == "brain_gap_repair" and not any(token in issue for token in ("source", "taf", "nowcast")):
+            continue
+        source_hard = bool(source_row.get("source_hard_repair_required"))
+        alert_scope = str(source_row.get("source_alert_scope") or "")
+        replay_queue = str(source_row.get("source_replay_queue") or "")
+        if source_hard or not source_drilldown_is_watch_or_timing(source_row):
+            continue
+        if str(action.get("priority") or "") not in {"P0", "P1"}:
+            continue
+        action["priority"] = "P2"
+        action["source_drilldown_downgrade"] = True
+        action["issue"] = f"{action.get('issue')};source_drilldown_watch_or_timing"
+        action["recommended_action"] = str(
+            source_row.get("next_evidence_gate")
+            or source_row.get("next_action")
+            or action.get("recommended_action")
+        )
+        action["evidence"] = (
+            f"{action.get('evidence')}; source_drilldown_root={source_row.get('root_cause')}; "
+            f"source_replay_queue={replay_queue}; source_scope={alert_scope}; "
+            f"source_hard_repair_required={source_hard}"
+        )
+        action["safety"] = (
+            "model-quality repair list only; source drilldown downgraded this from active hard repair "
+            "to watch/timing evidence"
+        )
+
+
+def build_probability_actions(probability_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    prob_summary = summary(probability_payload)
+    scored = int(prob_summary.get("scored_observations") or 0)
+    if scored <= 0:
+        add_action(
+            out,
+            priority="P1",
+            domain="probability_calibration",
+            icao="ALL",
+            issue="probability_calibration_has_no_scored_observations",
+            action="verify closeout truth bridge and keep collecting scored probability snapshots",
+            evidence=f"scored_observations={scored}; current_observations={prob_summary.get('current_observations')}",
+            safety="read-only scoring repair; no probability thresholds changed",
+        )
+    for row in prob_summary.get("top_repair_icaos") or []:
+        if not isinstance(row, Mapping):
+            continue
+        add_action(
+            out,
+            priority="P2",
+            domain="probability_calibration",
+            icao=str(row.get("icao") or "").upper(),
+            issue=f"probability_{row.get('quality')}",
+            action="review bucket probability surface calibration for this city",
+            evidence=(
+                f"n={row.get('n')}; expected={row.get('expected_hit_rate')}; "
+                f"observed={row.get('observed_hit_rate')}; gap={row.get('calibration_gap')}"
+            ),
+            safety="advisory only",
+        )
+
+
+def build_shadow_cap_actions(calibration_hardening_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    priority_by_cap = {
+        "strong_shadow_confidence_cap": "P1",
+        "medium_shadow_confidence_cap": "P1",
+        "light_shadow_confidence_cap": "P2",
+    }
+    for row in rows(calibration_hardening_payload):
+        cap = str(row.get("cap_recommendation") or "")
+        priority = priority_by_cap.get(cap)
+        if not priority:
+            continue
+        segment = str(row.get("segment") or "segment")
+        value = str(row.get("segment_value") or row.get("icao") or "ALL")
+        add_action(
+            out,
+            priority=priority,
+            domain="calibration_hardening",
+            icao=str(row.get("icao") or "ALL").upper(),
+            issue=f"{cap}:{segment}:{value}",
+            action="keep this as shadow confidence-cap evidence; validate by city/regime before any core/TG influence",
+            evidence=(
+                f"rows={row.get('rows')}; bias={row.get('bias')}; mae={row.get('mae')}; "
+                f"hit_rate={row.get('usable_hit_rate')}; shadow_cap={row.get('shadow_confidence_cap')}"
+            ),
+            safety="shadow-only calibration hardening; no forecast/gate/trading change",
+        )
+
+
+def source_drilldown_context_by_icao(source_payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    return {
+        str(row.get("icao") or "").strip().upper(): row
+        for row in rows(source_payload)
+        if str(row.get("icao") or "").strip()
+    }
+
+
+def source_drilldown_is_watch_or_timing(row: Mapping[str, Any]) -> bool:
+    return (
+        not bool(row.get("source_hard_repair_required"))
+        and str(row.get("source_alert_scope") or "") == "watch_or_advisory_no_hard_source"
+    )
+
+
+def build_source_drilldown_actions(source_drilldown_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    for row in rows(source_drilldown_payload):
+        status = str(row.get("operational_status") or "")
+        tg_risk = str(row.get("telegram_candidate_risk") or "")
+        root_cause = str(row.get("root_cause") or row.get("conflict_class") or "source_gap")
+        if status not in {"blocked", "noisy", "conditional"} and tg_risk not in {"high", "medium"}:
+            continue
+        hard_repair = bool(row.get("source_hard_repair_required"))
+        watch_or_timing = source_drilldown_is_watch_or_timing(row)
+        priority = "P1" if hard_repair else "P2"
+        add_action(
+            out,
+            priority=priority,
+            domain="source_reliability_drilldown",
+            icao=str(row.get("icao") or "").upper(),
+            issue=(
+                f"{root_cause}; status={status}; tg_risk={tg_risk}"
+                + (";source_drilldown_watch_or_timing" if watch_or_timing else "")
+            ),
+            action=str(
+                row.get("next_evidence_gate")
+                or row.get("recommended_action")
+                or row.get("candidate_safety_rule")
+                or "resolve source root cause before promotion"
+            ),
+            evidence=(
+                f"source={row.get('source_name')}; score={row.get('reliability_score')}; "
+                f"truth_hit_rate={row.get('source_truth_usable_hit_rate')}; settlement={row.get('settlement_status')}; "
+                f"resolution={row.get('resolution_class')}; minimum_evidence={row.get('minimum_evidence_target')}; "
+                f"source_hard_repair_required={hard_repair}; source_scope={row.get('source_alert_scope')}"
+            ),
+            safety=(
+                "candidate safety classification only; Telegram/live unchanged"
+                if hard_repair
+                else "candidate safety classification only; source drilldown classifies this as watch/timing, not active hard repair"
+            ),
+        )
+        if watch_or_timing:
+            out[-1]["source_drilldown_downgrade"] = True
+
+
+def build_probability_repair_actions(probability_repair_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    priority_by_action = {
+        "strong_overconfidence_repair": "P1",
+        "medium_overconfidence_repair": "P1",
+        "light_overconfidence_watch": "P2",
+        "brier_shape_repair": "P2",
+    }
+    for row in rows(probability_repair_payload):
+        action = str(row.get("repair_action") or "")
+        priority = priority_by_action.get(action)
+        if not priority:
+            continue
+        segment = str(row.get("segment") or "")
+        value = str(row.get("segment_value") or "")
+        add_action(
+            out,
+            priority=priority,
+            domain="probability_overconfidence",
+            icao=str(row.get("icao") or "ALL").upper(),
+            issue=f"{action}:{segment}:{value}",
+            action="downgrade/suppress TG if this probability segment is the only support; keep repair shadow-only until validated",
+            evidence=(
+                f"n={row.get('n')}; expected={row.get('expected_hit_rate')}; observed={row.get('observed_hit_rate')}; "
+                f"gap={row.get('calibration_gap')}; shadow_probability_cap={row.get('shadow_probability_cap')}"
+            ),
+            safety="probability safety advisory only; no threshold/trading change",
+        )
+
+
+def build_settlement_actions(settlement_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    for row in rows(settlement_payload):
+        status = str(row.get("settlement_verification_status") or "")
+        if not (status.startswith("blocked") or status.startswith("missing")):
+            continue
+        priority = "P1" if status.startswith("blocked") else "P2"
+        add_action(
+            out,
+            priority=priority,
+            domain="settlement_verification",
+            icao=str(row.get("icao") or "").upper(),
+            issue=status,
+            action=str(row.get("recommended_action") or "verify official settlement source before scoring/promotion"),
+            evidence=f"source_match={row.get('source_match_status')}; issues={row.get('issues')}",
+            safety="settlement audit only; no order/live behavior",
+        )
+
+
+def build_consensus_actions(consensus_payload: Mapping[str, Any], out: list[dict[str, Any]]) -> None:
+    consensus_summary = summary(consensus_payload)
+    verdict = str(consensus_summary.get("verdict") or "")
+    if verdict == "missing_consensus_history":
+        add_action(
+            out,
+            priority="P2",
+            domain="consensus_shadow",
+            icao="ALL",
+            issue="missing_consensus_history",
+            action="verify consensus bucket snapshots are being written before 30-day uplift evaluation",
+            evidence=(
+                f"truth_rows_30d={consensus_summary.get('truth_rows_30d')}; "
+                f"journal_rows={consensus_summary.get('journal_rows')}; "
+                f"new_snapshots_appended={consensus_summary.get('new_snapshots_appended')}"
+            ),
+            safety="shadow-only comparison; no decision influence",
+        )
+
+
+def dedupe_actions(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[tuple[str, str, str, str]] = set()
+    out: list[dict[str, Any]] = []
+    for action in actions:
+        key = (
+            str(action.get("priority") or ""),
+            str(action.get("domain") or ""),
+            str(action.get("icao") or ""),
+            str(action.get("issue") or ""),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(dict(action))
+    priority_order = {"P0": 0, "P1": 1, "P2": 2}
+    out.sort(key=lambda row: (priority_order.get(str(row.get("priority")), 9), str(row.get("domain")), str(row.get("icao"))))
+    return out
+
+
+def build_payload(
+    *,
+    calibration_json: Path = CALIBRATION_JSON,
+    gap_repair_json: Path = GAP_REPAIR_JSON,
+    probability_json: Path = PROBABILITY_JSON,
+    calibration_hardening_json: Path = CALIBRATION_HARDENING_JSON,
+    source_drilldown_json: Path = SOURCE_DRILLDOWN_JSON,
+    probability_repair_json: Path = PROBABILITY_REPAIR_JSON,
+    settlement_verification_json: Path = SETTLEMENT_VERIFICATION_JSON,
+    consensus_shadow_json: Path = CONSENSUS_SHADOW_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    calibration_payload = read_json(calibration_json)
+    gap_payload = read_json(gap_repair_json)
+    probability_payload = read_json(probability_json)
+    calibration_hardening_payload = read_json(calibration_hardening_json)
+    source_drilldown_payload = read_json(source_drilldown_json)
+    probability_repair_payload = read_json(probability_repair_json)
+    settlement_payload = read_json(settlement_verification_json)
+    consensus_payload = read_json(consensus_shadow_json)
+    actions: list[dict[str, Any]] = []
+    build_source_actions(calibration_payload, actions)
+    build_calibration_actions(calibration_payload, actions)
+    build_gap_actions(gap_payload, actions)
+    build_probability_actions(probability_payload, actions)
+    build_shadow_cap_actions(calibration_hardening_payload, actions)
+    build_source_drilldown_actions(source_drilldown_payload, actions)
+    apply_source_drilldown_context(actions, source_drilldown_payload)
+    build_probability_repair_actions(probability_repair_payload, actions)
+    build_settlement_actions(settlement_payload, actions)
+    build_consensus_actions(consensus_payload, actions)
+    actions = dedupe_actions(actions)
+    by_priority = Counter(str(row.get("priority")) for row in actions)
+    by_domain = Counter(str(row.get("domain")) for row in actions)
+    source_downgraded_actions = [row for row in actions if row.get("source_drilldown_downgrade")]
+    source_downgraded_gap_actions = [
+        row for row in source_downgraded_actions if str(row.get("domain") or "") == "brain_gap_repair"
+    ]
+    ex = executive_summary(calibration_payload)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "weather_brain_quality_repair_action_board",
+        "read_only": True,
+        "core_forecast_logic_changed": False,
+        "trading_logic_changed": False,
+        "telegram_sent": 0,
+        "orders_sent": 0,
+        "live_flags_changed": False,
+        "risk_limits_changed": False,
+        "summary": {
+            "actions": len(actions),
+            "by_priority": dict(by_priority),
+            "by_domain": dict(by_domain),
+            "forecast_scored_rows": ex.get("forecast_scored_rows"),
+            "overall_calibration_quality": ex.get("overall_calibration_quality"),
+            "probability_scored_observations": summary(probability_payload).get("scored_observations"),
+            "probability_repair_rows": len(rows(probability_repair_payload)),
+            "source_drilldown_rows": len(rows(source_drilldown_payload)),
+            "source_downgraded_actions": len(source_downgraded_actions),
+            "source_downgraded_action_icaos": sorted(
+                {str(row.get("icao") or "") for row in source_downgraded_actions if row.get("icao")}
+            ),
+            "source_downgraded_gap_actions": len(source_downgraded_gap_actions),
+            "source_downgraded_gap_action_icaos": sorted(
+                {str(row.get("icao") or "") for row in source_downgraded_gap_actions if row.get("icao")}
+            ),
+            "shadow_cap_rows": len(rows(calibration_hardening_payload)),
+            "consensus_shadow_verdict": summary(consensus_payload).get("verdict"),
+            "next_focus": [row for row in actions[:8]],
+        },
+        "rows": actions,
+        "source_paths": {
+            "calibration_json": str(calibration_json),
+            "gap_repair_json": str(gap_repair_json),
+            "probability_json": str(probability_json),
+            "calibration_hardening_json": str(calibration_hardening_json),
+            "source_drilldown_json": str(source_drilldown_json),
+            "probability_repair_json": str(probability_repair_json),
+            "settlement_verification_json": str(settlement_verification_json),
+            "consensus_shadow_json": str(consensus_shadow_json),
+        },
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary_payload = summary(payload)
+    lines = [
+        "# Weather Brain Quality Repair Action Board",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Read-only: no core forecast changes, no trading logic changes, no Telegram sends, no live flags, no risk-limit changes.",
+        "",
+        "## Summary",
+        "",
+        f"- Actions: **{summary_payload.get('actions')}**",
+        f"- By priority: `{summary_payload.get('by_priority')}`",
+        f"- By domain: `{summary_payload.get('by_domain')}`",
+        f"- Forecast scored rows: **{summary_payload.get('forecast_scored_rows')}**",
+        f"- Probability scored observations: **{summary_payload.get('probability_scored_observations')}**",
+        f"- Source-downgraded actions: **{summary_payload.get('source_downgraded_actions')}** "
+        f"`{summary_payload.get('source_downgraded_action_icaos')}`",
+        f"- Source-downgraded gap actions: **{summary_payload.get('source_downgraded_gap_actions')}** "
+        f"`{summary_payload.get('source_downgraded_gap_action_icaos')}`",
+        "",
+        "## Next Focus",
+        "",
+        "| Priority | Domain | ICAO | Issue | Action |",
+        "|---|---|---|---|---|",
+    ]
+    for row in (payload.get("rows") or [])[:40]:
+        lines.append(
+            f"| {row.get('priority')} | {row.get('domain')} | {row.get('icao')} | "
+            f"{row.get('issue')} | {row.get('recommended_action')} |"
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+CSV_FIELDS = [
+    "priority",
+    "domain",
+    "icao",
+    "issue",
+    "recommended_action",
+    "evidence",
+    "safety",
+    "source_drilldown_downgrade",
+]
+
+
+def write_outputs(payload: Mapping[str, Any]) -> None:
+    OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
+    with OUTPUT_CSV.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(payload.get("rows") or [])
+
+
+def run_weather_brain_quality_repair_action_board() -> dict[str, Any]:
+    payload = build_payload()
+    write_outputs(payload)
+    return payload
+
+
+def main() -> int:
+    payload = run_weather_brain_quality_repair_action_board()
+    print(json.dumps(payload.get("summary", {}), ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
