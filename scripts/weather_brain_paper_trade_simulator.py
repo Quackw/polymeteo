@@ -498,9 +498,9 @@ def diagnostic_blocker_class(
         return "bucket_alignment"
     if has_core_market_blocker(preflip):
         return "core_market"
+    if str(row.get("weather_brain_gate") or "") == "strategy_without_bucket":
+        return "bucket_alignment"
     if permission == "paper_blocked_by_weather_brain":
-        return "brain"
-    if str(row.get("weather_brain_gate") or "") == "strategy_without_bucket" or bucket_int(row.get("strategy_bucket")) is None:
         return "brain"
     if raw_entry_price(row, preflip) is None:
         return "price"
@@ -553,6 +553,8 @@ def diagnostic_blocker_subclass(
     if blocker == "signal_state":
         return f"signal_state:{preflip_status or 'unknown'}"
     if blocker == "bucket_alignment":
+        if gate == "strategy_without_bucket":
+            return "strategy_without_bucket"
         return f"bucket_alignment:{preflip_status or 'unknown'}"
     if blocker == "core_market":
         return "core_market_not_confirming_strategy"

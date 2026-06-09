@@ -1160,9 +1160,9 @@ def test_strategy_without_bucket_is_brain_not_price_even_in_entry_window(tmp_pat
     row = payload["rows"][0]
     assert row["entry_price_defaulted"] is True
     assert row["paper_permission"] == "paper_blocked_by_weather_brain"
-    assert row["diagnostic_blocker_class"] == "brain"
-    assert row["diagnostic_blocker_subclass"] == "brain_strategy_without_bucket"
-    assert row["diagnostic_blocker_reason_group"] == "brain_strategy_without_bucket"
+    assert row["diagnostic_blocker_class"] == "bucket_alignment"
+    assert row["diagnostic_blocker_subclass"] == "strategy_without_bucket"
+    assert row["diagnostic_blocker_reason_group"] == "strategy_without_bucket"
 
 
 def test_bucket_hold_watch_does_not_open_paper_lane(tmp_path: Path) -> None:
