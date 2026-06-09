@@ -57,7 +57,9 @@ TARGETS: Dict[str, Target] = {
     "RKSI": Target("RKSI", "Seoul Incheon", "Asia/Seoul", ("KR__ASOS", "KR_ASOS")),
     "RKPK": Target("RKPK", "Busan Gimhae", "Asia/Seoul", ("KR__ASOS", "KR_ASOS")),
     "ZSPD": Target("ZSPD", "Shanghai Pudong", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
+    "ZSQD": Target("ZSQD", "Qingdao Jiaodong", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "ZGSZ": Target("ZGSZ", "Shenzhen Bao'an", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
+    "ZBAA": Target("ZBAA", "Beijing Capital", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "ZUUU": Target("ZUUU", "Chengdu Shuangliu", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "RCSS": Target("RCSS", "Taipei Songshan", "Asia/Taipei", ("TW__ASOS", "TW_ASOS")),
     "EPWA": Target("EPWA", "Warsaw Chopin", "Europe/Warsaw", ("PL__ASOS", "PL_ASOS")),
@@ -72,8 +74,11 @@ TARGETS: Dict[str, Target] = {
     "KLGA": Target("KLGA", "New York LaGuardia", "America/New_York", ("NY_ASOS", "US__ASOS", "US_ASOS")),
     "KLAX": Target("KLAX", "Los Angeles International", "America/Los_Angeles", ("CA_ASOS", "US__ASOS", "US_ASOS")),
     "KSEA": Target("KSEA", "Seattle-Tacoma International", "America/Los_Angeles", ("WA_ASOS", "US__ASOS", "US_ASOS")),
+    "CYYZ": Target("CYYZ", "Toronto Pearson", "America/Toronto", ("ON_ASOS", "CA__ASOS", "CA_ASOS")),
     "KAUS": Target("KAUS", "Austin-Bergstrom International", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
     "KDAL": Target("KDAL", "Dallas Love Field", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
+    "KBKF": Target("KBKF", "Denver Buckley Space Force Base", "America/Denver", ("CO_ASOS", "US__ASOS", "US_ASOS")),
+    "KSFO": Target("KSFO", "San Francisco International", "America/Los_Angeles", ("CA_ASOS", "US__ASOS", "US_ASOS")),
     "KATL": Target("KATL", "Atlanta Hartsfield-Jackson", "America/New_York", ("GA_ASOS", "US__ASOS", "US_ASOS")),
     "KHOU": Target("KHOU", "Houston Hobby", "America/Chicago", ("TX_ASOS", "US__ASOS", "US_ASOS")),
     "KORD": Target("KORD", "Chicago O'Hare", "America/Chicago", ("IL_ASOS", "US__ASOS", "US_ASOS")),
@@ -84,8 +89,13 @@ TARGETS: Dict[str, Target] = {
     "OEJN": Target("OEJN", "Jeddah King Abdulaziz", "Asia/Riyadh", ("SA__ASOS", "SA_ASOS")),
     "VILK": Target("VILK", "Lucknow Chaudhary Charan Singh", "Asia/Kolkata", ("IN__ASOS", "IN_ASOS")),
     "ZHHH": Target("ZHHH", "Wuhan Tianhe", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
+    "ZUCK": Target("ZUCK", "Chongqing Jiangbei", "Asia/Shanghai", ("CN__ASOS", "CN_ASOS")),
     "SBGR": Target("SBGR", "Sao Paulo Guarulhos", "America/Sao_Paulo", ("BR__ASOS", "BR_ASOS")),
     "FACT": Target("FACT", "Cape Town International", "Africa/Johannesburg", ("ZA__ASOS", "ZA_ASOS")),
+    "WMKK": Target("WMKK", "Kuala Lumpur International", "Asia/Kuala_Lumpur", ("MY__ASOS", "MY_ASOS")),
+    "WSSS": Target("WSSS", "Singapore Changi", "Asia/Singapore", ("SG__ASOS", "SG_ASOS")),
+    "OPKC": Target("OPKC", "Karachi Masroor", "Asia/Karachi", ("PK__ASOS", "PK_ASOS")),
+    "RPLL": Target("RPLL", "Manila Ninoy Aquino", "Asia/Manila", ("PH__ASOS", "PH_ASOS")),
 }
 
 
@@ -439,7 +449,7 @@ def main() -> int:
     global STATE_PATH
 
     parser = argparse.ArgumentParser(description="Slow aviation-history backfill for Quant Memory.")
-    parser.add_argument("--targets", default="RJTT,RKSI,RKPK,ZGSZ,ZSPD,EPWA", help="Comma-separated ICAO list.")
+    parser.add_argument("--targets", default="RJTT,RKSI,RKPK,ZGSZ,ZSPD,ZSQD,EPWA", help="Comma-separated ICAO list.")
     parser.add_argument("--start-date", default=None)
     parser.add_argument("--end-date", default=None)
     parser.add_argument("--delay-sec", type=float, default=35.0, help="Seconds between monthly requests; 0 disables the pause for supervised backfills.")
