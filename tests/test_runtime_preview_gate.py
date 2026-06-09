@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from runtime_preview_gate import (
+    CURRENT_FIELDNAMES,
     HISTORY_FIELDNAMES,
     _append_preview_gate_history,
     render_preview_gate_stats,
@@ -105,6 +106,37 @@ class RuntimePreviewGateTests(unittest.TestCase):
             self.assertEqual(row["preview_verdict"], "block_preview")
             self.assertIn("policy rows are missing", row["blocking_reason"])
 
+    def test_write_runtime_preview_gate_does_not_overwrite_with_empty_startup_state(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_root = Path(tmpdir)
+            analysis_dir = repo_root / "reports" / "analysis"
+            analysis_dir.mkdir(parents=True)
+            with (analysis_dir / "preview_gate_log.csv").open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=CURRENT_FIELDNAMES)
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "icao": "UUWW",
+                        "city": "Moscow",
+                        "decision": "BUY",
+                        "preview_verdict": "block_preview",
+                        "preview_status": "blocked",
+                        "blocking_gates": "policy_missing",
+                        "blocking_reason": "preview gate blocked: nightly policy rows are missing for this city",
+                    }
+                )
+
+            result = write_runtime_preview_gate_outputs(
+                stations={"UUWW": {"name": "Moscow"}},
+                state={},
+                repo_root=repo_root,
+            )
+
+            self.assertTrue(result["recovered_from_previous_non_empty_rows"])
+            self.assertEqual(result["rows_by_icao"]["UUWW"]["preview_verdict"], "block_preview")
+            rows = list(csv.DictReader((analysis_dir / "preview_gate_log.csv").open()))
+            self.assertEqual([row["icao"] for row in rows], ["UUWW"])
+
     def test_write_runtime_preview_gate_outputs_uses_maturity_when_policy_rows_lag(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             repo_root = Path(tmpdir)
@@ -149,6 +181,89 @@ class RuntimePreviewGateTests(unittest.TestCase):
             self.assertEqual(ksea["preview_verdict"], "block_preview")
             self.assertIn("forward snapshot", ksea["blocking_reason"])
             self.assertNotIn("policy rows are missing", ksea["blocking_reason"])
+
+    def test_write_runtime_preview_gate_merges_partial_promotion_with_maturity_rows(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_root = Path(tmpdir)
+            analysis_dir = repo_root / "reports" / "analysis"
+            runtime_dir = repo_root / "runtime"
+            analysis_dir.mkdir(parents=True)
+            runtime_dir.mkdir(parents=True)
+            (analysis_dir / "confidence_activation_readiness.csv").write_text(
+                "current_value,metric_name,passes,rollout_stage,status,threshold_value\n"
+                "ready,stage_verdict,True,preview,ready,all criteria must pass\n",
+                encoding="utf-8",
+            )
+            (analysis_dir / "city_promotion_review.csv").write_text(
+                "icao,city,decision,maturity_stage,trade_readiness,remaining_forward_days\n"
+                "KLGA,NYC / LaGuardia,PROMOTION_REVIEW,shadow_collecting_forward,not_for_live_yet,0\n",
+                encoding="utf-8",
+            )
+            (analysis_dir / "city_maturity_report.csv").write_text(
+                "icao,city,decision,maturity_stage,trade_readiness,remaining_forward_days\n"
+                "WMKK,Kuala Lumpur,,shadow_collecting_forward,not_for_live_yet,3\n",
+                encoding="utf-8",
+            )
+
+            result = write_runtime_preview_gate_outputs(
+                stations={"KLGA": {"name": "NYC / LaGuardia"}, "WMKK": {"name": "Kuala Lumpur"}},
+                state={
+                    "KLGA": {
+                        "last_decision_info": {"decision": "NO_TRADE", "reason": "no edge"},
+                        "last_signal_snapshot": {"decision": "NO_TRADE", "confidence": 75},
+                    },
+                    "WMKK": {
+                        "last_decision_info": {"decision": "WAIT", "reason": "shadow city"},
+                        "last_signal_snapshot": {"decision": "WAIT", "confidence": 64},
+                    },
+                },
+                repo_root=repo_root,
+            )
+
+            klga = result["rows_by_icao"]["KLGA"]
+            self.assertEqual(klga["preview_verdict"], "needs_review")
+            self.assertIn("promotion review", klga["blocking_reason"])
+
+            wmkk = result["rows_by_icao"]["WMKK"]
+            self.assertEqual(wmkk["preview_verdict"], "block_preview")
+            self.assertIn("forward snapshot", wmkk["blocking_reason"])
+            self.assertNotIn("policy rows are missing", wmkk["blocking_reason"])
+
+    def test_maturity_base_config_error_is_not_reported_as_missing_policy(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_root = Path(tmpdir)
+            analysis_dir = repo_root / "reports" / "analysis"
+            runtime_dir = repo_root / "runtime"
+            analysis_dir.mkdir(parents=True)
+            runtime_dir.mkdir(parents=True)
+            (analysis_dir / "confidence_activation_readiness.csv").write_text(
+                "current_value,metric_name,passes,rollout_stage,status,threshold_value\n"
+                "ready,stage_verdict,True,preview,ready,all criteria must pass\n",
+                encoding="utf-8",
+            )
+            (analysis_dir / "city_maturity_report.csv").write_text(
+                "icao,city,maturity_stage,trade_readiness,remaining_forward_days,base_status,blocking_reason\n"
+                "KBKF,Denver,blocked_or_unknown,blocked,5,BASE_CONFIG_ERROR,missing_hourly_archive|missing_daily_archive\n",
+                encoding="utf-8",
+            )
+
+            result = write_runtime_preview_gate_outputs(
+                stations={"KBKF": {"name": "Denver"}},
+                state={
+                    "KBKF": {
+                        "last_decision_info": {"decision": "NO_TRADE", "reason": "fragile"},
+                        "last_signal_snapshot": {"decision": "NO_TRADE", "confidence": 52},
+                    },
+                },
+                repo_root=repo_root,
+            )
+
+            kbkf = result["rows_by_icao"]["KBKF"]
+            self.assertEqual(kbkf["preview_verdict"], "block_preview")
+            self.assertEqual(kbkf["blocking_gates"], "base_config_error")
+            self.assertIn("base/config/data contract", kbkf["blocking_reason"])
+            self.assertIn("missing_hourly_archive", kbkf["blocking_reason"])
+            self.assertNotIn("policy rows are missing", kbkf["blocking_reason"])
 
     def test_live_micro_base_without_action_is_not_reported_as_shadow_only_policy(self):
         with tempfile.TemporaryDirectory() as tmpdir:

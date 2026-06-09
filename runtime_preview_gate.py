@@ -290,6 +290,19 @@ def _fallback_policy_reason(maturity_row: Dict[str, str]) -> Tuple[str, str, str
     stage = str(maturity_row.get("maturity_stage") or "").strip()
     readiness = str(maturity_row.get("trade_readiness") or "").strip()
     remaining = str(maturity_row.get("remaining_forward_days") or "").strip()
+    base_status = str(maturity_row.get("base_status") or "").strip()
+    base_reason = str(maturity_row.get("blocking_reason") or "").strip()
+
+    if base_status == "BASE_CONFIG_ERROR" or readiness == "blocked":
+        reason = "preview gate blocked: city base/config/data contract is not ready"
+        if base_reason:
+            reason = f"{reason}: {base_reason}"
+        return (
+            "block_preview",
+            "blocked",
+            "base_config_error",
+            reason,
+        )
 
     if readiness == "live_micro_allowed_by_current_guardrails":
         return (
@@ -445,6 +458,41 @@ def _missing_policy_row(
     return row
 
 
+def _latest_non_empty_history_rows(history_path: Path) -> List[Dict[str, object]]:
+    rows = load_csv_rows(history_path)
+    if not rows:
+        return []
+    latest_cycle = ""
+    for row in rows:
+        cycle = str(row.get("cycle_at_utc") or "")
+        if cycle:
+            latest_cycle = max(latest_cycle, cycle)
+    if not latest_cycle:
+        return []
+    latest_rows = [dict(row) for row in rows if str(row.get("cycle_at_utc") or "") == latest_cycle]
+    for row in latest_rows:
+        row.pop("cycle_at_utc", None)
+        row.pop("changed_since_previous", None)
+    return latest_rows
+
+
+def _load_maturity_rows(report_dir: Path) -> Dict[str, Dict[str, str]]:
+    maturity_rows = {
+        row["icao"]: row
+        for row in load_csv_rows(report_dir / "city_maturity_report.csv")
+        if row.get("icao")
+    }
+    promotion_rows = {
+        row["icao"]: row
+        for row in load_csv_rows(report_dir / "city_promotion_review.csv")
+        if row.get("icao")
+    }
+    # Promotion review is the more specific policy artifact when present, but
+    # it is often a focus subset. Keep maturity fallback for every city absent
+    # from the promotion subset so preview does not report a false policy gap.
+    return {**maturity_rows, **promotion_rows}
+
+
 def evaluate_runtime_preview_rows(
     *,
     stations: Dict,
@@ -457,9 +505,7 @@ def evaluate_runtime_preview_rows(
     city_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "city_status_matrix.csv")}
     readiness_rows = load_csv_rows(report_dir / "confidence_activation_readiness.csv")
     reliability_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "source_city_reliability.csv")}
-    maturity_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "city_promotion_review.csv")}
-    if not maturity_rows:
-        maturity_rows = {row["icao"]: row for row in load_csv_rows(report_dir / "city_maturity_report.csv")}
+    maturity_rows = _load_maturity_rows(report_dir)
     runtime_snapshot = load_json(repo_root / "runtime" / "polymeteo_minute_state.json")
     source_statuses = runtime_snapshot.get("sources") or {}
     runtime_issues = runtime_snapshot.get("issues") or {}
@@ -1339,6 +1385,28 @@ def write_runtime_preview_gate_outputs(
     )
 
     history_path = report_dir / "preview_gate_history.csv"
+    if not rows:
+        log_path = report_dir / "preview_gate_log.csv"
+        rows = load_csv_rows(log_path) or _latest_non_empty_history_rows(history_path)
+        if rows:
+            with log_path.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=CURRENT_FIELDNAMES, extrasaction="ignore")
+                writer.writeheader()
+                writer.writerows(rows)
+            return {
+                "log_path": log_path,
+                "history_path": history_path,
+                "timeline_path": report_dir / "preview_decision_timeline.csv",
+                "timeline_report_path": report_dir / "preview_decision_timeline.md",
+                "stats_path": report_dir / "preview_gate_stats.md",
+                "subset_csv_path": report_dir / "preview_subset_candidates.csv",
+                "subset_report_path": report_dir / "preview_subset_candidates.md",
+                "report_path": report_dir / "policy_gate_report.md",
+                "rows": rows,
+                "rows_by_icao": {str(row.get("icao") or ""): row for row in rows},
+                "recovered_from_previous_non_empty_rows": True,
+            }
+
     history_rows = _append_preview_gate_history(
         history_path=history_path,
         rows=rows,
