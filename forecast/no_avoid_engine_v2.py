@@ -65,6 +65,8 @@ LOWER_BUCKET_DEAD_FLAGS = {
     "lte_breached_by_observed_max",
 }
 
+STRONG_MARKET_LEADER_FLAG = "against_strong_market_leader"
+
 
 def _safe_bucket(value: Any) -> int | None:
     try:
@@ -222,6 +224,58 @@ def _next_bucket_breakout_probability(
     return round(min(max(probability, 0.0), 0.74), 6)
 
 
+def _strong_market_leader_override_allowed(
+    row: Mapping[str, Any],
+    *,
+    bucket: int | None,
+    market_probability: float | None,
+    effective_probability: float | None,
+    flags: tuple[str, ...],
+    breakout_kind: str,
+) -> bool:
+    if STRONG_MARKET_LEADER_FLAG not in set(flags):
+        return True
+    if bucket is None or market_probability is None or effective_probability is None:
+        return False
+
+    observed_max = _observed_max(row)
+    forecast_tmax = _safe_float(row.get("forecast_tmax_c") or row.get("scenario_center_c"))
+    mean_true_tmax = _safe_float(row.get("mean_true_tmax_c") or row.get("weather_center_c"))
+    day_state = _state(row)
+
+    if breakout_kind == "hot":
+        if not _bucket_already_touched(row, bucket):
+            return False
+        if day_state not in HOT_YES_SUPPORTIVE_STATES and "day_state_stalling" not in set(flags):
+            return False
+        if effective_probability < 0.74 or market_probability > 0.35:
+            return False
+        if forecast_tmax is not None and forecast_tmax > bucket + 0.4:
+            return False
+        if mean_true_tmax is not None and mean_true_tmax > bucket + 0.4:
+            return False
+        return True
+
+    if breakout_kind == "next":
+        if observed_max is None:
+            return False
+        threshold = bucket - 0.5
+        distance_to_boundary = threshold - observed_max
+        if distance_to_boundary < 0.0 or distance_to_boundary > 0.12:
+            return False
+        if day_state not in NEXT_BUCKET_SUPPORTIVE_STATES:
+            return False
+        if effective_probability < 0.60 or market_probability > 0.20:
+            return False
+        if forecast_tmax is not None and forecast_tmax < bucket:
+            return False
+        if mean_true_tmax is not None and mean_true_tmax < threshold:
+            return False
+        return True
+
+    return False
+
+
 def classify_no_avoid_v2(
     row: Mapping[str, Any],
     *,
@@ -266,6 +320,14 @@ def classify_no_avoid_v2(
         if (
             hot_edge_pp >= min_edge_pp
             and hot_yes_min_market_probability <= market_probability <= hot_yes_max_market_probability
+            and _strong_market_leader_override_allowed(
+                row,
+                bucket=bucket,
+                market_probability=market_probability,
+                effective_probability=hot_yes_probability,
+                flags=flags,
+                breakout_kind="hot",
+            )
         ):
             return NoAvoidV2Decision(
                 "YES_ladder_hot",
@@ -314,6 +376,14 @@ def classify_no_avoid_v2(
         if (
             next_edge_pp >= min_edge_pp
             and hot_yes_min_market_probability <= market_probability <= hot_yes_max_market_probability
+            and _strong_market_leader_override_allowed(
+                row,
+                bucket=bucket,
+                market_probability=market_probability,
+                effective_probability=next_bucket_probability,
+                flags=flags,
+                breakout_kind="next",
+            )
         ):
             return NoAvoidV2Decision(
                 "YES_next_bucket_breakout",
@@ -378,6 +448,18 @@ def classify_no_avoid_v2(
         )
 
     if yes_edge_pp >= min_edge_pp:
+        if STRONG_MARKET_LEADER_FLAG in set(flags):
+            return NoAvoidV2Decision(
+                "watch_only",
+                "NONE",
+                bucket,
+                round(model_probability, 6),
+                round(market_probability, 6),
+                round(yes_edge_pp, 3),
+                "low",
+                "strong_market_leader_requires_more_weather_override",
+                flags,
+            )
         return NoAvoidV2Decision(
             "YES_value_watch",
             "YES",

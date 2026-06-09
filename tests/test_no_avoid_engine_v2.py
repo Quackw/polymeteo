@@ -137,3 +137,41 @@ def test_breached_lower_bucket_blocks_yes_value_watch():
 
     assert decision.action == "watch_only"
     assert decision.reason == "bucket_breached_by_observed_max_blocks_yes"
+
+
+def test_strong_market_leader_blocks_next_bucket_breakout_without_extra_weather_override():
+    decision = classify_no_avoid_v2(
+        {
+            "bucket_c": 21,
+            "weather_probability": 0.18,
+            "market_probability": 0.08,
+            "observed_max_c": 20.35,
+            "forecast_tmax_c": 21.2,
+            "mean_true_tmax_c": 20.8,
+            "day_state": "afternoon_build",
+            "warning_flags": "against_strong_market_leader",
+            "truth_finality": "provisional",
+        }
+    )
+
+    assert decision.action == "watch_only"
+    assert decision.reason == "strong_market_leader_requires_more_weather_override"
+
+
+def test_strong_market_leader_allows_hot_yes_only_with_direct_touch_and_capped_weather():
+    decision = classify_no_avoid_v2(
+        {
+            "bucket_c": 28,
+            "weather_probability": 0.20,
+            "market_probability": 0.25,
+            "observed_max_c": 28.0,
+            "forecast_tmax_c": 28.2,
+            "mean_true_tmax_c": 28.1,
+            "day_state": "STALLING",
+            "warning_flags": "day_state_stalling;against_strong_market_leader",
+            "truth_finality": "provisional",
+        }
+    )
+
+    assert decision.action == "YES_ladder_hot"
+    assert decision.reason == "observed_hot_bucket_touched_before_market_caught_up"
