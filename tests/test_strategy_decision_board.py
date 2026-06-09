@@ -89,9 +89,11 @@ def test_decision_board_promotes_clean_current_forward_to_manual_review(tmp_path
     )
 
     row = payload["rows"][0]
-    assert row["decision"] == "manual_micro_candidate"
+    assert row["base_decision"] == "manual_micro_candidate"
+    assert row["decision"] == "shadow_only_strategy_policy"
+    assert row["operational_policy_reason"] == "shadow_only_strategy:printed_bucket_market_lag_v2"
     assert row["money_allowed_by_this_report"] is False
-    assert "manual package" in row["next_action"]
+    assert "shadow-only" in row["next_action"]
 
 
 def test_decision_board_blocks_after_fact_price(tmp_path: Path) -> None:
@@ -131,8 +133,9 @@ def test_decision_board_keeps_urgent_pre_signal_in_paper_rehearsal(tmp_path: Pat
     )
 
     row = payload["rows"][0]
-    assert row["decision"] == "paper_rehearsal"
-    assert row["next_action"] == "simulate/paper and close out outcome"
+    assert row["base_decision"] == "paper_rehearsal"
+    assert row["decision"] == "shadow_only_strategy_policy"
+    assert row["next_action"] == "keep strategy shadow-only; collect paper/closeout evidence without money promotion"
 
 
 def test_decision_board_blocks_dirty_source_before_strategy(tmp_path: Path) -> None:
@@ -192,3 +195,55 @@ def test_decision_board_demotes_late_heating_paper_to_lesson_only(tmp_path: Path
     assert row["decision"] == "lesson_only"
     assert row["next_action"] == "record closeout/graph lesson only; do not count as simulated entry"
     assert "timing_heating_late_or_spent" in row["blockers"]
+
+
+def test_decision_board_keeps_pre_peak_manual_candidate_without_shadow_override(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        stake_rows=[
+            {
+                "readiness_status": "stake_ready_review",
+                "icao": "RCSS",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "bucket": 31,
+                "pre_price": 0.18,
+            }
+        ],
+        forward_rows=[
+            {
+                "monitor_status": "forward_clean_candidate",
+                "icao": "RCSS",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "bucket": 31,
+                "current_price": 0.18,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["decision"] == "manual_micro_candidate"
+    assert row["operational_policy_reason"] is None
+
+
+def test_decision_board_marks_quarantined_city_as_review_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        forward_rows=[
+            {
+                "monitor_status": "forward_clean_candidate",
+                "icao": "HKO",
+                "city": "Hong Kong",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "bucket": 31,
+                "current_price": 0.18,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["base_decision"] == "manual_micro_candidate"
+    assert row["decision"] == "review_only_city_quarantine"
+    assert row["operational_policy_reason"] == "city_quarantine:HKO"

@@ -319,6 +319,36 @@ def test_weather_brain_treats_bucket_coverage_as_vision_not_source_repair(tmp_pa
     assert row["brain_verdict"] == "brain_bucket_vision_repair"
 
 
+def test_weather_brain_keeps_source_repair_gate_advisory_when_temperature_core_is_watch(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[
+            temp_row(
+                icao="LLBG",
+                city="Tel Aviv",
+                core_verdict="watch",
+                brain_gate_recommendation="source_repair_required",
+                source_conflict_class="hard_source_conflict",
+            )
+        ],
+        heat=[heat_row(icao="LLBG", heating_path="accelerating")],
+        weather=[weather_row(icao="LLBG", weather_trust_verdict="supports_early_heating_path")],
+        conf=[confidence_row(icao="LLBG", core_confidence="core_confidence_medium", core_confidence_score=50)],
+        prob=[
+            probability_row(
+                icao="LLBG",
+                best_bucket=30,
+                best_probability=0.34,
+                probabilities={"29": 0.28, "30": 0.34, "31": 0.32},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_trust"] == "low_or_watch_weather_trust"
+    assert row["brain_verdict"] != "brain_blocked_source"
+
+
 def test_weather_brain_does_not_renormalize_window_probabilities(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -416,6 +446,40 @@ def test_weather_brain_keeps_late_context_ahead_of_sampling_repair_status(tmp_pa
     assert row["temperature_core_verdict"] == "blocked_late"
     assert row["source_trust"] == "late_context_only"
     assert row["brain_verdict"] == "brain_late_context"
+
+
+def test_weather_brain_promotes_pre_peak_late_context_to_runner_watch_not_signal(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        temp=[temp_row(core_verdict="blocked_late", brain_gate_recommendation="advisory_watch")],
+        conf=[confidence_row(core_confidence="core_blocked_late", core_confidence_score=5)],
+        heat=[heat_row(heating_path="accelerating")],
+        weather=[weather_row(weather_trust_verdict="supports_early_heating_path")],
+        prob=[
+            probability_row(
+                best_bucket=25,
+                best_probability=0.34,
+                probabilities={"24": 0.28, "25": 0.34, "26": 0.30},
+            )
+        ],
+        ladder=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-04",
+                "action": "watch_ok",
+                "source_status": "source_late_context",
+                "surface_status": "surface_ok",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_trust"] == "late_context_only"
+    assert row["brain_verdict"] == "brain_pre_peak_runner_watch"
+    assert row["timing_watch_state"] == "pre_peak_runner_watch"
+    assert row["timing_watch_is_signal"] is False
+    assert row["timing_watch_paper_lane"] == "watch_only_not_signal"
+    assert "runner_or_neighbor_bucket_visible" in row["timing_watch_reasons"]
 
 
 def test_weather_brain_keeps_soft_source_warning_out_of_repair(tmp_path: Path) -> None:

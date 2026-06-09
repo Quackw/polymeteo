@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from scripts.build_city_maturity_report import build_maturity_rows, classify_maturity
+from scripts.build_city_maturity_report import build_maturity_rows, classify_maturity, read_existing_audit_rows
 
 
 def test_trade_ready_city_is_micro_live_ready():
@@ -62,3 +62,24 @@ def test_build_maturity_rows_keeps_all_audit_rows():
     )
 
     assert [row["icao"] for row in rows] == ["UUWW", "RKPK"]
+
+
+def test_read_existing_audit_rows_for_fast_operator_rebuild(tmp_path):
+    audit = tmp_path / "city_trade_base_audit.csv"
+    audit.write_text(
+        "icao,name,polymarket_city,base_status,runtime_snapshot_days\n"
+        "WMKK,Kuala Lumpur,kuala-lumpur,SHADOW_BASE_NEEDS_CLOSEOUT_PROOF,3\n",
+        encoding="utf-8",
+    )
+
+    rows = read_existing_audit_rows(audit)
+
+    assert rows == [
+        {
+            "icao": "WMKK",
+            "name": "Kuala Lumpur",
+            "polymarket_city": "kuala-lumpur",
+            "base_status": "SHADOW_BASE_NEEDS_CLOSEOUT_PROOF",
+            "runtime_snapshot_days": "3",
+        }
+    ]

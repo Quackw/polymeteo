@@ -124,6 +124,13 @@ def build_maturity_rows(audit_rows: Sequence[Dict[str, Any]] | None = None) -> L
     return [classify_maturity(row) for row in rows]
 
 
+def read_existing_audit_rows(path: Path = ANALYSIS_DIR / "city_trade_base_audit.csv") -> List[Dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return [dict(row) for row in csv.DictReader(handle)]
+
+
 def _write_csv(path: Path, rows: Sequence[Dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
@@ -193,10 +200,16 @@ def render_markdown(rows: Sequence[Dict[str, Any]], *, generated_at: str) -> str
     return "\n".join(lines)
 
 
-def build_outputs_for_maturity() -> Dict[str, Path]:
-    # Refresh the source audit first so the maturity layer never reads stale rows.
-    build_outputs()
-    rows = build_maturity_rows()
+def build_outputs_for_maturity(*, refresh_audit: bool = True) -> Dict[str, Path]:
+    if refresh_audit:
+        # Refresh the source audit first so the maturity layer never reads stale rows.
+        build_outputs()
+        rows = build_maturity_rows()
+    else:
+        # Operator repair path: reuse the current trade-base audit when the full
+        # runtime snapshot scan is too heavy for an immediate policy-coverage
+        # rebuild. This is still read-only and keeps all gates unchanged.
+        rows = build_maturity_rows(read_existing_audit_rows())
     generated_at = datetime.now(timezone.utc).isoformat()
 
     _write_csv(MATURITY_CSV_PATH, rows)
@@ -221,9 +234,14 @@ def build_outputs_for_maturity() -> Dict[str, Path]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build the city maturity report.")
     parser.add_argument("--json", action="store_true", help="Print the generated JSON payload.")
+    parser.add_argument(
+        "--no-refresh-audit",
+        action="store_true",
+        help="Reuse the existing city_trade_base_audit.csv instead of refreshing the heavy audit first.",
+    )
     args = parser.parse_args()
 
-    outputs = build_outputs_for_maturity()
+    outputs = build_outputs_for_maturity(refresh_audit=not args.no_refresh_audit)
     if args.json:
         print(MATURITY_JSON_PATH.read_text(encoding="utf-8"))
         return 0

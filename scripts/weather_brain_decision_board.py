@@ -325,7 +325,9 @@ def trust_label(
         or conflict_class in normalized_non_hard_conflicts
     )
     if brain_gate == "source_repair_required":
-        return "source_repair_required"
+        if str((temp or {}).get("core_verdict") or "") == "blocked_source":
+            return "source_repair_required"
+        return "low_or_watch_weather_trust"
     if core == "core_blocked_late":
         return "late_context_only"
     if (
@@ -420,13 +422,62 @@ def confidence_score(confidence: Mapping[str, Any], probability: Mapping[str, An
     return max(0, min(100, int(round(score))))
 
 
-def brain_verdict(trust: str, risk: str, confidence: int, primary: int | None) -> str:
+def pre_peak_runner_watch_state(
+    *,
+    trust: str,
+    primary: int | None,
+    runners: Sequence[Mapping[str, Any]],
+    heat: Mapping[str, Any],
+    weather: Mapping[str, Any],
+    confidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    heating_path = str(heat.get("heating_path") or "").strip()
+    weather_trust = str(weather.get("weather_trust_verdict") or "").strip()
+    core_confidence = str(confidence.get("core_confidence") or "").strip()
+    has_runner = bool(runners)
+    active_heating = heating_path in {"preheat", "building", "accelerating"}
+    no_hard_weather_brake = weather_trust not in {
+        "weather_warns_against_bucket_chase",
+        "fragile_heating_path_weather_risk",
+        "insufficient_weather_variables",
+    }
+    no_source_block = core_confidence != "core_blocked_source"
+    candidate = bool(
+        trust == "late_context_only"
+        and primary is not None
+        and has_runner
+        and active_heating
+        and no_hard_weather_brake
+        and no_source_block
+    )
+    reasons = [
+        reason
+        for ok, reason in (
+            (trust == "late_context_only", "late_context_can_be_early_watch"),
+            (has_runner, "runner_or_neighbor_bucket_visible"),
+            (active_heating, f"active_heating_path:{heating_path or 'unknown'}"),
+            (no_hard_weather_brake, f"weather_not_hard_brake:{weather_trust or 'unknown'}"),
+            (no_source_block, f"core_not_source_blocked:{core_confidence or 'unknown'}"),
+        )
+        if ok
+    ]
+    return {
+        "timing_watch_state": "pre_peak_runner_watch" if candidate else "none",
+        "timing_watch_reasons": reasons if candidate else [],
+        "timing_watch_is_signal": False,
+        "timing_watch_paper_lane": "watch_only_not_signal" if candidate else "none",
+    }
+
+
+def brain_verdict(trust: str, risk: str, confidence: int, primary: int | None, timing_watch_state: str = "none") -> str:
     if primary is None:
         return "brain_missing_bucket"
     if trust == "source_repair_required":
         return "brain_blocked_source"
     if trust == "bucket_vision_incomplete":
         return "brain_bucket_vision_repair"
+    if timing_watch_state == "pre_peak_runner_watch":
+        return "brain_pre_peak_runner_watch"
     if trust == "bucket_hold_watch":
         if confidence >= 35 and risk in {"focused_bucket_risk", "neighbor_bucket_risk", "broad_bucket_risk"}:
             return "brain_bucket_hold_market_catchup"
@@ -583,7 +634,15 @@ def build_payload(
         confidence_cap = safe_float(temp.get("brain_gate_confidence_cap"))
         if confidence_cap is not None:
             score = min(score, int(round(confidence_cap)))
-        verdict = brain_verdict(trust, risk, score, primary)
+        timing_watch = pre_peak_runner_watch_state(
+            trust=trust,
+            primary=primary,
+            runners=runners,
+            heat=heat,
+            weather=weather,
+            confidence=confidence,
+        )
+        verdict = brain_verdict(trust, risk, score, primary, str(timing_watch.get("timing_watch_state") or "none"))
         out_rows.append(
             {
                 "icao": icao,
@@ -616,6 +675,7 @@ def build_payload(
                     ),
                     city_profile,
                 ),
+                **timing_watch,
                 **rulebook_context,
                 "city_profile": {
                     "moisture_profile": city_profile.get("moisture_profile"),
@@ -666,11 +726,12 @@ def build_payload(
         "brain_primary_with_neighbor_watch": 1,
         "brain_bucket_hold_market_catchup": 2,
         "brain_weather_watch": 3,
-        "brain_uncertain": 4,
-        "brain_bucket_vision_repair": 5,
-        "brain_blocked_source": 6,
-        "brain_late_context": 7,
-        "brain_missing_bucket": 8,
+        "brain_pre_peak_runner_watch": 4,
+        "brain_uncertain": 5,
+        "brain_bucket_vision_repair": 6,
+        "brain_blocked_source": 7,
+        "brain_late_context": 8,
+        "brain_missing_bucket": 9,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("brain_verdict")), 99), -int(row.get("confidence") or 0), str(row.get("icao"))))
     by_verdict = Counter(str(row.get("brain_verdict")) for row in out_rows)
@@ -777,6 +838,10 @@ CSV_FIELDS = [
     "bucket_risk_notes",
     "why_this_bucket",
     "what_would_change_my_mind",
+    "timing_watch_state",
+    "timing_watch_reasons",
+    "timing_watch_is_signal",
+    "timing_watch_paper_lane",
     "city_profile",
     "city_profile_confidence",
     "city_profile_reasons",
@@ -816,6 +881,7 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
             flat["bucket_roles"] = json.dumps(row.get("bucket_roles") or {}, ensure_ascii=False)
             flat["bucket_risk_notes"] = ";".join(str(item) for item in row.get("bucket_risk_notes") or [])
             flat["what_would_change_my_mind"] = ";".join(str(item) for item in row.get("what_would_change_my_mind") or [])
+            flat["timing_watch_reasons"] = ";".join(str(item) for item in row.get("timing_watch_reasons") or [])
             flat["city_profile"] = json.dumps(row.get("city_profile") or {}, ensure_ascii=False)
             flat["city_profile_reasons"] = ";".join(str(item) for item in row.get("city_profile_reasons") or [])
             flat["applicable_rule_ids"] = ";".join(str(item) for item in row.get("applicable_rule_ids") or [])

@@ -28,6 +28,7 @@ from project_paths import BASE_DIR, data_file  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 BUCKET_PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
 FEATURE_LOG_JSONL = data_file("weather_core_feature_log.jsonl")
+CLOSEOUT_JSON = ANALYSIS_DIR / "thermal_core_paper_order_closeout.json"
 JOURNAL_JSONL = data_file("bucket_probability_core_journal.jsonl")
 
 OUTPUT_JSON = ANALYSIS_DIR / "probability_calibration_board.json"
@@ -217,13 +218,61 @@ def truth_lookup(feature_log_jsonl: Path) -> dict[tuple[str, str], dict[str, Any
                 "truth_bucket": truth_bucket,
                 "truth_status": row.get("truth_status") or row.get("temperature_truth_status"),
                 "truth_max_c": safe_float(row.get("truth_max_c") or row.get("day_max_c")),
+                "truth_source": "weather_core_feature_log",
                 "timestamp_utc": ts,
             }
     return out
 
 
-def scored_rows(journal_jsonl: Path, feature_log_jsonl: Path) -> list[dict[str, Any]]:
-    truth = truth_lookup(feature_log_jsonl)
+def closeout_truth_lookup(closeout_json: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    payload = read_json(closeout_json)
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows(payload):
+        status = str(row.get("status") or "")
+        if status not in {"win", "loss"}:
+            continue
+        icao = str(row.get("icao") or row.get("source_icao") or "").upper()
+        local_date = str(row.get("local_date") or row.get("target_local_date") or "")
+        truth_bucket = safe_bucket(row.get("actual_market_bucket"))
+        if truth_bucket is None:
+            truth_bucket = safe_bucket(row.get("actual_bucket") or row.get("truth_bucket"))
+        if not icao or not local_date or truth_bucket is None:
+            continue
+        key = (icao, local_date)
+        ts = str(row.get("timestamp_utc") or payload.get("generated_at_utc") or "")
+        current_ts = str(out.get(key, {}).get("timestamp_utc") or "")
+        if key not in out or ts >= current_ts:
+            out[key] = {
+                "icao": icao,
+                "local_date": local_date,
+                "truth_bucket": truth_bucket,
+                "truth_status": row.get("resolution_basis") or status,
+                "truth_max_c": safe_float(row.get("actual_max_c")),
+                "truth_source": "thermal_core_paper_order_closeout",
+                "official_settlement": bool(row.get("official_settlement")),
+                "timestamp_utc": ts,
+            }
+    return out
+
+
+def combined_truth_lookup(feature_log_jsonl: Path, closeout_json: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    out = truth_lookup(feature_log_jsonl)
+    for key, fact in closeout_truth_lookup(closeout_json).items():
+        current = out.get(key)
+        current_source = str((current or {}).get("truth_source") or "")
+        current_status = str((current or {}).get("truth_status") or "")
+        current_is_open_proxy = current_source == "weather_core_feature_log" and current_status in {
+            "",
+            "proxy_only_open_day",
+            "current_temp_fallback",
+        }
+        if current is None or current_is_open_proxy:
+            out[key] = fact
+    return out
+
+
+def scored_rows(journal_jsonl: Path, feature_log_jsonl: Path, closeout_json: Path) -> list[dict[str, Any]]:
+    truth = combined_truth_lookup(feature_log_jsonl, closeout_json)
     out: list[dict[str, Any]] = []
     for row in iter_jsonl(journal_jsonl):
         icao = str(row.get("icao") or "").upper()
@@ -240,6 +289,7 @@ def scored_rows(journal_jsonl: Path, feature_log_jsonl: Path) -> list[dict[str, 
                 "truth_bucket": fact.get("truth_bucket"),
                 "truth_status": fact.get("truth_status"),
                 "truth_max_c": fact.get("truth_max_c"),
+                "truth_source": fact.get("truth_source"),
                 "hit": hit,
                 "error": round(hit - probability, 6),
                 "abs_error": round(abs(hit - probability), 6),
@@ -302,6 +352,7 @@ def build_payload(
     *,
     bucket_probability_json: Path = BUCKET_PROBABILITY_JSON,
     feature_log_jsonl: Path = FEATURE_LOG_JSONL,
+    closeout_json: Path = CLOSEOUT_JSON,
     journal_jsonl: Path = JOURNAL_JSONL,
     append_current: bool = True,
     generated_at_utc: str | None = None,
@@ -309,7 +360,7 @@ def build_payload(
     current_payload = read_json(bucket_probability_json)
     current = current_probability_observations(current_payload)
     appended = append_first_snapshots(journal_jsonl, current) if append_current else 0
-    scored = scored_rows(journal_jsonl, feature_log_jsonl)
+    scored = scored_rows(journal_jsonl, feature_log_jsonl, closeout_json)
     by_bin = group_summary(scored, ["probability_bin"])
     by_method = group_summary(scored, ["probability_method"])
     by_posture = group_summary(scored, ["bucket_posture"])
@@ -358,6 +409,7 @@ def build_payload(
         "source_paths": {
             "bucket_probability_json": str(bucket_probability_json),
             "feature_log_jsonl": str(feature_log_jsonl),
+            "closeout_json": str(closeout_json),
             "journal_jsonl": str(journal_jsonl),
         },
     }

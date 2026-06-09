@@ -107,6 +107,7 @@ def filter_strategy(payload: Mapping[str, Any], strategy: str) -> list[Mapping[s
 def compact_decision(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "decision": row.get("decision"),
+        "base_decision": row.get("base_decision"),
         "icao": row.get("icao"),
         "city": row.get("city"),
         "side": row.get("side"),
@@ -114,6 +115,7 @@ def compact_decision(row: Mapping[str, Any]) -> dict[str, Any]:
         "price": row.get("price"),
         "score": row.get("decision_score"),
         "reason": row.get("decision_reason"),
+        "operational_policy_reason": row.get("operational_policy_reason"),
         "next_action": row.get("next_action"),
         "blockers": listify(row.get("blockers"))[:8],
     }
@@ -174,6 +176,10 @@ def blocker_counts(decisions: Sequence[Mapping[str, Any]]) -> dict[str, int]:
 
 
 def lane_status(by_decision: Counter[str]) -> str:
+    if by_decision.get("review_only_city_quarantine", 0):
+        return "city_quarantine_review_lane"
+    if by_decision.get("shadow_only_strategy_policy", 0):
+        return "shadow_only_review_lane"
     if by_decision.get("manual_micro_candidate", 0):
         return "manual_micro_review_lane"
     if by_decision.get("paper_rehearsal", 0):
@@ -185,6 +191,10 @@ def lane_status(by_decision: Counter[str]) -> str:
 
 def next_repairs(strategy: str, by_decision: Counter[str], blockers: Mapping[str, int]) -> list[str]:
     repairs: list[str] = []
+    if by_decision.get("review_only_city_quarantine", 0):
+        repairs.append("keep quarantined cities review-only until city-level evidence and quality recover")
+    if by_decision.get("shadow_only_strategy_policy", 0):
+        repairs.append("keep this strategy shadow-only; do not treat current rows as manual candidates")
     if by_decision.get("blocked_by_late_price", 0):
         repairs.append("catch earlier: reject after-fact rows and require current cheap quote before package work")
     if by_decision.get("blocked_by_source", 0):
@@ -243,6 +253,9 @@ def build_lane(
         "lane_status": lane_status(by_decision),
         "what_we_buy": (playbook or {}).get("what_we_buy"),
         "entry_summary": (playbook or {}).get("thesis"),
+        "policy_overrides": dict(
+            Counter(str(row.get("operational_policy_reason")) for row in decisions if row.get("operational_policy_reason"))
+        ),
         "decision_counts": dict(by_decision),
         "evidence": evidence_counts(queue_rows, strategy),
         "current_pre_signals": [compact_pre(row) for row in sorted_pre[:8]],
@@ -367,6 +380,7 @@ CSV_FIELDS = [
     "side",
     "lane_status",
     "what_we_buy",
+    "policy_overrides",
     "decision_counts",
     "evidence",
     "top_blockers",
@@ -384,7 +398,7 @@ def write_csv(payload: Mapping[str, Any], path: Path) -> None:
             if not isinstance(row, Mapping):
                 continue
             flat = dict(row)
-            for field in ("decision_counts", "evidence", "top_blockers", "next_repairs"):
+            for field in ("policy_overrides", "decision_counts", "evidence", "top_blockers", "next_repairs"):
                 flat[field] = json.dumps(row.get(field), ensure_ascii=False, sort_keys=True)
             writer.writerow(flat)
 

@@ -145,6 +145,14 @@ def build_quote_index(payload: Mapping[str, Any]) -> dict[tuple[str, str, int], 
     return indexed
 
 
+def quote_dates_by_icao(quote_index: Mapping[tuple[str, str, int], Mapping[str, Any]]) -> dict[str, list[str]]:
+    dates: dict[str, set[str]] = {}
+    for icao, local_date, _bucket in quote_index:
+        if icao and local_date:
+            dates.setdefault(icao, set()).add(local_date)
+    return {icao: sorted(values) for icao, values in dates.items()}
+
+
 def range_bound(row: Mapping[str, Any]) -> tuple[str, int] | None:
     label = str(row.get("bucket_label") or "").strip()
     bucket = safe_float(row.get("bucket"))
@@ -417,6 +425,7 @@ def build_payload(
 ) -> dict[str, Any]:
     core_payload = read_json(bucket_probability_json)
     quote_index = build_quote_index(read_json(quote_cache_json))
+    quote_dates = quote_dates_by_icao(quote_index)
     generated = parse_dt(generated_at_utc) if generated_at_utc else datetime.now(timezone.utc).replace(microsecond=0)
     history_index = build_recent_history_index(quote_history_dir, quote_index, generated_at=generated)
     out_rows: list[dict[str, Any]] = []
@@ -431,7 +440,19 @@ def build_payload(
             quote_yes = safe_float((quote or {}).get("yes_price"))
             ladder = ladder_shape(quote_index, icao=icao, local_date=local_date, bucket=bucket, yes_price=quote_yes)
             lift = recent_lift(history_index.get((icao, local_date, bucket), []), quote_yes)
-            verdict, notes, yes_price, no_price, edge = classify_row(core_row, target, quote, ladder=ladder, lift=lift)
+            latest_quote_date = max(quote_dates.get(icao, []) or [""])
+            quote_date_status = "matched"
+            if quote is None and latest_quote_date and local_date > latest_quote_date:
+                verdict = "market_quote_date_gap"
+                notes = [f"quote_cache_latest_date:{latest_quote_date}", f"core_local_date:{local_date}"]
+                yes_price = None
+                no_price = None
+                edge = None
+                quote_date_status = "quote_cache_behind_core_day"
+            else:
+                verdict, notes, yes_price, no_price, edge = classify_row(core_row, target, quote, ladder=ladder, lift=lift)
+                if quote is None and latest_quote_date and local_date < latest_quote_date:
+                    quote_date_status = "core_day_behind_quote_cache"
             core_probability = safe_float(target.get("core_probability")) or 0.0
             out_rows.append(
                 {
@@ -456,6 +477,8 @@ def build_payload(
                     "quote_accepting_orders": (quote or {}).get("accepting_orders"),
                     "liquidity": (quote or {}).get("liquidity"),
                     "quote_timestamp_utc": (quote or {}).get("timestamp_utc"),
+                    "quote_cache_latest_date": latest_quote_date or None,
+                    "quote_date_status": quote_date_status,
                     "ladder_ok": ladder.get("ok"),
                     "ladder_blocker": ladder.get("blocker"),
                     "ladder_max_neighbor_yes": ladder.get("max_neighbor_yes"),
@@ -479,7 +502,8 @@ def build_payload(
         "core_market_edge_unconfirmed": 6,
         "missing_market_price": 7,
         "missing_market_quote": 8,
-        "core_context_only": 9,
+        "market_quote_date_gap": 9,
+        "core_context_only": 10,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("market_verdict")), 99), -(safe_float(row.get("core_minus_yes_edge")) or -9.0), str(row.get("icao")), str(row.get("target"))))
     by_verdict = Counter(str(row.get("market_verdict")) for row in out_rows)
@@ -497,6 +521,7 @@ def build_payload(
             "confirmed_edge_watch_icaos": sorted({row["icao"] for row in out_rows if str(row.get("market_verdict")) in {"core_market_edge_strong_watch", "core_market_edge_watch"}}),
             "unconfirmed_edge_rows": by_verdict.get("core_market_edge_unconfirmed", 0),
             "missing_quote_rows": by_verdict.get("missing_market_quote", 0),
+            "quote_date_gap_rows": by_verdict.get("market_quote_date_gap", 0),
             "context_only_rows": by_verdict.get("core_context_only", 0),
             "top_core_market_edges": [
                 {
@@ -579,6 +604,8 @@ CSV_FIELDS = [
     "quote_accepting_orders",
     "liquidity",
     "quote_timestamp_utc",
+    "quote_cache_latest_date",
+    "quote_date_status",
     "ladder_ok",
     "ladder_blocker",
     "ladder_max_neighbor_yes",

@@ -291,13 +291,22 @@ def classify_station(
     }
 
 
-def build_audit_rows() -> List[Dict[str, Any]]:
+def read_existing_audit_by_icao(path: Path = AUDIT_CSV_PATH) -> Dict[str, Dict[str, str]]:
+    return {
+        str(row.get("icao") or ""): row
+        for row in read_csv(path)
+        if row.get("icao")
+    }
+
+
+def build_audit_rows(*, fast_artifact_refresh: bool = False) -> List[Dict[str, Any]]:
     assignments = read_runtime_assignments()
     stations: Dict[str, Dict[str, Any]] = assignments.get("STATIONS") or {}
     active = tuple(assignments.get("TELEGRAM_ACTIVE_ICAOS") or ())
     alerts = tuple(assignments.get("TELEGRAM_ALERT_ICAOS") or ())
     runtime_station_ids = sorted(set(stations) | {"HKA", "VHHH"})
-    runtime_index = build_station_day_runtime_index(stations=runtime_station_ids)
+    existing_audit = read_existing_audit_by_icao(AUDIT_CSV_PATH) if fast_artifact_refresh else {}
+    runtime_index = {} if fast_artifact_refresh else build_station_day_runtime_index(stations=runtime_station_ids)
     rows: List[Dict[str, Any]] = []
     for icao in sorted(stations):
         cfg = stations[icao]
@@ -307,20 +316,25 @@ def build_audit_rows() -> List[Dict[str, Any]]:
         daily_rows = count_csv_rows(ANALYSIS_DIR / f"{daily_artifact_id}_daily_max_series.csv")
         forecast_error_rows = count_csv_rows(ANALYSIS_DIR / f"{icao}_forecast_error_memory.csv")
         runtime_aliases = (icao, "HKA", "VHHH") if icao == "HKO" else (icao,)
-        runtime_items = [
-            payload
-            for (runtime_icao, _local_date), payload in runtime_index.items()
-            if runtime_icao in runtime_aliases
-        ]
-        runtime_snapshot_days = len(runtime_items)
-        runtime_latest_snapshot_utc = max(
-            (
-                str((item.get("latest") or {}).get("timestamp_utc") or "")
-                for item in runtime_items
-                if isinstance(item.get("latest"), dict)
-            ),
-            default="",
-        )
+        if fast_artifact_refresh:
+            existing_row = existing_audit.get(icao, {})
+            runtime_snapshot_days = int(existing_row.get("runtime_snapshot_days") or 0)
+            runtime_latest_snapshot_utc = str(existing_row.get("runtime_latest_snapshot_utc") or "")
+        else:
+            runtime_items = [
+                payload
+                for (runtime_icao, _local_date), payload in runtime_index.items()
+                if runtime_icao in runtime_aliases
+            ]
+            runtime_snapshot_days = len(runtime_items)
+            runtime_latest_snapshot_utc = max(
+                (
+                    str((item.get("latest") or {}).get("timestamp_utc") or "")
+                    for item in runtime_items
+                    if isinstance(item.get("latest"), dict)
+                ),
+                default="",
+            )
         closeout_status = summarize_closeout_shadow_journal(icao)
         classification = classify_station(
             icao=icao,
@@ -446,8 +460,8 @@ def render_report(rows: Sequence[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def build_outputs() -> Dict[str, Path]:
-    rows = build_audit_rows()
+def build_outputs(*, fast_artifact_refresh: bool = False) -> Dict[str, Path]:
+    rows = build_audit_rows(fast_artifact_refresh=fast_artifact_refresh)
     write_csv(AUDIT_CSV_PATH, rows)
     AUDIT_REPORT_PATH.write_text(render_report(rows), encoding="utf-8")
     return {"csv": AUDIT_CSV_PATH, "report": AUDIT_REPORT_PATH}
@@ -456,12 +470,17 @@ def build_outputs() -> Dict[str, Path]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Audit city trading bases and alert gates.")
     parser.add_argument("--json", action="store_true", help="Print rows as JSON instead of writing summary lines.")
+    parser.add_argument(
+        "--fast-artifact-refresh",
+        action="store_true",
+        help="Refresh archive/config counts while reusing existing runtime snapshot counts.",
+    )
     args = parser.parse_args()
-    rows = build_audit_rows()
+    rows = build_audit_rows(fast_artifact_refresh=args.fast_artifact_refresh)
     if args.json:
         print(json.dumps(rows, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
-    outputs = build_outputs()
+    outputs = build_outputs(fast_artifact_refresh=args.fast_artifact_refresh)
     print(f"csv: {outputs['csv']}")
     print(f"report: {outputs['report']}")
     return 0

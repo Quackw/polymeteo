@@ -65,12 +65,14 @@ def test_focus_board_splits_printed_yes_and_pre_peak_no_lanes(tmp_path: Path) ->
         decision_rows=[
             {
                 "strategy": "printed_bucket_market_lag_v2",
-                "decision": "paper_rehearsal",
+                "decision": "shadow_only_strategy_policy",
+                "base_decision": "paper_rehearsal",
                 "icao": "KATL",
                 "side": "YES",
                 "bucket": 82,
                 "price": 0.225,
                 "decision_score": 45,
+                "operational_policy_reason": "shadow_only_strategy:printed_bucket_market_lag_v2",
             },
             {
                 "strategy": "pre_peak_stall_upper_NO",
@@ -86,7 +88,8 @@ def test_focus_board_splits_printed_yes_and_pre_peak_no_lanes(tmp_path: Path) ->
     printed = lane(payload, "printed_bucket_market_lag_v2")
     pre_peak = lane(payload, "pre_peak_stall_upper_NO")
     assert printed["side"] == "YES"
-    assert printed["lane_status"] == "paper_rehearsal_lane"
+    assert printed["lane_status"] == "shadow_only_review_lane"
+    assert printed["policy_overrides"] == {"shadow_only_strategy:printed_bucket_market_lag_v2": 1}
     assert "Exact bucket YES" in printed["what_we_buy"]
     assert pre_peak["side"] == "NO"
     assert pre_peak["lane_status"] == "watch_only_lane"
@@ -125,11 +128,13 @@ def test_focus_board_keeps_money_closed(tmp_path: Path) -> None:
         decision_rows=[
             {
                 "strategy": "printed_bucket_market_lag_v2",
-                "decision": "manual_micro_candidate",
+                "decision": "shadow_only_strategy_policy",
+                "base_decision": "manual_micro_candidate",
                 "icao": "RCSS",
                 "side": "YES",
                 "bucket": 31,
                 "decision_score": 95,
+                "operational_policy_reason": "shadow_only_strategy:printed_bucket_market_lag_v2",
             }
         ],
     )
@@ -137,4 +142,26 @@ def test_focus_board_keeps_money_closed(tmp_path: Path) -> None:
     printed = lane(payload, "printed_bucket_market_lag_v2")
     assert payload["money_allowed_by_this_report"] is False
     assert printed["money_allowed_by_this_report"] is False
-    assert payload["summary"]["manual_micro_candidate_total"] == 1
+    assert payload["summary"]["manual_micro_candidate_total"] == 0
+
+
+def test_focus_board_marks_quarantine_lane(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        decision_rows=[
+            {
+                "strategy": "pre_peak_stall_upper_NO",
+                "decision": "review_only_city_quarantine",
+                "base_decision": "manual_micro_candidate",
+                "icao": "HKO",
+                "side": "NO",
+                "bucket": 31,
+                "decision_score": 80,
+                "operational_policy_reason": "city_quarantine:HKO",
+            }
+        ],
+    )
+
+    pre_peak = lane(payload, "pre_peak_stall_upper_NO")
+    assert pre_peak["lane_status"] == "city_quarantine_review_lane"
+    assert pre_peak["policy_overrides"] == {"city_quarantine:HKO": 1}

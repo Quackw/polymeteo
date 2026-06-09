@@ -22,12 +22,21 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
+from project_thermal_core import infer_market_unit, market_bucket_for_c  # noqa: E402
+from scripts.thermal_core_closeout_monitor import load_source_closeout_audit_facts  # noqa: E402
+
+try:  # noqa: E402
+    from scripts.quant_memory_core import STATION_PROFILES  # type: ignore
+except Exception:  # pragma: no cover - truth audit must still run if memory registry is unavailable.
+    STATION_PROFILES = {}
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 BRAIN_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
 FEATURE_LOG_JSONL = data_file("weather_core_feature_log.jsonl")
 JOURNAL_JSONL = data_file("weather_brain_decision_journal.jsonl")
+PAPER_CLOSEOUT_JSON = ANALYSIS_DIR / "thermal_core_paper_order_closeout.json"
+SOURCE_CLOSEOUT_AUDIT_JSONL = data_file("source_closeout_audit.jsonl")
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_truth_audit.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_truth_audit.md"
@@ -135,9 +144,156 @@ def truth_lookup(feature_log_jsonl: Path) -> dict[tuple[str, str], dict[str, Any
                 "truth_bucket": truth_bucket,
                 "truth_status": row.get("truth_status") or row.get("temperature_truth_status"),
                 "truth_max_c": safe_float(row.get("truth_max_c") or row.get("day_max_c")),
+                "truth_source": "weather_core_feature_log",
                 "timestamp_utc": ts,
             }
     return out
+
+
+def closeout_truth_lookup(closeout_json: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    payload = read_json(closeout_json)
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows(payload):
+        status = str(row.get("status") or "")
+        if status not in {"win", "loss"}:
+            continue
+        icao = str(row.get("icao") or row.get("source_icao") or "").upper()
+        local_date = str(row.get("local_date") or row.get("target_local_date") or "")
+        truth_bucket = safe_bucket(row.get("actual_market_bucket"))
+        if truth_bucket is None:
+            truth_bucket = safe_bucket(row.get("actual_bucket") or row.get("truth_bucket"))
+        if not icao or not local_date or truth_bucket is None:
+            continue
+        key = (icao, local_date)
+        ts = str(row.get("timestamp_utc") or payload.get("generated_at_utc") or "")
+        old_ts = str(out.get(key, {}).get("timestamp_utc") or "")
+        if key not in out or ts >= old_ts:
+            out[key] = {
+                "icao": icao,
+                "local_date": local_date,
+                "truth_bucket": truth_bucket,
+                "truth_status": row.get("resolution_basis") or status,
+                "truth_max_c": safe_float(row.get("actual_max_c")),
+                "truth_source": "thermal_core_paper_order_closeout",
+                "official_settlement": bool(row.get("official_settlement")),
+                "timestamp_utc": ts,
+            }
+    return out
+
+
+def source_closeout_truth_lookup(source_closeout_jsonl: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for key, row in load_source_closeout_audit_facts(source_closeout_jsonl).items():
+        actual_max_c = safe_float(row.get("actual_max_c"))
+        if actual_max_c is None:
+            continue
+        out[key] = {
+            "icao": row.get("icao"),
+            "local_date": row.get("local_date"),
+            "truth_bucket": None,
+            "truth_status": "finalized_source_closeout",
+            "truth_max_c": actual_max_c,
+            "truth_source": "source_closeout_audit",
+            "official_settlement": False,
+            "timestamp_utc": row.get("timestamp_utc"),
+            "verification_quality_grade": row.get("verification_quality_grade"),
+        }
+    return out
+
+
+def station_daily_truth_lookup(station_profiles: Mapping[str, Any] | None = None) -> dict[tuple[str, str], dict[str, Any]]:
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    profiles = station_profiles if station_profiles is not None else STATION_PROFILES
+    for icao, profile in profiles.items():
+        station = str(getattr(profile, "station_id", icao) or icao).upper()
+        daily_path = getattr(profile, "daily_path", None)
+        date_column = str(getattr(profile, "daily_date_column", "local_date") or "local_date")
+        tmax_column = str(getattr(profile, "daily_tmax_column", "daily_max_c") or "daily_max_c")
+        if not isinstance(daily_path, Path) or not daily_path.exists():
+            continue
+        try:
+            handle = daily_path.open("r", encoding="utf-8", newline="")
+        except OSError:
+            continue
+        with handle:
+            reader = csv.DictReader(handle)
+            for row in reader:
+                local_date = str(row.get(date_column) or row.get("local_date") or "").strip()
+                actual_max_c = safe_float(row.get(tmax_column) or row.get("daily_max_c"))
+                if not station or not local_date or actual_max_c is None:
+                    continue
+                out[(station, local_date)] = {
+                    "icao": station,
+                    "local_date": local_date,
+                    "truth_bucket": None,
+                    "truth_status": "finalized_station_daily_max",
+                    "truth_max_c": actual_max_c,
+                    "truth_source": "station_daily_max_series",
+                    "official_settlement": False,
+                    "timestamp_utc": None,
+                    "city": row.get("city") or getattr(profile, "city", None),
+                    "observation_count": safe_bucket(row.get("observation_count")),
+                    "source": row.get("source"),
+                }
+    return out
+
+
+def combined_truth_lookup(
+    feature_log_jsonl: Path,
+    closeout_json: Path,
+    source_closeout_jsonl: Path = SOURCE_CLOSEOUT_AUDIT_JSONL,
+    station_profiles: Mapping[str, Any] | None = None,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    out = truth_lookup(feature_log_jsonl)
+    for key, fact in closeout_truth_lookup(closeout_json).items():
+        current = out.get(key)
+        current_source = str((current or {}).get("truth_source") or "")
+        current_status = str((current or {}).get("truth_status") or "")
+        current_is_open_proxy = current_source == "weather_core_feature_log" and current_status in {
+            "",
+            "proxy_only_open_day",
+            "current_temp_fallback",
+        }
+        if current is None or current_is_open_proxy:
+            out[key] = fact
+    for key, fact in source_closeout_truth_lookup(source_closeout_jsonl).items():
+        current = out.get(key)
+        current_source = str((current or {}).get("truth_source") or "")
+        current_status = str((current or {}).get("truth_status") or "")
+        current_is_missing = current is None
+        current_is_open_proxy = current_source == "weather_core_feature_log" and current_status in {
+            "",
+            "proxy_only_open_day",
+            "current_temp_fallback",
+        }
+        if current_is_missing or current_is_open_proxy:
+            out[key] = fact
+    for key, fact in station_daily_truth_lookup(station_profiles).items():
+        current = out.get(key)
+        current_source = str((current or {}).get("truth_source") or "")
+        current_status = str((current or {}).get("truth_status") or "")
+        current_is_missing = current is None
+        current_is_open_proxy = current_source == "weather_core_feature_log" and current_status in {
+            "",
+            "proxy_only_open_day",
+            "current_temp_fallback",
+        }
+        if current_is_missing or current_is_open_proxy:
+            out[key] = fact
+    return out
+
+
+def truth_for_row(row: Mapping[str, Any], truth: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if not truth:
+        return None
+    fact = dict(truth)
+    if safe_bucket(fact.get("truth_bucket")) is None:
+        truth_max_c = safe_float(fact.get("truth_max_c"))
+        unit = str(row.get("market_unit") or "").strip().upper()
+        if unit not in {"C", "F"}:
+            unit = infer_market_unit(row.get("icao"), row.get("primary_bucket"))
+        fact["truth_bucket"] = market_bucket_for_c(truth_max_c, unit) if truth_max_c is not None else None
+    return fact
 
 
 def snapshot_key(row: Mapping[str, Any], generated_at_utc: str) -> str:
@@ -230,13 +386,19 @@ def classify(row: Mapping[str, Any], truth: Mapping[str, Any] | None) -> tuple[s
     return "wrong_bucket", "primary bucket missed truth by more than one bucket", error
 
 
-def scored_rows(journal_jsonl: Path, feature_log_jsonl: Path) -> list[dict[str, Any]]:
-    truth = truth_lookup(feature_log_jsonl)
+def scored_rows(
+    journal_jsonl: Path,
+    feature_log_jsonl: Path,
+    closeout_json: Path = PAPER_CLOSEOUT_JSON,
+    source_closeout_jsonl: Path = SOURCE_CLOSEOUT_AUDIT_JSONL,
+    station_profiles: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    truth = combined_truth_lookup(feature_log_jsonl, closeout_json, source_closeout_jsonl, station_profiles)
     out: list[dict[str, Any]] = []
     for row in iter_jsonl(journal_jsonl):
         icao = str(row.get("icao") or "").upper()
         local_date = str(row.get("local_date") or "")
-        fact = truth.get((icao, local_date))
+        fact = truth_for_row(row, truth.get((icao, local_date)))
         audit_verdict, reason, error = classify(row, fact)
         scored = dict(row)
         scored.update(
@@ -244,6 +406,8 @@ def scored_rows(journal_jsonl: Path, feature_log_jsonl: Path) -> list[dict[str, 
                 "truth_bucket": (fact or {}).get("truth_bucket"),
                 "truth_status": (fact or {}).get("truth_status"),
                 "truth_max_c": (fact or {}).get("truth_max_c"),
+                "truth_source": (fact or {}).get("truth_source"),
+                "official_settlement": (fact or {}).get("official_settlement"),
                 "audit_verdict": audit_verdict,
                 "audit_reason": reason,
                 "bucket_error": error,
@@ -301,13 +465,16 @@ def build_payload(
     brain_json: Path = BRAIN_JSON,
     feature_log_jsonl: Path = FEATURE_LOG_JSONL,
     journal_jsonl: Path = JOURNAL_JSONL,
+    closeout_json: Path = PAPER_CLOSEOUT_JSON,
+    source_closeout_jsonl: Path = SOURCE_CLOSEOUT_AUDIT_JSONL,
+    station_profiles: Mapping[str, Any] | None = None,
     append_current: bool = True,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     brain_payload = read_json(brain_json)
     current = current_observations(brain_payload)
     appended = append_first_snapshots(journal_jsonl, current) if append_current else 0
-    scored = scored_rows(journal_jsonl, feature_log_jsonl)
+    scored = scored_rows(journal_jsonl, feature_log_jsonl, closeout_json, source_closeout_jsonl, station_profiles)
     by_verdict = Counter(str(row.get("audit_verdict")) for row in scored)
     claimed = [row for row in scored if row.get("audit_verdict") in {"exact_hit", "runner_up_hit", "neighbor_miss", "wrong_bucket"}]
     misses = [row for row in scored if row.get("audit_verdict") in {"neighbor_miss", "wrong_bucket"}]
@@ -327,6 +494,7 @@ def build_payload(
             "scored_snapshots": len(scored),
             "claimed_scored_snapshots": len(claimed),
             "by_audit_verdict": dict(by_verdict),
+            "by_truth_source": dict(Counter(str(row.get("truth_source") or "missing") for row in scored)),
             "usable_hit_rate": None
             if not claimed
             else round(
@@ -355,6 +523,9 @@ def build_payload(
             "brain_json": str(brain_json),
             "feature_log_jsonl": str(feature_log_jsonl),
             "journal_jsonl": str(journal_jsonl),
+            "closeout_json": str(closeout_json),
+            "source_closeout_jsonl": str(source_closeout_jsonl),
+            "station_daily_profiles": str(len(station_profiles if station_profiles is not None else STATION_PROFILES)),
         },
     }
 
@@ -411,6 +582,8 @@ CSV_FIELDS = [
     "primary_bucket",
     "runner_up_buckets",
     "truth_bucket",
+    "truth_source",
+    "official_settlement",
     "audit_verdict",
     "bucket_error",
     "confidence",

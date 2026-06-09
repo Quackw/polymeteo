@@ -160,3 +160,160 @@ def test_queue_marks_dead_when_price_never_moves(tmp_path: Path) -> None:
 
     assert payload["summary"]["died"] == 1
     assert payload["rows"][0]["outcome"] == "died"
+
+
+def test_queue_reuses_terminal_previous_scores(tmp_path: Path) -> None:
+    super_model = tmp_path / "super.json"
+    queue = tmp_path / "queue.jsonl"
+    history = tmp_path / "history"
+    previous = tmp_path / "previous.json"
+    write_json(super_model, {"generated_at_utc": "2026-06-02T09:00:00+00:00", "rows": []})
+    append_jsonl(
+        queue,
+        [
+            {
+                "evidence_id": "h-1",
+                "created_at_utc": "2026-06-01T08:00:00+00:00",
+                "icao": "RKSI",
+                "local_date": "2026-06-01",
+                "strategy": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket_c": 28,
+                "entry_price": 0.1,
+            },
+            {
+                "evidence_id": "p-1",
+                "created_at_utc": "2026-06-02T08:00:00+00:00",
+                "icao": "RJTT",
+                "local_date": "2026-06-02",
+                "strategy": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket_c": 29,
+                "entry_price": 0.1,
+            },
+        ],
+    )
+    write_json(
+        previous,
+        {
+            "rows": [
+                {
+                    "evidence_id": "h-1",
+                    "created_at_utc": "2026-06-01T08:00:00+00:00",
+                    "icao": "RKSI",
+                    "local_date": "2026-06-01",
+                    "strategy": "post_peak_upper_NO",
+                    "side": "NO",
+                    "bucket_c": 28,
+                    "entry_price": 0.1,
+                    "outcome": "helicopter",
+                    "future_quote_points": 4,
+                }
+            ]
+        },
+    )
+    append_jsonl(
+        history / "2026-06-02.jsonl",
+        [
+            {"observed_at_utc": "2026-06-02T08:05:00+00:00", "icao": "RJTT", "local_date": "2026-06-02", "side": "NO", "bucket_c": 29, "price": 0.11},
+            {"observed_at_utc": "2026-06-02T08:10:00+00:00", "icao": "RJTT", "local_date": "2026-06-02", "side": "NO", "bucket_c": 29, "price": 0.12},
+        ],
+    )
+
+    payload = build_payload(
+        super_model_json=super_model,
+        queue_jsonl=queue,
+        quote_history_dir=history,
+        previous_output_json=previous,
+        generated_at_utc="2026-06-02T09:00:00+00:00",
+    )
+
+    assert payload["summary"]["reused_previous_rows"] == 1
+    assert payload["summary"]["rescored_rows"] == 1
+    assert payload["summary"]["helicopters"] == 1
+
+
+def test_fast_mode_reuses_previous_rows_outside_recheck_limit(tmp_path: Path) -> None:
+    super_model = tmp_path / "super.json"
+    queue = tmp_path / "queue.jsonl"
+    history = tmp_path / "history"
+    previous = tmp_path / "previous.json"
+    write_json(super_model, {"generated_at_utc": "2026-06-02T09:00:00+00:00", "rows": []})
+    append_jsonl(
+        queue,
+        [
+            {
+                "evidence_id": "old-1",
+                "created_at_utc": "2026-06-01T08:00:00+00:00",
+                "icao": "RKSI",
+                "local_date": "2026-06-01",
+                "strategy": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket_c": 28,
+                "entry_price": 0.1,
+            },
+            {
+                "evidence_id": "new-1",
+                "created_at_utc": "2026-06-02T08:00:00+00:00",
+                "icao": "RJTT",
+                "local_date": "2026-06-02",
+                "strategy": "post_peak_upper_NO",
+                "side": "NO",
+                "bucket_c": 29,
+                "entry_price": 0.1,
+            },
+        ],
+    )
+    write_json(
+        previous,
+        {
+            "rows": [
+                {
+                    "evidence_id": "old-1",
+                    "created_at_utc": "2026-06-01T08:00:00+00:00",
+                    "icao": "RKSI",
+                    "local_date": "2026-06-01",
+                    "strategy": "post_peak_upper_NO",
+                    "side": "NO",
+                    "bucket_c": 28,
+                    "entry_price": 0.1,
+                    "outcome": "developing_or_partial",
+                    "future_quote_points": 3,
+                },
+                {
+                    "evidence_id": "new-1",
+                    "created_at_utc": "2026-06-02T08:00:00+00:00",
+                    "icao": "RJTT",
+                    "local_date": "2026-06-02",
+                    "strategy": "post_peak_upper_NO",
+                    "side": "NO",
+                    "bucket_c": 29,
+                    "entry_price": 0.1,
+                    "outcome": "developing_or_partial",
+                    "future_quote_points": 3,
+                },
+            ]
+        },
+    )
+    append_jsonl(
+        history / "2026-06-02.jsonl",
+        [
+            {"observed_at_utc": "2026-06-02T08:05:00+00:00", "icao": "RJTT", "local_date": "2026-06-02", "side": "NO", "bucket_c": 29, "price": 0.11},
+            {"observed_at_utc": "2026-06-02T08:10:00+00:00", "icao": "RJTT", "local_date": "2026-06-02", "side": "NO", "bucket_c": 29, "price": 0.12},
+        ],
+    )
+
+    payload = build_payload(
+        super_model_json=super_model,
+        queue_jsonl=queue,
+        quote_history_dir=history,
+        previous_output_json=previous,
+        generated_at_utc="2026-06-02T09:00:00+00:00",
+        fast_mode=True,
+        fast_recheck_limit=1,
+    )
+
+    assert payload["summary"]["fast_mode"] is True
+    assert payload["summary"]["reused_previous_rows"] == 1
+    assert payload["summary"]["rescored_rows"] == 1
+    assert payload["summary"]["fast_placeholder_rows"] == 0

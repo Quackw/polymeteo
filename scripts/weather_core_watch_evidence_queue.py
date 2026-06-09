@@ -11,6 +11,7 @@ Read-only: no orders, no live flags, no risk changes.
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import sys
@@ -36,6 +37,7 @@ HELICOPTER_PRICE = 0.80
 HELICOPTER_MOVE = 0.35
 DEAD_MAX_PRICE = 0.25
 MIN_FUTURE_POINTS = 2
+FAST_RECHECK_LIMIT = 120
 
 
 def now_utc() -> str:
@@ -283,20 +285,138 @@ def score_candidate(
     }
 
 
+def previous_scored_rows_by_key(previous_output_json: Path | None) -> dict[str, Mapping[str, Any]]:
+    if previous_output_json is None:
+        return {}
+    payload = read_json(previous_output_json)
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        key = logical_evidence_key(row)
+        if key:
+            out[key] = row
+    return out
+
+
+def generated_date(generated_at_utc: str) -> str:
+    parsed = parse_dt(generated_at_utc)
+    if parsed is None:
+        return ""
+    return parsed.date().isoformat()
+
+
+def reusable_previous_score(row: Mapping[str, Any], *, current_utc_date: str) -> bool:
+    outcome = str(row.get("outcome") or "")
+    if outcome == "helicopter":
+        return True
+    local_date = str(row.get("local_date") or "")
+    if outcome == "died" and local_date and current_utc_date and local_date < current_utc_date:
+        return True
+    return False
+
+
+def unresolved_previous_score(row: Mapping[str, Any]) -> bool:
+    return str(row.get("outcome") or "") in {"pending_quote_path", "developing_or_partial"}
+
+
+def row_created_sort_key(row: Mapping[str, Any]) -> tuple[str, float]:
+    return (
+        str(row.get("created_at_utc") or ""),
+        safe_float(row.get("edge")) or 0.0,
+    )
+
+
+def fast_score_keys(
+    queue_rows: list[Mapping[str, Any]],
+    *,
+    previous_by_key: Mapping[str, Mapping[str, Any]],
+    appended: list[Mapping[str, Any]],
+    current_utc_date: str,
+    fast_recheck_limit: int,
+) -> set[str]:
+    keys = {logical_evidence_key(row) for row in appended}
+    keys.discard("")
+    candidates: list[Mapping[str, Any]] = []
+    for row in queue_rows:
+        key = logical_evidence_key(row)
+        previous = previous_by_key.get(key)
+        local_date = str(row.get("local_date") or "")
+        if previous is None:
+            candidates.append(row)
+            continue
+        if unresolved_previous_score(previous) and (not local_date or not current_utc_date or local_date >= current_utc_date):
+            candidates.append(row)
+    for row in sorted(candidates, key=row_created_sort_key, reverse=True):
+        if len(keys) >= fast_recheck_limit:
+            break
+        key = logical_evidence_key(row)
+        if key:
+            keys.add(key)
+    return keys
+
+
+def pending_placeholder(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        **dict(row),
+        "future_quote_points": 0,
+        "entry_price_used": safe_float(row.get("entry_price")),
+        "max_future_price": None,
+        "min_future_price": None,
+        "last_future_price": None,
+        "move_from_entry_to_max": None,
+        "outcome": "pending_quote_path",
+        "fast_placeholder": True,
+    }
+
+
 def build_payload(
     *,
     super_model_json: Path = ANALYSIS_DIR / "polymeteo_super_model_edge_audit.json",
     queue_jsonl: Path = QUEUE_JSONL,
     quote_history_dir: Path = QUOTE_HISTORY_DIR,
+    previous_output_json: Path | None = None,
     generated_at_utc: str | None = None,
+    fast_mode: bool = False,
+    fast_recheck_limit: int = FAST_RECHECK_LIMIT,
 ) -> dict[str, Any]:
+    generated_at = generated_at_utc or now_utc()
     super_model = read_json(super_model_json)
     new_rows = extract_watch_candidates(super_model)
     appended = append_jsonl_unique(queue_jsonl, new_rows)
     raw_queue_rows = list(iter_jsonl(queue_jsonl))
     queue_rows = compact_queue_rows(raw_queue_rows)
-    quote_index = build_quote_history_index(queue_rows, quote_history_dir)
-    scored = [score_candidate(row, quote_index) for row in queue_rows]
+    previous_by_key = previous_scored_rows_by_key(previous_output_json)
+    current_utc_date = generated_date(generated_at)
+    score_keys = (
+        fast_score_keys(
+            queue_rows,
+            previous_by_key=previous_by_key,
+            appended=appended,
+            current_utc_date=current_utc_date,
+            fast_recheck_limit=fast_recheck_limit,
+        )
+        if fast_mode
+        else None
+    )
+    reused: list[Mapping[str, Any]] = []
+    placeholders: list[Mapping[str, Any]] = []
+    to_score: list[Mapping[str, Any]] = []
+    for row in queue_rows:
+        key = logical_evidence_key(row)
+        previous = previous_by_key.get(key)
+        if fast_mode and score_keys is not None and key not in score_keys:
+            if previous is not None:
+                reused.append(previous)
+            else:
+                placeholders.append(pending_placeholder(row))
+        elif previous is not None and reusable_previous_score(previous, current_utc_date=current_utc_date):
+            reused.append(previous)
+        else:
+            to_score.append(row)
+    quote_index = build_quote_history_index(to_score, quote_history_dir)
+    rescored = [score_candidate(row, quote_index) for row in to_score]
+    scored = [*reused, *placeholders, *rescored]
     by_outcome = Counter(str(row.get("outcome")) for row in scored)
     by_strategy = Counter(str(row.get("strategy")) for row in scored)
     by_icao_helicopter = Counter(str(row.get("icao")) for row in scored if row.get("outcome") == "helicopter")
@@ -312,7 +432,7 @@ def build_payload(
     )[:20]
     return {
         "schema_version": 1,
-        "generated_at_utc": generated_at_utc or now_utc(),
+        "generated_at_utc": generated_at,
         "mode": "weather_core_watch_evidence_queue",
         "read_only": True,
         "real_orders_sent": 0,
@@ -323,6 +443,11 @@ def build_payload(
             "deduped_queue_rows": len(queue_rows),
             "duplicate_rows_ignored": max(0, len(raw_queue_rows) - len(queue_rows)),
             "new_rows_appended": len(appended),
+            "reused_previous_rows": len(reused),
+            "fast_placeholder_rows": len(placeholders),
+            "rescored_rows": len(rescored),
+            "fast_mode": fast_mode,
+            "fast_recheck_limit": fast_recheck_limit if fast_mode else None,
             "by_outcome": dict(by_outcome),
             "by_strategy": dict(by_strategy),
             "helicopters": by_outcome.get("helicopter", 0),
@@ -399,8 +524,15 @@ def run_weather_core_watch_evidence_queue(
     quote_history_dir: Path = QUOTE_HISTORY_DIR,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
+    fast_mode: bool = False,
 ) -> dict[str, Any]:
-    payload = build_payload(super_model_json=super_model_json, queue_jsonl=queue_jsonl, quote_history_dir=quote_history_dir)
+    payload = build_payload(
+        super_model_json=super_model_json,
+        queue_jsonl=queue_jsonl,
+        quote_history_dir=quote_history_dir,
+        previous_output_json=output_json,
+        fast_mode=fast_mode,
+    )
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     output_md.write_text(render_markdown(payload), encoding="utf-8")
@@ -408,12 +540,16 @@ def run_weather_core_watch_evidence_queue(
 
 
 def main() -> None:
-    payload = run_weather_core_watch_evidence_queue()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fast", action="store_true", help="rescore only new/recent unresolved rows and reuse previous output")
+    args = parser.parse_args()
+    payload = run_weather_core_watch_evidence_queue(fast_mode=args.fast)
     s = payload["summary"]
     print(
         "weather_core_watch_evidence_queue "
         f"queue={s['queue_rows']} new={s['new_rows_appended']} "
-        f"helicopters={s['helicopters']} pending={s['pending_or_developing']}"
+        f"helicopters={s['helicopters']} pending={s['pending_or_developing']} "
+        f"fast={s['fast_mode']} rescored={s['rescored_rows']} reused={s['reused_previous_rows']}"
     )
 
 

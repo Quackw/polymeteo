@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import csv
+import tempfile
 from unittest import TestCase
+from unittest.mock import patch
 
+from scripts import audit_city_trade_bases as audit
 from scripts.audit_city_trade_bases import classify_station, source_url_matches_station, station_wu_location_matches
 
 
@@ -117,6 +121,73 @@ class CityTradeBaseAuditTests(TestCase):
 
         self.assertEqual(row["base_status"], "SHADOW_BASE_OK_FORWARD_REQUIRED")
         self.assertEqual(row["trade_use_now"], "do_not_trade_alerts_gated")
+
+    def test_fast_artifact_refresh_reuses_existing_runtime_counts(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = audit.Path(tmpdir)
+            analysis = root / "reports" / "analysis"
+            analysis.mkdir(parents=True)
+            runtime_path = root / "polymeteo_unified.py"
+            audit_csv = analysis / "city_trade_base_audit.csv"
+            runtime_path.write_text(
+                "STATIONS = {'KBKF': {'name': 'Denver', 'polymarket_city': 'denver', "
+                "'shadow_mode': True, "
+                "'source_url': 'https://www.wunderground.com/history/daily/us/co/aurora/KBKF', "
+                "'wu_location': 'KBKF:9:US'}}\n"
+                "TELEGRAM_ACTIVE_ICAOS = ()\n"
+                "TELEGRAM_ALERT_ICAOS = ()\n",
+                encoding="utf-8",
+            )
+            for name in [
+                "KBKF_hourly_archive.csv",
+                "KBKF_daily_max_series.csv",
+                "KBKF_forecast_error_memory.csv",
+            ]:
+                (analysis / name).write_text("date,value\n2026-06-01,1\n", encoding="utf-8")
+            with audit_csv.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=audit.CSV_FIELDS)
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "icao": "KBKF",
+                        "runtime_snapshot_days": "3",
+                        "runtime_latest_snapshot_utc": "2026-06-09T01:00:00Z",
+                    }
+                )
+
+            with (
+                patch.object(audit, "ANALYSIS_DIR", analysis),
+                patch.object(audit, "AUDIT_CSV_PATH", audit_csv),
+                patch.object(
+                    audit,
+                    "read_runtime_assignments",
+                    return_value={
+                        "STATIONS": {
+                            "KBKF": {
+                                "name": "Denver",
+                                "polymarket_city": "denver",
+                                "shadow_mode": True,
+                                "source_url": "https://www.wunderground.com/history/daily/us/co/aurora/KBKF",
+                                "wu_location": "KBKF:9:US",
+                            }
+                        },
+                        "TELEGRAM_ACTIVE_ICAOS": (),
+                        "TELEGRAM_ALERT_ICAOS": (),
+                    },
+                ),
+                patch.object(audit, "build_station_day_runtime_index") as build_index,
+            ):
+                build_index.side_effect = AssertionError("runtime scan should not run in fast refresh")
+                rows = audit.build_audit_rows(fast_artifact_refresh=True)
+
+            row = rows[0]
+            self.assertEqual(row["icao"], "KBKF")
+            self.assertEqual(row["hourly_rows"], 1)
+            self.assertEqual(row["daily_rows"], 1)
+            self.assertEqual(row["forecast_error_rows"], 1)
+            self.assertEqual(row["runtime_snapshot_days"], 3)
+            self.assertEqual(row["base_status"], "SHADOW_BASE_NEEDS_CLOSEOUT_PROOF")
+            self.assertNotIn("missing_hourly_archive", row["issues"])
 
     def test_nyc_wu_web_aligned_shadow_still_requires_forward_collection(self):
         row = classify_station(

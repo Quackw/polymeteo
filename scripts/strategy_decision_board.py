@@ -48,6 +48,8 @@ OUTPUT_CSV = ANALYSIS_DIR / "strategy_decision_board.csv"
 
 TARGET_STRATEGIES = {"printed_bucket_market_lag_v2", "pre_peak_stall_upper_NO"}
 AFTER_FACT_PRICE = 0.80
+CITY_LEVEL_QUARANTINE_ICAOS = {"EDDM", "HKO", "ZUUU"}
+SHADOW_ONLY_STRATEGIES = {"printed_bucket_market_lag_v2"}
 
 
 def now_utc() -> str:
@@ -261,6 +263,21 @@ def decision_for(
     return "blocked_by_strategy_rule", "playbook requires current signal, clean source, ladder/lift, and package alignment", blockers, 25
 
 
+def operational_policy_override(
+    *,
+    icao: str,
+    strategy: str,
+    decision: str,
+) -> tuple[str, str]:
+    if decision not in {"manual_micro_candidate", "paper_rehearsal", "watch_only"}:
+        return decision, ""
+    if icao in CITY_LEVEL_QUARANTINE_ICAOS:
+        return "review_only_city_quarantine", f"city_quarantine:{icao}"
+    if strategy in SHADOW_ONLY_STRATEGIES:
+        return "shadow_only_strategy_policy", f"shadow_only_strategy:{strategy}"
+    return decision, ""
+
+
 def build_row(
     key: tuple[str, str, str, float | None],
     *,
@@ -288,8 +305,10 @@ def build_row(
         heating_path=heating_path,
         tighten_rows=tighten_rows,
     )
+    final_decision, policy_reason = operational_policy_override(icao=icao, strategy=strategy, decision=decision)
     return {
-        "decision": decision,
+        "decision": final_decision,
+        "base_decision": decision,
         "decision_reason": reason,
         "decision_score": score,
         "icao": icao,
@@ -311,8 +330,9 @@ def build_row(
         "heating_path": (heating_path or {}).get("heating_path"),
         "early_signal_verdict": (heating_path or {}).get("early_signal_verdict"),
         "tightening_actions": [row.get("tightening_action") for row in tighten_rows],
+        "operational_policy_reason": policy_reason or None,
         "blockers": blockers,
-        "next_action": next_action_for(decision),
+        "next_action": next_action_for(final_decision),
         "money_allowed_by_this_report": False,
         "real_orders_sent": 0,
         "live_flags_changed": False,
@@ -322,6 +342,10 @@ def build_row(
 def next_action_for(decision: str) -> str:
     if decision == "manual_micro_candidate":
         return "prepare manual package review; no automatic order"
+    if decision == "review_only_city_quarantine":
+        return "keep city in quarantine; review evidence only and do not promote to money lane"
+    if decision == "shadow_only_strategy_policy":
+        return "keep strategy shadow-only; collect paper/closeout evidence without money promotion"
     if decision == "paper_rehearsal":
         return "simulate/paper and close out outcome"
     if decision == "lesson_only":
@@ -390,13 +414,15 @@ def build_payload(
 
     order = {
         "manual_micro_candidate": 0,
-        "paper_rehearsal": 1,
-        "watch_only": 2,
-        "lesson_only": 3,
-        "blocked_by_late_price": 4,
-        "blocked_by_source": 5,
-        "blocked_by_filter": 6,
-        "blocked_by_strategy_rule": 7,
+        "review_only_city_quarantine": 1,
+        "shadow_only_strategy_policy": 2,
+        "paper_rehearsal": 3,
+        "watch_only": 4,
+        "lesson_only": 5,
+        "blocked_by_late_price": 6,
+        "blocked_by_source": 7,
+        "blocked_by_filter": 8,
+        "blocked_by_strategy_rule": 9,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("decision")), 9), -safe_int(row.get("decision_score")), str(row.get("icao"))))
     by_decision = Counter(str(row.get("decision")) for row in out_rows)
@@ -412,18 +438,25 @@ def build_payload(
             "rows": len(out_rows),
             "by_decision": dict(by_decision),
             "manual_micro_candidate": by_decision.get("manual_micro_candidate", 0),
+            "review_only_city_quarantine": by_decision.get("review_only_city_quarantine", 0),
+            "shadow_only_strategy_policy": by_decision.get("shadow_only_strategy_policy", 0),
             "paper_rehearsal": by_decision.get("paper_rehearsal", 0),
             "lesson_only": by_decision.get("lesson_only", 0),
             "watch_only": by_decision.get("watch_only", 0),
             "blocked": sum(count for key, count in by_decision.items() if key.startswith("blocked_")),
+            "policy_overrides": dict(
+                Counter(str(row.get("operational_policy_reason")) for row in out_rows if row.get("operational_policy_reason"))
+            ),
             "top_actions": [
                 {
                     "decision": row.get("decision"),
+                    "base_decision": row.get("base_decision"),
                     "icao": row.get("icao"),
                     "strategy": row.get("strategy"),
                     "side": row.get("side"),
                     "bucket": row.get("bucket"),
                     "price": row.get("price"),
+                    "operational_policy_reason": row.get("operational_policy_reason"),
                     "next_action": row.get("next_action"),
                 }
                 for row in out_rows[:10]
@@ -456,6 +489,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Rows: **{summary.get('rows')}**",
         f"- Decisions: `{summary.get('by_decision')}`",
         f"- Manual micro candidates: **{summary.get('manual_micro_candidate')}**",
+        f"- Shadow/review-only policy rows: **{summary.get('shadow_only_strategy_policy', 0) + summary.get('review_only_city_quarantine', 0)}**",
         "",
         "| Decision | ICAO | City | Strategy | Side | Bucket | Price | Score | Next action |",
         "|---|---|---|---|---:|---:|---:|---:|---|",
@@ -481,6 +515,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
 
 CSV_FIELDS = [
     "decision",
+    "base_decision",
     "decision_reason",
     "decision_score",
     "icao",
@@ -500,6 +535,7 @@ CSV_FIELDS = [
     "thermal_class",
     "heating_path",
     "early_signal_verdict",
+    "operational_policy_reason",
     "next_action",
     "blockers",
     "money_allowed_by_this_report",

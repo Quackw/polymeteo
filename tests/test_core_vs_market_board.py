@@ -133,6 +133,30 @@ def test_core_vs_market_reports_missing_quote(tmp_path: Path) -> None:
     assert {row["market_verdict"] for row in payload["rows"]} == {"missing_market_quote"}
 
 
+def test_core_vs_market_marks_quote_cache_date_gap_separately(tmp_path: Path) -> None:
+    core = tmp_path / "core.json"
+    quote = tmp_path / "quote.json"
+    write_json(core, {"rows": [core_row(local_date="2026-06-09", best_bucket=22, next_bucket=None, probabilities={"22": 0.4})]})
+    write_json(
+        quote,
+        {
+            "rows": [
+                quote_row("YES", 0.25, local_date="2026-06-08", bucket_c=22, bucket_label="22"),
+                quote_row("NO", 0.75, local_date="2026-06-08", bucket_c=22, bucket_label="22"),
+            ]
+        },
+    )
+
+    payload = cvm.build_payload(bucket_probability_json=core, quote_cache_json=quote)
+
+    row = payload["rows"][0]
+    assert row["market_verdict"] == "market_quote_date_gap"
+    assert row["quote_cache_latest_date"] == "2026-06-08"
+    assert row["quote_date_status"] == "quote_cache_behind_core_day"
+    assert payload["summary"]["quote_date_gap_rows"] == 1
+    assert payload["summary"]["missing_quote_rows"] == 0
+
+
 def test_core_vs_market_matches_upper_range_bucket(tmp_path: Path) -> None:
     core = tmp_path / "core.json"
     quote = tmp_path / "quote.json"

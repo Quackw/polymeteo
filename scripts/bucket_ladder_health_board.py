@@ -162,6 +162,7 @@ def row_action(
     quote_status: str,
     evidence_status: str,
     source_action_name: str,
+    source_status: str,
     heating_path: str,
     missing_quote_buckets: list[int],
     critical_missing_quote_buckets: list[int],
@@ -188,6 +189,12 @@ def row_action(
             "repair_quote_coverage",
             f"missing market quotes for core buckets {missing_quote_buckets}",
         )
+    if quote_status == "quote_date_gap":
+        return (
+            "P1",
+            "refresh_current_market_quotes",
+            "quote cache is fresh but still points to an older market date; wait for or refresh current-day market quotes",
+        )
     if quote_status == "quote_partial":
         if not critical_missing_quote_buckets:
             return (
@@ -201,6 +208,12 @@ def row_action(
             f"partial market quotes; missing critical core buckets {critical_missing_quote_buckets}",
         )
     if quote_status == "quote_unknown" and surface_status == "surface_ok":
+        if source_status == "source_late_context" or heating_path == "peak_locked":
+            return (
+                "P2",
+                "verify_quote_coverage",
+                "probability surface exists, but late-context quote bridge can wait for the next active window",
+            )
         return (
             "P1",
             "verify_quote_coverage",
@@ -211,6 +224,12 @@ def row_action(
         "collect_source_evidence",
         "run_clearance_review",
     }:
+        if source_action_name == "collect_clean_samples" and surface_status == "surface_ok" and quote_status == "quote_ok":
+            return (
+                "P2",
+                "watch_ok",
+                "bucket surface and quote bridge are usable; sampling continues, but this is no longer an active visibility tail",
+            )
         if heating_path == "peak_locked":
             return "P2", source_action_name, "source quality evidence remains useful, but peak-locked context no longer blocks current brain vision"
         return "P1", source_action_name, "source layer is the limiting gate for brain-quality visibility"
@@ -261,6 +280,8 @@ def build_payload(
 
     quote_present: dict[tuple[str, str], set[int]] = defaultdict(set)
     quote_missing: dict[tuple[str, str], set[int]] = defaultdict(set)
+    quote_date_gap: dict[tuple[str, str], set[int]] = defaultdict(set)
+    quote_cache_latest_dates: dict[tuple[str, str], str] = {}
     cvm_verdicts: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     for row in cvm_rows:
         key = city_key(row)
@@ -269,8 +290,13 @@ def build_payload(
             continue
         verdict = str(row.get("market_verdict") or "")
         cvm_verdicts[key][verdict] += 1
+        latest_quote_date = str(row.get("quote_cache_latest_date") or "")
+        if latest_quote_date:
+            quote_cache_latest_dates[key] = max(quote_cache_latest_dates.get(key, ""), latest_quote_date)
         if verdict in {"missing_market_quote", "missing_market_price"}:
             quote_missing[key].add(bucket)
+        elif verdict == "market_quote_date_gap":
+            quote_date_gap[key].add(bucket)
         elif row.get("market_yes_price") is not None or row.get("market_no_price") is not None:
             quote_present[key].add(bucket)
 
@@ -284,7 +310,7 @@ def build_payload(
         str(row.get("icao") or "").upper(): row for row in source_rows if str(row.get("icao") or "")
     }
 
-    all_keys = set(surface) | set(quote_present) | set(quote_missing) | set(market_gaps)
+    all_keys = set(surface) | set(quote_present) | set(quote_missing) | set(quote_date_gap) | set(market_gaps)
     icaos_with_dated_rows = {key[0] for key in all_keys}
     for row in source_rows:
         icao = str(row.get("icao") or "").upper()
@@ -308,7 +334,8 @@ def build_payload(
         probability_buckets = list(surface_info.get("probability_buckets") or [])
         missing_buckets = sorted(quote_missing.get(key, set()))
         present_buckets = sorted(quote_present.get(key, set()))
-        if probability_buckets and (present_buckets or missing_buckets):
+        date_gap_buckets = sorted(quote_date_gap.get(key, set()))
+        if probability_buckets and (present_buckets or missing_buckets) and not date_gap_buckets:
             expected_missing = sorted(set(probability_buckets) - set(present_buckets) - set(missing_buckets))
             missing_buckets = sorted(set(missing_buckets) | set(expected_missing))
         gap_buckets = sorted(
@@ -332,7 +359,9 @@ def build_payload(
         else:
             surface_status = "surface_ok"
 
-        if missing_buckets and present_buckets:
+        if date_gap_buckets and not present_buckets and not missing_buckets:
+            quote_status = "quote_date_gap"
+        elif missing_buckets and present_buckets:
             quote_status = "quote_partial"
         elif missing_buckets:
             quote_status = "quote_missing"
@@ -351,12 +380,16 @@ def build_payload(
             quote_status=quote_status,
             evidence_status=evidence_status,
             source_action_name=source_action_name,
+            source_status=source_status,
             heating_path=str(surface_info.get("heating_path") or ""),
             missing_quote_buckets=missing_buckets,
             critical_missing_quote_buckets=critical_missing,
             market_gap_buckets=gap_buckets,
             current_date=is_current_gap,
         )
+        display_source_status = source_status
+        if action == "watch_ok" and source_status == "source_clean_sample_collection":
+            display_source_status = "source_ok"
         health = "healthy" if action == "watch_ok" else action
         out_rows.append(
             {
@@ -367,8 +400,10 @@ def build_payload(
                 "market_unit": surface_info.get("market_unit"),
                 "surface_status": surface_status,
                 "quote_status": quote_status,
+                "quote_date_gap_buckets": date_gap_buckets,
+                "quote_cache_latest_date": quote_cache_latest_dates.get(key),
                 "evidence_status": evidence_status,
-                "source_status": source_status,
+                "source_status": display_source_status,
                 "ladder_health": health,
                 "action": action,
                 "detail": detail,
@@ -397,6 +432,7 @@ def build_payload(
     by_quote = Counter(str(row.get("quote_status")) for row in out_rows)
     by_evidence = Counter(str(row.get("evidence_status")) for row in out_rows)
     by_source = Counter(str(row.get("source_status")) for row in out_rows)
+    active_rows = [row for row in out_rows if row.get("priority") in {"P0", "P1"}]
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -417,8 +453,8 @@ def build_payload(
             "noncritical_quote_cleanup_icaos": sorted({row["icao"] for row in out_rows if row.get("action") == "verify_noncritical_quote_coverage"}),
             "market_gap_repair_icaos": sorted({row["icao"] for row in out_rows if row.get("action") == "repair_market_bucket_coverage"}),
             "historical_market_gap_lesson_icaos": sorted({row["icao"] for row in out_rows if row.get("action") == "backfill_market_bucket_coverage_lesson"}),
-            "source_runtime_repair_icaos": sorted({row["icao"] for row in out_rows if row.get("source_status") == "source_runtime_repair"}),
-            "clean_sample_icaos": sorted({row["icao"] for row in out_rows if row.get("source_status") == "source_clean_sample_collection"}),
+            "source_runtime_repair_icaos": sorted({row["icao"] for row in active_rows if row.get("source_status") == "source_runtime_repair"}),
+            "clean_sample_icaos": sorted({row["icao"] for row in active_rows if row.get("source_status") == "source_clean_sample_collection"}),
             "top_actions": [
                 {
                     "priority": row.get("priority"),
