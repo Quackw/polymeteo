@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Polymeteo VPS Health Board every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+Unit=polymeteo-vps-health.service
+
+[Install]
+WantedBy=timers.target

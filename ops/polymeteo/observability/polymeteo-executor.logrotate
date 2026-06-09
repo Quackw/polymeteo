@@ -1,0 +1,11 @@
+/opt/polymeteo_executor/logs/*.log /opt/polymeteo_executor/logs/*.jsonl {
+    daily
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    maxsize 100M
+    create 0640 root root
+}
