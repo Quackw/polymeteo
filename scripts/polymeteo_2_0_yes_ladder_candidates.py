@@ -36,6 +36,7 @@ STRATEGY_NAME = "YES LR"
 YES_ACTIONS = {"YES_ladder_hot", "YES_next_bucket_breakout", "YES_value_watch"}
 BREAKOUT_ACTIONS = {"YES_ladder_hot", "YES_next_bucket_breakout"}
 PEAK_RISK_STATES = {"PEAK_LOCKED", "STALLING", "PAST_PEAK"}
+STRONG_MARKET_LEADER_FLAG = "against_strong_market_leader"
 MAJOR_BLOCK_FLAGS = {
     "contract_below_observed_max",
     "lte_breached_by_observed_max",
@@ -112,6 +113,37 @@ def bucket(value: Any) -> Optional[int]:
     return int(round(parsed))
 
 
+def bucket_touched(row: Mapping[str, Any]) -> bool:
+    current_bucket = bucket(row.get("bucket_c"))
+    observed_max = safe_float(row.get("observed_max_c"))
+    if current_bucket is None or observed_max is None:
+        return False
+    return int(round(observed_max)) == current_bucket and observed_max >= current_bucket - 0.05
+
+
+def strong_market_leader_override(row: Mapping[str, Any], *, row_flags: set[str]) -> bool:
+    if STRONG_MARKET_LEADER_FLAG not in row_flags:
+        return True
+    action = str(row.get("v2_action") or "")
+    market_price = probability(row.get("market_probability"))
+    model_prob = probability(row.get("model_probability"))
+    forecast_tmax = safe_float(row.get("forecast_tmax_c"))
+    mean_true_tmax = safe_float(row.get("mean_true_tmax_c"))
+    target_bucket = bucket(row.get("bucket_c"))
+
+    if action != "YES_ladder_hot" or not bucket_touched(row):
+        return False
+    if target_bucket is None or market_price is None or model_prob is None:
+        return False
+    if market_price > 0.35 or model_prob < 0.74:
+        return False
+    if forecast_tmax is not None and forecast_tmax > target_bucket + 0.4:
+        return False
+    if mean_true_tmax is not None and mean_true_tmax > target_bucket + 0.4:
+        return False
+    return True
+
+
 def flags_from(row: Mapping[str, Any]) -> tuple[str, ...]:
     raw = row.get("flags") or row.get("warning_flags") or row.get("risk_flags") or []
     if isinstance(raw, str):
@@ -145,6 +177,8 @@ def blockers_for(row: Mapping[str, Any], *, reference_date: str) -> list[str]:
 
     if row_flags & MAJOR_BLOCK_FLAGS:
         blockers.append("major_source_or_bucket_block")
+    if not strong_market_leader_override(row, row_flags=row_flags):
+        blockers.append("strong_market_leader_not_overridden")
     if action == "YES_value_watch":
         blockers.append("value_watch_not_breakout")
     if market_price is None:

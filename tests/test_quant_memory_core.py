@@ -6,6 +6,14 @@ from pathlib import Path
 import scripts.quant_memory_core as qmc
 
 
+def test_qingdao_profile_is_available_for_simulation():
+    profile = qmc.STATION_PROFILES["ZSQD"]
+
+    assert profile.city == "Qingdao"
+    assert profile.hourly_path.name == "ZSQD_hourly_archive.csv"
+    assert profile.daily_path.name == "ZSQD_daily_max_series.csv"
+
+
 class QuantMemoryRegimeFilterTests(unittest.TestCase):
     def _install_profile(self, root: Path):
         hourly = root / "hourly.csv"

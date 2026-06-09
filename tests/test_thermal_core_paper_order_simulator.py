@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from scripts import thermal_core_paper_order_simulator as simulator
 from scripts.thermal_core_paper_order_simulator import (
     build_payload,
     persist_payload,
@@ -358,11 +359,15 @@ def test_simulator_records_yes_ladder_hot_shadow_probe(tmp_path: Path) -> None:
         generated_at_utc="2026-05-24T12:00:00+00:00",
     )
 
-    assert payload["summary"]["simulated_orders_new"] == 1
-    order = payload["simulated_orders"][0]
-    assert order["paper_trade_mode"] == "yes_ladder_hot_repricing_shadow_probe"
-    assert order["would_place_live_if_enabled"] is False
-    assert order["promotion_required_before_live"] is True
+    assert payload["summary"]["simulated_orders_new"] == 0
+    assert payload["summary"]["cut_policy_blocked_rows"] == 1
+    assert payload["summary"]["cut_policy_blocked_by_reason"] == {
+        "global_strategy_family_cut:yes_ladder_hot": 1
+    }
+    row = payload["all_current_rows"][0]
+    assert row["simulation_cut_policy_blocked"] is True
+    assert row["simulation_cut_policy_reason"] == "global_strategy_family_cut:yes_ladder_hot"
+    assert row["would_place_live_if_enabled"] is False
 
 
 def test_simulator_records_printed_bucket_market_lag_shadow_probe(tmp_path: Path) -> None:
@@ -401,8 +406,124 @@ def test_simulator_records_printed_bucket_market_lag_shadow_probe(tmp_path: Path
         generated_at_utc="2026-05-24T12:00:00+00:00",
     )
 
-    assert payload["summary"]["simulated_orders_new"] == 1
-    order = payload["simulated_orders"][0]
-    assert order["paper_trade_mode"] == "printed_bucket_market_lag_repricing_shadow_probe"
-    assert order["would_place_live_if_enabled"] is False
-    assert order["promotion_required_before_live"] is True
+    assert payload["summary"]["simulated_orders_new"] == 0
+    assert payload["summary"]["cut_policy_blocked_rows"] == 1
+    assert payload["summary"]["cut_policy_blocked_by_reason"] == {
+        "global_strategy_family_cut:printed_bucket_market_lag": 1
+    }
+    row = payload["all_current_rows"][0]
+    assert row["simulation_cut_policy_blocked"] is True
+    assert row["simulation_cut_policy_reason"] == "global_strategy_family_cut:printed_bucket_market_lag"
+    assert row["would_place_live_if_enabled"] is False
+
+
+def test_simulator_blocks_city_quarantined_rows_before_pair_rules(tmp_path: Path) -> None:
+    corridor = tmp_path / "corridor.json"
+    corridor.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "actual_market_bucket": 29,
+                        "bucket_c": 29,
+                        "city": "Hong Kong",
+                        "fresh_yes_price": 0.18,
+                        "icao": "HKO",
+                        "local_date": "2026-05-24",
+                        "market_unit": "C",
+                        "side": "YES",
+                        "thermal_core_corridor_decision": "pass_shadow_corridor",
+                        "thermal_core_corridor_permission": "shadow_repricing_exit_candidate",
+                        "thermal_core_corridor_price": 0.18,
+                        "thermal_core_corridor_reason": "confirmed lag shadow",
+                        "thermal_core_corridor_score": 88,
+                        "thermal_core_label": "confirmed_bucket_lag",
+                        "yes_token_id": "confirmed-token",
+                    },
+                    {
+                        "actual_market_bucket": 21,
+                        "bucket_c": 23,
+                        "city": "Munich",
+                        "fresh_no_price": 0.22,
+                        "icao": "EDDM",
+                        "local_date": "2026-05-24",
+                        "market_unit": "C",
+                        "side": "NO",
+                        "thermal_core_corridor_decision": "pass_shadow_corridor",
+                        "thermal_core_corridor_permission": "shadow_pre_peak_stall",
+                        "thermal_core_corridor_price": 0.22,
+                        "thermal_core_corridor_reason": "pre-peak stall shadow",
+                        "thermal_core_corridor_score": 71,
+                        "thermal_core_label": "pre_peak_stall_upper_NO",
+                        "no_token_id": "prepeak-token",
+                    },
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        input_json=corridor,
+        source_audit_json=tmp_path / "missing_source_audit.json",
+        generated_at_utc="2026-05-24T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["simulated_orders_new"] == 0
+    assert payload["summary"]["cut_policy_blocked_rows"] == 2
+    assert payload["summary"]["cut_policy_blocked_by_reason"] == {
+        "city_quarantine:EDDM": 1,
+        "city_quarantine:HKO": 1,
+    }
+    reasons = {row["simulation_cut_policy_reason"] for row in payload["all_current_rows"]}
+    assert reasons == {
+        "city_quarantine:EDDM",
+        "city_quarantine:HKO",
+    }
+
+
+def test_simulator_keeps_pair_blacklist_for_non_quarantine_city(tmp_path: Path) -> None:
+    corridor = tmp_path / "corridor.json"
+    corridor.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "actual_market_bucket": 20,
+                        "bucket_c": 20,
+                        "city": "Seoul",
+                        "fresh_yes_price": 0.18,
+                        "icao": "RKSI",
+                        "local_date": "2026-05-24",
+                        "market_unit": "C",
+                        "side": "YES",
+                        "thermal_core_corridor_decision": "pass_shadow_corridor",
+                        "thermal_core_corridor_permission": "shadow_repricing_exit_candidate",
+                        "thermal_core_corridor_price": 0.18,
+                        "thermal_core_corridor_reason": "confirmed lag shadow",
+                        "thermal_core_corridor_score": 88,
+                        "thermal_core_label": "confirmed_bucket_lag",
+                        "yes_token_id": "confirmed-token",
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    original = set(simulator.PAIR_LEVEL_STRATEGY_BLACKLIST)
+    simulator.PAIR_LEVEL_STRATEGY_BLACKLIST = set(original) | {("confirmed_bucket_lag", "RKSI")}
+    try:
+        payload = build_payload(
+            input_json=corridor,
+            source_audit_json=tmp_path / "missing_source_audit.json",
+            generated_at_utc="2026-05-24T12:00:00+00:00",
+        )
+    finally:
+        simulator.PAIR_LEVEL_STRATEGY_BLACKLIST = original
+
+    assert payload["summary"]["cut_policy_blocked_by_reason"] == {
+        "pair_blacklist:confirmed_bucket_lag:RKSI": 1
+    }

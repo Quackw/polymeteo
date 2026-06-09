@@ -38,6 +38,7 @@ DEFAULT_ACTIVE_CITY_SLUGS = {
     "KORD": "chicago",
     "KMIA": "miami",
     "ZUUU": "chengdu",
+    "ZSQD": "qingdao",
     "RCSS": "taipei",
 }
 DEFAULT_PRICE_CEILING = 0.80

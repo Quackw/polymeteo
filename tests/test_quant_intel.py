@@ -148,6 +148,16 @@ def test_rjtt_is_night_early_morning_when_utc_is_2200():
     assert classify_phase(local_dt) == "Night/Early Morning"
 
 
+def test_qingdao_is_tracked_as_asia_market():
+    from scripts.quant_intel.liquidity_profiler import CITY_SLUGS
+
+    group, offset = group_for_icao("ZSQD")
+
+    assert CITY_SLUGS["ZSQD"] == "qingdao"
+    assert group == "ASIAN_MORNING"
+    assert offset == 6
+
+
 def test_current_open_market_can_prioritize_station_local_date():
     seen = []
 

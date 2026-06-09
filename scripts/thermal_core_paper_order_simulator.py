@@ -44,6 +44,22 @@ ENTRY_PRICE_BAND = 0.025
 RECURRING_PAPER_SNAPSHOT_LABELS = {
     "pre_peak_stall_upper_NO",
 }
+GLOBAL_STRATEGY_FAMILY_CUTS = {
+    "yes_ladder_hot",
+    "printed_bucket_market_lag",
+}
+CITY_LEVEL_QUARANTINE_ICAOS = {
+    "EDDM",
+    "HKO",
+    "ZUUU",
+}
+PAIR_LEVEL_STRATEGY_BLACKLIST = {
+    ("confirmed_bucket_lag", "HKO"),
+    ("confirmed_bucket_lag", "ZUUU"),
+    ("pre_peak_stall_upper_NO", "EDDM"),
+    ("pre_peak_stall_upper_NO", "NZWN"),
+    ("pre_peak_stall_upper_NO", "LTAC"),
+}
 HYPOTHETICAL_SHADOW_PRICE_CAPS = {
     "pre_peak_stall_upper_NO": 0.75,
     "confirmed_bucket_lag": 0.40,
@@ -238,6 +254,20 @@ def simulated_order_key(row: Mapping[str, Any], *, generated_at_utc: str, price:
     return "|".join([base_key, f"slot={slot}", f"price_band={band:.2f}"]), metadata
 
 
+def cut_policy_block_reason(row: Mapping[str, Any]) -> Optional[str]:
+    label = str(row.get("thermal_core_label") or "")
+    icao = str(row.get("icao") or "").strip().upper()
+    if not label or not icao:
+        return None
+    if label in GLOBAL_STRATEGY_FAMILY_CUTS:
+        return f"global_strategy_family_cut:{label}"
+    if icao in CITY_LEVEL_QUARANTINE_ICAOS:
+        return f"city_quarantine:{icao}"
+    if (label, icao) in PAIR_LEVEL_STRATEGY_BLACKLIST:
+        return f"pair_blacklist:{label}:{icao}"
+    return None
+
+
 def exact_rule_match(row: Mapping[str, Any], rule: Mapping[str, Any]) -> bool:
     decision = str(row.get("thermal_core_corridor_decision") or "")
     permission = str(row.get("thermal_core_corridor_permission") or "")
@@ -311,6 +341,8 @@ def simulated_order_from_row(
     stake_usd: float = DEFAULT_STAKE_USD,
 ) -> Optional[Dict[str, Any]]:
     label = str(row.get("thermal_core_label") or "")
+    if cut_policy_block_reason(row):
+        return None
     rule = PAPER_ORDER_RULES.get(label)
     if not rule:
         return None
@@ -380,11 +412,14 @@ def journal_row_from_corridor(row: Mapping[str, Any], *, generated_at_utc: str) 
     permission = str(row.get("thermal_core_corridor_permission") or "unknown")
     label = str(row.get("thermal_core_label") or "")
     rule = PAPER_ORDER_RULES.get(label) or {}
+    policy_block_reason = cut_policy_block_reason(row)
     would_place_live = (
         decision in {str(item) for item in rule.get("decisions", set())}
         and permission in {str(item) for item in rule.get("permissions", set())}
         and bool(rule.get("would_place_live_if_enabled"))
     )
+    if policy_block_reason:
+        would_place_live = False
     return {
         "schema_version": 1,
         "timestamp_utc": generated_at_utc,
@@ -395,6 +430,8 @@ def journal_row_from_corridor(row: Mapping[str, Any], *, generated_at_utc: str) 
         "would_place_live_if_enabled": would_place_live,
         "paper_trade_mode": rule.get("paper_trade_mode"),
         "promotion_required_before_live": bool(rule.get("promotion_required_before_live", False)),
+        "simulation_cut_policy_blocked": bool(policy_block_reason),
+        "simulation_cut_policy_reason": policy_block_reason,
         "decision": decision,
         "permission": permission,
         "side": normalize_side(row.get("side")),
@@ -532,7 +569,11 @@ def build_payload(
 
     simulated_orders: list[Dict[str, Any]] = []
     duplicate_orders: list[Dict[str, Any]] = []
+    cut_policy_blocked = Counter()
     for row in rows:
+        block_reason = cut_policy_block_reason(row)
+        if block_reason:
+            cut_policy_blocked[block_reason] += 1
         order = simulated_order_from_row(row, generated_at_utc=generated, stake_usd=stake_usd)
         if not order:
             continue
@@ -562,6 +603,8 @@ def build_payload(
         "journal_rows_appended": len(journal_rows),
         "simulated_orders_new": len(simulated_orders),
         "simulated_orders_duplicate": len(duplicate_orders),
+        "cut_policy_blocked_rows": int(sum(cut_policy_blocked.values())),
+        "cut_policy_blocked_by_reason": dict(cut_policy_blocked),
         "would_place_live_if_enabled": sum(1 for row in all_journal_rows if row.get("would_place_live_if_enabled")),
         "promotion_required_before_live": sum(1 for row in simulated_orders if row.get("promotion_required_before_live")),
         "cities_with_new_simulated_orders": len(cities_with_live),
@@ -586,6 +629,12 @@ def build_payload(
             "stake_usd": stake_usd,
             "min_shares": MIN_SHARES,
             "journal_min_interval_min": journal_min_interval_min,
+            "global_strategy_family_cuts": sorted(GLOBAL_STRATEGY_FAMILY_CUTS),
+            "city_level_quarantine_icaos": sorted(CITY_LEVEL_QUARANTINE_ICAOS),
+            "pair_level_strategy_blacklist": [
+                {"strategy": strategy, "icao": icao}
+                for strategy, icao in sorted(PAIR_LEVEL_STRATEGY_BLACKLIST)
+            ],
         },
         "summary": summary,
         "simulated_orders": simulated_orders,

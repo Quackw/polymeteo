@@ -50,6 +50,17 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
     assert "run_py scripts/thermal_core_candidate_generator.py" in text
 
 
+def test_live_micro_runner_builds_market_bridge_before_brain_ladder() -> None:
+    text = runner_text()
+
+    core_vs_market = text.index("run_py scripts/core_vs_market_board.py")
+    ladder = text.index("run_py scripts/bucket_ladder_health_board.py")
+    brain = text.index("run_py scripts/weather_brain_decision_board.py")
+    gap = text.index("run_py scripts/weather_brain_gap_repair_board.py")
+
+    assert core_vs_market < ladder < brain < gap
+
+
 def test_live_micro_runner_skips_heavy_candidate_generator_by_default() -> None:
     text = runner_text()
 

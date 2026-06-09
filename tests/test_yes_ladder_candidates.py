@@ -145,3 +145,51 @@ def test_yes_ladder_candidates_blocks_source_conflict(tmp_path: Path) -> None:
     assert payload["rows"][0]["operator_bucket"] == "YES_BLOCKED"
     assert "major_source_or_bucket_block" in payload["rows"][0]["blockers"]
     assert not history.exists()
+
+
+def test_yes_ladder_candidates_block_strong_market_leader_without_direct_override(tmp_path: Path) -> None:
+    source = tmp_path / "weatherbot_shadow.json"
+    output_json = tmp_path / "yes.json"
+    output_md = tmp_path / "yes.md"
+    radar_json = tmp_path / "yes_lr.json"
+    radar_md = tmp_path / "yes_lr.md"
+    history = tmp_path / "history.jsonl"
+    write_source(
+        source,
+        [
+            {
+                "v2_action": "YES_next_bucket_breakout",
+                "side": "YES",
+                "icao": "EDGE",
+                "city": "Edge City",
+                "local_date": "2026-05-13",
+                "bucket_c": 22,
+                "model_probability": 0.58,
+                "market_probability": 0.18,
+                "edge_pp": 40.0,
+                "confidence": "medium",
+                "flags": ["against_strong_market_leader"],
+                "truth_finality": "provisional",
+                "day_state": "day_growing",
+                "source_quality_grade": "B",
+                "observed_max_c": 21.3,
+                "forecast_tmax_c": 22.2,
+                "mean_true_tmax_c": 21.7,
+            }
+        ],
+    )
+
+    payload = run_yes_ladder_candidates(
+        source_json=source,
+        output_json=output_json,
+        output_md=output_md,
+        radar_json=radar_json,
+        radar_md=radar_md,
+        history_jsonl=history,
+        append_to_history=False,
+        reference_date="2026-05-13",
+    )
+
+    assert payload["rows"][0]["yes_lr_state"] == "YES_BLOCKED"
+    assert payload["rows"][0]["operator_bucket"] == "YES_BLOCKED"
+    assert "strong_market_leader_not_overridden" in payload["rows"][0]["blockers"]

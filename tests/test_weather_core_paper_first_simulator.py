@@ -117,3 +117,36 @@ def test_paper_first_ignores_non_promoted_pair(tmp_path: Path) -> None:
     payload = build_payload(evidence_json=evidence, promotion_json=promotion)
 
     assert payload["summary"]["rows"] == 0
+
+
+def test_paper_first_backfills_historical_early_strategy_without_current_promotion_pair(tmp_path: Path) -> None:
+    evidence = tmp_path / "evidence.json"
+    promotion = tmp_path / "promotion.json"
+    write_json(
+        evidence,
+        {
+            "rows": [
+                {
+                    "evidence_id": "sbgr-early",
+                    "icao": "SBGR",
+                    "local_date": "2026-06-03",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "side": "NO",
+                    "bucket_c": 26,
+                    "outcome": "helicopter",
+                    "entry_price_used": 0.09,
+                    "max_future_price": 0.95,
+                    "last_future_price": 0.95,
+                    "move_from_entry_to_max": 0.86,
+                    "future_quote_points": 6,
+                }
+            ]
+        },
+    )
+    write_json(promotion, {"rows": []})
+
+    payload = build_payload(evidence_json=evidence, promotion_json=promotion)
+
+    assert payload["summary"]["rows"] == 1
+    assert payload["summary"]["by_selection_reason"]["historical_strategy_backfill"] == 1
+    assert payload["rows"][0]["selection_reason"] == "historical_strategy_backfill"

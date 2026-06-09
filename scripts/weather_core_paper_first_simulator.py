@@ -34,6 +34,8 @@ MIN_REALISTIC_ENTRY_PRICE = 0.01
 MAX_REALISTIC_ENTRY_PRICE = 0.25
 TAKE_PROFIT_PRICE = 0.90
 STOP_PRICE = 0.02
+PROMOTION_BUCKETS_ALLOWED = {"watch_priority", "paper_first_candidate"}
+HISTORICAL_BACKFILL_STRATEGIES = {"pre_peak_stall_upper_NO", "post_peak_upper_NO", "confirmed_bucket_lag"}
 
 
 def now_utc() -> str:
@@ -69,15 +71,23 @@ def pair_key(row: Mapping[str, Any]) -> tuple[str, str, str]:
 
 
 def promotion_pairs(promotion_payload: Mapping[str, Any]) -> set[tuple[str, str, str]]:
-    allowed = {"watch_priority", "paper_first_candidate"}
     out: set[tuple[str, str, str]] = set()
     for row in promotion_payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
-        if str(row.get("promotion_bucket") or "") not in allowed:
+        if str(row.get("promotion_bucket") or "") not in PROMOTION_BUCKETS_ALLOWED:
             continue
         out.add(pair_key(row))
     return out
+
+
+def selection_reason(row: Mapping[str, Any], promoted_pairs: set[tuple[str, str, str]]) -> str | None:
+    pair = pair_key(row)
+    if pair in promoted_pairs:
+        return "current_promotion_pair"
+    if str(row.get("strategy") or "") in HISTORICAL_BACKFILL_STRATEGIES:
+        return "historical_strategy_backfill"
+    return None
 
 
 def simulated_exit(row: Mapping[str, Any]) -> tuple[float | None, str]:
@@ -154,13 +164,19 @@ def build_payload(
     evidence = read_json(evidence_json)
     promotion = read_json(promotion_json)
     pairs = promotion_pairs(promotion)
-    rows = [
-        simulate_row(row)
-        for row in evidence.get("rows") or []
-        if isinstance(row, Mapping) and pair_key(row) in pairs
-    ]
+    rows = []
+    for row in evidence.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        why = selection_reason(row, pairs)
+        if why is None:
+            continue
+        simulated = simulate_row(row)
+        simulated["selection_reason"] = why
+        rows.append(simulated)
     by_quality = Counter(str(row.get("trade_quality")) for row in rows)
     by_strategy = Counter(str(row.get("strategy")) for row in rows)
+    by_selection_reason = Counter(str(row.get("selection_reason")) for row in rows)
     realistic_rows = [row for row in rows if row.get("realistic_entry")]
     closed_realistic = [row for row in realistic_rows if row.get("paper_pnl_usd") is not None]
     pnl = round(sum(safe_float(row.get("paper_pnl_usd")) or 0.0 for row in closed_realistic), 4)
@@ -188,6 +204,7 @@ def build_payload(
             "paper_pnl_usd": pnl,
             "by_quality": dict(by_quality),
             "by_strategy": dict(by_strategy),
+            "by_selection_reason": dict(by_selection_reason),
             "promotion_pairs": len(pairs),
         },
         "rows": rows,
@@ -201,6 +218,10 @@ def build_payload(
         "source_paths": {
             "evidence_json": str(evidence_json),
             "promotion_json": str(promotion_json),
+        },
+        "policy": {
+            "promotion_buckets_allowed": sorted(PROMOTION_BUCKETS_ALLOWED),
+            "historical_backfill_strategies": sorted(HISTORICAL_BACKFILL_STRATEGIES),
         },
     }
 

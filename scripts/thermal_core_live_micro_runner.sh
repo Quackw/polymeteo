@@ -42,11 +42,15 @@ export POLYMETEO_LIVE_ALLOW_RESEARCH_MICRO_PROBE="${POLYMETEO_LIVE_ALLOW_RESEARC
 export POLYMETEO_LIVE_LOSS_STREAK_STOP_ENABLED="${POLYMETEO_LIVE_LOSS_STREAK_STOP_ENABLED:-false}"
 export POLYMETEO_PRINTED_BUCKET_EARLY_ALERTS_ENABLED=false
 export POLYMETEO_UPPER_NO_EARLY_ALERTS_ENABLED=false
-export POLYMETEO_UPPER_NO_COMBINED_TG_ALERTS_ENABLED=true
+export POLYMETEO_UPPER_NO_COMBINED_TG_ALERTS_ENABLED="${POLYMETEO_UPPER_NO_COMBINED_TG_ALERTS_ENABLED:-false}"
+export POLYMETEO_WEATHER_BRAIN_PREFLIP_TG_ALERTS_ENABLED="${POLYMETEO_WEATHER_BRAIN_PREFLIP_TG_ALERTS_ENABLED:-true}"
+export POLYMETEO_STRICT_PAPER_TG_ALERTS_ENABLED="${POLYMETEO_STRICT_PAPER_TG_ALERTS_ENABLED:-true}"
 export POLYMETEO_THERMAL_CORE_RUN_LEGACY_EARLY="${POLYMETEO_THERMAL_CORE_ALLOW_LEGACY_EARLY:-0}"
 export POLYMETEO_THERMAL_CORE_RUN_AUTO_BOT="${POLYMETEO_THERMAL_CORE_ALLOW_AUTO_BOT:-0}"
 export POLYMETEO_THERMAL_CORE_RUN_CANDIDATE_GENERATOR="${POLYMETEO_THERMAL_CORE_ALLOW_CANDIDATE_GENERATOR:-0}"
 export POLYMETEO_THERMAL_CORE_RUN_NEAR_DEAL_ALERTS="${POLYMETEO_THERMAL_CORE_ALLOW_NEAR_DEAL_ALERTS:-0}"
+export POLYMETEO_THERMAL_CORE_RUN_UPPER_NO_COMBINED_ALERTS="${POLYMETEO_THERMAL_CORE_ALLOW_UPPER_NO_COMBINED_ALERTS:-0}"
+export POLYMETEO_THERMAL_CORE_RUN_LIVE_FILL_ALERTS="${POLYMETEO_THERMAL_CORE_ALLOW_LIVE_FILL_ALERTS:-0}"
 
 interval="${POLYMETEO_THERMAL_CORE_LIVE_MICRO_INTERVAL_SEC:-60}"
 python_bin="${POLYMETEO_PYTHON_BIN:-$PWD/.venv/bin/python}"
@@ -145,6 +149,7 @@ while true; do
     run_py scripts/polymarket_connection_hub.py
     run_py scripts/polymarket_quote_history_recorder.py
     run_py scripts/source_response_integrity_audit.py
+    run_py scripts/source_conflict_resolution_board.py
     run_py scripts/source_passport_backfill.py
     run_py scripts/source_registry_status.py
     run_py scripts/source_thermal_movement_audit.py
@@ -161,7 +166,11 @@ while true; do
     fi
     run_py scripts/thermal_core_quote_enricher.py
     run_py scripts/thermal_core_upper_no_combined_live_candidate_audit.py
-    run_py scripts/thermal_core_upper_no_combined_candidate_alert.py
+    if [[ "$POLYMETEO_THERMAL_CORE_RUN_UPPER_NO_COMBINED_ALERTS" == "1" ]]; then
+      run_py scripts/thermal_core_upper_no_combined_candidate_alert.py
+    else
+      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') upper_no_combined_candidate_alert_skipped"
+    fi
     run_py scripts/thermal_core_strategy_promotion_audit.py
     run_py scripts/thermal_core_upper_no_micro_live_review_package.py
     run_py scripts/thermal_core_upper_no_micro_live_evidence_gap.py
@@ -233,10 +242,12 @@ while true; do
     run_py scripts/weather_variable_impact_board.py
     run_py scripts/core_confidence_board.py
     run_py scripts/bucket_probability_core_board.py
+    run_py scripts/core_vs_market_board.py
     run_py scripts/bucket_ladder_health_board.py
     run_py scripts/weather_brain_city_profile_board.py
     run_py scripts/weather_brain_decision_board.py
     run_py scripts/weather_brain_truth_audit.py
+    run_py scripts/source_truth_scoreboard.py
     run_py scripts/weather_brain_gap_repair_board.py
     run_py scripts/weather_brain_settled_truth_monitor.py
     run_py scripts/weather_brain_full_coverage_audit.py
@@ -245,7 +256,6 @@ while true; do
     run_py scripts/weather_brain_lesson_engine.py
     run_py scripts/weather_brain_rulebook_application_audit.py
     run_py scripts/probability_calibration_board.py
-    run_py scripts/core_vs_market_board.py
     run_py scripts/forward_core_evidence_board.py
     run_py scripts/core_error_board.py
     run_py scripts/thermal_core_remaining_blockers_audit.py
@@ -254,10 +264,15 @@ while true; do
     run_py scripts/polymeteo_2_0_daily_shortlist.py
     run_py scripts/polymeteo_2_0_live_readiness.py
     run_py scripts/thermal_core_live_bridge_audit.py
-    run_py scripts/polymeteo_2_0_live_fill_alert_watcher.py
+    if [[ "$POLYMETEO_THERMAL_CORE_RUN_LIVE_FILL_ALERTS" == "1" ]]; then
+      run_py scripts/polymeteo_2_0_live_fill_alert_watcher.py
+    else
+      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') live_fill_alert_watcher_skipped"
+    fi
     run_py scripts/polymeteo_system_puzzle_audit.py
     run_py scripts/polymeteo_super_model_edge_audit.py
-    run_py scripts/weather_core_watch_evidence_queue.py
+    run_py scripts/weather_core_watch_evidence_queue.py --fast
+    run_py scripts/weather_core_watch_evidence_freshness_board.py
     run_py scripts/weather_core_helicopter_promotion_matrix.py
     run_py scripts/weather_core_helicopter_quality_audit.py
     run_py scripts/weather_core_helicopter_entry_simulator.py
@@ -294,6 +309,34 @@ while true; do
     run_py scripts/strategy_decision_board.py
     run_py scripts/strategy_focus_execution_board.py
     run_py scripts/core_strategy_city_alignment_board.py
+    run_py scripts/weather_brain_strategy_alignment_board.py
+    run_py scripts/weather_brain_pre_flip_alert_board.py
+    run_py scripts/weather_brain_paper_trade_simulator.py
+    run_py scripts/weather_brain_city_entry_timing_board.py
+    run_py scripts/weather_brain_strict_paper_signal_board.py
+    run_py scripts/weather_brain_supported_closeout_diagnostic_board.py
+    run_py scripts/weather_brain_soft_support_control_board.py
+    run_py scripts/weather_brain_pre_flip_telegram_watcher.py
+    run_py scripts/weather_brain_strict_paper_telegram_watcher.py
+    run_py scripts/weather_brain_telegram_gate_audit.py
+    run_py scripts/weather_brain_telegram_blocker_board.py
+    run_py scripts/weather_brain_p2_money_repair_worklist.py
+    run_py scripts/weather_brain_parallel_hardening_board.py
+    run_py scripts/weather_brain_calibration_source_scoring_board.py
+    run_py scripts/weather_brain_quality_repair_action_board.py
+    run_py scripts/weather_brain_calibration_hardening_board.py
+    run_py scripts/weather_brain_intraday_replay.py
+    run_py scripts/weather_brain_source_reliability_drilldown_board.py
+    run_py scripts/weather_brain_probability_repair_board.py
+    run_py scripts/weather_brain_settlement_city_verification_board.py
+    run_py scripts/weather_brain_consensus_vs_primary_shadow_board.py
+    run_py scripts/telegram_signal_timing_vs_heating_board.py
+    run_py scripts/telegram_signal_vs_resolve_board.py
+    run_py scripts/weather_brain_tail_risk_board.py
+    run_py scripts/weather_brain_model_statistics_board.py
+    run_py scripts/weather_brain_proof_phase_board.py
+    run_py scripts/weather_brain_timing_repair_board.py
+    run_py scripts/telegram_alert_inventory_board.py
     run_py scripts/execution_money_readiness_board.py
     run_py scripts/money_blocker_audit_board.py
     run_py scripts/ladder_lift_drilldown_board.py
@@ -301,6 +344,7 @@ while true; do
     run_py scripts/blocked_winners_vs_allowed_losers_audit.py
     run_py scripts/paper_pnl_attribution_board.py
     run_py scripts/strategy_money_lane_board.py
+    run_py scripts/weather_brain_go_no_go_control_board.py
     run_py scripts/market_session_execution_watch.py
     run_py scripts/us_daytime_execution_watch.py
     run_py scripts/city_topic_closure_board.py
