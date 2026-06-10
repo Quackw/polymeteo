@@ -49,11 +49,15 @@ def test_plan_row_marks_move_ready_only_for_archive_candidates() -> None:
     assert archive_row.move_ready is True
     assert archive_row.archive_risk == "unreferenced_generated_artifact"
     assert archive_row.review_category == "move_ready_unreferenced"
+    assert archive_row.retention_decision == "archive_ready_now"
+    assert archive_row.days_until_archive_candidate == 0.0
     assert archive_row.reason == "ready_for_archive_by_retention_policy"
     assert review_row is not None
     assert review_row.move_ready is False
     assert review_row.archive_risk == "unreferenced_generated_artifact"
     assert review_row.review_category == "time_retention_review_unreferenced"
+    assert review_row.retention_decision == "hold_until_90d_then_archive"
+    assert review_row.days_until_archive_candidate == 50.0
     assert review_row.reason == "operator_review_required_before_archive"
     assert archive_plan.plan_row({"path": "fresh.json", "recommended_action": "retain_recent"}, root=root, reference_files=[]) is None
 
@@ -81,6 +85,8 @@ def test_plan_row_blocks_move_ready_when_report_has_tracked_consumer(tmp_path: P
     assert archive_row.consumer_reference_samples == "scripts/consumer.py"
     assert archive_row.archive_risk == "referenced_active_consumer"
     assert archive_row.review_category == "consumer_reference_review_required"
+    assert archive_row.retention_decision == "keep_until_consumer_reference_review"
+    assert archive_row.days_until_archive_candidate is None
     assert archive_row.reason == "tracked code/docs reference this report path"
 
 
@@ -114,6 +120,10 @@ def test_build_archive_plan_is_dry_run_and_summarizes_actions(tmp_path: Path) ->
     assert summary["by_review_category"] == {
         "move_ready_unreferenced": 1,
         "time_retention_review_unreferenced": 1,
+    }
+    assert summary["by_retention_decision"] == {
+        "archive_ready_now": 1,
+        "hold_until_90d_then_archive": 1,
     }
     assert [row["source_path"] for row in payload["rows"]] == [
         "old_report.md",
@@ -151,6 +161,8 @@ def test_write_outputs_creates_plan_artifacts_without_source_mutation(tmp_path: 
                 "archive_risk": "unreferenced_generated_artifact",
                 "review_category": "move_ready_unreferenced",
                 "move_ready": True,
+                "retention_decision": "archive_ready_now",
+                "days_until_archive_candidate": 0.0,
                 "reason": "ready_for_archive_by_retention_policy",
             }
         ],
@@ -183,6 +195,10 @@ def test_build_archive_plan_splits_referenced_and_unref_review_rows(tmp_path: Pa
     assert summary["unreferenced_review_rows"] == 1
     assert summary["referenced_review_rows"] == 1
     assert summary["first_unreferenced_review_paths"] == ["unref_review.md"]
+    assert summary["by_retention_decision"] == {
+        "hold_until_90d_then_archive": 1,
+        "keep_until_consumer_reference_review": 1,
+    }
 
 
 def test_exit_code_can_fail_on_move_ready_rows() -> None:

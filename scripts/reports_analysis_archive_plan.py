@@ -46,6 +46,8 @@ class ArchivePlanRow:
     archive_risk: str
     review_category: str
     move_ready: bool
+    retention_decision: str
+    days_until_archive_candidate: float | None
     reason: str
 
 
@@ -147,6 +149,24 @@ def review_category_for(action: str, *, reference_count: int) -> tuple[str, str,
     )
 
 
+def retention_decision_for(
+    action: str,
+    *,
+    archive_risk: str,
+    age_days: float,
+    move_ready: bool,
+) -> tuple[str, float | None]:
+    if move_ready:
+        return ("archive_ready_now", 0.0)
+    if archive_risk == "referenced_active_consumer":
+        return ("keep_until_consumer_reference_review", None)
+    if action == "review_for_archive":
+        return ("hold_until_90d_then_archive", round(max(0.0, 90.0 - age_days), 2))
+    if action == "review_large_file":
+        return ("manual_large_file_review", None)
+    return ("manual_review_required", None)
+
+
 def plan_row(
     row: Mapping[str, object],
     *,
@@ -162,11 +182,18 @@ def plan_row(
         action,
         reference_count=len(references),
     )
+    age_days = float(row.get("age_days") or 0.0)
+    retention_decision, days_until_archive_candidate = retention_decision_for(
+        action,
+        archive_risk=archive_risk,
+        age_days=age_days,
+        move_ready=move_ready,
+    )
     return ArchivePlanRow(
         source_path=source_path,
         proposed_destination=archive_destination(source_path),
         size_bytes=int(row.get("size_bytes") or 0),
-        age_days=float(row.get("age_days") or 0.0),
+        age_days=age_days,
         retention_class=str(row.get("retention_class") or ""),
         inventory_action=action,
         consumer_reference_count=len(references),
@@ -174,6 +201,8 @@ def plan_row(
         archive_risk=archive_risk,
         review_category=review_category,
         move_ready=move_ready,
+        retention_decision=retention_decision,
+        days_until_archive_candidate=days_until_archive_candidate,
         reason=reason,
     )
 
@@ -190,6 +219,7 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
     by_action = Counter(row.inventory_action for row in plan_rows)
     by_risk = Counter(row.archive_risk for row in plan_rows)
     by_review_category = Counter(row.review_category for row in plan_rows)
+    by_retention_decision = Counter(row.retention_decision for row in plan_rows)
     move_ready_rows = [row for row in plan_rows if row.move_ready]
     referenced_rows = [row for row in plan_rows if row.consumer_reference_count]
     unreferenced_review_rows = [
@@ -224,6 +254,7 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
             "by_inventory_action": dict(sorted(by_action.items())),
             "by_archive_risk": dict(sorted(by_risk.items())),
             "by_review_category": dict(sorted(by_review_category.items())),
+            "by_retention_decision": dict(sorted(by_retention_decision.items())),
             "next_action": "review plan; only add a separate apply tool after consumer checks pass",
         },
         "rows": [asdict(row) for row in plan_rows],
@@ -261,6 +292,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
                 "archive_risk",
                 "review_category",
                 "move_ready",
+                "retention_decision",
+                "days_until_archive_candidate",
                 "reason",
             ],
         )
@@ -287,6 +320,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- By inventory action: `{summary_map.get('by_inventory_action')}`",
         f"- By archive risk: `{summary_map.get('by_archive_risk')}`",
         f"- By review category: `{summary_map.get('by_review_category')}`",
+        f"- By retention decision: `{summary_map.get('by_retention_decision')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
         "",
         "## First Planned Rows",
@@ -312,7 +346,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         )[:200]:
             lines.append(
                 f"- `{row.get('source_path')}` age_days={row.get('age_days')} "
-                f"action={row.get('inventory_action')} reason={row.get('reason')}"
+                f"action={row.get('inventory_action')} decision={row.get('retention_decision')} "
+                f"days_until_archive={row.get('days_until_archive_candidate')} reason={row.get('reason')}"
             )
     else:
         lines.append("- None.")
