@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from legacy.paris_tmin_market import io_format as paris_tmin_io
+from legacy.paris_tmin_market import market_event as paris_tmin_market_event
 from legacy.paris_tmin_market import paths as paris_tmin_paths
 from legacy.paris_tmin_market import tmin_model as paris_tmin_model
 import legacy.project_paris_tmin_market as paris_tmin_impl
@@ -113,9 +114,65 @@ def test_io_helpers_are_reexported_from_canonical_module(tmp_path) -> None:
 
 
 def test_normalize_polymarket_labels() -> None:
+    assert paris_tmin_impl.load_polymarket_tmin_event is paris_tmin_market_event.load_polymarket_tmin_event
+    assert paris_tmin_impl.normalize_tmin_market_label is paris_tmin_market_event.normalize_tmin_market_label
+    assert paris_tmin_impl._yes_price_from_market is paris_tmin_market_event._yes_price_from_market
+    assert paris_tmin_impl._market_row_for_bucket is paris_tmin_market_event._market_row_for_bucket
+
     assert normalize_tmin_market_label("2°C or below") == "≤2"
     assert normalize_tmin_market_label("12°C or higher") == "≥12"
     assert normalize_tmin_market_label("6°C") == "6"
+
+
+def test_load_polymarket_tmin_event_parses_and_sorts_market_rows(tmp_path) -> None:
+    event_path = tmp_path / "event.json"
+    event_path.write_text(
+        """{
+            "slug": "lowest-temperature-in-paris-on-april-26-2026",
+            "title": "Lowest temperature in Paris on April 26?",
+            "eventDate": "2026-04-26",
+            "resolutionSource": "https://www.wunderground.com/history/daily/fr/bonneuil-en-france/LFPB",
+            "liquidityNum": "12.5",
+            "volumeNum": "42",
+            "eventMetadata": {"context_description": "LFPB settlement note"},
+            "markets": [
+                {
+                    "slug": "paris-12-or-higher",
+                    "groupItemTitle": "12°C or higher",
+                    "outcomes": "[\\"Yes\\", \\"No\\"]",
+                    "outcomePrices": "[\\"0.13\\", \\"0.87\\"]",
+                    "bestBid": "0.12",
+                    "bestAsk": "0.14",
+                    "lastTradePrice": "0.13",
+                    "volumeNum": "7",
+                    "liquidityNum": "3"
+                },
+                {
+                    "slug": "paris-2-or-below",
+                    "question": "2°C or below",
+                    "outcomePrices": "[\\"0.04\\", \\"0.96\\"]",
+                    "lastTradePrice": "0.05"
+                }
+            ]
+        }""",
+        encoding="utf-8",
+    )
+
+    payload = paris_tmin_market_event.load_polymarket_tmin_event(event_path)
+
+    assert payload["ok"] is True
+    assert payload["event_slug"] == "lowest-temperature-in-paris-on-april-26-2026"
+    assert payload["resolution_source"].endswith("/LFPB")
+    assert payload["liquidity"] == 12.5
+    assert [row["bucket"] for row in payload["market_rows"]] == ["≤2", "≥12"]
+    assert payload["market_rows"][0]["yes_price"] == 0.04
+    assert paris_tmin_market_event._market_row_for_bucket(payload["market_rows"], "≥12")["market_slug"] == "paris-12-or-higher"
+
+
+def test_load_polymarket_tmin_event_reports_missing_file(tmp_path) -> None:
+    payload = paris_tmin_market_event.load_polymarket_tmin_event(tmp_path / "missing.json")
+
+    assert payload == {"ok": False, "error": "event_file_missing", "market_rows": []}
 
 
 def test_cloud_codes_map_to_cover_percent() -> None:
