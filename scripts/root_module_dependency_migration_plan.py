@@ -29,6 +29,7 @@ from scripts import root_module_usage_audit as usage_audit
 REPORT_DIR = ROOT / "reports" / "analysis"
 OUTPUT_JSON = REPORT_DIR / "root_module_dependency_migration_plan.json"
 OUTPUT_CSV = REPORT_DIR / "root_module_dependency_migration_plan.csv"
+OUTPUT_WORKLIST_CSV = REPORT_DIR / "root_module_dependency_migration_worklist.csv"
 OUTPUT_MD = REPORT_DIR / "root_module_dependency_migration_plan.md"
 
 
@@ -50,6 +51,18 @@ class DependencyMigrationRow:
     importer_count: int
     blocking_importer_count: int
     next_safe_step: str
+
+
+@dataclass(frozen=True)
+class DependencyImporterWorkRow:
+    module_path: str
+    module_name: str
+    wrapper_target: str
+    migration_phase: str
+    importer_path: str
+    importer_bucket: str
+    recommended_action: str
+    safe_test_scope: str
 
 
 def utc_now() -> datetime:
@@ -92,6 +105,45 @@ def next_safe_step_for_phase(phase: str) -> str:
     if phase == "phase_3_root_and_script_dependency_migration":
         return "split into graph migration plan: root importers first, script importers last, smokes after each batch"
     return "verify wrapper import compatibility and keep old path"
+
+
+def safe_test_scope_for_importer(importer_bucket: str, importer_path: str) -> str:
+    if importer_bucket == "production":
+        return f"focused tests covering {importer_path}; then project_quality_gate quick"
+    if importer_bucket == "script":
+        return f"script-focused tests for {importer_path}; then runner_safety_smoke if runner/TG-adjacent"
+    if importer_bucket == "relocated_internal":
+        return f"legacy/experiment import compatibility tests for {importer_path}"
+    if importer_bucket == "test":
+        return f"update affected test import {importer_path}; run that test file"
+    return f"review {importer_path} reference manually before import changes"
+
+
+def worklist_rows_for_row(row: DependencyMigrationRow) -> list[DependencyImporterWorkRow]:
+    importer_groups = {
+        "production": [item.strip() for item in row.production_importers.split(",") if item.strip()],
+        "script": [item.strip() for item in row.script_importers.split(",") if item.strip()],
+        "relocated_internal": [
+            item.strip() for item in row.relocated_internal_importers.split(",") if item.strip()
+        ],
+        "test": [item.strip() for item in row.test_importers.split(",") if item.strip()],
+    }
+    work_rows: list[DependencyImporterWorkRow] = []
+    for bucket, importers in importer_groups.items():
+        for importer in importers:
+            work_rows.append(
+                DependencyImporterWorkRow(
+                    module_path=row.module_path,
+                    module_name=row.module_name,
+                    wrapper_target=row.wrapper_target,
+                    migration_phase=row.migration_phase,
+                    importer_path=importer,
+                    importer_bucket=bucket,
+                    recommended_action=row.recommended_action,
+                    safe_test_scope=safe_test_scope_for_importer(bucket, importer),
+                )
+            )
+    return work_rows
 
 
 def next_action_for_phases(by_phase: Counter[str]) -> str:
@@ -160,6 +212,11 @@ def build_dependency_migration_plan(
 
     by_phase = Counter(row.migration_phase for row in rows)
     by_status = Counter(row.documented_status for row in rows)
+    importer_work_rows = [work_row for row in rows for work_row in worklist_rows_for_row(row)]
+    blocking_work_rows = [
+        row for row in importer_work_rows if row.importer_bucket in {"production", "script", "relocated_internal"}
+    ]
+    by_importer_bucket = Counter(row.importer_bucket for row in importer_work_rows)
     return {
         "schema_version": 1,
         "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
@@ -173,11 +230,15 @@ def build_dependency_migration_plan(
                 1 for row in rows if row.wrapper_target and not row.wrapper_target_exists
             ),
             "blocking_importer_count": sum(row.blocking_importer_count for row in rows),
+            "worklist_rows": len(importer_work_rows),
+            "blocking_worklist_rows": len(blocking_work_rows),
+            "by_importer_bucket": dict(sorted(by_importer_bucket.items())),
             "by_migration_phase": dict(sorted(by_phase.items())),
             "by_documented_status": dict(sorted(by_status.items())),
             "next_action": next_action_for_phases(by_phase),
         },
         "rows": [asdict(row) for row in rows],
+        "worklist_rows": [asdict(row) for row in importer_work_rows],
     }
 
 
@@ -185,6 +246,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
     output_dir.mkdir(parents=True, exist_ok=True)
     json_path = output_dir / OUTPUT_JSON.name
     csv_path = output_dir / OUTPUT_CSV.name
+    worklist_csv_path = output_dir / OUTPUT_WORKLIST_CSV.name
     md_path = output_dir / OUTPUT_MD.name
 
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -215,6 +277,25 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         for row in rows:
             writer.writerow(dict(row))
 
+    worklist_rows = [row for row in payload.get("worklist_rows", []) if isinstance(row, Mapping)]
+    with worklist_csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=[
+                "module_path",
+                "module_name",
+                "wrapper_target",
+                "migration_phase",
+                "importer_path",
+                "importer_bucket",
+                "recommended_action",
+                "safe_test_scope",
+            ],
+        )
+        writer.writeheader()
+        for row in worklist_rows:
+            writer.writerow(dict(row))
+
     summary = payload.get("summary")
     summary_map = summary if isinstance(summary, Mapping) else {}
     lines = [
@@ -227,6 +308,9 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Wrapper-in-place rows: `{summary_map.get('wrapper_in_place_rows')}`",
         f"- Broken wrapper target rows: `{summary_map.get('broken_wrapper_target_rows')}`",
         f"- Blocking importer count: `{summary_map.get('blocking_importer_count')}`",
+        f"- Worklist rows: `{summary_map.get('worklist_rows')}`",
+        f"- Blocking worklist rows: `{summary_map.get('blocking_worklist_rows')}`",
+        f"- By importer bucket: `{summary_map.get('by_importer_bucket')}`",
         f"- By migration phase: `{summary_map.get('by_migration_phase')}`",
         f"- By documented status: `{summary_map.get('by_documented_status')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
@@ -244,6 +328,16 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
             )
     else:
         lines.append("- No dependency migration rows detected.")
+    lines.extend(["", "## Importer Worklist", ""])
+    if worklist_rows:
+        for row in worklist_rows[:200]:
+            lines.append(
+                f"- `{row.get('importer_path')}` bucket={row.get('importer_bucket')} "
+                f"module=`{row.get('module_path')}` target=`{row.get('wrapper_target')}` "
+                f"test={row.get('safe_test_scope')}"
+            )
+    else:
+        lines.append("- No importer worklist rows detected.")
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -263,6 +357,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "root_module_dependency_migration_plan "
         f"planned_modules={summary['planned_modules']} "
         f"blocking_importer_count={summary['blocking_importer_count']} "
+        f"blocking_worklist_rows={summary['blocking_worklist_rows']} "
+        f"worklist_rows={summary['worklist_rows']} "
         f"by_migration_phase={summary['by_migration_phase']}"
     )
     return 0

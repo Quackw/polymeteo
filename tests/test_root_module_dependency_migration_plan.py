@@ -102,6 +102,71 @@ def test_build_dependency_migration_plan_includes_wrapper_import_blockers(tmp_pa
     assert row["wrapper_target_exists"] is True
     assert row["production_importers"] == "consumer.py"
     assert row["script_importers"] == "scripts/tool.py"
+    assert payload["summary"]["worklist_rows"] == 2
+    assert payload["summary"]["blocking_worklist_rows"] == 2
+    assert payload["summary"]["by_importer_bucket"] == {"production": 1, "script": 1}
+    work_rows = {(row["importer_bucket"], row["importer_path"]): row for row in payload["worklist_rows"]}
+    assert work_rows[("production", "consumer.py")]["wrapper_target"] == "legacy/project_old.py"
+    assert "project_quality_gate quick" in work_rows[("production", "consumer.py")]["safe_test_scope"]
+    assert "runner_safety_smoke" in work_rows[("script", "scripts/tool.py")]["safe_test_scope"]
+
+
+def test_write_outputs_creates_module_and_importer_worklist_csv(tmp_path: Path) -> None:
+    payload = {
+        "generated_at_utc": "2026-06-10T00:00:00+00:00",
+        "dry_run": True,
+        "summary": {
+            "planned_modules": 1,
+            "wrapper_required_rows": 1,
+            "wrapper_in_place_rows": 1,
+            "broken_wrapper_target_rows": 0,
+            "blocking_importer_count": 1,
+            "worklist_rows": 1,
+            "blocking_worklist_rows": 1,
+            "by_importer_bucket": {"production": 1},
+            "by_migration_phase": {"phase_3_root_dependency_migration": 1},
+            "by_documented_status": {"legacy_referenced": 1},
+            "next_action": "review",
+        },
+        "rows": [
+            {
+                "module_path": "project_old.py",
+                "module_name": "project_old",
+                "documented_status": "legacy_referenced",
+                "proposed_home": "legacy/",
+                "migration_phase": "phase_3_root_dependency_migration",
+                "recommended_action": "wrapper_import_migration_required",
+                "wrapper_required": True,
+                "wrapper_target": "legacy/project_old.py",
+                "wrapper_target_exists": True,
+                "production_importers": "consumer.py",
+                "script_importers": "",
+                "relocated_internal_importers": "",
+                "test_importers": "",
+                "importer_count": 1,
+                "blocking_importer_count": 1,
+                "next_safe_step": "review",
+            }
+        ],
+        "worklist_rows": [
+            {
+                "module_path": "project_old.py",
+                "module_name": "project_old",
+                "wrapper_target": "legacy/project_old.py",
+                "migration_phase": "phase_3_root_dependency_migration",
+                "importer_path": "consumer.py",
+                "importer_bucket": "production",
+                "recommended_action": "wrapper_import_migration_required",
+                "safe_test_scope": "focused tests",
+            }
+        ],
+    }
+
+    plan.write_outputs(payload, output_dir=tmp_path)
+
+    assert (tmp_path / "root_module_dependency_migration_plan.csv").exists()
+    assert (tmp_path / "root_module_dependency_migration_worklist.csv").exists()
+    assert (tmp_path / "root_module_dependency_migration_plan.md").exists()
 
 
 def test_migration_phase_prioritizes_combined_root_and_script_refs() -> None:
