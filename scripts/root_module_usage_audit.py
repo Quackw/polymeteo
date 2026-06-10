@@ -222,6 +222,14 @@ def build_usage_audit(root: Path = ROOT, *, tracked_files: Sequence[str] | None 
     }
 
 
+def exit_code_for(payload: Mapping[str, object], *, fail_on_missing_status: bool) -> int:
+    if not fail_on_missing_status:
+        return 0
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    return 1 if int(summary_map.get("missing_module_status_rows") or 0) else 0
+
+
 def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     json_path = output_dir / OUTPUT_JSON.name
@@ -295,6 +303,11 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-write", action="store_true", help="Print summary without writing report outputs.")
+    parser.add_argument(
+        "--fail-on-missing-status",
+        action="store_true",
+        help="Return non-zero when a tracked root project_*.py module lacks docs/module-status.md status.",
+    )
     return parser.parse_args(argv)
 
 
@@ -310,7 +323,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"missing_module_status_rows={summary['missing_module_status_rows']} "
         f"modules_with_python_import_refs={summary['modules_with_python_import_refs']}"
     )
-    return 0
+    return exit_code_for(payload, fail_on_missing_status=args.fail_on_missing_status)
 
 
 if __name__ == "__main__":

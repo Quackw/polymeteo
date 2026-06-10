@@ -68,3 +68,12 @@ def test_classification_signal_is_conservative() -> None:
         == "experiment_no_observed_refs"
     )
     assert audit.classification_signal("", import_count=0, text_count=0, has_status=False) == "missing_module_status"
+
+
+def test_exit_code_can_fail_on_missing_module_status() -> None:
+    clean_payload = {"summary": {"missing_module_status_rows": 0}}
+    dirty_payload = {"summary": {"missing_module_status_rows": 1}}
+
+    assert audit.exit_code_for(dirty_payload, fail_on_missing_status=False) == 0
+    assert audit.exit_code_for(clean_payload, fail_on_missing_status=True) == 0
+    assert audit.exit_code_for(dirty_payload, fail_on_missing_status=True) == 1
