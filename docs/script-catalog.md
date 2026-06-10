@@ -160,6 +160,7 @@ split, relocation, or deletion.
 | `scripts/run_hard_source_external_proof.py` | source_proof_report | source-repair | no, operator only | no | External source-proof report; may fetch/collate settlement evidence. |
 | `scripts/run_source_closeout_rca_batch.py` | source_rca_report | source-repair | yes | no | Read-only source/closeout RCA batch verdict builder. |
 | `scripts/source_brain_policy.py` | policy_helper | weather-brain | yes, library/helper | no | Shared source-brain policy helpers. |
+| `scripts/weather_brain_source_split_detail.py` | policy_helper | weather-brain | yes, library/helper | no | Pure observed-source split classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/sync_shadow_forward_snapshots.py` | evidence_sync | ops/repair | no, operator only | no | Syncs runtime snapshots into closeout shadow journals without changing permissions. |
 | `scripts/verify_data_flow.py` | data_flow_probe | ops/diagnostic | no, operator only | no | Live WU current-observation flow validator; performs network/API reads. |
 | `scripts/weather_brain_historical_station_prior.py` | weather_brain_memory | weather-brain/research | yes | no | Read-only historical station prior for weather brain. |
