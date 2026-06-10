@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from evidence import operational_maturity_activation
+from evidence import operational_maturity_markdown, operational_maturity_scenarios
 import evidence.project_operational_maturity as operational_maturity
 from evidence.project_operational_maturity import (
     build_confidence_activation_readiness,
@@ -23,6 +24,21 @@ class OperationalMaturityTests(unittest.TestCase):
         self.assertIs(operational_maturity._live_rows, operational_maturity_activation._live_rows)
         self.assertIs(operational_maturity._usable_live_rows, operational_maturity_activation._usable_live_rows)
         self.assertIs(operational_maturity._positive_support_rows, operational_maturity_activation._positive_support_rows)
+
+    def test_reporting_helpers_are_reexported_from_canonical_modules(self):
+        self.assertIs(operational_maturity.render_table, operational_maturity_markdown.render_table)
+        self.assertIs(operational_maturity._pct, operational_maturity_markdown._pct)
+        self.assertIs(operational_maturity._metric, operational_maturity_markdown._metric)
+        self.assertIs(
+            operational_maturity.build_verification_scenario_rows,
+            operational_maturity_scenarios.build_verification_scenario_rows,
+        )
+        self.assertIs(
+            operational_maturity.render_verification_scenario_library,
+            operational_maturity_scenarios.render_verification_scenario_library,
+        )
+        self.assertIs(operational_maturity.build_source_stress_rows, operational_maturity_scenarios.build_source_stress_rows)
+        self.assertIs(operational_maturity.render_source_stress_report, operational_maturity_scenarios.render_source_stress_report)
 
     def test_activation_readiness_stays_preview_without_live_rows(self):
         readiness = build_confidence_activation_readiness(
