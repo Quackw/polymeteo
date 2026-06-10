@@ -169,6 +169,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_source_detail.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source detail assembler used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_lane_exposure.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source lane-exposure classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_replay_priority.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source replay queue and priority helper used by source reliability drilldown; no file/runtime side effects. |
+| `scripts/weather_brain_source_replay_detail.py` | policy_helper | weather-brain | yes, library/helper | no | Pure replay evidence/operator detail helper used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_reliability_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure Markdown output helper used by source reliability drilldown; no source/paper/TG side effects. |
 | `scripts/weather_brain_source_resolution.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source resolution classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_root_cause.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source root-cause classifier used by source reliability drilldown; no file/runtime side effects. |
