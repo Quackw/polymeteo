@@ -47,6 +47,11 @@ or active import paths.
 | `tests/` | Safety and behavior tests | Keep alongside old entrypoints until migration is complete |
 | `scripts/README.md` | Active script notes | Update when stable entrypoints change |
 
+`scripts/docs_inventory.py` is the read-only governance check for `docs/`.
+It reports required governance docs, total doc LOC/size, largest docs, archive
+docs, and stale/large review rows. These are planning signals only; do not
+delete or archive documentation from inventory alone.
+
 ## Architecture Tags
 
 - `ARCH_TAG: parked` means the module is intentionally retained as a frozen or
