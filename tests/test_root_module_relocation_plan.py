@@ -109,6 +109,33 @@ def test_build_relocation_plan_detects_existing_wrapper(tmp_path: Path) -> None:
     assert payload["summary"]["test_only_candidate_rows"] == 0
 
 
+def test_build_relocation_plan_detects_package_import_wrapper(tmp_path: Path) -> None:
+    write(tmp_path / "docs" / "module-status.md", "| `project_exp.py` | experiment | moved |\n")
+    write(
+        tmp_path / "project_exp.py",
+        "from legacy import project_exp as _impl\n"
+        "globals().update({name: getattr(_impl, name) for name in dir(_impl) if not name.startswith('_')})\n",
+    )
+    write(tmp_path / "legacy" / "project_exp.py", "def run():\n    return 1\n")
+    write(tmp_path / "tests" / "test_exp.py", "from project_exp import run\n")
+
+    payload = plan.build_relocation_plan(
+        tmp_path,
+        tracked_files=[
+            "docs/module-status.md",
+            "project_exp.py",
+            "legacy/project_exp.py",
+            "tests/test_exp.py",
+        ],
+    )
+    row = payload["rows"][0]
+
+    assert row["recommended_action"] == "wrapper_in_place_verify_and_keep"
+    assert row["wrapper_target"] == "legacy/project_exp.py"
+    assert payload["summary"]["relocated_wrapper_rows"] == 1
+    assert payload["summary"]["test_only_candidate_rows"] == 0
+
+
 def test_recommended_action_never_marks_rows_move_ready() -> None:
     action, move_ready, blockers = plan.recommended_action(
         "legacy_unused",

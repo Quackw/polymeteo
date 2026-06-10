@@ -121,7 +121,16 @@ def wrapper_target(path: Path) -> str:
     except UnicodeDecodeError:
         return ""
     match = re.search(r"^from\s+((?:experiments|legacy)\.[A-Za-z0-9_\.]+)\s+import\s+", text, re.MULTILINE)
-    return match.group(1).replace(".", "/") + ".py" if match else ""
+    if match:
+        return match.group(1).replace(".", "/") + ".py"
+    package_match = re.search(
+        r"^from\s+(experiments|legacy)\s+import\s+([A-Za-z0-9_]+)(?:\s+as\s+[A-Za-z0-9_]+)?",
+        text,
+        re.MULTILINE,
+    )
+    if package_match:
+        return f"{package_match.group(1)}/{package_match.group(2)}.py"
+    return ""
 
 
 def next_action_for_summary(*, test_only: int, relocated_internal_only: int, production_blocked: int) -> str:

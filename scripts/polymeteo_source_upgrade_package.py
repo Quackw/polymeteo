@@ -205,12 +205,12 @@ from project_paris_tmin_market import (
     PARIS_TMIN_TRADING_RULES_PATH,
     write_paris_tmin_market_outputs,
 )
-from project_paris_tmin_settlement_verification import (
+from legacy.project_paris_tmin_settlement_verification import (
     PARIS_TMIN_SETTLEMENT_VERDICT_PATH,
     PARIS_TMIN_SETTLEMENT_VERIFICATION_PATH,
     write_paris_tmin_settlement_verification_outputs,
 )
-from project_paris_tmin_forecast_calibration import (
+from legacy.project_paris_tmin_forecast_calibration import (
     PARIS_TMIN_ECMWF_CALIBRATION_PATH,
     PARIS_TMIN_GFS_CALIBRATION_PATH,
     PARIS_TMIN_MODEL_CALIBRATION_MATRIX_PATH,
@@ -219,7 +219,7 @@ from project_paris_tmin_forecast_calibration import (
     PARIS_TMIN_MODEL_DECISION_PATH,
     write_paris_tmin_forecast_calibration_outputs,
 )
-from project_paris_tmin_market_intelligence import (
+from legacy.project_paris_tmin_market_intelligence import (
     PARIS_TMIN_EDGE_PATTERNS_PATH,
     PARIS_TMIN_MARKET_BIAS_PROFILE_PATH,
     PARIS_TMIN_MARKET_BIAS_SUMMARY_PATH,

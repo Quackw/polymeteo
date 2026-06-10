@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from project_paris_tmin_market import normalize_tmin_market_label, tmin_bucket_sort_key
-from project_paris_tmin_market_intelligence import write_paris_tmin_market_intelligence_outputs
-from project_paris_tmin_settlement_verification import write_paris_tmin_settlement_verification_outputs
+from legacy.project_paris_tmin_market_intelligence import write_paris_tmin_market_intelligence_outputs
+from legacy.project_paris_tmin_settlement_verification import write_paris_tmin_settlement_verification_outputs
 from project_runtime import fetch_text
 
 

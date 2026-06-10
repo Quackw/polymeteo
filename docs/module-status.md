@@ -36,10 +36,10 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | `project_parallel_consensus.py` | active_helper | Consensus helper. |
 | `project_paris_dual_readiness.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_dual_readiness.py`. |
 | `project_paris_tmin_evidence_refresh.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_evidence_refresh.py`. |
-| `project_paris_tmin_forecast_calibration.py` | legacy_referenced | Paris Tmin calibration helper. |
+| `project_paris_tmin_forecast_calibration.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_forecast_calibration.py`. |
 | `project_paris_tmin_market.py` | legacy_referenced | Paris Tmin market helper. |
-| `project_paris_tmin_market_intelligence.py` | legacy_referenced | Paris Tmin market intelligence helper. |
-| `project_paris_tmin_settlement_verification.py` | legacy_referenced | Paris Tmin settlement helper. |
+| `project_paris_tmin_market_intelligence.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_market_intelligence.py`. |
+| `project_paris_tmin_settlement_verification.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_settlement_verification.py`. |
 | `project_paris_tmin_telegram.py` | legacy_referenced | Paris Tmin Telegram helper. |
 | `project_paths.py` | active_helper | Core path contract; do not move without repo-wide migration. |
 | `project_performance.py` | active_helper | Performance and reporting helper. |
