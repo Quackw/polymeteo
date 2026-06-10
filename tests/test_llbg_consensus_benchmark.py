@@ -10,6 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from evidence import llbg_consensus_benchmark_utils, project_llbg_consensus_benchmark  # noqa: E402
 from evidence.project_llbg_consensus_benchmark import (  # noqa: E402
     build_benchmark_panel_rows,
     build_layer_scorecard_rows,
@@ -31,6 +32,12 @@ def _write_csv(path: Path, rows):
 
 
 class LLBGConsensusBenchmarkTests(unittest.TestCase):
+    def test_consensus_benchmark_facade_reexports_utility_helpers(self):
+        self.assertIs(project_llbg_consensus_benchmark._clean, llbg_consensus_benchmark_utils._clean)
+        self.assertIs(project_llbg_consensus_benchmark._safe_float, llbg_consensus_benchmark_utils._safe_float)
+        self.assertIs(project_llbg_consensus_benchmark._read_csv_rows, llbg_consensus_benchmark_utils._read_csv_rows)
+        self.assertIs(project_llbg_consensus_benchmark._markdown_table, llbg_consensus_benchmark_utils._markdown_table)
+
     def write_minimal_inputs(self, root: Path):
         _write_csv(
             root / "reports/analysis/llbg_daily_max_reconstruction.csv",
