@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
@@ -47,6 +48,7 @@ class RelocationPlanRow:
     script_import_count: int
     text_reference_count: int
     blockers: str
+    wrapper_target: str
     import_samples: str
     text_reference_samples: str
 
@@ -95,6 +97,17 @@ def recommended_action(status: str, *, production_refs: int, script_refs: int, t
     )
 
 
+def wrapper_target(path: Path) -> str:
+    if not path.exists():
+        return ""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return ""
+    match = re.search(r"^from\s+((?:experiments|legacy)\.[A-Za-z0-9_\.]+)\s+import\s+", text, re.MULTILINE)
+    return match.group(1).replace(".", "/") + ".py" if match else ""
+
+
 def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | None = None) -> dict[str, object]:
     tracked = list(tracked_files) if tracked_files is not None else usage_audit.git_ls_files(root=root)
     module_paths = usage_audit.tracked_root_project_modules(root, tracked_files=tracked)
@@ -117,6 +130,11 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
             script_refs=int(import_buckets.get("script") or 0),
             test_refs=int(import_buckets.get("test") or 0),
         )
+        target = wrapper_target(root / module_path)
+        if target:
+            action = "wrapper_in_place_verify_and_keep"
+            move_ready = False
+            blockers = "implementation_already_relocated_keep_compat_path"
         rows.append(
             RelocationPlanRow(
                 module_path=module_path,
@@ -131,6 +149,7 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
                 script_import_count=int(import_buckets.get("script") or 0),
                 text_reference_count=len(text_matches),
                 blockers=blockers,
+                wrapper_target=target,
                 import_samples=", ".join(imports[:8]),
                 text_reference_samples=", ".join(text_matches[:8]),
             )
@@ -148,6 +167,7 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
             "move_ready_rows": sum(1 for row in rows if row.move_ready),
             "wrapper_required_rows": sum(1 for row in rows if row.wrapper_required),
             "production_blocked_rows": sum(1 for row in rows if row.production_import_count or row.script_import_count),
+            "relocated_wrapper_rows": sum(1 for row in rows if row.wrapper_target),
             "test_only_candidate_rows": sum(
                 1
                 for row in rows
@@ -185,6 +205,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
                 "script_import_count",
                 "text_reference_count",
                 "blockers",
+                "wrapper_target",
                 "import_samples",
                 "text_reference_samples",
             ],
@@ -204,6 +225,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Move-ready rows: `{summary_map.get('move_ready_rows')}`",
         f"- Wrapper-required rows: `{summary_map.get('wrapper_required_rows')}`",
         f"- Production-blocked rows: `{summary_map.get('production_blocked_rows')}`",
+        f"- Relocated wrapper rows: `{summary_map.get('relocated_wrapper_rows')}`",
         f"- Test-only candidate rows: `{summary_map.get('test_only_candidate_rows')}`",
         f"- By documented status: `{summary_map.get('by_documented_status')}`",
         f"- By recommended action: `{summary_map.get('by_recommended_action')}`",
@@ -216,7 +238,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         lines.append(
             f"- `{row.get('module_path')}` -> `{row.get('proposed_home')}` "
             f"action={row.get('recommended_action')} prod={row.get('production_import_count')} "
-            f"script={row.get('script_import_count')} test={row.get('test_import_count')}"
+            f"script={row.get('script_import_count')} test={row.get('test_import_count')} "
+            f"wrapper_target={row.get('wrapper_target')}"
         )
     if not rows:
         lines.append("- No relocation candidates detected.")
