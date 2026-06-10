@@ -14,6 +14,7 @@ safe.
 | `scripts/root_module_graph_migration_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run graph/blast-radius planner for Phase 3 root module migrations. |
 | `scripts/root_module_usage_audit.py` | active_audit | ops/hygiene | yes | no | Read-only usage/reachability audit for root `project_*.py` modules. |
 | `scripts/root_module_relocation_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run relocation planner for non-active root `project_*.py`; never moves files. |
+| `scripts/root_module_wrapper_lifecycle_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run lifecycle planner for root compatibility wrappers; never deletes wrappers. |
 | `scripts/reports_analysis_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only reports/analysis inventory and retention classifier. |
 | `scripts/reports_analysis_archive_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run reports/analysis archive planner; never moves or deletes files. |
 | `scripts/reports_analysis_archive_apply.py` | retention_helper | ops/hygiene | dry-run yes; execute manual only | no | Controlled reports/analysis archiver; moves only move-ready rows with explicit `--execute`. |

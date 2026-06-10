@@ -11,6 +11,7 @@ def test_quality_gate_runs_hygiene_guards_before_deploy_smoke() -> None:
         "scripts/root_module_usage_audit.py --no-write --fail-on-missing-status",
         "scripts/root_module_relocation_plan.py --no-write --fail-on-broken-wrapper-targets",
         "scripts/root_module_dependency_migration_plan.py --no-write",
+        "scripts/root_module_wrapper_lifecycle_plan.py --no-write --fail-on-missing-guard",
         "scripts/repo_hygiene_audit.py --fail-on-issues",
         "scripts/script_catalog_inventory.py --no-write --fail-on-uncataloged",
         "scripts/package_cleanup_review_plan.py --no-write --fail-on-review-rows",

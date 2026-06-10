@@ -63,6 +63,7 @@ PY
 "$PYTHON_BIN" scripts/root_module_usage_audit.py --no-write --fail-on-missing-status
 "$PYTHON_BIN" scripts/root_module_relocation_plan.py --no-write --fail-on-broken-wrapper-targets
 "$PYTHON_BIN" scripts/root_module_dependency_migration_plan.py --no-write
+"$PYTHON_BIN" scripts/root_module_wrapper_lifecycle_plan.py --no-write --fail-on-missing-guard
 "$PYTHON_BIN" scripts/repo_hygiene_audit.py --fail-on-issues
 "$PYTHON_BIN" scripts/script_catalog_inventory.py --no-write --fail-on-uncataloged
 "$PYTHON_BIN" scripts/package_cleanup_review_plan.py --no-write --fail-on-review-rows

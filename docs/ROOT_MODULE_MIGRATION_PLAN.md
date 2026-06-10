@@ -17,6 +17,10 @@ Instead:
 3. Keep root compatibility shims while imports are migrated.
 4. Run targeted tests and bot health after every batch.
 5. Remove shims only after they are no longer imported.
+6. Before considering shim removal, run
+   `python3 scripts/root_module_wrapper_lifecycle_plan.py --no-write` and
+   confirm the row is a guarded `retirement_candidate`; docs-only wrappers stay
+   as compatibility surfaces until their references are deliberately updated.
 
 ## Proposed Future Package Layout
 
