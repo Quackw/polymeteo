@@ -135,6 +135,20 @@ These patterns are inventory classes, not deletion signals:
 - `scripts/ltac_*.py`: `pattern_ltac_operational_tool`, LTAC-specific
   operational/research tooling; systemd-referenced LTAC paths must not move
   without updating `ops/ltac/systemd/`.
+- `scripts/polymeteo_2_0_*.py`: `pattern_polymeteo2_shadow_or_research`,
+  Polymeteo 2.0 research/shadow tooling by default; direct catalog rows mark
+  live/paper entrypoints and take precedence.
+- `scripts/polymeteo_city_*.py`: `pattern_city_quality_analysis`, city quality
+  and rollout analysis helpers.
+- `scripts/polymeteo_temperature_*.py`: `pattern_temperature_analysis`,
+  temperature calibration/forensics helpers.
+- `scripts/thermal_core_*.py`: `pattern_thermal_core_research_tool`,
+  thermal-core research/monitoring helpers unless runner-managed or directly
+  cataloged.
+- `scripts/iem_asos_*.py`: `pattern_iem_asos_maintenance`, IEM ASOS archive
+  maintenance tools; execute network/merge actions only manually.
+- `scripts/edge_radar_*.py`: `pattern_edge_radar_research`, edge-radar
+  research and closeout helpers.
 - `scripts/*/*.py`: `pattern_script_package_module`, importable helper modules
   under script subpackages; do not relocate without import-usage audit.
 - `scripts/*audit*.py`, `scripts/*board*.py`, `scripts/*worklist*.py`,

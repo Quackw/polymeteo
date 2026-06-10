@@ -205,6 +205,18 @@ def pattern_catalog_status(path: str) -> str | None:
         return "pattern_shadow_journal_update"
     if path.startswith("scripts/ltac_") and path.endswith(".py"):
         return "pattern_ltac_operational_tool"
+    if path.startswith("scripts/polymeteo_2_0_") and path.endswith(".py"):
+        return "pattern_polymeteo2_shadow_or_research"
+    if path.startswith("scripts/polymeteo_city_") and path.endswith(".py"):
+        return "pattern_city_quality_analysis"
+    if path.startswith("scripts/polymeteo_temperature_") and path.endswith(".py"):
+        return "pattern_temperature_analysis"
+    if path.startswith("scripts/thermal_core_") and path.endswith(".py"):
+        return "pattern_thermal_core_research_tool"
+    if path.startswith("scripts/iem_asos_") and path.endswith(".py"):
+        return "pattern_iem_asos_maintenance"
+    if path.startswith("scripts/edge_radar_") and path.endswith(".py"):
+        return "pattern_edge_radar_research"
     if path.startswith("scripts/") and path.count("/") >= 2 and path.endswith(".py"):
         return "pattern_script_package_module"
     if path.startswith("scripts/") and path.endswith(".py") and (
