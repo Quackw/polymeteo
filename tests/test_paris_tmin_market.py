@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from legacy.paris_tmin_market import io_format as paris_tmin_io
 from legacy.paris_tmin_market import market_event as paris_tmin_market_event
 from legacy.paris_tmin_market import paths as paris_tmin_paths
+from legacy.paris_tmin_market import stats as paris_tmin_stats
 from legacy.paris_tmin_market import tmin_model as paris_tmin_model
 import legacy.project_paris_tmin_market as paris_tmin_impl
 from project_paris_tmin_market import (
@@ -111,6 +112,41 @@ def test_io_helpers_are_reexported_from_canonical_module(tmp_path) -> None:
 
     assert csv_path.read_text(encoding="utf-8").splitlines()[0] == "b,a,c"
     assert text_path.read_text(encoding="utf-8") == "ok"
+
+
+def test_stats_helpers_are_reexported_from_canonical_module() -> None:
+    assert paris_tmin_impl.build_night_type_stats is paris_tmin_stats.build_night_type_stats
+    assert paris_tmin_impl.build_monthly_stats is paris_tmin_stats.build_monthly_stats
+    assert paris_tmin_impl.build_bucket_probabilities is paris_tmin_stats.build_bucket_probabilities
+    assert paris_tmin_impl.build_quality_summary is paris_tmin_stats.build_quality_summary
+    assert paris_tmin_impl._round is paris_tmin_stats._round
+
+    rows = [
+        {
+            "market_date": "2026-04-26",
+            "night_type": "Clear Radiative Night",
+            "tmin_c": "6.0",
+            "rcp_c": "7.0",
+            "tmin_time_local": "2026-04-26 06:30",
+            "tmin_bucket": "6",
+            "coverage_rate": "1.0",
+        },
+        {
+            "market_date": "2026-04-27",
+            "night_type": "Clear Radiative Night",
+            "tmin_c": "8.0",
+            "rcp_c": "5.0",
+            "tmin_time_local": "2026-04-27 05:30",
+            "tmin_bucket": "8",
+            "coverage_rate": "0.5",
+        },
+    ]
+
+    assert paris_tmin_stats.build_night_type_stats(rows)[0]["avg_tmin_c"] == "7.00"
+    assert paris_tmin_stats.build_monthly_stats(rows)[0]["dominant_bucket"] == "6"
+    assert paris_tmin_stats.build_bucket_probabilities(rows, month="04")["counts"]["6"] == 1
+    assert paris_tmin_stats.build_quality_summary(rows)["thin_nights"] == 1
+    assert paris_tmin_stats._round("3.141", 2) == "3.14"
 
 
 def test_normalize_polymarket_labels() -> None:
