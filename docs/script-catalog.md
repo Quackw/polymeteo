@@ -124,6 +124,7 @@ split, relocation, or deletion.
 | `scripts/send_weather_brain_test_signal.py` | telegram_test_helper | ops/test | dry-run yes; send manual only | no | Manual weather-brain Telegram delivery test; `--send` actually calls watcher route. |
 | `scripts/signal_alerter.py` | legacy_alert_sender | ops/alerts | no, operator only | manual/legacy | Shadow signal transition alerter that can send Telegram when outbound is enabled. |
 | `scripts/signal_alerter_formatting.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure formatting helpers used by signal_alerter; no Telegram/runtime side effects. |
+| `scripts/signal_alerter_market_context.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure market context helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_message_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure alert message formatting helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_source_gate_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure source-gate diagnostic renderer used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/thermal_core_trade_verdict.py` | trade_verdict_helper | thermal-core | yes, library/helper | no | Pure helper combining weather-core state and price into verdict blockers. |
