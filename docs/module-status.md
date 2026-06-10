@@ -8,8 +8,8 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | Module | Status | Notes |
 | --- | --- | --- |
 | `project_active_trading_watchlist.py` | active_helper | Operator/watchlist support; keep root path until callers are mapped. |
-| `project_ankara_manual_pilot_policy.py` | experiment | City-specific pilot logic; classify before moving to research/legacy. |
-| `project_ankara_pilot_log.py` | experiment | City-specific pilot log helper. |
+| `project_ankara_manual_pilot_policy.py` | experiment | Compatibility wrapper; implementation moved to `experiments/project_ankara_manual_pilot_policy.py`. |
+| `project_ankara_pilot_log.py` | experiment | Compatibility wrapper; implementation moved to `experiments/project_ankara_pilot_log.py`. |
 | `project_ankara_recent_archive_repair.py` | legacy_referenced | Repair-oriented city file; move only with wrapper if still referenced. |
 | `project_ankara_settlement_refresh.py` | legacy_referenced | Settlement refresh helper; verify source users before relocation. |
 | `project_auto_paper_executor.py` | active_entrypoint | Paper executor entrypoint; do not move in Phase 1. |

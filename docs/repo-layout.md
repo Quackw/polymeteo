@@ -26,6 +26,7 @@ or active import paths.
 | `scripts/research/` | Experiments and diagnostics | Must not be wired into systemd/runner without promotion |
 | `scripts/deploy/` | Deploy/service helpers | Must document target host and service |
 | `scripts/boards/` | Future board home | Do not move active boards here until wrappers and runner references exist |
+| `experiments/` | Top-level non-production implementation modules with compatibility wrappers | Never call from production runners without promotion |
 
 ## Generated and Runtime Data
 
