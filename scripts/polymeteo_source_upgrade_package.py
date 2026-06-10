@@ -5,11 +5,10 @@ ARCH_TAG: nightly
 ARCH_ROLE: canonical nightly orchestrator for the repo-wide analysis contour.
 """
 
-import json
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
-from typing import Callable, Dict, Iterable, List, Sequence, Tuple
+from typing import Dict, List, Sequence
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -270,6 +269,13 @@ from scripts.polymeteo_source_action_plan import run_action_plan
 from scripts.polymeteo_source_live_pipeline_debug import main as run_live_pipeline_debug
 from scripts.polymeteo_source_reliability_diagnostics import run_diagnostics
 from scripts.polymeteo_temperature_calibration_analysis import load_station_peak_hours
+from scripts.polymeteo_source_upgrade_package_helpers import (
+    _pct,
+    load_json_file,
+    render_nightly_integration_changelog,
+    render_table,
+    run_optional_analysis_block,
+)
 
 
 BACKTEST_SUMMARY_CSV_PATH = Path("reports/analysis/source_backtest_summary.csv")
@@ -477,58 +483,6 @@ CITY_UPGRADE_CANDIDATE = {
 }
 
 
-def render_table(headers: Sequence[str], rows: Iterable[Sequence[object]]) -> str:
-    rows = list(rows)
-    if not rows:
-        return "_нет данных_"
-    lines = [
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join(["---"] * len(headers)) + " |",
-    ]
-    for row in rows:
-        lines.append("| " + " | ".join(str(item) for item in row) + " |")
-    return "\n".join(lines)
-
-
-def _pct(value):
-    if value in (None, ""):
-        return ""
-    return f"{float(value) * 100:.1f}%"
-
-
-def load_json_file(path: Path) -> Dict:
-    if not path.exists():
-        return {}
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-
-def run_optional_analysis_block(
-    block_name: str,
-    builder: Callable[[], Dict[str, object]],
-) -> Tuple[Dict[str, object], Dict[str, object]]:
-    try:
-        outputs = builder() or {}
-        artifact_paths = [str(value) for value in outputs.values() if isinstance(value, Path)]
-        return outputs, {
-            "block_name": block_name,
-            "status": "ok",
-            "artifact_count": len(artifact_paths),
-            "artifacts": ", ".join(Path(path).name for path in artifact_paths[:8]),
-            "notes": "",
-        }
-    except Exception as exc:
-        return {}, {
-            "block_name": block_name,
-            "status": "failed",
-            "artifact_count": 0,
-            "artifacts": "",
-            "notes": f"{type(exc).__name__}: {exc}",
-        }
-
-
 def build_source_freshness_outputs(repo_root: Path, runtime_snapshot: Dict[str, object]) -> Dict[str, Path]:
     canonical_day_state = repo_root / "data" / "day_state.json"
     day_state = load_json_file(canonical_day_state if canonical_day_state.exists() else repo_root / "day_state.json")
@@ -546,27 +500,6 @@ def build_source_freshness_outputs(repo_root: Path, runtime_snapshot: Dict[str, 
         "freshness_sla_spec": repo_root / FRESHNESS_SLA_SPEC_PATH,
         "runtime_source_status_report": repo_root / RUNTIME_SOURCE_STATUS_REPORT_PATH,
     }
-
-
-def render_nightly_integration_changelog(rows: Sequence[Dict[str, object]]) -> str:
-    lines = [
-        "# Nightly integration changelog",
-        "",
-        "This file records which canonical-analysis blocks are wired into the canonical nightly contour and whether they completed in the current run.",
-        "",
-        "| Block | Status | Artifacts | Notes |",
-        "| --- | --- | --- | --- |",
-    ]
-    for row in rows:
-        lines.append(
-            "| {block_name} | {status} | {artifact_count} | {notes} |".format(
-                block_name=row.get("block_name") or "",
-                status=row.get("status") or "",
-                artifact_count=row.get("artifact_count") or 0,
-                notes=row.get("notes") or row.get("artifacts") or "",
-            )
-        )
-    return "\n".join(lines) + "\n"
 
 
 def ensure_backfilled_verification_rows(repo_root: Path) -> Dict[str, int]:
