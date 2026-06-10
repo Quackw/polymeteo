@@ -52,6 +52,11 @@ It reports required governance docs, total doc LOC/size, largest docs, archive
 docs, and stale/large review rows. These are planning signals only; do not
 delete or archive documentation from inventory alone.
 
+`scripts/tests_inventory.py` is the read-only governance check for `tests/`.
+It reports required hygiene tests, test LOC/size, test function counts, largest
+test files, and large/huge review rows. Use it to plan test-suite splits without
+weakening behavior coverage.
+
 ## Architecture Tags
 
 - `ARCH_TAG: parked` means the module is intentionally retained as a frozen or

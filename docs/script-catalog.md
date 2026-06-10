@@ -21,6 +21,7 @@ split, relocation, or deletion.
 | `scripts/root_module_relocation_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run relocation planner for non-active root `project_*.py`; never moves files. |
 | `scripts/root_module_wrapper_lifecycle_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run lifecycle planner for root compatibility wrappers; never deletes wrappers. |
 | `scripts/docs_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only docs inventory for governance, stale-doc and documentation bloat review. |
+| `scripts/tests_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only tests inventory for governance coverage and test-suite bloat review. |
 | `scripts/reports_analysis_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only reports/analysis inventory and retention classifier. |
 | `scripts/reports_analysis_archive_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run reports/analysis archive planner; never moves or deletes files. |
 | `scripts/reports_analysis_archive_apply.py` | retention_helper | ops/hygiene | dry-run yes; execute manual only | no | Controlled reports/analysis archiver; moves only move-ready rows with explicit `--execute`. |

@@ -14,6 +14,7 @@ def test_quality_gate_runs_hygiene_guards_before_deploy_smoke() -> None:
         "scripts/root_module_wrapper_lifecycle_plan.py --no-write --fail-on-missing-guard",
         "scripts/repo_hygiene_audit.py --fail-on-issues",
         "scripts/docs_inventory.py --no-write --fail-on-governance-gap",
+        "scripts/tests_inventory.py --no-write --fail-on-governance-gap",
         "scripts/script_catalog_inventory.py --no-write --fail-on-uncataloged --fail-on-stale-catalog --fail-on-pattern-direct-review",
         "scripts/package_cleanup_review_plan.py --no-write --fail-on-review-rows",
         "scripts/reports_analysis_inventory.py --no-write --fail-on-governance-gap",
