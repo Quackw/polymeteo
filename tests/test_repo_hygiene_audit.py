@@ -13,6 +13,13 @@ def test_untracked_operational_detection_ignores_generated_outputs() -> None:
 def test_tracked_generated_reason_respects_governance_allowlist() -> None:
     assert audit.tracked_generated_reason("reports/analysis/generated.json") == "tracked generated/runtime path"
     assert audit.tracked_generated_reason("reports/analysis/README.md") is None
+    assert audit.tracked_generated_reason("local_artifacts/README.md") is None
+    assert audit.tracked_generated_reason("local_artifacts/random_dump.md") == "tracked generated/runtime path"
+    assert audit.tracked_generated_reason("reports/analysis/source_repair_status_2026-04-28.md") is None
+    assert (
+        audit.tracked_generated_reason("reports/analysis/parallel_consensus_verification_summary.md")
+        == "tracked generated/runtime path"
+    )
     assert audit.tracked_generated_reason("foo/__pycache__/bar.pyc") == "tracked generated file suffix"
 
 

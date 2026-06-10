@@ -39,10 +39,15 @@ GENERATED_PREFIXES = (
     "backups/",
 )
 TRACKED_GENERATED_ALLOWLIST = {
+    "local_artifacts/README.md",
+    "local_artifacts/external_manifest.md",
+    "local_artifacts/trader_manifest.md",
     "reports/analysis/README.md",
     "reports/analysis/manifest.csv",
     "reports/analysis/current/.gitkeep",
     "reports/analysis/archive/.gitkeep",
+    "reports/analysis/metoffice_quota_assessment.md",
+    "reports/analysis/source_repair_status_2026-04-28.md",
 }
 TRACKED_GENERATED_SUFFIXES = {
     ".pyc",
