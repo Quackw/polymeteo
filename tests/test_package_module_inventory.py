@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from scripts import package_module_inventory as inventory
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_tracked_package_modules_filters_supported_packages(tmp_path: Path) -> None:
+    tracked = [
+        "forecast/project_weather.py",
+        "market/project_market.py",
+        "scripts/tool.py",
+        "project_root.py",
+        "legacy/project_old.py",
+        "experiments/project_exp.py",
+    ]
+
+    assert inventory.tracked_package_modules(tmp_path, tracked_files=tracked) == [
+        "experiments/project_exp.py",
+        "forecast/project_weather.py",
+        "legacy/project_old.py",
+        "market/project_market.py",
+    ]
+
+
+def test_import_reference_map_captures_common_import_forms(tmp_path: Path) -> None:
+    write(tmp_path / "consumer.py", "import forecast.project_weather\nfrom market import project_market\n")
+    refs = inventory.import_reference_map(tmp_path, ["consumer.py"])
+
+    assert refs["forecast.project_weather"] == {"consumer.py"}
+    assert refs["market.project_market"] == {"consumer.py"}
+
+
+def test_risk_flags_and_recommended_actions() -> None:
+    large = inventory.risk_flags_for(
+        path="forecast/big.py",
+        layer="active_forecast",
+        loc=900,
+        import_reference_count=2,
+    )
+    legacy_orphan = inventory.risk_flags_for(
+        path="legacy/old.py",
+        layer="legacy_implementation",
+        loc=20,
+        import_reference_count=0,
+    )
+
+    assert large == ["large_module"]
+    assert inventory.recommended_action_for(large, "active_forecast") == "review_large_module"
+    assert legacy_orphan == ["no_import_references", "legacy_archive_candidate_review"]
+    assert inventory.recommended_action_for(legacy_orphan, "legacy_implementation") == "review_legacy_archive_or_delete"
+
+
+def test_build_inventory_summarizes_modules_and_references(tmp_path: Path) -> None:
+    write(tmp_path / "forecast" / "used.py", "def run():\n    return 1\n")
+    write(tmp_path / "legacy" / "old.py", "class Old:\n    pass\n")
+    write(tmp_path / "consumer.py", "from forecast import used\n")
+
+    payload = inventory.build_inventory(
+        tmp_path,
+        tracked_files=[
+            "forecast/used.py",
+            "legacy/old.py",
+            "consumer.py",
+        ],
+    )
+    rows = {row["path"]: row for row in payload["rows"]}
+
+    assert payload["summary"]["modules"] == 2
+    assert rows["forecast/used.py"]["import_reference_count"] == 1
+    assert rows["forecast/used.py"]["recommended_action"] == "keep_active"
+    assert rows["legacy/old.py"]["recommended_action"] == "review_legacy_archive_or_delete"

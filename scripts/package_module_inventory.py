@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Read-only package module inventory for active, legacy, and experiment code.
+
+This is a bloat/dead-code planning tool, not a deletion tool. It summarizes
+tracked package modules, line counts, public shape, and import reachability so
+cleanup can proceed in small, testable batches.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import csv
+import json
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable, Mapping, Sequence
+
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORT_DIR = ROOT / "reports" / "analysis"
+OUTPUT_JSON = REPORT_DIR / "package_module_inventory.json"
+OUTPUT_CSV = REPORT_DIR / "package_module_inventory.csv"
+OUTPUT_MD = REPORT_DIR / "package_module_inventory.md"
+
+PACKAGE_LAYERS = {
+    "core": "active_core",
+    "forecast": "active_forecast",
+    "market": "active_market",
+    "evidence": "active_evidence",
+    "gates": "active_gate",
+    "trading": "active_trading",
+    "legacy": "legacy_implementation",
+    "experiments": "experiment_implementation",
+}
+PACKAGE_ROOTS = tuple(PACKAGE_LAYERS)
+LARGE_MODULE_LINES = 800
+HUGE_MODULE_LINES = 1500
+
+
+@dataclass(frozen=True)
+class PackageModuleRow:
+    path: str
+    package: str
+    module: str
+    layer: str
+    loc: int
+    code_lines: int
+    comment_lines: int
+    blank_lines: int
+    functions: int
+    classes: int
+    import_reference_count: int
+    direct_importers: str
+    risk_flags: str
+    recommended_action: str
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def run_git(args: Sequence[str], *, root: Path = ROOT) -> str:
+    result = subprocess.run(["git", *args], cwd=root, check=True, text=True, capture_output=True)
+    return result.stdout
+
+
+def git_ls_files(*, root: Path = ROOT) -> list[str]:
+    return [line.strip() for line in run_git(["ls-files"], root=root).splitlines() if line.strip()]
+
+
+def tracked_package_modules(root: Path = ROOT, *, tracked_files: Sequence[str] | None = None) -> list[str]:
+    tracked = list(tracked_files) if tracked_files is not None else git_ls_files(root=root)
+    modules: list[str] = []
+    for path in tracked:
+        if not path.endswith(".py"):
+            continue
+        if "/" not in path:
+            continue
+        package = path.split("/", 1)[0]
+        if package in PACKAGE_ROOTS:
+            modules.append(path)
+    return sorted(modules)
+
+
+def module_name_for(path: str) -> str:
+    return ".".join(Path(path).with_suffix("").parts)
+
+
+def _parse_ast(path: Path) -> ast.AST | None:
+    try:
+        return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return None
+
+
+def imported_modules_for_file(path: Path) -> set[str]:
+    tree = _parse_ast(path)
+    if tree is None:
+        return set()
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                continue
+            module = node.module or ""
+            if module:
+                imported.add(module)
+            for alias in node.names:
+                if module:
+                    imported.add(f"{module}.{alias.name}")
+                else:
+                    imported.add(alias.name)
+    return imported
+
+
+def import_reference_map(root: Path, tracked_files: Sequence[str]) -> dict[str, set[str]]:
+    python_files = [path for path in tracked_files if path.endswith(".py")]
+    references: dict[str, set[str]] = defaultdict(set)
+    for importer in python_files:
+        imports = imported_modules_for_file(root / importer)
+        for imported in imports:
+            references[imported].add(importer)
+    return references
+
+
+def module_stats(path: Path) -> tuple[int, int, int, int, int, int]:
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    lines = text.splitlines()
+    loc = len(lines)
+    blank = sum(1 for line in lines if not line.strip())
+    comments = sum(1 for line in lines if line.strip().startswith("#"))
+    code = loc - blank - comments
+    tree = _parse_ast(path)
+    if tree is None:
+        return loc, code, comments, blank, 0, 0
+    functions = sum(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in ast.walk(tree))
+    classes = sum(isinstance(node, ast.ClassDef) for node in ast.walk(tree))
+    return loc, code, comments, blank, functions, classes
+
+
+def risk_flags_for(*, path: str, layer: str, loc: int, import_reference_count: int) -> list[str]:
+    flags: list[str] = []
+    if loc >= HUGE_MODULE_LINES:
+        flags.append("huge_module")
+    elif loc >= LARGE_MODULE_LINES:
+        flags.append("large_module")
+    if import_reference_count == 0 and not path.endswith("/__init__.py"):
+        flags.append("no_import_references")
+    if layer.startswith("legacy") and import_reference_count == 0:
+        flags.append("legacy_archive_candidate_review")
+    if layer.startswith("experiment") and import_reference_count == 0:
+        flags.append("experiment_archive_candidate_review")
+    return flags
+
+
+def recommended_action_for(flags: Sequence[str], layer: str) -> str:
+    if "huge_module" in flags:
+        return "review_for_split_or_catalog_owner"
+    if "large_module" in flags:
+        return "review_large_module"
+    if "legacy_archive_candidate_review" in flags:
+        return "review_legacy_archive_or_delete"
+    if "experiment_archive_candidate_review" in flags:
+        return "review_experiment_archive_or_delete"
+    if "no_import_references" in flags:
+        return "verify_entrypoint_or_orphan_status"
+    if layer.startswith("active"):
+        return "keep_active"
+    return "keep_with_wrapper_context"
+
+
+def build_inventory(
+    root: Path = ROOT,
+    *,
+    tracked_files: Sequence[str] | None = None,
+) -> dict[str, object]:
+    tracked = list(tracked_files) if tracked_files is not None else git_ls_files(root=root)
+    module_paths = tracked_package_modules(root, tracked_files=tracked)
+    reference_map = import_reference_map(root, tracked)
+    rows: list[PackageModuleRow] = []
+    for path in module_paths:
+        package = path.split("/", 1)[0]
+        module = module_name_for(path)
+        layer = PACKAGE_LAYERS[package]
+        loc, code, comments, blank, functions, classes = module_stats(root / path)
+        direct_importers = sorted(reference_map.get(module, set()))
+        flags = risk_flags_for(
+            path=path,
+            layer=layer,
+            loc=loc,
+            import_reference_count=len(direct_importers),
+        )
+        rows.append(
+            PackageModuleRow(
+                path=path,
+                package=package,
+                module=module,
+                layer=layer,
+                loc=loc,
+                code_lines=code,
+                comment_lines=comments,
+                blank_lines=blank,
+                functions=functions,
+                classes=classes,
+                import_reference_count=len(direct_importers),
+                direct_importers=", ".join(direct_importers[:20]),
+                risk_flags=", ".join(flags),
+                recommended_action=recommended_action_for(flags, layer),
+            )
+        )
+
+    by_package = Counter(row.package for row in rows)
+    by_layer = Counter(row.layer for row in rows)
+    by_action = Counter(row.recommended_action for row in rows)
+    by_flag = Counter(flag for row in rows for flag in row.risk_flags.split(", ") if flag)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
+        "mode": "package_module_inventory",
+        "read_only": True,
+        "summary": {
+            "modules": len(rows),
+            "total_loc": sum(row.loc for row in rows),
+            "by_package": dict(sorted(by_package.items())),
+            "by_layer": dict(sorted(by_layer.items())),
+            "by_recommended_action": dict(sorted(by_action.items())),
+            "by_risk_flag": dict(sorted(by_flag.items())),
+            "largest_modules": [
+                {"path": row.path, "loc": row.loc, "action": row.recommended_action}
+                for row in sorted(rows, key=lambda item: item.loc, reverse=True)[:20]
+            ],
+            "next_action": "review large/no-reference modules in small batches; do not delete from inventory alone",
+        },
+        "rows": [asdict(row) for row in rows],
+    }
+
+
+def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    json_path = output_dir / OUTPUT_JSON.name
+    csv_path = output_dir / OUTPUT_CSV.name
+    md_path = output_dir / OUTPUT_MD.name
+    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    rows = [row for row in payload.get("rows", []) if isinstance(row, Mapping)]
+    fieldnames = [
+        "path",
+        "package",
+        "module",
+        "layer",
+        "loc",
+        "code_lines",
+        "comment_lines",
+        "blank_lines",
+        "functions",
+        "classes",
+        "import_reference_count",
+        "direct_importers",
+        "risk_flags",
+        "recommended_action",
+    ]
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row.get(key, "") for key in fieldnames})
+
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    lines = [
+        "# Package Module Inventory",
+        "",
+        f"- Generated UTC: `{payload.get('generated_at_utc')}`",
+        f"- Read only: `{payload.get('read_only')}`",
+        f"- Modules: `{summary_map.get('modules')}`",
+        f"- Total LOC: `{summary_map.get('total_loc')}`",
+        f"- By package: `{summary_map.get('by_package')}`",
+        f"- By recommended action: `{summary_map.get('by_recommended_action')}`",
+        f"- By risk flag: `{summary_map.get('by_risk_flag')}`",
+        f"- Next action: `{summary_map.get('next_action')}`",
+        "",
+        "## Largest Modules",
+        "",
+    ]
+    for item in summary_map.get("largest_modules", []) if isinstance(summary_map.get("largest_modules"), list) else []:
+        if isinstance(item, Mapping):
+            lines.append(f"- `{item.get('path')}` loc={item.get('loc')} action=`{item.get('action')}`")
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-write", action="store_true", help="Print summary without writing outputs.")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
+    payload = build_inventory()
+    if not args.no_write:
+        write_outputs(payload)
+    summary = payload["summary"]
+    print(
+        "package_module_inventory "
+        f"modules={summary['modules']} "
+        f"total_loc={summary['total_loc']} "
+        f"by_recommended_action={summary['by_recommended_action']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
