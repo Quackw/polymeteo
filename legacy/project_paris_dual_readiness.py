@@ -15,7 +15,7 @@ from pathlib import Path
 from statistics import mean, pstdev
 from typing import Any, Dict, List, Optional, Sequence
 
-from project_paris_tmin_market import (
+from legacy.project_paris_tmin_market import (
     LFPB_LIVE_PATH,
     LFPB_RAW_PATH,
     LFPG_LIVE_PATH,

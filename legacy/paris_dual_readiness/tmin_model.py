@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import mean, pstdev
 from typing import Any, Dict, List, Sequence, Tuple
 
-from project_paris_tmin_market import AsosObservation, build_tmin_archive
+from legacy.project_paris_tmin_market import AsosObservation, build_tmin_archive
 
 from legacy.paris_dual_readiness.calendar import season_for_month
 from legacy.paris_dual_readiness.io_format import _safe_float, fmt, present_floats, top_counter

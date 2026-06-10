@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from project_paris_tmin_market import AsosObservation, load_iem_asos_csv
+from legacy.project_paris_tmin_market import AsosObservation, load_iem_asos_csv
 
 from legacy.paris_dual_readiness.calendar import season_for_month
 from legacy.paris_dual_readiness.io_format import _one_hour, fmt

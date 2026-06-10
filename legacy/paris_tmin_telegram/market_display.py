@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from legacy.paris_tmin_market.io_format import _safe_float
 from legacy.paris_tmin_market.market_event import _yes_price_from_market
 from legacy.paris_tmin_telegram.io_helpers import _load_csv_rows
-from project_paris_tmin_market import normalize_tmin_market_label
+from legacy.project_paris_tmin_market import normalize_tmin_market_label
 
 
 def _top_market_buckets(event: Dict[str, Any]) -> List[Tuple[str, float]]:

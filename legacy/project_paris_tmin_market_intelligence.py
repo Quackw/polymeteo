@@ -17,7 +17,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from project_paris_tmin_market import normalize_tmin_market_label, tmin_bucket_sort_key
+from legacy.project_paris_tmin_market import normalize_tmin_market_label, tmin_bucket_sort_key
 
 
 PARIS_TMIN_ARCHIVE_PATH = Path("reports/analysis/paris_tmin_archive.csv")
