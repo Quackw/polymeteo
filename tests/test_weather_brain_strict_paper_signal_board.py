@@ -177,6 +177,45 @@ def test_trial_non_money_strategy_stays_research_only(tmp_path: Path) -> None:
     assert payload["summary"]["strict_review_backlog_rows"] == 0
 
 
+def test_repair_class_helpers_preserve_timing_and_brain_shadow_splits() -> None:
+    timing_row = {
+        "strict_paper_signal_candidate": False,
+        "local_date": "2026-06-09",
+        "city_timing_local_date": "2026-06-09",
+        "city_timing_tg_allowed": False,
+        "city_timing_status": "post_close_block",
+        "diagnostic_blocker_class": "brain",
+        "price_context_diagnostic_class": "candidate_bucket_mismatch",
+    }
+
+    assert board.effective_flow_blocker_class(timing_row) == "timing"
+    row = {**timing_row, "effective_flow_blocker_class": "timing"}
+    assert board.price_context_repair_class(row) == "candidate_bucket_mismatch_late_or_historical"
+    assert board.underlying_repair_class(row) == "brain_shadow_historical_or_timing"
+
+    current_brain = {"diagnostic_blocker_class": "brain", "effective_flow_blocker_class": "brain"}
+    assert board.underlying_repair_class(current_brain) == "brain_active_current_confirmation"
+
+
+def test_source_repair_class_distinguishes_gate_relevant_from_shadow_advisory() -> None:
+    gate_row = {
+        "source_diagnostic_class": "source_advisory_conflict",
+        "blockers": ["source_not_clean_for_strict_signal:source_advisory_conflict"],
+        "effective_flow_blocker_class": "source",
+    }
+    shadow_row = {
+        "source_diagnostic_class": "source_advisory_conflict",
+        "blockers": [
+            "source_not_clean_for_strict_signal:source_advisory_conflict",
+            "late_timing_window",
+        ],
+        "effective_flow_blocker_class": "timing",
+    }
+
+    assert board.source_repair_class(gate_row) == "source_gate_relevant_conflict"
+    assert board.source_repair_class(shadow_row) == "source_advisory_shadow"
+
+
 def test_strict_review_backlog_reports_closed_quality_without_tg_promotion(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
