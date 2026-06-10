@@ -21,6 +21,7 @@ def test_archive_destination_groups_top_level_files_under_root() -> None:
 
 
 def test_plan_row_marks_move_ready_only_for_archive_candidates() -> None:
+    root = Path("/tmp/nonexistent-polymeteo-archive-plan-test-root")
     archive_row = archive_plan.plan_row(
         {
             "path": "old_report.md",
@@ -28,7 +29,9 @@ def test_plan_row_marks_move_ready_only_for_archive_candidates() -> None:
             "age_days": 100,
             "retention_class": "archive",
             "recommended_action": "archive_candidate",
-        }
+        },
+        root=root,
+        reference_files=[],
     )
     review_row = archive_plan.plan_row(
         {
@@ -37,16 +40,48 @@ def test_plan_row_marks_move_ready_only_for_archive_candidates() -> None:
             "age_days": 40,
             "retention_class": "90d",
             "recommended_action": "review_for_archive",
-        }
+        },
+        root=root,
+        reference_files=[],
     )
 
     assert archive_row is not None
     assert archive_row.move_ready is True
+    assert archive_row.archive_risk == "unreferenced_generated_artifact"
+    assert archive_row.review_category == "move_ready_unreferenced"
     assert archive_row.reason == "ready_for_archive_by_retention_policy"
     assert review_row is not None
     assert review_row.move_ready is False
+    assert review_row.archive_risk == "unreferenced_generated_artifact"
+    assert review_row.review_category == "time_retention_review_unreferenced"
     assert review_row.reason == "operator_review_required_before_archive"
-    assert archive_plan.plan_row({"path": "fresh.json", "recommended_action": "retain_recent"}) is None
+    assert archive_plan.plan_row({"path": "fresh.json", "recommended_action": "retain_recent"}, root=root, reference_files=[]) is None
+
+
+def test_plan_row_blocks_move_ready_when_report_has_tracked_consumer(tmp_path: Path) -> None:
+    consumer = tmp_path / "scripts" / "consumer.py"
+    consumer.parent.mkdir(parents=True)
+    consumer.write_text('REPORT = "reports/analysis/old_report.md"\n', encoding="utf-8")
+
+    archive_row = archive_plan.plan_row(
+        {
+            "path": "old_report.md",
+            "size_bytes": 10,
+            "age_days": 100,
+            "retention_class": "archive",
+            "recommended_action": "archive_candidate",
+        },
+        root=tmp_path,
+        reference_files=["scripts/consumer.py"],
+    )
+
+    assert archive_row is not None
+    assert archive_row.move_ready is False
+    assert archive_row.consumer_reference_count == 1
+    assert archive_row.consumer_reference_samples == "scripts/consumer.py"
+    assert archive_row.archive_risk == "referenced_active_consumer"
+    assert archive_row.review_category == "consumer_reference_review_required"
+    assert archive_row.reason == "tracked code/docs reference this report path"
 
 
 def test_build_archive_plan_is_dry_run_and_summarizes_actions(tmp_path: Path) -> None:
@@ -64,9 +99,18 @@ def test_build_archive_plan_is_dry_run_and_summarizes_actions(tmp_path: Path) ->
     assert summary["planned_rows"] == 2
     assert summary["move_ready_rows"] == 1
     assert summary["review_required_rows"] == 1
+    assert summary["consumer_referenced_rows"] == 0
+    assert summary["unreferenced_rows"] == 2
     assert summary["by_inventory_action"] == {
         "archive_candidate": 1,
         "review_for_archive": 1,
+    }
+    assert summary["by_archive_risk"] == {
+        "unreferenced_generated_artifact": 2,
+    }
+    assert summary["by_review_category"] == {
+        "move_ready_unreferenced": 1,
+        "time_retention_review_unreferenced": 1,
     }
     assert [row["source_path"] for row in payload["rows"]] == [
         "old_report.md",
@@ -94,6 +138,10 @@ def test_write_outputs_creates_plan_artifacts_without_source_mutation(tmp_path: 
                 "age_days": 100.0,
                 "retention_class": "archive",
                 "inventory_action": "archive_candidate",
+                "consumer_reference_count": 0,
+                "consumer_reference_samples": "",
+                "archive_risk": "unreferenced_generated_artifact",
+                "review_category": "move_ready_unreferenced",
                 "move_ready": True,
                 "reason": "ready_for_archive_by_retention_policy",
             }

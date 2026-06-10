@@ -26,6 +26,12 @@ Do not delete or move generated reports directly. First add them to the
 manifest, confirm no active consumer reads the old path, then archive with a
 dry-run plan.
 
+The dry-run archive plan separates consumer-referenced reports from
+unreferenced generated artifacts. A report with tracked code/docs references is
+never move-ready, even if the age-based retention class says it is old enough to
+archive. Unreferenced reports still require the retention window to mature
+before a separate apply tool can move them.
+
 `scripts/project_quality_gate.sh` runs the reports inventory and archive plan in
 guard mode. It fails if required governance files disappear or if the retention
 policy produces move-ready archive candidates that have not been handled in a

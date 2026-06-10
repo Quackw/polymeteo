@@ -11,6 +11,7 @@ import argparse
 import csv
 import json
 import sys
+import subprocess
 from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -40,12 +41,72 @@ class ArchivePlanRow:
     age_days: float
     retention_class: str
     inventory_action: str
+    consumer_reference_count: int
+    consumer_reference_samples: str
+    archive_risk: str
+    review_category: str
     move_ready: bool
     reason: str
 
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def git_tracked_files(root: Path) -> list[str]:
+    if not (root / ".git").exists():
+        return []
+    try:
+        result = subprocess.run(
+            ["git", "ls-files"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def candidate_reference_files(root: Path) -> list[str]:
+    tracked = git_tracked_files(root)
+    if not tracked:
+        return [
+            str(path.relative_to(root))
+            for path in root.rglob("*")
+            if path.is_file()
+            and ".git" not in path.parts
+            and not str(path.relative_to(root)).startswith("reports/analysis/")
+        ]
+    return [
+        path
+        for path in tracked
+        if not path.startswith("reports/analysis/")
+        and not path.startswith(("data/", "runtime/", "logs/"))
+        and Path(path).suffix.lower() in {".py", ".sh", ".md", ".txt", ".toml", ".yaml", ".yml", ".json"}
+    ]
+
+
+def report_reference_samples(root: Path, relative_path: str, *, files: Sequence[str] | None = None) -> list[str]:
+    if not relative_path:
+        return []
+    needles = {
+        f"reports/analysis/{relative_path}",
+        str(Path("reports") / "analysis" / relative_path),
+    }
+    samples: list[str] = []
+    for file_path in files if files is not None else candidate_reference_files(root):
+        path = root / file_path
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if any(needle in text for needle in needles):
+            samples.append(file_path)
+            if len(samples) >= 8:
+                break
+    return samples
 
 
 def archive_destination(relative_path: str) -> str:
@@ -56,18 +117,51 @@ def archive_destination(relative_path: str) -> str:
     return f"archive/{top}/{safe_path}"
 
 
-def plan_row(row: Mapping[str, object]) -> ArchivePlanRow | None:
+def review_category_for(action: str, *, reference_count: int) -> tuple[str, str, bool, str]:
+    if reference_count:
+        return (
+            "referenced_active_consumer",
+            "consumer_reference_review_required",
+            False,
+            "tracked code/docs reference this report path",
+        )
+    if action == "archive_candidate":
+        return (
+            "unreferenced_generated_artifact",
+            "move_ready_unreferenced",
+            True,
+            "ready_for_archive_by_retention_policy",
+        )
+    if action == "review_for_archive":
+        return (
+            "unreferenced_generated_artifact",
+            "time_retention_review_unreferenced",
+            False,
+            "operator_review_required_before_archive",
+        )
+    return (
+        "unreferenced_large_artifact",
+        "large_file_review_unreferenced",
+        False,
+        "large_file_review_required_before_archive",
+    )
+
+
+def plan_row(
+    row: Mapping[str, object],
+    *,
+    root: Path = ROOT,
+    reference_files: Sequence[str] | None = None,
+) -> ArchivePlanRow | None:
     action = str(row.get("recommended_action") or "")
     if action not in PLANNED_ACTIONS:
         return None
     source_path = str(row.get("path") or "")
-    move_ready = action == "archive_candidate"
-    if action == "archive_candidate":
-        reason = "ready_for_archive_by_retention_policy"
-    elif action == "review_for_archive":
-        reason = "operator_review_required_before_archive"
-    else:
-        reason = "large_file_review_required_before_archive"
+    references = report_reference_samples(root, source_path, files=reference_files)
+    archive_risk, review_category, move_ready, reason = review_category_for(
+        action,
+        reference_count=len(references),
+    )
     return ArchivePlanRow(
         source_path=source_path,
         proposed_destination=archive_destination(source_path),
@@ -75,6 +169,10 @@ def plan_row(row: Mapping[str, object]) -> ArchivePlanRow | None:
         age_days=float(row.get("age_days") or 0.0),
         retention_class=str(row.get("retention_class") or ""),
         inventory_action=action,
+        consumer_reference_count=len(references),
+        consumer_reference_samples=", ".join(references),
+        archive_risk=archive_risk,
+        review_category=review_category,
         move_ready=move_ready,
         reason=reason,
     )
@@ -83,9 +181,17 @@ def plan_row(row: Mapping[str, object]) -> ArchivePlanRow | None:
 def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dict[str, object]:
     inventory_payload = inventory.build_inventory(root, now=now)
     rows = [row for row in inventory_payload.get("rows", []) if isinstance(row, Mapping)]
-    plan_rows = [planned for row in rows if (planned := plan_row(row)) is not None]
+    reference_files = candidate_reference_files(root)
+    plan_rows = [
+        planned
+        for row in rows
+        if (planned := plan_row(row, root=root, reference_files=reference_files)) is not None
+    ]
     by_action = Counter(row.inventory_action for row in plan_rows)
+    by_risk = Counter(row.archive_risk for row in plan_rows)
+    by_review_category = Counter(row.review_category for row in plan_rows)
     move_ready_rows = [row for row in plan_rows if row.move_ready]
+    referenced_rows = [row for row in plan_rows if row.consumer_reference_count]
     return {
         "schema_version": 1,
         "generated_at_utc": (now or utc_now()).replace(microsecond=0).isoformat(),
@@ -96,9 +202,13 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
             "planned_rows": len(plan_rows),
             "move_ready_rows": len(move_ready_rows),
             "review_required_rows": len(plan_rows) - len(move_ready_rows),
+            "consumer_referenced_rows": len(referenced_rows),
+            "unreferenced_rows": len(plan_rows) - len(referenced_rows),
             "planned_size_bytes": sum(row.size_bytes for row in plan_rows),
             "move_ready_size_bytes": sum(row.size_bytes for row in move_ready_rows),
             "by_inventory_action": dict(sorted(by_action.items())),
+            "by_archive_risk": dict(sorted(by_risk.items())),
+            "by_review_category": dict(sorted(by_review_category.items())),
             "next_action": "review plan; only add a separate apply tool after consumer checks pass",
         },
         "rows": [asdict(row) for row in plan_rows],
@@ -131,6 +241,10 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
                 "age_days",
                 "retention_class",
                 "inventory_action",
+                "consumer_reference_count",
+                "consumer_reference_samples",
+                "archive_risk",
+                "review_category",
                 "move_ready",
                 "reason",
             ],
@@ -149,8 +263,12 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Planned rows: `{summary_map.get('planned_rows')}`",
         f"- Move-ready rows: `{summary_map.get('move_ready_rows')}`",
         f"- Review-required rows: `{summary_map.get('review_required_rows')}`",
+        f"- Consumer-referenced rows: `{summary_map.get('consumer_referenced_rows')}`",
+        f"- Unreferenced rows: `{summary_map.get('unreferenced_rows')}`",
         f"- Planned size bytes: `{summary_map.get('planned_size_bytes')}`",
         f"- By inventory action: `{summary_map.get('by_inventory_action')}`",
+        f"- By archive risk: `{summary_map.get('by_archive_risk')}`",
+        f"- By review category: `{summary_map.get('by_review_category')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
         "",
         "## First Planned Rows",
@@ -160,7 +278,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         for row in rows[:200]:
             lines.append(
                 f"- `{row.get('source_path')}` -> `{row.get('proposed_destination')}` "
-                f"move_ready={row.get('move_ready')} reason={row.get('reason')}"
+                f"move_ready={row.get('move_ready')} risk={row.get('archive_risk')} "
+                f"refs={row.get('consumer_reference_count')} reason={row.get('reason')}"
             )
     else:
         lines.append("- No planned archive moves.")
@@ -188,7 +307,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "reports_analysis_archive_plan "
         f"planned_rows={summary['planned_rows']} "
         f"move_ready_rows={summary['move_ready_rows']} "
-        f"review_required_rows={summary['review_required_rows']}"
+        f"review_required_rows={summary['review_required_rows']} "
+        f"consumer_referenced_rows={summary['consumer_referenced_rows']} "
+        f"unreferenced_rows={summary['unreferenced_rows']}"
     )
     return exit_code_for(payload, fail_on_move_ready=args.fail_on_move_ready)
 
