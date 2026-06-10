@@ -47,6 +47,15 @@ or active import paths.
 | `tests/` | Safety and behavior tests | Keep alongside old entrypoints until migration is complete |
 | `scripts/README.md` | Active script notes | Update when stable entrypoints change |
 
+## Architecture Tags
+
+- `ARCH_TAG: parked` means the module is intentionally retained as a frozen or
+  fallback surface. It can be excluded from active migration, but it is not an
+  automatic delete/archive candidate just because import reachability is zero.
+- `ARCH_ROLE:` should explain why a parked, legacy, shadow, or support module
+  exists. Cleanup tools may use it as audit context, not as permission to run
+  or promote the module.
+
 ## Phase Rules
 
 - Phase 1: docs, manifests, wrappers, and explicit ignore rules only.

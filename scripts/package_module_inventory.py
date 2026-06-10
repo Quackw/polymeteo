@@ -48,6 +48,8 @@ class PackageModuleRow:
     package: str
     module: str
     layer: str
+    arch_tag: str
+    arch_role: str
     loc: int
     code_lines: int
     comment_lines: int
@@ -146,17 +148,42 @@ def module_stats(path: Path) -> tuple[int, int, int, int, int, int]:
     return loc, code, comments, blank, functions, classes
 
 
-def risk_flags_for(*, path: str, layer: str, loc: int, import_reference_count: int) -> list[str]:
+def architecture_metadata(path: Path) -> tuple[str, str]:
+    tag = ""
+    role = ""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()[:40]
+    except OSError:
+        return tag, role
+    for line in lines:
+        clean = line.strip().lstrip("#").strip()
+        if clean.startswith("ARCH_TAG:"):
+            tag = clean.split(":", 1)[1].strip()
+        elif clean.startswith("ARCH_ROLE:"):
+            role = clean.split(":", 1)[1].strip()
+    return tag, role
+
+
+def risk_flags_for(
+    *,
+    path: str,
+    layer: str,
+    loc: int,
+    import_reference_count: int,
+    arch_tag: str = "",
+) -> list[str]:
     flags: list[str] = []
     if loc >= HUGE_MODULE_LINES:
         flags.append("huge_module")
     elif loc >= LARGE_MODULE_LINES:
         flags.append("large_module")
+    if arch_tag == "parked":
+        flags.append("parked_module")
     if import_reference_count == 0 and not path.endswith("/__init__.py"):
         flags.append("no_import_references")
-    if layer.startswith("legacy") and import_reference_count == 0:
+    if layer.startswith("legacy") and import_reference_count == 0 and arch_tag != "parked":
         flags.append("legacy_archive_candidate_review")
-    if layer.startswith("experiment") and import_reference_count == 0:
+    if layer.startswith("experiment") and import_reference_count == 0 and arch_tag != "parked":
         flags.append("experiment_archive_candidate_review")
     return flags
 
@@ -170,6 +197,8 @@ def recommended_action_for(flags: Sequence[str], layer: str) -> str:
         return "review_legacy_archive_or_delete"
     if "experiment_archive_candidate_review" in flags:
         return "review_experiment_archive_or_delete"
+    if "parked_module" in flags:
+        return "keep_parked_module"
     if "no_import_references" in flags:
         return "verify_entrypoint_or_orphan_status"
     if layer.startswith("active"):
@@ -190,6 +219,7 @@ def build_inventory(
         package = path.split("/", 1)[0]
         module = module_name_for(path)
         layer = PACKAGE_LAYERS[package]
+        arch_tag, arch_role = architecture_metadata(root / path)
         loc, code, comments, blank, functions, classes = module_stats(root / path)
         direct_importers = sorted(reference_map.get(module, set()))
         flags = risk_flags_for(
@@ -197,6 +227,7 @@ def build_inventory(
             layer=layer,
             loc=loc,
             import_reference_count=len(direct_importers),
+            arch_tag=arch_tag,
         )
         rows.append(
             PackageModuleRow(
@@ -204,6 +235,8 @@ def build_inventory(
                 package=package,
                 module=module,
                 layer=layer,
+                arch_tag=arch_tag,
+                arch_role=arch_role,
                 loc=loc,
                 code_lines=code,
                 comment_lines=comments,
@@ -256,6 +289,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         "package",
         "module",
         "layer",
+        "arch_tag",
+        "arch_role",
         "loc",
         "code_lines",
         "comment_lines",

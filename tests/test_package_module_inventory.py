@@ -49,16 +49,29 @@ def test_risk_flags_and_recommended_actions() -> None:
         loc=20,
         import_reference_count=0,
     )
+    parked = inventory.risk_flags_for(
+        path="legacy/parked.py",
+        layer="legacy_implementation",
+        loc=20,
+        import_reference_count=0,
+        arch_tag="parked",
+    )
 
     assert large == ["large_module"]
     assert inventory.recommended_action_for(large, "active_forecast") == "review_large_module"
     assert legacy_orphan == ["no_import_references", "legacy_archive_candidate_review"]
     assert inventory.recommended_action_for(legacy_orphan, "legacy_implementation") == "review_legacy_archive_or_delete"
+    assert parked == ["parked_module", "no_import_references"]
+    assert inventory.recommended_action_for(parked, "legacy_implementation") == "keep_parked_module"
 
 
 def test_build_inventory_summarizes_modules_and_references(tmp_path: Path) -> None:
     write(tmp_path / "forecast" / "used.py", "def run():\n    return 1\n")
     write(tmp_path / "legacy" / "old.py", "class Old:\n    pass\n")
+    write(
+        tmp_path / "legacy" / "parked.py",
+        "# ARCH_TAG: parked\n# ARCH_ROLE: frozen compatibility surface.\nclass Parked:\n    pass\n",
+    )
     write(tmp_path / "consumer.py", "from forecast import used\n")
 
     payload = inventory.build_inventory(
@@ -66,12 +79,16 @@ def test_build_inventory_summarizes_modules_and_references(tmp_path: Path) -> No
         tracked_files=[
             "forecast/used.py",
             "legacy/old.py",
+            "legacy/parked.py",
             "consumer.py",
         ],
     )
     rows = {row["path"]: row for row in payload["rows"]}
 
-    assert payload["summary"]["modules"] == 2
+    assert payload["summary"]["modules"] == 3
     assert rows["forecast/used.py"]["import_reference_count"] == 1
     assert rows["forecast/used.py"]["recommended_action"] == "keep_active"
     assert rows["legacy/old.py"]["recommended_action"] == "review_legacy_archive_or_delete"
+    assert rows["legacy/parked.py"]["arch_tag"] == "parked"
+    assert rows["legacy/parked.py"]["arch_role"] == "frozen compatibility surface."
+    assert rows["legacy/parked.py"]["recommended_action"] == "keep_parked_module"
