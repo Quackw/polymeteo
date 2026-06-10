@@ -37,6 +37,15 @@ from project_config import (  # noqa: E402
 from project_paths import BASE_DIR, DATA_DIR, RUNTIME_DIR  # noqa: E402
 from project_runtime import project_alerts_enabled, telegram_outbound_enabled  # noqa: E402
 from core.time_oracle import TimeOracle  # noqa: E402
+from scripts.signal_alerter_formatting import (  # noqa: E402,F401
+    TEMPERATURE_STEP_ALERT_C,
+    _format_c,
+    _format_plain_c,
+    _format_step,
+    _safe_float,
+    _state_label,
+    city_label_for_icao,
+)
 from scripts.signal_alerter_source_gate_outputs import render_source_gate_diagnostics  # noqa: E402,F401
 
 
@@ -55,25 +64,6 @@ DEFAULT_ICAOS = (
     "LTAC",
     "EFHK",
 )
-ICAO_CITY_NAMES_RU = {
-    "EDDM": "Мюнхен",
-    "EFHK": "Хельсинки",
-    "LFPB": "Париж",
-    "UUWW": "Москва",
-    "RKSI": "Сеул",
-    "RKPK": "Пусан",
-    "ZGSZ": "Шэньчжэнь",
-    "NZWN": "Веллингтон",
-    "EGLC": "Лондон",
-    "LTFM": "Стамбул",
-    "LLBG": "Тель-Авив",
-    "LTAC": "Анкара",
-    "ZSPD": "Шанхай",
-    "RJTT": "Токио",
-    "EPWA": "Варшава",
-    "EHAM": "Амстердам",
-    "LEMD": "Мадрид",
-}
 ACCELERATING_STATE = "ACCELERATING"
 DEFAULT_INTERVAL_SEC = 15 * 60
 DEFAULT_STATE_FILE = RUNTIME_DIR / "signal_alerter_state.json"
@@ -82,7 +72,6 @@ DEFAULT_SIGNALS_FILE = RUNTIME_DIR / "polytrade_signals.json"
 NOAA_AWC_METAR_URL = "https://aviationweather.gov/api/data/metar?ids={icao}&format=json"
 NOAA_AWC_TIMEOUT_SEC = 3.0
 THERMAL_BREAKOUT_VELOCITY_C_PER_HOUR = 1.5
-TEMPERATURE_STEP_ALERT_C = 1.0
 TELEGRAM_TEMPERATURE_STEP_ALERTS_ENABLED = False
 TELEGRAM_THERMAL_BREAKOUT_ALERTS_ENABLED = False
 ALERT_LEVEL_INFO = "INFO"
@@ -144,18 +133,6 @@ def _log_manual_silent(message: str) -> None:
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _safe_float(value: Any) -> Optional[float]:
-    if value in (None, "", "?", "—", "nan", "NaN"):
-        return None
-    try:
-        result = float(value)
-    except (TypeError, ValueError):
-        return None
-    if result != result or result in (float("inf"), float("-inf")):
-        return None
-    return result
 
 
 def _read_json(path: Path) -> Any:
@@ -830,35 +807,6 @@ def _thermal_watch_market_context(station_payload: Mapping[str, Any]) -> Dict[st
     }
 
 
-def _format_c(value: Optional[float], *, signed: bool = False) -> str:
-    if value is None:
-        return "—"
-    if signed:
-        return f"{value:+.1f}°C"
-    return f"~{value:.1f}°C"
-
-
-def _format_plain_c(value: Optional[float], *, signed: bool = False) -> str:
-    if value is None:
-        return "—"
-    if signed:
-        return f"{value:+.1f}°C"
-    return f"{value:.1f}°C"
-
-
-def _format_step(delta: Optional[float]) -> str:
-    if delta is None:
-        return "Шаг —"
-    whole_steps = max(1, int(abs(delta) // TEMPERATURE_STEP_ALERT_C))
-    sign = "+" if delta > 0 else "-"
-    return f"Шаг {sign}{whole_steps}°C"
-
-
-def city_label_for_icao(icao: Any) -> str:
-    code = str(icao or "").strip().upper()
-    return ICAO_CITY_NAMES_RU.get(code, code or "—")
-
-
 def _parse_iso_datetime(value: Any) -> Optional[datetime]:
     text = str(value or "").strip()
     if not text:
@@ -1470,21 +1418,6 @@ def _temperature_step_suppression_reason(
     if grade is not None and _source_grade_rank(grade) < _source_grade_rank(TEMPERATURE_STEP_MIN_SOURCE_GRADE):
         return f"source_grade_{str(grade).upper()[:1]}"
     return None
-
-
-def _state_label(state: Any) -> str:
-    key = str(state or "").strip().upper()
-    labels = {
-        "ACCELERATING": "рост ускоряется",
-        "RISING": "температура растёт",
-        "BUILDING": "утренний прогрев",
-        "STALLING": "рост замедлился",
-        "UNSTABLE": "нестабильно",
-        "PEAK_LOCKED": "пик зафиксирован",
-        "TRACKING": "идёт наблюдение",
-        "PEAK_SEARCH": "поиск дневного пика",
-    }
-    return labels.get(key, key.lower() if key else "состояние не определено")
 
 
 def _alert_message(icao: str, station_payload: Mapping[str, Any], *, lost_from: Optional[str] = None) -> str:
