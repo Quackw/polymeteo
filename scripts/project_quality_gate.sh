@@ -68,6 +68,7 @@ PY
 "$PYTHON_BIN" scripts/docs_inventory.py --no-write --fail-on-governance-gap
 "$PYTHON_BIN" scripts/tests_inventory.py --no-write --fail-on-governance-gap
 "$PYTHON_BIN" scripts/script_catalog_inventory.py --no-write --fail-on-uncataloged --fail-on-stale-catalog --fail-on-pattern-direct-review
+"$PYTHON_BIN" scripts/script_bloat_review_plan.py --no-write
 "$PYTHON_BIN" scripts/package_cleanup_review_plan.py --no-write --fail-on-review-rows
 "$PYTHON_BIN" scripts/reports_analysis_inventory.py --no-write --fail-on-governance-gap
 "$PYTHON_BIN" scripts/reports_analysis_archive_plan.py --no-write --fail-on-move-ready

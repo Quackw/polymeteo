@@ -27,6 +27,7 @@ split, relocation, or deletion.
 | `scripts/reports_analysis_archive_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run reports/analysis archive planner; never moves or deletes files. |
 | `scripts/reports_analysis_archive_apply.py` | retention_helper | ops/hygiene | dry-run yes; execute manual only | no | Controlled reports/analysis archiver; moves only move-ready rows with explicit `--execute`. |
 | `scripts/script_catalog_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only inventory of tracked scripts and catalog coverage. |
+| `scripts/script_bloat_review_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run review queue for large/huge scripts; never moves, splits, or deletes files. |
 | `scripts/package_module_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only package module bloat/reachability inventory. |
 | `scripts/package_cleanup_review_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run review plan for package bloat/orphan cleanup candidates. |
 | `scripts/package_module_api_review.py` | active_audit | ops/hygiene | yes | no | Read-only public API map for one package cleanup candidate. |
