@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import legacy.project_paris_dual_readiness as paris_dual_impl
 from project_paris_dual_readiness import (
     build_tmax_settlement_router,
     build_tmax_source_aligned_daily_series,
@@ -9,7 +10,17 @@ from project_paris_dual_readiness import (
     build_tmax_daily_series,
     build_tmax_settlement_verification,
     classify_day_regime,
+    fmt,
+    json_list,
+    load_csv_rows,
+    mean_present,
+    present_floats,
+    present_local_hours,
+    temp_bucket_sort_key,
     tmax_bucket,
+    top_counter,
+    write_csv,
+    write_text,
 )
 from project_paris_tmin_market import AsosObservation
 
@@ -153,6 +164,29 @@ def test_source_aware_model_calibration_scores_against_routed_actual() -> None:
     assert rows[0]["error_gfs"] == "-1.00"
     assert rows[0]["ecmwf_tmax_forecast"] == "23.00"
     assert rows[0]["error_ecmwf"] == "1.00"
+
+
+def test_io_format_helpers_are_characterized(tmp_path) -> None:
+    assert json_list(None) == []
+    assert json_list("[1, 2]") == [1, 2]
+    assert json_list('{"x": 1}') == []
+    assert json_list("not-json") == []
+
+    assert sorted(["≥21", "18", "≤15", "16"], key=temp_bucket_sort_key) == ["≤15", "16", "18", "≥21"]
+    assert present_floats(["1.5", "", "M", "nan", 2]) == [1.5, 2.0]
+    assert present_local_hours(["06:30", "bad", "18:15 UTC"]) == [6.5, 18.25]
+    assert mean_present(["1", "2", None]) == 1.5
+    assert top_counter(["a", "b", "a", "", None, "c"], limit=2) == "a:2, b:1"
+    assert paris_dual_impl._safe_float("inf") is None
+    assert fmt("2.345", 1) == "2.3"
+
+    csv_path = tmp_path / "nested" / "rows.csv"
+    write_csv(csv_path, [{"b": 2, "a": 1}, {"c": 3}])
+    assert load_csv_rows(csv_path) == [{"b": "2", "a": "1", "c": ""}, {"b": "", "a": "", "c": "3"}]
+
+    text_path = tmp_path / "nested" / "report.md"
+    write_text(text_path, "ok")
+    assert text_path.read_text(encoding="utf-8") == "ok"
 
 
 def _obs(station: str, ts: str, temp_c: float) -> AsosObservation:
