@@ -16,8 +16,9 @@ Use `scripts/project_quality_gate.sh` as the reviewer-facing pre-push/deploy
 gate; it now runs root/local structure, root module status, repo hygiene, script
 catalog, and package/reports cleanup guards before deploy smoke, with structure,
 repo hygiene, module-status coverage, root wrapper target integrity,
-script-catalog coverage, package cleanup review, and reports retention
-governance configured to fail on detected issues.
+root dependency migration visibility, script-catalog coverage, package cleanup
+review, and reports retention governance configured to fail on detected issues
+where a guard can be safely enforced.
 
 ## 2026-05-05 Safe Cleanup Note
 

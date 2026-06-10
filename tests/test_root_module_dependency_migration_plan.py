@@ -71,6 +71,39 @@ def test_build_dependency_migration_plan_classifies_phases(tmp_path: Path) -> No
     assert payload["summary"]["planned_modules"] == 3
 
 
+def test_build_dependency_migration_plan_includes_wrapper_import_blockers(tmp_path: Path) -> None:
+    write(
+        tmp_path / "docs" / "module-status.md",
+        "| `project_old.py` | legacy_referenced | wrapper with production refs |\n",
+    )
+    write(tmp_path / "project_old.py", "from legacy.project_old import *\n")
+    write(tmp_path / "legacy" / "project_old.py", "def run(): return 1\n")
+    write(tmp_path / "consumer.py", "from project_old import run\n")
+    write(tmp_path / "scripts" / "tool.py", "import project_old\n")
+
+    payload = plan.build_dependency_migration_plan(
+        tmp_path,
+        tracked_files=[
+            "docs/module-status.md",
+            "project_old.py",
+            "legacy/project_old.py",
+            "consumer.py",
+            "scripts/tool.py",
+        ],
+    )
+    row = payload["rows"][0]
+
+    assert payload["summary"]["planned_modules"] == 1
+    assert payload["summary"]["wrapper_in_place_rows"] == 1
+    assert payload["summary"]["broken_wrapper_target_rows"] == 0
+    assert row["recommended_action"] == "wrapper_import_migration_required"
+    assert row["migration_phase"] == "phase_3_root_and_script_dependency_migration"
+    assert row["wrapper_target"] == "legacy/project_old.py"
+    assert row["wrapper_target_exists"] is True
+    assert row["production_importers"] == "consumer.py"
+    assert row["script_importers"] == "scripts/tool.py"
+
+
 def test_migration_phase_prioritizes_combined_root_and_script_refs() -> None:
     assert (
         plan.migration_phase(production=["consumer.py"], script=["scripts/tool.py"], relocated_internal=[])

@@ -41,6 +41,8 @@ class DependencyMigrationRow:
     migration_phase: str
     recommended_action: str
     wrapper_required: bool
+    wrapper_target: str
+    wrapper_target_exists: bool
     production_importers: str
     script_importers: str
     relocated_internal_importers: str
@@ -119,8 +121,8 @@ def build_dependency_migration_plan(
         if status not in relocation_plan.RELOCATION_STATUSES:
             continue
         module_name = Path(module_path).stem
-        if relocation_plan.wrapper_target(root / module_path):
-            continue
+        target = relocation_plan.wrapper_target(root / module_path)
+        target_exists = relocation_plan.wrapper_target_exists(root, target)
         buckets = split_importers(import_refs.get(module_name, []))
         production = buckets.get("production", [])
         script = buckets.get("script", [])
@@ -140,8 +142,12 @@ def build_dependency_migration_plan(
                 documented_status=status,
                 proposed_home=relocation_plan.proposed_home(status),
                 migration_phase=phase,
-                recommended_action="dependency_migration_required",
+                recommended_action=(
+                    "wrapper_import_migration_required" if target else "dependency_migration_required"
+                ),
                 wrapper_required=True,
+                wrapper_target=target,
+                wrapper_target_exists=target_exists,
                 production_importers=", ".join(production),
                 script_importers=", ".join(script),
                 relocated_internal_importers=", ".join(relocated_internal),
@@ -162,6 +168,10 @@ def build_dependency_migration_plan(
         "summary": {
             "planned_modules": len(rows),
             "wrapper_required_rows": sum(1 for row in rows if row.wrapper_required),
+            "wrapper_in_place_rows": sum(1 for row in rows if row.wrapper_target),
+            "broken_wrapper_target_rows": sum(
+                1 for row in rows if row.wrapper_target and not row.wrapper_target_exists
+            ),
             "blocking_importer_count": sum(row.blocking_importer_count for row in rows),
             "by_migration_phase": dict(sorted(by_phase.items())),
             "by_documented_status": dict(sorted(by_status.items())),
@@ -190,6 +200,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
                 "migration_phase",
                 "recommended_action",
                 "wrapper_required",
+                "wrapper_target",
+                "wrapper_target_exists",
                 "production_importers",
                 "script_importers",
                 "relocated_internal_importers",
@@ -212,6 +224,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Dry run: `{payload.get('dry_run')}`",
         f"- Planned modules: `{summary_map.get('planned_modules')}`",
         f"- Wrapper-required rows: `{summary_map.get('wrapper_required_rows')}`",
+        f"- Wrapper-in-place rows: `{summary_map.get('wrapper_in_place_rows')}`",
+        f"- Broken wrapper target rows: `{summary_map.get('broken_wrapper_target_rows')}`",
         f"- Blocking importer count: `{summary_map.get('blocking_importer_count')}`",
         f"- By migration phase: `{summary_map.get('by_migration_phase')}`",
         f"- By documented status: `{summary_map.get('by_documented_status')}`",
@@ -224,6 +238,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         for row in rows[:200]:
             lines.append(
                 f"- `{row.get('module_path')}` phase={row.get('migration_phase')} "
+                f"target={row.get('wrapper_target')} "
                 f"prod=[{row.get('production_importers')}] script=[{row.get('script_importers')}] "
                 f"internal=[{row.get('relocated_internal_importers')}]"
             )
