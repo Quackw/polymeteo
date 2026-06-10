@@ -9,6 +9,7 @@ from legacy.paris_dual_readiness import model_metrics as paris_model_metrics
 from legacy.paris_dual_readiness import paths as paris_paths
 from legacy.paris_dual_readiness import readiness as paris_readiness
 from legacy.paris_dual_readiness import tmax_model as paris_tmax_model
+from legacy.paris_dual_readiness import tmax_settlement as paris_tmax_settlement
 from legacy.paris_dual_readiness import tmin_model as paris_tmin_model
 from project_paris_dual_readiness import (
     build_forecast_tmax_by_date,
@@ -28,23 +29,31 @@ from project_paris_dual_readiness import (
     classify_day_regime,
     error_metrics,
     fmt,
+    infer_station_from_resolution,
     json_list,
     load_csv_rows,
+    load_tmax_events,
     load_previous_runs_payload,
+    market_buckets_from_markets,
     mean_present,
     metric_line,
     model_metrics,
+    normalize_temp_market_label,
     present_floats,
     present_local_hours,
     in_day_window,
+    round_half_up,
     season_for_month,
     settlement_verified_count,
     temp_bucket_sort_key,
     tmax_bucket,
+    tmax_resolution_source,
     tmin_model_metrics,
     top_counter,
+    winning_bucket_from_markets,
     write_csv,
     write_text,
+    yes_price_from_market,
 )
 from project_paris_tmin_market import AsosObservation
 
@@ -56,6 +65,28 @@ def test_tmax_bucket_uses_market_edges_and_half_up_rounding() -> None:
     assert tmax_bucket(15.4, buckets) == "≤15"
     assert tmax_bucket(16.5, buckets) == "17"
     assert tmax_bucket(21.0, buckets) == "≥21"
+
+
+def test_tmax_settlement_helpers_are_reexported_from_canonical_module(tmp_path) -> None:
+    assert load_tmax_events is paris_tmax_settlement.load_tmax_events
+    assert build_tmax_settlement_verification is paris_tmax_settlement.build_tmax_settlement_verification
+    assert build_tmax_settlement_router is paris_tmax_settlement.build_tmax_settlement_router
+    assert build_tmax_source_aligned_daily_series is paris_tmax_settlement.build_tmax_source_aligned_daily_series
+    assert tmax_resolution_source is paris_tmax_settlement.tmax_resolution_source
+    assert infer_station_from_resolution is paris_tmax_settlement.infer_station_from_resolution
+    assert market_buckets_from_markets is paris_tmax_settlement.market_buckets_from_markets
+    assert winning_bucket_from_markets is paris_tmax_settlement.winning_bucket_from_markets
+    assert normalize_temp_market_label is paris_tmax_settlement.normalize_temp_market_label
+    assert tmax_bucket is paris_tmax_settlement.tmax_bucket
+    assert round_half_up is paris_tmax_settlement.round_half_up
+    assert yes_price_from_market is paris_tmax_settlement.yes_price_from_market
+
+    path = tmp_path / "highest-temperature-in-paris-on-2026-04-15.json"
+    path.write_text('{"eventDate":"2026-04-15"}', encoding="utf-8")
+    assert load_tmax_events(tmp_path) == [{"eventDate": "2026-04-15"}]
+    assert normalize_temp_market_label("21°C or higher") == "≥21"
+    assert infer_station_from_resolution("Charles de Gaulle Airport Station") == "LFPG"
+    assert yes_price_from_market({"outcomes": '["Yes","No"]', "outcomePrices": '["0.99","0.01"]'}) == 0.99
 
 
 def test_day_regime_detects_clean_capped_and_windy_days() -> None:
