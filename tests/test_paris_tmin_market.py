@@ -2,8 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from legacy.paris_tmin_market import paths as paris_tmin_paths
+import legacy.project_paris_tmin_market as paris_tmin_impl
 from project_paris_tmin_market import (
     AsosObservation,
+    LFPB_RAW_PATH,
+    PARIS_TMIN_ARCHIVE_PATH,
+    POLYMARKET_EVENT_PATH,
+    TMIN_BUCKETS,
     build_paris_tmin_closeout_log_rows,
     build_paris_tmin_nightly_log_rows,
     build_tmin_archive,
@@ -51,11 +57,21 @@ def test_market_date_maps_previous_evening_to_next_market_day() -> None:
 
 
 def test_actual_polymarket_bucket_dictionary() -> None:
+    assert TMIN_BUCKETS is paris_tmin_paths.TMIN_BUCKETS
+    assert paris_tmin_impl.TMIN_BUCKETS is paris_tmin_paths.TMIN_BUCKETS
     assert tmin_bucket(2.0) == "≤2"
     assert tmin_bucket(3.0) == "3"
     assert tmin_bucket(6.0) == "6"
     assert tmin_bucket(11.0) == "11"
     assert tmin_bucket(12.0) == "≥12"
+
+
+def test_path_constants_are_reexported_from_canonical_module() -> None:
+    assert LFPB_RAW_PATH is paris_tmin_paths.LFPB_RAW_PATH
+    assert POLYMARKET_EVENT_PATH is paris_tmin_paths.POLYMARKET_EVENT_PATH
+    assert PARIS_TMIN_ARCHIVE_PATH is paris_tmin_paths.PARIS_TMIN_ARCHIVE_PATH
+    assert str(LFPB_RAW_PATH).endswith("lfpb_iem_asos_2023-01-01_2026-04-25.csv")
+    assert str(PARIS_TMIN_ARCHIVE_PATH) == "reports/analysis/paris_tmin_archive.csv"
 
 
 def test_normalize_polymarket_labels() -> None:
