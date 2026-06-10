@@ -8,6 +8,7 @@ from pathlib import Path
 
 from legacy.paris_tmin_telegram import io_helpers as paris_tmin_telegram_io
 from legacy.paris_tmin_telegram import market_display as paris_tmin_market_display
+from legacy.paris_tmin_telegram import time_context as paris_tmin_time_context
 import legacy.project_paris_tmin_telegram as paris_tmin_telegram_impl
 from project_paris_tmin_telegram import (
     build_paris_tmin_telegram_card,
@@ -81,6 +82,14 @@ def test_parnight_market_display_helpers_are_reexported_from_canonical_module(tm
     )
     assert paris_tmin_market_display._start_market_buckets(odds_path, "2026-04-26") == [("6", 0.37), ("8", 0.21)]
     assert "6°C → 37.0%" in paris_tmin_market_display._format_start_market_lines([("6", 0.37)])
+
+
+def test_parnight_time_context_helpers_are_reexported_from_canonical_module() -> None:
+    assert paris_tmin_telegram_impl.determine_paris_tmin_card_context is paris_tmin_time_context.determine_paris_tmin_card_context
+    assert paris_tmin_telegram_impl._as_utc is paris_tmin_time_context._as_utc
+    assert paris_tmin_telegram_impl._fmt_time is paris_tmin_time_context._fmt_time
+    assert paris_tmin_telegram_impl._night_label is paris_tmin_time_context._night_label
+    assert paris_tmin_telegram_impl._night_window_utc is paris_tmin_time_context._night_window_utc
 
 
 def test_parnight_after_sunset_returns_in_progress_card() -> None:

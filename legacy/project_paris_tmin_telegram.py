@@ -9,10 +9,9 @@ Paris Tmin artifacts and must not affect /par, Tmax truth, alert routing, or
 market execution.
 """
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from zoneinfo import ZoneInfo
 
 from legacy.paris_tmin_telegram.io_helpers import (
     _load_csv_rows,
@@ -29,6 +28,18 @@ from legacy.paris_tmin_telegram.market_display import (
     _start_market_buckets,
     _top_market_buckets,
 )
+from legacy.paris_tmin_telegram.time_context import (
+    CLOSEOUT_CUTOFF_UTC,
+    DAWN_CUTOFF_UTC,
+    FORECAST_CUTOFF_UTC,
+    OPERATOR_TZ,
+    PARIS_TZ,
+    _as_utc,
+    _fmt_time,
+    _night_label,
+    _night_window_utc,
+    determine_paris_tmin_card_context,
+)
 
 
 PARIS_TMIN_ARCHIVE_PATH = Path("reports/analysis/paris_tmin_archive.csv")
@@ -38,13 +49,6 @@ PARIS_TMIN_MARKET_ODDS_HISTORY_PATH = Path("reports/analysis/paris_tmin_market_o
 PARIS_TMIN_SERIES_EVENTS_PATH = Path("data/night_markets/paris/raw/polymarket_paris_tmin_series_events.json")
 LFPB_RAW_ARCHIVE_PATH = Path("data/night_markets/paris/raw/lfpb_iem_asos_2023-01-01_2026-04-25.csv")
 LFPB_LIVE_ARCHIVE_PATH = Path("data/night_markets/paris/raw/lfpb_iem_asos_2026-04-25_2026-04-26_live.csv")
-
-FORECAST_CUTOFF_UTC = time(20, 45)
-DAWN_CUTOFF_UTC = time(6, 20)
-CLOSEOUT_CUTOFF_UTC = time(12, 0)
-PARIS_TZ = ZoneInfo("Europe/Paris")
-OPERATOR_TZ = ZoneInfo("Europe/Kyiv")
-
 
 def build_paris_tmin_telegram_card(
     repo_root: Optional[Path] = None,
@@ -246,18 +250,6 @@ def _build_paris_tmin_closeout_card_v2(
     return "\n".join(card) + "\n"
 
 
-def determine_paris_tmin_card_context(now_utc: datetime) -> Tuple[str, str]:
-    now = _as_utc(now_utc)
-    current_time = now.time().replace(tzinfo=None)
-    if current_time < DAWN_CUTOFF_UTC:
-        return "in_progress", now.date().isoformat()
-    if current_time < CLOSEOUT_CUTOFF_UTC:
-        return "closeout", now.date().isoformat()
-    if current_time < FORECAST_CUTOFF_UTC:
-        return "forecast", (now.date() + timedelta(days=1)).isoformat()
-    return "in_progress", (now.date() + timedelta(days=1)).isoformat()
-
-
 def append_paris_tmin_card_request_log(
     repo_root: Path,
     *,
@@ -373,16 +365,6 @@ def _current_status_block(
     return "\n".join(lines)
 
 
-def _night_window_utc(target_date: str) -> Tuple[datetime, datetime]:
-    try:
-        end_date = date.fromisoformat(target_date)
-    except ValueError:
-        end_date = datetime.now(timezone.utc).date()
-    start = datetime.combine(end_date - timedelta(days=1), time(22, 0), tzinfo=timezone.utc)
-    end = datetime.combine(end_date, time(6, 0), tzinfo=timezone.utc)
-    return start, end
-
-
 def _missing_data_reasons(
     *,
     now_utc: datetime,
@@ -486,38 +468,6 @@ def _settlement_progress(path: Path) -> Tuple[int, int]:
 def _edge_progress(path: Path) -> int:
     rows = _load_csv_rows(path)
     return len({row.get("date") for row in rows if row.get("date") and row.get("usable_for_bias") == "yes"})
-
-
-def _night_label(target_date: str, card_context: str) -> str:
-    try:
-        end_date = date.fromisoformat(target_date)
-    except ValueError:
-        return target_date
-    start_date = end_date - timedelta(days=1)
-    month = _ru_month_genitive(end_date.month)
-    if start_date.month == end_date.month:
-        core = f"Ночь {start_date.day}→{end_date.day} {month}"
-    else:
-        core = f"Ночь {start_date.day} {_ru_month_genitive(start_date.month)}→{end_date.day} {month}"
-    return core
-
-
-def _ru_month_genitive(month: int) -> str:
-    months = {
-        1: "января",
-        2: "февраля",
-        3: "марта",
-        4: "апреля",
-        5: "мая",
-        6: "июня",
-        7: "июля",
-        8: "августа",
-        9: "сентября",
-        10: "октября",
-        11: "ноября",
-        12: "декабря",
-    }
-    return months.get(month, "")
 
 
 def _scene_tag(row: Dict[str, Any], *, has_target_observation: bool) -> str:
@@ -799,16 +749,6 @@ def _kt_to_mps(value: Any) -> Optional[float]:
     if knots is None:
         return None
     return knots * 0.514444
-
-
-def _fmt_time(value: datetime) -> str:
-    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _as_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def _safe_float(value: Any) -> Optional[float]:
