@@ -22,6 +22,19 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.weather_brain_paper_trade_price_context import (  # noqa: E402,F401
+    DEFAULT_ENTRY_PRICE,
+    entry_price,
+    entry_price_source,
+    has_fresh_bucket_and_price,
+    market_price_from_preflip,
+    preflip_bucket_link,
+    preflip_bucket_matches_strategy,
+    preflip_market,
+    raw_entry_price,
+    raw_strategy_price,
+    strategy_bucket_for_diagnostic,
+)
 from scripts.weather_brain_paper_trade_outputs import (  # noqa: E402,F401
     render_history_markdown,
     render_markdown,
@@ -42,7 +55,6 @@ HISTORY_MD = ANALYSIS_DIR / "weather_brain_paper_trade_simulator_history.md"
 HISTORY_CSV = ANALYSIS_DIR / "weather_brain_paper_trade_simulator_history.csv"
 
 STAKE_USD = 1.0
-DEFAULT_ENTRY_PRICE = 0.50
 STRICT_SUPPORTED_GATES = {"weather_brain_primary_aligned", "profile_supports_upper_no_caution"}
 RUNNER_REVIEW_GATES = {"weather_brain_runner_supported"}
 SUPPORTED_GATES = STRICT_SUPPORTED_GATES | RUNNER_REVIEW_GATES
@@ -174,131 +186,6 @@ def latest_decision_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str
     return out
 
 
-def raw_strategy_price(row: Mapping[str, Any]) -> float | None:
-    price = safe_float(row.get("strategy_price"))
-    if price is None or price <= 0 or price >= 1:
-        return None
-    return price
-
-
-def market_price_from_preflip(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> tuple[float | None, str]:
-    if not preflip_bucket_matches_strategy(row, preflip):
-        return None, ""
-    market = preflip_market(preflip)
-    side = str(row.get("side") or "").upper()
-    yes = safe_float(market.get("candidate_market_yes_price"))
-    no = safe_float(market.get("candidate_market_no_price"))
-    if side == "YES" and yes is not None and 0 < yes < 1:
-        return yes, "preflip_market_yes"
-    if side == "NO":
-        if no is not None and 0 < no < 1:
-            return no, "preflip_market_no"
-        if yes is not None and 0 < yes < 1:
-            return round(1.0 - yes, 6), "preflip_market_no_from_yes_complement"
-    return None, ""
-
-
-def raw_entry_price(row: Mapping[str, Any], preflip: Mapping[str, Any] | None = None) -> float | None:
-    price = raw_strategy_price(row)
-    if price is not None:
-        return price
-    if isinstance(preflip, Mapping):
-        price, _source = market_price_from_preflip(row, preflip)
-        if price is not None:
-            return price
-    return None
-
-
-def entry_price_source(row: Mapping[str, Any], preflip: Mapping[str, Any] | None = None) -> str:
-    if raw_strategy_price(row) is not None:
-        return "strategy_price"
-    if isinstance(preflip, Mapping):
-        price, source = market_price_from_preflip(row, preflip)
-        if price is not None:
-            return source
-    return "default_entry_price"
-
-
-def entry_price(row: Mapping[str, Any], preflip: Mapping[str, Any] | None = None) -> float:
-    price = raw_entry_price(row, preflip)
-    return price if price is not None else DEFAULT_ENTRY_PRICE
-
-
-def has_fresh_bucket_and_price(row: Mapping[str, Any], preflip: Mapping[str, Any] | None = None) -> bool:
-    return bucket_int(row.get("strategy_bucket")) is not None and raw_entry_price(row, preflip) is not None and bool(str(row.get("local_date") or "").strip())
-
-
-def preflip_bucket_matches_strategy(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> bool:
-    link = preflip_bucket_link(row, preflip)
-    return (
-        link["preflip_bucket_used_for_link"] is not None
-        and link["preflip_bucket_used_for_link"] == bucket_int(row.get("strategy_bucket"))
-        and str(link["preflip_bucket_link_status"]) in {"candidate_aligned", "bucket_hold_primary_aligned"}
-    )
-
-
-def preflip_bucket_link(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> dict[str, Any]:
-    strategy_bucket = bucket_int(row.get("strategy_bucket"))
-    candidate_bucket = bucket_int(preflip.get("candidate_next_bucket"))
-    primary_bucket = bucket_int(preflip.get("primary_bucket"))
-    source = str(preflip.get("candidate_bucket_source") or "")
-    status = str(preflip.get("candidate_bucket_link_status") or "")
-
-    if candidate_bucket is not None:
-        used_bucket = candidate_bucket
-        used_source = source or "candidate_next_bucket"
-    elif source == "bucket_hold_primary" and primary_bucket is not None:
-        used_bucket = primary_bucket
-        used_source = "bucket_hold_primary"
-    elif primary_bucket is not None:
-        used_bucket = primary_bucket
-        used_source = "primary_fallback"
-    else:
-        used_bucket = None
-        used_source = "missing_candidate"
-
-    if not status:
-        if strategy_bucket is None:
-            status = "missing_strategy_bucket"
-        elif candidate_bucket is not None and candidate_bucket == strategy_bucket:
-            status = "candidate_aligned"
-        elif source == "bucket_hold_primary" and primary_bucket is not None and primary_bucket == strategy_bucket:
-            status = "bucket_hold_primary_aligned"
-        elif candidate_bucket is not None and strategy_bucket > candidate_bucket:
-            status = "strategy_above_candidate"
-        elif candidate_bucket is not None:
-            status = "primary_fallback_mismatch"
-        elif primary_bucket is not None and primary_bucket == strategy_bucket:
-            status = "primary_fallback_aligned"
-        elif primary_bucket is not None:
-            status = "primary_fallback_mismatch"
-        else:
-            status = "missing_candidate"
-
-    return {
-        "preflip_bucket_used_for_link": used_bucket,
-        "preflip_bucket_used_source": used_source,
-        "preflip_bucket_link_status": status,
-    }
-
-
-def strategy_bucket_for_diagnostic(
-    row: Mapping[str, Any],
-    *,
-    side: str,
-    preflip_link: Mapping[str, Any],
-) -> tuple[int | None, str]:
-    explicit_bucket = bucket_int(row.get("strategy_bucket"))
-    if explicit_bucket is not None:
-        return explicit_bucket, "strategy_alignment"
-    if side not in {"YES", "NO"}:
-        return None, "missing_non_trade_diagnostic"
-    linked_bucket = bucket_int(preflip_link.get("preflip_bucket_used_for_link"))
-    if linked_bucket is not None:
-        return linked_bucket, f"recovered_from_preflip:{preflip_link.get('preflip_bucket_link_status') or 'unknown'}"
-    return None, "missing_trade_gap"
-
-
 def has_source_block(row: Mapping[str, Any]) -> bool:
     text = "|".join(
         str(item)
@@ -420,11 +307,6 @@ def bucket_hold_paper_supported(
 
 def paper_timing_label(preflip: Mapping[str, Any]) -> str:
     return str(preflip.get("entry_timing_state") or "unknown")
-
-
-def preflip_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
-    value = preflip.get("market_comparison")
-    return value if isinstance(value, Mapping) else {}
 
 
 def has_core_market_blocker(preflip: Mapping[str, Any]) -> bool:
