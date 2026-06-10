@@ -235,3 +235,43 @@ def test_observed_source_split_durable_detail_marks_preferred_source_review_only
     assert detail["observed_source_durable_preferred_source"] == "wu"
     assert detail["observed_source_durable_deweight_candidates"] == ["metar", "pws"]
     assert detail["observed_source_split_journal_state"] == "durable_journal_active"
+
+
+def test_hard_source_diagnostic_returns_empty_detail_for_non_hard_source() -> None:
+    detail = board.hard_source_diagnostic(
+        hard_source=False,
+        root_cause_name="nowcast_conflict",
+        detail={"source_flags": ["nowcast_conflict"]},
+    )
+
+    assert detail == {
+        "hard_source_diagnostic_class": None,
+        "hard_source_diagnostic_components": [],
+        "hard_source_operator_reason": None,
+    }
+
+
+def test_hard_source_diagnostic_keeps_observed_source_review_only() -> None:
+    detail = board.hard_source_diagnostic(
+        hard_source=True,
+        root_cause_name="observed_source_preference_conflict",
+        detail={
+            "source_flags": ["wu_metar_divergence", "pws_metar_divergence"],
+            "wu_metar_delta_c": 2.4,
+            "pws_metar_delta_c": 2.1,
+            "source_consistency_score": 0.4,
+            "observation_trust_score": 0.9,
+            "observed_source_durable_decision": "preferred_source_candidate_review_only",
+            "observed_source_durable_preferred_source": "wu",
+        },
+    )
+
+    assert detail["hard_source_diagnostic_class"] == "observed_source_preference_review_ready"
+    assert detail["hard_source_diagnostic_components"] == [
+        "high_pws_metar_delta",
+        "high_wu_metar_delta",
+        "low_source_consistency",
+        "pws_metar_divergence",
+        "wu_metar_divergence",
+    ]
+    assert "operator-review evidence only" in detail["hard_source_operator_reason"]
