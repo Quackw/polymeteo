@@ -160,6 +160,14 @@ def build_inventory(
     }
 
 
+def exit_code_for(payload: Mapping[str, object], *, fail_on_uncataloged: bool) -> int:
+    if not fail_on_uncataloged:
+        return 0
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    return 1 if int(summary_map.get("uncataloged") or 0) else 0
+
+
 def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     json_path = output_dir / OUTPUT_JSON.name
@@ -202,6 +210,11 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-write", action="store_true", help="Print summary without writing outputs.")
+    parser.add_argument(
+        "--fail-on-uncataloged",
+        action="store_true",
+        help="Return non-zero when tracked scripts are not covered by direct, runner, or pattern catalog rules.",
+    )
     return parser.parse_args(argv)
 
 
@@ -217,7 +230,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"by_coverage={summary['by_coverage']} "
         f"uncataloged={summary['uncataloged']}"
     )
-    return 0
+    return exit_code_for(payload, fail_on_uncataloged=args.fail_on_uncataloged)
 
 
 if __name__ == "__main__":
