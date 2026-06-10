@@ -90,7 +90,7 @@ def graph_role(module_path: str, importer_modules: Sequence[str], dependent_modu
 def required_tests_for(module_path: str, production_importers: Sequence[str], script_importers: Sequence[str]) -> str:
     tests = [f"tests/test_{Path(module_path).stem.removeprefix('project_')}.py"]
     if "polymeteo_unified.py" in production_importers:
-        tests.append("tests/test_signal_alerter.py or unified smoke if available")
+        tests.append("tests/test_unified_root_import_compatibility.py")
     if "project_trade_feed.py" in production_importers:
         tests.append("trade feed focused tests")
     if script_importers:
