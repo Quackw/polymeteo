@@ -109,6 +109,13 @@ These patterns are inventory classes, not deletion signals:
 - `scripts/build_*.py`, `scripts/refresh_*.py`, and
   `scripts/*_package.py`: `pattern_build_or_refresh_tool`, safe to run only
   case-by-case after reading the header and output paths.
+- `scripts/update_*_shadow_journal.py`: `pattern_shadow_journal_update`,
+  evidence/journal maintenance tools; run only case-by-case.
+- `scripts/ltac_*.py`: `pattern_ltac_operational_tool`, LTAC-specific
+  operational/research tooling; systemd-referenced LTAC paths must not move
+  without updating `ops/ltac/systemd/`.
+- `scripts/*/*.py`: `pattern_script_package_module`, importable helper modules
+  under script subpackages; do not relocate without import-usage audit.
 - `scripts/*audit*.py`, `scripts/*board*.py`, `scripts/*worklist*.py`,
   `scripts/*drilldown*.py`: `pattern_diagnostic_board_or_audit`, safe to run
   only case-by-case unless the script is directly cataloged or runner-managed.

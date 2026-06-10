@@ -201,6 +201,12 @@ def pattern_catalog_status(path: str) -> str | None:
         return "pattern_build_or_refresh_tool"
     if path.startswith("scripts/") and path.endswith("_package.py"):
         return "pattern_build_or_refresh_tool"
+    if path.startswith("scripts/update_") and path.endswith("_shadow_journal.py"):
+        return "pattern_shadow_journal_update"
+    if path.startswith("scripts/ltac_") and path.endswith(".py"):
+        return "pattern_ltac_operational_tool"
+    if path.startswith("scripts/") and path.count("/") >= 2 and path.endswith(".py"):
+        return "pattern_script_package_module"
     if path.startswith("scripts/") and path.endswith(".py") and (
         "audit" in stem or "drilldown" in stem or "board" in stem or "worklist" in stem
     ):

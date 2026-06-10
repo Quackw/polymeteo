@@ -73,6 +73,9 @@ def test_pattern_catalog_status_covers_documented_bulk_rules() -> None:
     assert audit.pattern_catalog_status("scripts/build_city_status_board.py") == "pattern_build_or_refresh_tool"
     assert audit.pattern_catalog_status("scripts/refresh_city_history.py") == "pattern_build_or_refresh_tool"
     assert audit.pattern_catalog_status("scripts/polymeteo_source_upgrade_package.py") == "pattern_build_or_refresh_tool"
+    assert audit.pattern_catalog_status("scripts/update_city_shadow_journal.py") == "pattern_shadow_journal_update"
+    assert audit.pattern_catalog_status("scripts/ltac_forecast_cycle.py") == "pattern_ltac_operational_tool"
+    assert audit.pattern_catalog_status("scripts/quant_intel/liquidity_profiler.py") == "pattern_script_package_module"
     assert audit.pattern_catalog_status("scripts/source_quality_audit.py") == "pattern_diagnostic_board_or_audit"
     assert audit.pattern_catalog_status("scripts/city_repair_worklist.py") == "pattern_diagnostic_board_or_audit"
     assert audit.pattern_catalog_status("scripts/mystery_tool.py") is None
