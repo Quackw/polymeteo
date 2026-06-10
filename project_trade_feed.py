@@ -15,7 +15,7 @@ from forecast.project_range_hint import build_range_hint
 from project_source_reliability import settlement_verification_snapshot
 from runtime_preview_gate import write_runtime_preview_gate_outputs
 from project_wu_history_confirm import build_market_reference_point, refresh_wu_history_confirm_cache
-from project_fix_next_cities import build_fix_next_transition_diagnostic
+from legacy.project_fix_next_cities import build_fix_next_transition_diagnostic
 from project_temperature_truth import (
     build_temperature_truth_contract_from_parts,
     write_runtime_temperature_safety_outputs,

@@ -211,7 +211,7 @@ from evidence.project_source_qc import (
 from project_backtest_verification import append_source_verification_row
 from project_evidence_reports import append_closeout_audit_row
 from project_source_verification import build_closeout_truth_path_guard, build_runtime_source_verification_row
-from project_moscow_live_archive import append_moscow_live_archive_row
+from legacy.project_moscow_live_archive import append_moscow_live_archive_row
 from project_post_analysis import (
     explain_boundary_day,
     explain_forecast_day,
@@ -234,7 +234,7 @@ if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     def build_paris_tmin_telegram_card(*_args, **_kwargs):
         return "Server-safe collector: market cards disabled."
 else:
-    from project_paris_tmin_telegram import build_paris_tmin_telegram_card
+    from legacy.project_paris_tmin_telegram import build_paris_tmin_telegram_card
 from project_station_consensus import compute_station_consensus
 from project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history
 from monitoring.alignment_metrics import AlignmentMonitor
