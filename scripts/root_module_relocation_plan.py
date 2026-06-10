@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Dry-run relocation plan for non-active root project_*.py modules.
+
+This plan is intentionally conservative. It proposes review buckets and wrapper
+requirements, but never moves, deletes, or rewrites modules.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from collections import Counter
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Mapping, Sequence
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import root_module_usage_audit as usage_audit
+
+
+REPORT_DIR = ROOT / "reports" / "analysis"
+OUTPUT_JSON = REPORT_DIR / "root_module_relocation_plan.json"
+OUTPUT_CSV = REPORT_DIR / "root_module_relocation_plan.csv"
+OUTPUT_MD = REPORT_DIR / "root_module_relocation_plan.md"
+
+RELOCATION_STATUSES = {"experiment", "legacy_referenced", "legacy_unused"}
+
+
+@dataclass(frozen=True)
+class RelocationPlanRow:
+    module_path: str
+    module_name: str
+    documented_status: str
+    proposed_home: str
+    recommended_action: str
+    wrapper_required: bool
+    move_ready: bool
+    production_import_count: int
+    test_import_count: int
+    script_import_count: int
+    text_reference_count: int
+    blockers: str
+    import_samples: str
+    text_reference_samples: str
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def ref_bucket(relative_path: str) -> str:
+    if relative_path.startswith("tests/"):
+        return "test"
+    if relative_path.startswith("docs/") or relative_path.endswith(".md"):
+        return "doc"
+    if relative_path.startswith("scripts/"):
+        return "script"
+    return "production"
+
+
+def proposed_home(status: str) -> str:
+    if status == "experiment":
+        return "experiments/"
+    if status in {"legacy_referenced", "legacy_unused"}:
+        return "legacy/"
+    return "root/"
+
+
+def recommended_action(status: str, *, production_refs: int, script_refs: int, test_refs: int) -> tuple[str, bool, str]:
+    if status not in RELOCATION_STATUSES:
+        return ("keep_root_active_status", False, "active_or_unknown_status")
+    if production_refs or script_refs:
+        return (
+            "defer_dependency_migration_required",
+            False,
+            "production_or_script_import_refs_present",
+        )
+    if test_refs:
+        return (
+            "wrapper_candidate_test_only_refs",
+            False,
+            "test_imports_require_wrapper_or_test_migration",
+        )
+    return (
+        "wrapper_candidate_no_import_refs",
+        False,
+        "manual_review_before_move",
+    )
+
+
+def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | None = None) -> dict[str, object]:
+    tracked = list(tracked_files) if tracked_files is not None else usage_audit.git_ls_files(root=root)
+    module_paths = usage_audit.tracked_root_project_modules(root, tracked_files=tracked)
+    module_status = usage_audit.parse_module_status(root / "docs" / "module-status.md")
+    module_names = [Path(path).stem for path in module_paths]
+    import_refs, text_refs = usage_audit.reference_maps(root, tracked_files=tracked, module_names=module_names)
+
+    rows: list[RelocationPlanRow] = []
+    for module_path in module_paths:
+        status = module_status.get(module_path, "")
+        if status not in RELOCATION_STATUSES:
+            continue
+        module_name = Path(module_path).stem
+        imports = sorted(set(import_refs.get(module_name, [])))
+        text_matches = sorted(set(text_refs.get(module_name, [])))
+        import_buckets = Counter(ref_bucket(ref) for ref in imports)
+        action, move_ready, blockers = recommended_action(
+            status,
+            production_refs=int(import_buckets.get("production") or 0),
+            script_refs=int(import_buckets.get("script") or 0),
+            test_refs=int(import_buckets.get("test") or 0),
+        )
+        rows.append(
+            RelocationPlanRow(
+                module_path=module_path,
+                module_name=module_name,
+                documented_status=status,
+                proposed_home=proposed_home(status),
+                recommended_action=action,
+                wrapper_required=True,
+                move_ready=move_ready,
+                production_import_count=int(import_buckets.get("production") or 0),
+                test_import_count=int(import_buckets.get("test") or 0),
+                script_import_count=int(import_buckets.get("script") or 0),
+                text_reference_count=len(text_matches),
+                blockers=blockers,
+                import_samples=", ".join(imports[:8]),
+                text_reference_samples=", ".join(text_matches[:8]),
+            )
+        )
+
+    by_status = Counter(row.documented_status for row in rows)
+    by_action = Counter(row.recommended_action for row in rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
+        "mode": "root_module_relocation_plan",
+        "dry_run": True,
+        "summary": {
+            "planned_modules": len(rows),
+            "move_ready_rows": sum(1 for row in rows if row.move_ready),
+            "wrapper_required_rows": sum(1 for row in rows if row.wrapper_required),
+            "production_blocked_rows": sum(1 for row in rows if row.production_import_count or row.script_import_count),
+            "test_only_candidate_rows": sum(
+                1
+                for row in rows
+                if row.recommended_action == "wrapper_candidate_test_only_refs"
+            ),
+            "by_documented_status": dict(sorted(by_status.items())),
+            "by_recommended_action": dict(sorted(by_action.items())),
+            "next_action": "review test-only candidates first; migrate with wrappers and smoke tests only",
+        },
+        "rows": [asdict(row) for row in rows],
+    }
+
+
+def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    json_path = output_dir / OUTPUT_JSON.name
+    csv_path = output_dir / OUTPUT_CSV.name
+    md_path = output_dir / OUTPUT_MD.name
+
+    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    rows = [row for row in payload.get("rows", []) if isinstance(row, Mapping)]
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=[
+                "module_path",
+                "module_name",
+                "documented_status",
+                "proposed_home",
+                "recommended_action",
+                "wrapper_required",
+                "move_ready",
+                "production_import_count",
+                "test_import_count",
+                "script_import_count",
+                "text_reference_count",
+                "blockers",
+                "import_samples",
+                "text_reference_samples",
+            ],
+        )
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(dict(row))
+
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    lines = [
+        "# Root Module Relocation Plan",
+        "",
+        f"- Generated UTC: `{payload.get('generated_at_utc')}`",
+        f"- Dry run: `{payload.get('dry_run')}`",
+        f"- Planned modules: `{summary_map.get('planned_modules')}`",
+        f"- Move-ready rows: `{summary_map.get('move_ready_rows')}`",
+        f"- Wrapper-required rows: `{summary_map.get('wrapper_required_rows')}`",
+        f"- Production-blocked rows: `{summary_map.get('production_blocked_rows')}`",
+        f"- Test-only candidate rows: `{summary_map.get('test_only_candidate_rows')}`",
+        f"- By documented status: `{summary_map.get('by_documented_status')}`",
+        f"- By recommended action: `{summary_map.get('by_recommended_action')}`",
+        f"- Next action: `{summary_map.get('next_action')}`",
+        "",
+        "## Candidate Rows",
+        "",
+    ]
+    for row in rows[:200]:
+        lines.append(
+            f"- `{row.get('module_path')}` -> `{row.get('proposed_home')}` "
+            f"action={row.get('recommended_action')} prod={row.get('production_import_count')} "
+            f"script={row.get('script_import_count')} test={row.get('test_import_count')}"
+        )
+    if not rows:
+        lines.append("- No relocation candidates detected.")
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-write", action="store_true", help="Print summary without writing plan outputs.")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
+    payload = build_relocation_plan()
+    if not args.no_write:
+        write_outputs(payload)
+    summary = payload["summary"]
+    print(
+        "root_module_relocation_plan "
+        f"planned_modules={summary['planned_modules']} "
+        f"production_blocked_rows={summary['production_blocked_rows']} "
+        f"test_only_candidate_rows={summary['test_only_candidate_rows']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
