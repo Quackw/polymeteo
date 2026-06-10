@@ -190,6 +190,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_source_split_durability.py` | policy_helper | weather-brain | yes, library/helper | no | Pure durable observed-source split evidence classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_split_detail.py` | policy_helper | weather-brain | yes, library/helper | no | Pure observed-source split classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_paper_trade_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure Markdown output helper used by paper trade simulator; no paper/TG/live side effects. |
+| `scripts/weather_brain_pre_flip_bucket_linkage.py` | policy_helper | weather-brain | yes, library/helper | no | Pure pre-flip bucket-linkage provenance helpers; no paper/TG/live side effects. |
 | `scripts/weather_brain_strict_flow_repair_worklist.py` | policy_helper | weather-brain | yes, library/helper | no | Pure strict-flow operator worklist helper used by strict paper signal board; no file/runtime side effects. |
 | `scripts/weather_brain_strict_price_context.py` | policy_helper | weather-brain | yes, library/helper | no | Pure price and bucket-link diagnostic helpers used by strict paper signal board; no file/runtime side effects. |
 | `scripts/weather_brain_strict_price_operator_detail.py` | policy_helper | weather-brain | yes, library/helper | no | Pure price/bucket operator detail helper used by strict paper signal board; no paper/TG/live side effects. |
