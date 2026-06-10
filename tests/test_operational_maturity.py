@@ -2,6 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from evidence import operational_maturity_activation
+import evidence.project_operational_maturity as operational_maturity
 from evidence.project_operational_maturity import (
     build_confidence_activation_readiness,
     build_nightly_artifact_integrity_rows,
@@ -13,6 +15,15 @@ from evidence.project_operational_maturity import (
 
 
 class OperationalMaturityTests(unittest.TestCase):
+    def test_activation_readiness_is_reexported_from_canonical_module(self):
+        self.assertIs(
+            operational_maturity.build_confidence_activation_readiness,
+            operational_maturity_activation.build_confidence_activation_readiness,
+        )
+        self.assertIs(operational_maturity._live_rows, operational_maturity_activation._live_rows)
+        self.assertIs(operational_maturity._usable_live_rows, operational_maturity_activation._usable_live_rows)
+        self.assertIs(operational_maturity._positive_support_rows, operational_maturity_activation._positive_support_rows)
+
     def test_activation_readiness_stays_preview_without_live_rows(self):
         readiness = build_confidence_activation_readiness(
             verification_rows=[
