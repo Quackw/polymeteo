@@ -4,12 +4,17 @@ from datetime import datetime, timezone
 
 from legacy.paris_tmin_market import io_format as paris_tmin_io
 from legacy.paris_tmin_market import paths as paris_tmin_paths
+from legacy.paris_tmin_market import tmin_model as paris_tmin_model
 import legacy.project_paris_tmin_market as paris_tmin_impl
 from project_paris_tmin_market import (
     AsosObservation,
     LFPB_RAW_PATH,
+    MARKET_NIGHT_END_HOUR_UTC,
+    MARKET_NIGHT_START_HOUR_UTC,
+    MARKET_STATION,
     PARIS_TMIN_ARCHIVE_PATH,
     POLYMARKET_EVENT_PATH,
+    SUPPORT_STATION,
     TMIN_BUCKETS,
     build_paris_tmin_closeout_log_rows,
     build_paris_tmin_nightly_log_rows,
@@ -45,6 +50,9 @@ def _obs(ts: str, temp_c: float, station: str = "LFPB") -> AsosObservation:
 
 
 def test_market_window_starts_at_22utc_and_includes_06utc() -> None:
+    assert MARKET_NIGHT_START_HOUR_UTC == paris_tmin_paths.MARKET_NIGHT_START_HOUR_UTC
+    assert MARKET_NIGHT_END_HOUR_UTC == paris_tmin_paths.MARKET_NIGHT_END_HOUR_UTC
+    assert in_market_night_window is paris_tmin_model.in_market_night_window
     assert not in_market_night_window(datetime(2026, 4, 25, 21, 30, tzinfo=timezone.utc))
     assert in_market_night_window(datetime(2026, 4, 25, 22, 0, tzinfo=timezone.utc))
     assert in_market_night_window(datetime(2026, 4, 26, 5, 30, tzinfo=timezone.utc))
@@ -53,6 +61,7 @@ def test_market_window_starts_at_22utc_and_includes_06utc() -> None:
 
 
 def test_market_date_maps_previous_evening_to_next_market_day() -> None:
+    assert market_date_for_night_window is paris_tmin_model.market_date_for_night_window
     assert market_date_for_night_window(datetime(2026, 4, 25, 22, 0, tzinfo=timezone.utc)) == "2026-04-26"
     assert market_date_for_night_window(datetime(2026, 4, 26, 6, 0, tzinfo=timezone.utc)) == "2026-04-26"
 
@@ -60,6 +69,7 @@ def test_market_date_maps_previous_evening_to_next_market_day() -> None:
 def test_actual_polymarket_bucket_dictionary() -> None:
     assert TMIN_BUCKETS is paris_tmin_paths.TMIN_BUCKETS
     assert paris_tmin_impl.TMIN_BUCKETS is paris_tmin_paths.TMIN_BUCKETS
+    assert tmin_bucket is paris_tmin_model.tmin_bucket
     assert tmin_bucket(2.0) == "≤2"
     assert tmin_bucket(3.0) == "3"
     assert tmin_bucket(6.0) == "6"
@@ -68,6 +78,8 @@ def test_actual_polymarket_bucket_dictionary() -> None:
 
 
 def test_path_constants_are_reexported_from_canonical_module() -> None:
+    assert MARKET_STATION == paris_tmin_paths.MARKET_STATION
+    assert SUPPORT_STATION == paris_tmin_paths.SUPPORT_STATION
     assert LFPB_RAW_PATH is paris_tmin_paths.LFPB_RAW_PATH
     assert POLYMARKET_EVENT_PATH is paris_tmin_paths.POLYMARKET_EVENT_PATH
     assert PARIS_TMIN_ARCHIVE_PATH is paris_tmin_paths.PARIS_TMIN_ARCHIVE_PATH
@@ -114,6 +126,7 @@ def test_cloud_codes_map_to_cover_percent() -> None:
 
 
 def test_missing_cloud_does_not_become_fake_breezy_night() -> None:
+    assert classify_night_type is paris_tmin_model.classify_night_type
     night_type = classify_night_type(
         avg_cloud_cover_pct=None,
         avg_wind_mps=1.7,
@@ -125,6 +138,7 @@ def test_missing_cloud_does_not_become_fake_breezy_night() -> None:
 
 
 def test_build_tmin_archive_uses_settlement_window_not_lead_context() -> None:
+    assert build_tmin_archive is paris_tmin_model.build_tmin_archive
     rows = build_tmin_archive(
         [
             _obs("2026-04-25 21:30", 1.0),

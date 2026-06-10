@@ -6,12 +6,16 @@ from pathlib import Path
 
 
 RAW_DIR = Path("data/night_markets/paris/raw")
+MARKET_STATION = "LFPB"
+SUPPORT_STATION = "LFPG"
 LFPB_RAW_PATH = RAW_DIR / "lfpb_iem_asos_2023-01-01_2026-04-25.csv"
 LFPG_RAW_PATH = RAW_DIR / "lfpg_iem_asos_2023-01-01_2026-04-25.csv"
 LFPB_LIVE_PATH = RAW_DIR / "lfpb_iem_asos_2026-04-25_2026-04-26_live.csv"
 LFPG_LIVE_PATH = RAW_DIR / "lfpg_iem_asos_2026-04-25_2026-04-26_live.csv"
 POLYMARKET_EVENT_PATH = RAW_DIR / "polymarket_paris_tmin_2026-04-26_event.json"
 
+MARKET_NIGHT_START_HOUR_UTC = 22
+MARKET_NIGHT_END_HOUR_UTC = 6
 EXPECTED_NIGHT_OBS_COUNT_30MIN = 17
 
 PARIS_TMIN_ARCHIVE_PATH = Path("reports/analysis/paris_tmin_archive.csv")
