@@ -40,3 +40,21 @@ class ArchiveRuntimeArtifactsTests(TestCase):
             note="old",
         )
         self.assertFalse(archive.is_safe_candidate(row))
+
+    def test_build_summary_is_machine_readable(self) -> None:
+        batch_dir = archive.ARCHIVE_ROOT / "20260610T000000Z"
+        manifest = batch_dir / "dry_run_manifest.jsonl"
+        summary = archive.build_summary(
+            mode="dry-run",
+            entries=[{"path": "runtime/old.log"}],
+            candidate_bytes=2048,
+            manifest=manifest,
+            batch_dir=batch_dir,
+        )
+
+        self.assertTrue(summary["dry_run"])
+        self.assertEqual(1, summary["entries"])
+        self.assertEqual(2048, summary["candidate_bytes"])
+        self.assertEqual("2.0 KB", summary["candidate_size"])
+        self.assertEqual(sorted(archive.SAFE_POLICIES), summary["safe_policies"])
+        self.assertEqual("archive/runtime_artifacts/20260610T000000Z/dry_run_manifest.jsonl", summary["manifest"])

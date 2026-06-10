@@ -80,7 +80,9 @@ committing large or licensed paper files.
   data, reports, logs, and heavy external folders. Writes
   `reports/analysis/runtime_artifact_audit.{md,csv,json}`.
 - `python3 scripts/archive_runtime_artifacts.py`: dry-run archive plan for
-  conservative disposable runtime artifacts.
+  conservative disposable runtime artifacts; writes a batch
+  `dry_run_manifest.jsonl` and `summary.json` under
+  `archive/runtime_artifacts/`.
 - `./check_health.sh`: verifies live runtime health after any cleanup-facing
   change.
 - `docs/EXTERNAL_WORKSPACE_POLICY.md`: rules for keeping large external

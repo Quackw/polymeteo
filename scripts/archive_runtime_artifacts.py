@@ -68,6 +68,39 @@ def write_manifest(batch_dir: Path, entries: list[dict], dry_run: bool) -> Path:
     return manifest
 
 
+def build_summary(
+    *,
+    mode: str,
+    entries: list[dict],
+    candidate_bytes: int,
+    manifest: Path,
+    batch_dir: Path,
+) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "mode": mode,
+        "dry_run": mode == "dry-run",
+        "entries": len(entries),
+        "candidate_bytes": candidate_bytes,
+        "candidate_size": human_size(candidate_bytes),
+        "safe_actions": sorted(SAFE_ACTIONS),
+        "safe_policies": sorted(SAFE_POLICIES),
+        "batch_dir": str(batch_dir.relative_to(ROOT)),
+        "manifest": str(manifest.relative_to(ROOT)),
+        "next_action": (
+            "review dry-run manifest before rerunning with --apply"
+            if mode == "dry-run"
+            else "review archive manifest and verify live health"
+        ),
+    }
+
+
+def write_summary(batch_dir: Path, summary: dict[str, object]) -> Path:
+    path = batch_dir / "summary.json"
+    path.write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--top-n", type=int, default=50, help="max old files to inspect per policy")
@@ -84,6 +117,14 @@ def main() -> int:
     if args.apply:
         entries = [archive_candidate(row, batch_dir) for row in candidates if (ROOT / row.path).exists()]
         manifest = write_manifest(batch_dir, entries, dry_run=False)
+        summary = build_summary(
+            mode="apply",
+            entries=entries,
+            candidate_bytes=total_bytes,
+            manifest=manifest,
+            batch_dir=batch_dir,
+        )
+        summary_path = write_summary(batch_dir, summary)
         print(f"mode=apply")
         print(f"archived={len(entries)}")
     else:
@@ -95,12 +136,21 @@ def main() -> int:
             for row in candidates
         ]
         manifest = write_manifest(batch_dir, entries, dry_run=True)
+        summary = build_summary(
+            mode="dry-run",
+            entries=entries,
+            candidate_bytes=total_bytes,
+            manifest=manifest,
+            batch_dir=batch_dir,
+        )
+        summary_path = write_summary(batch_dir, summary)
         print(f"mode=dry-run")
         print(f"candidates={len(entries)}")
 
     print(f"candidate_bytes={total_bytes}")
     print(f"candidate_size={human_size(total_bytes)}")
     print(f"manifest={manifest}")
+    print(f"summary={summary_path}")
     return 0
 
 
