@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 import unittest
 
+from market import market_repricing_core
+from market import project_market_repricing
 from market.project_market_repricing import build_scenario_tags, classify_leadlag, market_key_signature
 
 
@@ -8,6 +10,14 @@ UTC = timezone.utc
 
 
 class MarketRepricingTests(unittest.TestCase):
+    def test_market_repricing_facade_reexports_core_helpers(self):
+        self.assertIs(project_market_repricing.parse_utc, market_repricing_core.parse_utc)
+        self.assertIs(project_market_repricing.safe_float, market_repricing_core.safe_float)
+        self.assertIs(project_market_repricing.market_state_from_row, market_repricing_core.market_state_from_row)
+        self.assertIs(project_market_repricing.DayAnalysis, market_repricing_core.DayAnalysis)
+        self.assertIs(project_market_repricing.classify_leadlag, market_repricing_core.classify_leadlag)
+        self.assertIs(project_market_repricing.build_scenario_tags, market_repricing_core.build_scenario_tags)
+
     def test_market_key_signature_sorts_keys(self):
         odds = {"5": 0.3, "≤2": 0.1, "4": 0.2}
         self.assertEqual(market_key_signature(odds), "4|5|≤2")
