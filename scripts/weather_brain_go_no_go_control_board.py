@@ -33,6 +33,7 @@ PAPER_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
 GAP_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
 TEMP_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
 SOURCE_DRILLDOWN_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json"
+CITY_TIMING_JSON = ANALYSIS_DIR / "weather_brain_city_entry_timing_board.json"
 TRUTH_JSON = ANALYSIS_DIR / "weather_brain_truth_audit.json"
 ATTRIBUTION_JSON = ANALYSIS_DIR / "paper_pnl_attribution_board.json"
 CURATED_JSON = ANALYSIS_DIR / "weather_core_paper_first_simulator.json"
@@ -62,6 +63,13 @@ MIN_EDGE_DISTINCT_ICAOS = 3
 MIN_PROMOTION_DISTINCT_ICAOS = 4
 FALLBACK_MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
 BENIGN_STRICT_EFFECTIVE_FLOW_CLASSES = {"passed", "timing", "historical_local_date"}
+TIMING_SUPPRESSED_QUALITY_REPAIR_STATUSES = {
+    "preheat_wait",
+    "preheat_watch_only",
+    "late_watch_only",
+    "post_close_block",
+    "late_local_time_for_tg_watch",
+}
 
 
 def now_utc() -> str:
@@ -265,6 +273,39 @@ def source_gap_icaos(payload: Mapping[str, Any]) -> set[str]:
     return out
 
 
+def timing_suppressed_quality_repair_detail(
+    raw_p1_icaos: Sequence[str],
+    timing_payload: Mapping[str, Any],
+) -> tuple[list[str], list[dict[str, Any]]]:
+    timing_rows = rows_by_icao(timing_payload)
+    suppressed: list[str] = []
+    details: list[dict[str, Any]] = []
+    for icao in sorted({str(item).strip().upper() for item in raw_p1_icaos if str(item).strip()}):
+        row = timing_rows.get(icao)
+        if not row:
+            continue
+        timing_status = str(row.get("timing_status") or row.get("city_timing_status") or "").strip()
+        if timing_status not in TIMING_SUPPRESSED_QUALITY_REPAIR_STATUSES:
+            continue
+        suppressed.append(icao)
+        details.append(
+            {
+                "icao": icao,
+                "city": row.get("city"),
+                "local_date": row.get("local_date"),
+                "timing_status": timing_status,
+                "recommended_action": row.get("recommended_action"),
+                "brain_verdict": row.get("brain_verdict"),
+                "source_trust": row.get("source_trust"),
+                "local_open_hour": row.get("local_open_hour"),
+                "local_close_hour": row.get("local_close_hour"),
+                "scope": "timing_suppressed_background_quality_repair",
+                "next_action": "keep TG/strict suppressed; repair source/brain only when a fresh entry window makes it gate-relevant",
+            }
+        )
+    return suppressed, details
+
+
 def source_drilldown_present(payload: Mapping[str, Any]) -> bool:
     return bool(summary(payload) or rows(payload))
 
@@ -408,6 +449,7 @@ def build_payload(
     gap_json: Path = GAP_JSON,
     temp_json: Path = TEMP_JSON,
     source_drilldown_json: Path = SOURCE_DRILLDOWN_JSON,
+    city_timing_json: Path = CITY_TIMING_JSON,
     truth_json: Path = TRUTH_JSON,
     attribution_json: Path = ATTRIBUTION_JSON,
     curated_json: Path = CURATED_JSON,
@@ -423,6 +465,7 @@ def build_payload(
     gap_payload = read_json(gap_json)
     temp_payload = read_json(temp_json)
     source_payload = read_json(source_drilldown_json)
+    city_timing_payload = read_json(city_timing_json)
     truth_payload = read_json(truth_json)
     attribution_payload = read_json(attribution_json)
     curated_payload = read_json(curated_json)
@@ -505,8 +548,17 @@ def build_payload(
     )
     background_source_repair = sorted(set(hard_source_repair) - set(source_blocked))
     source_gap_downgraded_from_p1 = sorted(set(raw_active_p1) & source_gap_icaos(gap_payload) & set(source_replay_watch))
-    active_p1 = sorted(set(raw_active_p1) - set(source_gap_downgraded_from_p1))
+    timing_suppressed_p1, timing_suppressed_p1_details = timing_suppressed_quality_repair_detail(
+        raw_active_p1,
+        city_timing_payload,
+    )
+    active_p1 = sorted(set(raw_active_p1) - set(source_gap_downgraded_from_p1) - set(timing_suppressed_p1))
     active_quality_repair_icaos = sorted(set(active_p0) | set(active_p1) | set(source_blocked))
+    background_quality_repair_icaos = sorted(
+        set(background_source_repair)
+        | set(source_gap_downgraded_from_p1)
+        | set(timing_suppressed_p1)
+    )
     active_repairs = len(active_quality_repair_icaos)
 
     supported_pending = sum(1 for row in supported if str(row.get("paper_outcome") or "") == "paper_pending_truth")
@@ -581,13 +633,16 @@ def build_payload(
                 "background_source_repairs": background_source_repair,
                 "source_replay_watch": source_replay_watch,
                 "source_downgraded_from_p1": source_gap_downgraded_from_p1,
+                "timing_suppressed_p1": timing_suppressed_p1,
+                "timing_suppressed_p1_details": timing_suppressed_p1_details,
+                "background_quality_repairs": background_quality_repair_icaos,
                 "legacy_source_only": legacy_source_only,
                 "legacy_source_block_policy_effect": legacy_source_block_policy_effect,
                 "distinct_quality_repair_icaos": active_quality_repair_icaos,
             },
             threshold=f"active repairs <= {MAX_ACTIVE_REPAIRS}",
             status="pass" if quality_ok else "fail",
-            note="P0 always holds. Source drilldown hard repairs count as active; source P1 rows explicitly downgraded to replay/watch stay out of active repair count.",
+            note="P0 always holds. Source drilldown active-lane blockers count as active; source replay/watch and timing-suppressed P1 rows stay visible as background repairs without blocking current go/no-go.",
         ),
         check_row(
             check="supported_closed_rows",
@@ -730,7 +785,10 @@ def build_payload(
             "background_source_repair_icaos": background_source_repair,
             "source_replay_watch_icaos": source_replay_watch,
             "source_downgraded_from_p1_icaos": source_gap_downgraded_from_p1,
+            "timing_suppressed_p1_icaos": timing_suppressed_p1,
+            "timing_suppressed_p1_details": timing_suppressed_p1_details,
             "hard_source_repair_icaos": hard_source_repair,
+            "background_quality_repair_icaos": background_quality_repair_icaos,
             "active_quality_repair_icaos": active_quality_repair_icaos,
             "active_quality_repair_count": active_repairs,
             "supported_rows": len(supported),
@@ -843,6 +901,8 @@ def build_payload(
             "paper_json": str(paper_json),
             "gap_json": str(gap_json),
             "temp_json": str(temp_json),
+            "source_drilldown_json": str(source_drilldown_json),
+            "city_timing_json": str(city_timing_json),
             "truth_json": str(truth_json),
             "attribution_json": str(attribution_json),
             "curated_json": str(curated_json),
@@ -891,6 +951,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Research supported closed strategy counts: `{s.get('research_supported_closed_strategy_counts')}`",
         f"- Research supported closed details: `{s.get('research_supported_closed_details')}`",
         f"- Active P0/P1: `{s.get('active_p0_icaos')}` / `{s.get('active_p1_icaos')}`",
+        f"- Timing-suppressed P1: `{s.get('timing_suppressed_p1_icaos')}`",
+        f"- Background quality repairs: `{s.get('background_quality_repair_icaos')}`",
         "",
         "| Check | Current | Threshold | Status | Note |",
         "|---|---|---|---|---|",

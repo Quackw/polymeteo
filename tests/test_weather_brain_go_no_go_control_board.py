@@ -45,11 +45,13 @@ def build(
     closeout_summary: dict | None = None,
     source_summary: dict | None = None,
     source_rows: list[dict] | None = None,
+    city_timing_rows: list[dict] | None = None,
 ) -> dict:
     paper = tmp_path / "paper.json"
     gap = tmp_path / "gap.json"
     temp = tmp_path / "temp.json"
     source = tmp_path / "source.json"
+    city_timing = tmp_path / "city_timing.json"
     truth = tmp_path / "truth.json"
     attribution = tmp_path / "attribution.json"
     curated = tmp_path / "curated.json"
@@ -63,6 +65,7 @@ def build(
     write_json(gap, {"summary": gap_summary or {"p0_icaos": [], "p1_icaos": []}, "rows": []})
     write_json(temp, {"summary": temp_summary or {"source_blocked_icaos": []}, "rows": []})
     write_json(source, {"summary": source_summary or {}, "rows": source_rows or []})
+    write_json(city_timing, {"summary": {}, "rows": city_timing_rows or []})
     write_json(truth, {"summary": truth_summary or {"quality": "waiting_for_truth", "scored_snapshots": 0, "usable_hit_rate": None}, "rows": []})
     write_json(attribution, {"summary": attribution_summary or {"paper_pnl_usd": -2000.0}, "rows": []})
     write_json(curated, {"summary": curated_summary or {"paper_pnl_usd": 700.0}, "rows": []})
@@ -84,6 +87,7 @@ def build(
         gap_json=gap,
         temp_json=temp,
         source_drilldown_json=source,
+        city_timing_json=city_timing,
         truth_json=truth,
         attribution_json=attribution,
         curated_json=curated,
@@ -463,6 +467,69 @@ def test_go_no_go_holds_on_two_distinct_quality_repairs(tmp_path: Path) -> None:
     assert summary["go_no_go_verdict"] == "hold_quality_repairs"
 
 
+def test_go_no_go_keeps_timing_suppressed_p1_as_background_quality_repair(tmp_path: Path) -> None:
+    rows = []
+    rows += [paper_row(icao="KMIA", outcome="paper_win", pnl=1.0) for _ in range(4)]
+    rows += [paper_row(icao="RKPK", outcome="paper_win", pnl=1.0) for _ in range(4)]
+    rows += [paper_row(icao="RKSI", outcome="paper_loss", pnl=-1.0) for _ in range(4)]
+
+    payload = build(
+        tmp_path,
+        paper_rows=rows,
+        gap_summary={"p0_icaos": [], "p1_icaos": ["KBKF", "OEJN", "RPLL", "SBGR"]},
+        city_timing_rows=[
+            {
+                "icao": "KBKF",
+                "city": "Denver",
+                "local_date": "2026-06-10",
+                "timing_status": "preheat_wait",
+                "recommended_action": "wait_preheat",
+                "brain_verdict": "brain_blocked_source",
+                "source_trust": "source_repair_required",
+            },
+            {
+                "icao": "OEJN",
+                "city": "Jeddah",
+                "local_date": "2026-06-10",
+                "timing_status": "preheat_watch_only",
+                "recommended_action": "paper_watch_only_preheat",
+                "brain_verdict": "brain_blocked_source",
+                "source_trust": "source_repair_required",
+            },
+            {
+                "icao": "RPLL",
+                "city": "Manila",
+                "local_date": "2026-06-10",
+                "timing_status": "late_watch_only",
+                "recommended_action": "late_watch_only_no_tg",
+                "brain_verdict": "brain_blocked_source",
+                "source_trust": "source_repair_required",
+            },
+            {
+                "icao": "SBGR",
+                "city": "Sao Paulo",
+                "local_date": "2026-06-10",
+                "timing_status": "preheat_wait",
+                "recommended_action": "wait_preheat",
+                "brain_verdict": "brain_blocked_source",
+                "source_trust": "source_repair_required",
+            },
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["raw_active_p1_icaos"] == ["KBKF", "OEJN", "RPLL", "SBGR"]
+    assert summary["active_p1_icaos"] == []
+    assert summary["timing_suppressed_p1_icaos"] == ["KBKF", "OEJN", "RPLL", "SBGR"]
+    assert summary["background_quality_repair_icaos"] == ["KBKF", "OEJN", "RPLL", "SBGR"]
+    assert summary["active_quality_repair_count"] == 0
+    assert summary["go_no_go_verdict"] == "validation_pass_so_far"
+    assert summary["timing_suppressed_p1_details"][0]["scope"] == "timing_suppressed_background_quality_repair"
+    quality_check = [row for row in payload["rows"] if row["check"] == "quality_repairs_clear"][0]
+    assert quality_check["current"]["timing_suppressed_p1"] == ["KBKF", "OEJN", "RPLL", "SBGR"]
+    assert quality_check["status"] == "pass"
+
+
 def test_go_no_go_uses_source_drilldown_hard_repairs_when_present(tmp_path: Path) -> None:
     rows = []
     rows += [paper_row(icao="KMIA", outcome="paper_win", pnl=1.0) for _ in range(4)]
@@ -555,6 +622,7 @@ def test_go_no_go_downgrades_source_gap_p1_to_replay_watch_when_drilldown_clears
     gap = tmp_path / "gap.json"
     temp = tmp_path / "temp.json"
     source = tmp_path / "source.json"
+    city_timing = tmp_path / "city_timing.json"
     truth = tmp_path / "truth.json"
     attribution = tmp_path / "attribution.json"
     curated = tmp_path / "curated.json"
@@ -577,6 +645,7 @@ def test_go_no_go_downgrades_source_gap_p1_to_replay_watch_when_drilldown_clears
             ],
         },
     )
+    write_json(city_timing, {"summary": {}, "rows": []})
     write_json(truth, {"summary": {"quality": "waiting_for_truth", "scored_snapshots": 0, "usable_hit_rate": None}, "rows": []})
     write_json(attribution, {"summary": {"paper_pnl_usd": -2000.0}, "rows": []})
     write_json(curated, {"summary": {"paper_pnl_usd": 700.0}, "rows": []})
@@ -588,6 +657,7 @@ def test_go_no_go_downgrades_source_gap_p1_to_replay_watch_when_drilldown_clears
         gap_json=gap,
         temp_json=temp,
         source_drilldown_json=source,
+        city_timing_json=city_timing,
         truth_json=truth,
         attribution_json=attribution,
         curated_json=curated,
