@@ -8,8 +8,6 @@ signal-stale observations, missing actual-bucket scans, and topology gaps.
 
 from __future__ import annotations
 
-import csv
-import json
 import sys
 from collections import Counter
 from datetime import datetime
@@ -62,6 +60,7 @@ from scripts.source_response_integrity_freshness import (  # noqa: E402,F401
     safe_float,
     utc_now,
 )
+from scripts.source_response_integrity_io import read_csv, read_json, write_json  # noqa: E402,F401
 from scripts.source_response_integrity_outputs import render_markdown, write_csv  # noqa: E402,F401
 from scripts.source_response_preview_policy import preview_fallback_from_maturity  # noqa: E402,F401
 from scripts.source_response_scan_state import (  # noqa: E402,F401
@@ -85,25 +84,6 @@ OUT_MD = REPORT_DIR / "source_response_integrity_audit.md"
 CITY_QC_STALE_WARNING_MIN = 45
 CITY_QC_STALE_CRITICAL_MIN = 90
 OBS_STALE_CRITICAL_MIN = 45
-
-
-def read_json(path: Path, default: Any) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return default
-
-
-def read_csv(path: Path) -> list[dict[str, str]]:
-    if not path.exists():
-        return []
-    with path.open("r", encoding="utf-8", newline="") as handle:
-        return list(csv.DictReader(handle))
-
-
-def write_json(path: Path, payload: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def active_polymarket_icaos() -> set[str]:
