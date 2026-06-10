@@ -77,7 +77,8 @@ committing large or licensed paper files.
 - `python3 scripts/project_structure_guard.py`: verifies root structure and
   tracked-junk policy.
 - `python3 scripts/audit_runtime_artifacts.py`: dry-run report for generated
-  data, reports, logs, and heavy external folders.
+  data, reports, logs, and heavy external folders. Writes
+  `reports/analysis/runtime_artifact_audit.{md,csv,json}`.
 - `python3 scripts/archive_runtime_artifacts.py`: dry-run archive plan for
   conservative disposable runtime artifacts.
 - `./check_health.sh`: verifies live runtime health after any cleanup-facing

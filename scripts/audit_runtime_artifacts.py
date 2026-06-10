@@ -10,15 +10,18 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Mapping
 
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_DIR = ROOT / "reports" / "analysis"
 REPORT_MD = REPORT_DIR / "runtime_artifact_audit.md"
 REPORT_CSV = REPORT_DIR / "runtime_artifact_audit.csv"
+REPORT_JSON = REPORT_DIR / "runtime_artifact_audit.json"
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,33 @@ def build_rows(top_n: int) -> list[ArtifactRow]:
     return rows
 
 
+def build_summary(rows: list[ArtifactRow], *, generated_at_utc: str | None = None) -> dict[str, object]:
+    directories = [row for row in rows if row.kind == "directory"]
+    candidates = [row for row in rows if row.kind == "cleanup_candidate"]
+    missing = [row for row in rows if row.kind == "missing"]
+    by_action: dict[str, int] = {}
+    for row in rows:
+        by_action[row.action] = by_action.get(row.action, 0) + 1
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or utc_now().replace(microsecond=0).isoformat(),
+        "root": str(ROOT),
+        "dry_run": True,
+        "policies": len(POLICIES),
+        "directory_watchlist_rows": len(directories),
+        "cleanup_candidates": len(candidates),
+        "missing_policy_paths": [row.path for row in missing],
+        "candidate_bytes": sum(row.size_bytes for row in candidates),
+        "directory_bytes": sum(row.size_bytes for row in directories),
+        "by_action": dict(sorted(by_action.items())),
+        "next_action": (
+            "review cleanup candidates before any archive/prune command"
+            if candidates
+            else "no files exceeded configured retention windows"
+        ),
+    }
+
+
 def write_reports(rows: list[ArtifactRow]) -> None:
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     with REPORT_CSV.open("w", encoding="utf-8", newline="") as handle:
@@ -175,11 +205,13 @@ def write_reports(rows: list[ArtifactRow]) -> None:
     directories = [row for row in rows if row.kind == "directory"]
     candidates = [row for row in rows if row.kind == "cleanup_candidate"]
     candidate_bytes = sum(row.size_bytes for row in candidates)
+    summary: Mapping[str, object] = build_summary(rows)
+    REPORT_JSON.write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     lines = [
         "# Runtime Artifact Audit",
         "",
-        f"- Generated UTC: `{utc_now().isoformat()}`",
+        f"- Generated UTC: `{summary['generated_at_utc']}`",
         f"- Root: `{ROOT}`",
         f"- Cleanup candidates shown: `{len(candidates)}`",
         f"- Candidate bytes in report: `{human_size(candidate_bytes)}`",
@@ -231,6 +263,7 @@ def main() -> int:
     print(f"candidate_bytes={sum(row.size_bytes for row in candidates)}")
     print(f"report={REPORT_MD}")
     print(f"csv={REPORT_CSV}")
+    print(f"json={REPORT_JSON}")
     return 0
 
 
