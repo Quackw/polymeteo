@@ -39,6 +39,12 @@ from scripts.weather_brain_pre_flip_outputs import (  # noqa: E402,F401
     render_markdown,
     write_outputs as write_pre_flip_outputs,
 )
+from scripts.weather_brain_pre_flip_status import (  # noqa: E402,F401
+    cancel_conditions,
+    has_low_core_bridge,
+    has_soft_upper_no_gate,
+    status_for,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -79,11 +85,6 @@ ENTRY_WINDOW_PATHS = {"building", "accelerating"}
 DIRECTIONAL_UPPER_NO_CORE_PROB_MIN = 0.20
 DIRECTIONAL_UPPER_NO_YES_MAX = 0.30
 FRAGILE_EARLY_TG_WEATHER = {"fragile_heating_path_weather_risk", "weather_warns_against_bucket_chase"}
-LOW_CORE_BRIDGE_PREFIXES = (
-    "aligned_upper_no_low_core_bridge:",
-    "directional_upper_no_low_core_bridge:",
-)
-SOFT_UPPER_NO_PREFIX = "upper_no_soft_gate:"
 REVIEW_ONLY_DUST_YES_MAX = 0.01
 # Telegram is the money-lane surface, not the broad research lane.
 # Keep only the current top strategies here; other promising shapes can stay
@@ -410,26 +411,6 @@ def strategy_core_gate(
     }
 
 
-def has_low_core_bridge(strategy_gate: Mapping[str, Any]) -> bool:
-    reasons = strategy_gate.get("strategy_core_reasons")
-    if not isinstance(reasons, list):
-        return False
-    return any(
-        isinstance(reason, str) and reason.startswith(LOW_CORE_BRIDGE_PREFIXES)
-        for reason in reasons
-    )
-
-
-def has_soft_upper_no_gate(strategy_gate: Mapping[str, Any]) -> bool:
-    reasons = strategy_gate.get("strategy_core_reasons")
-    if not isinstance(reasons, list):
-        return False
-    return any(
-        isinstance(reason, str) and reason.startswith(SOFT_UPPER_NO_PREFIX)
-        for reason in reasons
-    )
-
-
 def weather_brake(profile: Mapping[str, Any], weather: Mapping[str, Any]) -> str:
     moisture = str(profile.get("moisture_profile") or "")
     water = str(profile.get("water_proximity") or "")
@@ -534,34 +515,6 @@ def score_row(
         score += min(8, historical * 2)
         support.append(f"similarity_memory:{historical}")
     return max(0, min(100, int(round(score)))), support, blockers, brake, candidate
-
-
-def status_for(score: int, blockers: Sequence[str], candidate: Mapping[str, Any] | None) -> str:
-    hard_blockers = [
-        item
-        for item in blockers
-        if item.startswith("active_brain_repair")
-        or item
-        in {
-            "no_next_threshold_runner",
-            "precip_brake",
-            "humid_weather_brake",
-            "city_profile_upper_chase_brake",
-        }
-        or item.startswith("heating_path_not_active")
-        or item.startswith("weather_not_supportive:late_weather_context_only")
-        or item == "brain_context:brain_late_context"
-        or item == "brain_context:brain_pre_peak_runner_watch"
-    ]
-    if hard_blockers or candidate is None:
-        return "observe_only"
-    if score >= 78:
-        return "pre_flip_strong"
-    if score >= 62:
-        return "pre_flip_watch"
-    if score >= 45:
-        return "weather_watch"
-    return "observe_only"
 
 
 def near_peak_confirmation(
@@ -1186,17 +1139,6 @@ def build_payload(
             "strategy_alignment_json": str(strategy_alignment_json),
         },
     }
-
-
-def cancel_conditions(blockers: Sequence[str], brake: str) -> list[str]:
-    out = ["temperature stalls for 30m", "runner bucket stops being next_threshold"]
-    if brake != "no_hard_weather_brake":
-        out.append(f"weather brake persists: {brake}")
-    if any("distance_to_next" in item for item in blockers):
-        out.append("distance to next bucket stays wide")
-    if any("warm_rate" in item for item in blockers):
-        out.append("warm rate stays below required threshold")
-    return out[:5]
 
 
 def write_outputs(payload: Mapping[str, Any]) -> None:
