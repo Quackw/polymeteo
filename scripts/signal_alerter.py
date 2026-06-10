@@ -33,7 +33,6 @@ from project_config import (  # noqa: E402
     TRADING_TELEGRAM_BOT_TOKEN,
     TRADING_TELEGRAM_CHAT_ID,
 )
-from project_paths import BASE_DIR, DATA_DIR, RUNTIME_DIR  # noqa: E402
 from project_runtime import project_alerts_enabled, telegram_outbound_enabled  # noqa: E402
 from core.time_oracle import TimeOracle  # noqa: E402
 from scripts.signal_alerter_formatting import (  # noqa: E402,F401
@@ -68,80 +67,8 @@ from scripts.signal_alerter_message_outputs import (  # noqa: E402,F401
     _thermal_breakout_message,
     _thermal_breakout_watch_message,
 )
+from scripts.signal_alerter_runtime_config import *  # noqa: F403,F405,E402
 from scripts.signal_alerter_source_gate_outputs import render_source_gate_diagnostics  # noqa: E402,F401
-
-
-DEFAULT_ICAOS = (
-    "UUWW",
-    "LLBG",
-    "LTFM",
-    "EGLC",
-    "ZSPD",
-    "RJTT",
-    "EDDM",
-    "LFPB",
-    "EPWA",
-    "EHAM",
-    "LEMD",
-    "LTAC",
-    "EFHK",
-)
-ACCELERATING_STATE = "ACCELERATING"
-DEFAULT_INTERVAL_SEC = 15 * 60
-DEFAULT_STATE_FILE = RUNTIME_DIR / "signal_alerter_state.json"
-DEFAULT_DAY_STATE_FILE = DATA_DIR / "day_state.json"
-DEFAULT_SIGNALS_FILE = RUNTIME_DIR / "polytrade_signals.json"
-NOAA_AWC_METAR_URL = "https://aviationweather.gov/api/data/metar?ids={icao}&format=json"
-NOAA_AWC_TIMEOUT_SEC = 3.0
-THERMAL_BREAKOUT_VELOCITY_C_PER_HOUR = 1.5
-TELEGRAM_TEMPERATURE_STEP_ALERTS_ENABLED = False
-TELEGRAM_THERMAL_BREAKOUT_ALERTS_ENABLED = False
-ALERT_LEVEL_INFO = "INFO"
-ALERT_LEVEL_WATCH = "WATCH"
-ALERT_LEVEL_ACTIONABLE = "ACTIONABLE"
-TELEGRAM_THERMAL_BREAKOUT_WATCH_ENABLED = True
-THERMAL_BREAKOUT_WATCH_MIN_EDGE_PCT = 15.0
-THERMAL_BREAKOUT_WATCH_COOLDOWN_MIN = 90
-TEMPERATURE_STEP_SOURCE_MAX_DELTA_C = 1.0
-TEMPERATURE_STEP_MIN_SOURCE_GRADE = "B"
-TEMPERATURE_STEP_ONLY_UPWARD = True
-TEMPERATURE_STEP_DIGEST_MIN_COUNT = 2
-THERMAL_BREAKOUT_PHASES = {"morning", "midday"}
-MORNING_MOMENTUM_LOSS_SUPPRESSION_PHASES = {"dawn", "morning", "morning_build", "pre_sunrise"}
-COASTAL_VOLATILITY_ROSTER = ("EFHK", "EHAM", "LLBG", "RJTT", "RKPK")
-FALSE_CAP_PHASES = {"morning", "midday", "afternoon"}
-FALSE_CAP_CLEAR_SKY_CODES = {"CAVOK", "CLR", "SKC", "NSC", "NCD", "FEW"}
-FALSE_CAP_TEMP_PLATEAU_MAX_C = 0.3
-FALSE_CAP_TEMP_DIP_LIMIT_C = -1.0
-FALSE_CAP_DEWPOINT_DROP_C = 1.0
-FALSE_CAP_WIND_INCREASE_KT = 2.0
-SOURCE_DISAGREEMENT_THRESHOLD_C = 1.5
-SOURCE_QC_FALLBACK_MAX_METAR_AGE_MIN = 20.0
-SOURCE_QC_FALLBACK_MAX_WU_AGE_MIN = 20.0
-SOURCE_QC_FALLBACK_MAX_DELTA_C = 1.0
-SOURCE_QC_FALLBACK_C_GRADE_MAX_DELTA_C = 0.3
-SOURCE_QC_FALLBACK_MIN_SOURCE_GRADE = "B"
-SOURCE_DISAGREEMENT_FLAG = "[⚠️ SOURCE DISAGREEMENT: WU vs METAR]"
-SOURCE_WU_MISSING_FLAG = "[⚠️ SOURCE DISAGREEMENT: WU LIVE FEED MISSING]"
-SOURCE_METAR_MISSING_FLAG = "[⚠️ SOURCE DISAGREEMENT: METAR LIVE FEED MISSING]"
-LEGACY_TELEGRAM_SPAM_PATTERNS = (
-    "Температура изменилась",
-    "EDGE ALERT",
-    "ТЕРМАЛЬНЫЙ ПРОБОЙ",
-    "SOURCE DISAGREEMENT: WU vs METAR",
-    "market edge скрыт",
-)
-BUY_THE_DIP_WATCH_MIN_SOURCE_DELTA_C = 1.5
-BUY_THE_DIP_WATCH_MAX_STRIKE_DISTANCE_C = 2.0
-BUY_THE_DIP_WATCH_PHASES = {"morning", "midday", "afternoon"}
-BUY_THE_DIP_WATCH_BLOCKING_CLOUDS = {"OVC"}
-BUY_THE_DIP_WATCH_BLOCKING_WEATHER = ("TS", "+RA", "SHRA", "SN", "GR", "GS")
-THERMAL_WATCH_BLOCKING_CLOUDS = {"OVC"}
-THERMAL_WATCH_BLOCKING_WEATHER = ("TS", "+RA", "-RA", " RA", "SHRA", "SN", "GR", "GS")
-TELEGRAM_EXACT_BUCKET_WATCH_ENABLED = True
-EXACT_BUCKET_WATCH_PHASES = {"morning", "midday", "afternoon"}
-EXACT_BUCKET_WATCH_BLOCKING_WEATHER = ("TS", "+RA", "SHRA", "SN", "GR", "GS")
-BOT_MANUAL_LOG_PATH = BASE_DIR / "logs" / "bot_manual.log"
 
 
 def _log_manual_silent(message: str) -> None:
