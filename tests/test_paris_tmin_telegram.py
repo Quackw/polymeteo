@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from legacy.paris_tmin_telegram import io_helpers as paris_tmin_telegram_io
+from legacy.paris_tmin_telegram import market_display as paris_tmin_market_display
 import legacy.project_paris_tmin_telegram as paris_tmin_telegram_impl
 from project_paris_tmin_telegram import (
     build_paris_tmin_telegram_card,
@@ -48,6 +49,38 @@ def test_parnight_io_helpers_are_reexported_from_canonical_module(tmp_path: Path
     events_path.write_text('{"events": [{"eventDate": "2026-04-26"}, "bad"]}', encoding="utf-8")
     assert paris_tmin_telegram_io._load_series_events(events_path) == [{"eventDate": "2026-04-26"}]
     assert paris_tmin_telegram_io._load_series_events(tmp_path / "missing.json") == []
+
+
+def test_parnight_market_display_helpers_are_reexported_from_canonical_module(tmp_path: Path) -> None:
+    assert paris_tmin_telegram_impl._top_market_buckets is paris_tmin_market_display._top_market_buckets
+    assert paris_tmin_telegram_impl._format_top_market is paris_tmin_market_display._format_top_market
+    assert paris_tmin_telegram_impl._start_market_buckets is paris_tmin_market_display._start_market_buckets
+    assert paris_tmin_telegram_impl._format_start_market_lines is paris_tmin_market_display._format_start_market_lines
+    assert paris_tmin_telegram_impl._final_market_bucket is paris_tmin_market_display._final_market_bucket
+    assert paris_tmin_telegram_impl._format_final_market_line is paris_tmin_market_display._format_final_market_line
+    assert paris_tmin_telegram_impl._bucket_label is paris_tmin_market_display._bucket_label
+
+    event = {
+        "markets": [
+            {"groupItemTitle": "6°C", "outcomes": '["Yes","No"]', "outcomePrices": '["0.94","0.06"]'},
+            {"groupItemTitle": "8°C", "outcomes": '["Yes","No"]', "outcomePrices": '["0.21","0.79"]'},
+        ]
+    }
+    assert paris_tmin_market_display._top_market_buckets(event) == [("6", 0.94), ("8", 0.21)]
+    assert paris_tmin_market_display._final_market_bucket(event, preferred_bucket="8") == ("8", 0.21)
+    assert paris_tmin_market_display._format_final_market_line("6", 0.94) == "  6°C → 94.0% ✅"
+
+    odds_path = tmp_path / "odds.csv"
+    paris_tmin_telegram_io._write_csv(
+        odds_path,
+        [
+            {"date": "2026-04-26", "bucket": "6", "decision_yes_price": "0.37"},
+            {"date": "2026-04-26", "bucket": "8", "night_start_yes_price": "0.21"},
+            {"date": "2026-04-25", "bucket": "7", "decision_yes_price": "0.99"},
+        ],
+    )
+    assert paris_tmin_market_display._start_market_buckets(odds_path, "2026-04-26") == [("6", 0.37), ("8", 0.21)]
+    assert "6°C → 37.0%" in paris_tmin_market_display._format_start_market_lines([("6", 0.37)])
 
 
 def test_parnight_after_sunset_returns_in_progress_card() -> None:
