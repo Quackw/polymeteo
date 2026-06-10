@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 import legacy.project_paris_dual_readiness as paris_dual_impl
 from legacy.paris_dual_readiness import io_format as paris_io
+from legacy.paris_dual_readiness import paths as paris_paths
 from project_paris_dual_readiness import (
     build_tmax_settlement_router,
     build_tmax_source_aligned_daily_series,
@@ -192,6 +193,13 @@ def test_io_format_helpers_are_characterized(tmp_path) -> None:
     text_path = tmp_path / "nested" / "report.md"
     write_text(text_path, "ok")
     assert text_path.read_text(encoding="utf-8") == "ok"
+
+
+def test_path_constants_are_reexported_from_canonical_paths_module() -> None:
+    assert paris_dual_impl.RAW_TMAX_EVENTS_DIR is paris_paths.RAW_TMAX_EVENTS_DIR
+    assert paris_dual_impl.PARIS_DUAL_READINESS_PASSPORT_PATH is paris_paths.PARIS_DUAL_READINESS_PASSPORT_PATH
+    assert paris_dual_impl.MODEL_FIELDS is paris_paths.MODEL_FIELDS
+    assert paris_dual_impl.DAY_START_HOUR_UTC == 6
 
 
 def _obs(station: str, ts: str, temp_c: float) -> AsosObservation:
