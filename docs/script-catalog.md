@@ -206,6 +206,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_strict_price_context.py` | policy_helper | weather-brain | yes, library/helper | no | Pure price and bucket-link diagnostic helpers used by strict paper signal board; no file/runtime side effects. |
 | `scripts/weather_brain_strict_price_operator_detail.py` | policy_helper | weather-brain | yes, library/helper | no | Pure price/bucket operator detail helper used by strict paper signal board; no paper/TG/live side effects. |
 | `scripts/weather_brain_strict_repair_classes.py` | policy_helper | weather-brain | yes, library/helper | no | Pure repair-class classifiers used by strict paper signal board; no file/runtime side effects. |
+| `scripts/weather_brain_strict_review_backlog.py` | policy_helper | weather-brain | yes, library/helper | no | Pure strict-review backlog diagnostics used by strict paper signal board; no strict/TG/live side effects. |
 | `scripts/weather_brain_strict_signal_context.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source/local-time context helpers used by strict paper signal board; no paper/TG/live side effects. |
 | `scripts/weather_brain_strict_signal_io.py` | io_helper | weather-brain | yes, library/helper | no | Pure IO and small normalization helpers used by strict paper signal board; no strict/TG/live side effects. |
 | `scripts/weather_brain_strict_signal_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure Markdown output helper used by strict paper signal board; no paper/TG/live side effects. |
