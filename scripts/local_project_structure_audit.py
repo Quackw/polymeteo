@@ -8,6 +8,7 @@ send generated outputs to the wrong place.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import hashlib
 import json
@@ -195,6 +196,16 @@ def build_summary(
     }
 
 
+def exit_code_for(summary: dict[str, object], *, fail_on_action_needed: bool) -> int:
+    if not fail_on_action_needed:
+        return 0
+    if not bool(summary.get("legacy_alias_points_to_canonical")):
+        return 1
+    if int(summary.get("runtime_code_legacy_refs") or 0):
+        return 1
+    return 0
+
+
 def write_outputs(
     shadow_root: Path | None,
     comparisons: list[FileComparison],
@@ -301,11 +312,23 @@ def write_outputs(
     MD_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--fail-on-action-needed",
+        action="store_true",
+        help="Return non-zero when alias or executable legacy-path checks fail.",
+    )
+    return parser.parse_args()
+
+
 def main() -> int:
+    args = parse_args()
     shadow_root = _find_legacy_shadow()
     comparisons = compare_legacy_shadow(shadow_root)
     hardcoded_refs = find_hardcoded_legacy_refs()
     write_outputs(shadow_root, comparisons, hardcoded_refs)
+    summary = build_summary(shadow_root, comparisons, hardcoded_refs)
     print(f"canonical_root={CANONICAL_ROOT}")
     print(f"legacy_shadow={shadow_root or 'none'}")
     print(f"comparisons={len(comparisons)}")
@@ -313,7 +336,7 @@ def main() -> int:
     print(f"report={MD_PATH}")
     print(f"csv={CSV_PATH}")
     print(f"json={JSON_PATH}")
-    return 0
+    return exit_code_for(summary, fail_on_action_needed=args.fail_on_action_needed)
 
 
 if __name__ == "__main__":

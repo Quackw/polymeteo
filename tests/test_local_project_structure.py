@@ -85,6 +85,25 @@ class LocalProjectStructureTests(unittest.TestCase):
         )
         self.assertIn("fix executable", summary["next_action"])
 
+    def test_local_structure_exit_code_can_fail_on_action_needed(self):
+        ok_summary = {
+            "legacy_alias_points_to_canonical": True,
+            "runtime_code_legacy_refs": 0,
+        }
+        broken_alias = {
+            "legacy_alias_points_to_canonical": False,
+            "runtime_code_legacy_refs": 0,
+        }
+        broken_refs = {
+            "legacy_alias_points_to_canonical": True,
+            "runtime_code_legacy_refs": 1,
+        }
+
+        self.assertEqual(0, structure_audit.exit_code_for(broken_alias, fail_on_action_needed=False))
+        self.assertEqual(0, structure_audit.exit_code_for(ok_summary, fail_on_action_needed=True))
+        self.assertEqual(1, structure_audit.exit_code_for(broken_alias, fail_on_action_needed=True))
+        self.assertEqual(1, structure_audit.exit_code_for(broken_refs, fail_on_action_needed=True))
+
 
 if __name__ == "__main__":
     unittest.main()

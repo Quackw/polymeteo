@@ -13,9 +13,9 @@ Root-level research PDFs were moved back under `docs/research/papers/`, which is
 ignored by Git. Durable paper takeaways stay in `docs/research/README.md`.
 
 Use `scripts/project_quality_gate.sh` as the reviewer-facing pre-push/deploy
-gate; it now runs structure, repo hygiene, script catalog, and package cleanup
-guards before deploy smoke, with repo hygiene configured to fail on detected
-issues.
+gate; it now runs root/local structure, repo hygiene, script catalog, and
+package cleanup guards before deploy smoke, with structure and repo hygiene
+configured to fail on detected issues.
 
 ## 2026-05-05 Safe Cleanup Note
 
