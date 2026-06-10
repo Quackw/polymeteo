@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
+from legacy.paris_tmin_market.market_event import _yes_price_from_market
 from project_paris_tmin_market import normalize_tmin_market_label
 
 
@@ -871,31 +872,6 @@ def _closeout_human_edge_take(
         f"рынок на старте давал {_bucket_label(actual_bucket)} ~{actual_price * 100:.0f}% — факт совпал; "
         f"паттерн накапливается, но edge gate ещё {edge_count}/10."
     )
-
-
-def _yes_price_from_market(market: Dict[str, Any]) -> Optional[float]:
-    outcomes = _json_list(market.get("outcomes"))
-    prices = _json_list(market.get("outcomePrices"))
-    if "Yes" in outcomes:
-        idx = outcomes.index("Yes")
-        return _safe_float(prices[idx] if idx < len(prices) else None)
-    if prices:
-        return _safe_float(prices[0])
-    return _safe_float(market.get("lastTradePrice"))
-
-
-def _json_list(value: Any) -> List[Any]:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            return []
-        return parsed if isinstance(parsed, list) else []
-    return []
 
 
 def _fmt_temp(value: Any) -> str:
