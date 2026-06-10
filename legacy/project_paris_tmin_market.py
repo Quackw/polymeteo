@@ -13,15 +13,22 @@ truth for Tmin markets.
 
 import csv
 import json
-import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import mean, pstdev
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
+from legacy.paris_tmin_market.io_format import (
+    _fmt_value,
+    _json_list,
+    _mean_present,
+    _safe_float,
+    _write_csv,
+    _write_text,
+)
 from legacy.paris_tmin_market.paths import (
     EXPECTED_NIGHT_OBS_COUNT_30MIN,
     LFPB_LIVE_PATH,
@@ -439,20 +446,6 @@ def _yes_price_from_market(market: Dict[str, Any]) -> Optional[float]:
     if prices:
         return _safe_float(prices[0])
     return _safe_float(market.get("lastTradePrice"))
-
-
-def _json_list(value: Any) -> List[Any]:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            return []
-        return parsed if isinstance(parsed, list) else []
-    return []
 
 
 def tmin_bucket_sort_key(bucket: str) -> Tuple[int, int]:
@@ -1175,21 +1168,6 @@ def _first_cloud_code(row: Dict[str, Any]) -> str:
     return ""
 
 
-def _safe_float(value: Any) -> Optional[float]:
-    if value is None:
-        return None
-    text = str(value).strip()
-    if not text or text == "M":
-        return None
-    try:
-        number = float(text)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(number):
-        return None
-    return number
-
-
 def _f_to_c(value_f: Optional[float]) -> Optional[float]:
     if value_f is None:
         return None
@@ -1202,45 +1180,11 @@ def _miles_to_km(value_miles: Optional[float]) -> Optional[float]:
     return round(value_miles * 1.609344, 2)
 
 
-def _mean_present(values: Iterable[Optional[float]]) -> Optional[float]:
-    present = [float(value) for value in values if value is not None]
-    if not present:
-        return None
-    return mean(present)
-
-
 def _round(value: Any, digits: int = 2) -> str:
     number = _safe_float(value)
     if number is None:
         return ""
     return f"{round(number, digits):.{digits}f}"
-
-
-def _fmt_value(value: Any, *, suffix: str = "") -> str:
-    number = _safe_float(value)
-    if number is None:
-        return "данных недостаточно"
-    text = str(int(number)) if number.is_integer() else str(round(number, 2))
-    return f"{text}{suffix}"
-
-
-def _write_csv(path: Path, rows: Sequence[Dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames: List[str] = []
-    for row in rows:
-        for key in row.keys():
-            if key not in fieldnames:
-                fieldnames.append(key)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(row)
-
-
-def _write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 __all__ = [

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from legacy.paris_tmin_market import io_format as paris_tmin_io
 from legacy.paris_tmin_market import paths as paris_tmin_paths
 import legacy.project_paris_tmin_market as paris_tmin_impl
 from project_paris_tmin_market import (
@@ -72,6 +73,31 @@ def test_path_constants_are_reexported_from_canonical_module() -> None:
     assert PARIS_TMIN_ARCHIVE_PATH is paris_tmin_paths.PARIS_TMIN_ARCHIVE_PATH
     assert str(LFPB_RAW_PATH).endswith("lfpb_iem_asos_2023-01-01_2026-04-25.csv")
     assert str(PARIS_TMIN_ARCHIVE_PATH) == "reports/analysis/paris_tmin_archive.csv"
+
+
+def test_io_helpers_are_reexported_from_canonical_module(tmp_path) -> None:
+    assert paris_tmin_impl._json_list is paris_tmin_io._json_list
+    assert paris_tmin_impl._safe_float is paris_tmin_io._safe_float
+    assert paris_tmin_impl._mean_present is paris_tmin_io._mean_present
+    assert paris_tmin_impl._fmt_value is paris_tmin_io._fmt_value
+    assert paris_tmin_impl._write_csv is paris_tmin_io._write_csv
+    assert paris_tmin_impl._write_text is paris_tmin_io._write_text
+
+    assert paris_tmin_io._json_list('["Yes", "No"]') == ["Yes", "No"]
+    assert paris_tmin_io._json_list('{"bad": true}') == []
+    assert paris_tmin_io._safe_float("nan") is None
+    assert paris_tmin_io._safe_float("2.5") == 2.5
+    assert paris_tmin_io._mean_present([None, 2.0, 4.0]) == 3.0
+    assert paris_tmin_io._fmt_value(None, suffix="°C") == "данных недостаточно"
+    assert paris_tmin_io._fmt_value("2.5", suffix="°C") == "2.5°C"
+
+    csv_path = tmp_path / "nested" / "rows.csv"
+    text_path = tmp_path / "nested" / "note.md"
+    paris_tmin_io._write_csv(csv_path, [{"b": 2, "a": 1}, {"c": 3}])
+    paris_tmin_io._write_text(text_path, "ok")
+
+    assert csv_path.read_text(encoding="utf-8").splitlines()[0] == "b,a,c"
+    assert text_path.read_text(encoding="utf-8") == "ok"
 
 
 def test_normalize_polymarket_labels() -> None:
