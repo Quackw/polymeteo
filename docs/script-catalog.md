@@ -164,6 +164,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_source_lane_exposure.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source lane-exposure classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_resolution.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source resolution classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_root_cause.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source root-cause classifier used by source reliability drilldown; no file/runtime side effects. |
+| `scripts/weather_brain_source_split_durability.py` | policy_helper | weather-brain | yes, library/helper | no | Pure durable observed-source split evidence classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_split_detail.py` | policy_helper | weather-brain | yes, library/helper | no | Pure observed-source split classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/sync_shadow_forward_snapshots.py` | evidence_sync | ops/repair | no, operator only | no | Syncs runtime snapshots into closeout shadow journals without changing permissions. |
 | `scripts/verify_data_flow.py` | data_flow_probe | ops/diagnostic | no, operator only | no | Live WU current-observation flow validator; performs network/API reads. |

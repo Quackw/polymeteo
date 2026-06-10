@@ -182,3 +182,56 @@ def test_nowcast_repair_requires_observed_refresh_for_stale_primary_support() ->
     assert detail["nowcast_repair_class"] == "repair_observed_support_before_nowcast_judgment"
     assert "stale_observed_support" in detail["nowcast_repair_tags"]
     assert "refresh observed support" in detail["next_nowcast_repair_step"]
+
+
+def test_observed_source_split_durable_detail_collects_more_samples_before_resolution() -> None:
+    detail = board.observed_source_split_durable_detail(
+        icao="KBKF",
+        journal_payload={
+            "samples": [
+                {
+                    "icao": "KBKF",
+                    "recorded_at_utc": "2026-06-09T10:00:00Z",
+                    "observed_source_exact_match_sources": ["wu"],
+                    "observed_source_closest_sources": ["wu"],
+                    "observed_source_errors_c": {"wu": 0.2, "metar": 2.0},
+                    "observed_source_split_decision": "single_observed_source_matches_truth",
+                    "sample_key": "a",
+                }
+            ]
+        },
+        journal_path=None,
+    )
+
+    assert detail["observed_source_split_durable_sample_count"] == 1
+    assert detail["observed_source_split_durable_rows_to_resolution"] == 2
+    assert detail["observed_source_durable_decision"] == "collect_more_source_split_samples"
+    assert detail["observed_source_split_journal_state"] == "current_payload_only"
+
+
+def test_observed_source_split_durable_detail_marks_preferred_source_review_only() -> None:
+    samples = []
+    for index in range(3):
+        samples.append(
+            {
+                "icao": "KBKF",
+                "recorded_at_utc": f"2026-06-09T1{index}:00:00Z",
+                "observed_source_exact_match_sources": ["wu"],
+                "observed_source_closest_sources": ["wu"],
+                "observed_source_errors_c": {"wu": 0.2, "metar": 1.8, "pws": 1.6},
+                "observed_source_split_decision": "single_observed_source_matches_truth",
+                "sample_key": f"sample-{index}",
+            }
+        )
+
+    detail = board.observed_source_split_durable_detail(
+        icao="KBKF",
+        journal_payload={"samples": samples},
+        journal_path=board.SOURCE_SPLIT_JOURNAL_JSON,
+    )
+
+    assert detail["observed_source_split_durable_sample_count"] == 3
+    assert detail["observed_source_durable_decision"] == "preferred_source_candidate_review_only"
+    assert detail["observed_source_durable_preferred_source"] == "wu"
+    assert detail["observed_source_durable_deweight_candidates"] == ["metar", "pws"]
+    assert detail["observed_source_split_journal_state"] == "durable_journal_active"
