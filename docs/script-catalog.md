@@ -120,6 +120,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_bias_decomposition.py` | analysis_report | research | yes | no | Bias decomposition report over calibration/backtest rows. |
 | `scripts/polymeteo_source_live_pipeline_debug.py` | diagnostic_report | source-repair | yes | no | Source live pipeline path/debug report; read-only diagnostics. |
 | `scripts/polymeteo_source_upgrade_package_helpers.py` | policy_helper | source-repair | yes, library/helper | no | Pure helper/render layer used by polymeteo_source_upgrade_package; no package orchestration side effects. |
+| `scripts/polymeteo_source_upgrade_package_inputs.py` | policy_helper | source-repair | yes, library/helper | no | Input/backfill helpers used by polymeteo_source_upgrade_package; no package orchestration side effects. |
 | `scripts/polymeteo_source_upgrade_package_paths.py` | policy_helper | source-repair | yes, library/helper | no | Path and output-contract constants for polymeteo_source_upgrade_package; no package orchestration side effects. |
 | `scripts/polymeteo_source_upgrade_package_reports.py` | policy_helper | source-repair | yes, library/helper | no | Pure report row/markdown builders used by polymeteo_source_upgrade_package; no package orchestration side effects. |
 | `scripts/polymeteo_us_trading_passport.py` | readiness_passport | ops/review | yes | no | US trading passport builder; does not enable trading by itself. |

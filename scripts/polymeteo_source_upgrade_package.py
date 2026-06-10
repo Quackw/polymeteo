@@ -16,8 +16,6 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_backtest_verification import (
-    SOURCE_VERIFICATION_FILE,
-    append_source_verification_row,
     load_source_verification_rows,
     build_source_reliability_diagnostics,
 )
@@ -246,32 +244,20 @@ from evidence.project_source_stratification import (
     build_verification_completeness_rows,
     build_verification_grade_distribution,
 )
-from project_source_verification import build_historical_source_verification_row
 from scripts.build_final_card_flow_audit import build_final_card_flow_outputs
-from scripts.build_source_freshness_reports import (
-    SOURCE_SPECS as FRESHNESS_SOURCE_SPECS,
-    build_local_signal_rows,
-    derive_row_for_spec,
-    read_runtime_sources,
-    write_freshness_sla_spec,
-    write_runtime_report,
-    write_source_health_policy,
-)
 from scripts.polymeteo_backtest_post_analysis import (
-    load_daily_stats,
-    load_intraday_snapshots,
-    load_station_thresholds,
     write_csv,
-    join_station_day_data,
 )
 from scripts.polymeteo_source_action_plan import run_action_plan
 from scripts.polymeteo_source_live_pipeline_debug import main as run_live_pipeline_debug
 from scripts.polymeteo_source_reliability_diagnostics import run_diagnostics
-from scripts.polymeteo_temperature_calibration_analysis import load_station_peak_hours
 from scripts.polymeteo_source_upgrade_package_helpers import (
-    load_json_file,
     render_nightly_integration_changelog,
     run_optional_analysis_block,
+)
+from scripts.polymeteo_source_upgrade_package_inputs import (
+    build_source_freshness_outputs,
+    ensure_backfilled_verification_rows,
 )
 from scripts.polymeteo_source_upgrade_package_reports import (
     build_city_reliability_rows,
@@ -283,55 +269,6 @@ from scripts.polymeteo_source_upgrade_package_reports import (
 
 
 from scripts.polymeteo_source_upgrade_package_paths import *  # noqa: F403,F405,E402
-
-
-def build_source_freshness_outputs(repo_root: Path, runtime_snapshot: Dict[str, object]) -> Dict[str, Path]:
-    canonical_day_state = repo_root / "data" / "day_state.json"
-    day_state = load_json_file(canonical_day_state if canonical_day_state.exists() else repo_root / "day_state.json")
-    local_rows = build_local_signal_rows(day_state)
-    runtime_sources = read_runtime_sources(runtime_snapshot)
-    matrix_rows = [derive_row_for_spec(spec, runtime_sources, day_state, local_rows) for spec in FRESHNESS_SOURCE_SPECS]
-
-    write_csv(repo_root / SOURCE_FRESHNESS_MATRIX_CSV_PATH, matrix_rows)
-    write_source_health_policy(repo_root / SOURCE_HEALTH_POLICY_PATH)
-    write_freshness_sla_spec(repo_root / FRESHNESS_SLA_SPEC_PATH)
-    write_runtime_report(repo_root / RUNTIME_SOURCE_STATUS_REPORT_PATH, runtime_snapshot, matrix_rows, local_rows)
-    return {
-        "source_freshness_matrix": repo_root / SOURCE_FRESHNESS_MATRIX_CSV_PATH,
-        "source_health_policy": repo_root / SOURCE_HEALTH_POLICY_PATH,
-        "freshness_sla_spec": repo_root / FRESHNESS_SLA_SPEC_PATH,
-        "runtime_source_status_report": repo_root / RUNTIME_SOURCE_STATUS_REPORT_PATH,
-    }
-
-
-def ensure_backfilled_verification_rows(repo_root: Path) -> Dict[str, int]:
-    thresholds = load_station_thresholds(repo_root)
-    city_lookup = {icao: icao for icao in thresholds}
-    snapshot_rows = load_intraday_snapshots(repo_root)
-    daily_rows = load_daily_stats(repo_root, city_lookup, thresholds)
-    _, station_day_rows = join_station_day_data(snapshot_rows, daily_rows, thresholds)
-    peak_hours = load_station_peak_hours(repo_root)
-    existing_rows = load_source_verification_rows()
-    existing_ids = {str(row.get("row_id")) for row in existing_rows if row.get("row_id")}
-
-    appended = 0
-    for row in station_day_rows:
-        verification_row = build_historical_source_verification_row(
-            row,
-            peak_local=peak_hours.get(str(row.get("icao") or "")),
-        )
-        row_id = f"backfill:{verification_row.get('date_local')}:{verification_row.get('icao')}:{verification_row.get('issued_at_utc')}"
-        if row_id in existing_ids:
-            continue
-        verification_row["row_id"] = row_id
-        append_source_verification_row(verification_row, path=SOURCE_VERIFICATION_FILE)
-        existing_ids.add(row_id)
-        appended += 1
-    return {
-        "existing_before": len(existing_rows),
-        "appended": appended,
-        "total_after": len(existing_ids),
-    }
 
 
 def run_upgrade_package(repo_root: Path) -> Dict[str, object]:
