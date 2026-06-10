@@ -37,6 +37,10 @@ rows: the next paths expected to become archive candidates and whether any are
 due within seven days. This is an operator planning signal only; it does not
 move files and it does not override consumer-reference checks.
 
+The reports inventory publishes total size, large-file review count, and the
+largest generated files so bloat cleanup can be planned before storage pressure
+turns into an operational problem.
+
 `scripts/reports_analysis_archive_apply.py` is the only approved helper for
 moving generated reports from `reports/analysis/` into its archive subtree. It
 runs in dry-run mode unless `--execute` is supplied, refuses to overwrite

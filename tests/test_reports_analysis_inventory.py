@@ -47,6 +47,9 @@ def test_build_inventory_classifies_reports(tmp_path: Path) -> None:
     summary = payload["summary"]
 
     assert summary["files"] == 4
+    assert summary["large_file_review_rows"] == 0
+    assert summary["largest_files"][0]["path"] == "metoffice_quota_assessment.md"
+    assert summary["largest_files"][0]["recommended_action"] == "keep_in_place"
     assert summary["by_recommended_action"]["keep_in_place"] == 2
     assert summary["by_recommended_action"]["archive_candidate"] == 1
     assert summary["by_recommended_action"]["retain_recent"] == 1
@@ -55,6 +58,25 @@ def test_build_inventory_classifies_reports(tmp_path: Path) -> None:
         "current/.gitkeep",
         "manifest.csv",
     ]
+
+
+def test_build_inventory_surfaces_large_file_bloat_summary(tmp_path: Path) -> None:
+    now = datetime(2026, 6, 10, tzinfo=timezone.utc)
+    base = tmp_path / "reports" / "analysis"
+    write_file(base / "small.json", "{}", mtime=now - timedelta(days=1))
+    write_file(base / "huge.csv", "x" * (50 * 1024 * 1024 + 1), mtime=now - timedelta(days=1))
+
+    payload = inventory.build_inventory(tmp_path, now=now)
+    summary = payload["summary"]
+
+    assert summary["large_file_review_rows"] == 1
+    assert summary["largest_files"][0] == {
+        "path": "huge.csv",
+        "size_bytes": 50 * 1024 * 1024 + 1,
+        "retention_class": "30d",
+        "recommended_action": "review_large_file",
+    }
+    assert summary["largest_files"][1]["path"] == "small.json"
 
 
 def test_exit_code_can_fail_on_governance_gap() -> None:
