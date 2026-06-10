@@ -123,6 +123,7 @@ split, relocation, or deletion.
 | `scripts/printed_bucket_v2_micro_live_rehearsal_gate.py` | rehearsal_gate | weather-core/review | yes | no | Read-only micro-live rehearsal gate, not a live order gate. |
 | `scripts/send_weather_brain_test_signal.py` | telegram_test_helper | ops/test | dry-run yes; send manual only | no | Manual weather-brain Telegram delivery test; `--send` actually calls watcher route. |
 | `scripts/signal_alerter.py` | legacy_alert_sender | ops/alerts | no, operator only | manual/legacy | Shadow signal transition alerter that can send Telegram when outbound is enabled. |
+| `scripts/signal_alerter_source_gate_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure source-gate diagnostic renderer used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/thermal_core_trade_verdict.py` | trade_verdict_helper | thermal-core | yes, library/helper | no | Pure helper combining weather-core state and price into verdict blockers. |
 | `scripts/trade_ledger.py` | paper_trade_ledger | ops/paper | no, operator only | no | Virtual dry-run trade ledger; records paper trades only. |
 | `scripts/analyze_taipei_mismatch_rca.py` | source_rca_report | source-repair | yes | no | Taipei market vs WU-Web mismatch evidence report; no runtime permission changes. |

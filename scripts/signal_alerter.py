@@ -37,6 +37,7 @@ from project_config import (  # noqa: E402
 from project_paths import BASE_DIR, DATA_DIR, RUNTIME_DIR  # noqa: E402
 from project_runtime import project_alerts_enabled, telegram_outbound_enabled  # noqa: E402
 from core.time_oracle import TimeOracle  # noqa: E402
+from scripts.signal_alerter_source_gate_outputs import render_source_gate_diagnostics  # noqa: E402,F401
 
 
 DEFAULT_ICAOS = (
@@ -2165,42 +2166,6 @@ def diagnose_source_gate(args: argparse.Namespace) -> Dict[str, Any]:
         reason = str(row.get("reason") or "unknown")
         counts[reason if reason in counts else "unknown"] += 1
     return {"day_state": str(args.day_state), "checked": len(rows), "counts": counts, "rows": rows}
-
-
-def _format_diag_value(value: Any, suffix: str = "") -> str:
-    if value in (None, "", "—"):
-        return "—"
-    return f"{value}{suffix}"
-
-
-def render_source_gate_diagnostics(report: Mapping[str, Any]) -> str:
-    lines = [
-        "SOURCE GATE DIAGNOSTIC",
-        f"day_state={report.get('day_state')}",
-        f"checked={report.get('checked')} counts={json.dumps(report.get('counts') or {}, ensure_ascii=False, sort_keys=True)}",
-        "",
-        "| ICAO | City | Status | Reason | WU | WU basis | WU age | NOAA | Delta | QC delta | METAR age | QC status |",
-        "|---|---|---:|---|---:|---|---:|---:|---:|---:|---:|---|",
-    ]
-    for row in report.get("rows") or []:
-        status = "BLOCK" if row.get("blocked") else "PASS"
-        lines.append(
-            "| {icao} | {city} | {status} | {reason} | {wu} | {wu_basis} | {wu_age} | {noaa} | {delta} | {qc_delta} | {metar_age} | {qc_status} |".format(
-                icao=row.get("icao") or "—",
-                city=row.get("city") or "—",
-                status=status,
-                reason=row.get("reason") or "—",
-                wu=_format_diag_value(row.get("wu_temp_c"), "°C"),
-                wu_basis=row.get("wu_basis") or "—",
-                wu_age=_format_diag_value(row.get("wu_age_min"), "m"),
-                noaa=_format_diag_value(row.get("noaa_temp_c"), "°C"),
-                delta=_format_diag_value(row.get("delta_c"), "°C"),
-                qc_delta=_format_diag_value(row.get("qc_delta_c"), "°C"),
-                metar_age=_format_diag_value(row.get("metar_age_min"), "m"),
-                qc_status=row.get("qc_status") or "—",
-            )
-        )
-    return "\n".join(lines)
 
 
 def _parse_icaos(raw: Optional[str]) -> Optional[list[str]]:
