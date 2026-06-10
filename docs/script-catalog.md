@@ -102,6 +102,47 @@ safe.
 | `scripts/signal_alerter.py` | legacy_alert_sender | ops/alerts | no, operator only | manual/legacy | Shadow signal transition alerter that can send Telegram when outbound is enabled. |
 | `scripts/thermal_core_trade_verdict.py` | trade_verdict_helper | thermal-core | yes, library/helper | no | Pure helper combining weather-core state and price into verdict blockers. |
 | `scripts/trade_ledger.py` | paper_trade_ledger | ops/paper | no, operator only | no | Virtual dry-run trade ledger; records paper trades only. |
+| `scripts/analyze_taipei_mismatch_rca.py` | source_rca_report | source-repair | yes | no | Taipei market vs WU-Web mismatch evidence report; no runtime permission changes. |
+| `scripts/archive_runtime_artifacts.py` | retention_helper | ops/hygiene | dry-run yes; apply manual only | no | Conservative runtime artifact archiver; does not delete files. |
+| `scripts/bucket_shape_guard.py` | strategy_helper | thermal-core | yes, library/helper | no | Shared bucket-ladder shape guard helpers. |
+| `scripts/calculate_weights.py` | model_weight_job | weather-core/research | no, operator/nightly only | no | Dynamic ensemble weight calculator; writes `data/model_weights.json`. |
+| `scripts/capture_taipei_forward_readiness_snapshot.py` | evidence_capture | source-repair | no, operator only | no | Taipei shadow forward snapshot capture; writes runtime-compatible evidence only. |
+| `scripts/capture_thin_base_forward_snapshots.py` | evidence_capture | source-repair | no, operator only | no | Thin-base shadow forward snapshot capture; writes runtime-compatible evidence only. |
+| `scripts/check_freshness.py` | diagnostic_helper | ops | yes | no | Read-only freshness diagnostic for persisted day-state cache. |
+| `scripts/check_goroda_env.py` | guardrail | ops/hygiene | yes | no | Read-only branch/worktree guard for city-only work. |
+| `scripts/daily_operator_lesson_draft.py` | operator_report | ops/review | yes | no | Drafts daily operator lessons from local logs/artifacts. |
+| `scripts/data_retention_job.py` | retention_helper | ops/hygiene | dry-run yes; delete manual only | no | Conservative external-data retention job. |
+| `scripts/gamma_anchor.py` | forecast_anchor_job | quant-memory | no, operator only | no | Morning forecast anchor job; writes gamma anchor cache and fails closed. |
+| `scripts/monte_carlo_lite.py` | probability_helper | quant-memory | yes, decision-support only | no | Read-only Monte Carlo probability layer; no orders or gate bypass. |
+| `scripts/nightly_model_weight_refresh.py` | model_weight_job | weather-core/research | no, operator/nightly only | no | Recalibrates model weights and audits runtime coverage. |
+| `scripts/no_candidate_feed_watchdog.py` | diagnostic_report | ops/review | yes | no | Read-only explanation layer for missing NO candidates. |
+| `scripts/polymeteo_autonomous_status.py` | status_report | ops/review | yes | no | Operator-facing autonomous status report; never places orders. |
+| `scripts/polymeteo_exact_bucket_reliability.py` | analysis_report | research | yes | no | Exact-bucket reliability diagnostics from QRF feature logs. |
+| `scripts/polymeteo_hard_negative_analysis.py` | analysis_report | research | yes | no | Hard-negative analysis report. |
+| `scripts/polymeteo_hardened_floor_policy_resolution.py` | analysis_report | research | yes | no | Hardened floor-policy resolution report. |
+| `scripts/polymeteo_minute_runtime_check.py` | runtime_diagnostic | ops | yes | no | Runtime minute-state diagnostic/check. |
+| `scripts/polymeteo_promotion_decision_review.py` | promotion_review | ops/review | yes | no | Promotion decision review report; does not change gates by itself. |
+| `scripts/polymeteo_shadow_learning_firehose.py` | shadow_learning_report | research | no, operator only | no | Shadow learning/firehose report helper. |
+| `scripts/polymeteo_source_action_plan.py` | source_repair_report | source-repair | yes | no | Source action plan report. |
+| `scripts/polymeteo_source_reliability_diagnostics.py` | source_diagnostic_report | source-repair | yes | no | Source reliability diagnostics. |
+| `scripts/polymeteo_stability_over_time.py` | analysis_report | research | yes | no | Stability-over-time analysis report. |
+| `scripts/post_mortem.py` | postmortem_report | ops/review | yes | no | Local post-mortem report builder. |
+| `scripts/post_peak_upper_no_strict_readiness.py` | readiness_report | thermal-core/review | yes | no | Post-peak upper-NO strict readiness report. |
+| `scripts/project_structure_guard.py` | guardrail | ops/hygiene | yes | no | Read-only project structure guard and clutter report. |
+| `scripts/qrf_feature_logger.py` | feature_logger | research | no, operator only | no | Builds QRF feature log rows from snapshots for training/audit. |
+| `scripts/quant_memory_core.py` | probability_helper | quant-memory | yes, library/helper | no | Quant Memory probability profiler; no execution wiring. |
+| `scripts/recalibrate_weights.py` | model_weight_job | weather-core/research | no, operator only | no | Shadow recalibration job for dynamic model-family weights. |
+| `scripts/rotate_polymeteo_runtime_artifacts.py` | retention_helper | ops/hygiene | dry-run yes; apply manual only | no | Conservative runtime artifact rotation. |
+| `scripts/run_city_a_class_program.py` | repair_program_report | ops/repair | yes | no | Read-only A-class upgrade program builder. |
+| `scripts/run_hard_source_external_proof.py` | source_proof_report | source-repair | no, operator only | no | External source-proof report; may fetch/collate settlement evidence. |
+| `scripts/run_source_closeout_rca_batch.py` | source_rca_report | source-repair | yes | no | Read-only source/closeout RCA batch verdict builder. |
+| `scripts/source_brain_policy.py` | policy_helper | weather-brain | yes, library/helper | no | Shared source-brain policy helpers. |
+| `scripts/sync_shadow_forward_snapshots.py` | evidence_sync | ops/repair | no, operator only | no | Syncs runtime snapshots into closeout shadow journals without changing permissions. |
+| `scripts/verify_data_flow.py` | data_flow_probe | ops/diagnostic | no, operator only | no | Live WU current-observation flow validator; performs network/API reads. |
+| `scripts/weather_brain_historical_station_prior.py` | weather_brain_memory | weather-brain/research | yes | no | Read-only historical station prior for weather brain. |
+| `scripts/weather_core_bias_corrections.py` | weather_core_analysis | weather-core/research | yes | no | Shadow-only city/regime bias correction report. |
+| `scripts/weather_core_calibration_report.py` | weather_core_analysis | weather-core/research | yes | no | Weather-core probability calibration diagnostics. |
+| `scripts/weather_core_feature_logger.py` | feature_logger | weather-core/research | no, operator only | no | Builds market-free weather-core feature log rows. |
 | `scripts/weather_brain_priority_truth_backfill.py` | wrapper | ops/repair | dry-run yes; execute manual only | no | Compatibility wrapper for canonical backfill path. |
 | `scripts/backfill/weather_brain_priority_truth_backfill.py` | repair_backfill | ops/repair | dry-run yes; execute manual only | no | Scoped IEM truth backfill for missed-opportunity diagnostics. |
 | `scripts/backfill/README.md` | governance | ops | n/a | no | Backfill safety rules. |
