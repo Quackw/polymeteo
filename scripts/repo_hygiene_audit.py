@@ -36,8 +36,13 @@ GENERATED_PREFIXES = (
     "logs/",
     "runtime-passive/",
     "logs-passive/",
+    "data-passive/",
+    "passive/",
+    "var/",
+    ".cache/",
     "local_artifacts/",
     "backups/",
+    "archive/runtime_artifacts/",
 )
 TRACKED_GENERATED_ALLOWLIST = {
     "local_artifacts/README.md",

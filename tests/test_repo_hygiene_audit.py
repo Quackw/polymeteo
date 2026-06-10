@@ -15,6 +15,11 @@ def test_tracked_generated_reason_respects_governance_allowlist() -> None:
     assert audit.tracked_generated_reason("reports/analysis/README.md") is None
     assert audit.tracked_generated_reason("local_artifacts/README.md") is None
     assert audit.tracked_generated_reason("local_artifacts/random_dump.md") == "tracked generated/runtime path"
+    assert audit.tracked_generated_reason("data-passive/day_state.json") == "tracked generated/runtime path"
+    assert audit.tracked_generated_reason("passive/snapshot.json") == "tracked generated/runtime path"
+    assert audit.tracked_generated_reason("var/runtime.sqlite") == "tracked generated/runtime path"
+    assert audit.tracked_generated_reason(".cache/provider/raw.json") == "tracked generated/runtime path"
+    assert audit.tracked_generated_reason("archive/runtime_artifacts/old.log") == "tracked generated/runtime path"
     assert audit.tracked_generated_reason("reports/analysis/source_repair_status_2026-04-28.md") is None
     assert (
         audit.tracked_generated_reason("reports/analysis/parallel_consensus_verification_summary.md")
