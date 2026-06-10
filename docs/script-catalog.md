@@ -203,6 +203,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_strict_price_operator_detail.py` | policy_helper | weather-brain | yes, library/helper | no | Pure price/bucket operator detail helper used by strict paper signal board; no paper/TG/live side effects. |
 | `scripts/weather_brain_strict_repair_classes.py` | policy_helper | weather-brain | yes, library/helper | no | Pure repair-class classifiers used by strict paper signal board; no file/runtime side effects. |
 | `scripts/weather_brain_strict_signal_context.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source/local-time context helpers used by strict paper signal board; no paper/TG/live side effects. |
+| `scripts/weather_brain_strict_signal_io.py` | io_helper | weather-brain | yes, library/helper | no | Pure IO and small normalization helpers used by strict paper signal board; no strict/TG/live side effects. |
 | `scripts/weather_brain_strict_signal_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure Markdown output helper used by strict paper signal board; no paper/TG/live side effects. |
 | `scripts/sync_shadow_forward_snapshots.py` | evidence_sync | ops/repair | no, operator only | no | Syncs runtime snapshots into closeout shadow journals without changing permissions. |
 | `scripts/verify_data_flow.py` | data_flow_probe | ops/diagnostic | no, operator only | no | Live WU current-observation flow validator; performs network/API reads. |

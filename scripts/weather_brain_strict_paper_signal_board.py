@@ -11,10 +11,8 @@ from __future__ import annotations
 
 import csv
 import json
-import math
 import sys
 from collections import Counter
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -29,6 +27,19 @@ from scripts.weather_brain_strict_signal_context import (  # noqa: E402,F401
     local_hour,
     parse_dt,
     source_diagnostic_class,
+)
+from scripts.weather_brain_strict_signal_io import (  # noqa: E402,F401
+    now_utc,
+    ratio,
+    read_json,
+    rows,
+    rows_by_icao,
+    rows_by_icao_date,
+    safe_float,
+    safe_int,
+    signal_signature,
+    timing_summary,
+    top_counter_rows,
 )
 from scripts.weather_brain_strict_price_context import (  # noqa: E402
     preflip_candidate_market,
@@ -77,74 +88,6 @@ CURRENT_STRICT_READY_BRAIN_VERDICTS = {
 MAX_TG_WATCH_LOCAL_HOUR = 16.5
 
 
-def now_utc() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-
-
-def read_json(path: Path) -> Mapping[str, Any]:
-    if not path.exists():
-        return {}
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return payload if isinstance(payload, Mapping) else {}
-
-
-def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    value = payload.get("rows")
-    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
-
-
-def rows_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
-    out: dict[str, Mapping[str, Any]] = {}
-    for row in rows(payload):
-        icao = str(row.get("icao") or "").strip().upper()
-        if icao:
-            out[icao] = row
-    return out
-
-
-def rows_by_icao_date(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
-    out: dict[tuple[str, str], Mapping[str, Any]] = {}
-    for row in rows(payload):
-        icao = str(row.get("icao") or "").strip().upper()
-        local_date = str(row.get("local_date") or "").strip()
-        if icao and local_date:
-            out[(icao, local_date)] = row
-    return out
-
-
-def timing_summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
-    value = payload.get("summary")
-    return value if isinstance(value, Mapping) else {}
-
-
-def safe_float(value: Any, default: float | None = None) -> float | None:
-    if value in (None, "", "—", "n/a"):
-        return default
-    try:
-        parsed = float(str(value).replace(",", "."))
-    except (TypeError, ValueError):
-        return default
-    return parsed if math.isfinite(parsed) else default
-
-
-def safe_int(value: Any) -> int | None:
-    if value in (None, "", "—", "n/a"):
-        return None
-    try:
-        return int(float(str(value).replace(",", ".")))
-    except (TypeError, ValueError):
-        return None
-
-
-def ratio(num: int, den: int) -> float | None:
-    if den <= 0:
-        return None
-    return round(num / den, 4)
-
-
 def signal_blockers(
     row: Mapping[str, Any],
     *,
@@ -190,31 +133,6 @@ def signal_blockers(
     if row.get("live_flags_changed") is True or row.get("risk_limits_changed") is True or row.get("real_orders_sent") not in (None, 0):
         blockers.append("safety_flag_changed")
     return blockers
-
-
-def signal_signature(row: Mapping[str, Any]) -> str:
-    return "|".join(
-        [
-            str(row.get("local_date") or ""),
-            str(row.get("icao") or "").upper(),
-            str(row.get("strategy") or ""),
-            str(row.get("side") or ""),
-            str(row.get("strategy_bucket") or ""),
-            str(row.get("entry_price_raw") or row.get("entry_price") or ""),
-        ]
-    )
-
-
-def top_counter_rows(counter: Counter[Any], *, limit: int = 12) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for key, count in counter.most_common(limit):
-        if isinstance(key, tuple):
-            item = {f"key_{idx + 1}": value for idx, value in enumerate(key)}
-        else:
-            item = {"key": key}
-        item["rows"] = count
-        out.append(item)
-    return out
 
 
 def strict_review_backlog_detail(row: Mapping[str, Any], blockers: list[str]) -> dict[str, str | bool]:
