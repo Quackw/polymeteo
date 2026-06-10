@@ -153,9 +153,22 @@ safe.
 | `scripts/sync_shadow_forward_snapshots.py` | evidence_sync | ops/repair | no, operator only | no | Syncs runtime snapshots into closeout shadow journals without changing permissions. |
 | `scripts/verify_data_flow.py` | data_flow_probe | ops/diagnostic | no, operator only | no | Live WU current-observation flow validator; performs network/API reads. |
 | `scripts/weather_brain_historical_station_prior.py` | weather_brain_memory | weather-brain/research | yes | no | Read-only historical station prior for weather brain. |
+| `scripts/weather_brain_telegram_freshness_board.py` | telegram_diagnostic_board | weather-brain/ops | yes | no | Read-only freshness audit for the weather-brain Telegram chain; does not send Telegram or change gates. |
 | `scripts/weather_core_bias_corrections.py` | weather_core_analysis | weather-core/research | yes | no | Shadow-only city/regime bias correction report. |
 | `scripts/weather_core_calibration_report.py` | weather_core_analysis | weather-core/research | yes | no | Weather-core probability calibration diagnostics. |
 | `scripts/weather_core_feature_logger.py` | feature_logger | weather-core/research | no, operator only | no | Builds market-free weather-core feature log rows. |
+| `scripts/audit_city_trade_bases.py` | diagnostic_audit | ops/review | yes, read-only | no | Audits city trading-base/source/alert wiring; does not change permissions or trading gates. |
+| `scripts/audit_live_anchor_integrity.py` | diagnostic_audit | ops/review | yes, read-only; network fetch possible | no | Audits live-card anchor integrity; may fetch Open-Meteo for comparison but does not change runtime state. |
+| `scripts/build_moscow_live_archive_status.py` | status_report | ops/review | yes | no | Builds Moscow live-archive status reports from existing legacy archive data. |
+| `scripts/build_trading_console.py` | console_builder | ops/review | yes | no | Builds trading-console report artifacts; does not place orders or alter live flags. |
+| `scripts/conditional_live_promotion_audit.py` | promotion_audit | ops/review | yes, read-only | no | Audits conditional live-promotion corridors; does not edit city policy, live flags, kill switches, or size. |
+| `scripts/live_corridor_audit.py` | diagnostic_audit | ops/review | yes, read-only | no | Audits whether shortlist rows would pass a narrow live corridor; no orders or live flag edits. |
+| `scripts/ltac_live_contract_monitor.py` | ltac_live_monitor | ltac/ops | yes, systemd/operator only | case-by-case | Monitors LTAC live data contracts and appends runtime health/alert logs; keep path stable. |
+| `scripts/ltac_live_ingest.py` | ltac_live_ingest | ltac/ops | no, systemd/operator only | case-by-case | Refreshes LTAC live observation files and archives; network/runtime side effects, no trading actions. |
+| `scripts/polymeteo_2_0_weatherbot_integration.py` | shadow_integration_report | weather-core/research | yes | no | Shadow-only integration pass for weather-bot ideas; does not trade. |
+| `scripts/polymeteo_2_0_weatherbot_integration_closeout.py` | shadow_closeout_report | weather-core/research | yes | no | Closes weatherbot shadow rows against facts; report-only, no live decision changes. |
+| `scripts/promotion_matrix_live_gate_audit.py` | promotion_audit | ops/review | yes, read-only | no | Audits promotion matrix and live gate blockers; does not place orders or touch kill switches. |
+| `scripts/thermal_core_post_peak_upper_no_live_readiness_audit.py` | readiness_audit | thermal-core/review | yes, read-only | no | Audits post-peak upper-NO live-readiness; not an executor and does not enable live review. |
 | `scripts/weather_brain_priority_truth_backfill.py` | wrapper | ops/repair | dry-run yes; execute manual only | no | Compatibility wrapper for canonical backfill path. |
 | `scripts/backfill/weather_brain_priority_truth_backfill.py` | repair_backfill | ops/repair | dry-run yes; execute manual only | no | Scoped IEM truth backfill for missed-opportunity diagnostics. |
 | `scripts/backfill/README.md` | governance | ops | n/a | no | Backfill safety rules. |

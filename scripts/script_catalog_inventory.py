@@ -235,14 +235,17 @@ def exit_code_for(
     *,
     fail_on_uncataloged: bool,
     fail_on_stale_catalog: bool = False,
+    fail_on_pattern_direct_review: bool = False,
 ) -> int:
-    if not fail_on_uncataloged and not fail_on_stale_catalog:
+    if not fail_on_uncataloged and not fail_on_stale_catalog and not fail_on_pattern_direct_review:
         return 0
     summary = payload.get("summary")
     summary_map = summary if isinstance(summary, Mapping) else {}
     if fail_on_uncataloged and int(summary_map.get("uncataloged") or 0):
         return 1
     if fail_on_stale_catalog and int(summary_map.get("stale_direct_catalog_entries") or 0):
+        return 1
+    if fail_on_pattern_direct_review and int(summary_map.get("pattern_direct_review_rows") or 0):
         return 1
     return 0
 
@@ -323,6 +326,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Return non-zero when docs/script-catalog.md has direct rows for paths not tracked by git.",
     )
+    parser.add_argument(
+        "--fail-on-pattern-direct-review",
+        action="store_true",
+        help="Return non-zero when live/trading-adjacent pattern-managed scripts need direct catalog review.",
+    )
     return parser.parse_args(argv)
 
 
@@ -344,6 +352,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         payload,
         fail_on_uncataloged=args.fail_on_uncataloged,
         fail_on_stale_catalog=args.fail_on_stale_catalog,
+        fail_on_pattern_direct_review=args.fail_on_pattern_direct_review,
     )
 
 

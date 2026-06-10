@@ -172,3 +172,24 @@ def test_exit_code_can_fail_on_stale_catalog_entries() -> None:
     assert inventory.exit_code_for(dirty_payload, fail_on_uncataloged=False, fail_on_stale_catalog=False) == 0
     assert inventory.exit_code_for(clean_payload, fail_on_uncataloged=False, fail_on_stale_catalog=True) == 0
     assert inventory.exit_code_for(dirty_payload, fail_on_uncataloged=False, fail_on_stale_catalog=True) == 1
+
+
+def test_exit_code_can_fail_on_pattern_direct_review_rows() -> None:
+    clean_payload = {"summary": {"pattern_direct_review_rows": 0}}
+    dirty_payload = {"summary": {"pattern_direct_review_rows": 1}}
+
+    assert inventory.exit_code_for(
+        dirty_payload,
+        fail_on_uncataloged=False,
+        fail_on_pattern_direct_review=False,
+    ) == 0
+    assert inventory.exit_code_for(
+        clean_payload,
+        fail_on_uncataloged=False,
+        fail_on_pattern_direct_review=True,
+    ) == 0
+    assert inventory.exit_code_for(
+        dirty_payload,
+        fail_on_uncataloged=False,
+        fail_on_pattern_direct_review=True,
+    ) == 1
