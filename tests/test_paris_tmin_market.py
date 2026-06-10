@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from legacy.paris_tmin_market import asos as paris_tmin_asos
 from legacy.paris_tmin_market import io_format as paris_tmin_io
 from legacy.paris_tmin_market import market_event as paris_tmin_market_event
 from legacy.paris_tmin_market import paths as paris_tmin_paths
@@ -212,6 +213,9 @@ def test_load_polymarket_tmin_event_reports_missing_file(tmp_path) -> None:
 
 
 def test_cloud_codes_map_to_cover_percent() -> None:
+    assert paris_tmin_impl.AsosObservation is paris_tmin_asos.AsosObservation
+    assert paris_tmin_impl.load_iem_asos_csv is paris_tmin_asos.load_iem_asos_csv
+    assert paris_tmin_impl.cloud_cover_from_code is paris_tmin_asos.cloud_cover_from_code
     assert cloud_cover_from_code("SKC") == 0.0
     assert cloud_cover_from_code("FEW") == 20.0
     assert cloud_cover_from_code("BKN") == 75.0
