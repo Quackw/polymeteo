@@ -25,6 +25,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from core.time_oracle import ICAO_TIMEZONES  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.weather_brain_strict_price_context import (  # noqa: E402
+    preflip_candidate_market,
+    preflip_strategy_alignment_market,
+    price_context_diagnostic_class,
+    price_diagnostic_class,
+    price_relevance_class,
+    price_required_for_strict_watch,
+)
 from scripts.weather_brain_strict_repair_classes import (  # noqa: E402
     effective_flow_blocker_class,
     price_context_repair_class,
@@ -175,117 +183,6 @@ def ratio(num: int, den: int) -> float | None:
     if den <= 0:
         return None
     return round(num / den, 4)
-
-
-def preflip_candidate_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
-    linked = preflip.get("candidate_bucket_market_comparison")
-    if isinstance(linked, Mapping):
-        return linked
-    market = preflip.get("market_comparison")
-    return market if isinstance(market, Mapping) else {}
-
-
-def preflip_strategy_alignment_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
-    linked = preflip.get("strategy_alignment_market_comparison")
-    if isinstance(linked, Mapping):
-        return linked
-    return preflip_candidate_market(preflip)
-
-
-def price_diagnostic_class(row: Mapping[str, Any]) -> str:
-    raw_price = safe_float(row.get("entry_price_raw"))
-    if row.get("entry_price_defaulted") is True:
-        return "defaulted_price"
-    if raw_price is None:
-        return "missing_raw_price"
-    if raw_price <= 0 or raw_price >= 1:
-        return "invalid_raw_price"
-    return "ok"
-
-
-def price_required_for_strict_watch(row: Mapping[str, Any]) -> bool:
-    return (
-        str(row.get("paper_permission") or "") == STRICT_PERMISSION
-        and str(row.get("paper_outcome") or "") == PENDING_OUTCOME
-        and str(row.get("diagnostic_blocker_class") or "") == "passed"
-        and str(row.get("strategy") or "") in MONEY_LANE_STRATEGIES
-        and str(row.get("side") or "").upper() in {"YES", "NO"}
-        and row.get("strategy_bucket") not in (None, "")
-        and str(row.get("weather_brain_gate") or "") in ALLOWED_GATES
-    )
-
-
-def price_relevance_class(row: Mapping[str, Any]) -> str:
-    diagnostic = price_diagnostic_class(row)
-    if diagnostic == "ok":
-        return "ok"
-    if price_required_for_strict_watch(row):
-        return f"gate_relevant:{diagnostic}"
-    return f"non_actionable:{diagnostic}"
-
-
-def price_context_diagnostic_class(
-    row: Mapping[str, Any],
-    preflip_by_icao_date: Mapping[tuple[str, str], Mapping[str, Any]],
-) -> str:
-    if price_diagnostic_class(row) == "ok":
-        return "ok"
-    icao = str(row.get("icao") or "").strip().upper()
-    local_date = str(row.get("local_date") or "").strip()
-    preflip = preflip_by_icao_date.get((icao, local_date))
-    if not isinstance(preflip, Mapping):
-        return "missing_preflip_city_snapshot"
-    candidate_bucket = preflip.get("candidate_next_bucket")
-    primary_bucket = preflip.get("primary_bucket")
-    strategy_bucket = row.get("strategy_bucket")
-    bucket_source = str(preflip.get("candidate_bucket_source") or "")
-    link_status = str(preflip.get("candidate_bucket_link_status") or "")
-    alignment_bucket = preflip.get("strategy_alignment_bucket")
-    link_matches_row = (
-        alignment_bucket not in (None, "")
-        and strategy_bucket not in (None, "")
-        and str(alignment_bucket) == str(strategy_bucket)
-    )
-    if alignment_bucket not in (None, "") and strategy_bucket not in (None, "") and not link_matches_row:
-        return "strategy_not_selected_by_preflip_alignment"
-    if bucket_source == "directional_strategy_bucket":
-        if (
-            link_matches_row
-            and candidate_bucket not in (None, "")
-            and str(candidate_bucket) == str(strategy_bucket)
-        ):
-            return "directional_strategy_bucket_expected"
-        return "candidate_bucket_mismatch"
-    if link_status == "strategy_above_candidate" and link_matches_row:
-        strategy_market = preflip_strategy_alignment_market(preflip)
-        strategy_market_status = str(strategy_market.get("market_compare_status") or "")
-        if strategy_market_status in {"", "no_candidate_bucket", "candidate_not_quoted", "candidate_quote_missing_price"}:
-            return "strategy_above_candidate_quote_missing"
-        return "strategy_above_candidate"
-    if candidate_bucket in (None, ""):
-        if link_status in {"primary_fallback_aligned", "primary_fallback_mismatch"} and link_matches_row:
-            return link_status
-        if link_status == "missing_strategy_bucket" and strategy_bucket in (None, ""):
-            return "missing_strategy_bucket"
-        if primary_bucket not in (None, ""):
-            if strategy_bucket not in (None, "") and str(primary_bucket) == str(strategy_bucket):
-                return "primary_fallback_aligned"
-            return "primary_fallback_mismatch"
-        return "true_missing_candidate"
-    if str(candidate_bucket) != str(strategy_bucket):
-        return "candidate_bucket_mismatch"
-    market = preflip_candidate_market(preflip)
-    market_status = str(market.get("market_compare_status") or "")
-    if market_status == "candidate_quote_missing_price":
-        return "candidate_quote_missing_price"
-    side = str(row.get("side") or "").upper()
-    yes = safe_float(market.get("candidate_market_yes_price"))
-    no = safe_float(market.get("candidate_market_no_price"))
-    if side == "NO" and yes is None and no is None:
-        return "missing_candidate_market_price"
-    if side == "YES" and yes is None:
-        return "missing_candidate_market_price"
-    return "unlinked_market_price"
 
 
 def current_decision_source_trust(
