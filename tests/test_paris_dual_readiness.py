@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 import legacy.project_paris_dual_readiness as paris_dual_impl
 from legacy.paris_dual_readiness import calendar as paris_calendar
+from legacy.paris_dual_readiness import hourly_archive as paris_hourly_archive
 from legacy.paris_dual_readiness import io_format as paris_io
 from legacy.paris_dual_readiness import model_metrics as paris_model_metrics
 from legacy.paris_dual_readiness import paths as paris_paths
@@ -14,6 +15,9 @@ from legacy.paris_dual_readiness import tmin_model as paris_tmin_model
 from project_paris_dual_readiness import (
     build_forecast_tmax_by_date,
     build_readiness_matrix,
+    blackout_gaps,
+    build_hourly_archive_rows,
+    build_hourly_quality,
     build_tmin_archive_extended,
     build_tmin_monthly_stats,
     build_tmin_rcp_seasonal_stats,
@@ -27,6 +31,8 @@ from project_paris_dual_readiness import (
     build_tmax_settlement_verification,
     choose_best_model,
     classify_day_regime,
+    cloud_oktas,
+    dedupe_observations,
     error_metrics,
     fmt,
     infer_station_from_resolution,
@@ -44,7 +50,9 @@ from project_paris_dual_readiness import (
     in_day_window,
     round_half_up,
     season_for_month,
+    sensor_freezes,
     settlement_verified_count,
+    temp_jumps,
     temp_bucket_sort_key,
     tmax_bucket,
     tmax_resolution_source,
@@ -138,6 +146,35 @@ def test_daily_tmax_series_keeps_lfpb_primary_and_lfpg_support() -> None:
     assert rows[0]["tmax_lfpg"] == "19.00"
     assert rows[0]["lfpg_lfpb_delta"] == "1.00"
     assert rows[0]["low_coverage_flag"] == "true"
+
+
+def test_hourly_archive_helpers_are_reexported_from_canonical_module() -> None:
+    assert paris_dual_impl._load_station_observations is paris_hourly_archive._load_station_observations
+    assert dedupe_observations is paris_hourly_archive.dedupe_observations
+    assert build_hourly_archive_rows is paris_hourly_archive.build_hourly_archive_rows
+    assert build_hourly_quality is paris_hourly_archive.build_hourly_quality
+    assert blackout_gaps is paris_hourly_archive.blackout_gaps
+    assert sensor_freezes is paris_hourly_archive.sensor_freezes
+    assert temp_jumps is paris_hourly_archive.temp_jumps
+    assert paris_dual_impl.monthly_coverage is paris_hourly_archive.monthly_coverage
+    assert paris_dual_impl.seasonal_coverage is paris_hourly_archive.seasonal_coverage
+    assert cloud_oktas is paris_hourly_archive.cloud_oktas
+
+    rows = [
+        _obs("LFPB", "2026-04-20 00:00", 10),
+        _obs("LFPB", "2026-04-20 00:00", 11),
+        _obs("LFPB", "2026-04-20 05:00", 20),
+    ]
+    deduped = dedupe_observations(rows)
+    assert len(deduped) == 2
+    archive_rows = build_hourly_archive_rows(rows)
+    assert archive_rows[1]["duplicate_conflict"] == "yes"
+    assert archive_rows[0]["cloud_oktas"] == "0"
+
+    quality = build_hourly_quality([rows[0], rows[2]])
+    assert quality["blackout_count"] == 1
+    assert quality["monthly_coverage"][0]["month"] == "2026-04"
+    assert cloud_oktas("BKN") == "5-7"
 
 
 def test_tmax_settlement_verification_follows_event_note_station_switch() -> None:
