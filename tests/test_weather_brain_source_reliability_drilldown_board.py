@@ -275,3 +275,25 @@ def test_hard_source_diagnostic_keeps_observed_source_review_only() -> None:
         "wu_metar_divergence",
     ]
     assert "operator-review evidence only" in detail["hard_source_operator_reason"]
+
+
+def test_current_flow_block_detail_marks_hard_source_as_active_repair() -> None:
+    detail = board.current_flow_block_detail(
+        root_cause_name="nowcast_conflict",
+        detail={},
+        hard_source=True,
+    )
+
+    assert detail["current_flow_block_type"] == "hard_source_repair"
+    assert "active hard blocker" in detail["current_flow_interpretation"]
+
+
+def test_current_flow_block_detail_keeps_nocturnal_preheat_as_timing_context() -> None:
+    detail = board.current_flow_block_detail(
+        root_cause_name="nocturnal_daymax_taf_nowcast_conflict",
+        detail={"day_state": "preheat"},
+        hard_source=False,
+    )
+
+    assert detail["current_flow_block_type"] == "regime_replay_with_timing_context"
+    assert "timing/regime context" in detail["current_flow_interpretation"]

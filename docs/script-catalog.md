@@ -160,6 +160,7 @@ split, relocation, or deletion.
 | `scripts/run_hard_source_external_proof.py` | source_proof_report | source-repair | no, operator only | no | External source-proof report; may fetch/collate settlement evidence. |
 | `scripts/run_source_closeout_rca_batch.py` | source_rca_report | source-repair | yes | no | Read-only source/closeout RCA batch verdict builder. |
 | `scripts/source_brain_policy.py` | policy_helper | weather-brain | yes, library/helper | no | Shared source-brain policy helpers. |
+| `scripts/weather_brain_current_flow_block.py` | policy_helper | weather-brain | yes, library/helper | no | Pure current-flow block classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_hard_source_diagnostic.py` | policy_helper | weather-brain | yes, library/helper | no | Pure hard-source diagnostic classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_nowcast_repair.py` | policy_helper | weather-brain | yes, library/helper | no | Pure nowcast repair classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_lane_exposure.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source lane-exposure classifier used by source reliability drilldown; no file/runtime side effects. |
