@@ -106,7 +106,7 @@ def next_safe_step(row: Mapping[str, object], *, group_size: int, unified_guard_
     module_path = str(row.get("module_path") or "")
     if "polymeteo_unified.py" in production:
         if unified_guard_present:
-            return "compatibility guard present; keep root wrapper stable and migrate lower-blast dependency chains first"
+            return "compatibility guard present; move implementation behind a root wrapper only with unified import tests and smokes"
         return "do not move yet; first add focused compatibility tests around unified importer and wrapper behavior"
     if group_size > 1 and "paris_tmin" in module_path:
         return "migrate Paris chain as an ordered graph: market helper before telegram wrapper, then script imports"
@@ -185,10 +185,13 @@ def build_graph_migration_plan(
 
     by_group = Counter(row.group_id for row in output_rows)
     by_blast = Counter(row.blast_radius for row in output_rows)
-    if unified_guard_present and by_group.get("paris_tmin_chain"):
+    has_lower_blast_row = any(row.blast_radius != "high_unified_runtime_import" for row in output_rows)
+    if unified_guard_present and has_lower_blast_row and by_group.get("paris_tmin_chain"):
         next_action = "migrate Paris Tmin market helper behind a root wrapper before high-blast unified modules"
+    elif unified_guard_present and output_rows:
+        next_action = "only high-blast unified import wrappers remain; migrate one implementation behind a stable root wrapper with focused smokes"
     elif unified_guard_present:
-        next_action = "compatibility guard present; continue with the lowest-blast remaining graph row"
+        next_action = "compatibility guard present; no graph migration rows remain"
     else:
         next_action = "add focused compatibility tests for the highest-blast group before moving Phase 3 modules"
     return {

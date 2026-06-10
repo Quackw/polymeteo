@@ -68,3 +68,41 @@ def test_next_safe_step_blocks_unified_runtime_moves_first() -> None:
         group_size=1,
         unified_guard_present=True,
     ).startswith("compatibility guard present")
+
+
+def test_next_action_when_only_high_blast_rows_remain(tmp_path: Path) -> None:
+    write(
+        tmp_path / "docs" / "module-status.md",
+        "\n".join(
+            [
+                "| `project_paris_tmin_telegram.py` | legacy_referenced | telegram |",
+                "| `project_moscow_live_archive.py` | legacy_referenced | moscow |",
+            ]
+        ),
+    )
+    write(tmp_path / "project_paris_tmin_telegram.py", "def build_paris_tmin_telegram_card(): return ''\n")
+    write(tmp_path / "project_moscow_live_archive.py", "def load_moscow_live_archive(): return []\n")
+    write(
+        tmp_path / "polymeteo_unified.py",
+        "\n".join(
+            [
+                "from project_paris_tmin_telegram import build_paris_tmin_telegram_card",
+                "from project_moscow_live_archive import load_moscow_live_archive",
+            ]
+        ),
+    )
+    write(tmp_path / "tests" / "test_unified_root_import_compatibility.py", "def test_guard(): pass\n")
+
+    payload = plan.build_graph_migration_plan(
+        tmp_path,
+        tracked_files=[
+            "docs/module-status.md",
+            "project_paris_tmin_telegram.py",
+            "project_moscow_live_archive.py",
+            "polymeteo_unified.py",
+            "tests/test_unified_root_import_compatibility.py",
+        ],
+    )
+
+    assert payload["summary"]["by_blast_radius"] == {"high_unified_runtime_import": 2}
+    assert payload["summary"]["next_action"].startswith("only high-blast unified import wrappers remain")
