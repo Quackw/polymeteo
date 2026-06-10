@@ -297,3 +297,46 @@ def test_current_flow_block_detail_keeps_nocturnal_preheat_as_timing_context() -
 
     assert detail["current_flow_block_type"] == "regime_replay_with_timing_context"
     assert "timing/regime context" in detail["current_flow_interpretation"]
+
+
+def test_source_replay_queue_routes_hard_source_review_ready_to_operator_review() -> None:
+    queue = board.source_replay_queue(
+        root_cause_name="observed_source_preference_conflict",
+        resolution_class="source_preference_review_ready",
+        detail={"nowcast_repair_class": "direct_nowcast_vs_observed_replay"},
+        hard_source=True,
+    )
+
+    assert queue == "hard_source_operator_review"
+    assert board.source_replay_priority(queue=queue, hard_source=True) == "P1"
+
+
+def test_source_replay_queue_routes_observed_support_refresh_as_p2() -> None:
+    queue = board.source_replay_queue(
+        root_cause_name="nowcast_conflict",
+        resolution_class="observed_support_refresh_required",
+        detail={"nowcast_repair_class": "repair_observed_support_before_nowcast_judgment"},
+        hard_source=False,
+    )
+
+    assert queue == "observed_support_refresh"
+    assert board.source_replay_priority(queue=queue, hard_source=False) == "P2"
+
+
+def test_source_repair_priority_item_preserves_operator_priority_and_policy() -> None:
+    item = board.source_repair_priority_item(
+        {
+            "source_alert_scope": "active_lane_source_blocker",
+            "icao": "KBKF",
+            "root_cause": "nowcast_conflict",
+            "repair_queue": "hard_source_repair",
+            "current_flow_block_type": "hard_source_repair",
+            "source_replay_priority": "P1",
+            "next_action": "keep suppressed",
+        }
+    )
+
+    assert item["priority"] == "P0"
+    assert item["icao"] == "KBKF"
+    assert item["tg_policy"] == "keep_suppressed_until_full_strict_gate_clean"
+    assert item["next_action"] == "keep suppressed"
