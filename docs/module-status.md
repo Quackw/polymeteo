@@ -40,7 +40,7 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | `project_paris_tmin_market.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_market.py`. |
 | `project_paris_tmin_market_intelligence.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_market_intelligence.py`. |
 | `project_paris_tmin_settlement_verification.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_settlement_verification.py`. |
-| `project_paris_tmin_telegram.py` | legacy_referenced | Paris Tmin Telegram helper. |
+| `project_paris_tmin_telegram.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_telegram.py`. |
 | `project_paths.py` | active_helper | Core path contract; do not move without repo-wide migration. |
 | `project_performance.py` | active_helper | Performance and reporting helper. |
 | `project_polymarket_live_executor.py` | active_entrypoint | Live-adjacent executor; do not move in cleanup phases. |
