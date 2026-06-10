@@ -81,6 +81,8 @@ def test_pattern_review_rows_flag_live_trading_adjacent_pattern_scripts() -> Non
         owner="pattern",
         safe_to_run="case-by-case",
         cron_systemd="unknown",
+        size_bytes=10,
+        loc=1,
         note="",
     )
     risky_pattern = inventory.ScriptInventoryRow(
@@ -90,6 +92,8 @@ def test_pattern_review_rows_flag_live_trading_adjacent_pattern_scripts() -> Non
         owner="pattern",
         safe_to_run="case-by-case",
         cron_systemd="unknown",
+        size_bytes=10,
+        loc=1,
         note="",
     )
     direct_live = inventory.ScriptInventoryRow(
@@ -99,6 +103,8 @@ def test_pattern_review_rows_flag_live_trading_adjacent_pattern_scripts() -> Non
         owner="ops/live-runtime",
         safe_to_run="no",
         cron_systemd="no",
+        size_bytes=10,
+        loc=1,
         note="Direct catalog row is already the stronger control.",
     )
 
@@ -125,7 +131,10 @@ def test_build_inventory_summarizes_coverage(tmp_path: Path) -> None:
     write(tmp_path / "scripts" / "direct.py", "")
     write(tmp_path / "scripts" / "runner_stage.py", "")
     write(tmp_path / "scripts" / "build_report.py", "")
-    write(tmp_path / "scripts" / "build_trading_console.py", "")
+    write(
+        tmp_path / "scripts" / "build_trading_console.py",
+        "\n".join(["print('x')"] * (inventory.LARGE_SCRIPT_LINES + 1)),
+    )
     write(tmp_path / "scripts" / "mystery_tool.py", "")
 
     payload = inventory.build_inventory(
@@ -142,6 +151,11 @@ def test_build_inventory_summarizes_coverage(tmp_path: Path) -> None:
     )
 
     assert payload["summary"]["tracked_scripts"] == 6
+    assert payload["summary"]["total_script_loc"] == inventory.LARGE_SCRIPT_LINES + 2
+    assert payload["summary"]["large_script_review_rows"] == 1
+    assert payload["summary"]["huge_script_review_rows"] == 0
+    assert payload["summary"]["largest_scripts"][0]["path"] == "scripts/build_trading_console.py"
+    assert payload["summary"]["largest_scripts"][0]["loc"] == inventory.LARGE_SCRIPT_LINES + 1
     assert payload["summary"]["direct_catalog_entries"] == 2
     assert payload["summary"]["stale_direct_catalog_entries"] == 1
     assert payload["stale_direct_catalog_paths"] == ["scripts/deleted.py"]

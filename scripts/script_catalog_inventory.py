@@ -32,6 +32,9 @@ OUTPUT_JSON = REPORT_DIR / "script_catalog_inventory.json"
 OUTPUT_CSV = REPORT_DIR / "script_catalog_inventory.csv"
 OUTPUT_MD = REPORT_DIR / "script_catalog_inventory.md"
 
+LARGE_SCRIPT_LINES = 800
+HUGE_SCRIPT_LINES = 1500
+
 
 @dataclass(frozen=True)
 class ScriptInventoryRow:
@@ -41,6 +44,8 @@ class ScriptInventoryRow:
     owner: str
     safe_to_run: str
     cron_systemd: str
+    size_bytes: int
+    loc: int
     note: str
 
 
@@ -95,12 +100,24 @@ def stale_direct_catalog_paths(
     return sorted(path for path in direct_catalog if path not in tracked)
 
 
+def script_file_stats(root: Path, path: str) -> tuple[int, int]:
+    file_path = root / path
+    try:
+        stat = file_path.stat()
+        loc = len(file_path.read_text(encoding="utf-8", errors="ignore").splitlines())
+    except OSError:
+        return 0, 0
+    return stat.st_size, loc
+
+
 def classify_script(
     path: str,
     *,
+    root: Path = ROOT,
     direct_catalog: Mapping[str, Mapping[str, str]],
     runner_paths: set[str],
 ) -> ScriptInventoryRow:
+    size_bytes, loc = script_file_stats(root, path)
     if path in direct_catalog:
         row = direct_catalog[path]
         return ScriptInventoryRow(
@@ -110,6 +127,8 @@ def classify_script(
             owner=str(row.get("owner") or ""),
             safe_to_run=str(row.get("safe_to_run") or ""),
             cron_systemd=str(row.get("cron_systemd") or ""),
+            size_bytes=size_bytes,
+            loc=loc,
             note=str(row.get("note") or ""),
         )
     if path in runner_paths:
@@ -120,6 +139,8 @@ def classify_script(
             owner="runner",
             safe_to_run="yes, via runner",
             cron_systemd="yes",
+            size_bytes=size_bytes,
+            loc=loc,
             note="Invoked by scripts/thermal_core_live_micro_runner.sh; keep path stable until runner migration.",
         )
     pattern_status = hygiene.pattern_catalog_status(path)
@@ -131,6 +152,8 @@ def classify_script(
             owner="pattern",
             safe_to_run="case-by-case",
             cron_systemd="unknown",
+            size_bytes=size_bytes,
+            loc=loc,
             note="Covered by docs/script-catalog.md pattern-managed paths.",
         )
     inferred = hygiene.infer_uncataloged_script_status(path)
@@ -141,6 +164,8 @@ def classify_script(
         owner="unknown",
         safe_to_run="unknown",
         cron_systemd="unknown",
+        size_bytes=size_bytes,
+        loc=loc,
         note="Add direct catalog row or a documented pattern before relying on this script operationally.",
     )
 
@@ -195,13 +220,16 @@ def build_inventory(
     runner_paths = hygiene.parse_runner_invoked_script_paths(root / "scripts" / "thermal_core_live_micro_runner.sh")
     stale_catalog_paths = stale_direct_catalog_paths(direct_catalog, tracked)
     rows = [
-        classify_script(path, direct_catalog=direct_catalog, runner_paths=runner_paths)
+        classify_script(path, root=root, direct_catalog=direct_catalog, runner_paths=runner_paths)
         for path in tracked_script_paths(root, tracked_files=tracked)
     ]
     by_coverage = Counter(row.coverage for row in rows)
     by_status = Counter(row.status for row in rows)
     pattern_review_rows = build_pattern_review_rows(rows)
     pattern_review_by_status = Counter(row.status for row in pattern_review_rows)
+    large_script_rows = [row for row in rows if row.loc >= LARGE_SCRIPT_LINES]
+    huge_script_rows = [row for row in rows if row.loc >= HUGE_SCRIPT_LINES]
+    largest_scripts = sorted(rows, key=lambda row: (row.loc, row.size_bytes, row.path), reverse=True)[:20]
     return {
         "schema_version": 1,
         "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
@@ -209,6 +237,20 @@ def build_inventory(
         "read_only": True,
         "summary": {
             "tracked_scripts": len(rows),
+            "total_script_loc": sum(row.loc for row in rows),
+            "total_script_size_bytes": sum(row.size_bytes for row in rows),
+            "large_script_review_rows": len(large_script_rows),
+            "huge_script_review_rows": len(huge_script_rows),
+            "largest_scripts": [
+                {
+                    "path": row.path,
+                    "loc": row.loc,
+                    "size_bytes": row.size_bytes,
+                    "coverage": row.coverage,
+                    "status": row.status,
+                }
+                for row in largest_scripts
+            ],
             "direct_catalog_entries": len(direct_catalog),
             "stale_direct_catalog_entries": len(stale_catalog_paths),
             "pattern_direct_review_rows": len(pattern_review_rows),
@@ -258,7 +300,17 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
 
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     rows = [row for row in payload.get("rows", []) if isinstance(row, Mapping)]
-    fieldnames = ["path", "coverage", "status", "owner", "safe_to_run", "cron_systemd", "note"]
+    fieldnames = [
+        "path",
+        "coverage",
+        "status",
+        "owner",
+        "safe_to_run",
+        "cron_systemd",
+        "size_bytes",
+        "loc",
+        "note",
+    ]
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames)
         writer.writeheader()
@@ -273,6 +325,10 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Generated UTC: `{payload.get('generated_at_utc')}`",
         f"- Read only: `{payload.get('read_only')}`",
         f"- Tracked scripts: `{summary_map.get('tracked_scripts')}`",
+        f"- Total script LOC: `{summary_map.get('total_script_loc')}`",
+        f"- Total script size bytes: `{summary_map.get('total_script_size_bytes')}`",
+        f"- Large script review rows: `{summary_map.get('large_script_review_rows')}`",
+        f"- Huge script review rows: `{summary_map.get('huge_script_review_rows')}`",
         f"- Direct catalog entries: `{summary_map.get('direct_catalog_entries')}`",
         f"- Stale direct catalog entries: `{summary_map.get('stale_direct_catalog_entries')}`",
         f"- Pattern direct-review rows: `{summary_map.get('pattern_direct_review_rows')}`",
@@ -299,6 +355,16 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
             lines.append(
                 f"- `{row.get('path')}` status=`{row.get('status')}` "
                 f"reason={row.get('review_reason')}"
+            )
+    else:
+        lines.append("- None.")
+    largest_scripts = [row for row in summary_map.get("largest_scripts", []) if isinstance(row, Mapping)]
+    lines.extend(["", "## Largest Scripts", ""])
+    if largest_scripts:
+        for row in largest_scripts:
+            lines.append(
+                f"- `{row.get('path')}` loc={row.get('loc')} size={row.get('size_bytes')} "
+                f"coverage={row.get('coverage')} status={row.get('status')}"
             )
     else:
         lines.append("- None.")
@@ -343,6 +409,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         "script_catalog_inventory "
         f"tracked_scripts={summary['tracked_scripts']} "
+        f"total_script_loc={summary['total_script_loc']} "
+        f"large_script_review_rows={summary['large_script_review_rows']} "
+        f"huge_script_review_rows={summary['huge_script_review_rows']} "
         f"by_coverage={summary['by_coverage']} "
         f"uncataloged={summary['uncataloged']} "
         f"stale_direct_catalog_entries={summary['stale_direct_catalog_entries']} "

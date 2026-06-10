@@ -4,6 +4,11 @@ This catalog defines safe script classes. It is intentionally conservative:
 active runner paths stay where they are until wrappers and tests prove a move is
 safe.
 
+`scripts/script_catalog_inventory.py` also reports script LOC, total script
+size, and the largest tracked scripts. These fields are bloat-planning signals
+only; large scripts still need owner/API review and smoke coverage before any
+split, relocation, or deletion.
+
 | Script path | Status | Owner | Safe to run? | Invoked by cron/systemd? | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `scripts/thermal_core_live_micro_runner.sh` | active_entrypoint | ops | yes, operator/server only | yes | Main VPS runner; do not relocate in Phase 1. |
