@@ -198,6 +198,34 @@ def overall_status(rows: Sequence[HygieneStatusRow]) -> str:
     return "clean"
 
 
+def blocker_queue(rows: Sequence[HygieneStatusRow]) -> list[dict[str, object]]:
+    blockers = [row for row in rows if row.blocker_count]
+    blockers.sort(key=lambda row: (-row.blocker_count, row.surface))
+    return [
+        {
+            "surface": row.surface,
+            "blocker_count": row.blocker_count,
+            "headline_metric": row.headline_metric,
+            "next_action": row.next_action,
+        }
+        for row in blockers
+    ]
+
+
+def review_queue(rows: Sequence[HygieneStatusRow]) -> list[dict[str, object]]:
+    reviews = [row for row in rows if row.review_count and not row.blocker_count]
+    reviews.sort(key=lambda row: (-row.review_count, row.surface))
+    return [
+        {
+            "surface": row.surface,
+            "review_count": row.review_count,
+            "headline_metric": row.headline_metric,
+            "next_action": row.next_action,
+        }
+        for row in reviews
+    ]
+
+
 def build_status_board(root: Path = ROOT) -> dict[str, object]:
     rows = [
         row_for_repo_hygiene(repo_hygiene_audit.build_audit(root=root)),
@@ -210,6 +238,8 @@ def build_status_board(root: Path = ROOT) -> dict[str, object]:
     ]
     by_status = Counter(row.status for row in rows)
     status = overall_status(rows)
+    blockers = blocker_queue(rows)
+    reviews = review_queue(rows)
     return {
         "schema_version": 1,
         "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
@@ -224,6 +254,10 @@ def build_status_board(root: Path = ROOT) -> dict[str, object]:
             "total_blockers": sum(row.blocker_count for row in rows),
             "total_review_rows": sum(row.review_count for row in rows),
             "by_status": dict(sorted(by_status.items())),
+            "blocker_queue": blockers,
+            "review_queue": reviews,
+            "top_review_surface": reviews[0]["surface"] if reviews else None,
+            "top_review_count": reviews[0]["review_count"] if reviews else 0,
             "next_action": next_action_for(rows),
         },
         "rows": [asdict(row) for row in rows],
@@ -276,11 +310,45 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Clean surfaces: `{summary.get('clean_surfaces')}`",
         f"- Total blockers: `{summary.get('total_blockers')}`",
         f"- Total review rows: `{summary.get('total_review_rows')}`",
+        f"- Top review surface: `{summary.get('top_review_surface')}`",
+        f"- Top review count: `{summary.get('top_review_count')}`",
         f"- Next action: `{summary.get('next_action')}`",
         "",
-        "## Surfaces",
+        "## Blocker Queue",
         "",
     ]
+    blocker_rows = [row for row in summary.get("blocker_queue", []) if isinstance(row, Mapping)]
+    if blocker_rows:
+        for row in blocker_rows:
+            lines.append(
+                f"- `{row.get('surface')}` blockers={row.get('blocker_count')} "
+                f"metric={row.get('headline_metric')} next={row.get('next_action')}"
+            )
+    else:
+        lines.append("- None.")
+    lines.extend(
+        [
+            "",
+            "## Review Queue",
+            "",
+        ]
+    )
+    review_rows = [row for row in summary.get("review_queue", []) if isinstance(row, Mapping)]
+    if review_rows:
+        for row in review_rows:
+            lines.append(
+                f"- `{row.get('surface')}` reviews={row.get('review_count')} "
+                f"metric={row.get('headline_metric')} next={row.get('next_action')}"
+            )
+    else:
+        lines.append("- None.")
+    lines.extend(
+        [
+            "",
+            "## Surfaces",
+            "",
+        ]
+    )
     for row in rows:
         lines.append(
             f"- `{row.get('surface')}` status={row.get('status')} blockers={row.get('blocker_count')} "
@@ -312,7 +380,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"blocker_surfaces={summary['blocker_surfaces']} "
         f"review_surfaces={summary['review_surfaces']} "
         f"total_blockers={summary['total_blockers']} "
-        f"total_review_rows={summary['total_review_rows']}"
+        f"total_review_rows={summary['total_review_rows']} "
+        f"top_review_surface={summary['top_review_surface']} "
+        f"top_review_count={summary['top_review_count']}"
     )
     return exit_code_for(payload, fail_on_blocker=args.fail_on_blocker)
 
