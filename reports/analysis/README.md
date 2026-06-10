@@ -32,6 +32,12 @@ never move-ready, even if the age-based retention class says it is old enough to
 archive. Unreferenced reports still require the retention window to mature
 before a separate apply tool can move them.
 
+`scripts/reports_analysis_archive_apply.py` is the only approved helper for
+moving generated reports from `reports/analysis/` into its archive subtree. It
+runs in dry-run mode unless `--execute` is supplied, refuses to overwrite
+destinations, and only moves rows already marked `move_ready=true` by the
+archive plan.
+
 `scripts/project_quality_gate.sh` runs the reports inventory and archive plan in
 guard mode. It fails if required governance files disappear or if the retention
 policy produces move-ready archive candidates that have not been handled in a
