@@ -42,6 +42,7 @@ def build(
     strict_signal_summary: dict | None = None,
     strict_signal_rows: list[dict] | None = None,
     soft_support_summary: dict | None = None,
+    closeout_summary: dict | None = None,
     source_summary: dict | None = None,
     source_rows: list[dict] | None = None,
 ) -> dict:
@@ -56,6 +57,7 @@ def build(
     money_lane = tmp_path / "money_lane.json"
     strict_signal = tmp_path / "strict_signal.json"
     soft_support = tmp_path / "soft_support.json"
+    closeout = tmp_path / "closeout.json"
 
     write_json(paper, {"summary": {}, "rows": paper_rows})
     write_json(gap, {"summary": gap_summary or {"p0_icaos": [], "p1_icaos": []}, "rows": []})
@@ -75,6 +77,7 @@ def build(
     )
     write_json(strict_signal, {"summary": strict_signal_summary or {}, "rows": strict_signal_rows or []})
     write_json(soft_support, {"summary": soft_support_summary or {}, "rows": []})
+    write_json(closeout, {"summary": closeout_summary or {}, "rows": []})
 
     return board.build_payload(
         paper_json=paper,
@@ -88,6 +91,7 @@ def build(
         money_lane_json=money_lane,
         strict_signal_json=strict_signal,
         soft_support_json=soft_support,
+        closeout_diagnostic_json=closeout,
         generated_at_utc="2026-06-07T08:30:00+00:00",
     )
 
@@ -134,6 +138,7 @@ def test_go_no_go_explains_research_supported_closed_rows_outside_money_lane(tmp
             paper_row(icao="RKSI", strategy="post_peak_upper_NO", outcome="paper_win", pnl=249.0),
         ],
         money_lane_summary={"money_candidate_strategies": ["pre_peak_stall_upper_NO", "confirmed_bucket_lag"]},
+        closeout_summary={"supported_closed_rows": 1, "strict_closed_rows": 1, "soft_closed_rows": 0},
     )
 
     summary = payload["summary"]
@@ -148,6 +153,10 @@ def test_go_no_go_explains_research_supported_closed_rows_outside_money_lane(tmp
     assert summary["money_lane_excluded_supported_closed_rows"] == 1
     assert summary["money_lane_excluded_strategies"] == ["post_peak_upper_NO"]
     assert "money_lane_strategies" in summary["supported_counter_scope"]
+    assert summary["counter_reconciliation_status"] == "closeout_exists_outside_money_lane_counter"
+    assert summary["counter_reconciliation"]["money_lane_supported_closed_rows"] == 0
+    assert summary["counter_reconciliation"]["all_supported_closed_rows"] == 1
+    assert summary["counter_reconciliation"]["closeout_diagnostic_supported_closed_rows"] == 1
     assert summary["research_supported_closed_details"] == [
         {
             "icao": "RKSI",

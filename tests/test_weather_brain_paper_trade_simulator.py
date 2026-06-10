@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from pathlib import Path
 
 from scripts import weather_brain_paper_trade_simulator as sim
@@ -129,7 +130,7 @@ def test_duplicate_alignment_rows_count_as_one_paper_case(tmp_path: Path) -> Non
     assert row["paper_case_source_boards"] == ["strategy_decision_board", "strategy_focus_execution_board"]
 
 
-def test_duplicate_paper_case_keeps_conservative_blocker(tmp_path: Path) -> None:
+def test_duplicate_paper_case_keeps_highest_evidence_and_conservative_seen(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -148,11 +149,117 @@ def test_duplicate_paper_case_keeps_conservative_blocker(tmp_path: Path) -> None
     )
 
     assert payload["summary"]["rows"] == 1
-    assert payload["summary"]["paper_supported_rows"] == 0
+    assert payload["summary"]["paper_supported_rows"] == 1
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
-    assert row["paper_outcome"] == "paper_blocked_replay_would_win"
+    assert row["paper_permission"] == "paper_sim_weather_supported"
+    assert row["paper_outcome"] == "paper_win"
+    assert row["most_conservative_permission_seen"] == "paper_blocked_by_weather_brain"
+    assert row["paper_case_canonical_selection"] == "highest_evidence_permission"
     assert row["paper_case_permissions_seen"] == ["paper_blocked_by_weather_brain", "paper_sim_weather_supported"]
+    assert row["paper_case_history_key"] == "KMIA|2026-06-04|confirmed_bucket_lag|YES|82"
+
+
+def test_duplicate_soft_and_blocked_case_keeps_soft_canonical(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy="pre_peak_stall_upper_NO",
+                source_board="strategy_decision_board",
+                side="NO",
+                strategy_bucket=90,
+                strategy_price=0.04,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+            ),
+            alignment_row(
+                strategy="pre_peak_stall_upper_NO",
+                source_board="strategy_focus_execution_board",
+                side="NO",
+                strategy_bucket=90,
+                strategy_price=0.04,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+            ),
+        ],
+        truth_rows=[truth_row(truth_bucket=82)],
+        preflip_rows=[
+            preflip_row(
+                candidate_next_bucket=90,
+                entry_timing_state="too_early_preheat",
+                signal_state={"status": "active", "reasons": ["pre_peak_stall_upper_NO"]},
+                yes_price=0.04,
+                weather_path_status="supports_early_heating_path",
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_sim_weather_supported_soft"
+    assert row["paper_case_permissions_seen"] == ["paper_blocked_by_weather_brain", "paper_sim_weather_supported_soft"]
+    assert row["most_conservative_permission_seen"] == "paper_blocked_by_weather_brain"
+    assert payload["summary"]["paper_soft_supported_rows"] == 1
+
+
+def test_duplicate_strict_and_trial_case_keeps_strict_canonical(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy="confirmed_bucket_lag",
+                source_board="strategy_decision_board",
+                weather_brain_gate="weather_brain_primary_aligned",
+            ),
+            alignment_row(
+                strategy="confirmed_bucket_lag",
+                source_board="strategy_focus_execution_board",
+                weather_brain_gate="weather_brain_runner_supported",
+            ),
+        ],
+        truth_rows=[truth_row()],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_sim_weather_supported"
+    assert row["paper_case_permissions_seen"] == ["paper_sim_weather_supported", "paper_trial_weather_supported"]
+    assert row["most_conservative_permission_seen"] == "paper_trial_weather_supported"
+    assert payload["summary"]["paper_supported_rows"] == 1
+
+
+def test_history_accumulates_paper_case_across_snapshot_rebuilds(tmp_path: Path) -> None:
+    first = build(
+        tmp_path,
+        alignment_rows=[alignment_row(strategy="confirmed_bucket_lag")],
+        truth_rows=[truth_row()],
+    )
+    first_history = sim.build_history_payload(first, {"rows": []})
+
+    second = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy="confirmed_bucket_lag",
+                weather_brain_gate="strategy_contradicts_weather_brain",
+            )
+        ],
+        truth_rows=[truth_row()],
+    )
+    second_history = sim.build_history_payload(second, first_history)
+
+    summary = second_history["summary"]
+    assert summary["history_rows"] == 1
+    assert summary["history_ever_strict_supported_rows"] == 1
+    assert summary["history_ever_closed_rows"] == 1
+    assert summary["history_strict_performance"]["closed_rows"] == 1
+    assert summary["history_strict_performance"]["wins"] == 1
+
+    row = second_history["rows"][0]
+    assert row["current_paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["ever_strict_supported"] is True
+    assert row["historical_paper_outcome"] == "paper_win"
+    assert row["historical_paper_pnl_usd"] == 3.0
+    assert row["paper_permissions_seen_history"] == [
+        "paper_blocked_by_weather_brain",
+        "paper_sim_weather_supported",
+    ]
 
 
 def test_supported_yes_bucket_scores_paper_loss(tmp_path: Path) -> None:
@@ -988,6 +1095,8 @@ def test_city_preflip_cancelled_no_candidate_bucket_blocks_supported_gate(tmp_pa
                 local_date="2026-06-09",
                 primary_bucket=18,
                 candidate_next_bucket=None,
+                candidate_bucket_source="missing_candidate",
+                candidate_bucket_link_status="primary_fallback_aligned",
                 alert_status="observe_only",
                 entry_timing_state="too_early_preheat",
                 telegram_alert_candidate=False,
@@ -1005,6 +1114,11 @@ def test_city_preflip_cancelled_no_candidate_bucket_blocks_supported_gate(tmp_pa
     assert row["diagnostic_blocker_class"] == "timing"
     assert row["diagnostic_blocker_subclass"] == "timing_too_early_preheat:cancelled"
     assert row["diagnostic_blocker_reason_group"] == "no_strategy_bucket_alignment"
+    assert row["preflip_bucket_used_for_link"] == 18
+    assert row["preflip_bucket_used_source"] == "primary_fallback"
+    assert row["preflip_bucket_link_status"] == "primary_fallback_aligned"
+    assert row["entry_price_raw"] is None
+    assert row["entry_price_source"] == "default_entry_price"
 
 
 def test_cancelled_no_strategy_and_core_market_reason_group_is_explicit(tmp_path: Path) -> None:
@@ -1029,6 +1143,8 @@ def test_cancelled_no_strategy_and_core_market_reason_group_is_explicit(tmp_path
                 local_date="2026-06-09",
                 primary_bucket=30,
                 candidate_next_bucket=None,
+                candidate_bucket_source="missing_candidate",
+                candidate_bucket_link_status="primary_fallback_mismatch",
                 alert_status="observe_only",
                 entry_timing_state="late_hold",
                 telegram_alert_candidate=False,
@@ -1047,6 +1163,8 @@ def test_cancelled_no_strategy_and_core_market_reason_group_is_explicit(tmp_path
     assert row["diagnostic_blocker_class"] == "timing"
     assert row["diagnostic_blocker_subclass"] == "timing_late_hold:cancelled"
     assert row["diagnostic_blocker_reason_group"] == "no_strategy_bucket_alignment_and_core_market_not_confirming"
+    assert row["preflip_bucket_used_source"] == "primary_fallback"
+    assert row["preflip_bucket_link_status"] == "primary_fallback_mismatch"
 
 
 def test_entry_window_bucket_mismatch_is_bucket_alignment_not_price(tmp_path: Path) -> None:
@@ -1071,6 +1189,8 @@ def test_entry_window_bucket_mismatch_is_bucket_alignment_not_price(tmp_path: Pa
                 local_date="2026-06-09",
                 primary_bucket=76,
                 candidate_next_bucket=77,
+                candidate_bucket_source="runner_next",
+                candidate_bucket_link_status="strategy_above_candidate",
                 alert_status="observe_only",
                 entry_timing_state="entry_window",
                 telegram_alert_candidate=False,
@@ -1093,6 +1213,59 @@ def test_entry_window_bucket_mismatch_is_bucket_alignment_not_price(tmp_path: Pa
     assert row["diagnostic_blocker_class"] == "bucket_alignment"
     assert row["diagnostic_blocker_subclass"] == "bucket_alignment:cancelled"
     assert row["diagnostic_blocker_reason_group"] == "no_strategy_bucket_alignment"
+    assert row["preflip_bucket_used_for_link"] == 77
+    assert row["preflip_bucket_used_source"] == "runner_next"
+    assert row["preflip_bucket_link_status"] == "strategy_above_candidate"
+
+
+def test_directional_strategy_bucket_preserves_paper_diagnostic_without_strict_promotion(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KORD",
+                city="Chicago",
+                local_date="2026-06-09",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=86,
+                strategy_price=None,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="KORD",
+                local_date="2026-06-09",
+                primary_bucket=81,
+                candidate_next_bucket=86,
+                candidate_bucket_source="directional_strategy_bucket",
+                candidate_bucket_link_status="candidate_aligned",
+                strategy_alignment_bucket=86,
+                alert_status="pre_flip_watch",
+                entry_timing_state="entry_window",
+                telegram_alert_candidate=False,
+                review_alert_candidate=True,
+                signal_state={"status": "active", "reasons": ["entry_window_strategy:pre_peak_stall_upper_NO"]},
+                market_comparison={
+                    "candidate_market_yes_price": 0.24,
+                    "candidate_market_no_price": 0.76,
+                    "candidate_core_probability": 0.24,
+                    "candidate_market_verdict": "core_probability_too_low",
+                },
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["preflip_signal_status"] == "active"
+    assert row["preflip_bucket_used_for_link"] == 86
+    assert row["preflip_bucket_used_source"] == "directional_strategy_bucket"
+    assert row["preflip_bucket_link_status"] == "candidate_aligned"
+    assert row["entry_price_raw"] == 0.76
+    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
+    assert payload["summary"]["paper_supported_rows"] == 0
 
 
 def test_weather_brain_block_without_trade_price_is_brain_not_price(tmp_path: Path) -> None:
@@ -1383,3 +1556,56 @@ def test_preflip_lookup_prefers_matching_local_date_before_city_fallback(tmp_pat
     row = payload["rows"][0]
     assert row["preflip_signal_status"] == "active"
     assert row["paper_permission"] == "paper_sim_weather_supported"
+
+
+def test_lineage_classifies_non_trade_missing_strategy_bucket_as_diagnostic() -> None:
+    summary = sim.lineage_summary(
+        [
+            {
+                "icao": "EDDM",
+                "local_date": "2026-06-10",
+                "strategy": "thermal_observation",
+                "side": "WAIT",
+                "strategy_bucket": None,
+                "paper_case_history_key": "EDDM|2026-06-10|thermal_observation|WAIT|",
+                "preflip_bucket_used_source": "primary_fallback",
+                "preflip_bucket_link_status": "missing_strategy_bucket",
+                "candidate_bucket_source": "primary_fallback",
+                "truth_source": None,
+            },
+            {
+                "icao": "KBKF",
+                "local_date": "2026-06-10",
+                "strategy": "printed_bucket_market_lag_v2",
+                "side": "YES",
+                "strategy_bucket": None,
+                "paper_case_history_key": "KBKF|2026-06-10|printed_bucket_market_lag_v2|YES|",
+                "preflip_bucket_used_source": "runner_next",
+                "preflip_bucket_link_status": "candidate_aligned",
+                "candidate_bucket_source": "runner_next",
+                "truth_source": None,
+            },
+        ],
+        run_today=date(2026, 6, 10),
+    )
+
+    assert summary["missing_strategy_bucket_by_class"] == {
+        "strategy_bucket_missing_non_trade_diagnostic": 1,
+        "strategy_bucket_missing_trade_gap": 1,
+    }
+    assert summary["joinable_rows"] == 1
+    assert summary["unjoinable_rows"] == 1
+
+
+def test_strategy_bucket_for_diagnostic_recovers_trade_bucket_from_preflip_link() -> None:
+    bucket, source = sim.strategy_bucket_for_diagnostic(
+        {"strategy_bucket": None},
+        side="YES",
+        preflip_link={
+            "preflip_bucket_used_for_link": 90,
+            "preflip_bucket_link_status": "candidate_aligned",
+        },
+    )
+
+    assert bucket == 90
+    assert source == "recovered_from_preflip:candidate_aligned"

@@ -40,6 +40,8 @@ WIDE_JSON = ANALYSIS_DIR / "thermal_core_paper_order_closeout.json"
 MONEY_LANE_JSON = ANALYSIS_DIR / "strategy_money_lane_board.json"
 STRICT_SIGNAL_JSON = ANALYSIS_DIR / "weather_brain_strict_paper_signal_board.json"
 SOFT_SUPPORT_JSON = ANALYSIS_DIR / "weather_brain_soft_support_control_board.json"
+CLOSEOUT_DIAGNOSTIC_JSON = ANALYSIS_DIR / "weather_brain_supported_closeout_diagnostic_board.json"
+MISSED_OPPORTUNITY_JSON = ANALYSIS_DIR / "weather_brain_missed_opportunity_closeout_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_go_no_go_control_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_go_no_go_control_board.md"
@@ -306,6 +308,70 @@ def research_supported_details(rows_: Sequence[Mapping[str, Any]], *, limit: int
     return out
 
 
+def maybe_int(value: Any) -> int | None:
+    if value in (None, "", "—", "n/a"):
+        return None
+    return safe_int(value)
+
+
+def counter_reconciliation_detail(
+    *,
+    money_supported_rows: int,
+    money_closed_rows: int,
+    all_supported_rows: int,
+    all_closed_rows: int,
+    research_supported_rows: int,
+    research_closed_rows: int,
+    strict_summary: Mapping[str, Any],
+    soft_summary: Mapping[str, Any],
+    closeout_summary: Mapping[str, Any],
+) -> dict[str, Any]:
+    closeout_supported_closed = maybe_int(closeout_summary.get("supported_closed_rows"))
+    closeout_strict_closed = maybe_int(closeout_summary.get("strict_closed_rows"))
+    closeout_soft_closed = maybe_int(closeout_summary.get("soft_closed_rows"))
+    strict_review_closed = safe_int(strict_summary.get("strict_review_backlog_closed_rows"))
+    strict_review_pending = safe_int(strict_summary.get("strict_review_backlog_pending_rows"))
+    soft_closed = safe_int(soft_summary.get("soft_supported_closed_rows"))
+
+    if money_closed_rows > 0:
+        status = "money_lane_closed_rows_present"
+        interpretation = "Go/no-go can start validating the money-lane supported sample, but 10/25/40 thresholds still apply."
+        next_action = "continue collecting money-lane supported closeout"
+    elif all_closed_rows > 0 or strict_review_closed > 0 or soft_closed > 0 or (closeout_supported_closed or 0) > 0:
+        status = "closeout_exists_outside_money_lane_counter"
+        interpretation = (
+            "Closeout evidence exists, but the go/no-go money-lane counter is still zero because rows are research, "
+            "strict-review backlog, or soft-supported evidence rather than accepted money-lane supported rows."
+        )
+        next_action = "inspect excluded/review/soft classes before promoting any class into the money-lane counter"
+    elif money_supported_rows > 0:
+        status = "money_lane_rows_pending_truth"
+        interpretation = "Money-lane supported rows exist, but none are closed yet."
+        next_action = "wait for official closeout/truth before judging edge"
+    else:
+        status = "no_money_lane_supported_rows_yet"
+        interpretation = "No accepted money-lane supported rows are available for go/no-go validation."
+        next_action = "repair timing/brain/bucket/source flow until strict money-lane rows reach paper simulation"
+
+    return {
+        "status": status,
+        "interpretation": interpretation,
+        "next_action": next_action,
+        "money_lane_supported_rows": money_supported_rows,
+        "money_lane_supported_closed_rows": money_closed_rows,
+        "all_supported_rows": all_supported_rows,
+        "all_supported_closed_rows": all_closed_rows,
+        "research_supported_rows": research_supported_rows,
+        "research_supported_closed_rows": research_closed_rows,
+        "strict_review_backlog_closed_rows": strict_review_closed,
+        "strict_review_backlog_pending_rows": strict_review_pending,
+        "soft_supported_closed_rows": soft_closed,
+        "closeout_diagnostic_supported_closed_rows": closeout_supported_closed,
+        "closeout_diagnostic_strict_closed_rows": closeout_strict_closed,
+        "closeout_diagnostic_soft_closed_rows": closeout_soft_closed,
+    }
+
+
 def counter_share(counter: Counter[str], total: int) -> tuple[str | None, int, float | None]:
     if total <= 0 or not counter:
         return None, 0, None
@@ -349,6 +415,8 @@ def build_payload(
     money_lane_json: Path = MONEY_LANE_JSON,
     strict_signal_json: Path = STRICT_SIGNAL_JSON,
     soft_support_json: Path = SOFT_SUPPORT_JSON,
+    closeout_diagnostic_json: Path = CLOSEOUT_DIAGNOSTIC_JSON,
+    missed_opportunity_json: Path = MISSED_OPPORTUNITY_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     paper_payload = read_json(paper_json)
@@ -362,6 +430,8 @@ def build_payload(
     money_lane_payload = read_json(money_lane_json)
     strict_signal_payload = read_json(strict_signal_json)
     soft_support_payload = read_json(soft_support_json)
+    closeout_diagnostic_payload = read_json(closeout_diagnostic_json)
+    missed_opportunity_payload = read_json(missed_opportunity_json)
 
     supported_all, closed_all = supported_rows(paper_payload)
     money_strategies = money_lane_strategies(money_lane_payload)
@@ -533,6 +603,23 @@ def build_payload(
             note="This is the money-lane count only: current supported rows filtered to strategies that survived strategy_money_lane_board.",
         ),
         check_row(
+            check="counter_reconciliation",
+            current=counter_reconciliation_detail(
+                money_supported_rows=len(supported),
+                money_closed_rows=len(closed),
+                all_supported_rows=len(supported_all),
+                all_closed_rows=len(closed_all),
+                research_supported_rows=len(research_supported),
+                research_closed_rows=len(research_closed),
+                strict_summary=summary(strict_signal_payload),
+                soft_summary=summary(soft_support_payload),
+                closeout_summary=summary(closeout_diagnostic_payload),
+            ),
+            threshold="money-lane closed rows are separate from research/soft/strict-review closeout",
+            status="track",
+            note="Explains why closeout boards may show closed rows while go/no-go still waits for money-lane supported rows.",
+        ),
+        check_row(
             check="supported_pnl_positive",
             current=pnl,
             threshold="> 0",
@@ -604,8 +691,21 @@ def build_payload(
     wide_s = summary(wide_payload)
     truth_s = summary(truth_payload)
     soft_s = summary(soft_support_payload)
+    closeout_s = summary(closeout_diagnostic_payload)
+    missed_s = summary(missed_opportunity_payload)
     strict_unlocks = strict_review_next_unlocks(strict_s)
     strict_empty_reason = strict_lane_empty_reason(supported_count=len(supported), strict_summary=strict_s)
+    counter_reconciliation = counter_reconciliation_detail(
+        money_supported_rows=len(supported),
+        money_closed_rows=len(closed),
+        all_supported_rows=len(supported_all),
+        all_closed_rows=len(closed_all),
+        research_supported_rows=len(research_supported),
+        research_closed_rows=len(research_closed),
+        strict_summary=strict_s,
+        soft_summary=soft_s,
+        closeout_summary=closeout_s,
+    )
 
     return {
         "schema_version": 1,
@@ -649,6 +749,9 @@ def build_payload(
             "money_supported_strategy_counts": strategy_counts(supported),
             "research_supported_strategy_counts": strategy_counts(research_supported),
             "research_supported_closed_strategy_counts": strategy_counts(research_closed),
+            "counter_reconciliation": counter_reconciliation,
+            "counter_reconciliation_status": counter_reconciliation["status"],
+            "counter_reconciliation_interpretation": counter_reconciliation["interpretation"],
             "money_lane_excluded_supported_rows": len(research_supported),
             "money_lane_excluded_supported_closed_rows": len(research_closed),
             "money_lane_excluded_strategies": sorted(
@@ -677,6 +780,8 @@ def build_payload(
             "strict_effective_flow_next_action": strict_effective_flow[
                 "strict_effective_flow_next_action"
             ],
+            "strict_flow_repair_worklist": strict_s.get("strict_flow_repair_worklist") if isinstance(strict_s.get("strict_flow_repair_worklist"), list) else [],
+            "by_strict_flow_repair_class": strict_s.get("by_strict_flow_repair_class") if isinstance(strict_s.get("by_strict_flow_repair_class"), Mapping) else {},
             "strict_review_backlog_rows": safe_int(strict_s.get("strict_review_backlog_rows")),
             "strict_review_backlog_closed_rows": safe_int(strict_s.get("strict_review_backlog_closed_rows")),
             "strict_review_backlog_pending_rows": safe_int(strict_s.get("strict_review_backlog_pending_rows")),
@@ -696,6 +801,22 @@ def build_payload(
             "soft_promotion_not_tg_live": bool(soft_s.get("promotion_not_tg_live")),
             "soft_class_next_unlocks": soft_s.get("soft_class_next_unlocks") if isinstance(soft_s.get("soft_class_next_unlocks"), list) else [],
             "soft_class_decisions": soft_s.get("by_soft_class_decision") if isinstance(soft_s.get("by_soft_class_decision"), Mapping) else {},
+            "missed_opportunity_counter_scope": "diagnostic-only; does not affect money-lane, strict promotion, or TG/live eligibility",
+            "missed_opportunity_rows": safe_int(missed_s.get("rows")),
+            "missed_opportunity_closed_rows": safe_int(missed_s.get("missed_opportunity_closed_rows")),
+            "blocked_seen_closed_rows": safe_int(missed_s.get("blocked_seen_closed_rows")),
+            "trial_diagnostic_closed_rows": safe_int(missed_s.get("trial_closed_rows")),
+            "missed_opportunity_missing_truth_source_rows": safe_int(missed_s.get("missing_truth_source_rows")),
+            "missed_opportunity_missing_closeout_rows": safe_int(missed_s.get("missing_closeout_rows")),
+            "missed_opportunity_pending_open_day_rows": safe_int(missed_s.get("pending_open_day_rows")),
+            "missed_opportunity_by_lane": missed_s.get("by_lane") if isinstance(missed_s.get("by_lane"), Mapping) else {},
+            "missed_opportunity_by_status": missed_s.get("by_closeout_status") if isinstance(missed_s.get("by_closeout_status"), Mapping) else {},
+            "missed_opportunity_lineage_missing_by_field": missed_s.get("lineage_missing_by_field") if isinstance(missed_s.get("lineage_missing_by_field"), Mapping) else {},
+            "missed_opportunity_current_unjoinable_rows": safe_int(missed_s.get("current_unjoinable_rows")),
+            "missed_opportunity_historical_unrecoverable_rows": safe_int(missed_s.get("historical_unrecoverable_rows")),
+            "missed_opportunity_current_unjoinable_lineage_gaps": missed_s.get("current_unjoinable_lineage_gaps") if isinstance(missed_s.get("current_unjoinable_lineage_gaps"), list) else [],
+            "missed_opportunity_historical_unrecoverable_lineage_gaps": missed_s.get("historical_unrecoverable_lineage_gaps") if isinstance(missed_s.get("historical_unrecoverable_lineage_gaps"), list) else [],
+            "missed_opportunity_next_action": missed_s.get("next_action"),
             "research_supported_rows": len(research_supported),
             "research_supported_closed_rows": len(research_closed),
             "research_supported_pending_truth_rows": research_pending,
@@ -729,6 +850,8 @@ def build_payload(
             "money_lane_json": str(money_lane_json),
             "strict_signal_json": str(strict_signal_json),
             "soft_support_json": str(soft_support_json),
+            "closeout_diagnostic_json": str(closeout_diagnostic_json),
+            "missed_opportunity_json": str(missed_opportunity_json),
         },
     }
 
@@ -747,13 +870,18 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Next action: **{s.get('next_action')}**",
         f"- Money lane strategies: `{s.get('money_lane_strategies')}`",
         f"- Supported counter scope: `{s.get('supported_counter_scope')}`",
+        f"- Counter reconciliation: **{s.get('counter_reconciliation_status')}** — {s.get('counter_reconciliation_interpretation')}",
         f"- Strict lane empty reason: **{s.get('strict_lane_empty_reason')}**",
         f"- Strict candidates: **{s.get('strict_paper_signal_candidates')}** `{s.get('strict_candidate_icaos')}`",
         f"- Strict effective flow: **{s.get('strict_effective_flow_status')}** `{s.get('strict_effective_flow_blocker_classes')}`",
         f"- Strict active effective blockers: `{s.get('strict_active_effective_flow_icaos')}` `{s.get('strict_active_effective_flow_blocker_classes')}`",
+        f"- Strict flow repair worklist: `{s.get('strict_flow_repair_worklist')}`",
         f"- Strict-review backlog closed/pending: **{s.get('strict_review_backlog_closed_rows')} / {s.get('strict_review_backlog_pending_rows')}**",
         f"- Strict-review next unlocks: `{s.get('strict_review_next_unlocks')}`",
         f"- Soft-supported closed/pending: **{s.get('soft_supported_closed_rows')} / {s.get('soft_supported_pending_truth_rows')}**",
+        f"- Missed-opportunity diagnostics: `{s.get('missed_opportunity_by_lane')}` `{s.get('missed_opportunity_by_status')}`",
+        f"- Missed-opportunity current/historical lineage gaps: **{s.get('missed_opportunity_current_unjoinable_rows')} / {s.get('missed_opportunity_historical_unrecoverable_rows')}**",
+        f"- Missed-opportunity next action: **{s.get('missed_opportunity_next_action')}**",
         f"- Soft rows to validation/edge/promotion: **{s.get('soft_rows_to_10')} / {s.get('soft_rows_to_25')} / {s.get('soft_rows_to_40')}**",
         f"- Soft promotion target: **{s.get('soft_promotion_target')}**; TG/live: **{not s.get('soft_promotion_not_tg_live')}**",
         f"- Money-lane supported closed rows: **{s.get('supported_closed_rows')}**",

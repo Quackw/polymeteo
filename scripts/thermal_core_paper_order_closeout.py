@@ -26,9 +26,17 @@ from scripts.thermal_core_closeout_monitor import build_monitor, load_thermal_cl
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PAPER_ORDERS_JSONL = data_file("thermal_core_paper_orders.jsonl")
 NO_AVOID_CLOSEOUT_JSON = ANALYSIS_DIR / "polymeteo_2_0_no_avoid_closeout.json"
+WEATHER_BRAIN_PAPER_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
+WEATHER_BRAIN_PAPER_HISTORY_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator_history.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_paper_order_closeout.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_paper_order_closeout.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_paper_order_closeout.csv"
+
+SUPPORTED_WEATHER_BRAIN_PERMISSIONS = {
+    "paper_sim_weather_supported",
+    "paper_sim_weather_supported_soft",
+    "paper_trial_weather_supported",
+}
 
 
 def now_utc() -> str:
@@ -92,6 +100,68 @@ def load_paper_orders(path: Path = PAPER_ORDERS_JSONL) -> list[dict[str, Any]]:
     return rows
 
 
+def rows_from_json(path: Path) -> list[dict[str, Any]]:
+    payload = read_json(path, {})
+    rows = payload.get("rows") if isinstance(payload, Mapping) else None
+    return [dict(row) for row in rows if isinstance(row, Mapping)] if isinstance(rows, list) else []
+
+
+def weather_brain_order_key(row: Mapping[str, Any]) -> str:
+    return "|".join(
+        [
+            "weather_brain",
+            str(row.get("icao") or "").strip().upper(),
+            str(row.get("local_date") or "").strip(),
+            str(row.get("strategy") or "").strip(),
+            str(row.get("side") or "").strip().upper(),
+            str(row.get("strategy_bucket") or "").strip(),
+        ]
+    )
+
+
+def normalize_weather_brain_paper_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    icao = str(row.get("icao") or "").strip().upper()
+    local_date = str(row.get("local_date") or "").strip()
+    side = str(row.get("side") or "").strip().upper()
+    bucket = row.get("strategy_bucket")
+    strategy = str(row.get("strategy") or "").strip()
+    if not icao or not local_date or side not in {"YES", "NO"} or bucket in (None, "") or not strategy:
+        return None
+    permission = str(row.get("paper_permission") or "")
+    stake = row.get("stake_usd") if permission in SUPPORTED_WEATHER_BRAIN_PERMISSIONS else None
+    return {
+        "bucket_c": bucket,
+        "city": row.get("city"),
+        "icao": icao,
+        "local_date": local_date,
+        "market_unit": row.get("market_unit") or row.get("bucket_unit"),
+        "side": side,
+        "simulated_order_key": weather_brain_order_key(row),
+        "stake_usd": stake,
+        "thermal_core_label": strategy,
+        "strategy_code": f"THERMAL_CORE_{strategy}",
+        "source": "weather_brain_paper_trade_simulator_bridge",
+        "shadow_closeout_side": side,
+        "paper_permission": permission,
+        "weather_brain_gate": row.get("weather_brain_gate"),
+        "paper_case_history_key": row.get("paper_case_history_key"),
+    }
+
+
+def load_weather_brain_paper_orders(
+    *,
+    paper_json: Path = WEATHER_BRAIN_PAPER_JSON,
+    paper_history_json: Path = WEATHER_BRAIN_PAPER_HISTORY_JSON,
+) -> list[dict[str, Any]]:
+    by_key: dict[str, dict[str, Any]] = {}
+    for source_row in [*rows_from_json(paper_history_json), *rows_from_json(paper_json)]:
+        row = normalize_weather_brain_paper_row(source_row)
+        if not row:
+            continue
+        by_key.setdefault(str(row["simulated_order_key"]), row)
+    return list(by_key.values())
+
+
 def build_paper_order_closeout(
     *,
     paper_orders: Sequence[Mapping[str, Any]],
@@ -106,20 +176,31 @@ def build_paper_order_closeout(
         reference_date=reference_date,
     )
     rows = []
+    orders_by_key = {
+        (
+            str(order.get("icao") or "").upper(),
+            str(order.get("local_date") or ""),
+            str(order.get("side") or "").upper(),
+            float(order.get("bucket_c") or -999),
+        ): order
+        for order in paper_orders
+    }
     for row in monitor.get("rows") or []:
         item = dict(row)
-        stake = next(
+        source_order = orders_by_key.get(
             (
-                order.get("stake_usd")
-                for order in paper_orders
-                if str(order.get("icao") or "").upper() == str(row.get("source_icao") or row.get("icao") or "").upper()
-                and str(order.get("local_date") or "") == str(row.get("local_date") or "")
-                and str(order.get("side") or "").upper() == str(row.get("side") or "").upper()
-                and float(order.get("bucket_c") or -999) == float(row.get("bucket_c") or -998)
+                str(row.get("source_icao") or row.get("icao") or "").upper(),
+                str(row.get("local_date") or ""),
+                str(row.get("side") or "").upper(),
+                float(row.get("bucket_c") or -998),
             ),
-            None,
+            {},
         )
+        stake = source_order.get("stake_usd")
         item["paper_stake_usd"] = stake
+        item["paper_order_source"] = source_order.get("source")
+        item["paper_permission"] = source_order.get("paper_permission")
+        item["paper_case_history_key"] = source_order.get("paper_case_history_key")
         if row.get("status") == "win":
             item["paper_pnl_usd"] = stake
         elif row.get("status") == "loss":
@@ -131,6 +212,12 @@ def build_paper_order_closeout(
     pnl_values = [row.get("paper_pnl_usd") for row in rows if row.get("paper_pnl_usd") is not None]
     summary = {
         "paper_orders": len(paper_orders),
+        "weather_brain_bridge_orders": sum(
+            1 for order in paper_orders if str(order.get("source") or "") == "weather_brain_paper_trade_simulator_bridge"
+        ),
+        "thermal_paper_orders": sum(
+            1 for order in paper_orders if str(order.get("source") or "") != "weather_brain_paper_trade_simulator_bridge"
+        ),
         "closed": closed,
         "wins": monitor.get("wins", 0),
         "losses": monitor.get("losses", 0),
@@ -152,9 +239,17 @@ def build_payload(
     *,
     paper_orders_jsonl: Path = PAPER_ORDERS_JSONL,
     closeout_json: Path = NO_AVOID_CLOSEOUT_JSON,
+    weather_brain_paper_json: Path = WEATHER_BRAIN_PAPER_JSON,
+    weather_brain_paper_history_json: Path = WEATHER_BRAIN_PAPER_HISTORY_JSON,
     generated_at_utc: Optional[str] = None,
 ) -> Dict[str, Any]:
-    paper_orders = load_paper_orders(paper_orders_jsonl)
+    paper_orders = [
+        *load_paper_orders(paper_orders_jsonl),
+        *load_weather_brain_paper_orders(
+            paper_json=weather_brain_paper_json,
+            paper_history_json=weather_brain_paper_history_json,
+        ),
+    ]
     closeout_payload = read_json(closeout_json, {})
     closeout = build_paper_order_closeout(paper_orders=paper_orders, closeout_payload=closeout_payload)
     return {
@@ -165,6 +260,8 @@ def build_payload(
         "source_paths": {
             "paper_orders_jsonl": str(paper_orders_jsonl),
             "no_avoid_closeout_json": str(closeout_json),
+            "weather_brain_paper_json": str(weather_brain_paper_json),
+            "weather_brain_paper_history_json": str(weather_brain_paper_history_json),
         },
         **closeout,
     }
@@ -206,11 +303,18 @@ def run_thermal_core_paper_order_closeout(
     *,
     paper_orders_jsonl: Path = PAPER_ORDERS_JSONL,
     closeout_json: Path = NO_AVOID_CLOSEOUT_JSON,
+    weather_brain_paper_json: Path = WEATHER_BRAIN_PAPER_JSON,
+    weather_brain_paper_history_json: Path = WEATHER_BRAIN_PAPER_HISTORY_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> Dict[str, Any]:
-    payload = build_payload(paper_orders_jsonl=paper_orders_jsonl, closeout_json=closeout_json)
+    payload = build_payload(
+        paper_orders_jsonl=paper_orders_jsonl,
+        closeout_json=closeout_json,
+        weather_brain_paper_json=weather_brain_paper_json,
+        weather_brain_paper_history_json=weather_brain_paper_history_json,
+    )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")

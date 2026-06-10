@@ -13,7 +13,7 @@ import json
 import math
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -33,6 +33,9 @@ DECISION_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.csv"
+HISTORY_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator_history.json"
+HISTORY_MD = ANALYSIS_DIR / "weather_brain_paper_trade_simulator_history.md"
+HISTORY_CSV = ANALYSIS_DIR / "weather_brain_paper_trade_simulator_history.csv"
 
 STAKE_USD = 1.0
 DEFAULT_ENTRY_PRICE = 0.50
@@ -106,6 +109,16 @@ def bucket_int(value: Any) -> int | None:
     return int(round(parsed)) if parsed is not None else None
 
 
+def parse_date(value: Any) -> date | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
 def latest_truth_by_icao_date(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
     out: dict[tuple[str, str], Mapping[str, Any]] = {}
     for row in rows(payload):
@@ -126,7 +139,9 @@ def preflip_by_icao_date_bucket(payload: Mapping[str, Any]) -> dict[tuple[str, s
     for row in rows(payload):
         icao = str(row.get("icao") or "").strip().upper()
         local_date = str(row.get("local_date") or "").strip()
-        bucket = bucket_int(row.get("candidate_next_bucket") or row.get("primary_bucket"))
+        bucket = bucket_int(row.get("candidate_next_bucket"))
+        if bucket is None and str(row.get("candidate_bucket_source") or "") == "bucket_hold_primary":
+            bucket = bucket_int(row.get("primary_bucket"))
         if icao and local_date and bucket is not None:
             out[(icao, local_date, bucket)] = row
     return out
@@ -210,9 +225,74 @@ def has_fresh_bucket_and_price(row: Mapping[str, Any], preflip: Mapping[str, Any
 
 
 def preflip_bucket_matches_strategy(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> bool:
+    link = preflip_bucket_link(row, preflip)
+    return (
+        link["preflip_bucket_used_for_link"] is not None
+        and link["preflip_bucket_used_for_link"] == bucket_int(row.get("strategy_bucket"))
+        and str(link["preflip_bucket_link_status"]) in {"candidate_aligned", "bucket_hold_primary_aligned"}
+    )
+
+
+def preflip_bucket_link(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> dict[str, Any]:
     strategy_bucket = bucket_int(row.get("strategy_bucket"))
-    preflip_bucket = bucket_int(preflip.get("candidate_next_bucket") or preflip.get("primary_bucket"))
-    return strategy_bucket is not None and preflip_bucket is not None and strategy_bucket == preflip_bucket
+    candidate_bucket = bucket_int(preflip.get("candidate_next_bucket"))
+    primary_bucket = bucket_int(preflip.get("primary_bucket"))
+    source = str(preflip.get("candidate_bucket_source") or "")
+    status = str(preflip.get("candidate_bucket_link_status") or "")
+
+    if candidate_bucket is not None:
+        used_bucket = candidate_bucket
+        used_source = source or "candidate_next_bucket"
+    elif source == "bucket_hold_primary" and primary_bucket is not None:
+        used_bucket = primary_bucket
+        used_source = "bucket_hold_primary"
+    elif primary_bucket is not None:
+        used_bucket = primary_bucket
+        used_source = "primary_fallback"
+    else:
+        used_bucket = None
+        used_source = "missing_candidate"
+
+    if not status:
+        if strategy_bucket is None:
+            status = "missing_strategy_bucket"
+        elif candidate_bucket is not None and candidate_bucket == strategy_bucket:
+            status = "candidate_aligned"
+        elif source == "bucket_hold_primary" and primary_bucket is not None and primary_bucket == strategy_bucket:
+            status = "bucket_hold_primary_aligned"
+        elif candidate_bucket is not None and strategy_bucket > candidate_bucket:
+            status = "strategy_above_candidate"
+        elif candidate_bucket is not None:
+            status = "primary_fallback_mismatch"
+        elif primary_bucket is not None and primary_bucket == strategy_bucket:
+            status = "primary_fallback_aligned"
+        elif primary_bucket is not None:
+            status = "primary_fallback_mismatch"
+        else:
+            status = "missing_candidate"
+
+    return {
+        "preflip_bucket_used_for_link": used_bucket,
+        "preflip_bucket_used_source": used_source,
+        "preflip_bucket_link_status": status,
+    }
+
+
+def strategy_bucket_for_diagnostic(
+    row: Mapping[str, Any],
+    *,
+    side: str,
+    preflip_link: Mapping[str, Any],
+) -> tuple[int | None, str]:
+    explicit_bucket = bucket_int(row.get("strategy_bucket"))
+    if explicit_bucket is not None:
+        return explicit_bucket, "strategy_alignment"
+    if side not in {"YES", "NO"}:
+        return None, "missing_non_trade_diagnostic"
+    linked_bucket = bucket_int(preflip_link.get("preflip_bucket_used_for_link"))
+    if linked_bucket is not None:
+        return linked_bucket, f"recovered_from_preflip:{preflip_link.get('preflip_bucket_link_status') or 'unknown'}"
+    return None, "missing_trade_gap"
 
 
 def has_source_block(row: Mapping[str, Any]) -> bool:
@@ -695,6 +775,16 @@ def simulate_row(
     side = str(row.get("side") or "").upper()
     outcome, win = paper_outcome(row, truth)
     base_permission, preflip_status, preflip = sim_permission(row, preflip_by_key, preflip_by_city_date)
+    preflip_link = preflip_bucket_link(row, preflip) if isinstance(preflip, Mapping) else {
+        "preflip_bucket_used_for_link": None,
+        "preflip_bucket_used_source": "missing_preflip_snapshot",
+        "preflip_bucket_link_status": "missing_preflip_snapshot",
+    }
+    diagnostic_strategy_bucket, diagnostic_strategy_bucket_source = strategy_bucket_for_diagnostic(
+        row,
+        side=side,
+        preflip_link=preflip_link,
+    )
     price = entry_price(row, preflip)
     raw_price = raw_entry_price(row, preflip)
     price_source = entry_price_source(row, preflip)
@@ -729,7 +819,10 @@ def simulate_row(
         "strategy": row.get("strategy"),
         "source_board": row.get("source_board"),
         "side": side,
-        "strategy_bucket": bucket_int(row.get("strategy_bucket")),
+        "strategy_bucket": diagnostic_strategy_bucket,
+        "original_strategy_bucket": bucket_int(row.get("strategy_bucket")),
+        "strategy_bucket_source_for_diagnostic": diagnostic_strategy_bucket_source,
+        "strategy_bucket_missing_class": strategy_bucket_missing_class(row),
         "entry_price": price,
         "entry_price_raw": raw_price,
         "entry_price_defaulted": raw_price is None,
@@ -746,11 +839,14 @@ def simulate_row(
         "gap_priority": row.get("gap_priority"),
         "truth_bucket": truth.get("truth_bucket"),
         "truth_audit_verdict": truth.get("audit_verdict"),
+        "truth_source": truth.get("truth_source"),
         "paper_permission": permission,
         "base_paper_permission": base_permission,
         "paper_soft_reason": soft_paper_reason(row, preflip_status, preflip) if permission == SOFT_SUPPORTED_PERMISSION else None,
         "paper_trial_reason": trial_reason,
         "paper_timing_label": paper_timing_label(preflip),
+        "candidate_bucket_source": preflip.get("candidate_bucket_source") if isinstance(preflip, Mapping) else None,
+        **preflip_link,
         "diagnostic_blocker_class": diagnostic_class,
         "diagnostic_blocker_subclass": diagnostic_subclass,
         "diagnostic_blocker_reason_group": diagnostic_blocker_reason_group(row, permission=permission, preflip_status=preflip_status, preflip=preflip, current_decision=current_decision),
@@ -780,6 +876,10 @@ def paper_case_key(row: Mapping[str, Any]) -> tuple[str, str, str, str, int | No
     )
 
 
+def paper_case_key_text(row: Mapping[str, Any]) -> str:
+    return "|".join("" if item is None else str(item) for item in paper_case_key(row))
+
+
 def paper_case_rank(row: Mapping[str, Any]) -> tuple[int, int, float, str]:
     permission = str(row.get("paper_permission") or "")
     outcome = str(row.get("paper_outcome") or "")
@@ -791,6 +891,13 @@ def paper_case_rank(row: Mapping[str, Any]) -> tuple[int, int, float, str]:
         pnl if pnl is not None else -999.0,
         str(row.get("source_board") or ""),
     )
+
+
+def conservative_permission_seen(items: list[Mapping[str, Any]]) -> str | None:
+    permissions = [str(item.get("paper_permission") or "") for item in items if str(item.get("paper_permission") or "")]
+    if not permissions:
+        return None
+    return min(permissions, key=lambda permission: PERMISSION_RANK.get(permission, 3))
 
 
 def dedupe_paper_cases(rows_to_score: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -806,14 +913,81 @@ def dedupe_paper_cases(rows_to_score: list[Mapping[str, Any]]) -> list[dict[str,
     deduped: list[dict[str, Any]] = []
     for key in order:
         items = groups[key]
-        representative = min(items, key=paper_case_rank)
+        representative = max(items, key=paper_case_rank)
         merged = dict(representative)
+        history_key = paper_case_key_text(merged)
         merged["paper_case_duplicate_count"] = len(items)
+        merged["paper_case_history_key"] = history_key
         merged["paper_case_source_boards"] = sorted({str(item.get("source_board") or "") for item in items if item.get("source_board")})
         merged["paper_case_permissions_seen"] = sorted({str(item.get("paper_permission") or "") for item in items if item.get("paper_permission")})
         merged["paper_case_outcomes_seen"] = sorted({str(item.get("paper_outcome") or "") for item in items if item.get("paper_outcome")})
+        merged["most_conservative_permission_seen"] = conservative_permission_seen(items)
+        merged["paper_case_canonical_selection"] = "highest_evidence_permission"
         deduped.append(merged)
     return deduped
+
+
+REQUIRED_LINEAGE_FIELDS = [
+    "icao",
+    "local_date",
+    "strategy",
+    "side",
+    "strategy_bucket",
+    "paper_case_history_key",
+    "preflip_bucket_used_source",
+    "preflip_bucket_link_status",
+    "candidate_bucket_source",
+    "truth_source",
+]
+
+
+def lineage_value(row: Mapping[str, Any], field: str) -> Any:
+    if field == "candidate_bucket_source":
+        return row.get("candidate_bucket_source") or row.get("preflip_bucket_used_source")
+    return row.get(field)
+
+
+def strategy_bucket_missing_class(row: Mapping[str, Any]) -> str | None:
+    if row.get("strategy_bucket") not in (None, "", [], {}):
+        return None
+    side = str(row.get("side") or "").strip().upper()
+    if side in {"WAIT", "DO_NOT_TOUCH", "OBSERVE", "WATCH"}:
+        return "strategy_bucket_missing_non_trade_diagnostic"
+    if side in {"YES", "NO"}:
+        return "strategy_bucket_missing_trade_gap"
+    return "strategy_bucket_missing_unknown_side"
+
+
+def lineage_summary(rows_to_score: list[Mapping[str, Any]], *, run_today: date) -> dict[str, Any]:
+    missing_by_field: Counter[str] = Counter()
+    missing_strategy_bucket_by_class: Counter[str] = Counter()
+    unjoinable = 0
+    stale_local_date = 0
+    for row in rows_to_score:
+        missing_fields = []
+        bucket_missing_class = strategy_bucket_missing_class(row)
+        if bucket_missing_class:
+            missing_strategy_bucket_by_class[bucket_missing_class] += 1
+        for field in REQUIRED_LINEAGE_FIELDS:
+            value = lineage_value(row, field)
+            if value in (None, "", [], {}):
+                missing_by_field[field] += 1
+                missing_fields.append(field)
+        critical_missing = set(missing_fields) & {"icao", "local_date", "strategy", "side"}
+        if "strategy_bucket" in missing_fields and bucket_missing_class != "strategy_bucket_missing_non_trade_diagnostic":
+            critical_missing.add("strategy_bucket")
+        if critical_missing:
+            unjoinable += 1
+        local_date = parse_date(row.get("local_date"))
+        if local_date is not None and local_date < run_today:
+            stale_local_date += 1
+    return {
+        "lineage_missing_by_field": dict(missing_by_field),
+        "missing_strategy_bucket_by_class": dict(missing_strategy_bucket_by_class),
+        "joinable_rows": max(0, len(rows_to_score) - unjoinable),
+        "unjoinable_rows": unjoinable,
+        "stale_local_date_rows": stale_local_date,
+    }
 
 
 def summarize(rows_to_score: list[Mapping[str, Any]]) -> dict[str, Any]:
@@ -842,6 +1016,9 @@ def summarize(rows_to_score: list[Mapping[str, Any]]) -> dict[str, Any]:
     all_simulated_wins = sum(1 for row in all_simulated_closed if row.get("paper_win") is True)
     all_simulated_losses = sum(1 for row in all_simulated_closed if row.get("paper_win") is False)
     all_simulated_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in all_simulated_closed), 4)
+    by_preflip_bucket_used_source = Counter(str(row.get("preflip_bucket_used_source") or "unknown") for row in rows_to_score)
+    by_preflip_bucket_link_status = Counter(str(row.get("preflip_bucket_link_status") or "unknown") for row in rows_to_score)
+    lineage = lineage_summary(rows_to_score, run_today=datetime.now(timezone.utc).date())
     return {
         "rows": len(rows_to_score),
         "raw_rows_before_dedup": sum(int(row.get("paper_case_duplicate_count") or 1) for row in rows_to_score),
@@ -882,6 +1059,8 @@ def summarize(rows_to_score: list[Mapping[str, Any]]) -> dict[str, Any]:
         "paper_simulated_losses_all": all_simulated_losses,
         "paper_simulated_win_rate_all": round(all_simulated_wins / len(all_simulated_closed), 4) if all_simulated_closed else None,
         "paper_simulated_pnl_usd_all": all_simulated_pnl,
+        "by_preflip_bucket_used_source": dict(by_preflip_bucket_used_source),
+        "by_preflip_bucket_link_status": dict(by_preflip_bucket_link_status),
         "by_permission": dict(Counter(str(row.get("paper_permission")) for row in rows_to_score)),
         "by_base_permission": dict(Counter(str(row.get("base_paper_permission")) for row in rows_to_score)),
         "by_outcome": dict(Counter(str(row.get("paper_outcome")) for row in rows_to_score)),
@@ -897,6 +1076,7 @@ def summarize(rows_to_score: list[Mapping[str, Any]]) -> dict[str, Any]:
         "by_diagnostic_blocker_subclass": dict(Counter(str(row.get("diagnostic_blocker_subclass")) for row in rows_to_score)),
         "by_diagnostic_blocker_reason_group": dict(Counter(str(row.get("diagnostic_blocker_reason_group")) for row in rows_to_score)),
         "policy_overrides": dict(Counter(str(row.get("operational_policy_reason")) for row in rows_to_score if row.get("operational_policy_reason"))),
+        **lineage,
     }
 
 
@@ -948,6 +1128,178 @@ def build_payload(
     }
 
 
+def read_history_payload(path: Path = HISTORY_JSON) -> dict[str, Any]:
+    if not path.exists():
+        return {"rows": []}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"rows": []}
+    return payload if isinstance(payload, dict) else {"rows": []}
+
+
+def merge_seen_values(previous: Mapping[str, Any], current: Mapping[str, Any], key: str) -> list[str]:
+    seen = set()
+    for value in previous.get(key) or []:
+        if str(value):
+            seen.add(str(value))
+    value = current.get(key)
+    if value not in (None, ""):
+        seen.add(str(value))
+    return sorted(seen)
+
+
+def has_closed_outcome(row: Mapping[str, Any]) -> bool:
+    return str(row.get("paper_outcome") or "") in {"paper_win", "paper_loss"}
+
+
+def merge_history_rows(
+    *,
+    current_rows: list[Mapping[str, Any]],
+    previous_rows: list[Mapping[str, Any]],
+    generated_at_utc: str,
+) -> list[dict[str, Any]]:
+    by_key: dict[str, dict[str, Any]] = {}
+    for row in previous_rows:
+        if not isinstance(row, Mapping):
+            continue
+        key = str(row.get("paper_case_history_key") or paper_case_key_text(row))
+        if key:
+            by_key[key] = dict(row)
+
+    for current in current_rows:
+        key = paper_case_key_text(current)
+        previous = by_key.get(key, {})
+        merged = dict(current)
+        first_seen = previous.get("first_seen_at_utc") or generated_at_utc
+        seen_count = int(safe_float(previous.get("history_seen_count"), 0) or 0) + 1
+        permissions_seen = merge_seen_values(previous, current, "paper_permissions_seen_history")
+        outcomes_seen = merge_seen_values(previous, current, "paper_outcomes_seen_history")
+
+        current_permission = str(current.get("paper_permission") or "")
+        current_outcome = str(current.get("paper_outcome") or "")
+        if current_permission:
+            permissions_seen = sorted(set(permissions_seen) | {current_permission})
+        if current_outcome:
+            outcomes_seen = sorted(set(outcomes_seen) | {current_outcome})
+
+        previous_closed = bool(previous.get("ever_closed"))
+        current_closed = has_closed_outcome(current)
+        if current_closed:
+            historical_outcome = current.get("paper_outcome")
+            historical_win = current.get("paper_win")
+            historical_pnl = current.get("paper_pnl_usd")
+            historical_truth = current.get("truth_bucket")
+            historical_closed_at = generated_at_utc
+        else:
+            historical_outcome = previous.get("historical_paper_outcome")
+            historical_win = previous.get("historical_paper_win")
+            historical_pnl = previous.get("historical_paper_pnl_usd")
+            historical_truth = previous.get("historical_truth_bucket")
+            historical_closed_at = previous.get("historical_closed_at_utc")
+
+        merged.update(
+            {
+                "paper_case_history_key": key,
+                "first_seen_at_utc": first_seen,
+                "last_seen_at_utc": generated_at_utc,
+                "history_seen_count": seen_count,
+                "current_paper_permission": current_permission,
+                "current_paper_outcome": current_outcome,
+                "paper_permissions_seen_history": permissions_seen,
+                "paper_outcomes_seen_history": outcomes_seen,
+                "ever_strict_supported": previous.get("ever_strict_supported") is True or current_permission == STRICT_SUPPORTED_PERMISSION,
+                "ever_soft_supported": previous.get("ever_soft_supported") is True or current_permission == SOFT_SUPPORTED_PERMISSION,
+                "ever_trial_supported": previous.get("ever_trial_supported") is True or current_permission == TRIAL_SUPPORTED_PERMISSION,
+                "ever_simulated": previous.get("ever_simulated") is True or current_permission in SIMULATED_PAPER_PERMISSIONS,
+                "ever_closed": previous_closed or current_closed,
+                "historical_paper_outcome": historical_outcome,
+                "historical_paper_win": historical_win,
+                "historical_paper_pnl_usd": historical_pnl,
+                "historical_truth_bucket": historical_truth,
+                "historical_closed_at_utc": historical_closed_at,
+            }
+        )
+        by_key[key] = merged
+
+    return sorted(
+        by_key.values(),
+        key=lambda row: (
+            str(row.get("local_date") or ""),
+            str(row.get("icao") or ""),
+            str(row.get("strategy") or ""),
+            str(row.get("side") or ""),
+            str(row.get("strategy_bucket") or ""),
+        ),
+    )
+
+
+def summarize_history(history_rows: list[Mapping[str, Any]]) -> dict[str, Any]:
+    closed = [row for row in history_rows if row.get("ever_closed") is True]
+    strict = [row for row in history_rows if row.get("ever_strict_supported") is True]
+    soft = [row for row in history_rows if row.get("ever_soft_supported") is True]
+    trial = [row for row in history_rows if row.get("ever_trial_supported") is True]
+    strict_closed = [row for row in strict if row.get("ever_closed") is True]
+    soft_closed = [row for row in soft if row.get("ever_closed") is True]
+    trial_closed = [row for row in trial if row.get("ever_closed") is True]
+
+    def perf(rows_in: list[Mapping[str, Any]]) -> dict[str, Any]:
+        wins = sum(1 for row in rows_in if row.get("historical_paper_win") is True)
+        losses = sum(1 for row in rows_in if row.get("historical_paper_win") is False)
+        pnl = round(sum(safe_float(row.get("historical_paper_pnl_usd"), 0.0) or 0.0 for row in rows_in), 4)
+        return {
+            "closed_rows": len(rows_in),
+            "wins": wins,
+            "losses": losses,
+            "win_rate": round(wins / len(rows_in), 4) if rows_in else None,
+            "pnl_usd": pnl,
+        }
+
+    return {
+        "history_rows": len(history_rows),
+        "history_ever_simulated_rows": sum(1 for row in history_rows if row.get("ever_simulated") is True),
+        "history_ever_strict_supported_rows": len(strict),
+        "history_ever_soft_supported_rows": len(soft),
+        "history_ever_trial_supported_rows": len(trial),
+        "history_ever_closed_rows": len(closed),
+        "history_strict_performance": perf(strict_closed),
+        "history_soft_performance": perf(soft_closed),
+        "history_trial_performance": perf(trial_closed),
+        "history_by_current_permission": dict(Counter(str(row.get("current_paper_permission")) for row in history_rows)),
+        "history_by_permission_seen": dict(
+            Counter(
+                permission
+                for row in history_rows
+                for permission in (row.get("paper_permissions_seen_history") or [])
+            )
+        ),
+    }
+
+
+def build_history_payload(current_payload: Mapping[str, Any], previous_payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    generated = str(current_payload.get("generated_at_utc") or now_utc())
+    current_rows = [row for row in current_payload.get("rows") or [] if isinstance(row, Mapping)]
+    previous_rows = [row for row in (previous_payload or {}).get("rows") or [] if isinstance(row, Mapping)]
+    history_rows = merge_history_rows(
+        current_rows=current_rows,
+        previous_rows=previous_rows,
+        generated_at_utc=generated,
+    )
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated,
+        "mode": "weather_brain_paper_trade_simulator_history",
+        "read_only": True,
+        "paper_only": True,
+        "summary": summarize_history(history_rows),
+        "rows": history_rows,
+        "source_paths": {
+            "current_snapshot": str(OUTPUT_JSON),
+            "previous_history": str(HISTORY_JSON),
+        },
+    }
+
+
 def render_markdown(payload: Mapping[str, Any]) -> str:
     s = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     lines = [
@@ -975,6 +1327,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Paper PnL: **{s.get('paper_pnl_usd')}**",
         f"- Soft paper PnL: **{s.get('paper_soft_pnl_usd')}**",
         f"- Trial paper PnL: **{s.get('paper_trial_pnl_usd')}**",
+        f"- Preflip bucket sources: `{s.get('by_preflip_bucket_used_source')}`",
+        f"- Preflip bucket link status: `{s.get('by_preflip_bucket_link_status')}`",
         "",
         "| Permission | Outcome | ICAO | Strategy | Side | Bucket | Gate | Truth | PnL |",
         "|---|---|---:|---|---:|---:|---|---:|---:|",
@@ -998,12 +1352,56 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_history_markdown(payload: Mapping[str, Any]) -> str:
+    s = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    strict = s.get("history_strict_performance") if isinstance(s.get("history_strict_performance"), Mapping) else {}
+    soft = s.get("history_soft_performance") if isinstance(s.get("history_soft_performance"), Mapping) else {}
+    trial = s.get("history_trial_performance") if isinstance(s.get("history_trial_performance"), Mapping) else {}
+    lines = [
+        "# Weather Brain Paper Trade Simulator History",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **persistent paper simulation history**. This accumulates paper cases across snapshot rebuilds. No real orders, no live flags.",
+        "",
+        f"- History rows: **{s.get('history_rows')}**",
+        f"- Ever strict / soft / trial: **{s.get('history_ever_strict_supported_rows')} / {s.get('history_ever_soft_supported_rows')} / {s.get('history_ever_trial_supported_rows')}**",
+        f"- Ever closed rows: **{s.get('history_ever_closed_rows')}**",
+        f"- Strict closed W/L/PnL: **{strict.get('wins')} / {strict.get('losses')} / {strict.get('pnl_usd')}**",
+        f"- Soft closed W/L/PnL: **{soft.get('wins')} / {soft.get('losses')} / {soft.get('pnl_usd')}**",
+        f"- Trial closed W/L/PnL: **{trial.get('wins')} / {trial.get('losses')} / {trial.get('pnl_usd')}**",
+        "",
+        "| First seen | Last seen | ICAO | Strategy | Side | Bucket | Current permission | Historical outcome | PnL |",
+        "|---|---|---:|---|---:|---:|---|---|---:|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {first} | {last} | `{icao}` | {strategy} | {side} | {bucket} | {perm} | {outcome} | {pnl} |".format(
+                first=row.get("first_seen_at_utc"),
+                last=row.get("last_seen_at_utc"),
+                icao=row.get("icao"),
+                strategy=row.get("strategy"),
+                side=row.get("side"),
+                bucket=row.get("strategy_bucket"),
+                perm=row.get("current_paper_permission"),
+                outcome=row.get("historical_paper_outcome"),
+                pnl=row.get("historical_paper_pnl_usd"),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
 CSV_FIELDS = [
     "paper_permission",
     "base_paper_permission",
     "paper_soft_reason",
     "paper_trial_reason",
     "paper_timing_label",
+    "preflip_bucket_used_for_link",
+    "preflip_bucket_used_source",
+    "preflip_bucket_link_status",
     "diagnostic_blocker_class",
     "diagnostic_blocker_subclass",
     "diagnostic_blocker_reason_group",
@@ -1037,10 +1435,28 @@ CSV_FIELDS = [
     "truth_bucket",
     "truth_audit_verdict",
     "alignment_reason",
+    "paper_case_history_key",
+    "first_seen_at_utc",
+    "last_seen_at_utc",
+    "history_seen_count",
+    "current_paper_permission",
+    "current_paper_outcome",
+    "paper_permissions_seen_history",
+    "paper_outcomes_seen_history",
+    "ever_strict_supported",
+    "ever_soft_supported",
+    "ever_trial_supported",
+    "ever_simulated",
+    "ever_closed",
+    "historical_paper_outcome",
+    "historical_paper_win",
+    "historical_paper_pnl_usd",
+    "historical_truth_bucket",
+    "historical_closed_at_utc",
 ]
 
 
-def write_outputs(payload: Mapping[str, Any]) -> None:
+def write_outputs(payload: Mapping[str, Any], history_payload: Mapping[str, Any] | None = None) -> None:
     OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
@@ -1050,11 +1466,22 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
         for row in payload.get("rows") or []:
             if isinstance(row, Mapping):
                 writer.writerow(dict(row))
+    if history_payload is not None:
+        HISTORY_JSON.write_text(json.dumps(history_payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        HISTORY_MD.write_text(render_history_markdown(history_payload), encoding="utf-8")
+        with HISTORY_CSV.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+            writer.writeheader()
+            for row in history_payload.get("rows") or []:
+                if isinstance(row, Mapping):
+                    writer.writerow(dict(row))
 
 
 def run_weather_brain_paper_trade_simulator() -> dict[str, Any]:
     payload = build_payload()
-    write_outputs(payload)
+    history_payload = build_history_payload(payload, read_history_payload())
+    payload["history_summary"] = history_payload.get("summary")
+    write_outputs(payload, history_payload)
     return payload
 
 

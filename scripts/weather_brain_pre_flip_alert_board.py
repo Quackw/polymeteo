@@ -502,6 +502,158 @@ def has_soft_upper_no_gate(strategy_gate: Mapping[str, Any]) -> bool:
     )
 
 
+UPPER_NO_LINKAGE_GATES = {
+    "runner_visible_but_brain_uncertain",
+    "primary_visible_but_brain_uncertain",
+    "profile_supports_upper_no_caution",
+}
+
+
+def linkage_strategy_alignment(
+    *,
+    strategy_rows: Sequence[Mapping[str, Any]],
+    primary_bucket: int | None,
+    raw_candidate_bucket: int | None,
+    local_date: Any,
+) -> dict[str, Any]:
+    """Pick a strategy row for diagnostics when the strict gate did not align one."""
+
+    rows_ = [row for row in strategy_rows if isinstance(row, Mapping)]
+    local_date_str = str(local_date or "").strip()
+    if local_date_str:
+        current_rows = [
+            row
+            for row in rows_
+            if not str(row.get("local_date") or "").strip()
+            or str(row.get("local_date") or "").strip() == local_date_str
+        ]
+        rows_ = current_rows or rows_
+
+    def score(row: Mapping[str, Any]) -> tuple[int, int, int]:
+        return (
+            int(row.get("alignment_score") or 0),
+            int(row.get("strategy_score") or row.get("decision_score") or 0),
+            0 if str(row.get("source_board") or "") == "strategy_decision_board" else -1,
+        )
+
+    if raw_candidate_bucket is None and primary_bucket is not None:
+        directional_rows = [
+            row
+            for row in rows_
+            if str(row.get("strategy") or "") in UPPER_NO_DIRECTIONAL_STRATEGIES
+            and str(row.get("side") or "").upper() == "NO"
+            and bucket_int(row.get("strategy_bucket")) is not None
+            and bucket_int(row.get("strategy_bucket")) > primary_bucket
+            and str(row.get("weather_brain_gate") or "") in UPPER_NO_LINKAGE_GATES
+            and str(row.get("strategy_decision") or row.get("decision") or "")
+            not in {"blocked_by_filter", "blocked_by_strategy_rule"}
+        ]
+        directional_rows.sort(
+            key=lambda row: (
+                bucket_int(row.get("strategy_bucket")) - primary_bucket,
+                -score(row)[0],
+                -score(row)[1],
+                score(row)[2],
+            )
+        )
+        if directional_rows:
+            return dict(directional_rows[0])
+
+        primary_rows = [
+            row
+            for row in rows_
+            if bucket_int(row.get("strategy_bucket")) == primary_bucket
+            and str(row.get("strategy") or "")
+            not in {"thermal_observation", "source_conflict_block"}
+        ]
+        primary_rows.sort(key=score, reverse=True)
+        if primary_rows:
+            return dict(primary_rows[0])
+
+    return {}
+
+
+def bucket_linkage_detail(
+    *,
+    status: str,
+    primary_bucket: int | None,
+    raw_candidate_bucket: int | None,
+    strategy_gate: Mapping[str, Any],
+    strategy_rows: Sequence[Mapping[str, Any]] | None = None,
+    local_date: Any = None,
+) -> dict[str, Any]:
+    alignment = strategy_gate.get("strategy_alignment")
+    alignment = alignment if isinstance(alignment, Mapping) else {}
+    if not bucket_int(alignment.get("strategy_bucket")) and strategy_rows:
+        alignment = linkage_strategy_alignment(
+            strategy_rows=strategy_rows,
+            primary_bucket=primary_bucket,
+            raw_candidate_bucket=raw_candidate_bucket,
+            local_date=local_date,
+        ) or alignment
+    strategy_bucket = bucket_int(alignment.get("strategy_bucket"))
+    strategy = str(alignment.get("strategy") or "")
+    side = str(alignment.get("side") or "").upper()
+    gate = str(alignment.get("weather_brain_gate") or "")
+    reasons = [str(item) for item in strategy_gate.get("strategy_core_reasons") or []]
+
+    intentional_directional = (
+        raw_candidate_bucket is None
+        and strategy_bucket is not None
+        and strategy in UPPER_NO_DIRECTIONAL_STRATEGIES
+        and side == "NO"
+        and any(
+            reason.startswith("directional_upper_no_strategy:")
+            or reason.startswith("entry_window_upper_no_above_runner:")
+            for reason in reasons
+        )
+        or (
+            raw_candidate_bucket is None
+            and strategy_bucket is not None
+            and primary_bucket is not None
+            and strategy_bucket > primary_bucket
+            and strategy in UPPER_NO_DIRECTIONAL_STRATEGIES
+            and side == "NO"
+            and (
+                str(strategy_gate.get("strategy_core_gate") or "") in {"strategy_entry_window_watch", "strategy_core_ready"}
+                or gate in UPPER_NO_LINKAGE_GATES
+            )
+        )
+    )
+    if raw_candidate_bucket is not None:
+        candidate_bucket = raw_candidate_bucket
+        source = "bucket_hold_primary" if status.startswith("bucket_hold") else "runner_next"
+    elif intentional_directional:
+        candidate_bucket = strategy_bucket
+        source = "directional_strategy_bucket"
+    else:
+        candidate_bucket = None
+        source = "missing_candidate"
+
+    if strategy_bucket is None:
+        link_status = "missing_strategy_bucket"
+    elif candidate_bucket is not None and candidate_bucket == strategy_bucket:
+        link_status = "candidate_aligned"
+    elif raw_candidate_bucket is not None and strategy_bucket > raw_candidate_bucket:
+        link_status = "strategy_above_candidate"
+    elif raw_candidate_bucket is not None:
+        link_status = "primary_fallback_mismatch"
+    elif primary_bucket is not None and primary_bucket == strategy_bucket:
+        link_status = "primary_fallback_aligned"
+    elif primary_bucket is not None:
+        link_status = "primary_fallback_mismatch"
+    else:
+        link_status = "missing_candidate"
+
+    return {
+        "candidate_next_bucket": candidate_bucket,
+        "raw_candidate_next_bucket": raw_candidate_bucket,
+        "candidate_bucket_source": source,
+        "candidate_bucket_link_status": link_status,
+        "strategy_alignment_bucket": strategy_bucket,
+    }
+
+
 def weather_brake(profile: Mapping[str, Any], weather: Mapping[str, Any]) -> str:
     moisture = str(profile.get("moisture_profile") or "")
     water = str(profile.get("water_proximity") or "")
@@ -999,17 +1151,47 @@ def build_payload(
             status = "observe_only"
             candidate = None
         primary = bucket_int(brain.get("primary_bucket"))
-        candidate_bucket = primary if status.startswith("bucket_hold") else (candidate.get("bucket") if candidate else None)
+        raw_candidate_bucket = primary if status.startswith("bucket_hold") else (candidate.get("bucket") if candidate else None)
         market = market_comparison(
             market_rows=market_map.get(icao, []),
             local_date=brain.get("local_date") or heat.get("local_date"),
             primary=primary,
-            candidate_bucket=candidate_bucket,
+            candidate_bucket=raw_candidate_bucket,
         )
         strategy_gate = strategy_core_gate(
             strategy_rows=strategy_map.get(icao, []),
-            candidate_bucket=candidate_bucket,
+            candidate_bucket=raw_candidate_bucket,
             market=market,
+        )
+        bucket_linkage = bucket_linkage_detail(
+            status=status,
+            primary_bucket=primary,
+            raw_candidate_bucket=raw_candidate_bucket,
+            strategy_gate=strategy_gate,
+            strategy_rows=strategy_map.get(icao, []),
+            local_date=brain.get("local_date") or heat.get("local_date"),
+        )
+        candidate_bucket = bucket_linkage["candidate_next_bucket"]
+        candidate_bucket_market = (
+            market_comparison(
+                market_rows=market_map.get(icao, []),
+                local_date=brain.get("local_date") or heat.get("local_date"),
+                primary=primary,
+                candidate_bucket=candidate_bucket,
+            )
+            if candidate_bucket != raw_candidate_bucket
+            else market
+        )
+        strategy_alignment_bucket = bucket_linkage.get("strategy_alignment_bucket")
+        strategy_alignment_market = (
+            market_comparison(
+                market_rows=market_map.get(icao, []),
+                local_date=brain.get("local_date") or heat.get("local_date"),
+                primary=primary,
+                candidate_bucket=strategy_alignment_bucket,
+            )
+            if strategy_alignment_bucket not in (None, "")
+            else {}
         )
         current_state = signal_state(
             status=status,
@@ -1083,7 +1265,7 @@ def build_payload(
                 "alert_status": status,
                 "alert_score": score,
                 "primary_bucket": primary,
-                "candidate_next_bucket": candidate_bucket,
+                **bucket_linkage,
                 "candidate_runner_probability": (candidate or {}).get("probability"),
                 "brain_verdict": brain.get("brain_verdict"),
                 "brain_confidence": brain.get("confidence"),
@@ -1112,6 +1294,8 @@ def build_payload(
                 "near_peak_confirmation_missing": hold_confirmation.get("near_peak_confirmation_missing"),
                 "near_peak_confirmation_components": hold_confirmation.get("near_peak_confirmation_components"),
                 "market_comparison": market,
+                "candidate_bucket_market_comparison": candidate_bucket_market,
+                "strategy_alignment_market_comparison": strategy_alignment_market,
                 **strategy_gate,
                 "alert_signature": f"{brain.get('local_date') or heat.get('local_date') or ''}|{icao}|{primary}|{candidate_bucket}|{status}",
                 "telegram_alert_candidate": telegram_candidate,
@@ -1139,6 +1323,8 @@ def build_payload(
     by_timing_state = Counter(str(row.get("entry_timing_state") or "unknown") for row in out_rows)
     by_strategy_core_gate = Counter(str(row.get("strategy_core_gate") or "unknown") for row in out_rows)
     by_candidate_class = Counter(str(row.get("telegram_candidate_class") or "unknown") for row in out_rows)
+    by_candidate_bucket_source = Counter(str(row.get("candidate_bucket_source") or "unknown") for row in out_rows)
+    by_candidate_bucket_link_status = Counter(str(row.get("candidate_bucket_link_status") or "unknown") for row in out_rows)
     by_strategy_core_blocker = Counter(
         str(blocker)
         for row in out_rows
@@ -1177,6 +1363,8 @@ def build_payload(
             "by_entry_timing_state": dict(by_timing_state),
             "by_strategy_core_gate": dict(by_strategy_core_gate),
             "by_telegram_candidate_class": dict(by_candidate_class),
+            "by_candidate_bucket_source": dict(by_candidate_bucket_source),
+            "by_candidate_bucket_link_status": dict(by_candidate_bucket_link_status),
             "by_strategy_core_blocker": dict(by_strategy_core_blocker),
             "bucket_hold_rows": len(bucket_hold_rows),
             "bucket_hold_waiting_near_peak_rows": len(bucket_hold_waiting_rows),
@@ -1192,6 +1380,8 @@ def build_payload(
                     "score": row.get("alert_score"),
                     "primary": row.get("primary_bucket"),
                     "next": row.get("candidate_next_bucket"),
+                    "bucket_source": row.get("candidate_bucket_source"),
+                    "bucket_link_status": row.get("candidate_bucket_link_status"),
                 }
                 for row in telegram_rows
             ][:12],
@@ -1244,6 +1434,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- Rows: **{summary.get('rows')}**",
         f"- By status: `{summary.get('by_alert_status')}`",
+        f"- Bucket sources: `{summary.get('by_candidate_bucket_source')}`",
+        f"- Bucket link status: `{summary.get('by_candidate_bucket_link_status')}`",
         f"- Telegram-ready candidates: **{summary.get('telegram_alert_candidates')}**",
         f"- Review-only candidates: **{summary.get('review_alert_candidates')}**",
         "",

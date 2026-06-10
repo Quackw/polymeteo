@@ -162,10 +162,34 @@ def safe_float(value: Any, default: float | None = None) -> float | None:
     return parsed if math.isfinite(parsed) else default
 
 
+def safe_int(value: Any) -> int | None:
+    if value in (None, "", "—", "n/a"):
+        return None
+    try:
+        return int(float(str(value).replace(",", ".")))
+    except (TypeError, ValueError):
+        return None
+
+
 def ratio(num: int, den: int) -> float | None:
     if den <= 0:
         return None
     return round(num / den, 4)
+
+
+def preflip_candidate_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
+    linked = preflip.get("candidate_bucket_market_comparison")
+    if isinstance(linked, Mapping):
+        return linked
+    market = preflip.get("market_comparison")
+    return market if isinstance(market, Mapping) else {}
+
+
+def preflip_strategy_alignment_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
+    linked = preflip.get("strategy_alignment_market_comparison")
+    if isinstance(linked, Mapping):
+        return linked
+    return preflip_candidate_market(preflip)
 
 
 def price_diagnostic_class(row: Mapping[str, Any]) -> str:
@@ -212,12 +236,45 @@ def price_context_diagnostic_class(
     if not isinstance(preflip, Mapping):
         return "missing_preflip_city_snapshot"
     candidate_bucket = preflip.get("candidate_next_bucket")
-    if candidate_bucket in (None, ""):
-        return "no_candidate_bucket"
+    primary_bucket = preflip.get("primary_bucket")
     strategy_bucket = row.get("strategy_bucket")
+    bucket_source = str(preflip.get("candidate_bucket_source") or "")
+    link_status = str(preflip.get("candidate_bucket_link_status") or "")
+    alignment_bucket = preflip.get("strategy_alignment_bucket")
+    link_matches_row = (
+        alignment_bucket not in (None, "")
+        and strategy_bucket not in (None, "")
+        and str(alignment_bucket) == str(strategy_bucket)
+    )
+    if alignment_bucket not in (None, "") and strategy_bucket not in (None, "") and not link_matches_row:
+        return "strategy_not_selected_by_preflip_alignment"
+    if bucket_source == "directional_strategy_bucket":
+        if (
+            link_matches_row
+            and candidate_bucket not in (None, "")
+            and str(candidate_bucket) == str(strategy_bucket)
+        ):
+            return "directional_strategy_bucket_expected"
+        return "candidate_bucket_mismatch"
+    if link_status == "strategy_above_candidate" and link_matches_row:
+        strategy_market = preflip_strategy_alignment_market(preflip)
+        strategy_market_status = str(strategy_market.get("market_compare_status") or "")
+        if strategy_market_status in {"", "no_candidate_bucket", "candidate_not_quoted", "candidate_quote_missing_price"}:
+            return "strategy_above_candidate_quote_missing"
+        return "strategy_above_candidate"
+    if candidate_bucket in (None, ""):
+        if link_status in {"primary_fallback_aligned", "primary_fallback_mismatch"} and link_matches_row:
+            return link_status
+        if link_status == "missing_strategy_bucket" and strategy_bucket in (None, ""):
+            return "missing_strategy_bucket"
+        if primary_bucket not in (None, ""):
+            if strategy_bucket not in (None, "") and str(primary_bucket) == str(strategy_bucket):
+                return "primary_fallback_aligned"
+            return "primary_fallback_mismatch"
+        return "true_missing_candidate"
     if str(candidate_bucket) != str(strategy_bucket):
         return "candidate_bucket_mismatch"
-    market = preflip.get("market_comparison") if isinstance(preflip.get("market_comparison"), Mapping) else {}
+    market = preflip_candidate_market(preflip)
     market_status = str(market.get("market_compare_status") or "")
     if market_status == "candidate_quote_missing_price":
         return "candidate_quote_missing_price"
@@ -414,9 +471,75 @@ def price_default_operator_detail(
         elif context == "no_candidate_bucket":
             action = "repair_candidate_bucket_generation_or_timing_before_price_ingest"
             severity = "P2"
-        elif context == "candidate_bucket_mismatch":
-            action = "inspect_preflip_to_paper_bucket_linkage_and_stale_signal_context"
+        elif context == "primary_fallback_aligned":
+            action = "candidate bucket missing; primary aligns but remains fallback-only for strict diagnostics"
             severity = "P2"
+        elif context == "primary_fallback_mismatch":
+            action = "repair candidate_next_bucket generation and inspect primary-vs-strategy bucket drift"
+            severity = "P2"
+        elif context == "primary_fallback_mismatch_current":
+            action = "repair current candidate_next_bucket generation or strategy bucket linkage before strict review"
+            severity = "P2"
+        elif context == "primary_fallback_mismatch_late_or_historical":
+            action = "keep as stale/timing-masked linkage evidence; inspect only if it recurs in current entry window"
+            severity = "P3"
+        elif context == "directional_strategy_bucket_expected":
+            action = "confirm directional strategy bucket has matching market quote/evidence before strict review"
+            severity = "P2"
+        elif context == "directional_strategy_bucket_quote_missing_current":
+            action = "restore market quote linkage for the current directional strategy bucket before strict review"
+            severity = "P2"
+        elif context == "directional_strategy_bucket_quote_missing_late_or_preheat":
+            action = "keep as timing-masked quote gap; recheck when local entry window opens"
+            severity = "P3"
+        elif context == "directional_strategy_bucket_quote_confirmed_current":
+            action = "quote exists for directional bucket; next repair is weather/brain confirmation, not price linkage"
+            severity = "P2"
+        elif context == "directional_strategy_bucket_quote_confirmed_late_or_preheat":
+            action = "quote exists, but row is late/preheat; keep suppressed and wait for next entry window"
+            severity = "P3"
+        elif context == "strategy_above_candidate_current":
+            action = "inspect strategy-above-runner bucket linkage in current entry window"
+            severity = "P2"
+        elif context == "strategy_above_candidate_late_or_historical":
+            action = "treat strategy-above-runner mismatch as stale/late unless it recurs in current entry window"
+            severity = "P3"
+        elif context == "strategy_above_candidate_quote_missing_current":
+            action = "restore quote coverage for selected strategy-above-runner bucket before strict review"
+            severity = "P2"
+        elif context == "strategy_above_candidate_quote_missing_late_or_historical":
+            action = "keep as stale/late strategy-bucket quote gap; inspect only if it recurs in current entry window"
+            severity = "P3"
+        elif context == "strategy_not_selected_by_preflip_alignment":
+            action = "do not repair this paper row first; preflip selected a different strategy bucket"
+            severity = "INFO"
+        elif context == "true_missing_candidate":
+            action = "repair candidate bucket generation; no candidate or primary fallback is available"
+            severity = "P2"
+        elif context == "missing_strategy_bucket_current":
+            action = "repair current strategy alignment row so paper bucket can link to preflip diagnostics"
+            severity = "P2"
+        elif context == "missing_strategy_bucket_late_or_historical":
+            action = "keep as late/history strategy-link context; inspect only if current entry-window rows repeat it"
+            severity = "P3"
+        elif context == "strategy_bucket_absent_non_actionable":
+            action = "do not treat WAIT/source-conflict rows with no concrete strategy bucket as bucket-linkage repairs"
+            severity = "INFO"
+        elif context == "missing_preflip_snapshot_current":
+            action = "restore current preflip snapshot coverage for this city/date"
+            severity = "P2"
+        elif context == "missing_preflip_snapshot_late_or_historical":
+            action = "keep as late/history snapshot coverage context; inspect only if current rows repeat it"
+            severity = "P3"
+        elif context == "missing_preflip_snapshot_non_actionable":
+            action = "do not repair as entry snapshot; row has no concrete strategy bucket and is diagnostic-only"
+            severity = "INFO"
+        elif context == "candidate_bucket_mismatch_current":
+            action = "repair current preflip-to-paper strategy bucket linkage"
+            severity = "P2"
+        elif context == "candidate_bucket_mismatch_late_or_historical":
+            action = "treat as stale/late linkage context; inspect only if it recurs in current entry window"
+            severity = "P3"
         elif context == "missing_preflip_city_snapshot":
             action = "restore_preflip_snapshot_coverage_for_city_date"
             severity = "P2"
@@ -438,6 +561,268 @@ def price_default_operator_detail(
         "price_default_diagnostic_actions": actions,
         "price_default_bottleneck_status": price_default_bottleneck_status,
     }
+
+
+def sample_icaos(
+    rows_: list[Mapping[str, Any]],
+    *,
+    limit: int = 8,
+) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for row in rows_:
+        icao = str(row.get("icao") or "").strip().upper()
+        if not icao or icao in seen:
+            continue
+        seen.add(icao)
+        out.append(icao)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def repair_worklist_item(
+    *,
+    priority: str,
+    repair_class: str,
+    rows_count: int,
+    affected_icaos: list[str],
+    gap: str,
+    meaning: str,
+    next_action: str,
+) -> dict[str, Any]:
+    return {
+        "priority": priority,
+        "repair_class": repair_class,
+        "rows": rows_count,
+        "affected_icaos": affected_icaos,
+        "gap": gap,
+        "meaning": meaning,
+        "next_action": next_action,
+        "tg_policy": "keep_suppressed_until_clean_strict_candidate",
+    }
+
+
+def strict_flow_repair_worklist(
+    *,
+    out_rows: list[Mapping[str, Any]],
+    timing_allowed_non_candidate_rows: list[Mapping[str, Any]],
+    candidates: list[Mapping[str, Any]],
+    city_timing_summary: Mapping[str, Any],
+    price_default_operator: Mapping[str, Any],
+    defaulted_price_rows: list[Mapping[str, Any]],
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Build a compact operator repair list without changing any gate.
+
+    The board already exposes many counters. This list turns the counters into
+    concrete repair classes so the operator can see whether the current flow is
+    blocked by timing, brain/bucket alignment, source cleanliness, or price
+    linkage.
+    """
+
+    worklist: list[dict[str, Any]] = []
+
+    if timing_allowed_non_candidate_rows:
+        by_failure = Counter(
+            str(row.get("timing_allowed_failure_class") or "unknown")
+            for row in timing_allowed_non_candidate_rows
+        )
+        for klass, count in by_failure.most_common():
+            class_rows = [
+                row
+                for row in timing_allowed_non_candidate_rows
+                if str(row.get("timing_allowed_failure_class") or "unknown") == klass
+            ]
+            action = str(class_rows[0].get("timing_allowed_next_repair") or "inspect timing-open row blockers")
+            priority = "P1"
+            if klass == "strategy_above_candidate_quote_missing":
+                priority = "P2"
+            elif klass == "strategy_not_selected_by_preflip_alignment":
+                priority = "P3"
+            worklist.append(
+                repair_worklist_item(
+                    priority=priority,
+                    repair_class=f"timing_window_no_strict_candidate:{klass}",
+                    rows_count=count,
+                    affected_icaos=sample_icaos(class_rows),
+                    gap=klass,
+                    meaning="Local timing is usable, but the row still cannot become a strict paper signal.",
+                    next_action=action,
+                )
+            )
+
+    active_effective_rows = [
+        row
+        for row in out_rows
+        if str(row.get("effective_flow_blocker_class") or "")
+        not in {"passed", "timing", "historical_local_date"}
+    ]
+    by_effective = Counter(
+        str(row.get("effective_flow_blocker_class") or "unknown")
+        for row in active_effective_rows
+    )
+    for klass, count in by_effective.most_common():
+        class_rows = [
+            row
+            for row in active_effective_rows
+            if str(row.get("effective_flow_blocker_class") or "unknown") == klass
+        ]
+        worklist.append(
+            repair_worklist_item(
+                priority="P1",
+                repair_class=f"active_effective_flow:{klass}",
+                rows_count=count,
+                affected_icaos=sample_icaos(class_rows),
+                gap=klass,
+                meaning="This is a current non-timing blocker after the board removes late/preheat/history noise.",
+                next_action="repair this class before treating timing or price as the main bottleneck",
+            )
+        )
+
+    underlying_rows = [
+        row
+        for row in out_rows
+        if str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
+    ]
+    by_underlying = Counter(
+        str(row.get("underlying_repair_class") or "unknown")
+        for row in underlying_rows
+    )
+    for klass, count in by_underlying.most_common():
+        class_rows = [
+            row
+            for row in underlying_rows
+            if str(row.get("underlying_repair_class") or "unknown") == klass
+        ]
+        if klass == "brain_active_current_confirmation":
+            priority = "P1"
+            next_action = "inspect brain/core confirmation and probability overconfidence before loosening any gate"
+            meaning = "The model head is not confident enough or not aligned with current core confirmation."
+        elif klass == "brain_shadow_historical_or_timing":
+            priority = "P3"
+            next_action = "keep as shadow context; wait for fresh entry-window rows before treating this as active brain repair"
+            meaning = "Brain uncertainty exists only on historical, late, or timing-masked rows."
+        elif klass == "bucket_alignment":
+            priority = "P2"
+            next_action = "repair preflip-to-paper bucket linkage and stale signal context"
+            meaning = "Candidate bucket and strategy bucket disagree, so the signal cannot be trusted."
+        else:
+            priority = "P2"
+            next_action = "inspect underlying diagnostic blocker before changing policy"
+            meaning = "Underlying diagnostic still blocks some rows even if timing is also present."
+        worklist.append(
+            repair_worklist_item(
+                priority=priority,
+                repair_class=f"underlying_diagnostic:{klass}",
+                rows_count=count,
+                affected_icaos=sample_icaos(class_rows),
+                gap=klass,
+                meaning=meaning,
+                next_action=next_action,
+            )
+        )
+
+    by_source = Counter(str(row.get("source_repair_class") or "unknown") for row in out_rows)
+    for klass, count in by_source.most_common():
+        if klass in {"clean_source", "source_check_unavailable"} or not count:
+            continue
+        class_rows = [row for row in out_rows if str(row.get("source_repair_class") or "") == klass]
+        if klass in {"source_gate_relevant_conflict", "source_gate_relevant_repair_required"}:
+            priority = "P1"
+            meaning = "Source state is actively blocking an otherwise strict/current paper candidate."
+            next_action = "resolve source/TAF/nowcast root cause before strict/TG promotion"
+        elif klass == "source_advisory_shadow":
+            priority = "P3"
+            meaning = "Source advisory exists only on late/history/non-strict/diagnostic-masked rows."
+            next_action = "keep suppressed; do not spend active repair time until a current strict row depends on it"
+        elif klass.endswith("_shadow"):
+            priority = "P3"
+            meaning = "Source diagnostic exists only on late/history/non-strict/diagnostic-masked rows."
+            next_action = "keep suppressed; inspect only if a current strict row depends on this source"
+        else:
+            priority = "P2"
+            meaning = "Source state is not clean enough for strict/TG promotion."
+            next_action = "resolve source/TAF/nowcast advisory root cause before promotion"
+        worklist.append(
+            repair_worklist_item(
+                priority=priority,
+                repair_class=f"source_diagnostic:{klass}",
+                rows_count=count,
+                affected_icaos=sample_icaos(class_rows),
+                gap=klass,
+                meaning=meaning,
+                next_action=next_action,
+            )
+        )
+
+    for action in price_default_operator.get("price_default_diagnostic_actions") or []:
+        if not isinstance(action, Mapping):
+            continue
+        context = str(action.get("context") or "unknown")
+        rows_count = int(safe_float(action.get("rows"), 0.0) or 0)
+        class_rows = [
+            row
+            for row in defaulted_price_rows
+            if str(row.get("price_context_repair_class") or "unknown") == context
+        ]
+        worklist.append(
+            repair_worklist_item(
+                priority=str(action.get("severity") or "P2"),
+                repair_class=f"price_context:{context}",
+                rows_count=rows_count,
+                affected_icaos=sample_icaos(class_rows),
+                gap=context,
+                meaning="Defaulted price exists; current board classifies whether it is gate-relevant or only diagnostic.",
+                next_action=str(action.get("next_action") or "inspect price context before promotion"),
+            )
+        )
+
+    if not candidates and not timing_allowed_non_candidate_rows:
+        preheat = [
+            str(icao).upper()
+            for icao in (city_timing_summary.get("preheat_wait_icaos") or [])
+            if str(icao).strip()
+        ]
+        post_close = [
+            str(icao).upper()
+            for icao in (city_timing_summary.get("post_close_block_icaos") or [])
+            if str(icao).strip()
+        ]
+        if preheat:
+            worklist.append(
+                repair_worklist_item(
+                    priority="INFO",
+                    repair_class="waiting_condition:preheat_wait",
+                    rows_count=len(preheat),
+                    affected_icaos=preheat[:8],
+                    gap="preheat_wait",
+                    meaning="These cities are not in entry window yet; early rows should stay watch/paper only.",
+                    next_action="rebuild timing and strict boards when local entry windows open",
+                )
+            )
+        if post_close:
+            worklist.append(
+                repair_worklist_item(
+                    priority="P3",
+                    repair_class="timing:post_close_block",
+                    rows_count=len(post_close),
+                    affected_icaos=post_close[:8],
+                    gap="post_close_block",
+                    meaning="These cities are past the useful entry window; use them only for closeout/statistics.",
+                    next_action="do not promote late rows; wait for next local trading day",
+                )
+            )
+
+    priority_rank = {"P0": 0, "P1": 1, "P2": 2, "P3": 3, "INFO": 4}
+    worklist.sort(
+        key=lambda item: (
+            priority_rank.get(str(item.get("priority")), 9),
+            -int(item.get("rows") or 0),
+            str(item.get("repair_class") or ""),
+        )
+    )
+    return worklist[:limit]
 
 
 def strict_review_backlog_detail(row: Mapping[str, Any], blockers: list[str]) -> dict[str, str | bool]:
@@ -619,8 +1004,12 @@ def timing_allowed_non_candidate_details(rows_: list[Mapping[str, Any]], *, limi
                 "current_brain_verdict": row.get("current_brain_verdict"),
                 "current_source_trust": row.get("current_source_trust"),
                 "source_diagnostic_class": row.get("source_diagnostic_class"),
+                "source_repair_class": row.get("source_repair_class"),
                 "preflip_candidate_next_bucket": row.get("preflip_candidate_next_bucket"),
                 "preflip_primary_bucket": row.get("preflip_primary_bucket"),
+                "price_context_repair_class": row.get("price_context_repair_class"),
+                "price_context_bucket_delta": row.get("price_context_bucket_delta"),
+                "price_context_primary_bucket_delta": row.get("price_context_primary_bucket_delta"),
                 "preflip_candidate_core_probability": row.get("preflip_candidate_core_probability"),
                 "preflip_candidate_market_verdict": row.get("preflip_candidate_market_verdict"),
                 "preflip_candidate_market_yes_price": row.get("preflip_candidate_market_yes_price"),
@@ -631,6 +1020,7 @@ def timing_allowed_non_candidate_details(rows_: list[Mapping[str, Any]], *, limi
                 "timing_allowed_core_repair_class": row.get("timing_allowed_core_repair_class"),
                 "timing_allowed_core_confirmation_gap": row.get("timing_allowed_core_confirmation_gap"),
                 "timing_allowed_core_repair_next_action": row.get("timing_allowed_core_repair_next_action"),
+                "underlying_repair_class": row.get("underlying_repair_class"),
                 "strict_review_backlog_candidate": row.get("strict_review_backlog_candidate"),
                 "promotion_next_action": row.get("promotion_next_action"),
                 "blockers": row.get("blockers"),
@@ -656,6 +1046,7 @@ def timing_allowed_failure_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     factors: list[str] = []
     blockers = {str(blocker) for blocker in row.get("blockers") or []}
     source_class = str(row.get("source_diagnostic_class") or "")
+    source_repair = str(row.get("source_repair_class") or "")
     gate = str(row.get("weather_brain_gate") or "")
     brain = str(row.get("current_brain_verdict") or row.get("brain_verdict") or "")
     diagnostic_class = str(row.get("diagnostic_blocker_class") or "")
@@ -664,13 +1055,21 @@ def timing_allowed_failure_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     raw_price = safe_float(row.get("entry_price_raw"))
     candidate_bucket = row.get("preflip_candidate_next_bucket")
     strategy_bucket = row.get("strategy_bucket")
+    price_repair = str(row.get("price_context_repair_class") or "")
     market_verdict = str(row.get("preflip_candidate_market_verdict") or "")
     core_probability = safe_float(row.get("preflip_candidate_core_probability"))
     yes_price = safe_float(row.get("preflip_candidate_market_yes_price"))
     no_price = safe_float(row.get("preflip_candidate_market_no_price"))
+    source_actionable = (
+        source_class
+        and source_class not in {"clean_source", "source_check_unavailable"}
+        and source_repair not in {"source_advisory_shadow", "source_repair_required_shadow"}
+    )
 
-    if source_class and source_class not in {"clean_source", "source_check_unavailable"}:
+    if source_actionable:
         factors.append(f"source:{source_class}")
+    elif source_repair in {"source_advisory_shadow", "source_repair_required_shadow"}:
+        factors.append(f"source_shadow:{source_class}")
     if brain and brain not in CURRENT_STRICT_READY_BRAIN_VERDICTS:
         factors.append(f"brain:{brain}")
     if gate not in ALLOWED_GATES:
@@ -679,7 +1078,20 @@ def timing_allowed_failure_detail(row: Mapping[str, Any]) -> dict[str, Any]:
         factors.append(f"market:{market_verdict}")
     if market_verdict == "core_probability_too_low" or (core_probability is not None and core_probability < 0.3):
         factors.append("core_probability_low")
-    if candidate_bucket not in (None, "") and strategy_bucket not in (None, "") and str(candidate_bucket) != str(strategy_bucket):
+    directional_alignment_context = price_repair in {
+        "strategy_above_candidate_current",
+        "strategy_above_candidate_late_or_historical",
+        "strategy_above_candidate_quote_missing_current",
+        "strategy_above_candidate_quote_missing_late_or_historical",
+        "strategy_not_selected_by_preflip_alignment",
+    }
+    bucket_mismatch = (
+        candidate_bucket not in (None, "")
+        and strategy_bucket not in (None, "")
+        and str(candidate_bucket) != str(strategy_bucket)
+        and not directional_alignment_context
+    )
+    if bucket_mismatch:
         factors.append("candidate_bucket_mismatch")
     if diagnostic_class and diagnostic_class != "passed":
         factors.append(f"diagnostic:{diagnostic_class}")
@@ -694,9 +1106,15 @@ def timing_allowed_failure_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     if row.get("strict_review_backlog_candidate") is True:
         failure_class = "soft_money_lane_wait_closeout"
         next_repair = "keep paper-only until 10/25/40 closed rows; inspect listed factors before strict-review promotion"
-    elif source_class and source_class not in {"clean_source", "source_check_unavailable"}:
+    elif source_actionable:
         failure_class = "source_not_clean_for_strict"
         next_repair = "repair or review source advisory before strict/TG promotion"
+    elif price_repair == "strategy_above_candidate_quote_missing_current":
+        failure_class = "strategy_above_candidate_quote_missing"
+        next_repair = "restore quote coverage for selected strategy-above-runner bucket before strict review"
+    elif price_repair == "strategy_not_selected_by_preflip_alignment":
+        failure_class = "strategy_not_selected_by_preflip_alignment"
+        next_repair = "do not repair this paper row first; preflip selected a different strategy bucket"
     elif "candidate_bucket_mismatch" in unique_factors or diagnostic_class == "bucket_alignment":
         failure_class = "candidate_bucket_mismatch"
         next_repair = "align paper strategy bucket with current preflip candidate bucket before strict review"
@@ -735,9 +1153,10 @@ def timing_allowed_core_repair_detail(row: Mapping[str, Any]) -> dict[str, Any]:
             "timing_allowed_core_repair_class": None,
             "timing_allowed_core_confirmation_gap": None,
             "timing_allowed_core_repair_next_action": None,
-        }
+    }
 
     source_class = str(row.get("source_diagnostic_class") or "")
+    source_repair = str(row.get("source_repair_class") or "")
     gate = str(row.get("weather_brain_gate") or "")
     brain = str(row.get("current_brain_verdict") or row.get("brain_verdict") or "")
     diagnostic_class = str(row.get("diagnostic_blocker_class") or "")
@@ -745,6 +1164,7 @@ def timing_allowed_core_repair_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     side = str(row.get("side") or "").upper()
     candidate_bucket = row.get("preflip_candidate_next_bucket")
     strategy_bucket = row.get("strategy_bucket")
+    price_repair = str(row.get("price_context_repair_class") or "")
     market_verdict = str(row.get("preflip_candidate_market_verdict") or "")
     core_probability = safe_float(row.get("preflip_candidate_core_probability"))
     no_price = safe_float(row.get("preflip_candidate_market_no_price"))
@@ -754,11 +1174,23 @@ def timing_allowed_core_repair_detail(row: Mapping[str, Any]) -> dict[str, Any]:
         candidate_bucket not in (None, "")
         and strategy_bucket not in (None, "")
         and str(candidate_bucket) != str(strategy_bucket)
+        and price_repair
+        not in {
+            "strategy_above_candidate_current",
+            "strategy_above_candidate_late_or_historical",
+            "strategy_above_candidate_quote_missing_current",
+            "strategy_above_candidate_quote_missing_late_or_historical",
+            "strategy_not_selected_by_preflip_alignment",
+        }
     )
     core_low = market_verdict == "core_probability_too_low" or (
         core_probability is not None and core_probability < 0.3
     )
-    source_not_clean = source_class and source_class not in {"clean_source", "source_check_unavailable"}
+    source_not_clean = (
+        source_class
+        and source_class not in {"clean_source", "source_check_unavailable"}
+        and source_repair not in {"source_advisory_shadow", "source_repair_required_shadow"}
+    )
     brain_not_ready = brain and brain not in CURRENT_STRICT_READY_BRAIN_VERDICTS
     no_price_not_cheap = strategy == "pre_peak_stall_upper_NO" and side == "NO" and no_price is not None and no_price >= 0.5
 
@@ -766,6 +1198,10 @@ def timing_allowed_core_repair_detail(row: Mapping[str, Any]) -> dict[str, Any]:
         klass = "repair_source_before_core_promotion"
         gap = f"source:{source_class}"
         action = "resolve source advisory/conflict before treating core probability as promotion evidence"
+    elif price_repair == "strategy_above_candidate_quote_missing_current":
+        klass = "repair_strategy_bucket_quote_before_core_confirmation"
+        gap = "strategy_above_candidate_quote_missing"
+        action = "restore quote coverage for selected strategy-above-runner bucket before judging core/market confirmation"
     elif bucket_mismatch or diagnostic_class == "bucket_alignment":
         klass = "repair_bucket_alignment_before_core_confirmation"
         gap = f"bucket_mismatch:paper={strategy_bucket}:preflip={candidate_bucket}"
@@ -831,6 +1267,117 @@ def effective_flow_blocker_class(row: Mapping[str, Any]) -> str:
     return str(row.get("diagnostic_blocker_class") or "unknown")
 
 
+def price_context_repair_class(row: Mapping[str, Any]) -> str:
+    diagnostic = str(row.get("price_context_diagnostic_class") or "unknown")
+    timing_masked = (
+        str(row.get("effective_flow_blocker_class") or "") in {"timing", "historical_local_date"}
+        or str(row.get("paper_timing_label") or "") in {"late_hold", "too_late_entry"}
+        or str(row.get("city_timing_status") or "") in {"late_watch_only", "post_close_block"}
+    )
+    if diagnostic == "strategy_above_candidate":
+        return "strategy_above_candidate_late_or_historical" if timing_masked else "strategy_above_candidate_current"
+    if diagnostic == "strategy_above_candidate_quote_missing":
+        return (
+            "strategy_above_candidate_quote_missing_late_or_historical"
+            if timing_masked
+            else "strategy_above_candidate_quote_missing_current"
+        )
+    if diagnostic == "strategy_not_selected_by_preflip_alignment":
+        return "strategy_not_selected_by_preflip_alignment"
+    if diagnostic == "directional_strategy_bucket_expected":
+        market_status = str(row.get("price_context_market_status") or "")
+        quote_missing = market_status in {"", "no_candidate_bucket", "candidate_not_quoted", "candidate_quote_missing_price"}
+        if quote_missing:
+            return (
+                "directional_strategy_bucket_quote_missing_late_or_preheat"
+                if timing_masked
+                else "directional_strategy_bucket_quote_missing_current"
+            )
+        return (
+            "directional_strategy_bucket_quote_confirmed_late_or_preheat"
+            if timing_masked
+            else "directional_strategy_bucket_quote_confirmed_current"
+        )
+    if diagnostic == "primary_fallback_mismatch":
+        return "primary_fallback_mismatch_late_or_historical" if timing_masked else "primary_fallback_mismatch_current"
+    if diagnostic == "missing_preflip_city_snapshot":
+        if (
+            row.get("strategy_bucket") in (None, "")
+            and str(row.get("weather_brain_gate") or "") == "strategy_without_bucket"
+        ):
+            return "missing_preflip_snapshot_non_actionable"
+        return "missing_preflip_snapshot_late_or_historical" if timing_masked else "missing_preflip_snapshot_current"
+    if diagnostic == "missing_strategy_bucket":
+        strategy = str(row.get("strategy") or "")
+        side = str(row.get("side") or "").upper()
+        gate = str(row.get("weather_brain_gate") or "")
+        if (
+            row.get("strategy_bucket") in (None, "")
+            and (
+                strategy in {"thermal_observation", "source_conflict_block"}
+                or side in {"WAIT", "DO_NOT_TOUCH"}
+                or gate == "strategy_without_bucket"
+            )
+        ):
+            return "strategy_bucket_absent_non_actionable"
+        return "missing_strategy_bucket_late_or_historical" if timing_masked else "missing_strategy_bucket_current"
+    if diagnostic != "candidate_bucket_mismatch":
+        return diagnostic
+    if timing_masked:
+        return "candidate_bucket_mismatch_late_or_historical"
+    return "candidate_bucket_mismatch_current"
+
+
+def source_repair_class(row: Mapping[str, Any]) -> str:
+    source_class = str(row.get("source_diagnostic_class") or "unknown")
+    if source_class in {"clean_source", "source_check_unavailable"}:
+        return source_class
+
+    blockers = [str(blocker) for blocker in row.get("blockers") or []]
+    source_blocks_strict = any(
+        blocker.startswith("source_not_clean_for_strict_signal:") for blocker in blockers
+    )
+    effective = str(row.get("effective_flow_blocker_class") or "")
+    non_source_blockers = [
+        blocker
+        for blocker in blockers
+        if not blocker.startswith("source_not_clean_for_strict_signal:")
+        and blocker != "current_decision_source_repair_required"
+    ]
+
+    if source_class == "source_advisory_conflict":
+        if source_blocks_strict and effective not in {"timing", "historical_local_date"} and not non_source_blockers:
+            return "source_gate_relevant_conflict"
+        return "source_advisory_shadow"
+
+    if source_class == "source_repair_required":
+        if source_blocks_strict and effective not in {"timing", "historical_local_date"}:
+            return "source_gate_relevant_repair_required"
+        return "source_repair_required_shadow"
+
+    if source_blocks_strict and effective not in {"timing", "historical_local_date"}:
+        return f"{source_class}_gate_relevant"
+    return f"{source_class}_shadow"
+
+
+def underlying_repair_class(row: Mapping[str, Any]) -> str:
+    diagnostic = str(row.get("diagnostic_blocker_class") or "unknown")
+    if diagnostic != "brain":
+        return diagnostic
+    effective = str(row.get("effective_flow_blocker_class") or "")
+    if effective == "brain":
+        return "brain_active_current_confirmation"
+    return "brain_shadow_historical_or_timing"
+
+
+def bucket_delta(left: Any, right: Any) -> int | None:
+    left_int = safe_int(left)
+    right_int = safe_int(right)
+    if left_int is None or right_int is None:
+        return None
+    return left_int - right_int
+
+
 def candidate_row(
     row: Mapping[str, Any],
     blockers: list[str],
@@ -849,7 +1396,21 @@ def candidate_row(
     local_date = str(row.get("local_date") or "").strip()
     preflip = preflip_by_icao_date.get((icao, local_date), {})
     city_timing = city_timing_by_icao.get(icao, {})
-    preflip_market = preflip.get("market_comparison") if isinstance(preflip.get("market_comparison"), Mapping) else {}
+    preflip_candidate_bucket = preflip.get("candidate_next_bucket") if isinstance(preflip, Mapping) else None
+    preflip_primary_bucket = preflip.get("primary_bucket") if isinstance(preflip, Mapping) else None
+    strategy_alignment_bucket = preflip.get("strategy_alignment_bucket") if isinstance(preflip, Mapping) else None
+    row_strategy_bucket = row.get("strategy_bucket")
+    alignment_matches_row = (
+        strategy_alignment_bucket not in (None, "")
+        and row_strategy_bucket not in (None, "")
+        and str(strategy_alignment_bucket) == str(row_strategy_bucket)
+    )
+    preflip_market = (
+        preflip_strategy_alignment_market(preflip)
+        if isinstance(preflip, Mapping) and alignment_matches_row
+        else (preflip_candidate_market(preflip) if isinstance(preflip, Mapping) else {})
+    )
+    price_context_class = price_context_diagnostic_class(row, preflip_by_icao_date)
     current_decision = (decision_by_icao or {}).get(icao, {})
     current_brain_verdict = current_decision.get("brain_verdict") if isinstance(current_decision, Mapping) else None
     current_source_trust = current_decision.get("source_trust") if isinstance(current_decision, Mapping) else None
@@ -874,12 +1435,18 @@ def candidate_row(
         "entry_price_source": row.get("entry_price_source"),
         "price_diagnostic_class": price_diagnostic_class(row),
         "price_relevance_class": price_relevance_class(row),
-        "price_context_diagnostic_class": price_context_diagnostic_class(row, preflip_by_icao_date),
-        "price_context_candidate_bucket": preflip.get("candidate_next_bucket") if isinstance(preflip, Mapping) else None,
+        "price_context_diagnostic_class": price_context_class,
+        "price_context_candidate_bucket": preflip_candidate_bucket,
+        "price_context_primary_bucket": preflip_primary_bucket,
+        "price_context_candidate_bucket_source": preflip.get("candidate_bucket_source") if isinstance(preflip, Mapping) else None,
+        "price_context_candidate_bucket_link_status": preflip.get("candidate_bucket_link_status") if isinstance(preflip, Mapping) else None,
+        "price_context_strategy_alignment_bucket": strategy_alignment_bucket,
+        "price_context_bucket_delta": bucket_delta(preflip_candidate_bucket, row.get("strategy_bucket")),
+        "price_context_primary_bucket_delta": bucket_delta(preflip_primary_bucket, row.get("strategy_bucket")),
         "price_context_entry_timing_state": preflip.get("entry_timing_state") if isinstance(preflip, Mapping) else None,
         "price_context_market_status": preflip_market.get("market_compare_status"),
-        "preflip_candidate_next_bucket": preflip.get("candidate_next_bucket") if isinstance(preflip, Mapping) else None,
-        "preflip_primary_bucket": preflip.get("primary_bucket") if isinstance(preflip, Mapping) else None,
+        "preflip_candidate_next_bucket": preflip_candidate_bucket,
+        "preflip_primary_bucket": preflip_primary_bucket,
         "preflip_strategy_core_gate": preflip.get("strategy_core_gate") if isinstance(preflip, Mapping) else None,
         "preflip_candidate_core_probability": preflip_market.get("candidate_core_probability"),
         "preflip_candidate_market_verdict": preflip_market.get("candidate_market_verdict"),
@@ -925,6 +1492,9 @@ def candidate_row(
         "risk_limits_changed": False,
     }
     candidate_payload["effective_flow_blocker_class"] = effective_flow_blocker_class(candidate_payload)
+    candidate_payload["price_context_repair_class"] = price_context_repair_class(candidate_payload)
+    candidate_payload["source_repair_class"] = source_repair_class(candidate_payload)
+    candidate_payload["underlying_repair_class"] = underlying_repair_class(candidate_payload)
     candidate_payload.update(timing_allowed_failure_detail(candidate_payload))
     candidate_payload.update(timing_allowed_core_repair_detail(candidate_payload))
     return candidate_payload
@@ -968,9 +1538,17 @@ def build_payload(
     by_blocker = Counter(blocker for row in out_rows for blocker in row.get("blockers") or [])
     by_price_diagnostic_class = Counter(str(row.get("price_diagnostic_class") or "unknown") for row in out_rows)
     by_price_relevance_class = Counter(str(row.get("price_relevance_class") or "unknown") for row in out_rows)
+    by_price_context_repair_class = Counter(
+        str(row.get("price_context_repair_class") or "unknown") for row in out_rows
+    )
     by_source_diagnostic_class = Counter(str(row.get("source_diagnostic_class") or "unknown") for row in out_rows)
+    by_source_repair_class = Counter(str(row.get("source_repair_class") or "unknown") for row in out_rows)
     by_diagnostic_blocker_class = Counter(
         str(row.get("diagnostic_blocker_class") or "unknown") for row in out_rows
+    )
+    by_underlying_repair_class = Counter(
+        str(row.get("underlying_repair_class") or "unknown") for row in out_rows
+        if str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
     )
     by_diagnostic_blocker_subclass = Counter(
         str(row.get("diagnostic_blocker_subclass") or "unknown") for row in out_rows
@@ -1112,6 +1690,11 @@ def build_payload(
         for row in out_rows
         if "price_defaulted_or_missing" in (row.get("blockers") or [])
     )
+    by_required_price_context_repair_class = Counter(
+        str(row.get("price_context_repair_class") or "unknown")
+        for row in out_rows
+        if "price_defaulted_or_missing" in (row.get("blockers") or [])
+    )
     defaulted_price_rows = [row for row in out_rows if row.get("price_diagnostic_class") == "defaulted_price"]
     gate_relevant_defaulted_price_rows = [
         row
@@ -1120,6 +1703,10 @@ def build_payload(
     ]
     by_defaulted_price_context = Counter(
         str(row.get("price_context_diagnostic_class") or "unknown")
+        for row in defaulted_price_rows
+    )
+    by_defaulted_price_repair_context = Counter(
+        str(row.get("price_context_repair_class") or "unknown")
         for row in defaulted_price_rows
     )
     by_defaulted_price_non_actionable_reason = Counter(
@@ -1162,9 +1749,18 @@ def build_payload(
         price_default_bottleneck_status=price_default_bottleneck_status,
         defaulted_price_rows=len(defaulted_price_rows),
         gate_relevant_defaulted_price_rows=len(gate_relevant_defaulted_price_rows),
-        by_defaulted_price_context=by_defaulted_price_context,
-        by_required_price_context_diagnostic_class=by_required_price_context_diagnostic_class,
+        by_defaulted_price_context=by_defaulted_price_repair_context,
+        by_required_price_context_diagnostic_class=by_required_price_context_repair_class,
     )
+    flow_repair_worklist = strict_flow_repair_worklist(
+        out_rows=out_rows,
+        timing_allowed_non_candidate_rows=timing_allowed_non_candidate_rows,
+        candidates=candidates,
+        city_timing_summary=city_timing_summary,
+        price_default_operator=price_default_operator,
+        defaulted_price_rows=defaulted_price_rows,
+    )
+    by_flow_repair_class = Counter(str(item.get("repair_class") or "unknown") for item in flow_repair_worklist)
     if candidates:
         timing_operator_status = "strict_candidate_available"
         timing_operator_next_action = "operator may review strict paper candidates; TG/live still require separate strict watcher"
@@ -1206,8 +1802,11 @@ def build_payload(
             "by_blocker": dict(by_blocker),
             "by_price_diagnostic_class": dict(by_price_diagnostic_class),
             "by_price_relevance_class": dict(by_price_relevance_class),
+            "by_price_context_repair_class": dict(by_price_context_repair_class),
             "by_source_diagnostic_class": dict(by_source_diagnostic_class),
+            "by_source_repair_class": dict(by_source_repair_class),
             "by_diagnostic_blocker_class": dict(by_diagnostic_blocker_class),
+            "by_underlying_repair_class": dict(by_underlying_repair_class),
             "by_diagnostic_blocker_subclass": dict(by_diagnostic_blocker_subclass),
             "by_diagnostic_blocker_reason_group": dict(by_diagnostic_blocker_reason_group),
             "by_effective_flow_blocker_class": dict(by_effective_flow_blocker_class),
@@ -1232,6 +1831,8 @@ def build_payload(
             ),
             "timing_allowed_core_confirmation_by_gap": dict(timing_allowed_core_confirmation_by_gap),
             "timing_allowed_non_candidate_details": timing_allowed_non_candidate_detail_rows,
+            "strict_flow_repair_worklist": flow_repair_worklist,
+            "by_strict_flow_repair_class": dict(by_flow_repair_class),
             "timing_operator_status": timing_operator_status,
             "timing_operator_next_action": timing_operator_next_action,
             "by_paper_permission": dict(by_paper_permission),
@@ -1266,6 +1867,7 @@ def build_payload(
             "decision_snapshot_mismatch_gate_relevant_rows": len(gate_relevant_decision_mismatch_rows),
             "by_required_price_diagnostic_class": dict(by_required_price_diagnostic_class),
             "by_required_price_context_diagnostic_class": dict(by_required_price_context_diagnostic_class),
+            "by_required_price_context_repair_class": dict(by_required_price_context_repair_class),
             "price_default_bottleneck_status": price_default_bottleneck_status,
             "price_default_operator_status": price_default_operator["price_default_operator_status"],
             "price_default_operator_interpretation": price_default_operator[
@@ -1275,6 +1877,7 @@ def build_payload(
             "price_defaulted_rows": len(defaulted_price_rows),
             "price_defaulted_gate_relevant_rows": len(gate_relevant_defaulted_price_rows),
             "by_defaulted_price_context": dict(by_defaulted_price_context),
+            "by_defaulted_price_repair_context": dict(by_defaulted_price_repair_context),
             "by_defaulted_price_non_actionable_reason": dict(by_defaulted_price_non_actionable_reason),
             "price_blocker_icaos": price_blocker_icaos,
             "by_candidate_strategy": dict(by_strategy),
@@ -1311,7 +1914,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Candidate ICAOs: `{s.get('candidate_icaos')}`",
         f"- Blockers: `{s.get('by_blocker')}`",
         f"- Diagnostic blocker classes: `{s.get('by_diagnostic_blocker_class')}`",
+        f"- Underlying repair classes: `{s.get('by_underlying_repair_class')}`",
         f"- Effective flow blocker classes: `{s.get('by_effective_flow_blocker_class')}`",
+        f"- Strict flow repair worklist: `{s.get('strict_flow_repair_worklist')}`",
         f"- Paper permissions: `{s.get('by_paper_permission')}`",
         f"- Passed rows / passed non-strict: **{s.get('passed_rows')} / {s.get('passed_non_strict_rows')}**",
         f"- Passed non-strict by permission: `{s.get('passed_non_strict_by_permission')}`",
@@ -1328,10 +1933,13 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Price diagnostics: `{s.get('by_price_diagnostic_class')}`",
         f"- Required price diagnostics: `{s.get('by_required_price_diagnostic_class')}`",
         f"- Required price context diagnostics: `{s.get('by_required_price_context_diagnostic_class')}`",
+        f"- Required price context repair classes: `{s.get('by_required_price_context_repair_class')}`",
         f"- Price default bottleneck status: **{s.get('price_default_bottleneck_status')}**",
         f"- Defaulted price rows / gate-relevant: **{s.get('price_defaulted_rows')} / {s.get('price_defaulted_gate_relevant_rows')}**",
         f"- Defaulted price context: `{s.get('by_defaulted_price_context')}`",
+        f"- Defaulted price repair context: `{s.get('by_defaulted_price_repair_context')}`",
         f"- Source diagnostics: `{s.get('by_source_diagnostic_class')}`",
+        f"- Source repair classes: `{s.get('by_source_repair_class')}`",
         f"- Price blocker ICAOs: `{s.get('price_blocker_icaos')}`",
         "",
         "| Candidate | ICAO | Strategy | Side | Bucket | Price | Gate | Blockers |",
@@ -1375,11 +1983,19 @@ CSV_FIELDS = [
     "entry_price_source",
     "price_diagnostic_class",
     "price_context_diagnostic_class",
+    "price_context_repair_class",
     "price_context_candidate_bucket",
+    "price_context_primary_bucket",
+    "price_context_candidate_bucket_source",
+    "price_context_candidate_bucket_link_status",
+    "price_context_strategy_alignment_bucket",
+    "price_context_bucket_delta",
+    "price_context_primary_bucket_delta",
     "price_context_entry_timing_state",
     "price_context_market_status",
     "price_required_for_strict_watch",
     "source_diagnostic_class",
+    "source_repair_class",
     "weather_brain_gate",
     "brain_verdict",
     "current_brain_verdict",
@@ -1402,6 +2018,7 @@ CSV_FIELDS = [
     "diagnostic_blocker_subclass",
     "diagnostic_blocker_reason_group",
     "effective_flow_blocker_class",
+    "underlying_repair_class",
     "timing_allowed_failure_class",
     "timing_allowed_next_repair",
     "timing_allowed_core_repair_class",

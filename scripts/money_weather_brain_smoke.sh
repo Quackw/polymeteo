@@ -14,6 +14,7 @@ fi
   tests/test_weather_brain_city_entry_timing_board.py \
   tests/test_weather_brain_strict_paper_signal_board.py \
   tests/test_weather_brain_paper_trade_simulator.py \
+  tests/test_weather_brain_missed_opportunity_closeout_board.py \
   tests/test_weather_brain_supported_closeout_diagnostic_board.py \
   tests/test_weather_brain_go_no_go_control_board.py \
   tests/test_weather_brain_soft_support_control_board.py

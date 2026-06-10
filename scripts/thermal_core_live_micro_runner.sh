@@ -312,6 +312,7 @@ while true; do
     run_py scripts/weather_brain_strategy_alignment_board.py
     run_py scripts/weather_brain_pre_flip_alert_board.py
     run_py scripts/weather_brain_paper_trade_simulator.py
+    run_py scripts/weather_brain_missed_opportunity_closeout_board.py
     run_py scripts/weather_brain_city_entry_timing_board.py
     run_py scripts/weather_brain_strict_paper_signal_board.py
     run_py scripts/weather_brain_supported_closeout_diagnostic_board.py
