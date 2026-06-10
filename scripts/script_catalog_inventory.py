@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Read-only inventory for tracked scripts and catalog coverage.
+
+The inventory turns `docs/script-catalog.md` from a human document into an
+auditable map: every tracked operational script is classified as directly
+cataloged, runner-managed, pattern-managed, or uncataloged.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import re
+import sys
+from collections import Counter
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Mapping, Sequence
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import repo_hygiene_audit as hygiene
+
+
+REPORT_DIR = ROOT / "reports" / "analysis"
+OUTPUT_JSON = REPORT_DIR / "script_catalog_inventory.json"
+OUTPUT_CSV = REPORT_DIR / "script_catalog_inventory.csv"
+OUTPUT_MD = REPORT_DIR / "script_catalog_inventory.md"
+
+
+@dataclass(frozen=True)
+class ScriptInventoryRow:
+    path: str
+    coverage: str
+    status: str
+    owner: str
+    safe_to_run: str
+    cron_systemd: str
+    note: str
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def tracked_script_paths(root: Path = ROOT, *, tracked_files: Sequence[str] | None = None) -> list[str]:
+    tracked = list(tracked_files) if tracked_files is not None else hygiene.git_ls_files(root=root)
+    return sorted(path for path in tracked if hygiene.script_needs_catalog(path))
+
+
+def parse_direct_catalog_rows(path: Path) -> dict[str, dict[str, str]]:
+    if not path.exists():
+        return {}
+    rows: dict[str, dict[str, str]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("| `scripts/"):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) < 6:
+            continue
+        script_match = re.fullmatch(r"`([^`]+)`", cells[0])
+        if not script_match:
+            continue
+        rows[script_match.group(1)] = {
+            "status": cells[1],
+            "owner": cells[2],
+            "safe_to_run": cells[3],
+            "cron_systemd": cells[4],
+            "note": cells[5],
+        }
+    return rows
+
+
+def classify_script(
+    path: str,
+    *,
+    direct_catalog: Mapping[str, Mapping[str, str]],
+    runner_paths: set[str],
+) -> ScriptInventoryRow:
+    if path in direct_catalog:
+        row = direct_catalog[path]
+        return ScriptInventoryRow(
+            path=path,
+            coverage="direct_catalog",
+            status=str(row.get("status") or ""),
+            owner=str(row.get("owner") or ""),
+            safe_to_run=str(row.get("safe_to_run") or ""),
+            cron_systemd=str(row.get("cron_systemd") or ""),
+            note=str(row.get("note") or ""),
+        )
+    if path in runner_paths:
+        return ScriptInventoryRow(
+            path=path,
+            coverage="runner_managed",
+            status="active_runner_stage",
+            owner="runner",
+            safe_to_run="yes, via runner",
+            cron_systemd="yes",
+            note="Invoked by scripts/thermal_core_live_micro_runner.sh; keep path stable until runner migration.",
+        )
+    pattern_status = hygiene.pattern_catalog_status(path)
+    if pattern_status:
+        return ScriptInventoryRow(
+            path=path,
+            coverage="pattern_catalog",
+            status=pattern_status,
+            owner="pattern",
+            safe_to_run="case-by-case",
+            cron_systemd="unknown",
+            note="Covered by docs/script-catalog.md pattern-managed paths.",
+        )
+    inferred = hygiene.infer_uncataloged_script_status(path)
+    return ScriptInventoryRow(
+        path=path,
+        coverage="uncataloged",
+        status=inferred,
+        owner="unknown",
+        safe_to_run="unknown",
+        cron_systemd="unknown",
+        note="Add direct catalog row or a documented pattern before relying on this script operationally.",
+    )
+
+
+def build_inventory(
+    root: Path = ROOT,
+    *,
+    tracked_files: Sequence[str] | None = None,
+) -> dict[str, object]:
+    direct_catalog = parse_direct_catalog_rows(root / "docs" / "script-catalog.md")
+    runner_paths = hygiene.parse_runner_invoked_script_paths(root / "scripts" / "thermal_core_live_micro_runner.sh")
+    rows = [
+        classify_script(path, direct_catalog=direct_catalog, runner_paths=runner_paths)
+        for path in tracked_script_paths(root, tracked_files=tracked_files)
+    ]
+    by_coverage = Counter(row.coverage for row in rows)
+    by_status = Counter(row.status for row in rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
+        "mode": "script_catalog_inventory",
+        "read_only": True,
+        "summary": {
+            "tracked_scripts": len(rows),
+            "by_coverage": dict(sorted(by_coverage.items())),
+            "by_status": dict(sorted(by_status.items())),
+            "uncataloged": by_coverage.get("uncataloged", 0),
+            "next_action": (
+                "catalog uncategorized scripts directly before relocation"
+                if by_coverage.get("uncataloged", 0)
+                else "script catalog coverage complete through direct, runner, or pattern rules"
+            ),
+        },
+        "rows": [asdict(row) for row in rows],
+    }
+
+
+def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    json_path = output_dir / OUTPUT_JSON.name
+    csv_path = output_dir / OUTPUT_CSV.name
+    md_path = output_dir / OUTPUT_MD.name
+
+    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    rows = [row for row in payload.get("rows", []) if isinstance(row, Mapping)]
+    fieldnames = ["path", "coverage", "status", "owner", "safe_to_run", "cron_systemd", "note"]
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row.get(key, "") for key in fieldnames})
+
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    lines = [
+        "# Script Catalog Inventory",
+        "",
+        f"- Generated UTC: `{payload.get('generated_at_utc')}`",
+        f"- Read only: `{payload.get('read_only')}`",
+        f"- Tracked scripts: `{summary_map.get('tracked_scripts')}`",
+        f"- By coverage: `{summary_map.get('by_coverage')}`",
+        f"- Uncategorized/uncataloged: `{summary_map.get('uncataloged')}`",
+        f"- Next action: `{summary_map.get('next_action')}`",
+        "",
+        "## Uncataloged Scripts",
+        "",
+    ]
+    uncataloged = [row for row in rows if row.get("coverage") == "uncataloged"]
+    if uncataloged:
+        for row in uncataloged[:200]:
+            lines.append(f"- `{row.get('path')}` status=`{row.get('status')}`")
+    else:
+        lines.append("- None.")
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-write", action="store_true", help="Print summary without writing outputs.")
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
+    payload = build_inventory()
+    if not args.no_write:
+        write_outputs(payload)
+    summary = payload["summary"]
+    print(
+        "script_catalog_inventory "
+        f"tracked_scripts={summary['tracked_scripts']} "
+        f"by_coverage={summary['by_coverage']} "
+        f"uncataloged={summary['uncataloged']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

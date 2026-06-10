@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from scripts import script_catalog_inventory as inventory
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_parse_direct_catalog_rows_reads_table_metadata(tmp_path: Path) -> None:
+    catalog = tmp_path / "script-catalog.md"
+    catalog.write_text(
+        "\n".join(
+            [
+                "| Script path | Status | Owner | Safe to run? | Invoked by cron/systemd? | Notes |",
+                "| --- | --- | --- | --- | --- | --- |",
+                "| `scripts/money_weather_brain_smoke.sh` | active_entrypoint | ops/test | yes | no | Canonical smoke. |",
+                "| `docs/not-script.md` | docs | docs | n/a | no | ignored |",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    rows = inventory.parse_direct_catalog_rows(catalog)
+
+    assert rows["scripts/money_weather_brain_smoke.sh"]["status"] == "active_entrypoint"
+    assert rows["scripts/money_weather_brain_smoke.sh"]["owner"] == "ops/test"
+    assert "docs/not-script.md" not in rows
+
+
+def test_classify_script_prefers_direct_then_runner_then_pattern() -> None:
+    direct = {
+        "scripts/build_city_status_board.py": {
+            "status": "active_board",
+            "owner": "ops",
+            "safe_to_run": "yes",
+            "cron_systemd": "yes",
+            "note": "direct row wins over pattern",
+        }
+    }
+
+    direct_row = inventory.classify_script(
+        "scripts/build_city_status_board.py",
+        direct_catalog=direct,
+        runner_paths=set(),
+    )
+    runner_row = inventory.classify_script(
+        "scripts/weather_brain_decision_board.py",
+        direct_catalog={},
+        runner_paths={"scripts/weather_brain_decision_board.py"},
+    )
+    pattern_row = inventory.classify_script(
+        "scripts/refresh_city_history.py",
+        direct_catalog={},
+        runner_paths=set(),
+    )
+    unknown_row = inventory.classify_script(
+        "scripts/mystery_tool.py",
+        direct_catalog={},
+        runner_paths=set(),
+    )
+
+    assert direct_row.coverage == "direct_catalog"
+    assert direct_row.status == "active_board"
+    assert runner_row.coverage == "runner_managed"
+    assert runner_row.status == "active_runner_stage"
+    assert pattern_row.coverage == "pattern_catalog"
+    assert pattern_row.status == "pattern_build_or_refresh_tool"
+    assert unknown_row.coverage == "uncataloged"
+    assert unknown_row.status == "uncategorized_script"
+
+
+def test_build_inventory_summarizes_coverage(tmp_path: Path) -> None:
+    write(
+        tmp_path / "docs" / "script-catalog.md",
+        "\n".join(
+            [
+                "| Script path | Status | Owner | Safe to run? | Invoked by cron/systemd? | Notes |",
+                "| --- | --- | --- | --- | --- | --- |",
+                "| `scripts/direct.py` | active_audit | ops | yes | no | Directly cataloged. |",
+            ]
+        ),
+    )
+    write(tmp_path / "scripts" / "thermal_core_live_micro_runner.sh", "run_py scripts/runner_stage.py\n")
+    write(tmp_path / "scripts" / "direct.py", "")
+    write(tmp_path / "scripts" / "runner_stage.py", "")
+    write(tmp_path / "scripts" / "build_report.py", "")
+    write(tmp_path / "scripts" / "mystery_tool.py", "")
+
+    payload = inventory.build_inventory(
+        tmp_path,
+        tracked_files=[
+            "docs/script-catalog.md",
+            "scripts/thermal_core_live_micro_runner.sh",
+            "scripts/direct.py",
+            "scripts/runner_stage.py",
+            "scripts/build_report.py",
+            "scripts/mystery_tool.py",
+        ],
+    )
+
+    assert payload["summary"]["tracked_scripts"] == 5
+    assert payload["summary"]["by_coverage"] == {
+        "direct_catalog": 1,
+        "pattern_catalog": 1,
+        "runner_managed": 1,
+        "uncataloged": 2,
+    }
+    assert payload["summary"]["uncataloged"] == 2

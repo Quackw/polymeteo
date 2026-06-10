@@ -16,6 +16,7 @@ safe.
 | `scripts/root_module_relocation_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run relocation planner for non-active root `project_*.py`; never moves files. |
 | `scripts/reports_analysis_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only reports/analysis inventory and retention classifier. |
 | `scripts/reports_analysis_archive_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run reports/analysis archive planner; never moves or deletes files. |
+| `scripts/script_catalog_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only inventory of tracked scripts and catalog coverage. |
 | `scripts/weather_brain_decision_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_strategy_alignment_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_pre_flip_alert_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
