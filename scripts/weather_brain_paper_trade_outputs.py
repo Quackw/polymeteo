@@ -7,7 +7,73 @@ limits.
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+import csv
+import json
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+
+CSV_FIELDS = [
+    "paper_permission",
+    "base_paper_permission",
+    "paper_soft_reason",
+    "paper_trial_reason",
+    "paper_timing_label",
+    "preflip_bucket_used_for_link",
+    "preflip_bucket_used_source",
+    "preflip_bucket_link_status",
+    "diagnostic_blocker_class",
+    "diagnostic_blocker_subclass",
+    "diagnostic_blocker_reason_group",
+    "operational_policy_reason",
+    "paper_outcome",
+    "paper_win",
+    "paper_pnl_usd",
+    "paper_case_duplicate_count",
+    "paper_case_source_boards",
+    "paper_case_permissions_seen",
+    "paper_case_outcomes_seen",
+    "icao",
+    "city",
+    "local_date",
+    "strategy",
+    "source_board",
+    "side",
+    "strategy_bucket",
+    "entry_price",
+    "entry_price_raw",
+    "entry_price_defaulted",
+    "entry_price_source",
+    "weather_brain_gate",
+    "brain_verdict",
+    "current_brain_verdict",
+    "current_source_trust",
+    "decision_snapshot_mismatch",
+    "current_decision_repair_cleared",
+    "brain_primary_bucket",
+    "gap_priority",
+    "truth_bucket",
+    "truth_audit_verdict",
+    "alignment_reason",
+    "paper_case_history_key",
+    "first_seen_at_utc",
+    "last_seen_at_utc",
+    "history_seen_count",
+    "current_paper_permission",
+    "current_paper_outcome",
+    "paper_permissions_seen_history",
+    "paper_outcomes_seen_history",
+    "ever_strict_supported",
+    "ever_soft_supported",
+    "ever_trial_supported",
+    "ever_simulated",
+    "ever_closed",
+    "historical_paper_outcome",
+    "historical_paper_win",
+    "historical_paper_pnl_usd",
+    "historical_truth_bucket",
+    "historical_closed_at_utc",
+]
 
 
 def render_markdown(payload: Mapping[str, Any]) -> str:
@@ -101,3 +167,34 @@ def render_history_markdown(payload: Mapping[str, Any]) -> str:
             )
         )
     return "\n".join(lines) + "\n"
+
+
+def _write_rows_csv(path: Path, payload: Mapping[str, Any], csv_fields: Sequence[str]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(csv_fields), extrasaction="ignore")
+        writer.writeheader()
+        for row in payload.get("rows") or []:
+            if isinstance(row, Mapping):
+                writer.writerow(dict(row))
+
+
+def write_outputs(
+    payload: Mapping[str, Any],
+    history_payload: Mapping[str, Any] | None = None,
+    *,
+    output_json: Path,
+    output_md: Path,
+    output_csv: Path,
+    history_json: Path,
+    history_md: Path,
+    history_csv: Path,
+    csv_fields: Sequence[str] = CSV_FIELDS,
+) -> None:
+    output_json.parent.mkdir(parents=True, exist_ok=True)
+    output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    _write_rows_csv(output_csv, payload, csv_fields)
+    if history_payload is not None:
+        history_json.write_text(json.dumps(history_payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        history_md.write_text(render_history_markdown(history_payload), encoding="utf-8")
+        _write_rows_csv(history_csv, history_payload, csv_fields)

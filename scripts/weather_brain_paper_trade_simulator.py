@@ -8,7 +8,6 @@ orders, no live flags, no risk-limit changes.
 
 from __future__ import annotations
 
-import csv
 import json
 import sys
 from collections import Counter
@@ -46,8 +45,10 @@ from scripts.weather_brain_paper_trade_io import (  # noqa: E402,F401
     safe_float,
 )
 from scripts.weather_brain_paper_trade_outputs import (  # noqa: E402,F401
+    CSV_FIELDS,
     render_history_markdown,
     render_markdown,
+    write_outputs as write_paper_trade_outputs,
 )
 from scripts.weather_brain_paper_trade_lineage import (  # noqa: E402,F401
     REQUIRED_LINEAGE_FIELDS,
@@ -1044,88 +1045,18 @@ def build_history_payload(current_payload: Mapping[str, Any], previous_payload: 
     }
 
 
-CSV_FIELDS = [
-    "paper_permission",
-    "base_paper_permission",
-    "paper_soft_reason",
-    "paper_trial_reason",
-    "paper_timing_label",
-    "preflip_bucket_used_for_link",
-    "preflip_bucket_used_source",
-    "preflip_bucket_link_status",
-    "diagnostic_blocker_class",
-    "diagnostic_blocker_subclass",
-    "diagnostic_blocker_reason_group",
-    "operational_policy_reason",
-    "paper_outcome",
-    "paper_win",
-    "paper_pnl_usd",
-    "paper_case_duplicate_count",
-    "paper_case_source_boards",
-    "paper_case_permissions_seen",
-    "paper_case_outcomes_seen",
-    "icao",
-    "city",
-    "local_date",
-    "strategy",
-    "source_board",
-    "side",
-    "strategy_bucket",
-    "entry_price",
-    "entry_price_raw",
-    "entry_price_defaulted",
-    "entry_price_source",
-    "weather_brain_gate",
-    "brain_verdict",
-    "current_brain_verdict",
-    "current_source_trust",
-    "decision_snapshot_mismatch",
-    "current_decision_repair_cleared",
-    "brain_primary_bucket",
-    "gap_priority",
-    "truth_bucket",
-    "truth_audit_verdict",
-    "alignment_reason",
-    "paper_case_history_key",
-    "first_seen_at_utc",
-    "last_seen_at_utc",
-    "history_seen_count",
-    "current_paper_permission",
-    "current_paper_outcome",
-    "paper_permissions_seen_history",
-    "paper_outcomes_seen_history",
-    "ever_strict_supported",
-    "ever_soft_supported",
-    "ever_trial_supported",
-    "ever_simulated",
-    "ever_closed",
-    "historical_paper_outcome",
-    "historical_paper_win",
-    "historical_paper_pnl_usd",
-    "historical_truth_bucket",
-    "historical_closed_at_utc",
-]
-
-
 def write_outputs(payload: Mapping[str, Any], history_payload: Mapping[str, Any] | None = None) -> None:
-    OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
-    with OUTPUT_CSV.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        for row in payload.get("rows") or []:
-            if isinstance(row, Mapping):
-                writer.writerow(dict(row))
-    if history_payload is not None:
-        HISTORY_JSON.write_text(json.dumps(history_payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        HISTORY_MD.write_text(render_history_markdown(history_payload), encoding="utf-8")
-        with HISTORY_CSV.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
-            writer.writeheader()
-            for row in history_payload.get("rows") or []:
-                if isinstance(row, Mapping):
-                    writer.writerow(dict(row))
+    write_paper_trade_outputs(
+        payload,
+        history_payload,
+        output_json=OUTPUT_JSON,
+        output_md=OUTPUT_MD,
+        output_csv=OUTPUT_CSV,
+        history_json=HISTORY_JSON,
+        history_md=HISTORY_MD,
+        history_csv=HISTORY_CSV,
+        csv_fields=CSV_FIELDS,
+    )
 
 
 def run_weather_brain_paper_trade_simulator() -> dict[str, Any]:
