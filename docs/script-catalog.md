@@ -81,6 +81,27 @@ safe.
 | `scripts/thermal_core_historical_backtest.py` | simulation_backtest | thermal-core/research | yes | no | Read-only historical physics replay for thermal-core signal classes. |
 | `scripts/weather_brain_backtest_v0.py` | simulation_backtest | weather-brain/research | yes | no | Model-only weather-brain backtest against settled truth rows. |
 | `scripts/weather_core_paper_first_simulator.py` | simulation_paper | weather-core/research | yes | no | Paper-first helicopter watch simulator; no live/risk/order changes. |
+| `scripts/live_trade_autopsy.py` | account_learning_report | ops/review | yes | no | Read-only autopsy of live/micro outcomes into no-go lessons. |
+| `scripts/market_scanner.py` | market_data_scanner | research | no, operator only | no | Shadow-only Polymarket anomaly scanner; fetches market data, never orders. |
+| `scripts/micro_live_closeout_resolver.py` | closeout_diagnostic | ops/review | yes | no | Read-only resolver for micro-live pending/missing closeouts from local weather facts. |
+| `scripts/operator_daily_market_report.py` | operator_report | ops/review | yes | no | Daily operator casebook/report builder from snapshots. |
+| `scripts/pnl_grader.py` | paper_pnl_grader | ops/review | no, operator only | no | End-of-day virtual PnL grader; may fetch WU history. |
+| `scripts/polymarket_connection_refresh_loop.py` | market_data_refresh_loop | market-data/ops | no, operator/server only | case-by-case | Read-only topology/quote/cache refresh loop; never orders or enables live flags. |
+| `scripts/polymarket_derive_api_credentials.py` | credential_helper | ops/deploy | no, operator only | no | Derives/writes Polymarket CLOB credentials from `.env`; sensitive server-side helper. |
+| `scripts/polymarket_position_signal_join.py` | account_learning_report | ops/review | yes | no | Joins account positions to Polymeteo signals; read-only for exchange, writes lesson ledger. |
+| `scripts/polymeteo_2_0_auto_paper_executor.py` | paper_executor | ops/paper | no, operator only | no | Shadow-only auto paper executor; can append paper micro entries unless `--no-append`. |
+| `scripts/polymeteo_2_0_intraday_auto_live.py` | live_capable_entrypoint | ops/live-runtime | no, operator only | no | Explicit intraday live automatic-bot run; do not run during cleanup. |
+| `scripts/polymeteo_2_0_intraday_auto_live_loop.py` | live_capable_loop | ops/live-runtime | no, operator only | no | Live automatic-bot loop wrapper; do not run during cleanup. |
+| `scripts/polymeteo_2_0_intraday_auto_paper.py` | paper_loop_entrypoint | ops/paper | no, operator only | no | Guarded intraday shadow auto-paper run; no real orders. |
+| `scripts/polymeteo_2_0_intraday_auto_paper_loop.py` | paper_loop_entrypoint | ops/paper | no, operator only | no | Local loop for intraday shadow auto-paper runs. |
+| `scripts/polymeteo_bias_decomposition.py` | analysis_report | research | yes | no | Bias decomposition report over calibration/backtest rows. |
+| `scripts/polymeteo_source_live_pipeline_debug.py` | diagnostic_report | source-repair | yes | no | Source live pipeline path/debug report; read-only diagnostics. |
+| `scripts/polymeteo_us_trading_passport.py` | readiness_passport | ops/review | yes | no | US trading passport builder; does not enable trading by itself. |
+| `scripts/printed_bucket_v2_micro_live_rehearsal_gate.py` | rehearsal_gate | weather-core/review | yes | no | Read-only micro-live rehearsal gate, not a live order gate. |
+| `scripts/send_weather_brain_test_signal.py` | telegram_test_helper | ops/test | dry-run yes; send manual only | no | Manual weather-brain Telegram delivery test; `--send` actually calls watcher route. |
+| `scripts/signal_alerter.py` | legacy_alert_sender | ops/alerts | no, operator only | manual/legacy | Shadow signal transition alerter that can send Telegram when outbound is enabled. |
+| `scripts/thermal_core_trade_verdict.py` | trade_verdict_helper | thermal-core | yes, library/helper | no | Pure helper combining weather-core state and price into verdict blockers. |
+| `scripts/trade_ledger.py` | paper_trade_ledger | ops/paper | no, operator only | no | Virtual dry-run trade ledger; records paper trades only. |
 | `scripts/weather_brain_priority_truth_backfill.py` | wrapper | ops/repair | dry-run yes; execute manual only | no | Compatibility wrapper for canonical backfill path. |
 | `scripts/backfill/weather_brain_priority_truth_backfill.py` | repair_backfill | ops/repair | dry-run yes; execute manual only | no | Scoped IEM truth backfill for missed-opportunity diagnostics. |
 | `scripts/backfill/README.md` | governance | ops | n/a | no | Backfill safety rules. |
