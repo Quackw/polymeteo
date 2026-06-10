@@ -3,10 +3,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from forecast import ecmwf_ai_deepening_metrics
+from forecast import project_ecmwf_ai_deepening
 from forecast.project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
 
 
 class EcmwfAiDeepeningTests(unittest.TestCase):
+    def test_deepening_metric_helpers_are_reexported_from_canonical_module(self):
+        self.assertIs(project_ecmwf_ai_deepening._iso_to_dt, ecmwf_ai_deepening_metrics._iso_to_dt)
+        self.assertIs(project_ecmwf_ai_deepening._bucket_label_c, ecmwf_ai_deepening_metrics._bucket_label_c)
+        self.assertIs(project_ecmwf_ai_deepening._hours_between, ecmwf_ai_deepening_metrics._hours_between)
+        self.assertIs(
+            project_ecmwf_ai_deepening._event_distribution_metrics,
+            ecmwf_ai_deepening_metrics._event_distribution_metrics,
+        )
+
     def test_build_deepening_outputs_from_shadow_cache(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             repo_root = Path(tmpdir)
