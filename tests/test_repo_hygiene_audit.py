@@ -90,3 +90,11 @@ def test_pattern_catalog_status_covers_documented_bulk_rules() -> None:
     assert audit.pattern_catalog_status("scripts/source_quality_audit.py") == "pattern_diagnostic_board_or_audit"
     assert audit.pattern_catalog_status("scripts/city_repair_worklist.py") == "pattern_diagnostic_board_or_audit"
     assert audit.pattern_catalog_status("scripts/mystery_tool.py") is None
+
+
+def test_exit_code_for_can_fail_on_hygiene_issues() -> None:
+    payload = {"summary": {"issues": 1}}
+
+    assert audit.exit_code_for(payload, fail_on_issues=False) == 0
+    assert audit.exit_code_for(payload, fail_on_issues=True) == 1
+    assert audit.exit_code_for({"summary": {"issues": 0}}, fail_on_issues=True) == 0

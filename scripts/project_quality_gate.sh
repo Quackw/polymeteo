@@ -59,6 +59,9 @@ print(f"[quality-gate] compiled_python_files={len(files)}")
 PY
 
 "$PYTHON_BIN" scripts/project_structure_guard.py
+"$PYTHON_BIN" scripts/repo_hygiene_audit.py --fail-on-issues
+"$PYTHON_BIN" scripts/script_catalog_inventory.py --no-write
+"$PYTHON_BIN" scripts/package_cleanup_review_plan.py --no-write
 
 bash scripts/polymeteo_deploy_smoke.sh
 

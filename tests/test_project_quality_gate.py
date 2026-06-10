@@ -1,0 +1,18 @@
+from pathlib import Path
+
+from project_paths import BASE_DIR
+
+
+def test_quality_gate_runs_hygiene_guards_before_deploy_smoke() -> None:
+    script = (BASE_DIR / "scripts" / "project_quality_gate.sh").read_text(encoding="utf-8")
+    expected = [
+        "scripts/project_structure_guard.py",
+        "scripts/repo_hygiene_audit.py --fail-on-issues",
+        "scripts/script_catalog_inventory.py --no-write",
+        "scripts/package_cleanup_review_plan.py --no-write",
+        "scripts/polymeteo_deploy_smoke.sh",
+    ]
+
+    positions = [script.index(item) for item in expected]
+
+    assert positions == sorted(positions)

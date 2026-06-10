@@ -7,6 +7,7 @@ rewriting production files. It is intended to guide controlled cleanup batches.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import re
@@ -400,7 +401,26 @@ def write_outputs(payload: Mapping[str, object]) -> None:
     OUTPUT_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def main() -> int:
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--fail-on-issues",
+        action="store_true",
+        help="Return non-zero when hygiene issues are detected.",
+    )
+    return parser.parse_args(argv)
+
+
+def exit_code_for(payload: Mapping[str, object], *, fail_on_issues: bool) -> int:
+    if not fail_on_issues:
+        return 0
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    return 1 if int(summary_map.get("issues") or 0) else 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(argv)
     payload = build_audit()
     write_outputs(payload)
     summary = payload["summary"]
@@ -413,7 +433,7 @@ def main() -> int:
     print(f"report={OUTPUT_MD}")
     print(f"csv={OUTPUT_CSV}")
     print(f"json={OUTPUT_JSON}")
-    return 0
+    return exit_code_for(payload, fail_on_issues=args.fail_on_issues)
 
 
 if __name__ == "__main__":
