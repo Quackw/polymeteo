@@ -22,6 +22,30 @@ safe.
 | `scripts/weather_brain_strict_paper_telegram_watcher.py` | active_entrypoint | weather-brain/ops | yes, with policy | yes | Strict paper Telegram watcher; do not relocate in Phase 1. |
 | `scripts/weather_brain_telegram_gate_audit.py` | active_board | weather-brain/ops | yes | yes | Telegram gate audit. |
 | `scripts/vps_health_board.py` | active_board | ops | yes | yes | VPS health board. |
+| `scripts/bot_runner.sh` | legacy_manual_entrypoint | ops | no, operator only | no | Legacy unified bot launcher; defaults Telegram listener/outbound off and mute on. |
+| `scripts/bot_safe_current_runner.sh` | retired_entrypoint | ops | yes, no-op | no | Hard-stop supervisor shim; exits after logging disabled status. |
+| `scripts/restart_bot.sh` | operator_control | ops | no, operator only | no | Terminates local `polymeteo_unified.py` processes; do not run as cleanup. |
+| `scripts/thermal_core_upper_no_critical_runner.sh` | active_report_runner | thermal-core/ops | yes, report-only operator/server | case-by-case | Dedicated upper-NO report refresh loop; forces live/money flags off. |
+| `scripts/ltac_run_with_venv.sh` | active_runtime_helper | ltac/ops | yes, systemd only | yes | LTAC venv launcher referenced by LTAC systemd units. |
+| `scripts/polymeteo_deploy_smoke.sh` | active_deploy_helper | ops/deploy | yes | yes, deploy docs | Deployment smoke gate; compiles core paths and runs live-executor safety tests. |
+| `scripts/polymeteo_run_foreground.sh` | active_entrypoint | ops/live-runtime | yes, service/operator only | yes | Canonical foreground launcher referenced by polymeteo systemd units. |
+| `scripts/polymeteo_server_parity_sync.sh` | deploy_helper | ops/deploy | no, operator only | no | Manual remote parity sync; may install packages/restart services on remote host. |
+| `scripts/project_quality_gate.sh` | active_quality_gate | ops/test | yes | no | Reviewer-facing local/staging quality gate; calls deploy smoke. |
+| `scripts/run_polymeteo2_conda_herbie.sh` | runtime_helper | weather-core/research | yes, wrapper only | no | Herbie/xarray conda runner with cache paths outside repo. |
+| `scripts/run_polymeteo2_python.sh` | runtime_helper | weather-core/research | yes, wrapper only | no | Polymeteo 2.0 Python venv runner. |
+| `scripts/run_polymeteo_unified.sh` | legacy_manual_entrypoint | ops | no, operator only | docs/manual | Legacy unified bot launcher; defaults Telegram listener/outbound off and mute on. |
+| `scripts/start_alerter.sh` | legacy_alert_entrypoint | ops/alerts | no, operator only | no | Starts legacy signal alerter loop unless runtime kill switches are present. |
+| `scripts/thermal_core_upper_no_watch_only_loop.sh` | watch_only_runner | thermal-core/research | yes, report-only operator | no | Watch-only upper-NO loop; sets early alerts off and never enables live money. |
+| `scripts/build_taipei_repair_state.py` | repair_report | ops/repair | yes | no | Read-only Taipei repair state report. |
+| `scripts/build_thin_base_forward_snapshot_repair.py` | repair_report | ops/repair | yes | no | Read-only thin-base forward snapshot repair report. |
+| `scripts/iem_asos_backfill_audit.py` | repair_backfill_audit | ops/repair | yes, read-only | no | Builds safe IEM ASOS archive/backfill plan. |
+| `scripts/iem_asos_backfill_fetcher.py` | repair_backfill_fetcher | ops/repair | dry-run yes; execute manual only | no | Controlled IEM ASOS fetcher; `--execute` only for small manual batches. |
+| `scripts/open_meteo_previous_runs_backfill.py` | repair_backfill | ops/repair | dry-run/report yes; merge manual only | no | Builds Forecast Error Memory anchors; mutates daily archive only with explicit merge flag. |
+| `scripts/polymeteo_2_0_herbie_historical_backfill.py` | research_backfill | weather-core/research | no, operator only | no | Incremental Herbie historical shadow backfill with network/cache side effects. |
+| `scripts/run_city_health_repair_audit.py` | repair_audit | ops/repair | yes | no | Read-only all-city health matrix and repair plan. |
+| `scripts/run_red_city_repair_batch.py` | repair_batch | ops/repair | no, operator only | no | Runs conservative red-city research refresh commands; no live permission changes. |
+| `scripts/run_thin_base_history_source_backfill.py` | repair_backfill_orchestrator | ops/repair | no, operator only | no | Orchestrates thin-base history/source evidence backfill; may perform network reads. |
+| `scripts/thermal_core_upper_no_early_backfill.py` | evidence_backfill | thermal-core/repair | yes | no | Backfills legacy upper-NO paper rows into separate evidence journal, not native executor history. |
 | `scripts/weather_brain_priority_truth_backfill.py` | wrapper | ops/repair | dry-run yes; execute manual only | no | Compatibility wrapper for canonical backfill path. |
 | `scripts/backfill/weather_brain_priority_truth_backfill.py` | repair_backfill | ops/repair | dry-run yes; execute manual only | no | Scoped IEM truth backfill for missed-opportunity diagnostics. |
 | `scripts/backfill/README.md` | governance | ops | n/a | no | Backfill safety rules. |
