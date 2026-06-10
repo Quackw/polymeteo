@@ -73,6 +73,42 @@ def test_classify_script_prefers_direct_then_runner_then_pattern() -> None:
     assert unknown_row.status == "uncategorized_script"
 
 
+def test_pattern_review_rows_flag_live_trading_adjacent_pattern_scripts() -> None:
+    safe_pattern = inventory.ScriptInventoryRow(
+        path="scripts/build_report.py",
+        coverage="pattern_catalog",
+        status="pattern_build_or_refresh_tool",
+        owner="pattern",
+        safe_to_run="case-by-case",
+        cron_systemd="unknown",
+        note="",
+    )
+    risky_pattern = inventory.ScriptInventoryRow(
+        path="scripts/build_trading_console.py",
+        coverage="pattern_catalog",
+        status="pattern_build_or_refresh_tool",
+        owner="pattern",
+        safe_to_run="case-by-case",
+        cron_systemd="unknown",
+        note="",
+    )
+    direct_live = inventory.ScriptInventoryRow(
+        path="scripts/polymeteo_2_0_intraday_auto_live.py",
+        coverage="direct_catalog",
+        status="live_capable_entrypoint",
+        owner="ops/live-runtime",
+        safe_to_run="no",
+        cron_systemd="no",
+        note="Direct catalog row is already the stronger control.",
+    )
+
+    rows = inventory.build_pattern_review_rows([safe_pattern, risky_pattern, direct_live])
+
+    assert [row.path for row in rows] == ["scripts/build_trading_console.py"]
+    assert "trading" in rows[0].review_reason
+    assert "direct catalog row" in rows[0].next_safe_step
+
+
 def test_build_inventory_summarizes_coverage(tmp_path: Path) -> None:
     write(
         tmp_path / "docs" / "script-catalog.md",
@@ -89,6 +125,7 @@ def test_build_inventory_summarizes_coverage(tmp_path: Path) -> None:
     write(tmp_path / "scripts" / "direct.py", "")
     write(tmp_path / "scripts" / "runner_stage.py", "")
     write(tmp_path / "scripts" / "build_report.py", "")
+    write(tmp_path / "scripts" / "build_trading_console.py", "")
     write(tmp_path / "scripts" / "mystery_tool.py", "")
 
     payload = inventory.build_inventory(
@@ -99,17 +136,20 @@ def test_build_inventory_summarizes_coverage(tmp_path: Path) -> None:
             "scripts/direct.py",
             "scripts/runner_stage.py",
             "scripts/build_report.py",
+            "scripts/build_trading_console.py",
             "scripts/mystery_tool.py",
         ],
     )
 
-    assert payload["summary"]["tracked_scripts"] == 5
+    assert payload["summary"]["tracked_scripts"] == 6
     assert payload["summary"]["direct_catalog_entries"] == 2
     assert payload["summary"]["stale_direct_catalog_entries"] == 1
     assert payload["stale_direct_catalog_paths"] == ["scripts/deleted.py"]
+    assert payload["summary"]["pattern_direct_review_rows"] == 1
+    assert payload["pattern_direct_review_rows"][0]["path"] == "scripts/build_trading_console.py"
     assert payload["summary"]["by_coverage"] == {
         "direct_catalog": 1,
-        "pattern_catalog": 1,
+        "pattern_catalog": 2,
         "runner_managed": 1,
         "uncataloged": 2,
     }

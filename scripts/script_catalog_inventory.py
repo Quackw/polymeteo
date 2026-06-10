@@ -44,6 +44,14 @@ class ScriptInventoryRow:
     note: str
 
 
+@dataclass(frozen=True)
+class PatternReviewRow:
+    path: str
+    status: str
+    review_reason: str
+    next_safe_step: str
+
+
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -137,6 +145,46 @@ def classify_script(
     )
 
 
+PATTERN_DIRECT_REVIEW_TOKENS = (
+    "live",
+    "trade",
+    "trading",
+    "telegram",
+    "watcher",
+    "runner",
+    "bot",
+    "credential",
+    "order",
+)
+
+
+def pattern_review_reason(row: ScriptInventoryRow) -> str:
+    if row.coverage != "pattern_catalog":
+        return ""
+    lower_path = row.path.lower()
+    matched = [token for token in PATTERN_DIRECT_REVIEW_TOKENS if token in lower_path]
+    if not matched:
+        return ""
+    return f"pattern-managed path contains live/trading-adjacent token(s): {', '.join(matched)}"
+
+
+def build_pattern_review_rows(rows: Sequence[ScriptInventoryRow]) -> list[PatternReviewRow]:
+    review_rows: list[PatternReviewRow] = []
+    for row in rows:
+        reason = pattern_review_reason(row)
+        if not reason:
+            continue
+        review_rows.append(
+            PatternReviewRow(
+                path=row.path,
+                status=row.status,
+                review_reason=reason,
+                next_safe_step="add direct catalog row or document why pattern coverage is sufficient before relocation",
+            )
+        )
+    return sorted(review_rows, key=lambda item: (item.status, item.path))
+
+
 def build_inventory(
     root: Path = ROOT,
     *,
@@ -152,6 +200,8 @@ def build_inventory(
     ]
     by_coverage = Counter(row.coverage for row in rows)
     by_status = Counter(row.status for row in rows)
+    pattern_review_rows = build_pattern_review_rows(rows)
+    pattern_review_by_status = Counter(row.status for row in pattern_review_rows)
     return {
         "schema_version": 1,
         "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
@@ -161,6 +211,8 @@ def build_inventory(
             "tracked_scripts": len(rows),
             "direct_catalog_entries": len(direct_catalog),
             "stale_direct_catalog_entries": len(stale_catalog_paths),
+            "pattern_direct_review_rows": len(pattern_review_rows),
+            "pattern_direct_review_by_status": dict(sorted(pattern_review_by_status.items())),
             "by_coverage": dict(sorted(by_coverage.items())),
             "by_status": dict(sorted(by_status.items())),
             "uncataloged": by_coverage.get("uncataloged", 0),
@@ -173,6 +225,7 @@ def build_inventory(
             ),
         },
         "rows": [asdict(row) for row in rows],
+        "pattern_direct_review_rows": [asdict(row) for row in pattern_review_rows],
         "stale_direct_catalog_paths": stale_catalog_paths,
     }
 
@@ -219,6 +272,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Tracked scripts: `{summary_map.get('tracked_scripts')}`",
         f"- Direct catalog entries: `{summary_map.get('direct_catalog_entries')}`",
         f"- Stale direct catalog entries: `{summary_map.get('stale_direct_catalog_entries')}`",
+        f"- Pattern direct-review rows: `{summary_map.get('pattern_direct_review_rows')}`",
+        f"- Pattern direct-review by status: `{summary_map.get('pattern_direct_review_by_status')}`",
         f"- By coverage: `{summary_map.get('by_coverage')}`",
         f"- Uncategorized/uncataloged: `{summary_map.get('uncataloged')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
@@ -230,6 +285,18 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
     if uncataloged:
         for row in uncataloged[:200]:
             lines.append(f"- `{row.get('path')}` status=`{row.get('status')}`")
+    else:
+        lines.append("- None.")
+    pattern_review = [
+        row for row in payload.get("pattern_direct_review_rows", []) if isinstance(row, Mapping)
+    ]
+    lines.extend(["", "## Pattern Direct-Review Rows", ""])
+    if pattern_review:
+        for row in pattern_review[:200]:
+            lines.append(
+                f"- `{row.get('path')}` status=`{row.get('status')}` "
+                f"reason={row.get('review_reason')}"
+            )
     else:
         lines.append("- None.")
     stale_paths = payload.get("stale_direct_catalog_paths")
@@ -270,7 +337,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"tracked_scripts={summary['tracked_scripts']} "
         f"by_coverage={summary['by_coverage']} "
         f"uncataloged={summary['uncataloged']} "
-        f"stale_direct_catalog_entries={summary['stale_direct_catalog_entries']}"
+        f"stale_direct_catalog_entries={summary['stale_direct_catalog_entries']} "
+        f"pattern_direct_review_rows={summary['pattern_direct_review_rows']}"
     )
     return exit_code_for(
         payload,
