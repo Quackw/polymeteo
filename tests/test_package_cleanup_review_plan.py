@@ -82,3 +82,12 @@ def test_build_review_plan_orders_highest_priority_first(tmp_path: Path) -> None
     assert payload["rows"][0]["priority"] == 1
     assert payload["summary"]["top_priority"] == 1
     assert payload["summary"]["next_action"].startswith("review priority 1 candidate")
+
+
+def test_exit_code_can_fail_on_review_rows() -> None:
+    clean_payload = {"summary": {"review_rows": 0}}
+    dirty_payload = {"summary": {"review_rows": 2}}
+
+    assert plan.exit_code_for(dirty_payload, fail_on_review_rows=False) == 0
+    assert plan.exit_code_for(clean_payload, fail_on_review_rows=True) == 0
+    assert plan.exit_code_for(dirty_payload, fail_on_review_rows=True) == 1
