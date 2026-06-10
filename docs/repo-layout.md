@@ -57,6 +57,10 @@ It reports required hygiene tests, test LOC/size, test function counts, largest
 test files, and large/huge review rows. Use it to plan test-suite splits without
 weakening behavior coverage.
 
+`scripts/repo_hygiene_status_board.py` aggregates the read-only hygiene
+inventories into one status board. It is allowed to fail the quality gate only
+on blockers; review/bloat rows remain planning signals for controlled batches.
+
 ## Architecture Tags
 
 - `ARCH_TAG: parked` means the module is intentionally retained as a frozen or
