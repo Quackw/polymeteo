@@ -191,7 +191,7 @@ from analysis.project_night_paris_quality_pack import (
     NIGHT_PARIS_QUALITY_STATUS_JSON_PATH,
     build_night_paris_quality_pack_outputs,
 )
-from project_paris_tmin_market import (
+from legacy.project_paris_tmin_market import (
     PARIS_NIGHT_CARD_CURRENT_PATH,
     PARIS_TMIN_ARCHIVE_PATH,
     PARIS_TMIN_ARCHIVE_QUALITY_PATH,
