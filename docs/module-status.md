@@ -26,7 +26,7 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | `project_manual_trading_operator_console.py` | active_entrypoint | Manual operator console. |
 | `project_micro_live_entries.py` | active_helper | Micro-live/paper-adjacent entry logic. |
 | `project_monitoring.py` | active_helper | Monitoring helper. |
-| `project_moscow_live_archive.py` | legacy_referenced | City-specific archive/live helper. |
+| `project_moscow_live_archive.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_moscow_live_archive.py`. |
 | `project_night_evidence_autopilot.py` | experiment | Compatibility wrapper; implementation moved to `experiments/project_night_evidence_autopilot.py`. |
 | `project_nightly_decision.py` | active_helper | Nightly decision support. |
 | `project_nightly_system_audit.py` | active_helper | Nightly audit support. |
