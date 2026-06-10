@@ -100,11 +100,13 @@ def required_tests_for(module_path: str, production_importers: Sequence[str], sc
     return "; ".join(dict.fromkeys(tests))
 
 
-def next_safe_step(row: Mapping[str, object], *, group_size: int) -> str:
+def next_safe_step(row: Mapping[str, object], *, group_size: int, unified_guard_present: bool = False) -> str:
     production = str(row.get("production_importers") or "")
     script = str(row.get("script_importers") or "")
     module_path = str(row.get("module_path") or "")
     if "polymeteo_unified.py" in production:
+        if unified_guard_present:
+            return "compatibility guard present; keep root wrapper stable and migrate lower-blast dependency chains first"
         return "do not move yet; first add focused compatibility tests around unified importer and wrapper behavior"
     if group_size > 1 and "paris_tmin" in module_path:
         return "migrate Paris chain as an ordered graph: market helper before telegram wrapper, then script imports"
@@ -130,6 +132,7 @@ def build_graph_migration_plan(
     all_root_module_names = [Path(path).stem for path in all_root_module_paths]
     module_names = [Path(path).stem for path in module_paths if path]
     import_refs, _text_refs = usage_audit.reference_maps(root, tracked_files=tracked, module_names=module_names)
+    unified_guard_present = (root / "tests" / "test_unified_root_import_compatibility.py").exists()
 
     grouped: dict[str, list[Mapping[str, object]]] = {}
     for row in dep_rows:
@@ -172,12 +175,22 @@ def build_graph_migration_plan(
                     direct_dependent_modules=", ".join(dependent_modules),
                     migration_order=index,
                     required_tests=required_tests_for(module_path, production, script),
-                    next_safe_step=next_safe_step(row, group_size=len(rows)),
+                    next_safe_step=next_safe_step(
+                        row,
+                        group_size=len(rows),
+                        unified_guard_present=unified_guard_present,
+                    ),
                 )
             )
 
     by_group = Counter(row.group_id for row in output_rows)
     by_blast = Counter(row.blast_radius for row in output_rows)
+    if unified_guard_present and by_group.get("paris_tmin_chain"):
+        next_action = "migrate Paris Tmin market helper behind a root wrapper before high-blast unified modules"
+    elif unified_guard_present:
+        next_action = "compatibility guard present; continue with the lowest-blast remaining graph row"
+    else:
+        next_action = "add focused compatibility tests for the highest-blast group before moving Phase 3 modules"
     return {
         "schema_version": 1,
         "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
@@ -188,7 +201,7 @@ def build_graph_migration_plan(
             "groups": len(by_group),
             "by_group": dict(sorted(by_group.items())),
             "by_blast_radius": dict(sorted(by_blast.items())),
-            "next_action": "add focused compatibility tests for the highest-blast group before moving Phase 3 modules",
+            "next_action": next_action,
         },
         "rows": [asdict(row) for row in output_rows],
     }

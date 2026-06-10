@@ -34,6 +34,7 @@ def test_build_graph_migration_plan_groups_remaining_blockers(tmp_path: Path) ->
     write(tmp_path / "polymeteo_unified.py", "from project_moscow_live_archive import load_moscow_live_archive\n")
     write(tmp_path / "scripts" / "pkg.py", "from project_paris_tmin_market import normalize_tmin_market_label\n")
     write(tmp_path / "tests" / "test_market.py", "from project_paris_tmin_market import normalize_tmin_market_label\n")
+    write(tmp_path / "tests" / "test_unified_root_import_compatibility.py", "def test_guard(): pass\n")
 
     payload = plan.build_graph_migration_plan(
         tmp_path,
@@ -45,17 +46,25 @@ def test_build_graph_migration_plan_groups_remaining_blockers(tmp_path: Path) ->
             "polymeteo_unified.py",
             "scripts/pkg.py",
             "tests/test_market.py",
+            "tests/test_unified_root_import_compatibility.py",
         ],
     )
 
     rows = {row["module_path"]: row for row in payload["rows"]}
     assert payload["summary"]["groups"] == 2
     assert rows["project_moscow_live_archive.py"]["blast_radius"] == "high_unified_runtime_import"
+    assert rows["project_moscow_live_archive.py"]["next_safe_step"].startswith("compatibility guard present")
     assert rows["project_paris_tmin_market.py"]["group_id"] == "paris_tmin_chain"
     assert rows["project_paris_tmin_market.py"]["direct_dependent_modules"] == "project_paris_tmin_telegram"
+    assert payload["summary"]["next_action"].startswith("migrate Paris Tmin market helper")
 
 
 def test_next_safe_step_blocks_unified_runtime_moves_first() -> None:
     assert plan.next_safe_step({"production_importers": "polymeteo_unified.py", "module_path": "project_x.py"}, group_size=1).startswith(
         "do not move yet"
     )
+    assert plan.next_safe_step(
+        {"production_importers": "polymeteo_unified.py", "module_path": "project_x.py"},
+        group_size=1,
+        unified_guard_present=True,
+    ).startswith("compatibility guard present")

@@ -21,7 +21,7 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | `project_dry_run_recorder.py` | active_helper | Dry-run and audit state helper. |
 | `project_evidence_reports.py` | active_helper | Evidence report helper. |
 | `project_explanations.py` | active_helper | User/operator explanation helper. |
-| `project_fix_next_cities.py` | legacy_referenced | Repair workflow helper; verify callers before relocation. |
+| `project_fix_next_cities.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_fix_next_cities.py`. |
 | `project_hot_market_alerts.py` | active_helper | Alert helper; do not move without Telegram/watch tests. |
 | `project_manual_trading_operator_console.py` | active_entrypoint | Manual operator console. |
 | `project_micro_live_entries.py` | active_helper | Micro-live/paper-adjacent entry logic. |
