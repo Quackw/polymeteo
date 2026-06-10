@@ -69,6 +69,12 @@ def test_risk_flags_and_recommended_actions() -> None:
         import_reference_count=0,
         arch_tag="parked",
     )
+    package_marker = inventory.risk_flags_for(
+        path="legacy/pkg/__init__.py",
+        layer="legacy_implementation",
+        loc=1,
+        import_reference_count=0,
+    )
     path_referenced = inventory.risk_flags_for(
         path="market/tool.py",
         layer="active_market",
@@ -83,6 +89,8 @@ def test_risk_flags_and_recommended_actions() -> None:
     assert inventory.recommended_action_for(legacy_orphan, "legacy_implementation") == "review_legacy_archive_or_delete"
     assert parked == ["parked_module", "no_import_references"]
     assert inventory.recommended_action_for(parked, "legacy_implementation") == "keep_parked_module"
+    assert package_marker == []
+    assert inventory.recommended_action_for(package_marker, "legacy_implementation") == "keep_with_wrapper_context"
     assert path_referenced == ["path_referenced_entrypoint", "no_import_references"]
     assert inventory.recommended_action_for(path_referenced, "active_market") == "keep_path_referenced_entrypoint"
 

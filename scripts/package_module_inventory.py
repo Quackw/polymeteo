@@ -206,6 +206,7 @@ def risk_flags_for(
         layer.startswith("legacy")
         and import_reference_count == 0
         and path_reference_count == 0
+        and not path.endswith("/__init__.py")
         and arch_tag != "parked"
     ):
         flags.append("legacy_archive_candidate_review")
@@ -213,6 +214,7 @@ def risk_flags_for(
         layer.startswith("experiment")
         and import_reference_count == 0
         and path_reference_count == 0
+        and not path.endswith("/__init__.py")
         and arch_tag != "parked"
     ):
         flags.append("experiment_archive_candidate_review")

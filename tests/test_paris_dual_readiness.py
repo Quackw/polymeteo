@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import legacy.project_paris_dual_readiness as paris_dual_impl
+from legacy.paris_dual_readiness import io_format as paris_io
 from project_paris_dual_readiness import (
     build_tmax_settlement_router,
     build_tmax_source_aligned_daily_series,
@@ -167,6 +168,10 @@ def test_source_aware_model_calibration_scores_against_routed_actual() -> None:
 
 
 def test_io_format_helpers_are_characterized(tmp_path) -> None:
+    assert fmt is paris_io.fmt
+    assert json_list is paris_io.json_list
+    assert write_csv is paris_io.write_csv
+
     assert json_list(None) == []
     assert json_list("[1, 2]") == [1, 2]
     assert json_list('{"x": 1}') == []

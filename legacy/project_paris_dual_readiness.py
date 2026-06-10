@@ -9,7 +9,6 @@ checks, and readiness documents for Paris markets without touching live runtime,
 Telegram handlers, alerts, or the temperature truth contract.
 """
 
-import csv
 import json
 import math
 import re
@@ -17,7 +16,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean, pstdev
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from project_paris_tmin_market import (
     LFPB_LIVE_PATH,
@@ -29,6 +28,20 @@ from project_paris_tmin_market import (
     build_tmin_archive,
     load_iem_asos_csv,
     tmin_bucket_sort_key,
+)
+from legacy.paris_dual_readiness.io_format import (
+    _one_hour,
+    _safe_float,
+    fmt,
+    json_list,
+    load_csv_rows,
+    mean_present,
+    present_floats,
+    present_local_hours,
+    temp_bucket_sort_key,
+    top_counter,
+    write_csv,
+    write_text,
 )
 
 
@@ -1398,117 +1411,6 @@ def yes_price_from_market(market: Dict[str, Any]) -> Optional[float]:
     if prices:
         return _safe_float(prices[0])
     return _safe_float(market.get("lastTradePrice"))
-
-
-def json_list(value: Any) -> List[Any]:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            return []
-        return parsed if isinstance(parsed, list) else []
-    return []
-
-
-def temp_bucket_sort_key(bucket: str) -> Tuple[int, int]:
-    text = str(bucket or "")
-    if text.startswith("≤"):
-        return (0, int(text[1:] or 0))
-    if text.startswith("≥"):
-        return (2, int(text[1:] or 999))
-    try:
-        return (1, int(text))
-    except ValueError:
-        return (9, 999)
-
-
-def present_floats(values: Iterable[Any]) -> List[float]:
-    output = []
-    for value in values:
-        number = _safe_float(value)
-        if number is not None:
-            output.append(number)
-    return output
-
-
-def present_local_hours(values: Iterable[Any]) -> List[float]:
-    output = []
-    for value in values:
-        text = str(value or "")
-        if ":" not in text:
-            continue
-        try:
-            hour, minute = text.split(":", 1)
-            output.append(int(hour) + int(minute[:2]) / 60)
-        except ValueError:
-            continue
-    return output
-
-
-def mean_present(values: Iterable[Any]) -> Optional[float]:
-    numbers = present_floats(values)
-    return mean(numbers) if numbers else None
-
-
-def top_counter(values: Iterable[Any], limit: int = 3) -> str:
-    counter = Counter(str(value) for value in values if value not in ("", None))
-    return ", ".join(f"{key}:{count}" for key, count in counter.most_common(limit))
-
-
-def _safe_float(value: Any) -> Optional[float]:
-    if value is None:
-        return None
-    text = str(value).strip()
-    if not text or text == "M":
-        return None
-    try:
-        number = float(text)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
-def fmt(value: Any, digits: int = 2) -> str:
-    number = _safe_float(value)
-    if number is None:
-        return ""
-    return f"{number:.{digits}f}"
-
-
-def _one_hour():
-    from datetime import timedelta
-
-    return timedelta(hours=1)
-
-
-def load_csv_rows(path: Path) -> List[Dict[str, str]]:
-    if not path.exists() or path.stat().st_size == 0:
-        return []
-    with path.open("r", encoding="utf-8", newline="") as handle:
-        return list(csv.DictReader(handle))
-
-
-def write_csv(path: Path, rows: Sequence[Dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames: List[str] = []
-    for row in rows:
-        for key in row:
-            if key not in fieldnames:
-                fieldnames.append(key)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(row)
-
-
-def write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 if __name__ == "__main__":
