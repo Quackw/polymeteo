@@ -1,5 +1,6 @@
 import unittest
 
+from experiments.night_evidence_autopilot import city_error_memory
 from project_night_evidence_autopilot import (
     build_card_truth_qa_rows,
     build_city_error_memory_rows,
@@ -12,6 +13,10 @@ from project_night_evidence_autopilot import (
 
 
 class NightEvidenceAutopilotTests(unittest.TestCase):
+    def test_city_error_memory_helpers_are_reexported_from_canonical_module(self):
+        self.assertIs(classify_error_pattern, city_error_memory.classify_error_pattern)
+        self.assertIs(build_city_error_memory_rows, city_error_memory.build_city_error_memory_rows)
+
     def test_classify_error_pattern_prefers_false_upside(self):
         row = {
             "issued_forecast_max": 24.0,

@@ -10,3 +10,9 @@ Cleanup rules:
   promoting them through tests and `docs/script-catalog.md` / `docs/module-status.md`.
 - Treat files here as report-only unless a later migration explicitly changes
   their status.
+
+Current structured experiments:
+
+- `project_night_evidence_autopilot.py` and `night_evidence_autopilot/`:
+  shadow-only nightly evidence pack and helpers. The root
+  `project_night_evidence_autopilot.py` wrapper is retained for compatibility.
