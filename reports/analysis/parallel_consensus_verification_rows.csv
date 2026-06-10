@@ -1,1 +1,0 @@
-station,local_date,forecast_timestamp_utc,primary_predicted_max,consensus_predicted_max,truth_max,abs_error_primary,abs_error_consensus,winner,consensus_regime,consensus_spread,consensus_quality_flag,reason_codes
