@@ -228,6 +228,24 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
     referenced_review_rows = [
         row for row in plan_rows if row.consumer_reference_count and not row.move_ready
     ]
+    scheduled_unreferenced_review_rows = sorted(
+        [
+            row
+            for row in unreferenced_review_rows
+            if row.days_until_archive_candidate is not None
+        ],
+        key=lambda item: (float(item.days_until_archive_candidate or 0), item.source_path),
+    )
+    next_days_until_archive = (
+        scheduled_unreferenced_review_rows[0].days_until_archive_candidate
+        if scheduled_unreferenced_review_rows
+        else None
+    )
+    due_within_7d_rows = [
+        row
+        for row in scheduled_unreferenced_review_rows
+        if float(row.days_until_archive_candidate or 0) <= 7.0
+    ]
     return {
         "schema_version": 1,
         "generated_at_utc": (now or utc_now()).replace(microsecond=0).isoformat(),
@@ -242,6 +260,15 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
             "unreferenced_rows": len(plan_rows) - len(referenced_rows),
             "unreferenced_review_rows": len(unreferenced_review_rows),
             "referenced_review_rows": len(referenced_review_rows),
+            "scheduled_unreferenced_review_rows": len(scheduled_unreferenced_review_rows),
+            "next_unreferenced_archive_candidate_days": next_days_until_archive,
+            "next_unreferenced_archive_candidate_paths": [
+                row.source_path for row in scheduled_unreferenced_review_rows[:10]
+            ],
+            "unreferenced_review_due_within_7d_rows": len(due_within_7d_rows),
+            "unreferenced_review_due_within_7d_paths": [
+                row.source_path for row in due_within_7d_rows[:20]
+            ],
             "first_unreferenced_review_paths": [
                 row.source_path
                 for row in sorted(
@@ -315,6 +342,11 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Unreferenced rows: `{summary_map.get('unreferenced_rows')}`",
         f"- Unreferenced review rows: `{summary_map.get('unreferenced_review_rows')}`",
         f"- Referenced review rows: `{summary_map.get('referenced_review_rows')}`",
+        f"- Scheduled unreferenced review rows: `{summary_map.get('scheduled_unreferenced_review_rows')}`",
+        f"- Next unreferenced archive candidate days: `{summary_map.get('next_unreferenced_archive_candidate_days')}`",
+        f"- Next unreferenced archive candidate paths: `{summary_map.get('next_unreferenced_archive_candidate_paths')}`",
+        f"- Unreferenced review due within 7d rows: `{summary_map.get('unreferenced_review_due_within_7d_rows')}`",
+        f"- Unreferenced review due within 7d paths: `{summary_map.get('unreferenced_review_due_within_7d_paths')}`",
         f"- First unreferenced review paths: `{summary_map.get('first_unreferenced_review_paths')}`",
         f"- Planned size bytes: `{summary_map.get('planned_size_bytes')}`",
         f"- By inventory action: `{summary_map.get('by_inventory_action')}`",
@@ -379,7 +411,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"consumer_referenced_rows={summary['consumer_referenced_rows']} "
         f"unreferenced_rows={summary['unreferenced_rows']} "
         f"unreferenced_review_rows={summary['unreferenced_review_rows']} "
-        f"referenced_review_rows={summary['referenced_review_rows']}"
+        f"referenced_review_rows={summary['referenced_review_rows']} "
+        f"scheduled_unreferenced_review_rows={summary['scheduled_unreferenced_review_rows']} "
+        f"next_unreferenced_archive_candidate_days={summary['next_unreferenced_archive_candidate_days']} "
+        f"unreferenced_review_due_within_7d_rows={summary['unreferenced_review_due_within_7d_rows']}"
     )
     return exit_code_for(payload, fail_on_move_ready=args.fail_on_move_ready)
 

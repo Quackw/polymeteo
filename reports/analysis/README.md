@@ -32,6 +32,11 @@ never move-ready, even if the age-based retention class says it is old enough to
 archive. Unreferenced reports still require the retention window to mature
 before a separate apply tool can move them.
 
+The archive plan also publishes a small archive horizon for unreferenced review
+rows: the next paths expected to become archive candidates and whether any are
+due within seven days. This is an operator planning signal only; it does not
+move files and it does not override consumer-reference checks.
+
 `scripts/reports_analysis_archive_apply.py` is the only approved helper for
 moving generated reports from `reports/analysis/` into its archive subtree. It
 runs in dry-run mode unless `--execute` is supplied, refuses to overwrite

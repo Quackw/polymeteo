@@ -109,6 +109,11 @@ def test_build_archive_plan_is_dry_run_and_summarizes_actions(tmp_path: Path) ->
     assert summary["unreferenced_rows"] == 2
     assert summary["unreferenced_review_rows"] == 1
     assert summary["referenced_review_rows"] == 0
+    assert summary["scheduled_unreferenced_review_rows"] == 1
+    assert summary["next_unreferenced_archive_candidate_days"] == 50.0
+    assert summary["next_unreferenced_archive_candidate_paths"] == ["review_report.json"]
+    assert summary["unreferenced_review_due_within_7d_rows"] == 0
+    assert summary["unreferenced_review_due_within_7d_paths"] == []
     assert summary["first_unreferenced_review_paths"] == ["review_report.json"]
     assert summary["by_inventory_action"] == {
         "archive_candidate": 1,
@@ -194,11 +199,32 @@ def test_build_archive_plan_splits_referenced_and_unref_review_rows(tmp_path: Pa
     assert summary["unreferenced_rows"] == 1
     assert summary["unreferenced_review_rows"] == 1
     assert summary["referenced_review_rows"] == 1
+    assert summary["scheduled_unreferenced_review_rows"] == 1
+    assert summary["next_unreferenced_archive_candidate_days"] == 50.0
+    assert summary["next_unreferenced_archive_candidate_paths"] == ["unref_review.md"]
+    assert summary["unreferenced_review_due_within_7d_rows"] == 0
+    assert summary["unreferenced_review_due_within_7d_paths"] == []
     assert summary["first_unreferenced_review_paths"] == ["unref_review.md"]
     assert summary["by_retention_decision"] == {
         "hold_until_90d_then_archive": 1,
         "keep_until_consumer_reference_review": 1,
     }
+
+
+def test_build_archive_plan_surfaces_unref_review_rows_due_soon(tmp_path: Path) -> None:
+    now = datetime(2026, 6, 10, tzinfo=timezone.utc)
+    base = tmp_path / "reports" / "analysis"
+    write_file(base / "soon.md", "# soon", mtime=now - timedelta(days=86))
+    write_file(base / "later.md", "# later", mtime=now - timedelta(days=40))
+
+    payload = archive_plan.build_archive_plan(tmp_path, now=now)
+    summary = payload["summary"]
+
+    assert summary["scheduled_unreferenced_review_rows"] == 2
+    assert summary["next_unreferenced_archive_candidate_days"] == 4.0
+    assert summary["next_unreferenced_archive_candidate_paths"] == ["soon.md", "later.md"]
+    assert summary["unreferenced_review_due_within_7d_rows"] == 1
+    assert summary["unreferenced_review_due_within_7d_paths"] == ["soon.md"]
 
 
 def test_exit_code_can_fail_on_move_ready_rows() -> None:
