@@ -114,3 +114,34 @@ def test_source_detail_for_nowcast_conflict_preserves_suppression_conditions() -
     assert detail["tg_row_state"] == "suppressed"
     assert detail["source_role"] == "primary"
     assert detail["observed_source_preferred_source"] == "pws"
+
+
+def test_lane_exposure_marks_active_tg_source_blocker_as_p0_scope() -> None:
+    detail = board.lane_exposure_detail(
+        hard_source=True,
+        paper_rows=[],
+        strict_rows=[{"blockers": []}],
+        tg_row={"row_state": "telegram_candidate", "blockers": [{"blocker": "source_conflict"}]},
+    )
+
+    assert detail["current_lane_exposure_state"] == "telegram_candidate_exposed"
+    assert detail["active_lane_exposure"] is True
+    assert detail["source_alert_scope"] == "active_lane_source_blocker"
+    assert detail["strict_signal_row_count"] == 1
+    assert detail["telegram_blockers_seen"] == ["source_conflict"]
+
+
+def test_lane_exposure_keeps_preheat_as_timing_block_not_active_source_scope() -> None:
+    detail = board.lane_exposure_detail(
+        hard_source=True,
+        paper_rows=[{"paper_permission": "blocked_by_signal_state", "paper_timing_label": "preheat_wait"}],
+        strict_rows=[{"blockers": ["late_timing_window"], "paper_timing_label": "preheat_wait"}],
+        tg_row={"row_state": "suppressed"},
+        city_timing_row={"timing_status": "preheat_wait", "recommended_action": "wait_for_entry_window"},
+    )
+
+    assert detail["current_lane_exposure_state"] == "strict_blocked_by_timing"
+    assert detail["active_lane_exposure"] is False
+    assert detail["source_alert_scope"] == "quality_repair_no_current_signal_exposure"
+    assert detail["city_timing_blocks_active_exposure"] is True
+    assert detail["paper_timing_labels_seen"] == ["preheat_wait"]
