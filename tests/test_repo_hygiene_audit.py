@@ -43,3 +43,18 @@ def test_parse_catalog_and_module_status_paths(tmp_path: Path) -> None:
 
     assert audit.parse_catalog_script_paths(catalog) == {"scripts/repo_hygiene_audit.py"}
     assert audit.parse_module_status_paths(modules) == {"project_paths.py"}
+
+
+def test_parse_runner_invoked_script_paths(tmp_path: Path) -> None:
+    runner = tmp_path / "runner.sh"
+    runner.write_text(
+        "run_py scripts/weather_brain_decision_board.py\n"
+        "run_py scripts/thermal_core_paper_order_closeout.py\n"
+        "echo run_py scripts/not_actually_invoked.py\n",
+        encoding="utf-8",
+    )
+
+    assert audit.parse_runner_invoked_script_paths(runner) == {
+        "scripts/weather_brain_decision_board.py",
+        "scripts/thermal_core_paper_order_closeout.py",
+    }

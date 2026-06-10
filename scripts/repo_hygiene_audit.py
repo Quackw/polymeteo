@@ -26,6 +26,7 @@ OUTPUT_MD = REPORT_DIR / "repo_hygiene_audit.md"
 
 SCRIPT_CATALOG = ROOT / "docs" / "script-catalog.md"
 MODULE_STATUS = ROOT / "docs" / "module-status.md"
+RUNNER_SCRIPT = ROOT / "scripts" / "thermal_core_live_micro_runner.sh"
 
 OPERATIONAL_EXTENSIONS = {".py", ".sh", ".ps1", ".plist", ".service", ".timer"}
 GENERATED_PREFIXES = (
@@ -115,6 +116,13 @@ def parse_module_status_paths(path: Path = MODULE_STATUS) -> set[str]:
     return {item for item in parse_backtick_paths(path) if item.startswith("project_") and item.endswith(".py")}
 
 
+def parse_runner_invoked_script_paths(path: Path = RUNNER_SCRIPT) -> set[str]:
+    if not path.exists():
+        return set()
+    text = path.read_text(encoding="utf-8")
+    return {match.group(1).strip() for match in re.finditer(r"^\s*run_py\s+(scripts/[^\s\"']+)", text, re.MULTILINE)}
+
+
 def status_path(line: str) -> tuple[str, str]:
     status = line[:2]
     path = line[3:].strip()
@@ -178,7 +186,9 @@ def reports_analysis_inventory(root: Path = ROOT) -> dict[str, object]:
 def build_audit(*, root: Path = ROOT) -> dict[str, object]:
     tracked = git_ls_files(root=root)
     status_lines = git_status_short(root=root)
-    catalog_paths = parse_catalog_script_paths(root / "docs" / "script-catalog.md")
+    direct_catalog_paths = parse_catalog_script_paths(root / "docs" / "script-catalog.md")
+    runner_paths = parse_runner_invoked_script_paths(root / "scripts" / "thermal_core_live_micro_runner.sh")
+    catalog_paths = direct_catalog_paths | runner_paths
     module_status_paths = parse_module_status_paths(root / "docs" / "module-status.md")
 
     issues: list[AuditIssue] = []
@@ -246,6 +256,8 @@ def build_audit(*, root: Path = ROOT) -> dict[str, object]:
             "by_category": dict(sorted(by_category.items())),
             "by_severity": dict(sorted(by_severity.items())),
             "catalog_script_entries": len(catalog_paths),
+            "direct_catalog_script_entries": len(direct_catalog_paths),
+            "runner_invoked_script_entries": len(runner_paths),
             "module_status_entries": len(module_status_paths),
             "reports_analysis": reports_analysis_inventory(root),
             "next_action": "fix high severity items first; then expand script catalog coverage in small batches",

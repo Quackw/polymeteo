@@ -36,6 +36,13 @@ safe.
 | `scripts/deploy/` | deploy_helper | case-by-case | Must document host/service target. |
 | `scripts/boards/` | future_active_board_home | n/a | Do not move active boards here until runner/docs/tests support it. |
 
+## Runner-Managed Paths
+
+`scripts/thermal_core_live_micro_runner.sh` is the production runner manifest.
+Scripts invoked from it via `run_py scripts/...` inherit status
+`active_runner_stage` for Phase 1 cleanup. Do not relocate those paths until
+the runner line, docs, tests, and VPS service are migrated together.
+
 ## Migration Rules
 
 - If a script path appears in `scripts/thermal_core_live_micro_runner.sh`, keep
