@@ -46,6 +46,41 @@ safe.
 | `scripts/run_red_city_repair_batch.py` | repair_batch | ops/repair | no, operator only | no | Runs conservative red-city research refresh commands; no live permission changes. |
 | `scripts/run_thin_base_history_source_backfill.py` | repair_backfill_orchestrator | ops/repair | no, operator only | no | Orchestrates thin-base history/source evidence backfill; may perform network reads. |
 | `scripts/thermal_core_upper_no_early_backfill.py` | evidence_backfill | thermal-core/repair | yes | no | Backfills legacy upper-NO paper rows into separate evidence journal, not native executor history. |
+| `scripts/all_city_no_probe_scanner.py` | data_probe | quant-intel/research | no, operator only | no | Controlled all-city NO probe scanner; may fetch live market quotes and writes diagnostics only. |
+| `scripts/asian_history_scraper.py` | data_backfill | quant-memory/research | no, operator only | no | Slow resumable hourly-history backfill; decoupled from live bot. |
+| `scripts/export_operator_lessons.py` | data_export | ops/research | yes | no | Shadow-only export of operator lesson casebook to structured JSON. |
+| `scripts/fetch_ecmwf_ai_shadow_cache.py` | data_fetcher | weather-core/research | no, operator only | no | ECMWF AI shadow-cache fetcher; network/cache side effects only. |
+| `scripts/fetch_ltfm_iem_slow.py` | data_fetcher | quant-memory/research | no, operator only | no | Slow LTFM IEM raw fetcher; writes raw data/status files. |
+| `scripts/polymeteo_2_0_herbie_probe.py` | data_probe | weather-core/research | no, operator only | no | Shadow-only Herbie metadata/download probe. |
+| `scripts/probe_austin_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for KAUS; writes diagnostics/raw samples. |
+| `scripts/probe_busan_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for RKPK; writes diagnostics/raw samples. |
+| `scripts/probe_dallas_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for KDAL; writes diagnostics/raw samples. |
+| `scripts/probe_los_angeles_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for KLAX; writes diagnostics/raw samples. |
+| `scripts/probe_milan_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for LIMC; writes diagnostics/raw samples. |
+| `scripts/probe_nyc_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for KLGA; writes diagnostics/raw samples. |
+| `scripts/probe_seattle_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for KSEA; writes diagnostics/raw samples. |
+| `scripts/probe_shenzhen_wu_source_conflict.py` | source_probe | source-repair | yes | no | Local closeout evidence summary for Shenzhen WU source conflicts. |
+| `scripts/probe_shenzhen_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for ZGSZ; writes diagnostics/raw samples. |
+| `scripts/probe_taipei_cwa_46692_endpoint.py` | source_probe | source-repair | no, operator only | no | Read-only public CWA endpoint probe for Taipei source work. |
+| `scripts/probe_taipei_cwa_historyapi_connector.py` | source_probe | source-repair | no, operator only | no | Read-only CWA open-data connector probe for Taipei source work. |
+| `scripts/probe_thin_base_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | Evidence-only WU settlement probe for thin-base cities. |
+| `scripts/probe_wellington_wu_web_settlement.py` | settlement_probe | source-repair | no, operator only | no | WU-web settlement probe for NZWN; writes diagnostics/raw samples. |
+| `scripts/backtest_engine.py` | simulation_backtest | research | yes | no | Read-only historical replay backtest for physical Polymeteo risk filters. |
+| `scripts/fast_warm_repricing_backtest.py` | simulation_backtest | thermal-core/research | yes | no | Read-only fast-warm repricing/ladder replay. |
+| `scripts/polymeteo_2_0_historical_replay.py` | simulation_replay | weather-core/research | yes | no | Shadow-only historical city-day replay; no live signal changes. |
+| `scripts/polymeteo_2_0_micro_live_replay.py` | simulation_replay | weather-core/research | yes | no | Analytics-only replay of logged micro-live entries. |
+| `scripts/polymeteo_2_0_no_avoid_replay.py` | simulation_replay | weather-core/research | yes | no | Shadow replay for NO/avoid opportunities. |
+| `scripts/polymeteo_2_0_no_strategy_replay.py` | simulation_replay | weather-core/research | yes | no | Risk-unit replay for closed shadow NO candidates. |
+| `scripts/polymeteo_2_0_today_desk_replay.py` | simulation_replay | weather-core/research | yes | no | Append-only closeout/replay for Today Strategy Desk rows. |
+| `scripts/polymeteo_2_0_yes_lr_replay.py` | simulation_replay | weather-core/research | yes | no | Shadow-only YES ladder closeout/replay scoreboard. |
+| `scripts/polymeteo_backtest_post_analysis.py` | simulation_analysis | research | yes | no | Post-analysis for historical backtest outputs. |
+| `scripts/polymeteo_floor_policy_only_replay.py` | simulation_replay | research | yes | no | Floor-policy-only replay using calibration/backtest helpers. |
+| `scripts/polymeteo_temperature_calibration_backtest.py` | simulation_backtest | research | yes | no | Temperature calibration backtest. |
+| `scripts/polymeteo_temperature_shadow_replay.py` | simulation_replay | research | yes | no | Temperature shadow replay analysis. |
+| `scripts/polymeteo_temperature_targeted_backtest.py` | simulation_backtest | research | yes | no | Targeted temperature backtest. |
+| `scripts/thermal_core_historical_backtest.py` | simulation_backtest | thermal-core/research | yes | no | Read-only historical physics replay for thermal-core signal classes. |
+| `scripts/weather_brain_backtest_v0.py` | simulation_backtest | weather-brain/research | yes | no | Model-only weather-brain backtest against settled truth rows. |
+| `scripts/weather_core_paper_first_simulator.py` | simulation_paper | weather-core/research | yes | no | Paper-first helicopter watch simulator; no live/risk/order changes. |
 | `scripts/weather_brain_priority_truth_backfill.py` | wrapper | ops/repair | dry-run yes; execute manual only | no | Compatibility wrapper for canonical backfill path. |
 | `scripts/backfill/weather_brain_priority_truth_backfill.py` | repair_backfill | ops/repair | dry-run yes; execute manual only | no | Scoped IEM truth backfill for missed-opportunity diagnostics. |
 | `scripts/backfill/README.md` | governance | ops | n/a | no | Backfill safety rules. |
