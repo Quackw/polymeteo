@@ -134,7 +134,7 @@ from project_nightly_system_audit import (
     render_nightly_truth_divergence,
     write_nightly_cases_csv,
 )
-from project_fix_next_cities import (
+from legacy.project_fix_next_cities import (
     build_fix_next_city_rows,
     render_fix_next_cities_evidence,
     render_fix_next_city_actions,
