@@ -29,6 +29,7 @@ OUTPUT_MD = REPORT_DIR / "package_cleanup_review_plan.md"
 REVIEW_ACTIONS = {
     "review_for_split_or_catalog_owner",
     "review_large_module",
+    "review_experiment_archive_or_delete",
     "review_legacy_archive_or_delete",
     "verify_entrypoint_or_orphan_status",
 }
@@ -62,6 +63,8 @@ def priority_for(row: Mapping[str, object]) -> int:
         return 1
     if action == "review_legacy_archive_or_delete" or "legacy_archive_candidate_review" in flags:
         return 2
+    if action == "review_experiment_archive_or_delete" or "experiment_archive_candidate_review" in flags:
+        return 3
     if action == "verify_entrypoint_or_orphan_status":
         return 3
     if layer.startswith("legacy") or layer.startswith("experiment"):
@@ -79,6 +82,8 @@ def review_type_for(row: Mapping[str, object]) -> str:
         return "split_or_owner_review"
     if action == "review_legacy_archive_or_delete" or "legacy_archive_candidate_review" in flags:
         return "legacy_orphan_review"
+    if action == "review_experiment_archive_or_delete" or "experiment_archive_candidate_review" in flags:
+        return "experiment_orphan_review"
     if action == "verify_entrypoint_or_orphan_status":
         return "entrypoint_or_orphan_review"
     if layer.startswith("experiment"):
@@ -90,7 +95,7 @@ def review_type_for(row: Mapping[str, object]) -> str:
 
 def required_evidence_for(row: Mapping[str, object]) -> str:
     review_type = review_type_for(row)
-    if review_type in {"legacy_orphan_review", "entrypoint_or_orphan_review"}:
+    if review_type in {"legacy_orphan_review", "experiment_orphan_review", "entrypoint_or_orphan_review"}:
         return "rg import/text references; tests covering wrappers; confirm no runner/systemd/script catalog path"
     if review_type in {"legacy_bloat_review", "experiment_bloat_review"}:
         return "owner/use-case note; wrapper import tests; split/archive decision record"
@@ -101,6 +106,8 @@ def next_safe_step_for(row: Mapping[str, object]) -> str:
     review_type = review_type_for(row)
     if review_type == "legacy_orphan_review":
         return "perform reference audit; if still orphan, archive or delete in a separate batch with tests"
+    if review_type == "experiment_orphan_review":
+        return "perform reference audit; if still orphan, archive or delete from experiments in a separate batch with tests"
     if review_type == "entrypoint_or_orphan_review":
         return "confirm whether module is CLI/data entrypoint; otherwise mark archive candidate"
     if review_type in {"legacy_bloat_review", "experiment_bloat_review"}:

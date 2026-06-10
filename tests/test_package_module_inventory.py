@@ -62,6 +62,12 @@ def test_risk_flags_and_recommended_actions() -> None:
         loc=20,
         import_reference_count=0,
     )
+    experiment_orphan = inventory.risk_flags_for(
+        path="experiments/old_probe.py",
+        layer="experiment_implementation",
+        loc=20,
+        import_reference_count=0,
+    )
     parked = inventory.risk_flags_for(
         path="legacy/parked.py",
         layer="legacy_implementation",
@@ -87,6 +93,11 @@ def test_risk_flags_and_recommended_actions() -> None:
     assert inventory.recommended_action_for(large, "active_forecast") == "review_large_module"
     assert legacy_orphan == ["no_import_references", "legacy_archive_candidate_review"]
     assert inventory.recommended_action_for(legacy_orphan, "legacy_implementation") == "review_legacy_archive_or_delete"
+    assert experiment_orphan == ["no_import_references", "experiment_archive_candidate_review"]
+    assert (
+        inventory.recommended_action_for(experiment_orphan, "experiment_implementation")
+        == "review_experiment_archive_or_delete"
+    )
     assert parked == ["parked_module", "no_import_references"]
     assert inventory.recommended_action_for(parked, "legacy_implementation") == "keep_parked_module"
     assert package_marker == []
