@@ -67,3 +67,12 @@ def test_infer_uncataloged_script_status_is_planning_only() -> None:
     assert audit.infer_uncataloged_script_status("scripts/build_city_status_board.py") == "diagnostic_board_or_audit"
     assert audit.infer_uncataloged_script_status("scripts/history_scraper.py") == "data_collection_or_migration"
     assert audit.infer_uncataloged_script_status("scripts/mystery_tool.py") == "uncategorized_script"
+
+
+def test_pattern_catalog_status_covers_documented_bulk_rules() -> None:
+    assert audit.pattern_catalog_status("scripts/build_city_status_board.py") == "pattern_build_or_refresh_tool"
+    assert audit.pattern_catalog_status("scripts/refresh_city_history.py") == "pattern_build_or_refresh_tool"
+    assert audit.pattern_catalog_status("scripts/polymeteo_source_upgrade_package.py") == "pattern_build_or_refresh_tool"
+    assert audit.pattern_catalog_status("scripts/source_quality_audit.py") == "pattern_diagnostic_board_or_audit"
+    assert audit.pattern_catalog_status("scripts/city_repair_worklist.py") == "pattern_diagnostic_board_or_audit"
+    assert audit.pattern_catalog_status("scripts/mystery_tool.py") is None

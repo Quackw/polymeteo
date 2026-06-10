@@ -191,6 +191,23 @@ def infer_uncataloged_script_status(path: str) -> str:
     return "uncategorized_script"
 
 
+def pattern_catalog_status(path: str) -> str | None:
+    if not script_needs_catalog(path):
+        return None
+    stem = Path(path).stem
+    if path.startswith("scripts/build_") and path.endswith(".py"):
+        return "pattern_build_or_refresh_tool"
+    if path.startswith("scripts/refresh_") and path.endswith(".py"):
+        return "pattern_build_or_refresh_tool"
+    if path.startswith("scripts/") and path.endswith("_package.py"):
+        return "pattern_build_or_refresh_tool"
+    if path.startswith("scripts/") and path.endswith(".py") and (
+        "audit" in stem or "drilldown" in stem or "board" in stem or "worklist" in stem
+    ):
+        return "pattern_diagnostic_board_or_audit"
+    return None
+
+
 def reports_analysis_inventory(root: Path = ROOT) -> dict[str, object]:
     base = root / "reports" / "analysis"
     if not base.exists():
@@ -221,7 +238,9 @@ def build_audit(*, root: Path = ROOT) -> dict[str, object]:
     status_lines = git_status_short(root=root)
     direct_catalog_paths = parse_catalog_script_paths(root / "docs" / "script-catalog.md")
     runner_paths = parse_runner_invoked_script_paths(root / "scripts" / "thermal_core_live_micro_runner.sh")
-    catalog_paths = direct_catalog_paths | runner_paths
+    pattern_catalog = {path: pattern_catalog_status(path) for path in tracked}
+    pattern_catalog = {path: status for path, status in pattern_catalog.items() if status}
+    catalog_paths = direct_catalog_paths | runner_paths | set(pattern_catalog)
     module_status_paths = parse_module_status_paths(root / "docs" / "module-status.md")
 
     issues: list[AuditIssue] = []
@@ -296,6 +315,8 @@ def build_audit(*, root: Path = ROOT) -> dict[str, object]:
             "catalog_script_entries": len(catalog_paths),
             "direct_catalog_script_entries": len(direct_catalog_paths),
             "runner_invoked_script_entries": len(runner_paths),
+            "pattern_catalog_script_entries": len(pattern_catalog),
+            "pattern_catalog_by_status": dict(sorted(Counter(pattern_catalog.values()).items())),
             "module_status_entries": len(module_status_paths),
             "reports_analysis": reports_analysis_inventory(root),
             "next_action": "fix high severity items first; then expand script catalog coverage in small batches",
@@ -334,6 +355,8 @@ def write_outputs(payload: Mapping[str, object]) -> None:
         f"- Catalog script entries: `{summary_map.get('catalog_script_entries')}`",
         f"- Direct catalog script entries: `{summary_map.get('direct_catalog_script_entries')}`",
         f"- Runner-invoked script entries: `{summary_map.get('runner_invoked_script_entries')}`",
+        f"- Pattern catalog script entries: `{summary_map.get('pattern_catalog_script_entries')}`",
+        f"- Pattern catalog by status: `{summary_map.get('pattern_catalog_by_status')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
         "",
         "## Top Issues",

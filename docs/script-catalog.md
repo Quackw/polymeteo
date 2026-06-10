@@ -102,6 +102,20 @@ Scripts invoked from it via `run_py scripts/...` inherit status
 `active_runner_stage` for Phase 1 cleanup. Do not relocate those paths until
 the runner line, docs, tests, and VPS service are migrated together.
 
+## Pattern-Managed Paths
+
+These patterns are inventory classes, not deletion signals:
+
+- `scripts/build_*.py`, `scripts/refresh_*.py`, and
+  `scripts/*_package.py`: `pattern_build_or_refresh_tool`, safe to run only
+  case-by-case after reading the header and output paths.
+- `scripts/*audit*.py`, `scripts/*board*.py`, `scripts/*worklist*.py`,
+  `scripts/*drilldown*.py`: `pattern_diagnostic_board_or_audit`, safe to run
+  only case-by-case unless the script is directly cataloged or runner-managed.
+
+Direct catalog rows and runner-managed paths take precedence over pattern
+classification.
+
 ## Migration Rules
 
 - If a script path appears in `scripts/thermal_core_live_micro_runner.sh`, keep
