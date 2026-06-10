@@ -9,14 +9,17 @@ Paris Tmin artifacts and must not affect /par, Tmax truth, alert routing, or
 market execution.
 """
 
-import csv
-import json
 from datetime import date, datetime, time, timedelta, timezone
-from io import StringIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
+from legacy.paris_tmin_telegram.io_helpers import (
+    _load_csv_rows,
+    _load_recent_csv_rows,
+    _load_series_events,
+    _write_csv,
+)
 from legacy.paris_tmin_market.market_event import _yes_price_from_market
 from project_paris_tmin_market import normalize_tmin_market_label
 
@@ -279,27 +282,6 @@ def append_paris_tmin_card_request_log(
     _write_csv(path, rows)
 
 
-def _load_csv_rows(path: Path) -> List[Dict[str, str]]:
-    if not path.exists() or path.stat().st_size == 0:
-        return []
-    with path.open("r", encoding="utf-8", newline="") as handle:
-        return list(csv.DictReader(handle))
-
-
-def _load_series_events(path: Path) -> List[Dict[str, Any]]:
-    if not path.exists() or path.stat().st_size == 0:
-        return []
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    if isinstance(payload, list):
-        return [event for event in payload if isinstance(event, dict)]
-    if isinstance(payload, dict) and isinstance(payload.get("events"), list):
-        return [event for event in payload["events"] if isinstance(event, dict)]
-    return []
-
-
 def _row_by_date(rows: Sequence[Dict[str, Any]], market_date: str) -> Dict[str, Any]:
     for row in rows:
         if str(row.get("market_date") or "") == market_date:
@@ -426,30 +408,6 @@ def _latest_lfpb_observation(root: Path, now_utc: datetime) -> Dict[str, Any]:
                 if not best or obs["timestamp_utc_dt"] > best["timestamp_utc_dt"]:
                     best = obs
     return best
-
-
-def _load_recent_csv_rows(path: Path, *, tail_bytes: int = 2_000_000) -> List[Dict[str, str]]:
-    if not path.exists():
-        return []
-    with path.open("rb") as handle:
-        header_bytes = handle.readline()
-        if not header_bytes:
-            return []
-        header = header_bytes.decode("utf-8", errors="replace").strip()
-        handle.seek(0, 2)
-        size = handle.tell()
-        start = max(0, size - tail_bytes)
-        handle.seek(start)
-        tail = handle.read().decode("utf-8", errors="replace")
-    tail_lines = tail.splitlines()
-    if not tail_lines:
-        return []
-    # If the tail starts mid-row, discard the partial row. If it starts at the
-    # file beginning, discard the duplicate header instead.
-    tail_lines = tail_lines[1:]
-    if not tail_lines:
-        return []
-    return list(csv.DictReader(StringIO(header + "\n" + "\n".join(tail_lines))))
 
 
 def _parse_lfpb_observation_row(row: Dict[str, Any], *, now_utc: datetime) -> Dict[str, Any]:
@@ -926,20 +884,6 @@ def _safe_float(value: Any) -> Optional[float]:
         return float(text)
     except (TypeError, ValueError):
         return None
-
-
-def _write_csv(path: Path, rows: Sequence[Dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fieldnames: List[str] = []
-    for row in rows:
-        for key in row:
-            if key not in fieldnames:
-                fieldnames.append(key)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(row)
 
 
 __all__ = [

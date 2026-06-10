@@ -6,6 +6,8 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from legacy.paris_tmin_telegram import io_helpers as paris_tmin_telegram_io
+import legacy.project_paris_tmin_telegram as paris_tmin_telegram_impl
 from project_paris_tmin_telegram import (
     build_paris_tmin_telegram_card,
     determine_paris_tmin_card_context,
@@ -29,6 +31,23 @@ def test_parnight_before_sunset_returns_forecast_card() -> None:
         assert "Settlement: WU/LFPB" in card
         log_rows = list(csv.DictReader((root / "reports/analysis/paris_tmin_nightly_log.csv").open(encoding="utf-8")))
         assert log_rows[-1]["card_context"] == "forecast"
+
+
+def test_parnight_io_helpers_are_reexported_from_canonical_module(tmp_path: Path) -> None:
+    assert paris_tmin_telegram_impl._load_csv_rows is paris_tmin_telegram_io._load_csv_rows
+    assert paris_tmin_telegram_impl._load_recent_csv_rows is paris_tmin_telegram_io._load_recent_csv_rows
+    assert paris_tmin_telegram_impl._load_series_events is paris_tmin_telegram_io._load_series_events
+    assert paris_tmin_telegram_impl._write_csv is paris_tmin_telegram_io._write_csv
+
+    csv_path = tmp_path / "rows.csv"
+    paris_tmin_telegram_io._write_csv(csv_path, [{"b": 2, "a": 1}, {"c": 3}])
+    assert paris_tmin_telegram_io._load_csv_rows(csv_path) == [{"b": "2", "a": "1", "c": ""}, {"b": "", "a": "", "c": "3"}]
+    assert paris_tmin_telegram_io._load_recent_csv_rows(csv_path, tail_bytes=128) == [{"b": "2", "a": "1", "c": ""}, {"b": "", "a": "", "c": "3"}]
+
+    events_path = tmp_path / "events.json"
+    events_path.write_text('{"events": [{"eventDate": "2026-04-26"}, "bad"]}', encoding="utf-8")
+    assert paris_tmin_telegram_io._load_series_events(events_path) == [{"eventDate": "2026-04-26"}]
+    assert paris_tmin_telegram_io._load_series_events(tmp_path / "missing.json") == []
 
 
 def test_parnight_after_sunset_returns_in_progress_card() -> None:
