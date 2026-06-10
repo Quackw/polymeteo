@@ -50,6 +50,7 @@ class RelocationPlanRow:
     text_reference_count: int
     blockers: str
     wrapper_target: str
+    wrapper_target_exists: bool
     import_samples: str
     text_reference_samples: str
 
@@ -133,6 +134,12 @@ def wrapper_target(path: Path) -> str:
     return ""
 
 
+def wrapper_target_exists(root: Path, target: str) -> bool:
+    if not target:
+        return False
+    return (root / target).is_file()
+
+
 def next_action_for_summary(*, test_only: int, relocated_internal_only: int, production_blocked: int) -> str:
     if test_only:
         return "review test-only candidates first; migrate with wrappers and smoke tests only"
@@ -167,10 +174,15 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
             test_refs=int(import_buckets.get("test") or 0),
         )
         target = wrapper_target(root / module_path)
+        target_exists = wrapper_target_exists(root, target)
         if target:
             action = "wrapper_in_place_verify_and_keep"
             move_ready = False
-            blockers = "implementation_already_relocated_keep_compat_path"
+            blockers = (
+                "implementation_already_relocated_keep_compat_path"
+                if target_exists
+                else "broken_wrapper_target_missing"
+            )
         rows.append(
             RelocationPlanRow(
                 module_path=module_path,
@@ -187,6 +199,7 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
                 text_reference_count=len(text_matches),
                 blockers=blockers,
                 wrapper_target=target,
+                wrapper_target_exists=target_exists,
                 import_samples=", ".join(imports[:8]),
                 text_reference_samples=", ".join(text_matches[:8]),
             )
@@ -220,6 +233,9 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
             "production_blocked_rows": production_blocked_rows,
             "relocated_internal_only_rows": relocated_internal_only_rows,
             "relocated_wrapper_rows": sum(1 for row in rows if row.wrapper_target),
+            "broken_wrapper_target_rows": sum(
+                1 for row in rows if row.wrapper_target and not row.wrapper_target_exists
+            ),
             "test_only_candidate_rows": test_only_candidate_rows,
             "by_documented_status": dict(sorted(by_status.items())),
             "by_recommended_action": dict(sorted(by_action.items())),
@@ -231,6 +247,14 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
         },
         "rows": [asdict(row) for row in rows],
     }
+
+
+def exit_code_for(payload: Mapping[str, object], *, fail_on_broken_wrapper_targets: bool) -> int:
+    if not fail_on_broken_wrapper_targets:
+        return 0
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    return 1 if int(summary_map.get("broken_wrapper_target_rows") or 0) else 0
 
 
 def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
@@ -259,6 +283,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
                 "text_reference_count",
                 "blockers",
                 "wrapper_target",
+                "wrapper_target_exists",
                 "import_samples",
                 "text_reference_samples",
             ],
@@ -280,6 +305,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Production-blocked rows: `{summary_map.get('production_blocked_rows')}`",
         f"- Relocated-internal-only rows: `{summary_map.get('relocated_internal_only_rows')}`",
         f"- Relocated wrapper rows: `{summary_map.get('relocated_wrapper_rows')}`",
+        f"- Broken wrapper target rows: `{summary_map.get('broken_wrapper_target_rows')}`",
         f"- Test-only candidate rows: `{summary_map.get('test_only_candidate_rows')}`",
         f"- By documented status: `{summary_map.get('by_documented_status')}`",
         f"- By recommended action: `{summary_map.get('by_recommended_action')}`",
@@ -294,7 +320,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
             f"action={row.get('recommended_action')} prod={row.get('production_import_count')} "
             f"internal={row.get('relocated_internal_import_count')} "
             f"script={row.get('script_import_count')} test={row.get('test_import_count')} "
-            f"wrapper_target={row.get('wrapper_target')}"
+            f"wrapper_target={row.get('wrapper_target')} target_exists={row.get('wrapper_target_exists')}"
         )
     if not rows:
         lines.append("- No relocation candidates detected.")
@@ -304,6 +330,11 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-write", action="store_true", help="Print summary without writing plan outputs.")
+    parser.add_argument(
+        "--fail-on-broken-wrapper-targets",
+        action="store_true",
+        help="Return non-zero when a root compatibility wrapper points at a missing legacy/experiment target.",
+    )
     return parser.parse_args(argv)
 
 
@@ -317,9 +348,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "root_module_relocation_plan "
         f"planned_modules={summary['planned_modules']} "
         f"production_blocked_rows={summary['production_blocked_rows']} "
+        f"broken_wrapper_target_rows={summary['broken_wrapper_target_rows']} "
         f"test_only_candidate_rows={summary['test_only_candidate_rows']}"
     )
-    return 0
+    return exit_code_for(payload, fail_on_broken_wrapper_targets=args.fail_on_broken_wrapper_targets)
 
 
 if __name__ == "__main__":

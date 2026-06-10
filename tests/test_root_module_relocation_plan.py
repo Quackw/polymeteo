@@ -104,9 +104,31 @@ def test_build_relocation_plan_detects_existing_wrapper(tmp_path: Path) -> None:
 
     assert row["recommended_action"] == "wrapper_in_place_verify_and_keep"
     assert row["wrapper_target"] == "experiments/project_exp.py"
+    assert row["wrapper_target_exists"] is True
     assert row["blockers"] == "implementation_already_relocated_keep_compat_path"
     assert payload["summary"]["relocated_wrapper_rows"] == 1
+    assert payload["summary"]["broken_wrapper_target_rows"] == 0
     assert payload["summary"]["test_only_candidate_rows"] == 0
+
+
+def test_build_relocation_plan_flags_missing_wrapper_target(tmp_path: Path) -> None:
+    write(tmp_path / "docs" / "module-status.md", "| `project_exp.py` | experiment | moved |\n")
+    write(tmp_path / "project_exp.py", "from experiments.project_exp import *  # noqa\n")
+
+    payload = plan.build_relocation_plan(
+        tmp_path,
+        tracked_files=[
+            "docs/module-status.md",
+            "project_exp.py",
+        ],
+    )
+    row = payload["rows"][0]
+
+    assert row["recommended_action"] == "wrapper_in_place_verify_and_keep"
+    assert row["wrapper_target"] == "experiments/project_exp.py"
+    assert row["wrapper_target_exists"] is False
+    assert row["blockers"] == "broken_wrapper_target_missing"
+    assert payload["summary"]["broken_wrapper_target_rows"] == 1
 
 
 def test_build_relocation_plan_detects_package_import_wrapper(tmp_path: Path) -> None:
@@ -132,6 +154,7 @@ def test_build_relocation_plan_detects_package_import_wrapper(tmp_path: Path) ->
 
     assert row["recommended_action"] == "wrapper_in_place_verify_and_keep"
     assert row["wrapper_target"] == "legacy/project_exp.py"
+    assert row["wrapper_target_exists"] is True
     assert payload["summary"]["relocated_wrapper_rows"] == 1
     assert payload["summary"]["test_only_candidate_rows"] == 0
 
@@ -164,3 +187,12 @@ def test_next_action_for_summary_tracks_remaining_candidate_type() -> None:
         plan.next_action_for_summary(test_only=0, relocated_internal_only=0, production_blocked=0)
         == "no root relocation candidates remain"
     )
+
+
+def test_exit_code_can_fail_on_broken_wrapper_targets() -> None:
+    clean_payload = {"summary": {"broken_wrapper_target_rows": 0}}
+    dirty_payload = {"summary": {"broken_wrapper_target_rows": 1}}
+
+    assert plan.exit_code_for(dirty_payload, fail_on_broken_wrapper_targets=False) == 0
+    assert plan.exit_code_for(clean_payload, fail_on_broken_wrapper_targets=True) == 0
+    assert plan.exit_code_for(dirty_payload, fail_on_broken_wrapper_targets=True) == 1
