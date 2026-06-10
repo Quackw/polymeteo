@@ -145,3 +145,40 @@ def test_lane_exposure_keeps_preheat_as_timing_block_not_active_source_scope() -
     assert detail["source_alert_scope"] == "quality_repair_no_current_signal_exposure"
     assert detail["city_timing_blocks_active_exposure"] is True
     assert detail["paper_timing_labels_seen"] == ["preheat_wait"]
+
+
+def test_nowcast_repair_routes_coherent_observed_support_to_direct_replay() -> None:
+    detail = board.nowcast_repair_detail(
+        {
+            "fastest_source": "wu",
+            "freshest_age_min": 3,
+            "metar_age_min": 5,
+            "wu_metar_delta_c": 0.3,
+            "pws_metar_delta_c": 0.4,
+            "source_consistency_score": 0.92,
+            "pws_support_rate": 0.8,
+            "pws_metar_divergence_rate": 0.1,
+            "nearby_support_rate": 0.9,
+        }
+    )
+
+    assert detail["nowcast_repair_class"] == "direct_nowcast_vs_observed_replay"
+    assert detail["nowcast_repair_tags"] == ["coherent_observed_support"]
+    assert "coherent WU/METAR/PWS observed trace" in detail["next_nowcast_repair_step"]
+
+
+def test_nowcast_repair_requires_observed_refresh_for_stale_primary_support() -> None:
+    detail = board.nowcast_repair_detail(
+        {
+            "source_flags": ["stale_metar"],
+            "fastest_source": "metar",
+            "freshest_age_min": 35,
+            "metar_age_min": 35,
+            "wu_metar_delta_c": 2.4,
+            "source_consistency_score": 0.5,
+        }
+    )
+
+    assert detail["nowcast_repair_class"] == "repair_observed_support_before_nowcast_judgment"
+    assert "stale_observed_support" in detail["nowcast_repair_tags"]
+    assert "refresh observed support" in detail["next_nowcast_repair_step"]
