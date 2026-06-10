@@ -1,5 +1,7 @@
 import unittest
 
+from forecast import project_weather_nuance_pack
+from forecast import weather_nuance_factors
 from forecast.project_weather_nuance_pack import (
     calibrate_confidence_bucket,
     build_system_hardening_matrix,
@@ -15,6 +17,13 @@ from forecast.project_weather_nuance_pack import (
 
 
 class WeatherNuancePackTests(unittest.TestCase):
+    def test_weather_factor_helpers_are_reexported_from_canonical_module(self):
+        self.assertIs(project_weather_nuance_pack.city_profile_for, weather_nuance_factors.city_profile_for)
+        self.assertIs(project_weather_nuance_pack.classify_day_wind_role, weather_nuance_factors.classify_day_wind_role)
+        self.assertIs(project_weather_nuance_pack.classify_night_wind_role, weather_nuance_factors.classify_night_wind_role)
+        self.assertIs(project_weather_nuance_pack.classify_moisture_gate, weather_nuance_factors.classify_moisture_gate)
+        self.assertIs(project_weather_nuance_pack.dewpoint_deficit, weather_nuance_factors.dewpoint_deficit)
+
     def test_day_wind_strong_suppresses_tmax(self):
         result = classify_day_wind_role(wind_mps=8.8)
 
