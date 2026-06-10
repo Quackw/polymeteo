@@ -28,6 +28,8 @@ GOVERNANCE_FILES = {
     "manifest.csv",
     "current/.gitkeep",
     "archive/.gitkeep",
+    "metoffice_quota_assessment.md",
+    "source_repair_status_2026-04-28.md",
 }
 
 

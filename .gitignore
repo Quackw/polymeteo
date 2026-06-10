@@ -94,6 +94,8 @@ reports/*
 reports/analysis/*
 !reports/analysis/README.md
 !reports/analysis/manifest.csv
+!reports/analysis/metoffice_quota_assessment.md
+!reports/analysis/source_repair_status_2026-04-28.md
 !reports/analysis/current/
 reports/analysis/current/*
 !reports/analysis/current/.gitkeep

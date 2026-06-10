@@ -16,6 +16,9 @@ git.
 ## Layout
 
 - `manifest.csv`: lightweight inventory schema for tracked report governance.
+- `metoffice_quota_assessment.md` and `source_repair_status_2026-04-28.md`:
+  curated operator evidence retained in git; all other generated reports stay
+  ignored unless explicitly added to the manifest.
 - `current/`: future location for canonical latest pointers or curated latest outputs.
 - `archive/`: future staging area for old generated analysis files.
 
