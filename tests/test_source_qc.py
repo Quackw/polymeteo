@@ -1,6 +1,7 @@
 import unittest
 from datetime import datetime, timezone
 
+from evidence import project_source_qc, source_qc_reliability, source_qc_utils
 from forecast.project_confidence import compute_forecast_confidence
 from forecast.project_confidence import apply_source_quality_confidence_adjustment
 from evidence.project_source_qc import (
@@ -12,6 +13,13 @@ from evidence.project_source_qc import (
 
 
 class SourceQCTests(unittest.TestCase):
+    def test_source_qc_facade_reexports_canonical_helpers(self):
+        self.assertIs(project_source_qc._safe_float, source_qc_utils._safe_float)
+        self.assertIs(project_source_qc._parse_timestamp_to_age_minutes, source_qc_utils._parse_timestamp_to_age_minutes)
+        self.assertIs(project_source_qc._quality_grade, source_qc_utils._quality_grade)
+        self.assertIs(project_source_qc.update_verification_counters, source_qc_reliability.update_verification_counters)
+        self.assertIs(project_source_qc.build_source_reliability_profile, source_qc_reliability.build_source_reliability_profile)
+
     def test_build_source_qc_contract_flags_stale_and_divergent_inputs(self):
         contract = build_source_qc_contract(
             cycle_utc="2026-04-20T09:10:00+00:00",
