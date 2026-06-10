@@ -15,7 +15,7 @@ import sys
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_moscow_live_archive import LIVE_ARCHIVE_PATH, load_moscow_live_archive  # noqa: E402
+from legacy.project_moscow_live_archive import LIVE_ARCHIVE_PATH, load_moscow_live_archive  # noqa: E402
 
 
 STATUS_MD_PATH = Path("reports/analysis/moscow_live_archive_status.md")
