@@ -18,6 +18,7 @@ safe.
 | `scripts/reports_analysis_archive_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run reports/analysis archive planner; never moves or deletes files. |
 | `scripts/script_catalog_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only inventory of tracked scripts and catalog coverage. |
 | `scripts/package_module_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only package module bloat/reachability inventory. |
+| `scripts/package_cleanup_review_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run review plan for package bloat/orphan cleanup candidates. |
 | `scripts/weather_brain_decision_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_strategy_alignment_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_pre_flip_alert_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
