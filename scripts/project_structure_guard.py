@@ -9,6 +9,7 @@ keep the repo organized without breaking imports in the live bot.
 from __future__ import annotations
 
 import csv
+import json
 import subprocess
 from collections import Counter
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT_DIR = ROOT / "reports/analysis"
 REPORT_MD = REPORT_DIR / "project_structure_guard.md"
 REPORT_CSV = REPORT_DIR / "project_structure_guard.csv"
+REPORT_JSON = REPORT_DIR / "project_structure_guard.json"
 ROOT_PY_ALLOWLIST = ROOT / "config/root_python_allowlist.txt"
 
 # Refactoring of the root directory is frozen around the allowlisted legacy
@@ -176,6 +178,39 @@ def build_rows() -> tuple[list[FileRow], list[str]]:
     return rows, ignored
 
 
+def build_summary(rows: list[FileRow], *, generated_at_utc: str | None = None) -> dict[str, object]:
+    tracked_rows = [row for row in rows if row.tracked]
+    ignored_rows = [row for row in rows if not row.tracked]
+    root_tracked = [row for row in tracked_rows if row.root_level and row_exists(row)]
+    tracked_junk = [row for row in tracked_rows if is_tracked_junk(row.path)]
+    root_python = [row for row in root_tracked if row.path.endswith(".py")]
+    root_python_paths = sorted(row.path for row in root_python)
+    allowlist = _root_python_allowlist()
+    unexpected_root_python = [path for path in root_python_paths if path not in allowlist]
+    missing_allowlist_entries = sorted(path for path in allowlist if not (ROOT / path).exists())
+    layer_counts = Counter(row.layer for row in tracked_rows)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "root": str(ROOT),
+        "tracked_files": len(tracked_rows),
+        "ignored_entries": len(ignored_rows),
+        "root_level_tracked_files": len(root_tracked),
+        "root_python_files": len(root_python),
+        "root_python_allowlist_entries": len(allowlist),
+        "unexpected_root_python": unexpected_root_python,
+        "missing_allowlist_entries": missing_allowlist_entries,
+        "tracked_junk": [row.path for row in tracked_junk],
+        "by_tracked_layer": dict(sorted(layer_counts.items())),
+        "pass": not tracked_junk and not unexpected_root_python,
+        "next_action": (
+            "remove tracked junk candidates from git or classify unexpected root python"
+            if tracked_junk or unexpected_root_python
+            else "root structure guard passes; keep new root python reviewed through config/root_python_allowlist.txt"
+        ),
+    }
+
+
 def write_reports(rows: list[FileRow]) -> None:
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -199,6 +234,8 @@ def write_reports(rows: list[FileRow]) -> None:
     missing_allowlist_entries = sorted(path for path in allowlist if not (ROOT / path).exists())
     layer_counts = Counter(row.layer for row in tracked_rows)
     ignored_roots = [row for row in ignored_rows if row.root_level]
+    summary = build_summary(rows)
+    REPORT_JSON.write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     lines = [
         "# Project Structure Guard",
@@ -306,6 +343,7 @@ def main() -> int:
     print(f"missing_allowlist_entries={len(missing_allowlist_entries)}")
     print(f"report={REPORT_MD}")
     print(f"csv={REPORT_CSV}")
+    print(f"json={REPORT_JSON}")
     if tracked_junk:
         print("ERROR: tracked junk candidates are present")
         return 1

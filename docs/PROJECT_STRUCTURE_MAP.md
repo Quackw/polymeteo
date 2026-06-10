@@ -262,6 +262,7 @@ Expected guard outputs:
 
 - `reports/analysis/project_structure_guard.md`
 - `reports/analysis/project_structure_guard.csv`
+- `reports/analysis/project_structure_guard.json`
 
 ## Migration Discipline
 

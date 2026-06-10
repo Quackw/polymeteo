@@ -1,3 +1,4 @@
+import json
 import subprocess
 import unittest
 from pathlib import Path
@@ -81,6 +82,22 @@ class ProjectStructureGuardTests(unittest.TestCase):
             text=True,
             capture_output=True,
         )
+
+    def test_structure_guard_writes_machine_readable_summary(self):
+        subprocess.run(
+            ["python3", "scripts/project_structure_guard.py"],
+            cwd=BASE_DIR,
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        report = BASE_DIR / "reports" / "analysis" / "project_structure_guard.json"
+        payload = json.loads(report.read_text(encoding="utf-8"))
+
+        self.assertTrue(payload["pass"])
+        self.assertEqual([], payload["tracked_junk"])
+        self.assertEqual([], payload["unexpected_root_python"])
+        self.assertIn("by_tracked_layer", payload)
 
 
 if __name__ == "__main__":
