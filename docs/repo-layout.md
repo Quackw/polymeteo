@@ -55,6 +55,9 @@ or active import paths.
 - `ARCH_ROLE:` should explain why a parked, legacy, shadow, or support module
   exists. Cleanup tools may use it as audit context, not as permission to run
   or promote the module.
+- A module referenced by path from a runner, shell script, or runbook is still
+  operationally reachable even when Python import reachability is zero. Treat it
+  as an entrypoint until the runner/script reference is retired.
 
 ## Phase Rules
 

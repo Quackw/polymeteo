@@ -36,6 +36,19 @@ def test_import_reference_map_captures_common_import_forms(tmp_path: Path) -> No
     assert refs["market.project_market"] == {"consumer.py"}
 
 
+def test_path_reference_map_captures_string_entrypoints(tmp_path: Path) -> None:
+    write(tmp_path / "runner.py", "run_script('market/polymarket_scanner.py')\n")
+    write(tmp_path / "market" / "polymarket_scanner.py", "def main():\n    return 0\n")
+
+    refs = inventory.path_reference_map(
+        tmp_path,
+        ["runner.py", "market/polymarket_scanner.py"],
+        ["market/polymarket_scanner.py"],
+    )
+
+    assert refs["market/polymarket_scanner.py"] == {"runner.py"}
+
+
 def test_risk_flags_and_recommended_actions() -> None:
     large = inventory.risk_flags_for(
         path="forecast/big.py",
@@ -56,6 +69,13 @@ def test_risk_flags_and_recommended_actions() -> None:
         import_reference_count=0,
         arch_tag="parked",
     )
+    path_referenced = inventory.risk_flags_for(
+        path="market/tool.py",
+        layer="active_market",
+        loc=20,
+        import_reference_count=0,
+        path_reference_count=1,
+    )
 
     assert large == ["large_module"]
     assert inventory.recommended_action_for(large, "active_forecast") == "review_large_module"
@@ -63,6 +83,8 @@ def test_risk_flags_and_recommended_actions() -> None:
     assert inventory.recommended_action_for(legacy_orphan, "legacy_implementation") == "review_legacy_archive_or_delete"
     assert parked == ["parked_module", "no_import_references"]
     assert inventory.recommended_action_for(parked, "legacy_implementation") == "keep_parked_module"
+    assert path_referenced == ["path_referenced_entrypoint", "no_import_references"]
+    assert inventory.recommended_action_for(path_referenced, "active_market") == "keep_path_referenced_entrypoint"
 
 
 def test_build_inventory_summarizes_modules_and_references(tmp_path: Path) -> None:
@@ -72,7 +94,8 @@ def test_build_inventory_summarizes_modules_and_references(tmp_path: Path) -> No
         tmp_path / "legacy" / "parked.py",
         "# ARCH_TAG: parked\n# ARCH_ROLE: frozen compatibility surface.\nclass Parked:\n    pass\n",
     )
-    write(tmp_path / "consumer.py", "from forecast import used\n")
+    write(tmp_path / "market" / "scanner.py", "def main():\n    return 0\n")
+    write(tmp_path / "consumer.py", "from forecast import used\nrun_script('market/scanner.py')\n")
 
     payload = inventory.build_inventory(
         tmp_path,
@@ -80,15 +103,19 @@ def test_build_inventory_summarizes_modules_and_references(tmp_path: Path) -> No
             "forecast/used.py",
             "legacy/old.py",
             "legacy/parked.py",
+            "market/scanner.py",
             "consumer.py",
         ],
     )
     rows = {row["path"]: row for row in payload["rows"]}
 
-    assert payload["summary"]["modules"] == 3
+    assert payload["summary"]["modules"] == 4
     assert rows["forecast/used.py"]["import_reference_count"] == 1
     assert rows["forecast/used.py"]["recommended_action"] == "keep_active"
     assert rows["legacy/old.py"]["recommended_action"] == "review_legacy_archive_or_delete"
     assert rows["legacy/parked.py"]["arch_tag"] == "parked"
     assert rows["legacy/parked.py"]["arch_role"] == "frozen compatibility surface."
     assert rows["legacy/parked.py"]["recommended_action"] == "keep_parked_module"
+    assert rows["market/scanner.py"]["path_reference_count"] == 1
+    assert rows["market/scanner.py"]["direct_path_referrers"] == "consumer.py"
+    assert rows["market/scanner.py"]["recommended_action"] == "keep_path_referenced_entrypoint"

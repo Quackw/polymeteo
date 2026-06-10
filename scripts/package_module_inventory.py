@@ -58,6 +58,8 @@ class PackageModuleRow:
     classes: int
     import_reference_count: int
     direct_importers: str
+    path_reference_count: int
+    direct_path_referrers: str
     risk_flags: str
     recommended_action: str
 
@@ -133,6 +135,22 @@ def import_reference_map(root: Path, tracked_files: Sequence[str]) -> dict[str, 
     return references
 
 
+def path_reference_map(root: Path, tracked_files: Sequence[str], module_paths: Sequence[str]) -> dict[str, set[str]]:
+    references: dict[str, set[str]] = defaultdict(set)
+    candidates = [path for path in tracked_files if path.endswith((".py", ".sh", ".md", ".toml", ".yaml", ".yml"))]
+    for referrer in candidates:
+        try:
+            text = (root / referrer).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for module_path in module_paths:
+            if referrer == module_path:
+                continue
+            if module_path in text:
+                references[module_path].add(referrer)
+    return references
+
+
 def module_stats(path: Path) -> tuple[int, int, int, int, int, int]:
     text = path.read_text(encoding="utf-8", errors="ignore")
     lines = text.splitlines()
@@ -170,6 +188,7 @@ def risk_flags_for(
     layer: str,
     loc: int,
     import_reference_count: int,
+    path_reference_count: int = 0,
     arch_tag: str = "",
 ) -> list[str]:
     flags: list[str] = []
@@ -179,11 +198,23 @@ def risk_flags_for(
         flags.append("large_module")
     if arch_tag == "parked":
         flags.append("parked_module")
+    if path_reference_count > 0:
+        flags.append("path_referenced_entrypoint")
     if import_reference_count == 0 and not path.endswith("/__init__.py"):
         flags.append("no_import_references")
-    if layer.startswith("legacy") and import_reference_count == 0 and arch_tag != "parked":
+    if (
+        layer.startswith("legacy")
+        and import_reference_count == 0
+        and path_reference_count == 0
+        and arch_tag != "parked"
+    ):
         flags.append("legacy_archive_candidate_review")
-    if layer.startswith("experiment") and import_reference_count == 0 and arch_tag != "parked":
+    if (
+        layer.startswith("experiment")
+        and import_reference_count == 0
+        and path_reference_count == 0
+        and arch_tag != "parked"
+    ):
         flags.append("experiment_archive_candidate_review")
     return flags
 
@@ -199,6 +230,8 @@ def recommended_action_for(flags: Sequence[str], layer: str) -> str:
         return "review_experiment_archive_or_delete"
     if "parked_module" in flags:
         return "keep_parked_module"
+    if "path_referenced_entrypoint" in flags:
+        return "keep_path_referenced_entrypoint"
     if "no_import_references" in flags:
         return "verify_entrypoint_or_orphan_status"
     if layer.startswith("active"):
@@ -214,6 +247,7 @@ def build_inventory(
     tracked = list(tracked_files) if tracked_files is not None else git_ls_files(root=root)
     module_paths = tracked_package_modules(root, tracked_files=tracked)
     reference_map = import_reference_map(root, tracked)
+    path_refs = path_reference_map(root, tracked, module_paths)
     rows: list[PackageModuleRow] = []
     for path in module_paths:
         package = path.split("/", 1)[0]
@@ -222,11 +256,13 @@ def build_inventory(
         arch_tag, arch_role = architecture_metadata(root / path)
         loc, code, comments, blank, functions, classes = module_stats(root / path)
         direct_importers = sorted(reference_map.get(module, set()))
+        direct_path_referrers = sorted(path_refs.get(path, set()))
         flags = risk_flags_for(
             path=path,
             layer=layer,
             loc=loc,
             import_reference_count=len(direct_importers),
+            path_reference_count=len(direct_path_referrers),
             arch_tag=arch_tag,
         )
         rows.append(
@@ -245,6 +281,8 @@ def build_inventory(
                 classes=classes,
                 import_reference_count=len(direct_importers),
                 direct_importers=", ".join(direct_importers[:20]),
+                path_reference_count=len(direct_path_referrers),
+                direct_path_referrers=", ".join(direct_path_referrers[:20]),
                 risk_flags=", ".join(flags),
                 recommended_action=recommended_action_for(flags, layer),
             )
@@ -299,6 +337,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         "classes",
         "import_reference_count",
         "direct_importers",
+        "path_reference_count",
+        "direct_path_referrers",
         "risk_flags",
         "recommended_action",
     ]
