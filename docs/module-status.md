@@ -10,7 +10,7 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | `project_active_trading_watchlist.py` | active_helper | Operator/watchlist support; keep root path until callers are mapped. |
 | `project_ankara_manual_pilot_policy.py` | experiment | Compatibility wrapper; implementation moved to `experiments/project_ankara_manual_pilot_policy.py`. |
 | `project_ankara_pilot_log.py` | experiment | Compatibility wrapper; implementation moved to `experiments/project_ankara_pilot_log.py`. |
-| `project_ankara_recent_archive_repair.py` | legacy_referenced | Repair-oriented city file; move only with wrapper if still referenced. |
+| `project_ankara_recent_archive_repair.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_ankara_recent_archive_repair.py`. |
 | `project_ankara_settlement_refresh.py` | legacy_referenced | Settlement refresh helper; verify source users before relocation. |
 | `project_auto_paper_executor.py` | active_entrypoint | Paper executor entrypoint; do not move in Phase 1. |
 | `project_auto_trading_bot.py` | active_entrypoint | Bot entrypoint; do not move in Phase 1. |
@@ -27,14 +27,14 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | `project_micro_live_entries.py` | active_helper | Micro-live/paper-adjacent entry logic. |
 | `project_monitoring.py` | active_helper | Monitoring helper. |
 | `project_moscow_live_archive.py` | legacy_referenced | City-specific archive/live helper. |
-| `project_night_evidence_autopilot.py` | experiment | Night evidence automation; verify before promotion. |
+| `project_night_evidence_autopilot.py` | experiment | Compatibility wrapper; implementation moved to `experiments/project_night_evidence_autopilot.py`. |
 | `project_nightly_decision.py` | active_helper | Nightly decision support. |
 | `project_nightly_system_audit.py` | active_helper | Nightly audit support. |
 | `project_operator_console_product.py` | active_entrypoint | Operator console product surface. |
 | `project_operator_dashboard.py` | active_entrypoint | Dashboard surface. |
 | `project_operator_report.py` | active_entrypoint | Operator report surface. |
 | `project_parallel_consensus.py` | active_helper | Consensus helper. |
-| `project_paris_dual_readiness.py` | legacy_referenced | City/project-specific readiness helper. |
+| `project_paris_dual_readiness.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_dual_readiness.py`. |
 | `project_paris_tmin_evidence_refresh.py` | legacy_referenced | Paris Tmin evidence helper. |
 | `project_paris_tmin_forecast_calibration.py` | legacy_referenced | Paris Tmin calibration helper. |
 | `project_paris_tmin_market.py` | legacy_referenced | Paris Tmin market helper. |
