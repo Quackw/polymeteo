@@ -81,6 +81,7 @@ def test_build_inventory_summarizes_coverage(tmp_path: Path) -> None:
                 "| Script path | Status | Owner | Safe to run? | Invoked by cron/systemd? | Notes |",
                 "| --- | --- | --- | --- | --- | --- |",
                 "| `scripts/direct.py` | active_audit | ops | yes | no | Directly cataloged. |",
+                "| `scripts/deleted.py` | stale | ops | no | no | Should be reported. |",
             ]
         ),
     )
@@ -103,6 +104,9 @@ def test_build_inventory_summarizes_coverage(tmp_path: Path) -> None:
     )
 
     assert payload["summary"]["tracked_scripts"] == 5
+    assert payload["summary"]["direct_catalog_entries"] == 2
+    assert payload["summary"]["stale_direct_catalog_entries"] == 1
+    assert payload["stale_direct_catalog_paths"] == ["scripts/deleted.py"]
     assert payload["summary"]["by_coverage"] == {
         "direct_catalog": 1,
         "pattern_catalog": 1,
@@ -119,3 +123,12 @@ def test_exit_code_can_fail_on_uncataloged_scripts() -> None:
     assert inventory.exit_code_for(dirty_payload, fail_on_uncataloged=False) == 0
     assert inventory.exit_code_for(clean_payload, fail_on_uncataloged=True) == 0
     assert inventory.exit_code_for(dirty_payload, fail_on_uncataloged=True) == 1
+
+
+def test_exit_code_can_fail_on_stale_catalog_entries() -> None:
+    clean_payload = {"summary": {"uncataloged": 0, "stale_direct_catalog_entries": 0}}
+    dirty_payload = {"summary": {"uncataloged": 0, "stale_direct_catalog_entries": 1}}
+
+    assert inventory.exit_code_for(dirty_payload, fail_on_uncataloged=False, fail_on_stale_catalog=False) == 0
+    assert inventory.exit_code_for(clean_payload, fail_on_uncataloged=False, fail_on_stale_catalog=True) == 0
+    assert inventory.exit_code_for(dirty_payload, fail_on_uncataloged=False, fail_on_stale_catalog=True) == 1

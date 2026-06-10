@@ -77,6 +77,16 @@ def parse_direct_catalog_rows(path: Path) -> dict[str, dict[str, str]]:
     return rows
 
 
+def stale_direct_catalog_paths(
+    direct_catalog: Mapping[str, Mapping[str, str]],
+    tracked_files: Sequence[str],
+) -> list[str]:
+    """Return direct catalog entries that no longer point at tracked files."""
+
+    tracked = set(tracked_files)
+    return sorted(path for path in direct_catalog if path not in tracked)
+
+
 def classify_script(
     path: str,
     *,
@@ -132,11 +142,13 @@ def build_inventory(
     *,
     tracked_files: Sequence[str] | None = None,
 ) -> dict[str, object]:
+    tracked = list(tracked_files) if tracked_files is not None else hygiene.git_ls_files(root=root)
     direct_catalog = parse_direct_catalog_rows(root / "docs" / "script-catalog.md")
     runner_paths = hygiene.parse_runner_invoked_script_paths(root / "scripts" / "thermal_core_live_micro_runner.sh")
+    stale_catalog_paths = stale_direct_catalog_paths(direct_catalog, tracked)
     rows = [
         classify_script(path, direct_catalog=direct_catalog, runner_paths=runner_paths)
-        for path in tracked_script_paths(root, tracked_files=tracked_files)
+        for path in tracked_script_paths(root, tracked_files=tracked)
     ]
     by_coverage = Counter(row.coverage for row in rows)
     by_status = Counter(row.status for row in rows)
@@ -147,25 +159,39 @@ def build_inventory(
         "read_only": True,
         "summary": {
             "tracked_scripts": len(rows),
+            "direct_catalog_entries": len(direct_catalog),
+            "stale_direct_catalog_entries": len(stale_catalog_paths),
             "by_coverage": dict(sorted(by_coverage.items())),
             "by_status": dict(sorted(by_status.items())),
             "uncataloged": by_coverage.get("uncataloged", 0),
             "next_action": (
-                "catalog uncategorized scripts directly before relocation"
+                "remove or repair stale direct catalog rows"
+                if stale_catalog_paths
+                else "catalog uncategorized scripts directly before relocation"
                 if by_coverage.get("uncataloged", 0)
                 else "script catalog coverage complete through direct, runner, or pattern rules"
             ),
         },
         "rows": [asdict(row) for row in rows],
+        "stale_direct_catalog_paths": stale_catalog_paths,
     }
 
 
-def exit_code_for(payload: Mapping[str, object], *, fail_on_uncataloged: bool) -> int:
-    if not fail_on_uncataloged:
+def exit_code_for(
+    payload: Mapping[str, object],
+    *,
+    fail_on_uncataloged: bool,
+    fail_on_stale_catalog: bool = False,
+) -> int:
+    if not fail_on_uncataloged and not fail_on_stale_catalog:
         return 0
     summary = payload.get("summary")
     summary_map = summary if isinstance(summary, Mapping) else {}
-    return 1 if int(summary_map.get("uncataloged") or 0) else 0
+    if fail_on_uncataloged and int(summary_map.get("uncataloged") or 0):
+        return 1
+    if fail_on_stale_catalog and int(summary_map.get("stale_direct_catalog_entries") or 0):
+        return 1
+    return 0
 
 
 def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
@@ -191,6 +217,8 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Generated UTC: `{payload.get('generated_at_utc')}`",
         f"- Read only: `{payload.get('read_only')}`",
         f"- Tracked scripts: `{summary_map.get('tracked_scripts')}`",
+        f"- Direct catalog entries: `{summary_map.get('direct_catalog_entries')}`",
+        f"- Stale direct catalog entries: `{summary_map.get('stale_direct_catalog_entries')}`",
         f"- By coverage: `{summary_map.get('by_coverage')}`",
         f"- Uncategorized/uncataloged: `{summary_map.get('uncataloged')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
@@ -204,6 +232,14 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
             lines.append(f"- `{row.get('path')}` status=`{row.get('status')}`")
     else:
         lines.append("- None.")
+    stale_paths = payload.get("stale_direct_catalog_paths")
+    stale = stale_paths if isinstance(stale_paths, list) else []
+    lines.extend(["", "## Stale Direct Catalog Entries", ""])
+    if stale:
+        for path in stale[:200]:
+            lines.append(f"- `{path}`")
+    else:
+        lines.append("- None.")
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -214,6 +250,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--fail-on-uncataloged",
         action="store_true",
         help="Return non-zero when tracked scripts are not covered by direct, runner, or pattern catalog rules.",
+    )
+    parser.add_argument(
+        "--fail-on-stale-catalog",
+        action="store_true",
+        help="Return non-zero when docs/script-catalog.md has direct rows for paths not tracked by git.",
     )
     return parser.parse_args(argv)
 
@@ -228,9 +269,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "script_catalog_inventory "
         f"tracked_scripts={summary['tracked_scripts']} "
         f"by_coverage={summary['by_coverage']} "
-        f"uncataloged={summary['uncataloged']}"
+        f"uncataloged={summary['uncataloged']} "
+        f"stale_direct_catalog_entries={summary['stale_direct_catalog_entries']}"
     )
-    return exit_code_for(payload, fail_on_uncataloged=args.fail_on_uncataloged)
+    return exit_code_for(
+        payload,
+        fail_on_uncataloged=args.fail_on_uncataloged,
+        fail_on_stale_catalog=args.fail_on_stale_catalog,
+    )
 
 
 if __name__ == "__main__":
