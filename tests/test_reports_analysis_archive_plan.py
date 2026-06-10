@@ -101,6 +101,9 @@ def test_build_archive_plan_is_dry_run_and_summarizes_actions(tmp_path: Path) ->
     assert summary["review_required_rows"] == 1
     assert summary["consumer_referenced_rows"] == 0
     assert summary["unreferenced_rows"] == 2
+    assert summary["unreferenced_review_rows"] == 1
+    assert summary["referenced_review_rows"] == 0
+    assert summary["first_unreferenced_review_paths"] == ["review_report.json"]
     assert summary["by_inventory_action"] == {
         "archive_candidate": 1,
         "review_for_archive": 1,
@@ -126,6 +129,11 @@ def test_write_outputs_creates_plan_artifacts_without_source_mutation(tmp_path: 
             "planned_rows": 1,
             "move_ready_rows": 1,
             "review_required_rows": 0,
+            "consumer_referenced_rows": 0,
+            "unreferenced_rows": 1,
+            "unreferenced_review_rows": 0,
+            "referenced_review_rows": 0,
+            "first_unreferenced_review_paths": [],
             "planned_size_bytes": 10,
             "by_inventory_action": {"archive_candidate": 1},
             "next_action": "review",
@@ -152,7 +160,29 @@ def test_write_outputs_creates_plan_artifacts_without_source_mutation(tmp_path: 
 
     assert (tmp_path / "reports_analysis_archive_plan.json").exists()
     assert (tmp_path / "reports_analysis_archive_plan.csv").exists()
-    assert (tmp_path / "reports_analysis_archive_plan.md").exists()
+    md = (tmp_path / "reports_analysis_archive_plan.md")
+    assert md.exists()
+    assert "Unreferenced Review Candidates" in md.read_text(encoding="utf-8")
+
+
+def test_build_archive_plan_splits_referenced_and_unref_review_rows(tmp_path: Path) -> None:
+    now = datetime(2026, 6, 10, tzinfo=timezone.utc)
+    base = tmp_path / "reports" / "analysis"
+    write_file(base / "unref_review.md", "# review", mtime=now - timedelta(days=40))
+    write_file(base / "referenced_review.md", "# referenced", mtime=now - timedelta(days=40))
+    write_file(tmp_path / "docs" / "consumer.md", "See reports/analysis/referenced_review.md\n", mtime=now)
+
+    payload = archive_plan.build_archive_plan(tmp_path, now=now)
+    summary = payload["summary"]
+
+    assert summary["planned_rows"] == 2
+    assert summary["move_ready_rows"] == 0
+    assert summary["review_required_rows"] == 2
+    assert summary["consumer_referenced_rows"] == 1
+    assert summary["unreferenced_rows"] == 1
+    assert summary["unreferenced_review_rows"] == 1
+    assert summary["referenced_review_rows"] == 1
+    assert summary["first_unreferenced_review_paths"] == ["unref_review.md"]
 
 
 def test_exit_code_can_fail_on_move_ready_rows() -> None:

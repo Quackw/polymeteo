@@ -192,6 +192,12 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
     by_review_category = Counter(row.review_category for row in plan_rows)
     move_ready_rows = [row for row in plan_rows if row.move_ready]
     referenced_rows = [row for row in plan_rows if row.consumer_reference_count]
+    unreferenced_review_rows = [
+        row for row in plan_rows if not row.consumer_reference_count and not row.move_ready
+    ]
+    referenced_review_rows = [
+        row for row in plan_rows if row.consumer_reference_count and not row.move_ready
+    ]
     return {
         "schema_version": 1,
         "generated_at_utc": (now or utc_now()).replace(microsecond=0).isoformat(),
@@ -204,6 +210,15 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
             "review_required_rows": len(plan_rows) - len(move_ready_rows),
             "consumer_referenced_rows": len(referenced_rows),
             "unreferenced_rows": len(plan_rows) - len(referenced_rows),
+            "unreferenced_review_rows": len(unreferenced_review_rows),
+            "referenced_review_rows": len(referenced_review_rows),
+            "first_unreferenced_review_paths": [
+                row.source_path
+                for row in sorted(
+                    unreferenced_review_rows,
+                    key=lambda item: (-item.age_days, item.source_path),
+                )[:20]
+            ],
             "planned_size_bytes": sum(row.size_bytes for row in plan_rows),
             "move_ready_size_bytes": sum(row.size_bytes for row in move_ready_rows),
             "by_inventory_action": dict(sorted(by_action.items())),
@@ -265,6 +280,9 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Review-required rows: `{summary_map.get('review_required_rows')}`",
         f"- Consumer-referenced rows: `{summary_map.get('consumer_referenced_rows')}`",
         f"- Unreferenced rows: `{summary_map.get('unreferenced_rows')}`",
+        f"- Unreferenced review rows: `{summary_map.get('unreferenced_review_rows')}`",
+        f"- Referenced review rows: `{summary_map.get('referenced_review_rows')}`",
+        f"- First unreferenced review paths: `{summary_map.get('first_unreferenced_review_paths')}`",
         f"- Planned size bytes: `{summary_map.get('planned_size_bytes')}`",
         f"- By inventory action: `{summary_map.get('by_inventory_action')}`",
         f"- By archive risk: `{summary_map.get('by_archive_risk')}`",
@@ -283,6 +301,21 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
             )
     else:
         lines.append("- No planned archive moves.")
+    unreferenced_review_rows = [
+        row for row in rows if not row.get("consumer_reference_count") and not row.get("move_ready")
+    ]
+    lines.extend(["", "## Unreferenced Review Candidates", ""])
+    if unreferenced_review_rows:
+        for row in sorted(
+            unreferenced_review_rows,
+            key=lambda item: (-float(item.get("age_days") or 0), str(item.get("source_path") or "")),
+        )[:200]:
+            lines.append(
+                f"- `{row.get('source_path')}` age_days={row.get('age_days')} "
+                f"action={row.get('inventory_action')} reason={row.get('reason')}"
+            )
+    else:
+        lines.append("- None.")
     md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -309,7 +342,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"move_ready_rows={summary['move_ready_rows']} "
         f"review_required_rows={summary['review_required_rows']} "
         f"consumer_referenced_rows={summary['consumer_referenced_rows']} "
-        f"unreferenced_rows={summary['unreferenced_rows']}"
+        f"unreferenced_rows={summary['unreferenced_rows']} "
+        f"unreferenced_review_rows={summary['unreferenced_review_rows']} "
+        f"referenced_review_rows={summary['referenced_review_rows']}"
     )
     return exit_code_for(payload, fail_on_move_ready=args.fail_on_move_ready)
 
