@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from project_ankara_manual_pilot_policy import build_ankara_manual_pilot_policy, decide_policy_state, risk_rules
+from experiments.project_ankara_manual_pilot_policy import build_ankara_manual_pilot_policy, decide_policy_state, risk_rules
 
 
 def test_policy_allows_manual_pilot_only_when_evidence_clean() -> None:

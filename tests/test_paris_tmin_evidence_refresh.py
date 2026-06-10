@@ -5,7 +5,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from project_paris_tmin_evidence_refresh import (
+from legacy.project_paris_tmin_evidence_refresh import (
     fetch_missing_clob_histories,
     paris_tmin_slug,
     refresh_paris_tmin_evidence,

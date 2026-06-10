@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from project_paris_tmin_settlement_verification import (
+from legacy.project_paris_tmin_settlement_verification import (
     build_paris_tmin_settlement_rows,
     build_settlement_verdict,
 )

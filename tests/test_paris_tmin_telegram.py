@@ -10,7 +10,7 @@ from legacy.paris_tmin_telegram import io_helpers as paris_tmin_telegram_io
 from legacy.paris_tmin_telegram import market_display as paris_tmin_market_display
 from legacy.paris_tmin_telegram import time_context as paris_tmin_time_context
 import legacy.project_paris_tmin_telegram as paris_tmin_telegram_impl
-from project_paris_tmin_telegram import (
+from legacy.project_paris_tmin_telegram import (
     build_paris_tmin_telegram_card,
     determine_paris_tmin_card_context,
 )

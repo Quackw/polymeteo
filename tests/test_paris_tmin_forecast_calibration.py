@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from project_paris_tmin_forecast_calibration import (
+from legacy.project_paris_tmin_forecast_calibration import (
     build_calibration_matrix,
     build_forecast_tmin_by_market_date,
     choose_model,

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from project_ankara_recent_archive_repair import build_casebook
+from legacy.project_ankara_recent_archive_repair import build_casebook
 
 
 def test_casebook_records_only_missing_or_mismatched_rows(tmp_path: Path) -> None:

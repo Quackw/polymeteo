@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from project_moscow_live_archive import (
+from legacy.project_moscow_live_archive import (
     append_moscow_live_archive_row,
     build_moscow_live_archive_row,
     load_moscow_live_archive,

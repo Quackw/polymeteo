@@ -9,7 +9,7 @@ from legacy.paris_tmin_market import paths as paris_tmin_paths
 from legacy.paris_tmin_market import stats as paris_tmin_stats
 from legacy.paris_tmin_market import tmin_model as paris_tmin_model
 import legacy.project_paris_tmin_market as paris_tmin_impl
-from project_paris_tmin_market import (
+from legacy.project_paris_tmin_market import (
     AsosObservation,
     LFPB_RAW_PATH,
     MARKET_NIGHT_END_HOUR_UTC,

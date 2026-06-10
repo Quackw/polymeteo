@@ -4,7 +4,7 @@ import csv
 import json
 from pathlib import Path
 
-from project_ankara_pilot_log import initialize_ankara_pilot_log, summarize_log, validate_log_row
+from experiments.project_ankara_pilot_log import initialize_ankara_pilot_log, summarize_log, validate_log_row
 
 
 def test_initialize_creates_empty_log_and_gate_files(tmp_path: Path) -> None:

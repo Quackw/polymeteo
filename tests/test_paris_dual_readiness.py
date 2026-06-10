@@ -12,7 +12,7 @@ from legacy.paris_dual_readiness import readiness as paris_readiness
 from legacy.paris_dual_readiness import tmax_model as paris_tmax_model
 from legacy.paris_dual_readiness import tmax_settlement as paris_tmax_settlement
 from legacy.paris_dual_readiness import tmin_model as paris_tmin_model
-from project_paris_dual_readiness import (
+from legacy.project_paris_dual_readiness import (
     build_forecast_tmax_by_date,
     build_readiness_matrix,
     blackout_gaps,
@@ -63,7 +63,7 @@ from project_paris_dual_readiness import (
     write_text,
     yes_price_from_market,
 )
-from project_paris_tmin_market import AsosObservation
+from legacy.project_paris_tmin_market import AsosObservation
 
 
 def test_tmax_bucket_uses_market_edges_and_half_up_rounding() -> None:

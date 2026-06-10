@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_fix_next_cities import (
+from legacy.project_fix_next_cities import (
     build_fix_next_transition_diagnostic,
     render_fix_next_cities_evidence,
     render_fix_next_city_actions,

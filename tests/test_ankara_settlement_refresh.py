@@ -4,7 +4,7 @@ import csv
 import tempfile
 from pathlib import Path
 
-from project_ankara_settlement_refresh import (
+from legacy.project_ankara_settlement_refresh import (
     bucket_contains_value,
     build_ankara_settlement_rows,
     build_ltac_daily_tmax,

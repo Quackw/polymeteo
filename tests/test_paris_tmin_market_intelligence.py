@@ -4,7 +4,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from project_paris_tmin_market_intelligence import (
+from legacy.project_paris_tmin_market_intelligence import (
     build_paris_tmin_market_bias_profile,
     build_paris_tmin_market_odds_history,
     find_paris_tmin_edge_patterns,
