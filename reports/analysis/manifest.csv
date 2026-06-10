@@ -1,0 +1,3 @@
+filename,created_at,report_type,source_job,retained_until,retention_class,notes
+README.md,2026-06-10,governance,manual,keep,keep,Tracked policy for reports/analysis retention.
+manifest.csv,2026-06-10,governance,manual,keep,keep,Tracked manifest schema for generated analysis reports.

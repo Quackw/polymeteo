@@ -1,0 +1,53 @@
+# Repo Layout
+
+This document defines the safe home for project files. It is a governance map,
+not a migration mandate. Phase 1 cleanup must not rename production entrypoints
+or active import paths.
+
+## Active Code
+
+| Path | Purpose | Cleanup rule |
+| --- | --- | --- |
+| `/` root `project_*.py` | Legacy-active project modules and operator entrypoints | Classify first; do not move without wrapper and smoke tests |
+| `forecast/` | Weather, nowcast, TAF, probability, and model logic | Active package; normal code review only |
+| `core/` | Shared normalization, time, and lesson helpers | Active package; normal code review only |
+| `market/` | Polymarket clients, scanners, quote evidence | Active package; no broad relocation |
+| `gates/` | Runtime and threshold guardrails | Active safety layer; no relocation in Phase 1 |
+| `trading/` | Sizing/interface helpers | Active code, but not a permission to trade |
+| `scripts/weather_brain_*.py` | Active weather-brain boards and diagnostics | Keep old paths until runner/docs/tests are migrated |
+| `scripts/thermal_core_*.py` | Active thermal-core jobs and paper/live-adjacent boards | Keep old paths until runner/docs/tests are migrated |
+
+## Operational Scripts
+
+| Path | Purpose | Cleanup rule |
+| --- | --- | --- |
+| `scripts/backfill/` | Scoped repair/backfill tools | Preferred home for new backfills |
+| `scripts/repair/` | One-off repair tools | Use only with explicit operator intent |
+| `scripts/research/` | Experiments and diagnostics | Must not be wired into systemd/runner without promotion |
+| `scripts/deploy/` | Deploy/service helpers | Must document target host and service |
+| `scripts/boards/` | Future board home | Do not move active boards here until wrappers and runner references exist |
+
+## Generated and Runtime Data
+
+| Path | Purpose | Cleanup rule |
+| --- | --- | --- |
+| `reports/analysis/` | Generated JSON/CSV/MD boards | Mostly ignored; tracked README/manifest only |
+| `reports/analysis/current/` | Future canonical latest outputs | Empty scaffold for now |
+| `reports/analysis/archive/` | Future archived generated reports | Empty scaffold for now |
+| `data/` | Runtime state, journals, quote caches, source snapshots | Ignored; do not commit generated state |
+| `runtime/`, `logs/`, `runtime-passive/`, `logs-passive/` | Local/server runtime artifacts | Ignored; do not commit |
+| `backups/`, `archive/` | Historical recovery material | Ignored by default unless explicitly curated |
+
+## Documentation and Tests
+
+| Path | Purpose | Cleanup rule |
+| --- | --- | --- |
+| `docs/` | Operator policy, runbooks, architecture and migration plans | Keep tracked and reviewed |
+| `tests/` | Safety and behavior tests | Keep alongside old entrypoints until migration is complete |
+| `scripts/README.md` | Active script notes | Update when stable entrypoints change |
+
+## Phase Rules
+
+- Phase 1: docs, manifests, wrappers, and explicit ignore rules only.
+- Phase 2: relocate only confirmed one-off, generated, or non-production tools.
+- Phase 3: move active code only after dependency audit, wrappers, and smoke tests.

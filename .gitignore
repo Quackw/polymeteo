@@ -86,3 +86,22 @@ tmp_*.json
 *.jpg
 Новая папка/
 models/checkpoints/
+
+# Repo-governance files inside otherwise generated report output.
+!reports/
+reports/*
+!reports/analysis/
+reports/analysis/*
+!reports/analysis/README.md
+!reports/analysis/manifest.csv
+!reports/analysis/current/
+reports/analysis/current/*
+!reports/analysis/current/.gitkeep
+!reports/analysis/archive/
+reports/analysis/archive/*
+!reports/analysis/archive/.gitkeep
+
+# Future local runtime scratch root.
+passive/
+var/
+.cache/

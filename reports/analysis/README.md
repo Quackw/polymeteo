@@ -1,0 +1,24 @@
+# Reports Analysis
+
+`reports/analysis/` is the generated board/output surface for operator and
+diagnostic reports. Most files here are runtime artifacts and remain ignored by
+git.
+
+## Retention Classes
+
+| Class | Meaning | Default handling |
+| --- | --- | --- |
+| `keep` | Operator contract, schema, or canonical latest artifact | Keep in place |
+| `30d` | Short-lived diagnostics | Eligible for archive after 30 days |
+| `90d` | Audit/debug evidence | Eligible for archive after 90 days |
+| `archive` | Historical output no longer read by active jobs | Move under `reports/analysis/archive/` or `reports/archive/` |
+
+## Layout
+
+- `manifest.csv`: lightweight inventory schema for tracked report governance.
+- `current/`: future location for canonical latest pointers or curated latest outputs.
+- `archive/`: future staging area for old generated analysis files.
+
+Do not delete or move generated reports directly. First add them to the
+manifest, confirm no active consumer reads the old path, then archive with a
+dry-run plan.
