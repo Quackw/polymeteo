@@ -1,0 +1,38 @@
+from pathlib import Path
+
+from scripts import repo_hygiene_audit as audit
+
+
+def test_untracked_operational_detection_ignores_generated_outputs() -> None:
+    assert audit.is_untracked_operational("scripts/repair/fix_truth.py") is True
+    assert audit.is_untracked_operational("project_new_helper.py") is True
+    assert audit.is_untracked_operational("reports/analysis/generated.md") is False
+    assert audit.is_untracked_operational("data/state.json") is False
+
+
+def test_tracked_generated_reason_respects_governance_allowlist() -> None:
+    assert audit.tracked_generated_reason("reports/analysis/generated.json") == "tracked generated/runtime path"
+    assert audit.tracked_generated_reason("reports/analysis/README.md") is None
+    assert audit.tracked_generated_reason("foo/__pycache__/bar.pyc") == "tracked generated file suffix"
+
+
+def test_parse_catalog_and_module_status_paths(tmp_path: Path) -> None:
+    catalog = tmp_path / "script-catalog.md"
+    catalog.write_text(
+        "| Script path | Status |\n"
+        "| --- | --- |\n"
+        "| `scripts/repo_hygiene_audit.py` | active_audit |\n"
+        "| `docs/not-a-script.md` | docs |\n",
+        encoding="utf-8",
+    )
+    modules = tmp_path / "module-status.md"
+    modules.write_text(
+        "| Module | Status |\n"
+        "| --- | --- |\n"
+        "| `project_paths.py` | active_helper |\n"
+        "| `scripts/not-module.py` | active |\n",
+        encoding="utf-8",
+    )
+
+    assert audit.parse_catalog_script_paths(catalog) == {"scripts/repo_hygiene_audit.py"}
+    assert audit.parse_module_status_paths(modules) == {"project_paths.py"}

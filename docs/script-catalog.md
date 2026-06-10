@@ -9,6 +9,7 @@ safe.
 | `scripts/thermal_core_live_micro_runner.sh` | active_entrypoint | ops | yes, operator/server only | yes | Main VPS runner; do not relocate in Phase 1. |
 | `scripts/money_weather_brain_smoke.sh` | active_entrypoint | ops/test | yes | no | Canonical weather-brain smoke. |
 | `scripts/runner_safety_smoke.sh` | active_entrypoint | ops/test | yes | no | Telegram/runner safety smoke. |
+| `scripts/repo_hygiene_audit.py` | active_audit | ops/hygiene | yes | no | Read-only global repo hygiene audit. |
 | `scripts/weather_brain_decision_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_strategy_alignment_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_pre_flip_alert_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
