@@ -105,3 +105,12 @@ def test_write_outputs_creates_plan_artifacts_without_source_mutation(tmp_path: 
     assert (tmp_path / "reports_analysis_archive_plan.json").exists()
     assert (tmp_path / "reports_analysis_archive_plan.csv").exists()
     assert (tmp_path / "reports_analysis_archive_plan.md").exists()
+
+
+def test_exit_code_can_fail_on_move_ready_rows() -> None:
+    clean_payload = {"summary": {"move_ready_rows": 0}}
+    dirty_payload = {"summary": {"move_ready_rows": 1}}
+
+    assert archive_plan.exit_code_for(dirty_payload, fail_on_move_ready=False) == 0
+    assert archive_plan.exit_code_for(clean_payload, fail_on_move_ready=True) == 0
+    assert archive_plan.exit_code_for(dirty_payload, fail_on_move_ready=True) == 1

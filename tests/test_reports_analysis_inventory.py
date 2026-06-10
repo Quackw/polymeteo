@@ -50,3 +50,17 @@ def test_build_inventory_classifies_reports(tmp_path: Path) -> None:
     assert summary["by_recommended_action"]["keep_in_place"] == 2
     assert summary["by_recommended_action"]["archive_candidate"] == 1
     assert summary["by_recommended_action"]["retain_recent"] == 1
+    assert summary["governance_missing"] == [
+        "archive/.gitkeep",
+        "current/.gitkeep",
+        "manifest.csv",
+    ]
+
+
+def test_exit_code_can_fail_on_governance_gap() -> None:
+    clean_payload = {"summary": {"governance_missing": []}}
+    dirty_payload = {"summary": {"governance_missing": ["manifest.csv"]}}
+
+    assert inventory.exit_code_for(dirty_payload, fail_on_governance_gap=False) == 0
+    assert inventory.exit_code_for(clean_payload, fail_on_governance_gap=True) == 0
+    assert inventory.exit_code_for(dirty_payload, fail_on_governance_gap=True) == 1

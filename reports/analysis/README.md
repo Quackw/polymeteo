@@ -25,3 +25,8 @@ git.
 Do not delete or move generated reports directly. First add them to the
 manifest, confirm no active consumer reads the old path, then archive with a
 dry-run plan.
+
+`scripts/project_quality_gate.sh` runs the reports inventory and archive plan in
+guard mode. It fails if required governance files disappear or if the retention
+policy produces move-ready archive candidates that have not been handled in a
+separate controlled cleanup batch.

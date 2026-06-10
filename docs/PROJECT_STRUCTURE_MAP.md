@@ -14,8 +14,9 @@ ignored by Git. Durable paper takeaways stay in `docs/research/README.md`.
 
 Use `scripts/project_quality_gate.sh` as the reviewer-facing pre-push/deploy
 gate; it now runs root/local structure, repo hygiene, script catalog, and
-package cleanup guards before deploy smoke, with structure, repo hygiene, and
-package cleanup review configured to fail on detected issues.
+package/reports cleanup guards before deploy smoke, with structure, repo hygiene,
+package cleanup review, and reports retention governance configured to fail on
+detected issues.
 
 ## 2026-05-05 Safe Cleanup Note
 

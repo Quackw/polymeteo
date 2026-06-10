@@ -105,6 +105,14 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
     }
 
 
+def exit_code_for(payload: Mapping[str, object], *, fail_on_move_ready: bool) -> int:
+    if not fail_on_move_ready:
+        return 0
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    return 1 if int(summary_map.get("move_ready_rows") or 0) else 0
+
+
 def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     json_path = output_dir / OUTPUT_JSON.name
@@ -162,6 +170,11 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-write", action="store_true", help="Print summary without writing plan outputs.")
+    parser.add_argument(
+        "--fail-on-move-ready",
+        action="store_true",
+        help="Return non-zero when archive rows are ready to move by retention policy.",
+    )
     return parser.parse_args(argv)
 
 
@@ -177,7 +190,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"move_ready_rows={summary['move_ready_rows']} "
         f"review_required_rows={summary['review_required_rows']}"
     )
-    return 0
+    return exit_code_for(payload, fail_on_move_ready=args.fail_on_move_ready)
 
 
 if __name__ == "__main__":

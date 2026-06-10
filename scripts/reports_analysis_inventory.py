@@ -31,6 +31,12 @@ GOVERNANCE_FILES = {
     "metoffice_quota_assessment.md",
     "source_repair_status_2026-04-28.md",
 }
+REQUIRED_GOVERNANCE_FILES = {
+    "README.md",
+    "manifest.csv",
+    "current/.gitkeep",
+    "archive/.gitkeep",
+}
 
 
 @dataclass(frozen=True)
@@ -108,6 +114,8 @@ def iter_report_files(root: Path = ROOT, *, now: datetime | None = None) -> Iter
 
 def build_inventory(root: Path = ROOT, *, now: datetime | None = None) -> dict[str, object]:
     rows = list(iter_report_files(root, now=now))
+    present_paths = {row.path for row in rows}
+    missing_governance = sorted(REQUIRED_GOVERNANCE_FILES - present_paths)
     by_retention = Counter(row.retention_class for row in rows)
     by_action = Counter(row.recommended_action for row in rows)
     by_type = Counter(row.report_type for row in rows)
@@ -125,10 +133,19 @@ def build_inventory(root: Path = ROOT, *, now: datetime | None = None) -> dict[s
             "by_report_type": dict(sorted(by_type.items())),
             "by_extension": dict(sorted(by_extension.items())),
             "archive_candidates": int(by_action.get("archive_candidate") or 0),
+            "governance_missing": missing_governance,
             "next_action": "review archive candidates with a dry-run mover; do not delete directly",
         },
         "rows": [asdict(row) for row in rows],
     }
+
+
+def exit_code_for(payload: Mapping[str, object], *, fail_on_governance_gap: bool) -> int:
+    if not fail_on_governance_gap:
+        return 0
+    summary = payload.get("summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    return 1 if summary_map.get("governance_missing") else 0
 
 
 def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DIR) -> None:
@@ -168,6 +185,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Total size bytes: `{summary_map.get('total_size_bytes')}`",
         f"- By retention class: `{summary_map.get('by_retention_class')}`",
         f"- By recommended action: `{summary_map.get('by_recommended_action')}`",
+        f"- Governance missing: `{summary_map.get('governance_missing')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
         "",
         "## Archive Candidates",
@@ -185,6 +203,11 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-write", action="store_true", help="Print summary without writing inventory outputs.")
+    parser.add_argument(
+        "--fail-on-governance-gap",
+        action="store_true",
+        help="Return non-zero when required reports/analysis governance files are missing.",
+    )
     return parser.parse_args(argv)
 
 
@@ -198,9 +221,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "reports_analysis_inventory "
         f"files={summary['files']} "
         f"archive_candidates={summary['archive_candidates']} "
+        f"governance_missing={summary['governance_missing']} "
         f"by_retention_class={summary['by_retention_class']}"
     )
-    return 0
+    return exit_code_for(payload, fail_on_governance_gap=args.fail_on_governance_gap)
 
 
 if __name__ == "__main__":
