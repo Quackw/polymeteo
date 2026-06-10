@@ -158,6 +158,39 @@ def script_needs_catalog(path: str) -> bool:
     return Path(path).suffix in OPERATIONAL_EXTENSIONS
 
 
+def infer_uncataloged_script_status(path: str) -> str:
+    """Best-effort bucket for planning catalog cleanup.
+
+    This is not a deletion signal. It only helps choose small review batches.
+    """
+    p = Path(path)
+    name = p.name
+    stem = p.stem
+    if path.startswith("scripts/backfill/"):
+        return "repair_backfill"
+    if path.startswith("scripts/repair/"):
+        return "one_off_repair"
+    if path.startswith("scripts/research/"):
+        return "research"
+    if path.startswith("scripts/deploy/"):
+        return "deploy_helper"
+    if "runner" in stem or "watcher" in stem or stem.endswith("_bot") or stem.startswith("bot_"):
+        return "possible_entrypoint"
+    if "backfill" in stem or "repair" in stem or "unblock" in stem:
+        return "repair_tool"
+    if "audit" in stem or "drilldown" in stem or "board" in stem or "worklist" in stem:
+        return "diagnostic_board_or_audit"
+    if stem.startswith("build_") or stem.startswith("refresh_") or "package" in stem:
+        return "build_or_refresh_tool"
+    if "simulator" in stem or "backtest" in stem or "replay" in stem:
+        return "simulation_or_backtest"
+    if "scraper" in stem or "probe" in stem or "fetch" in stem or "importer" in stem or "export" in stem:
+        return "data_collection_or_migration"
+    if p.suffix == ".sh":
+        return "shell_helper"
+    return "uncategorized_script"
+
+
 def reports_analysis_inventory(root: Path = ROOT) -> dict[str, object]:
     base = root / "reports" / "analysis"
     if not base.exists():
@@ -220,13 +253,14 @@ def build_audit(*, root: Path = ROOT) -> dict[str, object]:
 
     for path in tracked:
         if script_needs_catalog(path) and path not in catalog_paths:
+            inferred_status = infer_uncataloged_script_status(path)
             issues.append(
                 AuditIssue(
                     category="script_catalog_gap",
                     path=path,
                     severity="low",
                     recommended_action="add catalog row or explicitly mark as generated/legacy",
-                    note="Tracked executable script lacks docs/script-catalog.md entry.",
+                    note=f"Tracked executable script lacks docs/script-catalog.md entry; inferred_status={inferred_status}.",
                 )
             )
 
@@ -244,6 +278,9 @@ def build_audit(*, root: Path = ROOT) -> dict[str, object]:
 
     by_category = Counter(issue.category for issue in issues)
     by_severity = Counter(issue.severity for issue in issues)
+    script_gap_by_inferred_status = Counter(
+        infer_uncataloged_script_status(issue.path) for issue in issues if issue.category == "script_catalog_gap"
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -255,6 +292,7 @@ def build_audit(*, root: Path = ROOT) -> dict[str, object]:
             "issues": len(issues),
             "by_category": dict(sorted(by_category.items())),
             "by_severity": dict(sorted(by_severity.items())),
+            "script_catalog_gap_by_inferred_status": dict(sorted(script_gap_by_inferred_status.items())),
             "catalog_script_entries": len(catalog_paths),
             "direct_catalog_script_entries": len(direct_catalog_paths),
             "runner_invoked_script_entries": len(runner_paths),
@@ -292,6 +330,10 @@ def write_outputs(payload: Mapping[str, object]) -> None:
         f"- Issues: `{summary_map.get('issues')}`",
         f"- By category: `{summary_map.get('by_category')}`",
         f"- By severity: `{summary_map.get('by_severity')}`",
+        f"- Script catalog gaps by inferred status: `{summary_map.get('script_catalog_gap_by_inferred_status')}`",
+        f"- Catalog script entries: `{summary_map.get('catalog_script_entries')}`",
+        f"- Direct catalog script entries: `{summary_map.get('direct_catalog_script_entries')}`",
+        f"- Runner-invoked script entries: `{summary_map.get('runner_invoked_script_entries')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
         "",
         "## Top Issues",

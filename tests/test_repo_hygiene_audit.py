@@ -58,3 +58,12 @@ def test_parse_runner_invoked_script_paths(tmp_path: Path) -> None:
         "scripts/weather_brain_decision_board.py",
         "scripts/thermal_core_paper_order_closeout.py",
     }
+
+
+def test_infer_uncataloged_script_status_is_planning_only() -> None:
+    assert audit.infer_uncataloged_script_status("scripts/backfill/fix_truth.py") == "repair_backfill"
+    assert audit.infer_uncataloged_script_status("scripts/deploy/sync_vps.sh") == "deploy_helper"
+    assert audit.infer_uncataloged_script_status("scripts/weather_brain_gap_repair_board.py") == "repair_tool"
+    assert audit.infer_uncataloged_script_status("scripts/build_city_status_board.py") == "diagnostic_board_or_audit"
+    assert audit.infer_uncataloged_script_status("scripts/history_scraper.py") == "data_collection_or_migration"
+    assert audit.infer_uncataloged_script_status("scripts/mystery_tool.py") == "uncategorized_script"
