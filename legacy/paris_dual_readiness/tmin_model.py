@@ -10,6 +10,7 @@ from project_paris_tmin_market import AsosObservation, build_tmin_archive
 
 from legacy.paris_dual_readiness.calendar import season_for_month
 from legacy.paris_dual_readiness.io_format import _safe_float, fmt, present_floats, top_counter
+from legacy.paris_dual_readiness.model_metrics import error_metrics
 
 
 def build_tmin_archive_extended(tmin_rows: Sequence[Dict[str, Any]], lfpg_observations: Sequence[AsosObservation]) -> List[Dict[str, Any]]:
@@ -71,3 +72,8 @@ def build_tmin_rcp_seasonal_stats(rows: Sequence[Dict[str, Any]]) -> List[Dict[s
             }
         )
     return output
+
+
+def tmin_model_metrics(rows: Sequence[Dict[str, Any]], model: str) -> Dict[str, Any]:
+    errors = present_floats(row.get(f"{model}_error_forecast_minus_actual") for row in rows)
+    return error_metrics(errors)

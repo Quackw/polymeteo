@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import legacy.project_paris_dual_readiness as paris_dual_impl
 from legacy.paris_dual_readiness import calendar as paris_calendar
 from legacy.paris_dual_readiness import io_format as paris_io
+from legacy.paris_dual_readiness import model_metrics as paris_model_metrics
 from legacy.paris_dual_readiness import paths as paris_paths
 from legacy.paris_dual_readiness import readiness as paris_readiness
 from legacy.paris_dual_readiness import tmin_model as paris_tmin_model
@@ -18,17 +19,22 @@ from project_paris_dual_readiness import (
     build_tmax_source_aware_model_calibration,
     build_tmax_daily_series,
     build_tmax_settlement_verification,
+    choose_best_model,
     classify_day_regime,
+    error_metrics,
     fmt,
     json_list,
     load_csv_rows,
     mean_present,
+    metric_line,
+    model_metrics,
     present_floats,
     present_local_hours,
     season_for_month,
     settlement_verified_count,
     temp_bucket_sort_key,
     tmax_bucket,
+    tmin_model_metrics,
     top_counter,
     write_csv,
     write_text,
@@ -216,11 +222,34 @@ def test_tmin_helpers_are_reexported_from_canonical_modules() -> None:
     assert build_tmin_archive_extended is paris_tmin_model.build_tmin_archive_extended
     assert build_tmin_monthly_stats is paris_tmin_model.build_tmin_monthly_stats
     assert build_tmin_rcp_seasonal_stats is paris_tmin_model.build_tmin_rcp_seasonal_stats
+    assert tmin_model_metrics is paris_tmin_model.tmin_model_metrics
 
     assert season_for_month(1) == "DJF"
     assert season_for_month(4) == "MAM"
     assert season_for_month(7) == "JJA"
     assert season_for_month(10) == "SON"
+
+
+def test_model_metrics_are_reexported_from_canonical_module() -> None:
+    assert error_metrics is paris_model_metrics.error_metrics
+    assert model_metrics is paris_model_metrics.model_metrics
+    assert choose_best_model is paris_model_metrics.choose_best_model
+    assert metric_line is paris_model_metrics.metric_line
+
+    metrics = error_metrics([-1.0, 0.5, 2.0])
+
+    assert metrics == {
+        "n": 3,
+        "mae": 1.167,
+        "bias": 0.5,
+        "rmse": 1.323,
+        "hit_rate_1c": 0.6667,
+        "hit_rate_05c": 0.3333,
+    }
+    assert model_metrics([{"error_gfs": "-1.0"}, {"error_gfs": "2.0"}], "gfs")["mae"] == 1.5
+    assert tmin_model_metrics([{"gfs_error_forecast_minus_actual": "-0.5"}], "gfs")["hit_rate_05c"] == 1.0
+    assert choose_best_model({"n": 2, "mae": 1.0}, {"n": 2, "mae": 1.2}) == "GFS_PRIMARY_SHADOW"
+    assert metric_line("GFS", metrics).startswith("| GFS | 3 | 1.167 |")
 
 
 def test_tmin_monthly_and_seasonal_stats_contract() -> None:

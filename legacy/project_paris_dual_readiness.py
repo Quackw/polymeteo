@@ -44,6 +44,12 @@ from legacy.paris_dual_readiness.io_format import (
     write_csv,
     write_text,
 )
+from legacy.paris_dual_readiness.model_metrics import (
+    choose_best_model,
+    error_metrics,
+    metric_line,
+    model_metrics,
+)
 from legacy.paris_dual_readiness.paths import (
     DAY_END_HOUR_UTC,
     DAY_START_HOUR_UTC,
@@ -90,6 +96,7 @@ from legacy.paris_dual_readiness.tmin_model import (
     build_tmin_archive_extended,
     build_tmin_monthly_stats,
     build_tmin_rcp_seasonal_stats,
+    tmin_model_metrics,
 )
 
 
@@ -1213,50 +1220,6 @@ def render_dual_readiness_passport(
         ]
     )
     return "\n".join(lines) + "\n"
-
-
-def model_metrics(rows: Sequence[Dict[str, Any]], model: str) -> Dict[str, Any]:
-    errors = present_floats(row.get(f"error_{model}") for row in rows)
-    return error_metrics(errors)
-
-
-def tmin_model_metrics(rows: Sequence[Dict[str, Any]], model: str) -> Dict[str, Any]:
-    errors = present_floats(row.get(f"{model}_error_forecast_minus_actual") for row in rows)
-    return error_metrics(errors)
-
-
-def error_metrics(errors: Sequence[float]) -> Dict[str, Any]:
-    if not errors:
-        return {"n": 0, "mae": "", "bias": "", "rmse": "", "hit_rate_1c": "", "hit_rate_05c": ""}
-    abs_errors = [abs(value) for value in errors]
-    return {
-        "n": len(errors),
-        "mae": round(mean(abs_errors), 3),
-        "bias": round(mean(errors), 3),
-        "rmse": round(math.sqrt(mean(value * value for value in errors)), 3),
-        "hit_rate_1c": round(sum(1 for value in errors if abs(value) <= 1) / len(errors), 4),
-        "hit_rate_05c": round(sum(1 for value in errors if abs(value) <= 0.5) / len(errors), 4),
-    }
-
-
-def choose_best_model(gfs: Dict[str, Any], ecmwf: Dict[str, Any]) -> str:
-    if not gfs.get("n") and not ecmwf.get("n"):
-        return "NO_MODEL"
-    if not ecmwf.get("n"):
-        return "GFS_ONLY_SHADOW"
-    if not gfs.get("n"):
-        return "ECMWF_ONLY_SHADOW"
-    gap = float(gfs.get("mae") or 0) - float(ecmwf.get("mae") or 0)
-    if abs(gap) <= 0.15:
-        return "WEIGHTED_CONSENSUS_SHADOW"
-    return "ECMWF_PRIMARY_SHADOW" if gap > 0 else "GFS_PRIMARY_SHADOW"
-
-
-def metric_line(label: str, metrics: Dict[str, Any]) -> str:
-    return (
-        f"| {label} | {metrics.get('n', 0)} | {metrics.get('mae', '')} | {metrics.get('bias', '')} | "
-        f"{metrics.get('rmse', '')} | {metrics.get('hit_rate_1c', '')} | {metrics.get('hit_rate_05c', '')} |"
-    )
 
 
 def monthly_coverage(hours: set[datetime]) -> List[Dict[str, Any]]:
