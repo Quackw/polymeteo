@@ -11,7 +11,7 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | `project_ankara_manual_pilot_policy.py` | experiment | Compatibility wrapper; implementation moved to `experiments/project_ankara_manual_pilot_policy.py`. |
 | `project_ankara_pilot_log.py` | experiment | Compatibility wrapper; implementation moved to `experiments/project_ankara_pilot_log.py`. |
 | `project_ankara_recent_archive_repair.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_ankara_recent_archive_repair.py`. |
-| `project_ankara_settlement_refresh.py` | legacy_referenced | Settlement refresh helper; verify source users before relocation. |
+| `project_ankara_settlement_refresh.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_ankara_settlement_refresh.py`. |
 | `project_auto_paper_executor.py` | active_entrypoint | Paper executor entrypoint; do not move in Phase 1. |
 | `project_auto_trading_bot.py` | active_entrypoint | Bot entrypoint; do not move in Phase 1. |
 | `project_backtest_operations.py` | active_helper | Backtest/operator support. |
@@ -35,7 +35,7 @@ the root until its imports, runner usage, and tests are checked. Status values:
 | `project_operator_report.py` | active_entrypoint | Operator report surface. |
 | `project_parallel_consensus.py` | active_helper | Consensus helper. |
 | `project_paris_dual_readiness.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_dual_readiness.py`. |
-| `project_paris_tmin_evidence_refresh.py` | legacy_referenced | Paris Tmin evidence helper. |
+| `project_paris_tmin_evidence_refresh.py` | legacy_referenced | Compatibility wrapper; implementation moved to `legacy/project_paris_tmin_evidence_refresh.py`. |
 | `project_paris_tmin_forecast_calibration.py` | legacy_referenced | Paris Tmin calibration helper. |
 | `project_paris_tmin_market.py` | legacy_referenced | Paris Tmin market helper. |
 | `project_paris_tmin_market_intelligence.py` | legacy_referenced | Paris Tmin market intelligence helper. |

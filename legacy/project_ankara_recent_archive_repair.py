@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import urlencode
 
-from project_ankara_settlement_refresh import (
+from legacy.project_ankara_settlement_refresh import (
     LTAC_RAW_PATH,
     LTAC_SUPPLEMENTAL_RAW_PATHS,
     build_ltac_daily_tmax,

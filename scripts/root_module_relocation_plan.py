@@ -44,6 +44,7 @@ class RelocationPlanRow:
     wrapper_required: bool
     move_ready: bool
     production_import_count: int
+    relocated_internal_import_count: int
     test_import_count: int
     script_import_count: int
     text_reference_count: int
@@ -62,6 +63,8 @@ def ref_bucket(relative_path: str) -> str:
         return "test"
     if relative_path.startswith("docs/") or relative_path.endswith(".md"):
         return "doc"
+    if relative_path.startswith(("legacy/", "experiments/")):
+        return "relocated_internal"
     if relative_path.startswith("scripts/"):
         return "script"
     return "production"
@@ -75,7 +78,14 @@ def proposed_home(status: str) -> str:
     return "root/"
 
 
-def recommended_action(status: str, *, production_refs: int, script_refs: int, test_refs: int) -> tuple[str, bool, str]:
+def recommended_action(
+    status: str,
+    *,
+    production_refs: int,
+    script_refs: int,
+    relocated_internal_refs: int,
+    test_refs: int,
+) -> tuple[str, bool, str]:
     if status not in RELOCATION_STATUSES:
         return ("keep_root_active_status", False, "active_or_unknown_status")
     if production_refs or script_refs:
@@ -83,6 +93,12 @@ def recommended_action(status: str, *, production_refs: int, script_refs: int, t
             "defer_dependency_migration_required",
             False,
             "production_or_script_import_refs_present",
+        )
+    if relocated_internal_refs:
+        return (
+            "wrapper_candidate_relocated_internal_refs",
+            False,
+            "relocated_internal_imports_require_wrapper_or_import_migration",
         )
     if test_refs:
         return (
@@ -108,6 +124,16 @@ def wrapper_target(path: Path) -> str:
     return match.group(1).replace(".", "/") + ".py" if match else ""
 
 
+def next_action_for_summary(*, test_only: int, relocated_internal_only: int, production_blocked: int) -> str:
+    if test_only:
+        return "review test-only candidates first; migrate with wrappers and smoke tests only"
+    if relocated_internal_only:
+        return "migrate relocated-internal import candidates with wrappers before root/script blockers"
+    if production_blocked:
+        return "use root_module_dependency_migration_plan for remaining root/script blockers"
+    return "no root relocation candidates remain"
+
+
 def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | None = None) -> dict[str, object]:
     tracked = list(tracked_files) if tracked_files is not None else usage_audit.git_ls_files(root=root)
     module_paths = usage_audit.tracked_root_project_modules(root, tracked_files=tracked)
@@ -128,6 +154,7 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
             status,
             production_refs=int(import_buckets.get("production") or 0),
             script_refs=int(import_buckets.get("script") or 0),
+            relocated_internal_refs=int(import_buckets.get("relocated_internal") or 0),
             test_refs=int(import_buckets.get("test") or 0),
         )
         target = wrapper_target(root / module_path)
@@ -145,6 +172,7 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
                 wrapper_required=True,
                 move_ready=move_ready,
                 production_import_count=int(import_buckets.get("production") or 0),
+                relocated_internal_import_count=int(import_buckets.get("relocated_internal") or 0),
                 test_import_count=int(import_buckets.get("test") or 0),
                 script_import_count=int(import_buckets.get("script") or 0),
                 text_reference_count=len(text_matches),
@@ -157,6 +185,20 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
 
     by_status = Counter(row.documented_status for row in rows)
     by_action = Counter(row.recommended_action for row in rows)
+    production_blocked_rows = sum(1 for row in rows if row.production_import_count or row.script_import_count)
+    relocated_internal_only_rows = sum(
+        1
+        for row in rows
+        if row.relocated_internal_import_count
+        and not row.production_import_count
+        and not row.script_import_count
+        and not row.wrapper_target
+    )
+    test_only_candidate_rows = sum(
+        1
+        for row in rows
+        if row.recommended_action == "wrapper_candidate_test_only_refs"
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
@@ -166,16 +208,17 @@ def build_relocation_plan(root: Path = ROOT, *, tracked_files: Sequence[str] | N
             "planned_modules": len(rows),
             "move_ready_rows": sum(1 for row in rows if row.move_ready),
             "wrapper_required_rows": sum(1 for row in rows if row.wrapper_required),
-            "production_blocked_rows": sum(1 for row in rows if row.production_import_count or row.script_import_count),
+            "production_blocked_rows": production_blocked_rows,
+            "relocated_internal_only_rows": relocated_internal_only_rows,
             "relocated_wrapper_rows": sum(1 for row in rows if row.wrapper_target),
-            "test_only_candidate_rows": sum(
-                1
-                for row in rows
-                if row.recommended_action == "wrapper_candidate_test_only_refs"
-            ),
+            "test_only_candidate_rows": test_only_candidate_rows,
             "by_documented_status": dict(sorted(by_status.items())),
             "by_recommended_action": dict(sorted(by_action.items())),
-            "next_action": "review test-only candidates first; migrate with wrappers and smoke tests only",
+            "next_action": next_action_for_summary(
+                test_only=test_only_candidate_rows,
+                relocated_internal_only=relocated_internal_only_rows,
+                production_blocked=production_blocked_rows,
+            ),
         },
         "rows": [asdict(row) for row in rows],
     }
@@ -201,6 +244,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
                 "wrapper_required",
                 "move_ready",
                 "production_import_count",
+                "relocated_internal_import_count",
                 "test_import_count",
                 "script_import_count",
                 "text_reference_count",
@@ -225,6 +269,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Move-ready rows: `{summary_map.get('move_ready_rows')}`",
         f"- Wrapper-required rows: `{summary_map.get('wrapper_required_rows')}`",
         f"- Production-blocked rows: `{summary_map.get('production_blocked_rows')}`",
+        f"- Relocated-internal-only rows: `{summary_map.get('relocated_internal_only_rows')}`",
         f"- Relocated wrapper rows: `{summary_map.get('relocated_wrapper_rows')}`",
         f"- Test-only candidate rows: `{summary_map.get('test_only_candidate_rows')}`",
         f"- By documented status: `{summary_map.get('by_documented_status')}`",
@@ -238,6 +283,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         lines.append(
             f"- `{row.get('module_path')}` -> `{row.get('proposed_home')}` "
             f"action={row.get('recommended_action')} prod={row.get('production_import_count')} "
+            f"internal={row.get('relocated_internal_import_count')} "
             f"script={row.get('script_import_count')} test={row.get('test_import_count')} "
             f"wrapper_target={row.get('wrapper_target')}"
         )
