@@ -47,6 +47,10 @@ from scripts.weather_brain_source_replay_detail import (  # noqa: E402,F401
     replay_evidence_detail,
     replay_operator_detail,
 )
+from scripts.weather_brain_source_policy_context import (  # noqa: E402,F401
+    policy_artifact_detail,
+    settlement_status_for_icao,
+)
 from scripts.weather_brain_source_resolution import resolution_detail  # noqa: E402
 from scripts.weather_brain_source_root_cause import root_cause  # noqa: E402
 from scripts.weather_brain_source_split_durability import observed_source_split_durable_detail  # noqa: E402
@@ -141,15 +145,6 @@ def safe_float(value: Any, default: float | None = None) -> float | None:
     except (TypeError, ValueError):
         return default
     return parsed if math.isfinite(parsed) else default
-
-
-def listify(value: Any) -> list[str]:
-    if isinstance(value, list):
-        return [str(item) for item in value if str(item)]
-    text = str(value or "").strip()
-    if not text:
-        return []
-    return [part.strip() for part in text.replace(";", "|").split("|") if part.strip()]
 
 
 def observed_temp_from_key(value: Any) -> float | None:
@@ -384,47 +379,6 @@ def add_source_split_backfill_samples(
                         if not pending_icaos:
                             return added
     return added
-
-
-def policy_artifact_detail(
-    *,
-    icao: str,
-    positioning_icaos: set[str],
-    city_status_icaos: set[str],
-    readiness_rows: list[Mapping[str, Any]],
-    maturity_icaos: set[str],
-) -> dict[str, Any]:
-    gaps: list[str] = []
-    if icao not in positioning_icaos:
-        gaps.append("current_positioning_matrix")
-    if icao not in city_status_icaos:
-        gaps.append("city_status_matrix")
-    if not readiness_rows:
-        gaps.append("confidence_activation_readiness")
-    if icao not in maturity_icaos:
-        gaps.append("city_promotion_or_maturity")
-    return {
-        "policy_artifact_state": "policy_artifacts_complete" if not gaps else "policy_artifact_gap",
-        "policy_artifact_gaps": gaps,
-    }
-
-
-def settlement_status_for_icao(settlement_payload: Mapping[str, Any], icao: str) -> tuple[str, list[str]]:
-    relevant = [row for row in rows(settlement_payload) if str(row.get("icao") or "").upper() == icao]
-    if not relevant:
-        return "missing_settlement_audit", []
-    statuses = Counter(str(row.get("source_match_status") or "unknown") for row in relevant)
-    issues = sorted({issue for row in relevant for issue in listify(row.get("issues"))})
-    if statuses.get("mismatch"):
-        return "settlement_mismatch", issues
-    if statuses.get("event_missing"):
-        return "settlement_event_missing", issues
-    if statuses.get("needs_manual_review"):
-        return "settlement_needs_review", issues
-    if statuses.get("match") == len(relevant):
-        return "settlement_match", issues
-    return "settlement_mixed", issues
-
 
 
 def build_payload(

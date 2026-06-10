@@ -382,3 +382,53 @@ def test_preview_policy_detail_routes_missing_policy_coverage() -> None:
 
     assert detail["preview_policy_class"] == "policy_coverage_missing"
     assert "restore policy/maturity coverage" in detail["next_preview_policy_step"]
+
+
+def test_policy_artifact_detail_reports_exact_missing_artifact_gaps() -> None:
+    detail = board.policy_artifact_detail(
+        icao="KBKF",
+        positioning_icaos={"KSEA"},
+        city_status_icaos={"KBKF"},
+        readiness_rows=[],
+        maturity_icaos=set(),
+    )
+
+    assert detail == {
+        "policy_artifact_state": "policy_artifact_gap",
+        "policy_artifact_gaps": [
+            "current_positioning_matrix",
+            "confidence_activation_readiness",
+            "city_promotion_or_maturity",
+        ],
+    }
+
+
+def test_settlement_status_for_icao_prioritizes_hardest_settlement_state() -> None:
+    status, issues = board.settlement_status_for_icao(
+        {
+            "rows": [
+                {"icao": "KBKF", "source_match_status": "match", "issues": "ok"},
+                {"icao": "KBKF", "source_match_status": "mismatch", "issues": "source_a; source_b"},
+                {"icao": "KSEA", "source_match_status": "event_missing", "issues": ["other"]},
+            ]
+        },
+        "KBKF",
+    )
+
+    assert status == "settlement_mismatch"
+    assert issues == ["ok", "source_a", "source_b"]
+
+
+def test_settlement_status_for_icao_marks_all_matches_clean() -> None:
+    status, issues = board.settlement_status_for_icao(
+        {
+            "rows": [
+                {"icao": "KBKF", "source_match_status": "match", "issues": ""},
+                {"icao": "KBKF", "source_match_status": "match", "issues": []},
+            ]
+        },
+        "KBKF",
+    )
+
+    assert status == "settlement_match"
+    assert issues == []
