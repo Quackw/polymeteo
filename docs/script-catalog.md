@@ -163,6 +163,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_current_flow_block.py` | policy_helper | weather-brain | yes, library/helper | no | Pure current-flow block classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_hard_source_diagnostic.py` | policy_helper | weather-brain | yes, library/helper | no | Pure hard-source diagnostic classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_nowcast_repair.py` | policy_helper | weather-brain | yes, library/helper | no | Pure nowcast repair classifier used by source reliability drilldown; no file/runtime side effects. |
+| `scripts/weather_brain_source_context_repairs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source context repair-detail classifiers used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_lane_exposure.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source lane-exposure classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_replay_priority.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source replay queue and priority helper used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_source_resolution.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source resolution classifier used by source reliability drilldown; no file/runtime side effects. |

@@ -340,3 +340,45 @@ def test_source_repair_priority_item_preserves_operator_priority_and_policy() ->
     assert item["icao"] == "KBKF"
     assert item["tg_policy"] == "keep_suppressed_until_full_strict_gate_clean"
     assert item["next_action"] == "keep suppressed"
+
+
+def test_post_peak_closeout_repair_detail_keeps_clean_observed_closeout_as_wait() -> None:
+    detail = board.post_peak_closeout_repair_detail(
+        {
+            "observed_source_exact_match_sources": ["wu"],
+            "observed_source_split_tags": ["wu_matches_daymax"],
+            "freshest_age_min": 5,
+            "day_state": "peak_locked",
+        }
+    )
+
+    assert detail["post_peak_closeout_repair_class"] == "clean_observed_closeout_wait"
+    assert "observed_sources_match_closeout_bucket" in detail["post_peak_closeout_repair_tags"]
+    assert "no source repair" in detail["next_post_peak_closeout_repair_step"]
+
+
+def test_taf_conflict_repair_detail_deweights_stale_primary_when_backup_is_fresh() -> None:
+    detail = board.taf_conflict_repair_detail(
+        {
+            "source_flags": ["taf_conflict"],
+            "actual_bucket": 78,
+            "metar_age_min": 31,
+            "freshest_age_min": 4,
+        }
+    )
+
+    assert detail["taf_conflict_repair_class"] == "taf_reconcile_with_stale_primary_deweighted"
+    assert "primary_metar_stale" in detail["taf_conflict_repair_tags"]
+    assert "fresh WU/PWS support" in detail["next_taf_conflict_repair_step"]
+
+
+def test_preview_policy_detail_routes_missing_policy_coverage() -> None:
+    detail = board.preview_policy_detail(
+        {
+            "preview_blocking_reason": "nightly policy rows are missing",
+            "preview_blocking_gates": "policy_missing",
+        }
+    )
+
+    assert detail["preview_policy_class"] == "policy_coverage_missing"
+    assert "restore policy/maturity coverage" in detail["next_preview_policy_step"]
