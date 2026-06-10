@@ -3,11 +3,16 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import legacy.project_paris_dual_readiness as paris_dual_impl
+from legacy.paris_dual_readiness import calendar as paris_calendar
 from legacy.paris_dual_readiness import io_format as paris_io
 from legacy.paris_dual_readiness import paths as paris_paths
 from legacy.paris_dual_readiness import readiness as paris_readiness
+from legacy.paris_dual_readiness import tmin_model as paris_tmin_model
 from project_paris_dual_readiness import (
     build_readiness_matrix,
+    build_tmin_archive_extended,
+    build_tmin_monthly_stats,
+    build_tmin_rcp_seasonal_stats,
     build_tmax_settlement_router,
     build_tmax_source_aligned_daily_series,
     build_tmax_source_aware_model_calibration,
@@ -20,6 +25,7 @@ from project_paris_dual_readiness import (
     mean_present,
     present_floats,
     present_local_hours,
+    season_for_month,
     settlement_verified_count,
     temp_bucket_sort_key,
     tmax_bucket,
@@ -203,6 +209,46 @@ def test_path_constants_are_reexported_from_canonical_paths_module() -> None:
     assert paris_dual_impl.PARIS_DUAL_READINESS_PASSPORT_PATH is paris_paths.PARIS_DUAL_READINESS_PASSPORT_PATH
     assert paris_dual_impl.MODEL_FIELDS is paris_paths.MODEL_FIELDS
     assert paris_dual_impl.DAY_START_HOUR_UTC == 6
+
+
+def test_tmin_helpers_are_reexported_from_canonical_modules() -> None:
+    assert season_for_month is paris_calendar.season_for_month
+    assert build_tmin_archive_extended is paris_tmin_model.build_tmin_archive_extended
+    assert build_tmin_monthly_stats is paris_tmin_model.build_tmin_monthly_stats
+    assert build_tmin_rcp_seasonal_stats is paris_tmin_model.build_tmin_rcp_seasonal_stats
+
+    assert season_for_month(1) == "DJF"
+    assert season_for_month(4) == "MAM"
+    assert season_for_month(7) == "JJA"
+    assert season_for_month(10) == "SON"
+
+
+def test_tmin_monthly_and_seasonal_stats_contract() -> None:
+    rows = [
+        {"market_date": "2026-01-02", "night_type": "clear", "tmin_c": "1.0", "rcp_c": "12.0"},
+        {"market_date": "2026-01-03", "night_type": "clear", "tmin_c": "3.0", "rcp_c": "16.0"},
+        {"market_date": "2026-04-01", "night_type": "cloud-unknown", "tmin_c": "5.0", "rcp_c": "8.0"},
+    ]
+
+    monthly = build_tmin_monthly_stats(rows)
+    seasonal = build_tmin_rcp_seasonal_stats(rows)
+
+    assert monthly[0] == {
+        "month": "01",
+        "night_type": "clear",
+        "night_count": 2,
+        "avg_tmin": "2.00",
+        "avg_rcp": "14.00",
+        "complex_or_unknown_flag": "no",
+    }
+    assert monthly[1]["month"] == "04"
+    assert monthly[1]["complex_or_unknown_flag"] == "yes"
+    assert seasonal[0]["season"] == "DJF"
+    assert seasonal[0]["avg_rcp"] == "14.00"
+    assert seasonal[0]["std_rcp"] == "2.00"
+    assert seasonal[0]["extreme_rcp_gt14_count"] == 1
+    assert seasonal[0]["extreme_months"] == "01:1"
+    assert seasonal[1]["season"] == "MAM"
 
 
 def test_readiness_matrix_contract_counts_settlement_and_statuses(tmp_path, monkeypatch) -> None:
