@@ -5,7 +5,9 @@ from datetime import datetime, timezone
 import legacy.project_paris_dual_readiness as paris_dual_impl
 from legacy.paris_dual_readiness import io_format as paris_io
 from legacy.paris_dual_readiness import paths as paris_paths
+from legacy.paris_dual_readiness import readiness as paris_readiness
 from project_paris_dual_readiness import (
+    build_readiness_matrix,
     build_tmax_settlement_router,
     build_tmax_source_aligned_daily_series,
     build_tmax_source_aware_model_calibration,
@@ -18,6 +20,7 @@ from project_paris_dual_readiness import (
     mean_present,
     present_floats,
     present_local_hours,
+    settlement_verified_count,
     temp_bucket_sort_key,
     tmax_bucket,
     top_counter,
@@ -200,6 +203,51 @@ def test_path_constants_are_reexported_from_canonical_paths_module() -> None:
     assert paris_dual_impl.PARIS_DUAL_READINESS_PASSPORT_PATH is paris_paths.PARIS_DUAL_READINESS_PASSPORT_PATH
     assert paris_dual_impl.MODEL_FIELDS is paris_paths.MODEL_FIELDS
     assert paris_dual_impl.DAY_START_HOUR_UTC == 6
+
+
+def test_readiness_matrix_contract_counts_settlement_and_statuses(tmp_path, monkeypatch) -> None:
+    assert build_readiness_matrix is paris_readiness.build_readiness_matrix
+    assert settlement_verified_count is paris_readiness.settlement_verified_count
+
+    report_dir = tmp_path / "reports" / "analysis"
+    report_dir.mkdir(parents=True)
+    settlement_path = report_dir / "paris_tmin_settlement_verification.csv"
+    write_csv(
+        settlement_path,
+        [
+            {"status": "closed_resolved", "match": "yes"},
+            {"status": "closed_resolved", "match": "no"},
+            {"status": "open", "match": "yes"},
+        ],
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert settlement_verified_count(settlement_path) == 1
+
+    rows = build_readiness_matrix(
+        quality={"hourly_coverage_rate": 0.99},
+        tmax_daily=[{"date": f"2026-01-{day:02d}"} for day in range(1, 32)],
+        tmax_settlement=[
+            {
+                "status": "closed_resolved_bucket",
+                "match_lfpb": "yes",
+                "match_lfpg": "no",
+                "match_settlement_source": "yes",
+                "settlement_station_from_notes": "LFPB",
+            }
+        ],
+        tmax_model=[{"model": "gfs"}],
+        tmin_rows=[{"date": "2026-01-01"}],
+        tmin_model=[],
+    )
+
+    assert rows[0]["market"] == "Paris Tmin"
+    assert rows[0]["settlement_evidence"] == "1/10 closed matches"
+    assert rows[0]["model_status"] == "PENDING"
+    assert rows[1]["market"] == "Paris Tmax"
+    assert rows[1]["settlement_status"] == "SOURCE_SWITCH_DETECTED_CONFIRMED_BY_NOTES"
+    assert rows[1]["settlement_evidence"] == "source-aligned 1/1; LFPG 0/1; LFPB 1/1"
+    assert rows[1]["archive_status"] == "PARTIAL"
 
 
 def _obs(station: str, ts: str, temp_c: float) -> AsosObservation:
