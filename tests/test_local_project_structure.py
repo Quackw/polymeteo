@@ -14,6 +14,7 @@ from analysis.weather_market_research import (
     DEFAULT_OUTPUT_PATH as RESEARCH_OUTPUT_PATH,
     DEFAULT_REPORT_PATH as RESEARCH_REPORT_PATH,
 )
+from scripts import local_project_structure_audit as structure_audit
 
 
 LEGACY_PATH = "/Users/mac/Documents/Погода"
@@ -62,6 +63,27 @@ class LocalProjectStructureTests(unittest.TestCase):
             self.assertTrue(path.exists())
             text = path.read_text(encoding="utf-8")
             self.assertIn("canonical", text.lower())
+
+    def test_local_structure_summary_is_machine_readable(self):
+        rows = [
+            structure_audit.FileComparison("old.py", "only_legacy", None, 10),
+            structure_audit.FileComparison("new.py", "only_canonical", 20, None),
+            structure_audit.FileComparison("changed.py", "different", 30, 40),
+        ]
+        refs = [
+            ("project_runtime_path.py", 10, "LEGACY"),
+            ("docs/example.md", 2, "LEGACY"),
+        ]
+
+        summary = structure_audit.build_summary(None, rows, refs, generated_at_utc="2026-06-10T00:00:00+00:00")
+
+        self.assertEqual(1, summary["runtime_code_legacy_refs"])
+        self.assertEqual(1, summary["doc_template_metadata_legacy_refs"])
+        self.assertEqual(
+            {"different": 1, "only_legacy": 1, "only_canonical": 1, "same": 0},
+            summary["comparison_counts"],
+        )
+        self.assertIn("fix executable", summary["next_action"])
 
 
 if __name__ == "__main__":

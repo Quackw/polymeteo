@@ -4,7 +4,7 @@
 
 The canonical local project is:
 
-`/Users/mac/iCloud Drive (архив)/Documents/Погода`
+`/Users/mac/Projects/polymeteo`
 
 This is the only local directory that should be treated as the Git workspace,
 runtime workspace, and source of truth for development.
@@ -55,6 +55,7 @@ Outputs:
 
 - `reports/analysis/local_project_structure_audit.md`
 - `reports/analysis/local_project_structure_audit.csv`
+- `reports/analysis/local_project_structure_audit.json`
 
 The audit checks the canonical Git root, the legacy alias/shadow folder, and
 tracked hard-coded references to the old local path.

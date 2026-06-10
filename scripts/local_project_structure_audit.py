@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import os
 import subprocess
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ LEGACY_PARENT = Path("/Users/mac/Documents")
 LEGACY_PATH_LITERAL = "/Users/mac/Documents/Погода"
 REPORT_DIR = CANONICAL_ROOT / "reports/analysis"
 CSV_PATH = REPORT_DIR / "local_project_structure_audit.csv"
+JSON_PATH = REPORT_DIR / "local_project_structure_audit.json"
 MD_PATH = REPORT_DIR / "local_project_structure_audit.md"
 
 
@@ -151,6 +153,48 @@ def _is_runtime_code_ref(rel_path: str) -> bool:
     return True
 
 
+def alias_status_and_target() -> tuple[str, str]:
+    if LEGACY_ALIAS.is_symlink():
+        return "symlink", str(LEGACY_ALIAS.resolve())
+    if LEGACY_ALIAS.exists():
+        return "real_directory", str(LEGACY_ALIAS)
+    return "missing", ""
+
+
+def build_summary(
+    shadow_root: Path | None,
+    comparisons: list[FileComparison],
+    hardcoded_refs: list[tuple[str, int, str]],
+    *,
+    generated_at_utc: str | None = None,
+) -> dict[str, object]:
+    counts: dict[str, int] = {}
+    for row in comparisons:
+        counts[row.status] = counts.get(row.status, 0) + 1
+
+    alias_status, alias_target = alias_status_and_target()
+    runtime_code_refs = [ref for ref in hardcoded_refs if _is_runtime_code_ref(ref[0])]
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "canonical_root": str(CANONICAL_ROOT),
+        "legacy_alias_path": str(LEGACY_ALIAS),
+        "legacy_alias_status": alias_status,
+        "legacy_alias_target": alias_target,
+        "legacy_alias_points_to_canonical": alias_status == "symlink" and Path(alias_target) == CANONICAL_ROOT,
+        "legacy_shadow_inspected": str(shadow_root) if shadow_root else None,
+        "comparison_counts": {key: counts.get(key, 0) for key in ["different", "only_legacy", "only_canonical", "same"]},
+        "hardcoded_legacy_refs": len(hardcoded_refs),
+        "runtime_code_legacy_refs": len(runtime_code_refs),
+        "doc_template_metadata_legacy_refs": len(hardcoded_refs) - len(runtime_code_refs),
+        "next_action": (
+            "fix executable legacy path references before cleanup continues"
+            if runtime_code_refs
+            else "legacy refs are documentation/template/metadata only; keep alias and review shadow evidence separately"
+        ),
+    }
+
+
 def write_outputs(
     shadow_root: Path | None,
     comparisons: list[FileComparison],
@@ -174,23 +218,17 @@ def write_outputs(
                 }
             )
 
-    counts: dict[str, int] = {}
-    for row in comparisons:
-        counts[row.status] = counts.get(row.status, 0) + 1
+    summary = build_summary(shadow_root, comparisons, hardcoded_refs)
+    JSON_PATH.write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    alias_status = "missing"
-    alias_target = ""
-    if LEGACY_ALIAS.is_symlink():
-        alias_status = "symlink"
-        alias_target = str(LEGACY_ALIAS.resolve())
-    elif LEGACY_ALIAS.exists():
-        alias_status = "real_directory"
-        alias_target = str(LEGACY_ALIAS)
+    counts = summary["comparison_counts"]
+    alias_status = str(summary["legacy_alias_status"])
+    alias_target = str(summary["legacy_alias_target"])
 
     lines = [
         "# Local Project Structure Audit",
         "",
-        f"- Generated UTC: `{datetime.now(timezone.utc).isoformat()}`",
+        f"- Generated UTC: `{summary['generated_at_utc']}`",
         f"- Canonical Git root: `{CANONICAL_ROOT}`",
         f"- Legacy alias path: `{LEGACY_ALIAS}`",
         f"- Legacy alias status: `{alias_status}`",
@@ -274,6 +312,7 @@ def main() -> int:
     print(f"hardcoded_refs={len(hardcoded_refs)}")
     print(f"report={MD_PATH}")
     print(f"csv={CSV_PATH}")
+    print(f"json={JSON_PATH}")
     return 0
 
 
