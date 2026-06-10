@@ -8,12 +8,17 @@ from legacy.paris_dual_readiness import io_format as paris_io
 from legacy.paris_dual_readiness import model_metrics as paris_model_metrics
 from legacy.paris_dual_readiness import paths as paris_paths
 from legacy.paris_dual_readiness import readiness as paris_readiness
+from legacy.paris_dual_readiness import tmax_model as paris_tmax_model
 from legacy.paris_dual_readiness import tmin_model as paris_tmin_model
 from project_paris_dual_readiness import (
+    build_forecast_tmax_by_date,
     build_readiness_matrix,
     build_tmin_archive_extended,
     build_tmin_monthly_stats,
     build_tmin_rcp_seasonal_stats,
+    build_tmax_model_calibration,
+    build_tmax_regime_stats,
+    build_tmax_seasonal_stats,
     build_tmax_settlement_router,
     build_tmax_source_aligned_daily_series,
     build_tmax_source_aware_model_calibration,
@@ -25,11 +30,13 @@ from project_paris_dual_readiness import (
     fmt,
     json_list,
     load_csv_rows,
+    load_previous_runs_payload,
     mean_present,
     metric_line,
     model_metrics,
     present_floats,
     present_local_hours,
+    in_day_window,
     season_for_month,
     settlement_verified_count,
     temp_bucket_sort_key,
@@ -181,6 +188,87 @@ def test_source_aware_model_calibration_scores_against_routed_actual() -> None:
     assert rows[0]["error_gfs"] == "-1.00"
     assert rows[0]["ecmwf_tmax_forecast"] == "23.00"
     assert rows[0]["error_ecmwf"] == "1.00"
+
+
+def test_tmax_model_helpers_are_reexported_from_canonical_module(tmp_path) -> None:
+    assert in_day_window is paris_calendar.in_day_window
+    assert build_tmax_regime_stats is paris_tmax_model.build_tmax_regime_stats
+    assert build_tmax_seasonal_stats is paris_tmax_model.build_tmax_seasonal_stats
+    assert load_previous_runs_payload is paris_tmax_model.load_previous_runs_payload
+    assert build_tmax_model_calibration is paris_tmax_model.build_tmax_model_calibration
+    assert build_tmax_source_aware_model_calibration is paris_tmax_model.build_tmax_source_aware_model_calibration
+    assert build_forecast_tmax_by_date is paris_tmax_model.build_forecast_tmax_by_date
+
+    assert in_day_window(datetime(2026, 4, 15, 6, tzinfo=timezone.utc)) is True
+    assert in_day_window(datetime(2026, 4, 15, 22, tzinfo=timezone.utc)) is False
+
+    payload_path = tmp_path / "previous_runs.json"
+    payload_path.write_text('{"hourly": {"time": []}}', encoding="utf-8")
+    assert load_previous_runs_payload(payload_path) == {"hourly": {"time": []}}
+    assert load_previous_runs_payload(tmp_path / "missing.json") == {}
+
+
+def test_tmax_regime_and_model_stats_contract() -> None:
+    tmax_rows = [
+        {
+            "date": "2026-04-15",
+            "tmax_lfpb": "20.0",
+            "hour_of_max_local": "14:00",
+            "low_coverage_flag": "false",
+            "day_regime": "Clean Warming Day",
+            "season": "MAM",
+            "month": "04",
+        },
+        {
+            "date": "2026-04-16",
+            "tmax_lfpb": "22.0",
+            "hour_of_max_local": "15:00",
+            "low_coverage_flag": "false",
+            "day_regime": "Clean Warming Day",
+            "season": "MAM",
+            "month": "04",
+        },
+        {
+            "date": "2026-04-17",
+            "tmax_lfpb": "30.0",
+            "hour_of_max_local": "16:00",
+            "low_coverage_flag": "true",
+            "day_regime": "Capped Day",
+            "season": "MAM",
+            "month": "04",
+        },
+    ]
+    payload = {
+        "hourly": {
+            "time": ["2026-04-15T05:00", "2026-04-15T06:00", "2026-04-15T12:00", "2026-04-15T22:00"],
+            "temperature_2m_previous_day1_gfs_seamless": [17.0, 18.0, 21.0, 25.0],
+            "temperature_2m_previous_day1_ecmwf_ifs025": [18.0, 19.0, 23.0, 26.0],
+        }
+    }
+
+    regime = build_tmax_regime_stats(tmax_rows)
+    seasonal = build_tmax_seasonal_stats(tmax_rows)
+    forecast = build_forecast_tmax_by_date(payload)
+    calibration = build_tmax_model_calibration(tmax_rows, payload)
+
+    assert regime == [
+        {
+            "day_regime": "Clean Warming Day",
+            "day_count": 2,
+            "avg_tmax_lfpb": "21.00",
+            "std_tmax_lfpb": "1.00",
+            "typical_peak_hour_local": "14.50",
+            "top_months": "04:2",
+        }
+    ]
+    assert seasonal[0]["season"] == "MAM"
+    assert seasonal[0]["day_count"] == 2
+    assert seasonal[0]["dominant_regime"] == "Clean Warming Day"
+    assert forecast["2026-04-15"]["gfs_tmax_forecast"] == 21.0
+    assert forecast["2026-04-15"]["gfs_forecast_hour_count"] == 2
+    assert calibration[0]["actual_tmax_lfpb"] == "20.00"
+    assert calibration[0]["gfs_tmax_forecast"] == "21.00"
+    assert calibration[0]["ecmwf_tmax_forecast"] == "23.00"
 
 
 def test_io_format_helpers_are_characterized(tmp_path) -> None:
