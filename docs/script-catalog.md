@@ -272,6 +272,7 @@ split, relocation, or deletion.
 | `scripts/ltac_publish_expected_outputs_tables.py` | transform_helper | ltac/ops | yes, library/helper | no | Pure dataframe/table-preparation helpers used by LTAC expected-output publisher; no publish/runtime side effects. |
 | `scripts/ltac_publish_expected_outputs_status.py` | transform_helper | ltac/ops | yes, library/helper | no | Pure status-only payload and markdown helpers used by LTAC expected-output publisher; no publish/runtime side effects. |
 | `scripts/ltac_tmax_parsing.py` | policy_helper | ltac/research | yes, library/helper | no | Pure parsing/unit helpers used by LTAC Tmax research analysis; no download, runtime, or live side effects. |
+| `scripts/ltac_tmax_report.py` | report_helper | ltac/research | yes, library/helper | no | Pure markdown report rendering helpers used by LTAC Tmax analysis; no download, model, runtime, or live side effects. |
 | `scripts/polymeteo_2_0_weatherbot_integration.py` | shadow_integration_report | weather-core/research | yes | no | Shadow-only integration pass for weather-bot ideas; does not trade. |
 | `scripts/polymeteo_2_0_weatherbot_integration_closeout.py` | shadow_closeout_report | weather-core/research | yes | no | Closes weatherbot shadow rows against facts; report-only, no live decision changes. |
 | `scripts/promotion_matrix_live_gate_audit.py` | promotion_audit | ops/review | yes, read-only | no | Audits promotion matrix and live gate blockers; does not place orders or touch kill switches. |
