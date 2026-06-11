@@ -64,6 +64,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_run_foreground.sh` | active_entrypoint | ops/live-runtime | yes, service/operator only | yes | Canonical foreground launcher referenced by polymeteo systemd units. |
 | `scripts/polymeteo_server_parity_sync.sh` | deploy_helper | ops/deploy | no, operator only | no | Manual remote parity sync; may install packages/restart services on remote host. |
 | `scripts/project_quality_gate.sh` | active_quality_gate | ops/test | yes | no | Reviewer-facing local/staging quality gate; calls deploy smoke. |
+| `scripts/moscow_archive_readiness_outputs.py` | analysis_helper | source-repair | yes, library/helper | no | Pure Moscow archive coverage/readiness/render helper layer used by archive readiness scripts; no downloads, source merges, or runtime write orchestration side effects. |
 | `scripts/run_polymeteo2_conda_herbie.sh` | runtime_helper | weather-core/research | yes, wrapper only | no | Herbie/xarray conda runner with cache paths outside repo. |
 | `scripts/run_polymeteo2_python.sh` | runtime_helper | weather-core/research | yes, wrapper only | no | Polymeteo 2.0 Python venv runner. |
 | `scripts/run_polymeteo_unified.sh` | legacy_manual_entrypoint | ops | no, operator only | docs/manual | Legacy unified bot launcher; defaults Telegram listener/outbound off and mute on. |
