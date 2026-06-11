@@ -35,6 +35,12 @@ from market.project_polymarket_client import (  # noqa: E402
 from core.time_oracle import TimeOracle  # noqa: E402
 from project_paths import BASE_DIR, data_file  # noqa: E402
 from project_runtime import fetch_text  # noqa: E402
+from scripts.polymarket_weather_topology_io import (  # noqa: E402,F401
+    now_utc,
+    open_child_markets,
+    read_json_file,
+    read_json_text,
+)
 
 
 WEATHER_PAGE_URL = "https://polymarket.com/weather/high-temperature"
@@ -71,38 +77,6 @@ CSV_FIELDS = [
     "topology_status",
     "issues",
 ]
-
-
-def now_utc() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-
-
-def read_json_text(raw: str) -> Any:
-    try:
-        return json.loads(raw)
-    except Exception:
-        return None
-
-
-def read_json_file(path: Path, default: Any) -> Any:
-    if not path.exists():
-        return default
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return default
-    return payload if isinstance(payload, type(default)) else default
-
-
-def open_child_markets(payload: Mapping[str, Any]) -> int:
-    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
-    if summary.get("open_child_markets") is not None:
-        try:
-            return int(summary.get("open_child_markets") or 0)
-        except (TypeError, ValueError):
-            return 0
-    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
-    return sum(int(row.get("open_child_market_count") or 0) for row in rows if isinstance(row, Mapping))
 
 
 def topology_payload_from_quote_cache(
