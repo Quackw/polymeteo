@@ -7,7 +7,6 @@ block / would shadow" layer between thermal-core review and the execution bot.
 
 from __future__ import annotations
 
-import json
 import math
 import sys
 from collections import Counter
@@ -26,6 +25,12 @@ from scripts.thermal_core_live_corridor_outputs import (  # noqa: E402,F401
     render_markdown,
     write_json,
     write_outputs,
+)
+from scripts.thermal_core_live_corridor_io import (  # noqa: E402,F401
+    fmt_local_hhmm,
+    now_utc,
+    parse_utc_datetime,
+    read_json,
 )
 from scripts.thermal_core_live_corridor_model_context import (  # noqa: E402
     latest_model_context as live_corridor_latest_model_context,
@@ -70,39 +75,6 @@ MAX_CONFIRMED_LAG_WARM60_C_H = 1.2
 MIN_FAST_WARM_RATE_C_H = 3.0
 MAX_LIVE_MODEL_SPREAD_C = 2.5
 WARN_MODEL_SPREAD_C = 1.8
-
-
-def now_utc() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-
-
-def parse_utc_datetime(value: Optional[str]) -> datetime:
-    if not value:
-        return datetime.now(timezone.utc)
-    text = str(value).strip()
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return datetime.now(timezone.utc)
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
-
-
-def fmt_local_hhmm(dt: datetime) -> str:
-    return f"{dt.hour:02d}:{dt.minute:02d}"
-
-
-def read_json(path: Path, default: Any) -> Any:
-    if not path.exists():
-        return default
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return default
-    return payload if isinstance(payload, type(default)) else default
 
 
 def safe_float(value: Any, default: Optional[float] = None) -> Optional[float]:
