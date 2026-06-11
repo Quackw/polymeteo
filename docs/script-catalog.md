@@ -195,6 +195,7 @@ split, relocation, or deletion.
 | `scripts/source_brain_policy.py` | policy_helper | weather-brain | yes, library/helper | no | Shared source-brain policy helpers. |
 | `scripts/source_response_classification_constants.py` | policy_helper | source-integrity | yes, library/helper | no | Pure source-response classification flag constants used by source response integrity audit; no source/gate/TG side effects. |
 | `scripts/source_response_integrity_classification.py` | policy_helper | source-integrity | yes, library/helper | no | Pure source conflict/advisory classification helpers used by source response integrity audit; no source/gate/TG/live side effects. |
+| `scripts/source_response_integrity_advisories.py` | policy_helper | source-integrity | yes, library/helper | no | Pure advisory predicate helpers used by source response integrity classification; no source/gate/TG/live side effects. |
 | `scripts/source_response_integrity_freshness.py` | policy_helper | source-integrity | yes, library/helper | no | Pure freshness/time/status helpers used by source response integrity audit; no source/gate/TG side effects. |
 | `scripts/source_response_integrity_io.py` | io_helper | source-integrity | yes, library/helper | no | Narrow JSON/CSV IO helpers used by source response integrity audit; no source/gate/TG side effects. |
 | `scripts/source_response_preview_policy.py` | policy_helper | source-integrity | yes, library/helper | no | Pure preview/maturity fallback helper used by source response integrity audit; no source/gate/TG side effects. |
