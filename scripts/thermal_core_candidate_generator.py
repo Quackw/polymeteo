@@ -35,6 +35,7 @@ from project_thermal_core import (  # noqa: E402
     settlement_source_rows_by_key,
     safe_float,
 )
+from scripts.thermal_core_candidate_outputs import render_markdown, write_json  # noqa: E402,F401
 
 
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generator.json"
@@ -69,11 +70,6 @@ PRE_PEAK_SOURCE_OPPORTUNITY_CLASSES = {
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-
-
-def write_json(path: Path, payload: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def read_recent_jsonl(path: Path, *, max_rows: int = DEFAULT_MAX_FEATURE_LOG_ROWS) -> list[dict[str, Any]]:
@@ -928,31 +924,6 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
         "live_eligible": sum(1 for row in rows if row.get("scanner_live_eligible")),
         "max_priority_score": max([float(row.get("priority_score") or 0.0) for row in rows], default=0.0),
     }
-
-
-def render_markdown(payload: Mapping[str, Any]) -> str:
-    lines = [
-        "# Thermal Core Candidate Generator",
-        "",
-        f"Generated: `{payload.get('generated_at_utc')}`",
-        "",
-        "Mode: **shadow-first**. No orders, no live flags.",
-        "",
-        "## Summary",
-        "",
-        f"- Rows: **{payload.get('summary', {}).get('rows')}**",
-        f"- By label: `{payload.get('summary', {}).get('by_label')}`",
-        "",
-        "| Class | Side | City | Bucket | YES | NO | Score | Why |",
-        "|---|---|---|---:|---:|---:|---:|---|",
-    ]
-    for row in payload.get("rows") or []:
-        lines.append(
-            f"| {row.get('thermal_core_label')} | {row.get('side')} | {row.get('city')} / {row.get('icao')} | "
-            f"{row.get('bucket_c')}{row.get('market_unit') or ''} | {row.get('yes_probability')} | "
-            f"{row.get('no_price')} | {row.get('priority_score')} | {row.get('reason')} |"
-        )
-    return "\n".join(lines).rstrip() + "\n"
 
 
 def build_payload(

@@ -178,6 +178,7 @@ split, relocation, or deletion.
 | `scripts/source_response_preview_policy.py` | policy_helper | source-integrity | yes, library/helper | no | Pure preview/maturity fallback helper used by source response integrity audit; no source/gate/TG side effects. |
 | `scripts/source_response_scan_state.py` | policy_helper | source-integrity | yes, library/helper | no | Pure scan/freshness state helpers used by source response integrity audit; no source/gate/TG side effects. |
 | `scripts/source_response_integrity_outputs.py` | policy_helper | source-integrity | yes, library/helper | no | Pure CSV/Markdown output helpers used by source response integrity audit; no source/gate/TG side effects. |
+| `scripts/thermal_core_candidate_outputs.py` | policy_helper | thermal-core | yes, library/helper | no | Pure output helper used by thermal core candidate generator; no candidate/gate/live/order side effects. |
 | `scripts/weather_brain_current_flow_block.py` | policy_helper | weather-brain | yes, library/helper | no | Pure current-flow block classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_hard_source_diagnostic.py` | policy_helper | weather-brain | yes, library/helper | no | Pure hard-source diagnostic classifier used by source reliability drilldown; no file/runtime side effects. |
 | `scripts/weather_brain_nowcast_repair.py` | policy_helper | weather-brain | yes, library/helper | no | Pure nowcast repair classifier used by source reliability drilldown; no file/runtime side effects. |
