@@ -50,6 +50,7 @@ split, relocation, or deletion.
 | `scripts/restart_bot.sh` | operator_control | ops | no, operator only | no | Terminates local `polymeteo_unified.py` processes; do not run as cleanup. |
 | `scripts/thermal_core_upper_no_critical_runner.sh` | active_report_runner | thermal-core/ops | yes, report-only operator/server | case-by-case | Dedicated upper-NO report refresh loop; forces live/money flags off. |
 | `scripts/ltac_run_with_venv.sh` | active_runtime_helper | ltac/ops | yes, systemd only | yes | LTAC venv launcher referenced by LTAC systemd units. |
+| `scripts/ltac_tmax_models.py` | analysis_helper | ltac/research | yes, library/helper | no | LTAC Tmax model/rule evaluation helpers re-exported by `ltac_tmax_analysis.py`. |
 | `scripts/polymeteo_deploy_smoke.sh` | active_deploy_helper | ops/deploy | yes | yes, deploy docs | Deployment smoke gate; compiles core paths and runs live-executor safety tests. |
 | `scripts/polymeteo_run_foreground.sh` | active_entrypoint | ops/live-runtime | yes, service/operator only | yes | Canonical foreground launcher referenced by polymeteo systemd units. |
 | `scripts/polymeteo_server_parity_sync.sh` | deploy_helper | ops/deploy | no, operator only | no | Manual remote parity sync; may install packages/restart services on remote host. |
