@@ -200,6 +200,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_paper_trade_lineage.py` | policy_helper | weather-brain | yes, library/helper | no | Pure lineage integrity helpers used by paper simulator; no paper permission/TG/live side effects. |
 | `scripts/weather_brain_pre_flip_bucket_linkage.py` | policy_helper | weather-brain | yes, library/helper | no | Pure pre-flip bucket-linkage provenance helpers; no paper/TG/live side effects. |
 | `scripts/weather_brain_pre_flip_io.py` | policy_helper | weather-brain | yes, library/helper | no | Pure IO and row-normalization helpers used by pre-flip alert board; no scoring/gate/TG/live side effects. |
+| `scripts/weather_brain_pre_flip_market_context.py` | policy_helper | weather-brain | yes, library/helper | no | Pure market lookup/classification helper used by pre-flip alert board; no scoring/gate/TG/live side effects. |
 | `scripts/weather_brain_pre_flip_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure output renderer/writer used by pre-flip alert board; no scoring/gate/TG/live side effects. |
 | `scripts/weather_brain_pre_flip_status.py` | policy_helper | weather-brain | yes, library/helper | no | Pure status/blocker helpers used by pre-flip alert board; no IO/scoring/gate/TG/live side effects. |
 | `scripts/weather_brain_strict_flow_repair_worklist.py` | policy_helper | weather-brain | yes, library/helper | no | Pure strict-flow operator worklist helper used by strict paper signal board; no file/runtime side effects. |
