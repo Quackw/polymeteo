@@ -54,6 +54,17 @@ The reports inventory publishes total size, large-file review count, and the
 largest generated files so bloat cleanup can be planned before storage pressure
 turns into an operational problem.
 
+Current measured baseline from the 2026-06-11 dry run:
+
+- inventory: `files=2082`, `total_size_bytes=657316622`,
+  `large_file_review_rows=0`, `archive_candidates=0`;
+- retention classes: `30d=1517`, `90d=558`, `keep=7`;
+- archive plan: `planned_rows=558`, `move_ready_rows=0`,
+  `review_required_rows=558`, `consumer_referenced_rows=217`,
+  `unreferenced_rows=341`;
+- first unreferenced archive candidates are expected in about `34.32` days
+  unless an operator explicitly approves a narrower manual archive batch.
+
 Large generated artifacts are not treated as immediate cleanup debt on day one.
 They first appear as `retain_recent_large`, then graduate to
 `review_large_file` after two weeks if they are still sitting in place.
