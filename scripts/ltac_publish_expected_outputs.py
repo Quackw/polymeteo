@@ -31,7 +31,6 @@ from scripts.ltac_today_nowcast import (
     TARGET,
     TARGET_NAME,
     TRAINING_TARGET_COLUMN,
-    feature_sets as checkpoint_feature_sets_12,
     forecast_for_datetime,
     hour_result_output_contract,
     load_history,
@@ -48,7 +47,6 @@ from scripts.ltac_postnoon_rolling import (
     build_intraday_rolling_dataset,
     evaluate_hour_14,
     evaluate_intraday_rolling,
-    feature_set_14,
     learned_feature_ranking,
     load_observation_history,
 )
@@ -91,6 +89,13 @@ from scripts.ltac_publish_paths import (
     file_sha256,
     path_status,
 )
+from scripts.ltac_publish_expected_outputs_tables import (
+    best_models_table,
+    build_daily_targets,
+    build_intraday_feature_table,
+    full_feature_list,
+    latest_available_local_datetime,
+)
 
 
 CHECKPOINT_HOURS = tuple(list(FORECAST_HOURS) + [14])
@@ -106,28 +111,6 @@ def load_core_frames() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.Dat
     quality = pd.read_csv(QUALITY_SOURCE)
     consistency = pd.read_csv(CONSISTENCY_SOURCE)
     return obs, daily, quality, consistency
-
-
-def best_models_table(summary_df: pd.DataFrame) -> pd.DataFrame:
-    rows = []
-    for hour in CHECKPOINT_HOURS:
-        subset = summary_df[summary_df["forecast_hour_local"] == hour].copy()
-        if subset.empty:
-            continue
-        rows.append(subset.iloc[0].to_dict())
-    return pd.DataFrame(rows)
-
-
-def full_feature_list(hist: pd.DataFrame, hour: int) -> List[str]:
-    if hour == 14:
-        feature_candidates = feature_set_14(hist)
-    else:
-        feature_candidates = checkpoint_feature_sets_12()[hour]
-    return [
-        col
-        for col in feature_candidates
-        if col in hist.columns and hist[col].notna().any()
-    ]
 
 
 def serialize_best_models(
@@ -207,47 +190,6 @@ def serialize_best_models(
             "training_rows": artifact["training_rows"],
         }
     return metadata
-
-
-def build_daily_targets(daily: pd.DataFrame) -> pd.DataFrame:
-    daily = daily.copy()
-    daily["valid_tmax_day"] = (
-        daily["valid_tmax_day"].astype(str).str.lower().map({"true": True, "false": False}).fillna(False)
-    )
-    target_cols = [
-        "date_local",
-        "tmax_c",
-        "tmax_time_local",
-        "tmin_c",
-        "tmin_time_local",
-        "sunrise_local",
-        "sunset_local",
-        "daylength_hours",
-        "obs_count",
-        "obs_count_morning",
-        "obs_count_afternoon",
-        "valid_tmax_day",
-        "has_afternoon_observation",
-    ]
-    out = daily.loc[daily["valid_tmax_day"], target_cols].copy()
-    out = out.rename(columns={"tmax_c": "daily_tmax", "tmin_c": "daily_tmin"})
-    return out
-
-
-def build_intraday_feature_table(hist: pd.DataFrame) -> pd.DataFrame:
-    frames = []
-    for hour in CHECKPOINT_HOURS:
-        cols = ["date_local", "tmax_c", "tmin_c"] + full_feature_list(hist, hour)
-        frame = hist[cols].copy()
-        frame.insert(1, "checkpoint_local", f"{hour:02d}:00")
-        frames.append(frame)
-    return pd.concat(frames, ignore_index=True, sort=False)
-
-
-def latest_available_local_datetime(recent_obs: pd.DataFrame) -> datetime:
-    today_date = recent_obs["timestamp_local"].dt.date.max()
-    today = recent_obs[recent_obs["timestamp_local"].dt.date == today_date].copy()
-    return pd.Timestamp(today["timestamp_local"].max()).to_pydatetime()
 
 
 def write_ltac_published_surface(
@@ -1388,7 +1330,7 @@ def main() -> None:
         ranking14.insert(1, "model_type", str(artifact14["model_name"]))
         feature_df = pd.concat([feature_df, ranking14], ignore_index=True, sort=False)
 
-    best_df = best_models_table(summary_df)
+    best_df = best_models_table(summary_df, CHECKPOINT_HOURS)
     rolling_df = build_intraday_rolling_dataset(hist14, obs_history)
     rolling_overall, rolling_hourly, rolling_residuals, rolling_artifact, rolling_features = evaluate_intraday_rolling(
         hist,
@@ -1412,7 +1354,7 @@ def main() -> None:
     hist14[["date_local", "tmax_c", "tmin_c"] + full_feature_list(hist14, 9)].to_csv(PROCESSED_DIR / "ltac_features_09.csv", index=False)
     hist14[["date_local", "tmax_c", "tmin_c"] + full_feature_list(hist14, 12)].to_csv(PROCESSED_DIR / "ltac_features_12.csv", index=False)
     hist14[["date_local", "tmax_c", "tmin_c"] + full_feature_list(hist14, 14)].to_csv(PROCESSED_DIR / "ltac_features_14.csv", index=False)
-    build_intraday_feature_table(hist14).to_csv(PROCESSED_DIR / "ltac_features_intraday.csv", index=False)
+    build_intraday_feature_table(hist14, CHECKPOINT_HOURS).to_csv(PROCESSED_DIR / "ltac_features_intraday.csv", index=False)
     rolling_df.to_csv(PROCESSED_DIR / "ltac_features_intraday_rolling.csv", index=False)
     materialize_expected_contract_inputs()
 
