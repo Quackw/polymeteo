@@ -139,7 +139,7 @@ def status_path(line: str) -> tuple[str, str]:
 
 def is_untracked_operational(path: str) -> bool:
     p = Path(path)
-    if path.startswith(("reports/", "data/", "runtime/", "logs/", "backups/", "archive/")):
+    if path.startswith(("reports/", "data/", "runtime/", "logs/", "backups/", "archive/", "tests/")):
         return False
     return p.suffix in OPERATIONAL_EXTENSIONS or path.startswith("scripts/")
 
