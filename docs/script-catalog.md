@@ -51,6 +51,7 @@ split, relocation, or deletion.
 | `scripts/thermal_core_upper_no_critical_runner.sh` | active_report_runner | thermal-core/ops | yes, report-only operator/server | case-by-case | Dedicated upper-NO report refresh loop; forces live/money flags off. |
 | `scripts/ltac_run_with_venv.sh` | active_runtime_helper | ltac/ops | yes, systemd only | yes | LTAC venv launcher referenced by LTAC systemd units. |
 | `scripts/ltac_tmax_models.py` | analysis_helper | ltac/research | yes, library/helper | no | LTAC Tmax model/rule evaluation helpers re-exported by `ltac_tmax_analysis.py`. |
+| `scripts/ltac_tmax_daily_features.py` | analysis_helper | ltac/research | yes, library/helper | no | Pure LTAC local-day aggregation, correlation, seasonality, and data-quality helpers used by `ltac_tmax_analysis.py`; no network, model-fit, or runtime side effects. |
 | `scripts/ltac_today_nowcast_models.py` | policy_helper | ltac/ops | yes, library/helper | no | LTAC today-nowcast history/model/metric helpers re-exported by `ltac_today_nowcast.py`; no live ingest or output side effects. |
 | `scripts/ltac_postnoon_operational_helpers.py` | policy_helper | ltac/ops | yes, library/helper | no | Pure post-noon LTAC checkpoint/rolling/adjustment helpers used by `ltac_postnoon_rolling.py`; no live ingest or output side effects. |
 | `scripts/polymeteo_deploy_smoke.sh` | active_deploy_helper | ops/deploy | yes | yes, deploy docs | Deployment smoke gate; compiles core paths and runs live-executor safety tests. |
