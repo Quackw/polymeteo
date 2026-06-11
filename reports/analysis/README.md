@@ -59,37 +59,36 @@ manifest promotion:
 
 - inventory: `files=2085`, `total_size_bytes=657520777`,
   `large_file_review_rows=0`, `archive_candidates=0`;
-- retention classes: `30d=1520`, `90d=536`, `keep=29`;
-- archive plan: `planned_rows=536`, `move_ready_rows=0`,
-  `review_required_rows=536`, `consumer_referenced_rows=195`,
+- retention classes: `30d=1524`, `90d=523`, `keep=42`;
+- archive plan: `planned_rows=523`, `move_ready_rows=0`,
+  `review_required_rows=523`, `consumer_referenced_rows=182`,
   `unreferenced_rows=341`;
 - first unreferenced archive candidates are expected in about `34.32` days
   unless an operator explicitly approves a narrower manual archive batch.
 
-Consumer-reference review splits the `195` referenced archive-plan rows into:
+Consumer-reference review splits the `182` referenced archive-plan rows into:
 
 - `active_code_reference=0`: active package/runtime consumers are now promoted
   into `manifest.csv` as `keep`;
-- `script_or_analysis_reference=126`: review script/analysis consumers before
+- `script_or_analysis_reference=113`: review script/analysis consumers before
   archive;
 - `soft_reference_rows=60`: docs/tests/legacy/experiment references that may
   become archive candidates after manual review;
 - `candidate_after_reference_review_rows=56`: the first practical cleanup
   queue after soft-reference review.
 
-Script/analysis consumer review splits the `126` script/analysis-referenced
-reports into `154` concrete consumer edges:
+Script/analysis consumer review splits the `113` script/analysis-referenced
+reports into `138` concrete consumer edges:
 
 - `runner_or_systemd_edges=0`: no current runner/systemd path is blocking this
   reports cleanup layer;
 - `candidate_migration_edges=97`: direct/pattern script consumers that can be
   migrated to manifest/current pointers in controlled batches;
-- `analysis_module_edges=43`: analysis modules that need owner review before
+- `analysis_module_edges=27`: analysis modules that need owner review before
   archive;
 - top families are `polymeteo`, `london`, `moscow`, `istanbul`, and `network`.
 - `reports_analysis_script_consumer_summary.csv` is the consumer-level queue:
-  `35` consumers, led by `analysis/project_network_readiness_completion.py`,
-  `scripts/build_moscow_shadow_role_decision.py`,
+  `34` consumers, led by `scripts/build_moscow_shadow_role_decision.py`,
   `scripts/polymeteo_discrepancy_resolution_audit.py`,
   `scripts/build_london_archive_readiness.py`, and
   `scripts/polymeteo_decision_quality_dashboard.py`.

@@ -25,3 +25,16 @@ weather_nuance_completion_audit.md,2026-04-26,active_consumer_report,forecast/pr
 weather_nuance_completion_matrix.csv,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this completion matrix path.
 wind_role_cases.csv,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this cases path.
 wind_role_classifier.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this classifier path.
+ankara_unified_readiness_passport.md,2026-04-28,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output covered by tests.
+istanbul_archive_readiness.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output covered by tests.
+istanbul_role_decision.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output.
+llbg_current_gate_status.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output covered by tests.
+london_trading_gate_decision.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output covered by tests.
+moscow_archive_gap_audit.csv,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output.
+moscow_readiness_update.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output.
+network_city_readiness_matrix.csv,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion matrix covered by tests.
+network_guardrails_check.csv,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness guardrail output.
+network_guardrails_check.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness guardrail output covered by tests.
+network_readiness_execution_manifest.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical execution manifest for network readiness completion.
+network_trading_readiness_ladder.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness ladder covered by tests.
+paris_dual_readiness_passport.md,2026-04-28,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output.

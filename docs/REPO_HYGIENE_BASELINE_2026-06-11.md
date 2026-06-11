@@ -24,27 +24,27 @@ Additional dry-run evidence from the post-baseline cleanup pass:
   - `large_file_review_rows=0`
   - `archive_candidates=0`
   - `governance_missing=[]`
-  - `by_retention_class={'30d': 1520, '90d': 536, 'keep': 29}`
+  - `by_retention_class={'30d': 1524, '90d': 523, 'keep': 42}`
 - `scripts/reports_analysis_archive_plan.py`
-  - `planned_rows=536`
+  - `planned_rows=523`
   - `move_ready_rows=0`
-  - `review_required_rows=536`
-  - `consumer_referenced_rows=195`
+  - `review_required_rows=523`
+  - `consumer_referenced_rows=182`
   - `unreferenced_rows=341`
   - `next_unreferenced_archive_candidate_days=34.32`
 - `scripts/reports_analysis_consumer_reference_review.py`
-  - `referenced_rows=195`
+  - `referenced_rows=182`
   - `active_code_reference_rows=0`
-  - `script_or_analysis_reference_rows=126`
+  - `script_or_analysis_reference_rows=113`
   - `soft_reference_rows=60`
   - `candidate_after_reference_review_rows=56`
 - `scripts/reports_analysis_script_consumer_review.py`
-  - `consumer_edges=154`
-  - `unique_reports=126`
-  - `unique_consumers=35`
+  - `consumer_edges=138`
+  - `unique_reports=113`
+  - `unique_consumers=34`
   - `runner_or_systemd_edges=0`
   - `candidate_migration_edges=97`
-  - `analysis_module_edges=43`
+  - `analysis_module_edges=27`
   - consumer-level summary output:
     `reports/analysis/reports_analysis_script_consumer_summary.csv`
 - `scripts/script_catalog_inventory.py`
@@ -173,10 +173,9 @@ move/split. It is to convert the dry-run findings into policy:
    pointers in controlled batches;
 2. let the 341 unreferenced report rows age into the 90-day archive window, or
    manually mark a smaller set with explicit operator approval;
-3. review the 43 analysis-module edges with owners before archive;
+3. review the 27 remaining analysis-module edges with owners before archive;
 4. use the consumer-level queue to work one consumer at a time, starting with
-   `analysis/project_network_readiness_completion.py`, Moscow/London build
-   scripts, and `polymeteo_*` diagnostic scripts;
+   Moscow/London build scripts and `polymeteo_*` diagnostic scripts;
 5. review the 56 soft-reference rows as the first practical archive queue;
 6. keep the 14 root wrappers in place and verify them periodically;
 7. keep script bloat at zero by requiring new large scripts to enter
