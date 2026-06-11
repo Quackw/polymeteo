@@ -54,21 +54,22 @@ The reports inventory publishes total size, large-file review count, and the
 largest generated files so bloat cleanup can be planned before storage pressure
 turns into an operational problem.
 
-Current measured baseline from the 2026-06-11 dry run:
+Current measured baseline from the 2026-06-11 dry run after active-consumer
+manifest promotion:
 
-- inventory: `files=2082`, `total_size_bytes=657316622`,
+- inventory: `files=2085`, `total_size_bytes=657520777`,
   `large_file_review_rows=0`, `archive_candidates=0`;
-- retention classes: `30d=1517`, `90d=558`, `keep=7`;
-- archive plan: `planned_rows=558`, `move_ready_rows=0`,
-  `review_required_rows=558`, `consumer_referenced_rows=217`,
+- retention classes: `30d=1520`, `90d=536`, `keep=29`;
+- archive plan: `planned_rows=536`, `move_ready_rows=0`,
+  `review_required_rows=536`, `consumer_referenced_rows=195`,
   `unreferenced_rows=341`;
 - first unreferenced archive candidates are expected in about `34.32` days
   unless an operator explicitly approves a narrower manual archive batch.
 
-Consumer-reference review splits the `217` referenced archive-plan rows into:
+Consumer-reference review splits the `195` referenced archive-plan rows into:
 
-- `active_code_reference=22`: keep until active package/runtime consumers are
-  migrated;
+- `active_code_reference=0`: active package/runtime consumers are now promoted
+  into `manifest.csv` as `keep`;
 - `script_or_analysis_reference=126`: review script/analysis consumers before
   archive;
 - `soft_reference_rows=60`: docs/tests/legacy/experiment references that may

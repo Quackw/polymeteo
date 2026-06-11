@@ -3,3 +3,25 @@ README.md,2026-06-10,governance,manual,keep,keep,Tracked policy for reports/anal
 manifest.csv,2026-06-10,governance,manual,keep,keep,Tracked manifest schema for generated analysis reports.
 metoffice_quota_assessment.md,2026-04-28,curated_operator_report,manual,keep,keep,Tracked curated Met Office quota assessment retained as operator evidence.
 source_repair_status_2026-04-28.md,2026-04-28,curated_operator_report,manual,keep,keep,Tracked curated source repair status retained as operator evidence.
+polymeteo_temperature_targeted_interventions.csv,2026-04-24,active_consumer_report,gates/project_backtest_runtime_guard.py,keep,keep,Active runtime/backtest guard and dashboard consumers read this path.
+data_continuity_guard.md,2026-05-05,active_consumer_report,monitoring/data_continuity_guard.py,keep,keep,Active monitoring guard reads this path.
+alert_timing_contract.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this contract path.
+backtest_guardrails.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this guardrail path.
+city_weather_profiles.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this profile path.
+confidence_honesty_calibration.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this calibration path.
+dewpoint_humidity_gate.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this gate path.
+model_blending_cases.csv,2026-04-26,active_consumer_report,forecast/project_model_blending_lab.py,keep,keep,Active model blending lab publishes/reads this cases path.
+model_blending_city_matrix.csv,2026-04-26,active_consumer_report,forecast/project_model_blending_lab.py,keep,keep,Active model blending lab publishes/reads this matrix path.
+model_blending_lab.md,2026-04-26,active_consumer_report,forecast/project_model_blending_lab.py,keep,keep,Active model blending lab publishes/reads this report path.
+model_blending_rollout_recommendation.md,2026-05-08,active_consumer_report,forecast/project_model_blending_walkforward.py,keep,keep,Active model blending walkforward publishes/reads this recommendation path.
+model_blending_shadow_audit.md,2026-04-26,active_consumer_report,forecast/project_model_blending_lab.py,keep,keep,Active model blending lab publishes/reads this audit path.
+model_blending_walkforward.csv,2026-05-08,active_consumer_report,forecast/project_model_blending_walkforward.py,keep,keep,Active model blending walkforward publishes/reads this output path.
+model_blending_walkforward.md,2026-05-08,active_consumer_report,forecast/project_model_blending_walkforward.py,keep,keep,Active model blending walkforward publishes/reads this report path.
+model_blending_walkforward_scorecard.csv,2026-05-08,active_consumer_report,forecast/project_model_blending_walkforward.py,keep,keep,Active model blending walkforward publishes/reads this scorecard path.
+moisture_gate_cases.csv,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this cases path.
+system_hardening_10_block_audit.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this hardening audit path.
+system_hardening_10_block_matrix.csv,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this matrix path.
+weather_nuance_completion_audit.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this completion audit path.
+weather_nuance_completion_matrix.csv,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this completion matrix path.
+wind_role_cases.csv,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this cases path.
+wind_role_classifier.md,2026-04-26,active_consumer_report,forecast/project_weather_nuance_pack.py,keep,keep,Active weather nuance pack publishes/reads this classifier path.

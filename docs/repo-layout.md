@@ -92,8 +92,11 @@ de-bloat cleanup batch:
 - tracked Python cache artifacts in git: `0`
 - root `project_*.py` files still present at the repo root: `57`
 - reports archive dry-run:
-  `planned_rows=558`, `move_ready_rows=0`,
-  `consumer_referenced_rows=217`, `unreferenced_rows=341`
+  `planned_rows=536`, `move_ready_rows=0`,
+  `consumer_referenced_rows=195`, `unreferenced_rows=341`
+- reports consumer-reference dry-run:
+  `active_code_reference_rows=0`,
+  `script_or_analysis_reference_rows=126`, `soft_reference_rows=60`
 - script bloat dry-run:
   `review_rows=0`, `huge_review_rows=0`
 - root module relocation dry-run:
@@ -106,8 +109,8 @@ Important interpretation:
   **not** mean root-module migration is done;
 - script bloat cleanup is complete for the current review queue; future script
   work is catalog/ownership governance unless a new large script appears;
-- reports cleanup is waiting on retention and consumer-reference review, not on
-  a missing bulk move;
+- reports cleanup is waiting on script/analysis consumer migration,
+  soft-reference review, and retention age, not on a missing bulk move;
 - the repo root still contains a large number of active and historical
   operational surfaces, so Phase 2/3 cleanup must stay controlled;
 - local ignored runtime clutter may still exist on disk at the root

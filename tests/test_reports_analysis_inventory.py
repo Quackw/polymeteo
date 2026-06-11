@@ -61,6 +61,22 @@ def test_build_inventory_classifies_reports(tmp_path: Path) -> None:
     ]
 
 
+def test_manifest_keep_overrides_age_based_archive_candidate(tmp_path: Path) -> None:
+    now = datetime(2026, 6, 10, tzinfo=timezone.utc)
+    base = tmp_path / "reports" / "analysis"
+    write_file(base / "README.md", "# policy", mtime=now)
+    write_file(base / "manifest.csv", "filename,retention_class\nold_report.md,keep\n", mtime=now)
+    write_file(base / "old_report.md", "# old", mtime=now - timedelta(days=120))
+
+    payload = inventory.build_inventory(tmp_path, now=now)
+    row = next(row for row in payload["rows"] if row["path"] == "old_report.md")
+
+    assert row["retention_class"] == "keep"
+    assert row["recommended_action"] == "keep_in_place"
+    assert row["note"] == "manifest retention keep"
+    assert payload["summary"]["archive_candidates"] == 0
+
+
 def test_build_inventory_surfaces_large_file_bloat_summary(tmp_path: Path) -> None:
     now = datetime(2026, 6, 10, tzinfo=timezone.utc)
     base = tmp_path / "reports" / "analysis"

@@ -39,6 +39,7 @@ REQUIRED_GOVERNANCE_FILES = {
     "current/.gitkeep",
     "archive/.gitkeep",
 }
+MANIFEST_PATH = REPORT_DIR / "manifest.csv"
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,32 @@ def report_type_for(path: Path) -> str:
     return "generated_artifact"
 
 
-def retention_for(relative_path: str, *, age_days: float, size_bytes: int) -> tuple[str, str, str]:
+def manifest_retention_classes(root: Path = ROOT) -> dict[str, str]:
+    manifest_path = MANIFEST_PATH if root == ROOT else root / "reports" / "analysis" / "manifest.csv"
+    if not manifest_path.exists():
+        return {}
+    try:
+        with manifest_path.open("r", encoding="utf-8", newline="") as handle:
+            rows = csv.DictReader(handle)
+            return {
+                str(row.get("filename") or "").strip(): str(row.get("retention_class") or "").strip()
+                for row in rows
+                if str(row.get("filename") or "").strip()
+            }
+    except OSError:
+        return {}
+
+
+def retention_for(
+    relative_path: str,
+    *,
+    age_days: float,
+    size_bytes: int,
+    manifest_retention: Mapping[str, str] | None = None,
+) -> tuple[str, str, str]:
+    manifest_class = (manifest_retention or {}).get(relative_path)
+    if manifest_class == "keep":
+        return ("keep", "keep_in_place", "manifest retention keep")
     if relative_path in GOVERNANCE_FILES:
         return ("keep", "keep_in_place", "tracked governance file")
     if relative_path.startswith(("current/", "archive/")):
@@ -95,12 +121,18 @@ def iter_report_files(root: Path = ROOT, *, now: datetime | None = None) -> Iter
     if not base.exists():
         return []
     now_dt = now or utc_now()
+    manifest_retention = manifest_retention_classes(root)
     rows: list[ReportInventoryRow] = []
     for path in sorted(item for item in base.rglob("*") if item.is_file()):
         relative_path = str(path.relative_to(base))
         stat = path.stat()
         age_days = (now_dt - datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)).total_seconds() / 86400
-        retention_class, action, note = retention_for(relative_path, age_days=age_days, size_bytes=stat.st_size)
+        retention_class, action, note = retention_for(
+            relative_path,
+            age_days=age_days,
+            size_bytes=stat.st_size,
+            manifest_retention=manifest_retention,
+        )
         rows.append(
             ReportInventoryRow(
                 path=relative_path,

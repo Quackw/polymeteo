@@ -19,19 +19,25 @@ Evidence taken from the current worktree:
 Additional dry-run evidence from the post-baseline cleanup pass:
 
 - `scripts/reports_analysis_inventory.py`
-  - `files=2082`
-  - `total_size_bytes=657316622`
+  - `files=2085`
+  - `total_size_bytes=657520777`
   - `large_file_review_rows=0`
   - `archive_candidates=0`
   - `governance_missing=[]`
-  - `by_retention_class={'30d': 1517, '90d': 558, 'keep': 7}`
+  - `by_retention_class={'30d': 1520, '90d': 536, 'keep': 29}`
 - `scripts/reports_analysis_archive_plan.py`
-  - `planned_rows=558`
+  - `planned_rows=536`
   - `move_ready_rows=0`
-  - `review_required_rows=558`
-  - `consumer_referenced_rows=217`
+  - `review_required_rows=536`
+  - `consumer_referenced_rows=195`
   - `unreferenced_rows=341`
   - `next_unreferenced_archive_candidate_days=34.32`
+- `scripts/reports_analysis_consumer_reference_review.py`
+  - `referenced_rows=195`
+  - `active_code_reference_rows=0`
+  - `script_or_analysis_reference_rows=126`
+  - `soft_reference_rows=60`
+  - `candidate_after_reference_review_rows=56`
 - `scripts/script_catalog_inventory.py`
   - `tracked_scripts=708`
   - `large_script_review_rows=0`
@@ -123,9 +129,10 @@ split batch.
 workflow is still mostly a retention framework and not yet a fully exercised
 steady-state housekeeping loop.
 
-Current reports archive evidence shows no move-ready rows. The correct next
-step is consumer-reference review and waiting for the first unreferenced 90-day
-retention candidates, not moving report files today.
+Current reports archive evidence shows no move-ready rows. Active code
+references have been promoted into `reports/analysis/manifest.csv` as `keep`,
+so the next reports cleanup front is script/analysis consumer migration plus
+soft-reference review.
 
 ## Confirmed Non-Issues
 
@@ -152,10 +159,11 @@ The highest-value next cleanup batch is:
 As of this baseline update, the immediate safe next action is **not** another
 move/split. It is to convert the dry-run findings into policy:
 
-1. review the 217 report paths with active tracked references before any
+1. review the 126 report paths with script/analysis references before any
    archive tooling can move them;
 2. let the 341 unreferenced report rows age into the 90-day archive window, or
    manually mark a smaller set with explicit operator approval;
-3. keep the 14 root wrappers in place and verify them periodically;
-4. keep script bloat at zero by requiring new large scripts to enter
+3. review the 56 soft-reference rows as the first practical archive queue;
+4. keep the 14 root wrappers in place and verify them periodically;
+5. keep script bloat at zero by requiring new large scripts to enter
    `docs/script-catalog.md` with owner and safe-run notes.
