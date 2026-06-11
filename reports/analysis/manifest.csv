@@ -47,3 +47,12 @@ moscow_shadow_calibration_summary.md,2026-04-25,analysis_pack_output,scripts/bui
 moscow_timing_lite_summary.md,2026-04-25,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow timing lite output.
 peak_timing_trace_uuww.csv,2026-04-21,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow peak timing trace.
 polymeteo_backtest_aggregate_metrics.csv,2026-04-24,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical backtest aggregate metrics used by Moscow role decision.
+polymeteo_city_decision_grade_summary.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution input and city decision-grade summary.
+polymeteo_inconsistency_register.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution input register.
+polymeteo_temperature_shadow_forensics_cases.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution floor/temperature forensics input.
+polymeteo_discrepancy_resolution_audit.md,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution audit report.
+polymeteo_city_disposition_table.csv,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution disposition table.
+polymeteo_conflict_register_enhanced.csv,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution enhanced conflict register.
+polymeteo_gate_refinement_table.csv,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution gate refinement table.
+polymeteo_observed_floor_case_table.csv,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution observed floor case table.
+polymeteo_usefulness_ranking_table.csv,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution usefulness ranking table.
