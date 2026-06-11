@@ -97,6 +97,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_2_0_today_desk_replay.py` | simulation_replay | weather-core/research | yes | no | Append-only closeout/replay for Today Strategy Desk rows. |
 | `scripts/polymeteo_2_0_yes_lr_replay.py` | simulation_replay | weather-core/research | yes | no | Shadow-only YES ladder closeout/replay scoreboard. |
 | `scripts/polymeteo_backtest_post_analysis.py` | simulation_analysis | research | yes | no | Post-analysis for historical backtest outputs. |
+| `scripts/polymeteo_backtest_post_analysis_semantics.py` | simulation_helper | research | yes, library/helper | no | Pure semantic/numeric helper layer for post-analysis reports; keeps legacy imports re-exported by `polymeteo_backtest_post_analysis.py`. |
 | `scripts/polymeteo_floor_policy_only_replay.py` | simulation_replay | research | yes | no | Floor-policy-only replay using calibration/backtest helpers. |
 | `scripts/polymeteo_temperature_calibration_backtest.py` | simulation_backtest | research | yes | no | Temperature calibration backtest. |
 | `scripts/polymeteo_temperature_shadow_replay.py` | simulation_replay | research | yes | no | Temperature shadow replay analysis. |
