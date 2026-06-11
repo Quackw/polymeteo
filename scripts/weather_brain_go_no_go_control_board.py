@@ -30,6 +30,15 @@ from scripts.weather_brain_go_no_go_outputs import (  # noqa: E402
     render_markdown,
     write_outputs as write_go_no_go_outputs,
 )
+from scripts.weather_brain_go_no_go_reconciliation import (  # noqa: E402,F401
+    counter_reconciliation_detail,
+    filter_rows_by_strategy,
+    research_supported_details,
+    strategy_counts,
+    strict_effective_flow_detail as reconcile_strict_effective_flow_detail,
+    strict_lane_empty_reason,
+    strict_review_next_unlocks as reconcile_strict_review_next_unlocks,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -137,45 +146,13 @@ def money_lane_strategies(payload: Mapping[str, Any]) -> set[str]:
     return strategies or set(FALLBACK_MONEY_LANE_STRATEGIES)
 
 
-def strict_lane_empty_reason(*, supported_count: int, strict_summary: Mapping[str, Any]) -> str:
-    if supported_count > 0:
-        return "strict_supported_rows_present"
-    if safe_int(strict_summary.get("strict_paper_signal_candidates")) > 0:
-        return "strict_signal_candidates_present"
-    if safe_int(strict_summary.get("strict_review_backlog_rows")) > 0:
-        return "waiting_strict_review_closeout_thresholds"
-    if safe_int(strict_summary.get("passed_non_strict_rows")) > 0:
-        return "passed_rows_not_promotable_to_strict"
-    return "no_strict_or_review_candidates"
-
-
 def strict_review_next_unlocks(strict_summary: Mapping[str, Any]) -> list[dict[str, Any]]:
-    decisions = strict_summary.get("strict_review_backlog_class_decisions")
-    if not isinstance(decisions, Mapping):
-        return []
-    out: list[dict[str, Any]] = []
-    for klass, decision in sorted(decisions.items()):
-        if not isinstance(decision, Mapping):
-            continue
-        closed = safe_int(decision.get("closed_rows"))
-        out.append(
-            {
-                "class": str(klass),
-                "decision": decision.get("decision"),
-                "closed_rows": closed,
-                "pending_rows": safe_int(decision.get("pending_rows")),
-                "wins": safe_int(decision.get("wins")),
-                "losses": safe_int(decision.get("losses")),
-                "pnl_usd": safe_float(decision.get("pnl_usd"), 0.0),
-                "win_rate": safe_float(decision.get("win_rate")),
-                "rows_to_10": max(0, VALIDATION_MIN_CLOSED - closed),
-                "rows_to_25": max(0, EDGE_MIN_CLOSED - closed),
-                "rows_to_40": max(0, PROMOTION_MIN_CLOSED - closed),
-                "next_action": decision.get("next_action"),
-                "icaos": decision.get("icaos") if isinstance(decision.get("icaos"), list) else [],
-            }
-        )
-    return out
+    return reconcile_strict_review_next_unlocks(
+        strict_summary,
+        validation_min_closed=VALIDATION_MIN_CLOSED,
+        edge_min_closed=EDGE_MIN_CLOSED,
+        promotion_min_closed=PROMOTION_MIN_CLOSED,
+    )
 
 
 def strict_effective_flow_detail(
@@ -184,78 +161,12 @@ def strict_effective_flow_detail(
     *,
     limit: int = 10,
 ) -> dict[str, Any]:
-    raw_counts = strict_summary.get("by_effective_flow_blocker_class")
-    if not isinstance(raw_counts, Mapping) or not raw_counts:
-        return {
-            "strict_effective_flow_status": "effective_flow_missing",
-            "strict_effective_flow_blocker_classes": {},
-            "strict_active_effective_flow_blocker_classes": {},
-            "strict_active_effective_flow_icaos": [],
-            "strict_active_effective_flow_details": [],
-            "strict_effective_flow_next_action": "rebuild weather_brain_strict_paper_signal_board with effective_flow_blocker_class before judging active flow repairs",
-        }
-
-    by_effective = {
-        str(klass): safe_int(count)
-        for klass, count in raw_counts.items()
-        if safe_int(count) > 0
-    }
-    active_classes = {
-        klass: count
-        for klass, count in by_effective.items()
-        if klass not in BENIGN_STRICT_EFFECTIVE_FLOW_CLASSES
-    }
-    active_rows = [
-        row
-        for row in strict_rows
-        if str(row.get("effective_flow_blocker_class") or "") in active_classes
-    ]
-    active_icaos = sorted(
-        {
-            str(row.get("icao") or "").strip().upper()
-            for row in active_rows
-            if str(row.get("icao") or "").strip()
-        }
+    return reconcile_strict_effective_flow_detail(
+        strict_summary,
+        strict_rows,
+        benign_classes=BENIGN_STRICT_EFFECTIVE_FLOW_CLASSES,
+        limit=limit,
     )
-    details: list[dict[str, Any]] = []
-    for row in active_rows[:limit]:
-        details.append(
-            {
-                "icao": row.get("icao"),
-                "city": row.get("city"),
-                "local_date": row.get("local_date"),
-                "strategy": row.get("strategy"),
-                "side": row.get("side"),
-                "strategy_bucket": row.get("strategy_bucket"),
-                "paper_permission": row.get("paper_permission"),
-                "city_timing_status": row.get("city_timing_status"),
-                "city_timing_local_date": row.get("city_timing_local_date"),
-                "diagnostic_blocker_class": row.get("diagnostic_blocker_class"),
-                "effective_flow_blocker_class": row.get("effective_flow_blocker_class"),
-                "diagnostic_blocker_reason_group": row.get("diagnostic_blocker_reason_group"),
-                "weather_brain_gate": row.get("weather_brain_gate"),
-                "source_diagnostic_class": row.get("source_diagnostic_class"),
-            }
-        )
-
-    if safe_int(strict_summary.get("strict_paper_signal_candidates")) > 0:
-        status = "strict_candidate_available"
-        next_action = "operator review strict paper candidates; TG/live still require strict watcher discipline"
-    elif active_classes:
-        status = "active_flow_repair_needed"
-        next_action = "repair listed active effective flow blockers before treating timing/history rows as the bottleneck"
-    else:
-        status = "timing_or_historical_only"
-        next_action = "wait for fresh local entry windows and supported closeout evidence; no active price/source/brain blocker is exposed now"
-
-    return {
-        "strict_effective_flow_status": status,
-        "strict_effective_flow_blocker_classes": by_effective,
-        "strict_active_effective_flow_blocker_classes": active_classes,
-        "strict_active_effective_flow_icaos": active_icaos,
-        "strict_active_effective_flow_details": details,
-        "strict_effective_flow_next_action": next_action,
-    }
 
 
 def rows_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -312,109 +223,6 @@ def timing_suppressed_quality_repair_detail(
 
 def source_drilldown_present(payload: Mapping[str, Any]) -> bool:
     return bool(summary(payload) or rows(payload))
-
-
-def filter_rows_by_strategy(
-    supported: Sequence[Mapping[str, Any]],
-    strategies: set[str],
-) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
-    money_rows = [row for row in supported if str(row.get("strategy") or "").strip() in strategies]
-    research_rows = [row for row in supported if row not in money_rows]
-    return money_rows, research_rows
-
-
-def strategy_counts(rows_: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    return dict(
-        Counter(
-            str(row.get("strategy") or "unknown").strip() or "unknown"
-            for row in rows_
-        )
-    )
-
-
-def research_supported_details(rows_: Sequence[Mapping[str, Any]], *, limit: int = 10) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for row in rows_[:limit]:
-        out.append(
-            {
-                "icao": row.get("icao"),
-                "city": row.get("city"),
-                "local_date": row.get("local_date"),
-                "strategy": row.get("strategy"),
-                "side": row.get("side"),
-                "strategy_bucket": row.get("strategy_bucket"),
-                "paper_outcome": row.get("paper_outcome"),
-                "paper_pnl_usd": row.get("paper_pnl_usd"),
-                "paper_win": row.get("paper_win"),
-                "truth_bucket": row.get("truth_bucket"),
-                "scope_reason": "strategy_not_in_money_lane",
-            }
-        )
-    return out
-
-
-def maybe_int(value: Any) -> int | None:
-    if value in (None, "", "—", "n/a"):
-        return None
-    return safe_int(value)
-
-
-def counter_reconciliation_detail(
-    *,
-    money_supported_rows: int,
-    money_closed_rows: int,
-    all_supported_rows: int,
-    all_closed_rows: int,
-    research_supported_rows: int,
-    research_closed_rows: int,
-    strict_summary: Mapping[str, Any],
-    soft_summary: Mapping[str, Any],
-    closeout_summary: Mapping[str, Any],
-) -> dict[str, Any]:
-    closeout_supported_closed = maybe_int(closeout_summary.get("supported_closed_rows"))
-    closeout_strict_closed = maybe_int(closeout_summary.get("strict_closed_rows"))
-    closeout_soft_closed = maybe_int(closeout_summary.get("soft_closed_rows"))
-    strict_review_closed = safe_int(strict_summary.get("strict_review_backlog_closed_rows"))
-    strict_review_pending = safe_int(strict_summary.get("strict_review_backlog_pending_rows"))
-    soft_closed = safe_int(soft_summary.get("soft_supported_closed_rows"))
-
-    if money_closed_rows > 0:
-        status = "money_lane_closed_rows_present"
-        interpretation = "Go/no-go can start validating the money-lane supported sample, but 10/25/40 thresholds still apply."
-        next_action = "continue collecting money-lane supported closeout"
-    elif all_closed_rows > 0 or strict_review_closed > 0 or soft_closed > 0 or (closeout_supported_closed or 0) > 0:
-        status = "closeout_exists_outside_money_lane_counter"
-        interpretation = (
-            "Closeout evidence exists, but the go/no-go money-lane counter is still zero because rows are research, "
-            "strict-review backlog, or soft-supported evidence rather than accepted money-lane supported rows."
-        )
-        next_action = "inspect excluded/review/soft classes before promoting any class into the money-lane counter"
-    elif money_supported_rows > 0:
-        status = "money_lane_rows_pending_truth"
-        interpretation = "Money-lane supported rows exist, but none are closed yet."
-        next_action = "wait for official closeout/truth before judging edge"
-    else:
-        status = "no_money_lane_supported_rows_yet"
-        interpretation = "No accepted money-lane supported rows are available for go/no-go validation."
-        next_action = "repair timing/brain/bucket/source flow until strict money-lane rows reach paper simulation"
-
-    return {
-        "status": status,
-        "interpretation": interpretation,
-        "next_action": next_action,
-        "money_lane_supported_rows": money_supported_rows,
-        "money_lane_supported_closed_rows": money_closed_rows,
-        "all_supported_rows": all_supported_rows,
-        "all_supported_closed_rows": all_closed_rows,
-        "research_supported_rows": research_supported_rows,
-        "research_supported_closed_rows": research_closed_rows,
-        "strict_review_backlog_closed_rows": strict_review_closed,
-        "strict_review_backlog_pending_rows": strict_review_pending,
-        "soft_supported_closed_rows": soft_closed,
-        "closeout_diagnostic_supported_closed_rows": closeout_supported_closed,
-        "closeout_diagnostic_strict_closed_rows": closeout_strict_closed,
-        "closeout_diagnostic_soft_closed_rows": closeout_soft_closed,
-    }
 
 
 def counter_share(counter: Counter[str], total: int) -> tuple[str | None, int, float | None]:
