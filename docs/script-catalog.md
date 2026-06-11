@@ -143,6 +143,7 @@ split, relocation, or deletion.
 | `scripts/signal_alerter_source_sanity.py` | policy_helper | ops/alerts | yes, library/helper | no | Source sanity/QC helpers used by signal_alerter; no Telegram/runtime state or alert publication side effects. |
 | `scripts/signal_alerter_source_gate_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure source-gate diagnostic renderer used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_station_state.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure station state/phase/peak helpers used by signal_alerter; no Telegram/runtime side effects. |
+| `scripts/signal_alerter_temperature_steps.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure temperature-step event and suppression policy helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/thermal_core_trade_verdict.py` | trade_verdict_helper | thermal-core | yes, library/helper | no | Pure helper combining weather-core state and price into verdict blockers. |
 | `scripts/trade_ledger.py` | paper_trade_ledger | ops/paper | no, operator only | no | Virtual dry-run trade ledger; records paper trades only. |
 | `scripts/analyze_taipei_mismatch_rca.py` | source_rca_report | source-repair | yes | no | Taipei market vs WU-Web mismatch evidence report; no runtime permission changes. |
