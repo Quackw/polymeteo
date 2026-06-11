@@ -200,6 +200,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_source_split_journal.py` | policy_helper | weather-brain | yes, library/helper | no | Observed-source split journal/backfill evidence helpers used by source reliability drilldown; no source/paper/TG/live side effects. |
 | `scripts/weather_brain_gap_repair_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure output renderer/writer used by gap repair board; no gap classification/TG/live side effects. |
 | `scripts/weather_brain_go_no_go_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure output renderer/writer used by go/no-go control board; no go/no-go/TG/live side effects. |
+| `scripts/weather_brain_calibration_source_scoring_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure output renderer/writer used by calibration/source scoring board; no scoring/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure Markdown output helper used by paper trade simulator; no paper/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_price_context.py` | policy_helper | weather-brain | yes, library/helper | no | Pure price and pre-flip bucket-link helpers used by paper trade simulator; no paper/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_history.py` | policy_helper | weather-brain | yes, library/helper | no | Persistent paper history helper used by paper trade simulator; no permission/gate/TG/live side effects. |
