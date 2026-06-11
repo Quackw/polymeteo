@@ -141,6 +141,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_source_upgrade_package_artifacts.py` | policy_helper | source-repair | yes, library/helper | no | Artifact-map builder for source upgrade nightly integrity checks; no package orchestration/report side effects. |
 | `scripts/polymeteo_us_trading_passport.py` | readiness_passport | ops/review | yes | no | US trading passport builder; does not enable trading by itself. |
 | `scripts/quant_memory_profiles.py` | probability_helper | quant-memory | yes, library/helper | no | Station profile registry used by `quant_memory_core`; keeps old imports re-exported by core. |
+| `scripts/quant_memory_similarity_helpers.py` | probability_helper | quant-memory | yes, library/helper | no | Pure Quant Memory similarity/regime parsing helpers used by `quant_memory_core`; no execution wiring or station-profile mutation side effects. |
 | `scripts/quant_intel/liquidity_universe.py` | policy_helper | market-data/research | yes, library/helper | no | Pure tracked-city/timezone group and quote snapshot dataclasses used by liquidity profiler; no network/cache/runtime side effects. |
 | `scripts/quant_intel/liquidity_market_quotes.py` | network_helper | market-data/research | yes, library/helper | no | Read-only Gamma/CLOB quote fetch, cache, and poller helpers used by quant-intel liquidity tools; no trading side effects. |
 | `scripts/printed_bucket_v2_micro_live_rehearsal_gate.py` | rehearsal_gate | weather-core/review | yes | no | Read-only micro-live rehearsal gate, not a live order gate. |
