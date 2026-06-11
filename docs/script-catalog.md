@@ -281,6 +281,7 @@ split, relocation, or deletion.
 | `scripts/ltac_live_ingest_today.py` | validation_helper | ltac/ops | yes, library/helper | no | Pure current-local-day LTAC observation validation helpers; no publish/quarantine/network/runtime side effects. |
 | `scripts/ltac_publish_paths.py` | policy_helper | ltac/ops | yes, library/helper | no | Path contracts and file helpers used by LTAC expected-output publishing; no publish/runtime side effects. |
 | `scripts/ltac_publish_expected_outputs_tables.py` | transform_helper | ltac/ops | yes, library/helper | no | Pure dataframe/table-preparation helpers used by LTAC expected-output publisher; no publish/runtime side effects. |
+| `scripts/ltac_publish_expected_outputs_models.py` | model_artifact_helper | ltac/ops | yes, library/helper | no | LTAC checkpoint model-artifact serialization helper used by expected-output publisher; writes only when called by publisher. |
 | `scripts/ltac_publish_expected_outputs_status.py` | transform_helper | ltac/ops | yes, library/helper | no | Pure status-only payload and markdown helpers used by LTAC expected-output publisher; no publish/runtime side effects. |
 | `scripts/ltac_publish_expected_outputs_reports.py` | report_helper | ltac/ops | yes, library/helper | no | Pure report/YAML text rendering helpers used by LTAC expected-output publisher; no publish/runtime side effects. |
 | `scripts/ltac_today_nowcast_features.py` | policy_helper | ltac/ops | yes, library/helper | no | Pure LTAC nowcast feature-set definitions; no live ingest, model inference, or output side effects. |
