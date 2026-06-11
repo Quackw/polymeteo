@@ -261,6 +261,7 @@ split, relocation, or deletion.
 | `scripts/conditional_live_promotion_audit.py` | promotion_audit | ops/review | yes, read-only | no | Audits conditional live-promotion corridors; does not edit city policy, live flags, kill switches, or size. |
 | `scripts/live_corridor_audit.py` | diagnostic_audit | ops/review | yes, read-only | no | Audits whether shortlist rows would pass a narrow live corridor; no orders or live flag edits. |
 | `scripts/ltac_live_contract_monitor.py` | ltac_live_monitor | ltac/ops | yes, systemd/operator only | case-by-case | Monitors LTAC live data contracts and appends runtime health/alert logs; keep path stable. |
+| `scripts/ltac_live_ingest_canonical.py` | transform_helper | ltac/ops | yes, library/helper | no | Pure provider-to-canonical observation transforms used by LTAC live ingest; no network/runtime/live-order side effects. |
 | `scripts/ltac_live_ingest.py` | ltac_live_ingest | ltac/ops | no, systemd/operator only | case-by-case | Refreshes LTAC live observation files and archives; network/runtime side effects, no trading actions. |
 | `scripts/ltac_publish_paths.py` | policy_helper | ltac/ops | yes, library/helper | no | Path contracts and file helpers used by LTAC expected-output publishing; no publish/runtime side effects. |
 | `scripts/ltac_tmax_parsing.py` | policy_helper | ltac/research | yes, library/helper | no | Pure parsing/unit helpers used by LTAC Tmax research analysis; no download, runtime, or live side effects. |
