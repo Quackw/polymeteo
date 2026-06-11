@@ -7,7 +7,6 @@ block / would shadow" layer between thermal-core review and the execution bot.
 
 from __future__ import annotations
 
-import math
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -25,6 +24,14 @@ from scripts.thermal_core_live_corridor_outputs import (  # noqa: E402,F401
     render_markdown,
     write_json,
     write_outputs,
+)
+from scripts.thermal_core_live_corridor_primitives import (  # noqa: E402,F401
+    has_token_for_side,
+    lower,
+    parse_local_hour,
+    safe_float,
+    same_bucket,
+    side_price,
 )
 from scripts.thermal_core_live_corridor_io import (  # noqa: E402,F401
     fmt_local_hhmm,
@@ -75,38 +82,6 @@ MAX_CONFIRMED_LAG_WARM60_C_H = 1.2
 MIN_FAST_WARM_RATE_C_H = 3.0
 MAX_LIVE_MODEL_SPREAD_C = 2.5
 WARN_MODEL_SPREAD_C = 1.8
-
-
-def safe_float(value: Any, default: Optional[float] = None) -> Optional[float]:
-    if value in (None, "", "—"):
-        return default
-    try:
-        parsed = float(str(value).replace(",", "."))
-    except (TypeError, ValueError):
-        return default
-    if not math.isfinite(parsed):
-        return default
-    return parsed
-
-
-def lower(value: Any) -> str:
-    return str(value or "").strip().lower()
-
-
-def has_token_for_side(row: Mapping[str, Any], side: str) -> bool:
-    if side == "NO":
-        return bool(row.get("no_token_id"))
-    if side == "YES":
-        return bool(row.get("yes_token_id"))
-    return False
-
-
-def side_price(row: Mapping[str, Any], side: str) -> Optional[float]:
-    if side == "NO":
-        return safe_float(row.get("fresh_no_price"), safe_float(row.get("fresh_price"), safe_float(row.get("price"))))
-    if side == "YES":
-        return safe_float(row.get("fresh_yes_price"), safe_float(row.get("fresh_price"), safe_float(row.get("price"))))
-    return safe_float(row.get("fresh_price"), safe_float(row.get("price")))
 
 
 def latest_model_context(history: Mapping[str, Any], *, icao: str, local_date: str) -> Dict[str, Any]:
@@ -181,25 +156,6 @@ def post_peak_no_live_price_cap(
     if spread is None or spread >= MAX_LIVE_MODEL_SPREAD_C:
         return BASE_MAX_NO_LIVE_PRICE, "base_model_spread"
     return A_PLUS_MAX_NO_LIVE_PRICE, "a_plus_clean_post_peak"
-
-
-def same_bucket(left: Any, right: Any) -> bool:
-    left_value = safe_float(left)
-    right_value = safe_float(right)
-    if left_value is None or right_value is None:
-        return False
-    return round(left_value) == round(right_value)
-
-
-def parse_local_hour(value: Any) -> Optional[float]:
-    text = str(value or "").strip()
-    if not text or ":" not in text:
-        return None
-    try:
-        hour_text, minute_text = text.split(":", 1)
-        return int(hour_text) + int(minute_text[:2]) / 60.0
-    except (TypeError, ValueError):
-        return None
 
 
 def active_window_index(path: Path = ACTIVE_WINDOW_JSON) -> Dict[str, Mapping[str, Any]]:
