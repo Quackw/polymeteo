@@ -87,6 +87,15 @@ from scripts.signal_alerter_source_sanity import (  # noqa: E402,F401
     _wu_temp_candidate,
 )
 from scripts.signal_alerter_source_gate_outputs import render_source_gate_diagnostics  # noqa: E402,F401
+from scripts.signal_alerter_station_state import (  # noqa: E402
+    day_info,
+    expected_peak,
+    expected_peak_ceiling,
+    remaining_gain,
+    state_for_station,
+    suppress_morning_momentum_loss,
+    time_of_day_phase,
+)
 
 
 def _log_manual_silent(message: str) -> None:
@@ -191,17 +200,11 @@ def _memory_is_stale(memory: Mapping[str, Any], *, max_age_sec: int) -> bool:
 
 
 def _state_for_station(station_payload: Mapping[str, Any]) -> str:
-    day_info = station_payload.get("last_day_state_info")
-    if isinstance(day_info, Mapping):
-        state = str(day_info.get("state") or "").strip().upper()
-        if state:
-            return state
-    return str(station_payload.get("temperature_phase") or "UNKNOWN").strip().upper() or "UNKNOWN"
+    return state_for_station(station_payload)
 
 
 def _day_info(station_payload: Mapping[str, Any]) -> Mapping[str, Any]:
-    value = station_payload.get("last_day_state_info")
-    return value if isinstance(value, Mapping) else {}
+    return day_info(station_payload)
 
 
 def _source_disagreement_event(
@@ -281,70 +284,27 @@ def _source_disagreement_event(
 
 
 def _expected_peak(station_payload: Mapping[str, Any]) -> Optional[float]:
-    day_info = _day_info(station_payload)
-    day_max = _safe_float(station_payload.get("day_max"))
-    remaining_gain = _safe_float(day_info.get("remaining_gain"))
-    if day_max is not None and remaining_gain is not None:
-        return day_max + remaining_gain
-
-    for key in ("forecast_max", "predicted_max", "consensus_max", "model_consensus_max"):
-        value = _safe_float(station_payload.get(key))
-        if value is not None:
-            return value
-    return None
+    return expected_peak(station_payload, safe_float=_safe_float)
 
 
 def _remaining_gain(station_payload: Mapping[str, Any]) -> Optional[float]:
-    return _safe_float(_day_info(station_payload).get("remaining_gain"))
+    return remaining_gain(station_payload, safe_float=_safe_float)
 
 
 def _expected_peak_ceiling(station_payload: Mapping[str, Any]) -> Optional[float]:
-    candidates = []
-    day_info = _day_info(station_payload)
-    day_max = _safe_float(station_payload.get("day_max"))
-    remaining_gain = _safe_float(day_info.get("remaining_gain"))
-    if day_max is not None and remaining_gain is not None:
-        candidates.append(day_max + remaining_gain)
-
-    for source in _nested_values(station_payload):
-        for key in (
-            "forecast_max",
-            "predicted_max",
-            "consensus_max",
-            "model_consensus_max",
-            "model_max_avg",
-            "parallel_consensus_max_c",
-            "range_ceiling_c",
-            "model_range_high_c",
-        ):
-            value = _safe_float(source.get(key))
-            if value is not None:
-                candidates.append(value)
-        consensus_summary = source.get("consensus_summary")
-        if isinstance(consensus_summary, Mapping):
-            value = _safe_float(consensus_summary.get("consensus_max"))
-            if value is not None:
-                candidates.append(value)
-
-    return max(candidates) if candidates else None
+    return expected_peak_ceiling(station_payload, nested_values=_nested_values, safe_float=_safe_float)
 
 
 def _time_of_day_phase(station_payload: Mapping[str, Any]) -> str:
-    day_info = _day_info(station_payload)
-    time_info = station_payload.get("last_time_of_day_info")
-    if not isinstance(time_info, Mapping):
-        time_info = {}
-    phase = (
-        day_info.get("time_of_day_phase")
-        or station_payload.get("time_of_day_phase")
-        or time_info.get("phase")
-    )
-    return str(phase or "").strip().lower()
+    return time_of_day_phase(station_payload)
 
 
 def _suppress_morning_momentum_loss(station_payload: Mapping[str, Any]) -> bool:
     """Avoid false 'signal lost' pages while the day is still warming up."""
-    return _time_of_day_phase(station_payload) in MORNING_MOMENTUM_LOSS_SUPPRESSION_PHASES
+    return suppress_morning_momentum_loss(
+        station_payload,
+        suppressed_phases=MORNING_MOMENTUM_LOSS_SUPPRESSION_PHASES,
+    )
 
 
 def _thermal_breakout(
