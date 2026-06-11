@@ -107,6 +107,8 @@ split, relocation, or deletion.
 | `scripts/polymeteo_2_0_no_strategy_replay.py` | simulation_replay | weather-core/research | yes | no | Risk-unit replay for closed shadow NO candidates. |
 | `scripts/polymeteo_2_0_today_desk_replay.py` | simulation_replay | weather-core/research | yes | no | Append-only closeout/replay for Today Strategy Desk rows. |
 | `scripts/polymeteo_2_0_yes_lr_replay.py` | simulation_replay | weather-core/research | yes | no | Shadow-only YES ladder closeout/replay scoreboard. |
+| `scripts/polymeteo_2_0_historical_replay.py` | simulation_replay | weather-core/research | yes | no | Shadow-only historical city-day replay joining snapshots, Herbie surfaces, and operator lesson casebook. |
+| `scripts/polymeteo_2_0_historical_replay_outputs.py` | simulation_helper | weather-core/research | yes, library/helper | no | Pure JSON/CSV/markdown/jsonl output helpers used by historical replay; no snapshot joins, scoring, or truth/casebook orchestration side effects. |
 | `scripts/polymeteo_backtest_post_analysis.py` | simulation_analysis | research | yes | no | Post-analysis for historical backtest outputs. |
 | `scripts/polymeteo_backtest_post_analysis_semantics.py` | simulation_helper | research | yes, library/helper | no | Pure semantic/numeric helper layer for post-analysis reports; keeps legacy imports re-exported by `polymeteo_backtest_post_analysis.py`. |
 | `scripts/polymeteo_backtest_post_analysis_outputs.py` | simulation_helper | research | yes, library/helper | no | Pure markdown/CSV/report output helpers used by backtest post-analysis; no dataset-join or trading-logic side effects. |
