@@ -207,6 +207,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_calibration_source_scoring_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure output renderer/writer used by calibration/source scoring board; no scoring/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure Markdown output helper used by paper trade simulator; no paper/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_price_context.py` | policy_helper | weather-brain | yes, library/helper | no | Pure price and pre-flip bucket-link helpers used by paper trade simulator; no paper/TG/live side effects. |
+| `scripts/weather_brain_paper_trade_policy.py` | policy_helper | weather-brain | yes, library/helper | no | Pure source/gate predicates used by paper trade simulator; no permission/scoring/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_history.py` | policy_helper | weather-brain | yes, library/helper | no | Persistent paper history helper used by paper trade simulator; no permission/gate/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_io.py` | io_helper | weather-brain | yes, library/helper | no | Pure IO and index-normalization helpers used by paper simulator; no paper permission/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_lineage.py` | policy_helper | weather-brain | yes, library/helper | no | Pure lineage integrity helpers used by paper simulator; no paper permission/TG/live side effects. |
