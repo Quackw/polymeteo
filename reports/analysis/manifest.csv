@@ -38,3 +38,12 @@ network_guardrails_check.md,2026-04-27,analysis_pack_output,analysis/project_net
 network_readiness_execution_manifest.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical execution manifest for network readiness completion.
 network_trading_readiness_ladder.md,2026-04-27,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness ladder covered by tests.
 paris_dual_readiness_passport.md,2026-04-28,analysis_pack_output,analysis/project_network_readiness_completion.py,keep,keep,Canonical network readiness completion output.
+moscow_archive_readiness.md,2026-04-25,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow shadow role/readiness input and output.
+moscow_daily_max_series.csv,2026-05-06,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow daily max series used by shadow role/readiness scripts.
+moscow_role_decision_lite.md,2026-04-25,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow shadow role decision output.
+moscow_seasonal_calibration.md,2026-04-25,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow seasonal calibration output.
+moscow_shadow_calibration.csv,2026-04-25,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow shadow calibration table.
+moscow_shadow_calibration_summary.md,2026-04-25,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow shadow calibration summary used by network readiness completion.
+moscow_timing_lite_summary.md,2026-04-25,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow timing lite output.
+peak_timing_trace_uuww.csv,2026-04-21,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical Moscow peak timing trace.
+polymeteo_backtest_aggregate_metrics.csv,2026-04-24,analysis_pack_output,scripts/build_moscow_shadow_role_decision.py,keep,keep,Canonical backtest aggregate metrics used by Moscow role decision.
