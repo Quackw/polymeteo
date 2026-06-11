@@ -22,6 +22,11 @@ if str(REPO_ROOT) not in sys.path:
 from core.time_oracle import TimeOracle  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
 from project_thermal_core import MAX_LIVE_ACTUAL_TEMP_AGE_MIN  # noqa: E402
+from scripts.thermal_core_live_corridor_outputs import (  # noqa: E402,F401
+    render_markdown,
+    write_json,
+    write_outputs,
+)
 
 
 INPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.json"
@@ -92,11 +97,6 @@ def read_json(path: Path, default: Any) -> Any:
     except (OSError, json.JSONDecodeError):
         return default
     return payload if isinstance(payload, type(default)) else default
-
-
-def write_json(path: Path, payload: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def safe_float(value: Any, default: Optional[float] = None) -> Optional[float]:
@@ -864,40 +864,6 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def render_markdown(payload: Mapping[str, Any]) -> str:
-    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
-    lines = [
-        "# Thermal Core Live Corridor",
-        "",
-        f"Generated: `{payload.get('generated_at_utc')}`",
-        "",
-        "Mode: **read-only corridor**. No orders, no live flags.",
-        "",
-        "## Summary",
-        "",
-        f"- Rows: **{summary.get('rows')}**",
-        f"- Live-corridor pass: **{summary.get('pass_live_corridor')}**",
-        f"- Shadow-corridor pass: **{summary.get('pass_shadow_corridor')}**",
-        f"- Touch-exit pass: **{summary.get('pass_touch_exit_corridor')}**",
-        f"- Tradable now: **{summary.get('tradable_now')}**",
-        f"- Missed repricing / too late: **{summary.get('missed_repricing_too_late')}**",
-        f"- Near miss: **{summary.get('near_miss')}**",
-        f"- Blocked: **{summary.get('blocked')}**",
-        "",
-        "| Decision | Permission | Score | Class | Side | City | Bucket | Price | Timing | Reason |",
-        "|---|---|---:|---|---|---|---:|---:|---|---|",
-    ]
-    for row in payload.get("rows") or []:
-        lines.append(
-            f"| {row.get('thermal_core_corridor_decision')} | {row.get('thermal_core_corridor_permission')} | "
-            f"{row.get('thermal_core_corridor_score')} | {row.get('thermal_core_label')} | {row.get('side')} | "
-            f"{row.get('city')} / {row.get('icao')} | {row.get('bucket_c')} | "
-            f"{row.get('thermal_core_corridor_price')} | {row.get('opportunity_timing')} | "
-            f"{row.get('thermal_core_corridor_reason')} |"
-        )
-    return "\n".join(lines).rstrip() + "\n"
-
-
 def build_payload(
     *,
     input_json: Path = INPUT_JSON,
@@ -966,9 +932,7 @@ def run_thermal_core_live_corridor(
     active_window_json: Path = ACTIVE_WINDOW_JSON,
 ) -> Dict[str, Any]:
     payload = build_payload(input_json=input_json, active_window_json=active_window_json)
-    write_json(output_json, payload)
-    output_md.parent.mkdir(parents=True, exist_ok=True)
-    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_outputs(payload, output_json=output_json, output_md=output_md)
     return payload
 
 
