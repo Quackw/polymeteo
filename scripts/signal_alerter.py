@@ -87,6 +87,7 @@ from scripts.signal_alerter_source_sanity import (  # noqa: E402,F401
     _cached_source_disagreement_event,
     _fallback_metar_temp,
     fetch_noaa_awc_metar_temp as _fetch_noaa_awc_metar_temp,
+    evaluate_source_disagreement_event,
     _noaa_temp_from_row,
     _source_grade_rank,
     _source_qc,
@@ -226,74 +227,13 @@ def _source_disagreement_event(
     *,
     noaa_timeout_sec: float = NOAA_AWC_TIMEOUT_SEC,
 ) -> Optional[Dict[str, Any]]:
-    """Freeze edge evaluation when WU and official NOAA METAR disagree."""
-    wu_temp, wu_basis = _wu_temp_candidate(station_payload)
-    if wu_temp is None:
-        return {
-            "delta_c": None,
-            "signed_delta_c": None,
-            "wu_temp_c": None,
-            "metar_temp_c": None,
-            "wu_basis": wu_basis,
-            "basis": "wu_live_missing",
-            "threshold_c": SOURCE_DISAGREEMENT_THRESHOLD_C,
-            "flag": SOURCE_WU_MISSING_FLAG,
-            "risk_grade": "D",
-            "trade_blocked": True,
-        }
-
-    try:
-        noaa = fetch_noaa_awc_metar_temp(icao, timeout_sec=noaa_timeout_sec)
-    except Exception as exc:
-        _log_manual_silent(
-            f"NOAA_AWC_METAR_FETCH_UNHANDLED icao={str(icao or '').upper()} "
-            f"error={type(exc).__name__}: {exc}"
-        )
-        noaa = {
-            "ok": False,
-            "source": "NOAA_AWC",
-            "error": f"{type(exc).__name__}: {str(exc)[:220]}",
-            "temp_c": None,
-        }
-    noaa_temp = _safe_float(noaa.get("temp_c"))
-    basis = "NOAA_AWC"
-    metar_temp = noaa_temp
-
-    if metar_temp is None:
-        fallback = _source_qc_live_fallback(station_payload, wu_temp)
-        if fallback:
-            return None
-        return {
-            "delta_c": None,
-            "signed_delta_c": None,
-            "wu_temp_c": round(float(wu_temp), 1),
-            "metar_temp_c": None,
-            "wu_basis": wu_basis,
-            "basis": "noaa_metar_missing",
-            "noaa": noaa,
-            "threshold_c": SOURCE_DISAGREEMENT_THRESHOLD_C,
-            "flag": SOURCE_METAR_MISSING_FLAG,
-            "risk_grade": "D",
-            "trade_blocked": True,
-        }
-
-    delta = wu_temp - metar_temp
-    abs_delta = abs(float(delta))
-    if abs_delta < SOURCE_DISAGREEMENT_THRESHOLD_C:
-        return None
-    return {
-        "delta_c": round(abs_delta, 1),
-        "signed_delta_c": round(float(delta), 1),
-        "wu_temp_c": round(float(wu_temp), 1),
-        "metar_temp_c": round(float(metar_temp), 1),
-        "wu_basis": wu_basis,
-        "basis": basis,
-        "noaa": noaa,
-        "threshold_c": SOURCE_DISAGREEMENT_THRESHOLD_C,
-        "flag": SOURCE_DISAGREEMENT_FLAG,
-        "risk_grade": "D",
-        "trade_blocked": True,
-    }
+    return evaluate_source_disagreement_event(
+        icao,
+        station_payload,
+        noaa_timeout_sec=noaa_timeout_sec,
+        fetch_noaa=lambda code, timeout: fetch_noaa_awc_metar_temp(code, timeout_sec=timeout),
+        log_manual_silent=_log_manual_silent,
+    )
 
 
 def _expected_peak(station_payload: Mapping[str, Any]) -> Optional[float]:
