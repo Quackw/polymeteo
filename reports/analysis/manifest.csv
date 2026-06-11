@@ -89,3 +89,8 @@ reliability_gate_matrix.csv,2026-05-10,control_layer_output,project_product_cont
 settlement_evidence_freshness_matrix.csv,2026-05-10,control_layer_output,project_product_control_layer.py,keep,keep,Canonical settlement evidence freshness matrix used by product control and evidence flywheel audit layers.
 source_preflight_summary.md,2026-05-10,control_layer_output,project_system_source_reliability_hardening.py,keep,keep,Canonical source preflight summary used by evidence flywheel audit layers.
 verification_learning_coverage.csv,2026-05-10,control_layer_output,project_product_control_layer.py,keep,keep,Canonical verification learning coverage matrix used by product control and evidence flywheel audit layers.
+moscow_archive_quality_summary.md,2026-04-25,analysis_pack_output,scripts/build_moscow_archive_readiness.py,keep,keep,Canonical Moscow archive quality summary.
+moscow_daily_max_notes.md,2026-04-25,analysis_pack_output,scripts/build_moscow_archive_readiness.py,keep,keep,Canonical Moscow daily max notes.
+moscow_hourly_archive.csv,2026-05-06,analysis_pack_output,scripts/build_moscow_archive_readiness.py,keep,keep,Canonical Moscow hourly archive used by network readiness and quant memory layers.
+moscow_hourly_archive_notes.md,2026-04-25,analysis_pack_output,scripts/build_moscow_archive_readiness.py,keep,keep,Canonical Moscow hourly archive notes.
+moscow_source_snapshot.md,2026-04-25,analysis_pack_output,scripts/build_moscow_archive_readiness.py,keep,keep,Canonical Moscow source snapshot.
