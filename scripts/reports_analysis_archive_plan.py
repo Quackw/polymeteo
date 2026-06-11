@@ -85,6 +85,7 @@ def candidate_reference_files(root: Path) -> list[str]:
         path
         for path in tracked
         if not path.startswith("reports/analysis/")
+        and not path.startswith("reports/")
         and not path.startswith(("data/", "runtime/", "logs/"))
         and Path(path).suffix.lower() in {".py", ".sh", ".md", ".txt", ".toml", ".yaml", ".yml", ".json"}
     ]
@@ -99,6 +100,8 @@ def report_reference_samples(root: Path, relative_path: str, *, files: Sequence[
     }
     samples: list[str] = []
     for file_path in files if files is not None else candidate_reference_files(root):
+        if file_path.startswith("reports/"):
+            continue
         path = root / file_path
         try:
             text = path.read_text(encoding="utf-8")
@@ -119,13 +122,38 @@ def archive_destination(relative_path: str) -> str:
     return f"archive/{top}/{safe_path}"
 
 
-def review_category_for(action: str, *, reference_count: int) -> tuple[str, str, bool, str]:
+def report_path(root: Path, relative_path: Path) -> Path:
+    return root / "reports" / "analysis" / relative_path
+
+
+def has_archive_ready_companion(root: Path, source_path: str) -> bool:
+    path = Path(source_path)
+    if not source_path.endswith("_historical_backtest.json"):
+        return False
+    companion = path.with_suffix(".csv")
+    return report_path(root, companion).exists()
+
+
+def review_category_for(
+    action: str,
+    *,
+    reference_count: int,
+    root: Path,
+    source_path: str,
+) -> tuple[str, str, bool, str]:
     if reference_count:
         return (
             "referenced_active_consumer",
             "consumer_reference_review_required",
             False,
             "tracked code/docs reference this report path",
+        )
+    if action == "review_large_file" and has_archive_ready_companion(root, source_path):
+        return (
+            "unreferenced_generated_artifact",
+            "move_ready_large_companion_archival",
+            True,
+            "bulky raw artifact has retained CSV companion and no active consumers",
         )
     if action == "archive_candidate":
         return (
@@ -181,6 +209,8 @@ def plan_row(
     archive_risk, review_category, move_ready, reason = review_category_for(
         action,
         reference_count=len(references),
+        root=root,
+        source_path=source_path,
     )
     age_days = float(row.get("age_days") or 0.0)
     retention_decision, days_until_archive_candidate = retention_decision_for(

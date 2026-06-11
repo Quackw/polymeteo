@@ -90,6 +90,52 @@ def test_plan_row_blocks_move_ready_when_report_has_tracked_consumer(tmp_path: P
     assert archive_row.reason == "tracked code/docs reference this report path"
 
 
+def test_plan_row_ignores_reports_audit_references_for_archive_pressure(tmp_path: Path) -> None:
+    audit_doc = tmp_path / "reports" / "audit" / "01_file_inventory.md"
+    audit_doc.parent.mkdir(parents=True)
+    audit_doc.write_text("See reports/analysis/old_report.md\n", encoding="utf-8")
+
+    archive_row = archive_plan.plan_row(
+        {
+            "path": "old_report.md",
+            "size_bytes": 10,
+            "age_days": 100,
+            "retention_class": "archive",
+            "recommended_action": "archive_candidate",
+        },
+        root=tmp_path,
+        reference_files=["reports/audit/01_file_inventory.md"],
+    )
+
+    assert archive_row is not None
+    assert archive_row.move_ready is True
+    assert archive_row.consumer_reference_count == 0
+
+
+def test_plan_row_can_archive_large_backtest_json_when_csv_companion_exists(tmp_path: Path) -> None:
+    base = tmp_path / "reports" / "analysis"
+    base.mkdir(parents=True)
+    (base / "thermal_core_historical_backtest.csv").write_text("date,value\n", encoding="utf-8")
+
+    review_row = archive_plan.plan_row(
+        {
+            "path": "thermal_core_historical_backtest.json",
+            "size_bytes": 60 * 1024 * 1024,
+            "age_days": 21,
+            "retention_class": "30d",
+            "recommended_action": "review_large_file",
+        },
+        root=tmp_path,
+        reference_files=[],
+    )
+
+    assert review_row is not None
+    assert review_row.move_ready is True
+    assert review_row.review_category == "move_ready_large_companion_archival"
+    assert review_row.retention_decision == "archive_ready_now"
+    assert review_row.reason == "bulky raw artifact has retained CSV companion and no active consumers"
+
+
 def test_build_archive_plan_is_dry_run_and_summarizes_actions(tmp_path: Path) -> None:
     now = datetime(2026, 6, 10, tzinfo=timezone.utc)
     base = tmp_path / "reports" / "analysis"
