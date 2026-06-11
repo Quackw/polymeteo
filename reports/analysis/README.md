@@ -22,6 +22,19 @@ git.
 - `current/`: future location for canonical latest pointers or curated latest outputs.
 - `archive/`: future staging area for old generated analysis files.
 
+As of the current Phase-1 hygiene baseline, only a very small tracked subset is
+kept under `reports/analysis/`:
+
+- `README.md`
+- `manifest.csv`
+- `metoffice_quota_assessment.md`
+- `source_repair_status_2026-04-28.md`
+- `current/.gitkeep`
+- `archive/.gitkeep`
+
+Everything else in this subtree should be treated as generated runtime output
+unless it is deliberately promoted into the manifest as curated evidence.
+
 Do not delete or move generated reports directly. First add them to the
 manifest, confirm no active consumer reads the old path, then archive with a
 dry-run plan.

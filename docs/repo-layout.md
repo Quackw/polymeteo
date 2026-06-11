@@ -46,6 +46,7 @@ or active import paths.
 | `docs/` | Operator policy, runbooks, architecture and migration plans | Keep tracked and reviewed |
 | `tests/` | Safety and behavior tests | Keep alongside old entrypoints until migration is complete |
 | `scripts/README.md` | Active script notes | Update when stable entrypoints change |
+| `docs/ROOT_SURFACE_STATUS.md` | Root non-`project_*.py` surface inventory | Use before any root cleanup batch |
 
 `scripts/docs_inventory.py` is the read-only governance check for `docs/`.
 It reports required governance docs, total doc LOC/size, largest docs, archive
@@ -78,3 +79,26 @@ on blockers; review/bloat rows remain planning signals for controlled batches.
 - Phase 1: docs, manifests, wrappers, and explicit ignore rules only.
 - Phase 2: relocate only confirmed one-off, generated, or non-production tools.
 - Phase 3: move active code only after dependency audit, wrappers, and smoke tests.
+
+## Verified Baseline (2026-06-11)
+
+This baseline is evidence from the current worktree after the test-suite
+de-bloat cleanup batch:
+
+- `scripts/tests_inventory.py`: `large_test_review_rows=0`,
+  `huge_test_review_rows=0`
+- `scripts/repo_hygiene_status_board.py`:
+  `overall_status=clean`, `total_review_rows=0`
+- tracked Python cache artifacts in git: `0`
+- root `project_*.py` files still present at the repo root: `57`
+
+Important interpretation:
+
+- test-bloat cleanup is complete for the current review queue, but that does
+  **not** mean root-module migration is done;
+- the repo root still contains a large number of active and historical
+  operational surfaces, so Phase 2/3 cleanup must stay controlled;
+- local ignored runtime clutter may still exist on disk at the root
+  (`day_state.json`, logs, ad hoc scratch files), but ignored local files are
+  not archive/delete candidates until they are classified as generated,
+  operator-owned, or obsolete.
