@@ -71,6 +71,10 @@ from scripts.weather_brain_paper_trade_policy import (  # noqa: E402,F401
     has_source_block,
     is_pre_peak_upper_no,
 )
+from scripts.weather_brain_paper_trade_scoring import (  # noqa: E402,F401
+    paper_outcome,
+    pnl_for,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -121,33 +125,6 @@ PERMISSION_RANK = {
     SOFT_SUPPORTED_PERMISSION: 6,
     STRICT_SUPPORTED_PERMISSION: 7,
 }
-
-
-def paper_outcome(row: Mapping[str, Any], truth: Mapping[str, Any]) -> tuple[str, bool | None]:
-    truth_bucket = bucket_int(truth.get("truth_bucket"))
-    strategy_bucket = bucket_int(row.get("strategy_bucket"))
-    side = str(row.get("side") or "").upper()
-    if strategy_bucket is None:
-        return "paper_not_simulated_no_bucket", None
-    if not truth or truth_bucket is None or str(truth.get("audit_verdict") or "") == "pending_truth":
-        return "paper_pending_truth", None
-    if side == "YES":
-        win = truth_bucket == strategy_bucket
-    elif side == "NO":
-        win = truth_bucket != strategy_bucket
-    else:
-        return "paper_not_simulated_no_side", None
-    return ("paper_win" if win else "paper_loss", win)
-
-
-def pnl_for(*, win: bool | None, price: float, side: str) -> float | None:
-    if win is None:
-        return None
-    if side not in {"YES", "NO"}:
-        return None
-    shares = STAKE_USD / price
-    exit_price = 1.0 if win else 0.0
-    return round(shares * (exit_price - price), 4)
 
 
 def preflip_signal_status(
@@ -630,7 +607,7 @@ def simulate_row(
         "preflip_signal_reasons": signal_state.get("reasons") if isinstance(signal_state, Mapping) else [],
         "paper_outcome": outcome,
         "paper_win": win if permission in SIMULATED_PAPER_PERMISSIONS else None,
-        "paper_pnl_usd": pnl_for(win=win, price=price, side=side) if permission in SIMULATED_PAPER_PERMISSIONS else None,
+        "paper_pnl_usd": pnl_for(win=win, price=price, side=side, stake_usd=STAKE_USD) if permission in SIMULATED_PAPER_PERMISSIONS else None,
         "alignment_reason": row.get("alignment_reason"),
         "read_only": True,
         "paper_only": True,
