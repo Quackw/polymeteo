@@ -97,6 +97,9 @@ de-bloat cleanup batch:
 - reports consumer-reference dry-run:
   `active_code_reference_rows=0`,
   `script_or_analysis_reference_rows=126`, `soft_reference_rows=60`
+- reports script-consumer dry-run:
+  `runner_or_systemd_edges=0`, `candidate_migration_edges=97`,
+  `analysis_module_edges=43`
 - script bloat dry-run:
   `review_rows=0`, `huge_review_rows=0`
 - root module relocation dry-run:
@@ -111,6 +114,8 @@ Important interpretation:
   work is catalog/ownership governance unless a new large script appears;
 - reports cleanup is waiting on script/analysis consumer migration,
   soft-reference review, and retention age, not on a missing bulk move;
+- the script/analysis reports layer currently has no runner/systemd edges, so
+  future report-consumer migration can avoid production runner paths;
 - the repo root still contains a large number of active and historical
   operational surfaces, so Phase 2/3 cleanup must stay controlled;
 - local ignored runtime clutter may still exist on disk at the root

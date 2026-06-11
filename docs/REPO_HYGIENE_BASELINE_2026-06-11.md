@@ -38,6 +38,13 @@ Additional dry-run evidence from the post-baseline cleanup pass:
   - `script_or_analysis_reference_rows=126`
   - `soft_reference_rows=60`
   - `candidate_after_reference_review_rows=56`
+- `scripts/reports_analysis_script_consumer_review.py`
+  - `consumer_edges=154`
+  - `unique_reports=126`
+  - `unique_consumers=35`
+  - `runner_or_systemd_edges=0`
+  - `candidate_migration_edges=97`
+  - `analysis_module_edges=43`
 - `scripts/script_catalog_inventory.py`
   - `tracked_scripts=708`
   - `large_script_review_rows=0`
@@ -130,9 +137,10 @@ workflow is still mostly a retention framework and not yet a fully exercised
 steady-state housekeeping loop.
 
 Current reports archive evidence shows no move-ready rows. Active code
-references have been promoted into `reports/analysis/manifest.csv` as `keep`,
-so the next reports cleanup front is script/analysis consumer migration plus
-soft-reference review.
+references have been promoted into `reports/analysis/manifest.csv` as `keep`.
+The next reports cleanup front is script/analysis consumer migration plus
+soft-reference review; importantly, the script/analysis layer currently has
+`runner_or_systemd_edges=0`, so it can be handled without touching runner paths.
 
 ## Confirmed Non-Issues
 
@@ -159,11 +167,12 @@ The highest-value next cleanup batch is:
 As of this baseline update, the immediate safe next action is **not** another
 move/split. It is to convert the dry-run findings into policy:
 
-1. review the 126 report paths with script/analysis references before any
-   archive tooling can move them;
+1. migrate the 97 direct/pattern script consumer edges to manifest/current
+   pointers in controlled batches;
 2. let the 341 unreferenced report rows age into the 90-day archive window, or
    manually mark a smaller set with explicit operator approval;
-3. review the 56 soft-reference rows as the first practical archive queue;
-4. keep the 14 root wrappers in place and verify them periodically;
-5. keep script bloat at zero by requiring new large scripts to enter
+3. review the 43 analysis-module edges with owners before archive;
+4. review the 56 soft-reference rows as the first practical archive queue;
+5. keep the 14 root wrappers in place and verify them periodically;
+6. keep script bloat at zero by requiring new large scripts to enter
    `docs/script-catalog.md` with owner and safe-run notes.

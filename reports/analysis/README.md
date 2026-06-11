@@ -77,6 +77,17 @@ Consumer-reference review splits the `195` referenced archive-plan rows into:
 - `candidate_after_reference_review_rows=56`: the first practical cleanup
   queue after soft-reference review.
 
+Script/analysis consumer review splits the `126` script/analysis-referenced
+reports into `154` concrete consumer edges:
+
+- `runner_or_systemd_edges=0`: no current runner/systemd path is blocking this
+  reports cleanup layer;
+- `candidate_migration_edges=97`: direct/pattern script consumers that can be
+  migrated to manifest/current pointers in controlled batches;
+- `analysis_module_edges=43`: analysis modules that need owner review before
+  archive;
+- top families are `polymeteo`, `london`, `moscow`, `istanbul`, and `network`.
+
 Large generated artifacts are not treated as immediate cleanup debt on day one.
 They first appear as `retain_recent_large`, then graduate to
 `review_large_file` after two weeks if they are still sitting in place.
