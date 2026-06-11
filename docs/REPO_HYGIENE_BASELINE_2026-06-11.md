@@ -45,6 +45,8 @@ Additional dry-run evidence from the post-baseline cleanup pass:
   - `runner_or_systemd_edges=0`
   - `candidate_migration_edges=97`
   - `analysis_module_edges=43`
+  - consumer-level summary output:
+    `reports/analysis/reports_analysis_script_consumer_summary.csv`
 - `scripts/script_catalog_inventory.py`
   - `tracked_scripts=708`
   - `large_script_review_rows=0`
@@ -172,7 +174,10 @@ move/split. It is to convert the dry-run findings into policy:
 2. let the 341 unreferenced report rows age into the 90-day archive window, or
    manually mark a smaller set with explicit operator approval;
 3. review the 43 analysis-module edges with owners before archive;
-4. review the 56 soft-reference rows as the first practical archive queue;
-5. keep the 14 root wrappers in place and verify them periodically;
-6. keep script bloat at zero by requiring new large scripts to enter
+4. use the consumer-level queue to work one consumer at a time, starting with
+   `analysis/project_network_readiness_completion.py`, Moscow/London build
+   scripts, and `polymeteo_*` diagnostic scripts;
+5. review the 56 soft-reference rows as the first practical archive queue;
+6. keep the 14 root wrappers in place and verify them periodically;
+7. keep script bloat at zero by requiring new large scripts to enter
    `docs/script-catalog.md` with owner and safe-run notes.

@@ -49,6 +49,23 @@ class ScriptConsumerReviewRow:
     reason: str
 
 
+@dataclass(frozen=True)
+class ScriptConsumerSummaryRow:
+    consumer_path: str
+    consumer_kind: str
+    catalog_coverage: str
+    catalog_status: str
+    catalog_owner: str
+    safe_to_run: str
+    cron_systemd: str
+    report_count: int
+    edge_count: int
+    families: str
+    highest_migration_risk: str
+    recommended_action: str
+    next_safe_step: str
+
+
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -165,6 +182,81 @@ def row_for_consumer(
     )
 
 
+def highest_risk(rows: list[ScriptConsumerReviewRow]) -> str:
+    risk_rank = {"high": 0, "medium": 1, "low": 2}
+    return min((row.migration_risk for row in rows), key=lambda risk: risk_rank.get(risk, 9), default="unknown")
+
+
+def summary_action(rows: list[ScriptConsumerReviewRow]) -> tuple[str, str]:
+    actions = {row.recommended_action for row in rows}
+    if "keep_until_runner_consumer_migrated" in actions:
+        return (
+            "defer_runner_consumer_migration",
+            "map runner contract first; do not change report path until runner smoke coverage exists",
+        )
+    if "catalog_consumer_before_archive" in actions:
+        return (
+            "catalog_before_migration",
+            "add direct script catalog row before changing report path references",
+        )
+    if "review_analysis_module_reference" in actions:
+        return (
+            "review_analysis_module_outputs",
+            "decide whether outputs are curated keep, current pointer, or archive candidates",
+        )
+    if "candidate_pattern_consumer_migration" in actions:
+        return (
+            "migrate_pattern_consumer_paths",
+            "replace direct report paths with manifest/current pointers in a focused batch",
+        )
+    if "candidate_direct_catalog_consumer_migration" in actions:
+        return (
+            "migrate_direct_consumer_paths",
+            "replace direct report paths with manifest/current pointers after owner review",
+        )
+    return (
+        "manual_consumer_review_required",
+        "review owner/status before path migration",
+    )
+
+
+def build_consumer_summaries(rows: list[ScriptConsumerReviewRow]) -> list[ScriptConsumerSummaryRow]:
+    by_consumer: dict[str, list[ScriptConsumerReviewRow]] = {}
+    for row in rows:
+        by_consumer.setdefault(row.consumer_path, []).append(row)
+
+    summaries: list[ScriptConsumerSummaryRow] = []
+    for consumer_path, consumer_rows in by_consumer.items():
+        first = consumer_rows[0]
+        action, next_step = summary_action(consumer_rows)
+        summaries.append(
+            ScriptConsumerSummaryRow(
+                consumer_path=consumer_path,
+                consumer_kind=first.consumer_kind,
+                catalog_coverage=first.catalog_coverage,
+                catalog_status=first.catalog_status,
+                catalog_owner=first.catalog_owner,
+                safe_to_run=first.safe_to_run,
+                cron_systemd=first.cron_systemd,
+                report_count=len({row.source_path for row in consumer_rows}),
+                edge_count=len(consumer_rows),
+                families=", ".join(sorted({row.report_family for row in consumer_rows})),
+                highest_migration_risk=highest_risk(consumer_rows),
+                recommended_action=action,
+                next_safe_step=next_step,
+            )
+        )
+    risk_rank = {"high": 0, "medium": 1, "low": 2}
+    summaries.sort(
+        key=lambda row: (
+            risk_rank.get(row.highest_migration_risk, 9),
+            -row.edge_count,
+            row.consumer_path,
+        )
+    )
+    return summaries
+
+
 def build_review(root: Path = ROOT) -> dict[str, object]:
     consumer_payload = consumer_review.build_review(root)
     consumer_rows = [row for row in consumer_payload.get("rows", []) if isinstance(row, Mapping)]
@@ -202,6 +294,7 @@ def build_review(root: Path = ROOT) -> dict[str, object]:
     by_coverage = Counter(row.catalog_coverage for row in rows)
     by_family = Counter(row.report_family for row in rows)
     by_consumer = Counter(row.consumer_path for row in rows)
+    consumer_summaries = build_consumer_summaries(rows)
     return {
         "schema_version": 1,
         "generated_at_utc": utc_now().replace(microsecond=0).isoformat(),
@@ -225,6 +318,7 @@ def build_review(root: Path = ROOT) -> dict[str, object]:
             "by_catalog_coverage": dict(sorted(by_coverage.items())),
             "top_report_families": dict(by_family.most_common(12)),
             "top_consumers": dict(by_consumer.most_common(12)),
+            "top_consumer_summary_rows": [asdict(row) for row in consumer_summaries[:12]],
             "next_action": (
                 "migrate pattern/direct report consumers to manifest/current pointers"
                 if rows
@@ -232,6 +326,7 @@ def build_review(root: Path = ROOT) -> dict[str, object]:
             ),
         },
         "rows": [asdict(row) for row in rows],
+        "consumer_summaries": [asdict(row) for row in consumer_summaries],
     }
 
 
@@ -243,6 +338,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
     json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     rows = [row for row in payload.get("rows", []) if isinstance(row, Mapping)]
+    consumer_summaries = [row for row in payload.get("consumer_summaries", []) if isinstance(row, Mapping)]
     fieldnames = [
         "source_path",
         "consumer_path",
@@ -262,6 +358,28 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         writer.writeheader()
         for row in rows:
             writer.writerow({field: row.get(field, "") for field in fieldnames})
+
+    consumer_csv_path = output_dir / "reports_analysis_script_consumer_summary.csv"
+    consumer_fieldnames = [
+        "consumer_path",
+        "consumer_kind",
+        "catalog_coverage",
+        "catalog_status",
+        "catalog_owner",
+        "safe_to_run",
+        "cron_systemd",
+        "report_count",
+        "edge_count",
+        "families",
+        "highest_migration_risk",
+        "recommended_action",
+        "next_safe_step",
+    ]
+    with consumer_csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=consumer_fieldnames)
+        writer.writeheader()
+        for row in consumer_summaries:
+            writer.writerow({field: row.get(field, "") for field in consumer_fieldnames})
 
     summary = payload.get("summary")
     summary_map = summary if isinstance(summary, Mapping) else {}
@@ -283,9 +401,26 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Top consumers: `{summary_map.get('top_consumers', {})}`",
         f"- Next action: `{summary_map.get('next_action', '')}`",
         "",
-        "## Top Consumer Edges",
+        "## Top Consumer Summary",
         "",
     ]
+    if consumer_summaries:
+        for row in consumer_summaries[:20]:
+            lines.append(
+                "- "
+                f"`{row.get('consumer_path')}` "
+                f"edges={row.get('edge_count')} "
+                f"reports={row.get('report_count')} "
+                f"risk={row.get('highest_migration_risk')} "
+                f"action={row.get('recommended_action')}"
+            )
+    else:
+        lines.append("- No script/analysis consumers.")
+    lines.extend([
+        "",
+        "## Top Consumer Edges",
+        "",
+    ])
     if rows:
         for row in rows[:40]:
             lines.append(

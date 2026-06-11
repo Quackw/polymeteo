@@ -81,3 +81,38 @@ def test_exit_code_can_fail_on_runner_edges() -> None:
     assert review.exit_code_for(dirty_payload, fail_on_runner_edges=False) == 0
     assert review.exit_code_for(clean_payload, fail_on_runner_edges=True) == 0
     assert review.exit_code_for(dirty_payload, fail_on_runner_edges=True) == 1
+
+
+def test_build_consumer_summaries_rolls_up_edges_by_consumer() -> None:
+    script_lookup = {
+        "scripts/build_city.py": {
+            "coverage": "pattern_catalog",
+            "status": "pattern_build_or_refresh_tool",
+            "owner": "pattern",
+            "safe_to_run": "case-by-case",
+            "cron_systemd": "unknown",
+        }
+    }
+    rows = [
+        review.row_for_consumer(
+            source_path="london_hourly_archive.csv",
+            consumer_path="scripts/build_city.py",
+            script_lookup=script_lookup,
+        ),
+        review.row_for_consumer(
+            source_path="london_settlement_crosscheck.csv",
+            consumer_path="scripts/build_city.py",
+            script_lookup=script_lookup,
+        ),
+    ]
+
+    summaries = review.build_consumer_summaries(rows)
+
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary.consumer_path == "scripts/build_city.py"
+    assert summary.edge_count == 2
+    assert summary.report_count == 2
+    assert summary.families == "london"
+    assert summary.highest_migration_risk == "medium"
+    assert summary.recommended_action == "migrate_pattern_consumer_paths"

@@ -87,6 +87,12 @@ reports into `154` concrete consumer edges:
 - `analysis_module_edges=43`: analysis modules that need owner review before
   archive;
 - top families are `polymeteo`, `london`, `moscow`, `istanbul`, and `network`.
+- `reports_analysis_script_consumer_summary.csv` is the consumer-level queue:
+  `35` consumers, led by `analysis/project_network_readiness_completion.py`,
+  `scripts/build_moscow_shadow_role_decision.py`,
+  `scripts/polymeteo_discrepancy_resolution_audit.py`,
+  `scripts/build_london_archive_readiness.py`, and
+  `scripts/polymeteo_decision_quality_dashboard.py`.
 
 Large generated artifacts are not treated as immediate cleanup debt on day one.
 They first appear as `retain_recent_large`, then graduate to
