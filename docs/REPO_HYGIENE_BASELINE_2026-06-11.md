@@ -20,31 +20,31 @@ Additional dry-run evidence from the post-baseline cleanup pass:
 
 - `scripts/reports_analysis_inventory.py`
   - `files=2089`
-  - `total_size_bytes=657536530`
+  - `total_size_bytes=657469325`
   - `large_file_review_rows=0`
   - `archive_candidates=0`
   - `governance_missing=[]`
-  - `by_retention_class={'30d': 1524, '90d': 477, 'keep': 88}`
+  - `by_retention_class={'30d': 1524, '90d': 472, 'keep': 93}`
 - `scripts/reports_analysis_archive_plan.py`
-  - `planned_rows=477`
+  - `planned_rows=472`
   - `move_ready_rows=0`
-  - `review_required_rows=477`
-  - `consumer_referenced_rows=136`
+  - `review_required_rows=472`
+  - `consumer_referenced_rows=131`
   - `unreferenced_rows=341`
   - `next_unreferenced_archive_candidate_days=34.23`
 - `scripts/reports_analysis_consumer_reference_review.py`
-  - `referenced_rows=136`
+  - `referenced_rows=131`
   - `active_code_reference_rows=0`
-  - `script_or_analysis_reference_rows=67`
+  - `script_or_analysis_reference_rows=62`
   - `soft_reference_rows=60`
   - `candidate_after_reference_review_rows=56`
 - `scripts/reports_analysis_script_consumer_review.py`
-  - `consumer_edges=69`
-  - `unique_reports=67`
-  - `unique_consumers=27`
+  - `consumer_edges=64`
+  - `unique_reports=62`
+  - `unique_consumers=26`
   - `runner_or_systemd_edges=0`
   - `candidate_migration_edges=41`
-  - `analysis_module_edges=16`
+  - `analysis_module_edges=11`
   - consumer-level summary output:
     `reports/analysis/reports_analysis_script_consumer_summary.csv`
 - `scripts/script_catalog_inventory.py`
@@ -173,10 +173,10 @@ move/split. It is to convert the dry-run findings into policy:
    pointers in controlled batches;
 2. let the 341 unreferenced report rows age into the 90-day archive window, or
    manually mark a smaller set with explicit operator approval;
-3. review the 16 remaining analysis-module edges with owners before archive;
+3. review the 11 remaining analysis-module edges with owners before archive;
 4. use the consumer-level queue to work one consumer at a time, starting with
-   evidence-flywheel analysis modules, Moscow archive scripts, and LTAC
-   enrichment tooling;
+   Moscow archive scripts, LTAC enrichment tooling, and London operational
+   watch outputs;
 5. review the 56 soft-reference rows as the first practical archive queue;
 6. keep the 14 root wrappers in place and verify them periodically;
 7. keep script bloat at zero by requiring new large scripts to enter

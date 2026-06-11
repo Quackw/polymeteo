@@ -84,3 +84,8 @@ london_bucket_settlement_recommendation.md,2026-04-25,analysis_pack_output,scrip
 london_daily_max_reconstruction.csv,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London daily max reconstruction used by truth-path diagnostics.
 london_settlement_crosscheck.csv,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London settlement crosscheck used by readiness and evidence modules.
 london_settlement_crosscheck.md,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London settlement crosscheck report.
+clob_snapshot_integrity_matrix.csv,2026-05-10,control_layer_output,project_product_control_layer.py,keep,keep,Canonical CLOB integrity matrix used by product control and evidence flywheel audit layers.
+reliability_gate_matrix.csv,2026-05-10,control_layer_output,project_product_control_layer.py,keep,keep,Canonical reliability gate matrix used by product control and evidence flywheel audit layers.
+settlement_evidence_freshness_matrix.csv,2026-05-10,control_layer_output,project_product_control_layer.py,keep,keep,Canonical settlement evidence freshness matrix used by product control and evidence flywheel audit layers.
+source_preflight_summary.md,2026-05-10,control_layer_output,project_system_source_reliability_hardening.py,keep,keep,Canonical source preflight summary used by evidence flywheel audit layers.
+verification_learning_coverage.csv,2026-05-10,control_layer_output,project_product_control_layer.py,keep,keep,Canonical verification learning coverage matrix used by product control and evidence flywheel audit layers.
