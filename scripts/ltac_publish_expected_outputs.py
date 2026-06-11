@@ -96,6 +96,12 @@ from scripts.ltac_publish_expected_outputs_tables import (
     full_feature_list,
     latest_available_local_datetime,
 )
+from scripts.ltac_publish_expected_outputs_status import (
+    build_inference_status_only_payload,
+    build_live_status_only_payload,
+    inference_status_only_markdown_lines,
+    live_status_only_markdown_lines,
+)
 
 
 CHECKPOINT_HOURS = tuple(list(FORECAST_HOURS) + [14])
@@ -346,79 +352,24 @@ def merge_today_status_with_ingest(today_status: Dict[str, object]) -> Dict[str,
 def write_live_status_only(today_status: Dict[str, object], as_of_local: datetime) -> None:
     today_status = merge_today_status_with_ingest(today_status)
     clear_stale_today_outputs()
-    publish_block_reason = f"live_data_status:{today_status['status']}"
-    payload = {
-        "station_id": "LTAC",
-        "local_date": str(as_of_local.date()),
-        "as_of_local": as_of_local.isoformat(),
-        "live_data_status": today_status["status"],
-        "publish_status": "blocked",
-        "publish_block_reason": publish_block_reason,
-        "forecast_product": "daily_temperature_forecast",
-        "target_name": TARGET_NAME,
-        "daily_target_name": TARGET_NAME,
-        "training_target_column": TRAINING_TARGET_COLUMN,
-        "forecast_date": str(as_of_local.date()),
-        "current_temperature_nowcast": (
-            None if today_status.get("latest_obs_local") is None else None
-        ),
-        "latest_obs_local": today_status.get("latest_obs_local"),
-        "latest_obs_date_local": today_status.get("latest_obs_date_local"),
-        "today_rows": today_status.get("today_rows"),
-        "validation_reasons": today_status.get("reasons", []),
-        "validation_checks": today_status.get("validation_checks", {}),
-        "quarantine_mode": today_status.get("quarantine_mode", False),
-        "quarantine_staging_path": today_status.get("quarantine_staging_path"),
-        "fetch_failure_kind": today_status.get("fetch_failure_kind"),
-        "temperature_output_contract": {
-            "forecast_product": "daily_temperature_forecast",
-            "predicted_daily_temperature": None,
-            "predicted_daily_max_temperature": None,
-            "predicted_temperature": None,
-            "target_name": TARGET_NAME,
-            "daily_target_name": TARGET_NAME,
-            "training_target_column": TRAINING_TARGET_COLUMN,
-            "forecast_date": str(as_of_local.date()),
-            "prediction_timestamp": as_of_local.isoformat(),
-            "status": today_status["status"],
-            "fallback_used": False,
-            "model_name": None,
-            "model_version": None,
-            "model_artifact": None,
-            "artifact_path": None,
-            "artifact_hash": None,
-            "input_observation_cutoff": None,
-            "confidence": None,
-            "uncertainty_interval_c": None,
-        },
-        "message": "Fresh LTAC live observations for the current local day are unavailable, so no today forecast was published.",
-    }
+    payload, publish_block_reason = build_live_status_only_payload(
+        today_status,
+        as_of_local,
+        target_name=TARGET_NAME,
+        training_target_column=TRAINING_TARGET_COLUMN,
+    )
     canonical_surface = write_ltac_published_surface(
         payload,
         published_at=as_of_local,
         source_payload_kind="status_only_live_validation",
     )
     append_publish_history(canonical_surface)
-    lines = [
-        "# LTAC Latest Forecast",
-        "",
-        f"- As of local time: `{as_of_local.strftime('%Y-%m-%d %H:%M %z')}`",
-        f"- Live data status: `{today_status['status']}`",
-        "- Forecast publish status: `skipped`",
-        f"- Latest available observation: `{today_status.get('latest_obs_local')}`",
-        f"- Latest available observation date: `{today_status.get('latest_obs_date_local')}`",
-        f"- Today rows available: `{today_status.get('today_rows')}`",
-        f"- Validation reasons: `{today_status.get('reasons', [])}`",
-        f"- Quarantine mode: `{today_status.get('quarantine_mode', False)}`",
-        f"- Quarantine staging artifact: `{today_status.get('quarantine_staging_path')}`",
-        f"- Fetch failure kind: `{today_status.get('fetch_failure_kind')}`",
-        f"- Publish block reason: `{publish_block_reason}`",
-        f"- Canonical LTAC surface: `{LIVE_CANONICAL_RESULT_PATH}`",
-        "",
-        "## Guard",
-        "- The pipeline refused to publish `current_day_observations_today.csv` and today forecast artifacts from stale, partial, or missing live data.",
-        "- A new forecast will be published only after fresh LTAC observations for the current local date arrive.",
-    ]
+    lines = live_status_only_markdown_lines(
+        today_status,
+        as_of_local,
+        publish_block_reason=publish_block_reason,
+        canonical_result_path=LIVE_CANONICAL_RESULT_PATH,
+    )
     (REPORTS_OPERATIONAL_DIR / "latest_forecast.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -431,76 +382,31 @@ def write_inference_status_only(
     artifact_path: str | None,
 ) -> None:
     clear_today_forecast_outputs()
-    output_contract = {
-        "forecast_product": "daily_temperature_forecast",
-        "current_temperature_nowcast": None,
-        "predicted_daily_temperature": None,
-        "predicted_daily_max_temperature": None,
-        "predicted_temperature": None,
-        "target_name": TARGET_NAME,
-        "daily_target_name": TARGET_NAME,
-        "training_target_column": TRAINING_TARGET_COLUMN,
-        "forecast_date": str(as_of_local.date()),
-        "prediction_timestamp": as_of_local.isoformat(),
-        "status": status,
-        "fallback_used": False,
-        "model_name": None,
-        "model_version": None,
-        "model_artifact": artifact_path,
-        "artifact_path": artifact_path,
-        "artifact_hash": None,
-        "input_observation_cutoff": None,
-        "confidence": None,
-        "uncertainty_interval_c": None,
-    }
-    payload = {
-        "station_id": "LTAC",
-        "local_date": str(as_of_local.date()),
-        "as_of_local": as_of_local.isoformat(),
-        "live_data_status": "fresh_today_data",
-        "publish_status": "blocked",
-        "publish_block_reason": reason,
-        "forecast_product": "daily_temperature_forecast",
-        "inference_status": status,
-        "failure_reason": reason,
-        "current_temperature_nowcast": None,
-        "model_artifact_path": artifact_path,
-        "fallback_used": False,
-        "audit_trail": audit_trail,
-        "target_name": TARGET_NAME,
-        "daily_target_name": TARGET_NAME,
-        "training_target_column": TRAINING_TARGET_COLUMN,
-        "forecast_date": str(as_of_local.date()),
-        "temperature_output_contract": output_contract,
-        "message": "Live observations are available, but model inference did not complete. No model-driven forecast was published.",
-    }
+    payload = build_inference_status_only_payload(
+        status,
+        reason,
+        as_of_local,
+        audit_trail=audit_trail,
+        artifact_path=artifact_path,
+        target_name=TARGET_NAME,
+        training_target_column=TRAINING_TARGET_COLUMN,
+    )
     canonical_surface = write_ltac_published_surface(
         payload,
         published_at=as_of_local,
         source_payload_kind="status_only_inference_blocked",
     )
     append_publish_history(canonical_surface)
-    lines = [
-        "# LTAC Latest Forecast",
-        "",
-        f"- As of local time: `{as_of_local.strftime('%Y-%m-%d %H:%M %z')}`",
-        "- Forecast publish status: `skipped`",
-        f"- Live data status: `fresh_today_data`",
-        f"- Inference status: `{status}`",
-        f"- Failure reason: `{reason}`",
-        f"- Model artifact path: `{artifact_path}`",
-        f"- Temperature target name: `{TARGET_NAME}` (training column `{TRAINING_TARGET_COLUMN}`)",
-        "- Fallback used: `False`",
-        f"- Publish block reason: `{reason}`",
-        f"- Canonical LTAC surface: `{LIVE_CANONICAL_RESULT_PATH}`",
-        "",
-        "## Model Audit",
-        f"- Audit trail: `{audit_trail}`",
-        "",
-        "## Guard",
-        "- The pipeline refused to publish a forecast that was not produced by serialized LTAC model artifacts.",
-        "- Live observations remain available as inputs, but no fresh model forecast was emitted.",
-    ]
+    lines = inference_status_only_markdown_lines(
+        status,
+        reason,
+        as_of_local,
+        audit_trail=audit_trail,
+        artifact_path=artifact_path,
+        target_name=TARGET_NAME,
+        training_target_column=TRAINING_TARGET_COLUMN,
+        canonical_result_path=LIVE_CANONICAL_RESULT_PATH,
+    )
     (REPORTS_OPERATIONAL_DIR / "latest_forecast.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
