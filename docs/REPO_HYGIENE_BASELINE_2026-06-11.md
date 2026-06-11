@@ -20,30 +20,30 @@ Additional dry-run evidence from the post-baseline cleanup pass:
 
 - `scripts/reports_analysis_inventory.py`
   - `files=2089`
-  - `total_size_bytes=657611899`
+  - `total_size_bytes=657584690`
   - `large_file_review_rows=0`
   - `archive_candidates=0`
   - `governance_missing=[]`
-  - `by_retention_class={'30d': 1524, '90d': 497, 'keep': 68}`
+  - `by_retention_class={'30d': 1524, '90d': 489, 'keep': 76}`
 - `scripts/reports_analysis_archive_plan.py`
-  - `planned_rows=497`
+  - `planned_rows=489`
   - `move_ready_rows=0`
-  - `review_required_rows=497`
-  - `consumer_referenced_rows=156`
+  - `review_required_rows=489`
+  - `consumer_referenced_rows=148`
   - `unreferenced_rows=341`
   - `next_unreferenced_archive_candidate_days=34.28`
 - `scripts/reports_analysis_consumer_reference_review.py`
-  - `referenced_rows=156`
+  - `referenced_rows=148`
   - `active_code_reference_rows=0`
-  - `script_or_analysis_reference_rows=87`
+  - `script_or_analysis_reference_rows=79`
   - `soft_reference_rows=60`
   - `candidate_after_reference_review_rows=56`
 - `scripts/reports_analysis_script_consumer_review.py`
-  - `consumer_edges=101`
-  - `unique_reports=87`
-  - `unique_consumers=31`
+  - `consumer_edges=86`
+  - `unique_reports=79`
+  - `unique_consumers=30`
   - `runner_or_systemd_edges=0`
-  - `candidate_migration_edges=63`
+  - `candidate_migration_edges=49`
   - `analysis_module_edges=25`
   - consumer-level summary output:
     `reports/analysis/reports_analysis_script_consumer_summary.csv`
@@ -169,7 +169,7 @@ The highest-value next cleanup batch is:
 As of this baseline update, the immediate safe next action is **not** another
 move/split. It is to convert the dry-run findings into policy:
 
-1. migrate the 63 direct/pattern script consumer edges to manifest/current
+1. migrate the 49 direct/pattern script consumer edges to manifest/current
    pointers in controlled batches;
 2. let the 341 unreferenced report rows age into the 90-day archive window, or
    manually mark a smaller set with explicit operator approval;

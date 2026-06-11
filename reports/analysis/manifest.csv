@@ -64,3 +64,11 @@ london_hourly_archive.csv,2026-04-28,analysis_pack_output,scripts/build_london_a
 london_hourly_archive_notes.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London hourly archive notes.
 london_market_readiness.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London market readiness report.
 london_source_snapshot.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London source snapshot.
+polymeteo_bias_decomposition.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard bias input.
+polymeteo_city_confidence_summary.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard confidence input.
+polymeteo_city_rollout_priority.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard rollout-priority input.
+polymeteo_decision_quality_dashboard.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard structured output.
+polymeteo_decision_quality_dashboard.md,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard report.
+polymeteo_hard_negative_analysis.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard hard-negative input.
+polymeteo_stability_over_time.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard stability input.
+polymeteo_temperature_shadow_replay_summary.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard shadow replay input.
