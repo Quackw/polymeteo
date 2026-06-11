@@ -128,12 +128,14 @@ split, relocation, or deletion.
 | `scripts/printed_bucket_v2_micro_live_rehearsal_gate.py` | rehearsal_gate | weather-core/review | yes | no | Read-only micro-live rehearsal gate, not a live order gate. |
 | `scripts/send_weather_brain_test_signal.py` | telegram_test_helper | ops/test | dry-run yes; send manual only | no | Manual weather-brain Telegram delivery test; `--send` actually calls watcher route. |
 | `scripts/signal_alerter.py` | legacy_alert_sender | ops/alerts | no, operator only | manual/legacy | Shadow signal transition alerter that can send Telegram when outbound is enabled. |
+| `scripts/signal_alerter_event_gates.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure cooldown/weather event-gate predicates used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_formatting.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure formatting helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_market_context.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure market context helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_memory.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure memory-state normalization helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_message_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure alert message formatting helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_observations.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure METAR/observation parsing helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_runtime_config.py` | policy_helper | ops/alerts | yes, library/helper | no | Runtime constants and default paths used by signal_alerter; no Telegram/runtime side effects. |
+| `scripts/signal_alerter_source_gate_diagnostics.py` | diagnostic_helper | ops/alerts | yes, library/helper | no | Read-only source-gate diagnostic row/count builders used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_source_sanity.py` | policy_helper | ops/alerts | yes, library/helper | no | Source sanity/QC helpers used by signal_alerter; no Telegram/runtime state or alert publication side effects. |
 | `scripts/signal_alerter_source_gate_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure source-gate diagnostic renderer used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_station_state.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure station state/phase/peak helpers used by signal_alerter; no Telegram/runtime side effects. |

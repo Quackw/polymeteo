@@ -42,6 +42,13 @@ from scripts.signal_alerter_formatting import (  # noqa: E402,F401
     _state_label,
     city_label_for_icao,
 )
+from scripts.signal_alerter_event_gates import (  # noqa: E402
+    city_alert_cooldown_open,
+    has_blocking_weather,
+    has_padded_blocking_weather,
+    has_thermal_watch_blocking_weather,
+    local_day_key,
+)
 from scripts.signal_alerter_market_context import (  # noqa: E402,F401
     _ensure_market_label_unit,
     _first_float_from_payload,
@@ -87,6 +94,12 @@ from scripts.signal_alerter_source_sanity import (  # noqa: E402,F401
     _wu_temp_candidate,
 )
 from scripts.signal_alerter_source_gate_outputs import render_source_gate_diagnostics  # noqa: E402,F401
+from scripts.signal_alerter_source_gate_diagnostics import (  # noqa: E402
+    source_block_breakdown,
+    source_gate_counts,
+    source_gate_diagnostic_row,
+    station_missing_source_gate_row,
+)
 from scripts.signal_alerter_station_state import (  # noqa: E402
     day_info,
     expected_peak,
@@ -346,10 +359,7 @@ def _thermal_breakout(
 
 
 def _local_day_key(icao: str) -> str:
-    try:
-        return TimeOracle.get_local_time(icao).date().isoformat()
-    except Exception:
-        return datetime.now(timezone.utc).date().isoformat()
+    return local_day_key(icao, local_time_for_icao=TimeOracle.get_local_time)
 
 
 def _city_alert_cooldown_open(
@@ -359,11 +369,13 @@ def _city_alert_cooldown_open(
     now: Optional[datetime] = None,
     cooldown_min: int = THERMAL_BREAKOUT_WATCH_COOLDOWN_MIN,
 ) -> bool:
-    timestamp = _parse_iso_datetime(last_city_alerts.get(str(icao or "").strip().upper()))
-    if timestamp is None:
-        return True
-    now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    return (now_utc - timestamp).total_seconds() >= float(cooldown_min) * 60.0
+    return city_alert_cooldown_open(
+        icao,
+        last_city_alerts,
+        parse_iso_datetime=_parse_iso_datetime,
+        now=now,
+        cooldown_min=cooldown_min,
+    )
 
 
 def _thermal_breakout_watch(
@@ -481,36 +493,28 @@ def _false_cap_dry_mixing(
 
 
 def _has_blocking_weather(station_payload: Mapping[str, Any], observation: Mapping[str, Any]) -> bool:
-    metar = station_payload.get("last_good_metar")
-    if not isinstance(metar, Mapping):
-        metar = station_payload.get("last_metar")
-    raw = str((metar or {}).get("raw") or station_payload.get("last_good_metar_raw") or "").upper()
-    phenomena = " ".join(str(item).upper() for item in (station_payload.get("phenomena") or []))
-    cloud_category = str(observation.get("cloud_category") or "").strip().upper()
-    if cloud_category in BUY_THE_DIP_WATCH_BLOCKING_CLOUDS:
-        return True
-    return any(token in raw or token in phenomena for token in BUY_THE_DIP_WATCH_BLOCKING_WEATHER)
+    return has_blocking_weather(
+        station_payload,
+        observation,
+        blocking_clouds=BUY_THE_DIP_WATCH_BLOCKING_CLOUDS,
+        blocking_weather=BUY_THE_DIP_WATCH_BLOCKING_WEATHER,
+    )
 
 
 def _has_thermal_watch_blocking_weather(station_payload: Mapping[str, Any], observation: Mapping[str, Any]) -> bool:
-    metar = station_payload.get("last_good_metar")
-    if not isinstance(metar, Mapping):
-        metar = station_payload.get("last_metar")
-    raw = f" {str((metar or {}).get('raw') or station_payload.get('last_good_metar_raw') or '').upper()} "
-    phenomena = f" {' '.join(str(item).upper() for item in (station_payload.get('phenomena') or []))} "
-    cloud_category = str(observation.get("cloud_category") or "").strip().upper()
-    if cloud_category in THERMAL_WATCH_BLOCKING_CLOUDS:
-        return True
-    return any(token in raw or token in phenomena for token in THERMAL_WATCH_BLOCKING_WEATHER)
+    return has_thermal_watch_blocking_weather(
+        station_payload,
+        observation,
+        blocking_clouds=THERMAL_WATCH_BLOCKING_CLOUDS,
+        blocking_weather=THERMAL_WATCH_BLOCKING_WEATHER,
+    )
 
 
 def _has_exact_bucket_blocking_weather(station_payload: Mapping[str, Any]) -> bool:
-    metar = station_payload.get("last_good_metar")
-    if not isinstance(metar, Mapping):
-        metar = station_payload.get("last_metar")
-    raw = f" {str((metar or {}).get('raw') or station_payload.get('last_good_metar_raw') or '').upper()} "
-    phenomena = f" {' '.join(str(item).upper() for item in (station_payload.get('phenomena') or []))} "
-    return any(token in raw or token in phenomena for token in EXACT_BUCKET_WATCH_BLOCKING_WEATHER)
+    return has_padded_blocking_weather(
+        station_payload,
+        blocking_weather=EXACT_BUCKET_WATCH_BLOCKING_WEATHER,
+    )
 
 
 def _exact_bucket_opportunity_watch(
@@ -1167,24 +1171,7 @@ def check_once(args: argparse.Namespace) -> Dict[str, Any]:
 
 
 def _source_block_breakdown(source_blocks: Iterable[Mapping[str, Any]]) -> Dict[str, int]:
-    breakdown = {
-        "wu_live_missing": 0,
-        "noaa_metar_missing": 0,
-        "delta_block": 0,
-        "other": 0,
-    }
-    for block in source_blocks:
-        basis = str(block.get("basis") or "").strip()
-        flag = str(block.get("flag") or "")
-        if basis == "wu_live_missing" or "WU LIVE FEED MISSING" in flag:
-            breakdown["wu_live_missing"] += 1
-        elif basis == "noaa_metar_missing" or "METAR LIVE FEED MISSING" in flag:
-            breakdown["noaa_metar_missing"] += 1
-        elif _safe_float(block.get("delta_c")) is not None:
-            breakdown["delta_block"] += 1
-        else:
-            breakdown["other"] += 1
-    return breakdown
+    return source_block_breakdown(source_blocks, safe_float=_safe_float)
 
 
 def _source_gate_diagnostic_row(
@@ -1193,48 +1180,17 @@ def _source_gate_diagnostic_row(
     *,
     noaa_timeout_sec: float = NOAA_AWC_TIMEOUT_SEC,
 ) -> Dict[str, Any]:
-    wu_temp, wu_basis = _wu_temp_candidate(station_payload)
-    try:
-        noaa = fetch_noaa_awc_metar_temp(icao, timeout_sec=noaa_timeout_sec)
-    except Exception as exc:
-        noaa = {
-            "ok": False,
-            "source": "NOAA_AWC",
-            "error": f"{type(exc).__name__}: {str(exc)[:180]}",
-            "temp_c": None,
-        }
-    noaa_temp = _safe_float(noaa.get("temp_c"))
-    qc = _source_qc(station_payload)
-
-    delta = None
-    blocked = True
-    reason = "unknown"
-    if wu_temp is None:
-        reason = "wu_live_missing"
-    elif noaa_temp is None:
-        reason = "noaa_metar_missing"
-    else:
-        delta = round(float(wu_temp) - float(noaa_temp), 1)
-        blocked = abs(delta) >= SOURCE_DISAGREEMENT_THRESHOLD_C
-        reason = "delta_block" if blocked else "pass"
-
-    return {
-        "icao": str(icao or "").upper(),
-        "city": city_label_for_icao(icao),
-        "blocked": blocked,
-        "reason": reason,
-        "wu_temp_c": round(float(wu_temp), 1) if wu_temp is not None else None,
-        "wu_basis": wu_basis,
-        "wu_present_qc": qc.get("wu_present"),
-        "wu_age_min": qc.get("wu_age_min"),
-        "noaa_temp_c": round(float(noaa_temp), 1) if noaa_temp is not None else None,
-        "noaa_ok": bool(noaa.get("ok")),
-        "noaa_error": noaa.get("error"),
-        "delta_c": delta,
-        "metar_age_min": qc.get("metar_age_min"),
-        "qc_delta_c": qc.get("wu_metar_delta"),
-        "qc_status": qc.get("consensus_status"),
-    }
+    return source_gate_diagnostic_row(
+        icao,
+        station_payload,
+        fetch_noaa_temp=fetch_noaa_awc_metar_temp,
+        noaa_timeout_sec=noaa_timeout_sec,
+        safe_float=_safe_float,
+        source_qc=_source_qc,
+        wu_temp_candidate=_wu_temp_candidate,
+        city_label=city_label_for_icao,
+        source_disagreement_threshold_c=SOURCE_DISAGREEMENT_THRESHOLD_C,
+    )
 
 
 def diagnose_source_gate(args: argparse.Namespace) -> Dict[str, Any]:
@@ -1252,30 +1208,9 @@ def diagnose_source_gate(args: argparse.Namespace) -> Dict[str, Any]:
                 )
             )
         else:
-            rows.append(
-                {
-                    "icao": str(icao or "").upper(),
-                    "city": city_label_for_icao(icao),
-                    "blocked": True,
-                    "reason": "station_missing",
-                    "wu_temp_c": None,
-                    "wu_basis": "missing",
-                    "wu_present_qc": None,
-                    "wu_age_min": None,
-                    "noaa_temp_c": None,
-                    "noaa_ok": False,
-                    "noaa_error": "station_missing",
-                    "delta_c": None,
-                    "metar_age_min": None,
-                    "qc_delta_c": None,
-                    "qc_status": None,
-                }
-            )
+            rows.append(station_missing_source_gate_row(icao, city_label_for_icao))
 
-    counts: Dict[str, int] = {"pass": 0, "wu_live_missing": 0, "noaa_metar_missing": 0, "delta_block": 0, "station_missing": 0, "unknown": 0}
-    for row in rows:
-        reason = str(row.get("reason") or "unknown")
-        counts[reason if reason in counts else "unknown"] += 1
+    counts = source_gate_counts(rows)
     return {"day_state": str(args.day_state), "checked": len(rows), "counts": counts, "rows": rows}
 
 
