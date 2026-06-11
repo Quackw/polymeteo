@@ -7,7 +7,6 @@ ARCH_ROLE: canonical nightly orchestrator for the repo-wide analysis contour.
 
 import sys
 from pathlib import Path
-from datetime import datetime, timezone
 from typing import Dict, List
 
 
@@ -256,12 +255,16 @@ from scripts.polymeteo_source_upgrade_package_helpers import (
     run_optional_analysis_block,
 )
 from scripts.polymeteo_source_upgrade_package_artifacts import (
-    build_expected_artifacts,
     build_upgrade_result_paths,
 )
 from scripts.polymeteo_source_upgrade_package_inputs import (
     build_source_freshness_outputs,
     ensure_backfilled_verification_rows,
+)
+from scripts.polymeteo_source_upgrade_package_outputs import (
+    finalize_nightly_package_outputs,
+    write_csv_bundle,
+    write_markdown_bundle,
 )
 from scripts.polymeteo_source_upgrade_package_reports import (
     build_city_reliability_rows,
@@ -542,45 +545,50 @@ def run_upgrade_package(repo_root: Path) -> Dict[str, object]:
     )
     module_status_rows.append(paris_tmin_market_intelligence_status)
 
-    write_csv(repo_root / BACKTEST_SUMMARY_CSV_PATH, backtest_rows)
-    write_csv(repo_root / CITY_RELIABILITY_CSV_PATH, city_reliability_rows)
-    write_csv(repo_root / CANDIDATE_MATRIX_CSV_PATH, pilot_rows)
-    write_csv(repo_root / UPGRADE_MATRIX_V2_CSV_PATH, upgrade_rows)
-    write_csv(repo_root / VERIFICATION_COMPLETENESS_CSV_PATH, completeness_rows)
-    write_csv(repo_root / SOURCE_VERIFICATION_DAILY_TREND_CSV_PATH, daily_trend_rows)
-    write_csv(repo_root / SOURCE_VERIFICATION_GRADE_DAILY_CSV_PATH, grade_distribution_daily_rows)
-    write_csv(repo_root / SOURCE_SPARSE_FIELD_MONITOR_CSV_PATH, sparse_field_rows)
-    write_csv(repo_root / SOURCE_CITY_SUPPORT_TREND_CSV_PATH, city_support_trend_rows)
-    write_csv(repo_root / SOURCE_CALIBRATION_MOVEMENT_CSV_PATH, calibration_movement_rows)
-    write_csv(repo_root / CONFIDENCE_CALIBRATION_SUMMARY_CSV_PATH, calibration_result.get("summary_rows") or [])
-    write_csv(repo_root / CONFIDENCE_CALIBRATION_V3_PREVIEW_CSV_PATH, calibration_v3_preview.get("preview_rows") or [])
-    write_csv(repo_root / SOURCE_REGIME_RELIABILITY_CSV_PATH, source_regime_rows)
-    write_csv(repo_root / CITY_REGIME_RELIABILITY_CSV_PATH, city_regime_rows)
-    write_csv(repo_root / SOURCE_ALERTS_DAILY_CSV_PATH, source_alert_rows)
-    write_csv(repo_root / CITY_WATCHLIST_CSV_PATH, watchlist_rows)
-    write_csv(repo_root / SOURCE_PILOT_EVALUATION_CSV_PATH, pilot_focus_rows)
-    write_csv(repo_root / SOURCE_SPECI_AUTO_PILOT_CSV_PATH, speci_auto_pilot_rows)
-    write_csv(repo_root / CONFIDENCE_ACTIVATION_READINESS_CSV_PATH, activation_readiness.get("readiness_rows") or [])
-    write_csv(repo_root / VERIFICATION_SCENARIO_MATRIX_CSV_PATH, scenario_rows)
-    write_csv(repo_root / SOURCE_STRESS_TEST_MATRIX_CSV_PATH, stress_rows)
-    write_csv(repo_root / P0_CITY_PRIORITY_TABLE_CSV_PATH, p0_decision_rows)
-    write_csv(repo_root / SPECI_AUTO_SUCCESS_METRICS_CSV_PATH, speci_auto_success_metrics)
-    write_csv(repo_root / TRADE_ELIGIBILITY_RULES_CSV_PATH, trade_eligibility_rows)
-    write_csv(repo_root / STAGE_PROGRESS_MATRIX_CSV_PATH, stage_progress_rows)
-    write_csv(repo_root / SOURCE_CLOSEOUT_AUDIT_SUMMARY_CSV_PATH, closeout_audit_summary_rows)
-    write_csv(repo_root / P0_NOWCAST_VERIFICATION_CSV_PATH, p0_nowcast_rows)
-    write_csv(repo_root / LOCAL_SOURCE_CONFLICT_CSV_PATH, local_source_conflict_rows)
-    write_csv(repo_root / PEAK_TIMING_VERIFICATION_CSV_PATH, peak_timing_rows)
-    write_csv(repo_root / TEMPERATURE_TRUTH_CONTRACT_MATRIX_PATH, temperature_truth_rows)
-    write_csv(repo_root / HARD_MAX_ALERT_CASES_PATH, temperature_truth_rows)
-    write_csv(repo_root / SETTLEMENT_ALIGNMENT_CSV_PATH, temperature_truth_rows)
-    write_csv(repo_root / TEMPERATURE_DECISION_LADDER_CSV_PATH, temperature_truth_rows)
-    write_csv(repo_root / TEMPERATURE_REGRESSION_AUDIT_CSV_PATH, temperature_regression_rows)
-    write_csv(repo_root / TEMPERATURE_SAFETY_DASHBOARD_CSV_PATH, temperature_safety_rows)
-    write_csv(repo_root / MODEL_SIGNAL_LAYER_CSV_PATH, model_signal_rows)
-    write_csv(repo_root / HOT_MARKET_CITY_MAP_CSV_PATH, hot_market_rows)
-    write_csv(repo_root / RANGE_HINT_LAYER_CSV_PATH, range_hint_rows)
-    write_csv(repo_root / HISTORICAL_HINT_CASES_CSV_PATH, historical_hint_rows)
+    write_csv_bundle(
+        repo_root,
+        [
+            (BACKTEST_SUMMARY_CSV_PATH, backtest_rows),
+            (CITY_RELIABILITY_CSV_PATH, city_reliability_rows),
+            (CANDIDATE_MATRIX_CSV_PATH, pilot_rows),
+            (UPGRADE_MATRIX_V2_CSV_PATH, upgrade_rows),
+            (VERIFICATION_COMPLETENESS_CSV_PATH, completeness_rows),
+            (SOURCE_VERIFICATION_DAILY_TREND_CSV_PATH, daily_trend_rows),
+            (SOURCE_VERIFICATION_GRADE_DAILY_CSV_PATH, grade_distribution_daily_rows),
+            (SOURCE_SPARSE_FIELD_MONITOR_CSV_PATH, sparse_field_rows),
+            (SOURCE_CITY_SUPPORT_TREND_CSV_PATH, city_support_trend_rows),
+            (SOURCE_CALIBRATION_MOVEMENT_CSV_PATH, calibration_movement_rows),
+            (CONFIDENCE_CALIBRATION_SUMMARY_CSV_PATH, calibration_result.get("summary_rows") or []),
+            (CONFIDENCE_CALIBRATION_V3_PREVIEW_CSV_PATH, calibration_v3_preview.get("preview_rows") or []),
+            (SOURCE_REGIME_RELIABILITY_CSV_PATH, source_regime_rows),
+            (CITY_REGIME_RELIABILITY_CSV_PATH, city_regime_rows),
+            (SOURCE_ALERTS_DAILY_CSV_PATH, source_alert_rows),
+            (CITY_WATCHLIST_CSV_PATH, watchlist_rows),
+            (SOURCE_PILOT_EVALUATION_CSV_PATH, pilot_focus_rows),
+            (SOURCE_SPECI_AUTO_PILOT_CSV_PATH, speci_auto_pilot_rows),
+            (CONFIDENCE_ACTIVATION_READINESS_CSV_PATH, activation_readiness.get("readiness_rows") or []),
+            (VERIFICATION_SCENARIO_MATRIX_CSV_PATH, scenario_rows),
+            (SOURCE_STRESS_TEST_MATRIX_CSV_PATH, stress_rows),
+            (P0_CITY_PRIORITY_TABLE_CSV_PATH, p0_decision_rows),
+            (SPECI_AUTO_SUCCESS_METRICS_CSV_PATH, speci_auto_success_metrics),
+            (TRADE_ELIGIBILITY_RULES_CSV_PATH, trade_eligibility_rows),
+            (STAGE_PROGRESS_MATRIX_CSV_PATH, stage_progress_rows),
+            (SOURCE_CLOSEOUT_AUDIT_SUMMARY_CSV_PATH, closeout_audit_summary_rows),
+            (P0_NOWCAST_VERIFICATION_CSV_PATH, p0_nowcast_rows),
+            (LOCAL_SOURCE_CONFLICT_CSV_PATH, local_source_conflict_rows),
+            (PEAK_TIMING_VERIFICATION_CSV_PATH, peak_timing_rows),
+            (TEMPERATURE_TRUTH_CONTRACT_MATRIX_PATH, temperature_truth_rows),
+            (HARD_MAX_ALERT_CASES_PATH, temperature_truth_rows),
+            (SETTLEMENT_ALIGNMENT_CSV_PATH, temperature_truth_rows),
+            (TEMPERATURE_DECISION_LADDER_CSV_PATH, temperature_truth_rows),
+            (TEMPERATURE_REGRESSION_AUDIT_CSV_PATH, temperature_regression_rows),
+            (TEMPERATURE_SAFETY_DASHBOARD_CSV_PATH, temperature_safety_rows),
+            (MODEL_SIGNAL_LAYER_CSV_PATH, model_signal_rows),
+            (HOT_MARKET_CITY_MAP_CSV_PATH, hot_market_rows),
+            (RANGE_HINT_LAYER_CSV_PATH, range_hint_rows),
+            (HISTORICAL_HINT_CASES_CSV_PATH, historical_hint_rows),
+        ],
+    )
     write_nightly_cases_csv(repo_root / NIGHTLY_CASES_CSV_PATH, nightly_system_case_rows)
     write_fix_next_city_latency_csv(repo_root / FIX_NEXT_CITIES_LATENCY_CSV_PATH, fix_next_city_rows)
     write_active_trading_truth_alignment_csv(
@@ -617,167 +625,71 @@ def run_upgrade_package(repo_root: Path) -> Dict[str, object]:
     calibration_report_path = repo_root / CONFIDENCE_CALIBRATION_REPORT_PATH
     calibration_report_path.write_text(calibration_report_text, encoding="utf-8")
     calibration_v3_report_text = render_confidence_calibration_v3_preview(calibration_v3_preview)
-    calibration_v3_report_path = repo_root / CONFIDENCE_CALIBRATION_V3_PREVIEW_REPORT_PATH
-    calibration_v3_report_path.write_text(calibration_v3_report_text, encoding="utf-8")
-
-    monitor_report_text = build_live_verification_monitor_report(
-        daily_trend_rows=daily_trend_rows,
-        sparse_field_rows=sparse_field_rows,
-        grade_distribution_rows=grade_distribution_daily_rows,
-        city_support_rows=city_support_trend_rows,
-        calibration_trend_rows=calibration_movement_rows,
+    written_report_paths = write_markdown_bundle(
+        repo_root,
+        [
+            (CONFIDENCE_CALIBRATION_V3_PREVIEW_REPORT_PATH, calibration_v3_report_text),
+            (
+                SOURCE_LIVE_VERIFICATION_MONITOR_PATH,
+                build_live_verification_monitor_report(
+                    daily_trend_rows=daily_trend_rows,
+                    sparse_field_rows=sparse_field_rows,
+                    grade_distribution_rows=grade_distribution_daily_rows,
+                    city_support_rows=city_support_trend_rows,
+                    calibration_trend_rows=calibration_movement_rows,
+                ),
+            ),
+            (SOURCE_SPECI_AUTO_PILOT_REPORT_PATH, render_speci_auto_pilot_report(speci_auto_pilot_rows)),
+            (TEMPERATURE_TRUTH_CONTRACT_PATH, render_temperature_truth_contract_report(temperature_truth_rows)),
+            (SETTLEMENT_ALIGNMENT_REPORT_PATH, render_settlement_alignment_report(temperature_truth_rows)),
+            (HARD_MAX_ALERT_ALIGNMENT_PATH, render_hard_max_alert_alignment_report(temperature_truth_rows)),
+            (TEMPERATURE_DECISION_LADDER_PATH, render_temperature_decision_ladder_report(temperature_truth_rows)),
+            (TEMPERATURE_REGRESSION_AUDIT_PATH, render_temperature_regression_audit_report(temperature_regression_rows)),
+            (
+                NIGHTLY_TEMPERATURE_QUALITY_REPORT_PATH,
+                render_nightly_temperature_quality_report(temperature_truth_rows, temperature_regression_rows),
+            ),
+            (TEMPERATURE_ROLE_SPLIT_PATH, render_temperature_role_split_report()),
+            (TEMPERATURE_SAFETY_DASHBOARD_PATH, render_temperature_safety_dashboard(temperature_safety_rows)),
+            (MODEL_SIGNAL_LAYER_PATH, render_model_signal_layer_report(model_signal_rows)),
+            (MODEL_AGREEMENT_AUDIT_PATH, render_model_agreement_audit(model_signal_rows)),
+            (HOT_MARKET_ALERT_DESIGN_PATH, render_hot_market_alert_design(hot_market_rows)),
+            (PRECONFIRMATION_RULES_PATH, render_preconfirmation_rules(hot_market_rows)),
+            (ALERT_LATENCY_AUDIT_PATH, render_alert_latency_audit(hot_market_rows)),
+            (RANGE_HINT_LAYER_PATH, render_range_hint_layer_report(range_hint_rows)),
+            (LADDERING_CASES_PATH, render_laddering_cases(range_hint_rows)),
+            (HISTORICAL_HINT_CALIBRATION_PATH, render_historical_hint_calibration_report(historical_hint_rows)),
+            (CITY_HIST_PATTERN_MAP_PATH, render_city_hist_pattern_map(historical_hint_rows)),
+            (BACKTEST_SUPPORT_AUDIT_PATH, render_backtest_support_audit(historical_hint_rows)),
+            (ODDS_RELIABILITY_AUDIT_PATH, render_odds_reliability_audit(odds_reliability_rows, runtime_snapshot)),
+            (SETTLEMENT_VERIFICATION_AUDIT_PATH, render_settlement_verification_audit(settlement_verification_rows)),
+            (SUPPORT_MATURITY_MAP_PATH, render_support_maturity_map(support_maturity_rows)),
+            (
+                SOURCE_HEALTH_UPGRADE_PLAN_PATH,
+                render_source_health_upgrade_plan(
+                    odds_rows=odds_reliability_rows,
+                    settlement_rows=settlement_verification_rows,
+                    maturity_rows=support_maturity_rows,
+                ),
+            ),
+            (NIGHTLY_LATENCY_AUDIT_PATH, render_nightly_latency_audit(nightly_system_case_rows)),
+            (NIGHTLY_TRUTH_DIVERGENCE_PATH, render_nightly_truth_divergence(nightly_system_case_rows)),
+            (NIGHTLY_SUPPORT_NOISE_PATH, render_nightly_support_noise(nightly_system_case_rows)),
+            (NIGHTLY_ALERT_TIMING_PATH, render_nightly_alert_timing(nightly_system_case_rows)),
+            (NIGHTLY_SYSTEM_SUMMARY_PATH, render_nightly_system_summary(nightly_system_case_rows)),
+            (FIX_NEXT_CITIES_EVIDENCE_PATH, render_fix_next_cities_evidence(fix_next_city_rows)),
+            (FIX_NEXT_CITY_TRANSITIONS_PATH, render_fix_next_city_transitions(fix_next_city_rows)),
+            (FIX_NEXT_CITY_ACTIONS_PATH, render_fix_next_city_actions(fix_next_city_rows)),
+            (ACTIVE_TRADING_WATCHLIST_PATH, render_active_trading_watchlist(active_trading_rows)),
+            (ACTIVE_TRADING_ALERT_TIMING_PATH, render_active_trading_alert_timing(active_trading_rows)),
+            (ACTIVE_TRADING_SUPPORT_NOISE_PATH, render_active_trading_support_noise(active_trading_rows)),
+            (ACTIVE_TRADING_STATUS_PATH, render_active_trading_status(active_trading_rows)),
+            (ACTIVE_TRADING_ACTION_PLAN_PATH, render_active_trading_action_plan(active_trading_rows)),
+        ],
     )
-    monitor_report_path = repo_root / SOURCE_LIVE_VERIFICATION_MONITOR_PATH
-    monitor_report_path.write_text(monitor_report_text, encoding="utf-8")
-
-    speci_auto_report_text = render_speci_auto_pilot_report(speci_auto_pilot_rows)
-    speci_auto_report_path = repo_root / SOURCE_SPECI_AUTO_PILOT_REPORT_PATH
-    speci_auto_report_path.write_text(speci_auto_report_text, encoding="utf-8")
-
-    (repo_root / TEMPERATURE_TRUTH_CONTRACT_PATH).write_text(
-        render_temperature_truth_contract_report(temperature_truth_rows),
-        encoding="utf-8",
-    )
-    (repo_root / SETTLEMENT_ALIGNMENT_REPORT_PATH).write_text(
-        render_settlement_alignment_report(temperature_truth_rows),
-        encoding="utf-8",
-    )
-    (repo_root / HARD_MAX_ALERT_ALIGNMENT_PATH).write_text(
-        render_hard_max_alert_alignment_report(temperature_truth_rows),
-        encoding="utf-8",
-    )
-    (repo_root / TEMPERATURE_DECISION_LADDER_PATH).write_text(
-        render_temperature_decision_ladder_report(temperature_truth_rows),
-        encoding="utf-8",
-    )
-    (repo_root / TEMPERATURE_REGRESSION_AUDIT_PATH).write_text(
-        render_temperature_regression_audit_report(temperature_regression_rows),
-        encoding="utf-8",
-    )
-    (repo_root / NIGHTLY_TEMPERATURE_QUALITY_REPORT_PATH).write_text(
-        render_nightly_temperature_quality_report(temperature_truth_rows, temperature_regression_rows),
-        encoding="utf-8",
-    )
-    (repo_root / TEMPERATURE_ROLE_SPLIT_PATH).write_text(
-        render_temperature_role_split_report(),
-        encoding="utf-8",
-    )
-    (repo_root / TEMPERATURE_SAFETY_DASHBOARD_PATH).write_text(
-        render_temperature_safety_dashboard(temperature_safety_rows),
-        encoding="utf-8",
-    )
-    (repo_root / MODEL_SIGNAL_LAYER_PATH).write_text(
-        render_model_signal_layer_report(model_signal_rows),
-        encoding="utf-8",
-    )
-    (repo_root / MODEL_AGREEMENT_AUDIT_PATH).write_text(
-        render_model_agreement_audit(model_signal_rows),
-        encoding="utf-8",
-    )
-    (repo_root / HOT_MARKET_ALERT_DESIGN_PATH).write_text(
-        render_hot_market_alert_design(hot_market_rows),
-        encoding="utf-8",
-    )
-    (repo_root / PRECONFIRMATION_RULES_PATH).write_text(
-        render_preconfirmation_rules(hot_market_rows),
-        encoding="utf-8",
-    )
-    (repo_root / ALERT_LATENCY_AUDIT_PATH).write_text(
-        render_alert_latency_audit(hot_market_rows),
-        encoding="utf-8",
-    )
-    (repo_root / RANGE_HINT_LAYER_PATH).write_text(
-        render_range_hint_layer_report(range_hint_rows),
-        encoding="utf-8",
-    )
-    (repo_root / LADDERING_CASES_PATH).write_text(
-        render_laddering_cases(range_hint_rows),
-        encoding="utf-8",
-    )
-    (repo_root / HISTORICAL_HINT_CALIBRATION_PATH).write_text(
-        render_historical_hint_calibration_report(historical_hint_rows),
-        encoding="utf-8",
-    )
-    (repo_root / CITY_HIST_PATTERN_MAP_PATH).write_text(
-        render_city_hist_pattern_map(historical_hint_rows),
-        encoding="utf-8",
-    )
-    (repo_root / BACKTEST_SUPPORT_AUDIT_PATH).write_text(
-        render_backtest_support_audit(historical_hint_rows),
-        encoding="utf-8",
-    )
-    (repo_root / ODDS_RELIABILITY_AUDIT_PATH).write_text(
-        render_odds_reliability_audit(odds_reliability_rows, runtime_snapshot),
-        encoding="utf-8",
-    )
-    (repo_root / SETTLEMENT_VERIFICATION_AUDIT_PATH).write_text(
-        render_settlement_verification_audit(settlement_verification_rows),
-        encoding="utf-8",
-    )
-    (repo_root / SUPPORT_MATURITY_MAP_PATH).write_text(
-        render_support_maturity_map(support_maturity_rows),
-        encoding="utf-8",
-    )
-    (repo_root / SOURCE_HEALTH_UPGRADE_PLAN_PATH).write_text(
-        render_source_health_upgrade_plan(
-            odds_rows=odds_reliability_rows,
-            settlement_rows=settlement_verification_rows,
-            maturity_rows=support_maturity_rows,
-        ),
-        encoding="utf-8",
-    )
-    (repo_root / NIGHTLY_LATENCY_AUDIT_PATH).write_text(
-        render_nightly_latency_audit(nightly_system_case_rows),
-        encoding="utf-8",
-    )
-    (repo_root / NIGHTLY_TRUTH_DIVERGENCE_PATH).write_text(
-        render_nightly_truth_divergence(nightly_system_case_rows),
-        encoding="utf-8",
-    )
-    (repo_root / NIGHTLY_SUPPORT_NOISE_PATH).write_text(
-        render_nightly_support_noise(nightly_system_case_rows),
-        encoding="utf-8",
-    )
-    (repo_root / NIGHTLY_ALERT_TIMING_PATH).write_text(
-        render_nightly_alert_timing(nightly_system_case_rows),
-        encoding="utf-8",
-    )
-    (repo_root / NIGHTLY_SYSTEM_SUMMARY_PATH).write_text(
-        render_nightly_system_summary(nightly_system_case_rows),
-        encoding="utf-8",
-    )
-    (repo_root / FIX_NEXT_CITIES_EVIDENCE_PATH).write_text(
-        render_fix_next_cities_evidence(fix_next_city_rows),
-        encoding="utf-8",
-    )
-    (repo_root / FIX_NEXT_CITY_TRANSITIONS_PATH).write_text(
-        render_fix_next_city_transitions(fix_next_city_rows),
-        encoding="utf-8",
-    )
-    (repo_root / FIX_NEXT_CITY_ACTIONS_PATH).write_text(
-        render_fix_next_city_actions(fix_next_city_rows),
-        encoding="utf-8",
-    )
-    (repo_root / ACTIVE_TRADING_WATCHLIST_PATH).write_text(
-        render_active_trading_watchlist(active_trading_rows),
-        encoding="utf-8",
-    )
-    (repo_root / ACTIVE_TRADING_ALERT_TIMING_PATH).write_text(
-        render_active_trading_alert_timing(active_trading_rows),
-        encoding="utf-8",
-    )
-    (repo_root / ACTIVE_TRADING_SUPPORT_NOISE_PATH).write_text(
-        render_active_trading_support_noise(active_trading_rows),
-        encoding="utf-8",
-    )
-    (repo_root / ACTIVE_TRADING_STATUS_PATH).write_text(
-        render_active_trading_status(active_trading_rows),
-        encoding="utf-8",
-    )
-    (repo_root / ACTIVE_TRADING_ACTION_PLAN_PATH).write_text(
-        render_active_trading_action_plan(active_trading_rows),
-        encoding="utf-8",
-    )
+    calibration_v3_report_path = written_report_paths[str(CONFIDENCE_CALIBRATION_V3_PREVIEW_REPORT_PATH)]
+    monitor_report_path = written_report_paths[str(SOURCE_LIVE_VERIFICATION_MONITOR_PATH)]
+    speci_auto_report_path = written_report_paths[str(SOURCE_SPECI_AUTO_PILOT_REPORT_PATH)]
     final_card_flow_outputs = build_final_card_flow_outputs(repo_root)
 
     activation_criteria_text = render_confidence_activation_criteria(activation_readiness)
@@ -839,29 +751,24 @@ def run_upgrade_package(repo_root: Path) -> Dict[str, object]:
     evidence_roadmap_text = render_evidence_maturity_roadmap(stage_progress_rows)
     evidence_roadmap_path = repo_root / EVIDENCE_MATURITY_ROADMAP_PATH
     evidence_roadmap_path.write_text(evidence_roadmap_text, encoding="utf-8")
-    nightly_integration_changelog_path = repo_root / NIGHTLY_INTEGRATION_CHANGELOG_PATH
-    nightly_integration_changelog_path.write_text(
-        render_nightly_integration_changelog(module_status_rows),
-        encoding="utf-8",
-    )
+    nightly_integration_changelog_path = write_markdown_bundle(
+        repo_root,
+        [(NIGHTLY_INTEGRATION_CHANGELOG_PATH, render_nightly_integration_changelog(module_status_rows))],
+    )[str(NIGHTLY_INTEGRATION_CHANGELOG_PATH)]
 
-    expected_artifacts = build_expected_artifacts(repo_root, locals())
-    integrity_rows = build_nightly_artifact_integrity_rows(expected_artifacts)
-    write_csv(repo_root / NIGHTLY_ARTIFACT_INTEGRITY_CSV_PATH, integrity_rows)
-    summary_status = "ok" if all(row["status"] == "ok" for row in integrity_rows) else "incomplete"
-    nightly_report_text = render_nightly_package_run_report(
-        integrity_rows=integrity_rows,
-        generation_time_utc=datetime.now(timezone.utc).isoformat(),
-        summary_status=summary_status,
-    )
-    nightly_report_path = repo_root / NIGHTLY_PACKAGE_RUN_REPORT_PATH
-    nightly_report_path.write_text(nightly_report_text, encoding="utf-8")
-    nightly_monitoring_outputs = write_nightly_monitoring_outputs(
+    finalization_outputs = finalize_nightly_package_outputs(
         repo_root=repo_root,
+        ctx=locals(),
         module_status_rows=module_status_rows,
-        integrity_rows=integrity_rows,
-        summary_status=summary_status,
+        nightly_artifact_integrity_csv_path=NIGHTLY_ARTIFACT_INTEGRITY_CSV_PATH,
+        nightly_package_run_report_path=NIGHTLY_PACKAGE_RUN_REPORT_PATH,
     )
+    expected_artifacts = finalization_outputs["expected_artifacts"]
+    integrity_rows = finalization_outputs["integrity_rows"]
+    summary_status = finalization_outputs["summary_status"]
+    nightly_report_text = finalization_outputs["nightly_report_text"]
+    nightly_report_path = finalization_outputs["nightly_report_path"]
+    nightly_monitoring_outputs = finalization_outputs["nightly_monitoring_outputs"]
 
     return build_upgrade_result_paths(repo_root=repo_root, ctx=locals())
 
