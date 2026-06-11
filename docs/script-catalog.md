@@ -215,6 +215,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_go_no_go_reconciliation.py` | policy_helper | weather-brain | yes, library/helper | no | Pure counter reconciliation helpers used by go/no-go control board; no verdict/TG/live side effects. |
 | `scripts/weather_brain_lesson_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure output renderer/writer used by lesson engine and rulebook; no lesson scoring/model/TG/live side effects. |
 | `scripts/weather_brain_calibration_source_scoring_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure output renderer/writer used by calibration/source scoring board; no scoring/TG/live side effects. |
+| `scripts/weather_brain_calibration_source_scoring_rules.py` | policy_helper | weather-brain | yes, library/helper | no | Pure policy text/rule helpers used by calibration/source scoring board; no scoring/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_outputs.py` | policy_helper | weather-brain | yes, library/helper | no | Pure Markdown output helper used by paper trade simulator; no paper/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_dedupe.py` | policy_helper | weather-brain | yes, library/helper | no | Pure canonical paper-case dedupe helpers used by paper simulator; no permission/scoring/TG/live side effects. |
 | `scripts/weather_brain_paper_trade_price_context.py` | policy_helper | weather-brain | yes, library/helper | no | Pure price and pre-flip bucket-link helpers used by paper trade simulator; no paper/TG/live side effects. |
