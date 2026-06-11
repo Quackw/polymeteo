@@ -119,6 +119,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_temperature_targeted_backtest.py` | simulation_backtest | research | yes | no | Targeted temperature backtest. |
 | `scripts/polymeteo_temperature_targeted_reporting.py` | simulation_helper | research | yes, library/helper | no | Pure targeted temperature backtest reporting, signal-root-cause, and intervention table helpers used by `polymeteo_temperature_targeted_backtest.py`; no walk-forward mutation, runtime, or trading side effects. |
 | `scripts/polymeteo_temperature_targeted_metrics.py` | simulation_helper | research | yes, library/helper | no | Pure metric/segment helpers used by targeted temperature backtest; no IO/runtime side effects. |
+| `scripts/ltac_signal_enrichment_helpers.py` | analysis_helper | ltac/research | yes, library/helper | no | Pure LTAC signal-enrichment feature engineering, baseline predictor, analog-blend, interval, and interaction helpers used by `ltac_signal_enrichment_study.py`; no report writing, current-day orchestration, or runtime side effects. |
 | `scripts/thermal_core_historical_backtest.py` | simulation_backtest | thermal-core/research | yes | no | Read-only historical physics replay for thermal-core signal classes. |
 | `scripts/weather_brain_backtest_v0.py` | simulation_backtest | weather-brain/research | yes | no | Model-only weather-brain backtest against settled truth rows. |
 | `scripts/weather_core_paper_first_simulator.py` | simulation_paper | weather-core/research | yes | no | Paper-first helicopter watch simulator; no live/risk/order changes. |
