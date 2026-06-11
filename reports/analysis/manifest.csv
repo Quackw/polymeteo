@@ -56,3 +56,11 @@ polymeteo_conflict_register_enhanced.csv,2026-05-12,analysis_pack_output,scripts
 polymeteo_gate_refinement_table.csv,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution gate refinement table.
 polymeteo_observed_floor_case_table.csv,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution observed floor case table.
 polymeteo_usefulness_ranking_table.csv,2026-05-12,analysis_pack_output,scripts/polymeteo_discrepancy_resolution_audit.py,keep,keep,Canonical discrepancy-resolution usefulness ranking table.
+london_archive_quality_summary.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London archive quality summary used by London readiness flow.
+london_archive_readiness.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London archive readiness report.
+london_daily_max_notes.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London daily max notes.
+london_daily_max_series.csv,2026-05-04,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London daily max series used by London settlement/readiness scripts.
+london_hourly_archive.csv,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London hourly archive used by London settlement/readiness scripts.
+london_hourly_archive_notes.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London hourly archive notes.
+london_market_readiness.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London market readiness report.
+london_source_snapshot.md,2026-04-28,analysis_pack_output,scripts/build_london_archive_readiness.py,keep,keep,Canonical London source snapshot.
