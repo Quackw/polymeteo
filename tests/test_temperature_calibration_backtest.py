@@ -12,8 +12,10 @@ from scripts.polymeteo_temperature_calibration_backtest import (  # noqa: E402
     apply_confidence_variant,
     apply_temperature_variant,
     build_acceptance_gate,
+    build_intervention_specs,
     build_walk_forward_splits,
     fit_station_bias_corrections,
+    format_percent,
     row_risk_score,
     select_signal_for_variant,
 )
@@ -201,6 +203,12 @@ class TemperatureCalibrationBacktestTests(unittest.TestCase):
         self.assertFalse(gate["accepted_candidate"])
         self.assertFalse(gate["contract_hit_guard"])
         self.assertIn("contract_hit_guard_failed", gate["gate_reason"])
+
+    def test_report_helpers_remain_available_from_backtest_module(self):
+        specs = build_intervention_specs()
+        self.assertTrue(specs)
+        self.assertEqual(specs[0]["variant"], "anti_overforecast_penalty")
+        self.assertEqual(format_percent(0.125), "12.5")
 
 
 if __name__ == "__main__":
