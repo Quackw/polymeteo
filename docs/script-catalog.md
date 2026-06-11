@@ -151,6 +151,7 @@ split, relocation, or deletion.
 | `scripts/nightly_model_weight_refresh.py` | model_weight_job | weather-core/research | no, operator/nightly only | no | Recalibrates model weights and audits runtime coverage. |
 | `scripts/no_candidate_feed_watchdog.py` | diagnostic_report | ops/review | yes | no | Read-only explanation layer for missing NO candidates. |
 | `scripts/polymarket_weather_topology_io.py` | io_helper | polymarket/ops | yes, library/helper | no | Pure JSON parsing/count helpers used by weather topology watchdog; no fetch/discovery/live/order side effects. |
+| `scripts/polymarket_weather_topology_fallbacks.py` | policy_helper | polymarket/ops | yes, library/helper | no | Last-good topology/quote-cache fallback helpers used by weather topology watchdog; no fetch/live/order side effects. |
 | `scripts/polymeteo_autonomous_status.py` | status_report | ops/review | yes | no | Operator-facing autonomous status report; never places orders. |
 | `scripts/polymeteo_exact_bucket_reliability.py` | analysis_report | research | yes | no | Exact-bucket reliability diagnostics from QRF feature logs. |
 | `scripts/polymeteo_hard_negative_analysis.py` | analysis_report | research | yes | no | Hard-negative analysis report. |
