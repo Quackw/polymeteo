@@ -127,6 +127,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_source_upgrade_package_reports.py` | policy_helper | source-repair | yes, library/helper | no | Pure report row/markdown builders used by polymeteo_source_upgrade_package; no package orchestration side effects. |
 | `scripts/polymeteo_source_upgrade_package_artifacts.py` | policy_helper | source-repair | yes, library/helper | no | Artifact-map builder for source upgrade nightly integrity checks; no package orchestration/report side effects. |
 | `scripts/polymeteo_us_trading_passport.py` | readiness_passport | ops/review | yes | no | US trading passport builder; does not enable trading by itself. |
+| `scripts/quant_memory_profiles.py` | probability_helper | quant-memory | yes, library/helper | no | Station profile registry used by `quant_memory_core`; keeps old imports re-exported by core. |
 | `scripts/printed_bucket_v2_micro_live_rehearsal_gate.py` | rehearsal_gate | weather-core/review | yes | no | Read-only micro-live rehearsal gate, not a live order gate. |
 | `scripts/send_weather_brain_test_signal.py` | telegram_test_helper | ops/test | dry-run yes; send manual only | no | Manual weather-brain Telegram delivery test; `--send` actually calls watcher route. |
 | `scripts/signal_alerter.py` | legacy_alert_sender | ops/alerts | no, operator only | manual/legacy | Shadow signal transition alerter that can send Telegram when outbound is enabled. |
