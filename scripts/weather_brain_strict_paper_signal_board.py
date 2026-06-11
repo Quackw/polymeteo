@@ -9,8 +9,6 @@ sender is enabled later.
 
 from __future__ import annotations
 
-import csv
-import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -61,7 +59,11 @@ from scripts.weather_brain_strict_repair_classes import (  # noqa: E402
     source_repair_class,
     underlying_repair_class,
 )
-from scripts.weather_brain_strict_signal_outputs import render_markdown  # noqa: E402,F401
+from scripts.weather_brain_strict_signal_outputs import (  # noqa: E402,F401
+    CSV_FIELDS,
+    render_markdown,
+    write_outputs as write_strict_signal_outputs,
+)
 from scripts.weather_brain_strict_flow_repair_worklist import (  # noqa: E402,F401
     repair_worklist_item,
     sample_icaos,
@@ -944,84 +946,14 @@ def build_payload(
     }
 
 
-CSV_FIELDS = [
-    "strict_paper_signal_candidate",
-    "telegram_policy",
-    "signal_signature",
-    "blockers",
-    "icao",
-    "city",
-    "local_date",
-    "strategy",
-    "side",
-    "strategy_bucket",
-    "entry_price",
-    "entry_price_effective",
-    "entry_price_raw",
-    "entry_price_defaulted",
-    "entry_price_source",
-    "price_diagnostic_class",
-    "price_context_diagnostic_class",
-    "price_context_repair_class",
-    "price_context_candidate_bucket",
-    "price_context_primary_bucket",
-    "price_context_candidate_bucket_source",
-    "price_context_candidate_bucket_link_status",
-    "price_context_strategy_alignment_bucket",
-    "price_context_bucket_delta",
-    "price_context_primary_bucket_delta",
-    "price_context_entry_timing_state",
-    "price_context_market_status",
-    "price_required_for_strict_watch",
-    "source_diagnostic_class",
-    "source_repair_class",
-    "weather_brain_gate",
-    "brain_verdict",
-    "current_brain_verdict",
-    "current_source_trust",
-    "decision_snapshot_mismatch",
-    "paper_outcome",
-    "paper_win",
-    "paper_pnl_usd",
-    "paper_permission",
-    "base_paper_permission",
-    "paper_soft_reason",
-    "paper_timing_label",
-    "city_timing_status",
-    "city_timing_local_date",
-    "city_timing_recommended_action",
-    "city_timing_tg_allowed",
-    "local_hour_at_signal",
-    "max_tg_watch_local_hour",
-    "diagnostic_blocker_class",
-    "diagnostic_blocker_subclass",
-    "diagnostic_blocker_reason_group",
-    "effective_flow_blocker_class",
-    "underlying_repair_class",
-    "timing_allowed_failure_class",
-    "timing_allowed_next_repair",
-    "timing_allowed_core_repair_class",
-    "timing_allowed_core_confirmation_gap",
-    "timing_allowed_core_repair_next_action",
-    "strict_review_backlog_class",
-    "strict_review_backlog_candidate",
-    "strict_review_backlog_class_decision",
-    "strict_review_backlog_class_next_action",
-    "promotion_target",
-    "promotion_next_action",
-]
-
-
 def write_outputs(payload: Mapping[str, Any]) -> None:
-    OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
-    with OUTPUT_CSV.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        for row in payload.get("rows") or []:
-            if isinstance(row, Mapping):
-                writer.writerow(dict(row))
+    write_strict_signal_outputs(
+        payload,
+        output_json=OUTPUT_JSON,
+        output_md=OUTPUT_MD,
+        output_csv=OUTPUT_CSV,
+        csv_fields=CSV_FIELDS,
+    )
 
 
 def run_weather_brain_strict_paper_signal_board() -> dict[str, Any]:
