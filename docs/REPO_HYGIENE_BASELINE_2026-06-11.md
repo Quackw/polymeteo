@@ -20,31 +20,31 @@ Additional dry-run evidence from the post-baseline cleanup pass:
 
 - `scripts/reports_analysis_inventory.py`
   - `files=2089`
-  - `total_size_bytes=655324985`
+  - `total_size_bytes=657536530`
   - `large_file_review_rows=0`
   - `archive_candidates=0`
   - `governance_missing=[]`
-  - `by_retention_class={'30d': 1524, '90d': 483, 'keep': 82}`
+  - `by_retention_class={'30d': 1524, '90d': 477, 'keep': 88}`
 - `scripts/reports_analysis_archive_plan.py`
-  - `planned_rows=483`
+  - `planned_rows=477`
   - `move_ready_rows=0`
-  - `review_required_rows=483`
-  - `consumer_referenced_rows=142`
+  - `review_required_rows=477`
+  - `consumer_referenced_rows=136`
   - `unreferenced_rows=341`
-  - `next_unreferenced_archive_candidate_days=34.24`
+  - `next_unreferenced_archive_candidate_days=34.23`
 - `scripts/reports_analysis_consumer_reference_review.py`
-  - `referenced_rows=142`
+  - `referenced_rows=136`
   - `active_code_reference_rows=0`
-  - `script_or_analysis_reference_rows=73`
+  - `script_or_analysis_reference_rows=67`
   - `soft_reference_rows=60`
   - `candidate_after_reference_review_rows=56`
 - `scripts/reports_analysis_script_consumer_review.py`
-  - `consumer_edges=80`
-  - `unique_reports=73`
-  - `unique_consumers=29`
+  - `consumer_edges=69`
+  - `unique_reports=67`
+  - `unique_consumers=27`
   - `runner_or_systemd_edges=0`
-  - `candidate_migration_edges=49`
-  - `analysis_module_edges=19`
+  - `candidate_migration_edges=41`
+  - `analysis_module_edges=16`
   - consumer-level summary output:
     `reports/analysis/reports_analysis_script_consumer_summary.csv`
 - `scripts/script_catalog_inventory.py`
@@ -169,14 +169,14 @@ The highest-value next cleanup batch is:
 As of this baseline update, the immediate safe next action is **not** another
 move/split. It is to convert the dry-run findings into policy:
 
-1. migrate the 49 direct/pattern script consumer edges to manifest/current
+1. migrate the 41 direct/pattern script consumer edges to manifest/current
    pointers in controlled batches;
 2. let the 341 unreferenced report rows age into the 90-day archive window, or
    manually mark a smaller set with explicit operator approval;
-3. review the 19 remaining analysis-module edges with owners before archive;
+3. review the 16 remaining analysis-module edges with owners before archive;
 4. use the consumer-level queue to work one consumer at a time, starting with
-   London settlement/readiness scripts, `polymeteo_*` diagnostic scripts, and
-   remaining analysis modules;
+   evidence-flywheel analysis modules, Moscow archive scripts, and LTAC
+   enrichment tooling;
 5. review the 56 soft-reference rows as the first practical archive queue;
 6. keep the 14 root wrappers in place and verify them periodically;
 7. keep script bloat at zero by requiring new large scripts to enter

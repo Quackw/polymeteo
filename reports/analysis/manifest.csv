@@ -78,3 +78,9 @@ istanbul_model_calibration_readiness.md,2026-04-27,analysis_pack_output,analysis
 istanbul_model_calibration_summary.md,2026-04-27,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul model calibration summary.
 istanbul_model_corrections.csv,2026-04-27,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul model correction table.
 istanbul_model_decision.md,2026-04-27,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul model decision report.
+london_bucket_policy.md,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London bucket policy report.
+london_bucket_policy_cases.csv,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London bucket policy cases.
+london_bucket_settlement_recommendation.md,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London bucket and settlement recommendation.
+london_daily_max_reconstruction.csv,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London daily max reconstruction used by truth-path diagnostics.
+london_settlement_crosscheck.csv,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London settlement crosscheck used by readiness and evidence modules.
+london_settlement_crosscheck.md,2026-04-25,analysis_pack_output,scripts/build_london_bucket_settlement.py,keep,keep,Canonical London settlement crosscheck report.
