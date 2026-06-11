@@ -305,6 +305,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_2_0_weatherbot_integration_closeout.py` | shadow_closeout_report | weather-core/research | yes | no | Closes weatherbot shadow rows against facts; report-only, no live decision changes. |
 | `scripts/promotion_matrix_live_gate_audit.py` | promotion_audit | ops/review | yes, read-only | no | Audits promotion matrix and live gate blockers; does not place orders or touch kill switches. |
 | `scripts/thermal_core_post_peak_upper_no_live_readiness_audit.py` | readiness_audit | thermal-core/review | yes, read-only | no | Audits post-peak upper-NO live-readiness; not an executor and does not enable live review. |
+| `scripts/thermal_core_yes_lp_subtype_policy.py` | policy_helper | thermal-core/review | yes, library/helper | no | Pure YES-LP subtype classification and confirmed-lag policy helpers used by `thermal_core_yes_lp_subtype_audit.py`; no live ingest, execution, or output side effects. |
 | `scripts/weather_brain_priority_truth_backfill.py` | wrapper | ops/repair | dry-run yes; execute manual only | no | Compatibility wrapper for canonical backfill path. |
 | `scripts/backfill/weather_brain_priority_truth_backfill.py` | repair_backfill | ops/repair | dry-run yes; execute manual only | no | Scoped IEM truth backfill for missed-opportunity diagnostics. |
 | `scripts/backfill/README.md` | governance | ops | n/a | no | Backfill safety rules. |
