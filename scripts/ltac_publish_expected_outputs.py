@@ -98,6 +98,16 @@ from scripts.ltac_publish_expected_outputs_status import (
     inference_status_only_markdown_lines,
     live_status_only_markdown_lines,
 )
+from scripts.ltac_publish_expected_outputs_surface import (
+    append_publish_history,
+    clear_stale_today_outputs,
+    clear_today_forecast_outputs,
+    merge_today_status_with_ingest,
+    publish_temperature_output_contract,
+    write_inference_status_only,
+    write_live_status_only,
+    write_ltac_published_surface,
+)
 from scripts.ltac_publish_expected_outputs_models import serialize_best_models
 from scripts.ltac_publish_expected_outputs_writers import (
     write_feature_schema,
@@ -125,218 +135,6 @@ def load_core_frames() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.Dat
     quality = pd.read_csv(QUALITY_SOURCE)
     consistency = pd.read_csv(CONSISTENCY_SOURCE)
     return obs, daily, quality, consistency
-
-
-def write_ltac_published_surface(
-    payload: Dict[str, object],
-    *,
-    published_at: datetime,
-    source_payload_kind: str,
-) -> Dict[str, object]:
-    canonical_surface = build_canonical_ltac_surface(
-        payload,
-        published_at=published_at,
-        source_payload_kind=source_payload_kind,
-        canonical_path=LIVE_CANONICAL_RESULT_PATH,
-        legacy_payload_path=LIVE_FORECAST_INPUT_PATH,
-        report_path=LATEST_FORECAST_PATH,
-        direct_today_result_path=direct_today_result_path(published_at),
-        live_today_view_path=LIVE_TODAY_VIEW_PATH,
-        live_features_path=LIVE_FEATURES_PATH,
-    )
-    LIVE_CANONICAL_RESULT_PATH.write_text(
-        json.dumps(canonical_surface, ensure_ascii=False, indent=2, default=str),
-        encoding="utf-8",
-    )
-    legacy_payload = dict(payload)
-    legacy_payload["legacy_surface"] = True
-    legacy_payload["canonical_surface_path"] = str(LIVE_CANONICAL_RESULT_PATH)
-    legacy_payload["canonical_surface_name"] = canonical_surface.get("surface_name")
-    legacy_payload["canonical_surface_version"] = canonical_surface.get("surface_version")
-    LIVE_FORECAST_INPUT_PATH.write_text(
-        json.dumps(legacy_payload, ensure_ascii=False, indent=2, default=str),
-        encoding="utf-8",
-    )
-    return canonical_surface
-
-
-def append_publish_history(canonical_surface: Dict[str, object]) -> None:
-    support = canonical_surface.get("supporting_artifacts", {}) if isinstance(canonical_surface.get("supporting_artifacts"), dict) else {}
-    source_freshness = canonical_surface.get("source_freshness", {}) if isinstance(canonical_surface.get("source_freshness"), dict) else {}
-    model_identity = canonical_surface.get("model_identity", {}) if isinstance(canonical_surface.get("model_identity"), dict) else {}
-    live_context = canonical_surface.get("live_context", {}) if isinstance(canonical_surface.get("live_context"), dict) else {}
-    row = pd.DataFrame(
-        [
-            {
-                "forecast_date_local": canonical_surface.get("forecast_date"),
-                "generated_at": canonical_surface.get("generated_at"),
-                "published_at": canonical_surface.get("published_at"),
-                "station_id": canonical_surface.get("station_id"),
-                "status": canonical_surface.get("status"),
-                "canonical_state": canonical_surface.get("canonical_state"),
-                "publish_status": canonical_surface.get("publish_status"),
-                "publish_eligible": canonical_surface.get("publish_eligible"),
-                "source_payload_kind": support.get("source_payload_kind"),
-                "live_data_status": source_freshness.get("live_data_status") or canonical_surface.get("live_data_status"),
-                "fetch_failure_kind": source_freshness.get("fetch_failure_kind") or canonical_surface.get("fetch_failure_kind"),
-                "validation_reasons": "|".join(source_freshness.get("validation_reasons", []) or canonical_surface.get("validation_reasons", [])),
-                "inference_status": canonical_surface.get("inference_status"),
-                "inference_path": canonical_surface.get("inference_path"),
-                "publish_block_reason": canonical_surface.get("publish_block_reason"),
-                "error_reason": canonical_surface.get("error_reason"),
-                "current_temperature_nowcast": canonical_surface.get("current_temperature_nowcast"),
-                "predicted_daily_temperature": canonical_surface.get("predicted_daily_temperature"),
-                "daily_target_name": canonical_surface.get("daily_target_name") or canonical_surface.get("target_name"),
-                "model_name": model_identity.get("model_name") or canonical_surface.get("model_name"),
-                "model_version": model_identity.get("model_version") or canonical_surface.get("model_version"),
-                "model_artifact_path": model_identity.get("artifact_path") or canonical_surface.get("model_artifact_path"),
-                "artifact_hash": model_identity.get("artifact_hash") or canonical_surface.get("artifact_hash"),
-                "fallback_used": model_identity.get("fallback_used") if "fallback_used" in model_identity else canonical_surface.get("fallback_used"),
-                "checkpoint_local": canonical_surface.get("checkpoint_local"),
-                "forecast_mode": canonical_surface.get("forecast_mode"),
-                "latest_obs_local": source_freshness.get("latest_obs_local") or live_context.get("latest_obs_local") or canonical_surface.get("latest_obs_local"),
-                "today_rows": source_freshness.get("today_rows"),
-                "canonical_surface_path": support.get("canonical_surface_path"),
-            }
-        ]
-    )
-    if PUBLISH_HISTORY_PATH.exists():
-        existing = pd.read_csv(PUBLISH_HISTORY_PATH)
-        combined = pd.concat([existing, row], ignore_index=True, sort=False)
-    else:
-        combined = row
-    combined = combined.drop_duplicates(
-        subset=["published_at", "source_payload_kind", "status", "publish_status"],
-        keep="last",
-    ).sort_values(["forecast_date_local", "published_at"], na_position="last")
-    combined.to_csv(PUBLISH_HISTORY_PATH, index=False)
-
-
-def clear_stale_today_outputs() -> None:
-    for path in [LIVE_TODAY_VIEW_PATH, LIVE_FEATURES_PATH]:
-        if path.exists():
-            path.unlink()
-
-
-def clear_today_forecast_outputs() -> None:
-    for path in [LIVE_FEATURES_PATH]:
-        if path.exists():
-            path.unlink()
-
-
-def publish_temperature_output_contract(result, prediction_timestamp: datetime) -> Dict[str, object]:
-    if isinstance(result, OperationalForecast):
-        return {
-            "forecast_product": "daily_temperature_forecast",
-            "current_temperature_nowcast": result.live_context.get("latest_obs_temp_c"),
-            "predicted_daily_temperature": round(float(result.final_forecast_c), 1),
-            "predicted_daily_max_temperature": round(float(result.final_forecast_c), 1),
-            "predicted_temperature": round(float(result.final_forecast_c), 1),
-            "target_name": TARGET_NAME,
-            "daily_target_name": TARGET_NAME,
-            "training_target_column": TRAINING_TARGET_COLUMN,
-            "forecast_date": prediction_timestamp.date().isoformat(),
-            "prediction_timestamp": prediction_timestamp.isoformat(),
-            "status": "success",
-            "fallback_used": False,
-            "model_name": result.checkpoint_model,
-            "model_version": None,
-            "model_artifact": None,
-            "artifact_path": None,
-            "artifact_hash": None,
-            "input_observation_cutoff": (
-                result.rolling_row.iloc[0]["current_obs_local"].isoformat()
-                if result.rolling_row is not None and pd.notna(result.rolling_row.iloc[0].get("current_obs_local"))
-                else result.live_context.get("input_observation_cutoff_local")
-            ),
-            "confidence": result.confidence,
-            "uncertainty_interval_c": [result.interval_low_c, result.interval_high_c],
-        }
-    return hour_result_output_contract(result, prediction_timestamp)
-
-
-def merge_today_status_with_ingest(today_status: Dict[str, object]) -> Dict[str, object]:
-    enriched = dict(today_status)
-    if not LIVE_INGEST_STATUS_PATH.exists():
-        return enriched
-    try:
-        ingest_payload = json.loads(LIVE_INGEST_STATUS_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return enriched
-    if ingest_payload.get("today_data_status") != today_status.get("status"):
-        return enriched
-    if not enriched.get("reasons"):
-        enriched["reasons"] = ingest_payload.get("today_validation_reasons", [])
-    if "validation_checks" not in enriched or not enriched.get("validation_checks"):
-        enriched["validation_checks"] = ingest_payload.get("today_validation_checks", {})
-    if "quarantine_staging_path" not in enriched or not enriched.get("quarantine_staging_path"):
-        enriched["quarantine_staging_path"] = ingest_payload.get("today_quarantine_staging_path")
-    if "quarantine_mode" not in enriched:
-        enriched["quarantine_mode"] = ingest_payload.get("quarantine_mode", False)
-    if "fetch_failure_kind" not in enriched:
-        enriched["fetch_failure_kind"] = ingest_payload.get("fetch_failure_kind")
-    return enriched
-
-
-def write_live_status_only(today_status: Dict[str, object], as_of_local: datetime) -> None:
-    today_status = merge_today_status_with_ingest(today_status)
-    clear_stale_today_outputs()
-    payload, publish_block_reason = build_live_status_only_payload(
-        today_status,
-        as_of_local,
-        target_name=TARGET_NAME,
-        training_target_column=TRAINING_TARGET_COLUMN,
-    )
-    canonical_surface = write_ltac_published_surface(
-        payload,
-        published_at=as_of_local,
-        source_payload_kind="status_only_live_validation",
-    )
-    append_publish_history(canonical_surface)
-    lines = live_status_only_markdown_lines(
-        today_status,
-        as_of_local,
-        publish_block_reason=publish_block_reason,
-        canonical_result_path=LIVE_CANONICAL_RESULT_PATH,
-    )
-    (REPORTS_OPERATIONAL_DIR / "latest_forecast.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-def write_inference_status_only(
-    status: str,
-    reason: str,
-    as_of_local: datetime,
-    *,
-    audit_trail: Dict[str, object],
-    artifact_path: str | None,
-) -> None:
-    clear_today_forecast_outputs()
-    payload = build_inference_status_only_payload(
-        status,
-        reason,
-        as_of_local,
-        audit_trail=audit_trail,
-        artifact_path=artifact_path,
-        target_name=TARGET_NAME,
-        training_target_column=TRAINING_TARGET_COLUMN,
-    )
-    canonical_surface = write_ltac_published_surface(
-        payload,
-        published_at=as_of_local,
-        source_payload_kind="status_only_inference_blocked",
-    )
-    append_publish_history(canonical_surface)
-    lines = inference_status_only_markdown_lines(
-        status,
-        reason,
-        as_of_local,
-        audit_trail=audit_trail,
-        artifact_path=artifact_path,
-        target_name=TARGET_NAME,
-        training_target_column=TRAINING_TARGET_COLUMN,
-        canonical_result_path=LIVE_CANONICAL_RESULT_PATH,
-    )
-    (REPORTS_OPERATIONAL_DIR / "latest_forecast.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def write_live_inputs(result, effective_local_dt: datetime, recent_obs: pd.DataFrame) -> None:
