@@ -11,7 +11,6 @@ journals.
 
 from __future__ import annotations
 
-import csv
 import json
 import math
 import sys
@@ -25,6 +24,11 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.weather_brain_gap_repair_outputs import (  # noqa: E402,F401
+    CSV_FIELDS,
+    render_markdown,
+    write_outputs as write_gap_repair_outputs,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -896,96 +900,14 @@ def build_payload(
     }
 
 
-def render_markdown(payload: Mapping[str, Any]) -> str:
-    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
-    lines = [
-        "# Weather Brain Gap Repair Board",
-        "",
-        f"Generated: `{payload.get('generated_at_utc')}`",
-        "",
-        "Mode: **model-quality repair only**. No prices, strategy boards, PnL, execution state, or orders.",
-        "",
-        f"- Rows: **{summary.get('rows')}**",
-        f"- By priority: `{summary.get('by_priority')}`",
-        f"- By gap: `{summary.get('by_brain_gap')}`",
-        "",
-        "| Priority | ICAO | Verdict | Primary | Confidence | Gaps | Repair |",
-        "|---|---:|---|---:|---:|---|---|",
-    ]
-    for row in payload.get("rows") or []:
-        if not isinstance(row, Mapping):
-            continue
-        lines.append(
-            "| {priority} | `{icao}` | {verdict} | {primary} | {confidence} | {gaps} | {repair} |".format(
-                priority=row.get("priority"),
-                icao=row.get("icao"),
-                verdict=row.get("brain_verdict"),
-                primary=row.get("primary_bucket"),
-                confidence=row.get("confidence"),
-                gaps=", ".join(str(item) for item in row.get("brain_gaps") or []),
-                repair=row.get("primary_repair"),
-            )
-        )
-    return "\n".join(lines) + "\n"
-
-
-CSV_FIELDS = [
-    "priority",
-    "repair_score",
-    "icao",
-    "city",
-    "local_date",
-    "brain_verdict",
-    "primary_bucket",
-    "runner_up_buckets",
-    "runner_gap",
-    "confidence",
-    "core_confidence",
-    "heating_path",
-    "source_trust",
-    "source_clearance_verdict",
-    "bucket_risk",
-    "surface_concentration",
-    "surface_width",
-    "surface_runner_gap",
-    "surface_entropy",
-    "truth_audit_verdict",
-    "truth_bucket",
-    "bucket_error",
-    "ladder_action",
-    "surface_status",
-    "quote_status",
-    "market_gap_buckets",
-    "weather_trust_verdict",
-    "weather_impact",
-    "weather_impact_score",
-    "cloud_signal",
-    "moisture_signal",
-    "wind_signal",
-    "precip_signal",
-    "brain_gaps",
-    "primary_repair",
-    "repair_actions",
-    "why_this_bucket",
-]
-
-
 def write_outputs(payload: Mapping[str, Any]) -> None:
-    OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    OUTPUT_MD.write_text(render_markdown(payload), encoding="utf-8")
-    with OUTPUT_CSV.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        for row in payload.get("rows") or []:
-            if not isinstance(row, Mapping):
-                continue
-            flat = dict(row)
-            flat["runner_up_buckets"] = json.dumps(row.get("runner_up_buckets") or [], ensure_ascii=False)
-            flat["market_gap_buckets"] = ";".join(str(item) for item in row.get("market_gap_buckets") or [])
-            flat["brain_gaps"] = ";".join(str(item) for item in row.get("brain_gaps") or [])
-            flat["repair_actions"] = ";".join(str(item) for item in row.get("repair_actions") or [])
-            writer.writerow(flat)
+    write_gap_repair_outputs(
+        payload,
+        output_json=OUTPUT_JSON,
+        output_md=OUTPUT_MD,
+        output_csv=OUTPUT_CSV,
+        csv_fields=CSV_FIELDS,
+    )
 
 
 def run_weather_brain_gap_repair_board() -> dict[str, Any]:
