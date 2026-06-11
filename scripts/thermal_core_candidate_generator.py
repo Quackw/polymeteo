@@ -8,19 +8,16 @@ places orders and does not touch live flags.
 
 from __future__ import annotations
 
-import json
 import sys
 from collections import defaultdict
-from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core.time_oracle import TimeOracle  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
 from project_thermal_core import (  # noqa: E402
     DAY_STATE_JSON,
@@ -45,6 +42,12 @@ from scripts.thermal_core_candidate_market import (  # noqa: E402,F401
     yes_price,
 )
 from scripts.thermal_core_candidate_outputs import render_markdown, write_json  # noqa: E402,F401
+from scripts.thermal_core_candidate_io import (  # noqa: E402,F401
+    current_market_local_date,
+    grouped_current_feature_rows,
+    now_utc,
+    read_recent_jsonl,
+)
 
 
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generator.json"
@@ -75,59 +78,6 @@ PRE_PEAK_SOURCE_OPPORTUNITY_CLASSES = {
     "pre_peak_stall_upper_NO_candidate",
     "pre_peak_stall_upper_NO_watch",
 }
-
-
-def now_utc() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-
-
-def read_recent_jsonl(path: Path, *, max_rows: int = DEFAULT_MAX_FEATURE_LOG_ROWS) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    lines: Iterable[str]
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            lines = deque(handle, maxlen=max_rows)
-    except OSError:
-        return []
-    rows: list[dict[str, Any]] = []
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            payload = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(payload, dict):
-            rows.append(payload)
-    return rows
-
-
-def current_market_local_date(icao: str, *, current: Optional[datetime] = None) -> Optional[str]:
-    current = current or datetime.now(timezone.utc)
-    try:
-        return TimeOracle.get_local_time(icao, now_utc=current).date().isoformat()
-    except Exception:
-        return None
-
-
-def grouped_current_feature_rows(
-    feature_rows: Sequence[Mapping[str, Any]],
-    *,
-    current: Optional[datetime] = None,
-) -> Dict[Tuple[str, str], List[Mapping[str, Any]]]:
-    grouped: Dict[Tuple[str, str], List[Mapping[str, Any]]] = defaultdict(list)
-    current_dt = current or datetime.now(timezone.utc)
-    for row in feature_rows:
-        icao = str(row.get("icao") or "").strip().upper()
-        local_date = str(row.get("target_local_date") or "").strip()
-        if not icao or not local_date:
-            continue
-        today = current_market_local_date(icao, current=current_dt)
-        if today and local_date != today:
-            continue
-        grouped[(icao, local_date)].append(row)
-    return grouped
 
 
 def source_blocked(snapshot: Mapping[str, Any]) -> bool:
