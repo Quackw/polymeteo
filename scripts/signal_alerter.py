@@ -86,11 +86,10 @@ from scripts.signal_alerter_source_sanity import (  # noqa: E402,F401
     _wu_temp_candidate,
 )
 from scripts.signal_alerter_source_gate_outputs import render_source_gate_diagnostics  # noqa: E402,F401
-from scripts.signal_alerter_source_gate_diagnostics import (  # noqa: E402
-    source_block_breakdown,
-    source_gate_counts,
-    source_gate_diagnostic_row,
-    station_missing_source_gate_row,
+from scripts.signal_alerter_source_gate_diagnostics import source_gate_diagnostic_row  # noqa: E402
+from scripts.signal_alerter_source_gate_runtime import (  # noqa: E402
+    build_source_block_breakdown,
+    build_source_gate_report,
 )
 from scripts.signal_alerter_station_state import (  # noqa: E402
     day_info,
@@ -982,7 +981,7 @@ def check_once(args: argparse.Namespace) -> Dict[str, Any]:
 
 
 def _source_block_breakdown(source_blocks: Iterable[Mapping[str, Any]]) -> Dict[str, int]:
-    return source_block_breakdown(source_blocks, safe_float=_safe_float)
+    return build_source_block_breakdown(source_blocks, safe_float=_safe_float)
 
 
 def _source_gate_diagnostic_row(
@@ -1006,23 +1005,20 @@ def _source_gate_diagnostic_row(
 
 def diagnose_source_gate(args: argparse.Namespace) -> Dict[str, Any]:
     day_state = _load_day_state(args.day_state)
-    icaos = args.icaos or sorted(k for k in day_state if isinstance(day_state.get(k), Mapping)) or list(DEFAULT_ICAOS)
-    rows = []
-    for icao in icaos:
-        station_payload = day_state.get(icao)
-        if isinstance(station_payload, Mapping):
-            rows.append(
-                _source_gate_diagnostic_row(
-                    icao,
-                    station_payload,
-                    noaa_timeout_sec=float(getattr(args, "noaa_timeout_sec", NOAA_AWC_TIMEOUT_SEC)),
-                )
-            )
-        else:
-            rows.append(station_missing_source_gate_row(icao, city_label_for_icao))
-
-    counts = source_gate_counts(rows)
-    return {"day_state": str(args.day_state), "checked": len(rows), "counts": counts, "rows": rows}
+    report = build_source_gate_report(
+        day_state,
+        icaos=args.icaos,
+        default_icaos=DEFAULT_ICAOS,
+        noaa_timeout_sec=float(getattr(args, "noaa_timeout_sec", NOAA_AWC_TIMEOUT_SEC)),
+        fetch_noaa_temp=fetch_noaa_awc_metar_temp,
+        safe_float=_safe_float,
+        source_qc=_source_qc,
+        wu_temp_candidate=_wu_temp_candidate,
+        city_label=city_label_for_icao,
+        source_disagreement_threshold_c=SOURCE_DISAGREEMENT_THRESHOLD_C,
+    )
+    report["day_state"] = str(args.day_state)
+    return report
 
 
 def _parse_icaos(raw: Optional[str]) -> Optional[list[str]]:

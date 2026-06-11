@@ -145,6 +145,7 @@ split, relocation, or deletion.
 | `scripts/signal_alerter_runtime_config.py` | policy_helper | ops/alerts | yes, library/helper | no | Runtime constants and default paths used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_state_io.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure JSON/state/context merge helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_source_gate_diagnostics.py` | diagnostic_helper | ops/alerts | yes, library/helper | no | Read-only source-gate diagnostic row/count builders used by signal_alerter; no Telegram/runtime side effects. |
+| `scripts/signal_alerter_source_gate_runtime.py` | diagnostic_helper | ops/alerts | yes, library/helper | no | Read-only source-gate report assembly helpers used by signal_alerter; no Telegram/state/publication side effects. |
 | `scripts/signal_alerter_source_sanity.py` | policy_helper | ops/alerts | yes, library/helper | no | Source sanity/QC helpers used by signal_alerter; no Telegram/runtime state or alert publication side effects. |
 | `scripts/signal_alerter_source_gate_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure source-gate diagnostic renderer used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_station_state.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure station state/phase/peak helpers used by signal_alerter; no Telegram/runtime side effects. |
