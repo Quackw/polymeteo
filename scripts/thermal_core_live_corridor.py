@@ -27,6 +27,12 @@ from scripts.thermal_core_live_corridor_outputs import (  # noqa: E402,F401
     write_json,
     write_outputs,
 )
+from scripts.thermal_core_live_corridor_model_context import (  # noqa: E402
+    latest_model_context as live_corridor_latest_model_context,
+    model_context_index as live_corridor_model_context_index,
+    model_spread_from_history_row,
+    model_spread_gate_blockers as live_corridor_model_spread_gate_blockers,
+)
 
 
 INPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.json"
@@ -131,56 +137,13 @@ def side_price(row: Mapping[str, Any], side: str) -> Optional[float]:
     return safe_float(row.get("fresh_price"), safe_float(row.get("price")))
 
 
-def model_spread_from_history_row(row: Mapping[str, Any]) -> Optional[float]:
-    range_value = row.get("model_range")
-    if isinstance(range_value, Sequence) and not isinstance(range_value, (str, bytes)) and len(range_value) >= 2:
-        values = [safe_float(item) for item in range_value]
-        values = [item for item in values if item is not None]
-        if len(values) >= 2:
-            return round(max(values) - min(values), 3)
-    model_maxes = row.get("model_maxes")
-    if isinstance(model_maxes, Mapping):
-        values = [safe_float(item) for item in model_maxes.values()]
-        values = [item for item in values if item is not None]
-        if len(values) >= 2:
-            return round(max(values) - min(values), 3)
-    return safe_float(row.get("model_spread_c"), safe_float(row.get("consensus_spread")))
-
-
 def latest_model_context(history: Mapping[str, Any], *, icao: str, local_date: str) -> Dict[str, Any]:
-    rows = history.get(icao)
-    source_icao = icao
-    if not isinstance(rows, list):
-        for alias in STATION_ALIASES.get(icao, ()):
-            alias_rows = history.get(alias)
-            if isinstance(alias_rows, list):
-                rows = alias_rows
-                source_icao = alias
-                break
-    if not isinstance(rows, list):
-        return {"status": "missing_forecast_history"}
-    selected: Optional[Mapping[str, Any]] = None
-    if local_date:
-        for row in reversed(rows):
-            if isinstance(row, Mapping) and str(row.get("date") or row.get("local_date") or "") == local_date:
-                selected = row
-                break
-    if selected is None:
-        for row in reversed(rows):
-            if isinstance(row, Mapping):
-                selected = row
-                break
-    if selected is None:
-        return {"status": "missing_forecast_history_row"}
-    spread = model_spread_from_history_row(selected)
-    return {
-        "status": "ok" if spread is not None else "missing_model_spread",
-        "model_spread_c": spread,
-        "model_context_date": selected.get("date") or selected.get("local_date"),
-        "model_context_source": "forecast_history",
-        "model_context_icao": source_icao,
-        "model_count": len(selected.get("model_maxes") or {}) if isinstance(selected.get("model_maxes"), Mapping) else None,
-    }
+    return live_corridor_latest_model_context(
+        history,
+        icao=icao,
+        local_date=local_date,
+        station_aliases=STATION_ALIASES,
+    )
 
 
 def model_context_index(
@@ -188,46 +151,20 @@ def model_context_index(
     *,
     forecast_history_json: Path = FORECAST_HISTORY_JSON,
 ) -> Dict[str, Dict[str, Any]]:
-    history = read_json(forecast_history_json, {})
-    if not history and forecast_history_json != FORECAST_HISTORY_FALLBACK_JSON:
-        history = read_json(FORECAST_HISTORY_FALLBACK_JSON, {})
-    if not isinstance(history, Mapping):
-        return {}
-    output: Dict[str, Dict[str, Any]] = {}
-    for row in rows:
-        icao = str(row.get("icao") or "").strip().upper()
-        if not icao or icao in output:
-            continue
-        inline_spread = safe_float(row.get("model_spread_c"), safe_float(row.get("consensus_spread")))
-        if inline_spread is not None:
-            output[icao] = {
-                "status": "ok",
-                "model_spread_c": inline_spread,
-                "model_context_date": row.get("local_date"),
-                "model_context_source": "thermal_core_row",
-                "model_count": row.get("model_count"),
-            }
-            continue
-        output[icao] = latest_model_context(
-            history,
-            icao=icao,
-            local_date=str(row.get("local_date") or "").strip(),
-        )
-    return output
+    return live_corridor_model_context_index(
+        rows,
+        forecast_history_json=forecast_history_json,
+        fallback_json=FORECAST_HISTORY_FALLBACK_JSON,
+        station_aliases=STATION_ALIASES,
+    )
 
 
 def model_spread_gate_blockers(model_context: Mapping[str, Any]) -> tuple[list[str], list[str]]:
-    blockers: list[str] = []
-    warnings: list[str] = []
-    status = lower(model_context.get("status"))
-    spread = safe_float(model_context.get("model_spread_c"))
-    if status != "ok" or spread is None:
-        blockers.append(f"model_spread_unavailable:{status or 'missing'}")
-    elif spread >= MAX_LIVE_MODEL_SPREAD_C:
-        blockers.append(f"model_spread_too_wide:{spread:.2f}c>{MAX_LIVE_MODEL_SPREAD_C:.2f}c")
-    elif spread >= WARN_MODEL_SPREAD_C:
-        warnings.append(f"model_spread_wide_warning:{spread:.2f}c")
-    return blockers, warnings
+    return live_corridor_model_spread_gate_blockers(
+        model_context,
+        max_live_model_spread_c=MAX_LIVE_MODEL_SPREAD_C,
+        warn_model_spread_c=WARN_MODEL_SPREAD_C,
+    )
 
 
 def post_peak_no_live_price_cap(
