@@ -92,14 +92,14 @@ de-bloat cleanup batch:
 - tracked Python cache artifacts in git: `0`
 - root `project_*.py` files still present at the repo root: `57`
 - reports archive dry-run:
-  `planned_rows=489`, `move_ready_rows=0`,
-  `consumer_referenced_rows=148`, `unreferenced_rows=341`
+  `planned_rows=483`, `move_ready_rows=0`,
+  `consumer_referenced_rows=142`, `unreferenced_rows=341`
 - reports consumer-reference dry-run:
   `active_code_reference_rows=0`,
-  `script_or_analysis_reference_rows=79`, `soft_reference_rows=60`
+  `script_or_analysis_reference_rows=73`, `soft_reference_rows=60`
 - reports script-consumer dry-run:
   `runner_or_systemd_edges=0`, `candidate_migration_edges=49`,
-  `analysis_module_edges=25`
+  `analysis_module_edges=19`
 - script bloat dry-run:
   `review_rows=0`, `huge_review_rows=0`
 - root module relocation dry-run:

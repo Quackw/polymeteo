@@ -72,3 +72,9 @@ polymeteo_decision_quality_dashboard.md,2026-04-19,analysis_pack_output,scripts/
 polymeteo_hard_negative_analysis.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard hard-negative input.
 polymeteo_stability_over_time.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard stability input.
 polymeteo_temperature_shadow_replay_summary.csv,2026-04-19,analysis_pack_output,scripts/polymeteo_decision_quality_dashboard.py,keep,keep,Canonical decision-quality dashboard shadow replay input.
+istanbul_daily_max_series.csv,2026-05-04,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul daily max series used by model calibration and readiness repair layers.
+istanbul_model_calibration.csv,2026-04-27,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul model calibration matrix.
+istanbul_model_calibration_readiness.md,2026-04-27,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul model calibration readiness report.
+istanbul_model_calibration_summary.md,2026-04-27,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul model calibration summary.
+istanbul_model_corrections.csv,2026-04-27,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul model correction table.
+istanbul_model_decision.md,2026-04-27,analysis_pack_output,analysis/project_istanbul_model_calibration.py,keep,keep,Canonical Istanbul model decision report.
