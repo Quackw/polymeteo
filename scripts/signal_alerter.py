@@ -12,11 +12,9 @@ second bot or touching live forecast logic.
 
 import argparse
 import json
-import os
 import sys
 import time
-import urllib.error
-import urllib.request
+import urllib.request  # Re-exported for legacy test/operator monkeypatch paths.
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Optional
@@ -25,13 +23,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_config import (  # noqa: E402
-    TELEGRAM_BOT_TOKEN,
-    TELEGRAM_CHAT_ID,
-    TRADING_TELEGRAM_BOT_TOKEN,
-    TRADING_TELEGRAM_CHAT_ID,
-)
-from project_runtime import project_alerts_enabled, telegram_outbound_enabled  # noqa: E402
 from core.time_oracle import TimeOracle  # noqa: E402
 from scripts.signal_alerter_formatting import (  # noqa: E402,F401
     TEMPERATURE_STEP_ALERT_C,
@@ -120,6 +111,10 @@ from scripts.signal_alerter_state_io import (  # noqa: E402
 from scripts.signal_alerter_temperature_steps import (  # noqa: E402
     temperature_step_event,
     temperature_step_suppression_reason,
+)
+from scripts.signal_alerter_telegram import (  # noqa: E402
+    send_telegram,
+    telegram_credentials,
 )
 
 
@@ -632,62 +627,18 @@ def _temperature_step_message(
 
 
 def _telegram_credentials(args: argparse.Namespace) -> tuple[str, str]:
-    token = (
-        args.token
-        or os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-        or os.getenv("TELEGRAM_ADMIN_BOT_TOKEN", "").strip()
-        or os.getenv("ADMIN_TELEGRAM_BOT_TOKEN", "").strip()
-        or TRADING_TELEGRAM_BOT_TOKEN
-        or TELEGRAM_BOT_TOKEN
-    )
-    chat_id = (
-        args.chat_id
-        or os.getenv("ADMIN_CHAT_ID", "").strip()
-        or os.getenv("TELEGRAM_ADMIN_ID", "").strip()
-        or os.getenv("ADMIN_TELEGRAM_CHAT_ID", "").strip()
-        or TRADING_TELEGRAM_CHAT_ID
-        or TELEGRAM_CHAT_ID
-    )
-    return str(token or ""), str(chat_id or "")
+    return telegram_credentials(args)
 
 
 def _send_telegram(message: str, *, token: str, chat_id: str, dry_run: bool) -> bool:
-    if dry_run:
-        print("[DRY-RUN] Telegram alert:")
-        print(message)
-        return True
-    if not telegram_outbound_enabled():
-        _log_manual_silent("telegram_suppressed outbound_disabled")
-        return False
-    if not project_alerts_enabled():
-        _log_manual_silent("telegram_suppressed alerts_disabled")
-        return False
-    if any(pattern in str(message or "") for pattern in LEGACY_TELEGRAM_SPAM_PATTERNS):
-        _log_manual_silent("telegram_suppressed legacy_alert_spam")
-        return False
-    if not token or not chat_id:
-        print("[ERROR] Telegram credentials missing: set TELEGRAM_BOT_TOKEN and ADMIN_CHAT_ID, or pass --token/--chat-id.")
-        return False
-
-    payload = json.dumps({"chat_id": chat_id, "text": message}).encode("utf-8")
-    request = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        data=payload,
-        headers={"Content-Type": "application/json"},
+    return send_telegram(
+        message,
+        token=token,
+        chat_id=chat_id,
+        dry_run=dry_run,
+        legacy_spam_patterns=LEGACY_TELEGRAM_SPAM_PATTERNS,
+        log_manual_silent=_log_manual_silent,
     )
-    try:
-        response = json.loads(urllib.request.urlopen(request, timeout=12).read())
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        print(f"[ERROR] Telegram HTTP {exc.code}: {body[:200]}")
-        return False
-    except Exception as exc:
-        print(f"[ERROR] Telegram send failed: {exc}")
-        return False
-    ok = bool(response.get("ok"))
-    if not ok:
-        print(f"[ERROR] Telegram response not ok: {response}")
-    return ok
 
 
 def check_once(args: argparse.Namespace) -> Dict[str, Any]:
