@@ -155,6 +155,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_hard_negative_analysis.py` | analysis_report | research | yes | no | Hard-negative analysis report. |
 | `scripts/polymeteo_hardened_floor_policy_resolution.py` | analysis_report | research | yes | no | Hardened floor-policy resolution report. |
 | `scripts/polymeteo_minute_runtime_check.py` | runtime_diagnostic | ops | yes | no | Runtime minute-state diagnostic/check. |
+| `scripts/polymeteo_2_0_daily_shortlist_io.py` | io_helper | strategy/ops | yes, library/helper | no | Pure JSON/current-local-day helpers used by daily shortlist; no shortlist ranking/live/order side effects. |
 | `scripts/polymeteo_promotion_decision_review.py` | promotion_review | ops/review | yes | no | Promotion decision review report; does not change gates by itself. |
 | `scripts/polymeteo_shadow_learning_firehose.py` | shadow_learning_report | research | no, operator only | no | Shadow learning/firehose report helper. |
 | `scripts/polymeteo_source_action_plan.py` | source_repair_report | source-repair | yes | no | Source action plan report. |
