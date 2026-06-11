@@ -115,6 +115,13 @@ from scripts.signal_alerter_telegram import (  # noqa: E402
     send_telegram,
     telegram_credentials,
 )
+from scripts.signal_alerter_watch_events import (  # noqa: E402
+    evaluate_buy_the_dip_watch,
+    evaluate_exact_bucket_opportunity_watch,
+    evaluate_false_cap_dry_mixing,
+    evaluate_thermal_breakout,
+    evaluate_thermal_breakout_watch,
+)
 
 
 def _log_manual_silent(message: str) -> None:
@@ -219,35 +226,16 @@ def _thermal_breakout(
     *,
     threshold: float = THERMAL_BREAKOUT_VELOCITY_C_PER_HOUR,
 ) -> Optional[Dict[str, Any]]:
-    phase = _time_of_day_phase(station_payload)
-    if phase not in THERMAL_BREAKOUT_PHASES:
-        return None
-
-    current = _observation_sample(station_payload)
-    previous = previous_observations.get(icao)
-    if not current or not isinstance(previous, Mapping):
-        return None
-    if previous.get("key") == current.get("key"):
-        return None
-
-    velocity_metrics = compute_temperature_velocity(previous, current)
-    if not velocity_metrics:
-        return None
-    delta_t = velocity_metrics["delta_t"]
-    minutes = velocity_metrics["minutes"]
-    velocity = velocity_metrics["temp_velocity"]
-    if delta_t <= 0 or velocity < threshold:
-        return None
-
-    return {
-        "icao": icao,
-        "phase": phase,
-        "delta_t": delta_t,
-        "minutes": minutes,
-        "temp_velocity": velocity,
-        "current_observation": current,
-        "previous_observation": dict(previous),
-    }
+    return evaluate_thermal_breakout(
+        icao,
+        station_payload,
+        previous_observations,
+        threshold=threshold,
+        time_of_day_phase=_time_of_day_phase,
+        breakout_phases=THERMAL_BREAKOUT_PHASES,
+        observation_sample=_observation_sample,
+        compute_temperature_velocity=compute_temperature_velocity,
+    )
 
 
 def _local_day_key(icao: str) -> str:
@@ -280,57 +268,24 @@ def _thermal_breakout_watch(
     last_city_alerts: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
     """Upgrade a raw heat jump to a rare market watch only when all gates align."""
-    code = str(icao or "").strip().upper()
-    if not TELEGRAM_THERMAL_BREAKOUT_WATCH_ENABLED:
-        return None
-    if not bool(temporal_gate.get("passed")) or str(temporal_gate.get("phase") or "") != "SNIPER_WINDOW":
-        return None
-    if not _city_alert_cooldown_open(code, last_city_alerts):
-        return None
-
-    current = breakout.get("current_observation")
-    if not isinstance(current, Mapping):
-        return None
-    if _has_thermal_watch_blocking_weather(station_payload, current):
-        return None
-    current_temp = _safe_float(current.get("temp"))
-    day_max = _first_float_from_payload(station_payload, ("day_max", "wu_daily_max", "daily_max_c"))
-    context = _thermal_watch_market_context(station_payload)
-    target = _safe_float(context.get("target_strike"))
-    market_implied = _safe_float(context.get("market_implied_prob"))
-    bot_true_prob = _safe_float(context.get("bot_true_prob"))
-    edge_pct = _safe_float(context.get("edge_pct"))
-
-    if not bool(context.get("active_market")):
-        return None
-    if current_temp is None or day_max is None or target is None:
-        return None
-    if current_temp >= target or day_max >= target:
-        return None
-    if market_implied is None or bot_true_prob is None or edge_pct is None:
-        return None
-    if edge_pct < THERMAL_BREAKOUT_WATCH_MIN_EDGE_PCT:
-        return None
-
-    day_key = _local_day_key(code)
-    strike_key = f"{code}:{day_key}:{target:.1f}:thermal_watch"
-    if last_thermal_watch_alerts.get(strike_key):
-        return None
-
-    return {
-        **dict(breakout),
-        "alert_level": ALERT_LEVEL_WATCH,
-        "watch_type": "THERMAL_BREAKOUT_WATCH",
-        "target_strike": round(float(target), 1),
-        "target_label": context.get("target_label") or f"≥{float(target):.1f}°C",
-        "market_implied_prob": round(float(market_implied), 1),
-        "bot_true_prob": round(float(bot_true_prob), 1),
-        "edge_pct": round(float(edge_pct), 1),
-        "day_max": round(float(day_max), 1),
-        "current_temp": round(float(current_temp), 1),
-        "dedupe_key": strike_key,
-        "cooldown_min": THERMAL_BREAKOUT_WATCH_COOLDOWN_MIN,
-    }
+    return evaluate_thermal_breakout_watch(
+        icao,
+        station_payload,
+        breakout,
+        temporal_gate=temporal_gate,
+        last_thermal_watch_alerts=last_thermal_watch_alerts,
+        last_city_alerts=last_city_alerts,
+        telegram_enabled=TELEGRAM_THERMAL_BREAKOUT_WATCH_ENABLED,
+        city_alert_cooldown_open=_city_alert_cooldown_open,
+        has_thermal_watch_blocking_weather=_has_thermal_watch_blocking_weather,
+        safe_float=_safe_float,
+        first_float_from_payload=_first_float_from_payload,
+        thermal_watch_market_context=_thermal_watch_market_context,
+        local_day_key=_local_day_key,
+        min_edge_pct=THERMAL_BREAKOUT_WATCH_MIN_EDGE_PCT,
+        cooldown_min=THERMAL_BREAKOUT_WATCH_COOLDOWN_MIN,
+        alert_level_watch=ALERT_LEVEL_WATCH,
+    )
 
 
 def _false_cap_dry_mixing(
@@ -338,50 +293,21 @@ def _false_cap_dry_mixing(
     station_payload: Mapping[str, Any],
     previous_observations: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
-    code = str(icao or "").strip().upper()
-    if code not in COASTAL_VOLATILITY_ROSTER:
-        return None
-
-    phase = _time_of_day_phase(station_payload)
-    if phase not in FALSE_CAP_PHASES:
-        return None
-
-    current = _observation_sample(station_payload)
-    previous = previous_observations.get(code)
-    if not current or not isinstance(previous, Mapping):
-        return None
-    if previous.get("key") == current.get("key"):
-        return None
-
-    current_temp = _safe_float(current.get("temp"))
-    previous_temp = _safe_float(previous.get("temp"))
-    current_dew = _safe_float(current.get("dew_point"))
-    previous_dew = _safe_float(previous.get("dew_point"))
-    current_wind = _safe_float(current.get("wind_kt"))
-    previous_wind = _safe_float(previous.get("wind_kt"))
-    if None in (current_temp, previous_temp, current_dew, previous_dew, current_wind, previous_wind):
-        return None
-
-    temp_delta = current_temp - previous_temp
-    dew_delta = current_dew - previous_dew
-    wind_delta = current_wind - previous_wind
-    temp_plateau = FALSE_CAP_TEMP_DIP_LIMIT_C <= temp_delta <= FALSE_CAP_TEMP_PLATEAU_MAX_C
-    dew_drop = dew_delta <= -FALSE_CAP_DEWPOINT_DROP_C
-    wind_increase = wind_delta >= FALSE_CAP_WIND_INCREASE_KT
-    clear_sky = _is_clear_sky_category(current.get("cloud_category"))
-    if not (temp_plateau and dew_drop and wind_increase and clear_sky):
-        return None
-
-    return {
-        "icao": code,
-        "phase": phase,
-        "temp_delta": temp_delta,
-        "dew_delta": dew_delta,
-        "wind_delta": wind_delta,
-        "cloud_category": current.get("cloud_category"),
-        "current_observation": current,
-        "previous_observation": dict(previous),
-    }
+    return evaluate_false_cap_dry_mixing(
+        icao,
+        station_payload,
+        previous_observations,
+        coastal_volatility_roster=COASTAL_VOLATILITY_ROSTER,
+        time_of_day_phase=_time_of_day_phase,
+        false_cap_phases=FALSE_CAP_PHASES,
+        observation_sample=_observation_sample,
+        safe_float=_safe_float,
+        is_clear_sky_category=_is_clear_sky_category,
+        temp_dip_limit_c=FALSE_CAP_TEMP_DIP_LIMIT_C,
+        temp_plateau_max_c=FALSE_CAP_TEMP_PLATEAU_MAX_C,
+        dewpoint_drop_c=FALSE_CAP_DEWPOINT_DROP_C,
+        wind_increase_kt=FALSE_CAP_WIND_INCREASE_KT,
+    )
 
 
 def _has_blocking_weather(station_payload: Mapping[str, Any], observation: Mapping[str, Any]) -> bool:
@@ -418,84 +344,29 @@ def _exact_bucket_opportunity_watch(
     last_city_alerts: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
     """Surface exact bucket holds when the next degree is not model-supported."""
-    code = str(icao or "").strip().upper()
-    if not TELEGRAM_EXACT_BUCKET_WATCH_ENABLED:
-        return None
-    if not bool(temporal_gate.get("passed")) or str(temporal_gate.get("phase") or "") != "SNIPER_WINDOW":
-        return None
-    if not _city_alert_cooldown_open(code, last_city_alerts):
-        return None
-
-    phase = _time_of_day_phase(station_payload)
-    if phase and phase not in EXACT_BUCKET_WATCH_PHASES:
-        return None
-    if _has_exact_bucket_blocking_weather(station_payload):
-        return None
-
-    observation = _observation_sample(station_payload)
-    current_temp = _safe_float((observation or {}).get("temp"))
-    day_max = _first_float_from_payload(station_payload, ("day_max", "wu_daily_max", "daily_max_c"))
-    if current_temp is None or day_max is None:
-        return None
-
-    context = _thermal_watch_market_context(station_payload)
-    target = _safe_float(context.get("target_strike"))
-    target_label = str(context.get("target_label") or "").strip()
-    if not bool(context.get("active_market")) or target is None or not _is_exact_bucket_label(target_label):
-        return None
-
-    observed_peak = max(float(current_temp), float(day_max))
-    observed_bucket = _round_half_up_bucket(observed_peak)
-    target_bucket = _round_half_up_bucket(target)
-    if observed_bucket is None or target_bucket is None or abs(observed_bucket - target_bucket) > 0.05:
-        return None
-
-    expected_peak = _expected_peak_ceiling(station_payload)
-    expected_bucket = _round_half_up_bucket(expected_peak)
-    if expected_peak is None or expected_bucket is None or expected_bucket > target_bucket:
-        return None
-
-    upper_bucket_threshold = target_bucket + 0.5
-    upper_risk_margin_c = float(expected_peak) - float(upper_bucket_threshold)
-    if upper_risk_margin_c >= 0:
-        return None
-
-    market_price = _safe_float(context.get("market_price"))
-    market_implied = _safe_float(context.get("market_implied_prob"))
-    bot_true_prob = _safe_float(context.get("bot_true_prob"))
-    edge_pct = _safe_float(context.get("edge_pct"))
-    next_bucket = target_bucket + 1.0
-    next_bucket_price, next_bucket_label = _market_price_for_target(station_payload, next_bucket)
-
-    day_key = _local_day_key(code)
-    strike_key = f"{code}:{day_key}:{target_bucket:.1f}:exact_bucket"
-    if last_exact_bucket_watch_alerts.get(strike_key):
-        return None
-
-    return {
-        "icao": code,
-        "alert_level": ALERT_LEVEL_WATCH,
-        "watch_type": "EXACT_BUCKET_WATCH",
-        "phase": phase,
-        "target_strike": round(float(target_bucket), 1),
-        "target_label": target_label or f"{target_bucket:.1f}°C",
-        "market_price": market_price,
-        "market_implied_prob": None if market_implied is None else round(float(market_implied), 1),
-        "bot_true_prob": None if bot_true_prob is None else round(float(bot_true_prob), 1),
-        "edge_pct": None if edge_pct is None else round(float(edge_pct), 1),
-        "next_bucket_c": round(float(next_bucket), 1),
-        "next_bucket_label": next_bucket_label,
-        "next_bucket_price": next_bucket_price,
-        "current_temp": round(float(current_temp), 1),
-        "day_max": round(float(day_max), 1),
-        "observed_bucket": round(float(observed_bucket), 1),
-        "expected_peak_c": round(float(expected_peak), 1),
-        "expected_bucket": round(float(expected_bucket), 1),
-        "upper_risk_margin_c": round(float(upper_risk_margin_c), 1),
-        "dedupe_key": strike_key,
-        "cooldown_min": THERMAL_BREAKOUT_WATCH_COOLDOWN_MIN,
-        "current_observation": observation,
-    }
+    return evaluate_exact_bucket_opportunity_watch(
+        icao,
+        station_payload,
+        temporal_gate=temporal_gate,
+        last_exact_bucket_watch_alerts=last_exact_bucket_watch_alerts,
+        last_city_alerts=last_city_alerts,
+        telegram_enabled=TELEGRAM_EXACT_BUCKET_WATCH_ENABLED,
+        city_alert_cooldown_open=_city_alert_cooldown_open,
+        time_of_day_phase=_time_of_day_phase,
+        exact_bucket_watch_phases=EXACT_BUCKET_WATCH_PHASES,
+        has_exact_bucket_blocking_weather=_has_exact_bucket_blocking_weather,
+        observation_sample=_observation_sample,
+        safe_float=_safe_float,
+        first_float_from_payload=_first_float_from_payload,
+        thermal_watch_market_context=_thermal_watch_market_context,
+        is_exact_bucket_label=_is_exact_bucket_label,
+        round_half_up_bucket=_round_half_up_bucket,
+        expected_peak_ceiling=_expected_peak_ceiling,
+        market_price_for_target=_market_price_for_target,
+        local_day_key=_local_day_key,
+        cooldown_min=THERMAL_BREAKOUT_WATCH_COOLDOWN_MIN,
+        alert_level_watch=ALERT_LEVEL_WATCH,
+    )
 
 
 def _buy_the_dip_watch(
@@ -504,54 +375,21 @@ def _buy_the_dip_watch(
     source_disagreement: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
     """Surface source disagreement as a manual buy-the-dip watch, never as auto-trade."""
-    if source_disagreement.get("flag") != SOURCE_DISAGREEMENT_FLAG:
-        return None
-    signed_delta = _safe_float(source_disagreement.get("signed_delta_c"))
-    if signed_delta is None or signed_delta > -BUY_THE_DIP_WATCH_MIN_SOURCE_DELTA_C:
-        return None
-
-    phase = _time_of_day_phase(station_payload)
-    if phase and phase not in BUY_THE_DIP_WATCH_PHASES:
-        return None
-
-    observation = _observation_sample(station_payload)
-    if not observation or _has_blocking_weather(station_payload, observation):
-        return None
-
-    metar_temp = _safe_float(source_disagreement.get("metar_temp_c"))
-    wu_temp = _safe_float(source_disagreement.get("wu_temp_c"))
-    if metar_temp is None or wu_temp is None or metar_temp <= wu_temp:
-        return None
-
-    market_target, market_label, market_price = _market_target_with_price(station_payload)
-    if market_target is None:
-        return None
-    strike_distance = market_target - metar_temp
-    if strike_distance < -0.2 or strike_distance > BUY_THE_DIP_WATCH_MAX_STRIKE_DISTANCE_C:
-        return None
-
-    expected_peak = _expected_peak(station_payload)
-    if expected_peak is not None and expected_peak < market_target - 0.2:
-        return None
-
-    return {
-        "icao": str(icao or "").strip().upper(),
-        "phase": phase,
-        "watch_type": "BUY_THE_DIP_WATCH",
-        "wu_temp_c": round(float(wu_temp), 1),
-        "metar_temp_c": round(float(metar_temp), 1),
-        "source_delta_c": round(abs(float(signed_delta)), 1),
-        "signed_delta_c": round(float(signed_delta), 1),
-        "market_target_c": round(float(market_target), 1),
-        "market_label": market_label,
-        "market_price": market_price,
-        "strike_distance_c": round(float(strike_distance), 1),
-        "expected_peak_c": None if expected_peak is None else round(float(expected_peak), 1),
-        "cloud_category": observation.get("cloud_category"),
-        "wind_kt": observation.get("wind_kt"),
-        "current_observation": observation,
-        "source_disagreement": dict(source_disagreement),
-    }
+    return evaluate_buy_the_dip_watch(
+        icao,
+        station_payload,
+        source_disagreement,
+        source_disagreement_flag=SOURCE_DISAGREEMENT_FLAG,
+        safe_float=_safe_float,
+        min_source_delta_c=BUY_THE_DIP_WATCH_MIN_SOURCE_DELTA_C,
+        time_of_day_phase=_time_of_day_phase,
+        buy_the_dip_watch_phases=BUY_THE_DIP_WATCH_PHASES,
+        observation_sample=_observation_sample,
+        has_blocking_weather=_has_blocking_weather,
+        market_target_with_price=_market_target_with_price,
+        max_strike_distance_c=BUY_THE_DIP_WATCH_MAX_STRIKE_DISTANCE_C,
+        expected_peak=_expected_peak,
+    )
 
 
 def _temperature_step_event(

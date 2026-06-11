@@ -150,6 +150,7 @@ split, relocation, or deletion.
 | `scripts/signal_alerter_source_gate_runtime.py` | diagnostic_helper | ops/alerts | yes, library/helper | no | Read-only source-gate report assembly helpers used by signal_alerter; no Telegram/state/publication side effects. |
 | `scripts/signal_alerter_source_sanity.py` | policy_helper | ops/alerts | yes, library/helper | no | Source sanity/QC helpers used by signal_alerter; no Telegram/runtime state or alert publication side effects. |
 | `scripts/signal_alerter_source_gate_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure source-gate diagnostic renderer used by signal_alerter; no Telegram/runtime side effects. |
+| `scripts/signal_alerter_watch_events.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure thermal/watch event evaluators used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_station_state.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure station state/phase/peak helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_temperature_steps.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure temperature-step event and suppression policy helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_telegram.py` | telegram_helper | ops/alerts | dry-run yes; send gated | no | Telegram credential and send helper used by signal_alerter; preserves project alert/outbound gates and legacy spam suppression. |
