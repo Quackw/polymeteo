@@ -65,6 +65,17 @@ Current measured baseline from the 2026-06-11 dry run:
 - first unreferenced archive candidates are expected in about `34.32` days
   unless an operator explicitly approves a narrower manual archive batch.
 
+Consumer-reference review splits the `217` referenced archive-plan rows into:
+
+- `active_code_reference=22`: keep until active package/runtime consumers are
+  migrated;
+- `script_or_analysis_reference=126`: review script/analysis consumers before
+  archive;
+- `soft_reference_rows=60`: docs/tests/legacy/experiment references that may
+  become archive candidates after manual review;
+- `candidate_after_reference_review_rows=56`: the first practical cleanup
+  queue after soft-reference review.
+
 Large generated artifacts are not treated as immediate cleanup debt on day one.
 They first appear as `retain_recent_large`, then graduate to
 `review_large_file` after two weeks if they are still sitting in place.

@@ -32,6 +32,7 @@ REQUIRED_GOVERNANCE_TESTS = {
     "tests/test_docs_inventory.py",
     "tests/test_reports_analysis_inventory.py",
     "tests/test_reports_analysis_archive_plan.py",
+    "tests/test_reports_analysis_consumer_reference_review.py",
 }
 LARGE_TEST_LINES = 800
 HUGE_TEST_LINES = 1500

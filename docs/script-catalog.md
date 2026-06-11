@@ -25,6 +25,7 @@ split, relocation, or deletion.
 | `scripts/tests_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only tests inventory for governance coverage and test-suite bloat review. |
 | `scripts/reports_analysis_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only reports/analysis inventory and retention classifier. |
 | `scripts/reports_analysis_archive_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run reports/analysis archive planner; never moves or deletes files. |
+| `scripts/reports_analysis_consumer_reference_review.py` | active_audit | ops/hygiene | yes | no | Dry-run review planner for report paths with tracked consumer references; never moves or deletes files. |
 | `scripts/reports_analysis_archive_apply.py` | retention_helper | ops/hygiene | dry-run yes; execute manual only | no | Controlled reports/analysis archiver; moves only move-ready rows with explicit `--execute`. |
 | `scripts/script_catalog_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only inventory of tracked scripts and catalog coverage. |
 | `scripts/script_bloat_review_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run review queue for large/huge scripts; never moves, splits, or deletes files. |
