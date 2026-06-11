@@ -11,7 +11,6 @@ journals.
 
 from __future__ import annotations
 
-import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -37,6 +36,14 @@ from scripts.weather_brain_gap_repair_outputs import (  # noqa: E402,F401
     render_markdown,
     write_outputs as write_gap_repair_outputs,
 )
+from scripts.weather_brain_gap_repair_primitives import (  # noqa: E402,F401
+    bucket_int,
+    listify,
+    market_gap_visible_in_brain,
+    runner_gap,
+    safe_float,
+    visible_buckets,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -50,61 +57,6 @@ SOURCE_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.j
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_gap_repair_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_gap_repair_board.csv"
-
-
-def safe_float(value: Any, default: float | None = None) -> float | None:
-    if value in (None, "", "—", "n/a"):
-        return default
-    try:
-        parsed = float(str(value).replace(",", "."))
-    except (TypeError, ValueError):
-        return default
-    return parsed if math.isfinite(parsed) else default
-
-
-def listify(value: Any) -> list[str]:
-    if isinstance(value, list):
-        return [str(item) for item in value if str(item)]
-    if value in (None, ""):
-        return []
-    return [part.strip() for part in str(value).replace(";", "|").split("|") if part.strip()]
-
-
-def runner_gap(row: Mapping[str, Any]) -> float | None:
-    best = safe_float(row.get("best_probability"))
-    runners = row.get("runner_up_buckets")
-    if best is None or not isinstance(runners, list) or not runners:
-        return None
-    runner = safe_float((runners[0] if isinstance(runners[0], Mapping) else {}).get("probability"))
-    return None if runner is None else round(best - runner, 6)
-
-
-def bucket_int(value: Any) -> int | None:
-    parsed = safe_float(value)
-    return int(round(parsed)) if parsed is not None else None
-
-
-def visible_buckets(row: Mapping[str, Any]) -> set[int]:
-    out: set[int] = set()
-    primary = bucket_int(row.get("primary_bucket"))
-    if primary is not None:
-        out.add(primary)
-    runners = row.get("runner_up_buckets")
-    if isinstance(runners, list):
-        for runner in runners:
-            if not isinstance(runner, Mapping):
-                continue
-            bucket = bucket_int(runner.get("bucket"))
-            if bucket is not None:
-                out.add(bucket)
-    return out
-
-
-def market_gap_visible_in_brain(brain: Mapping[str, Any], ladder: Mapping[str, Any]) -> bool:
-    gap_buckets = {bucket for item in listify(ladder.get("market_gap_buckets")) if (bucket := bucket_int(item)) is not None}
-    if not gap_buckets:
-        return False
-    return gap_buckets.issubset(visible_buckets(brain))
 
 
 def taf_conflict_mitigated_by_rule(brain: Mapping[str, Any], weather_trust: str, heating_path: str) -> bool:
