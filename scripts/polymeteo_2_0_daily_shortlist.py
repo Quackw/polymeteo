@@ -20,6 +20,7 @@ if str(REPO_ROOT) not in sys.path:
 from project_paths import BASE_DIR  # noqa: E402
 from project_thermal_core import DAY_STATE_JSON, DRY_RUN_FEATURE_LOG_JSONL, annotate_rows  # noqa: E402
 from scripts.polymeteo_2_0_no_strategy_replay import safe_float  # noqa: E402
+from scripts.polymeteo_2_0_daily_shortlist_outputs import pct, render_markdown, write_outputs  # noqa: E402,F401
 from scripts.polymeteo_2_0_daily_shortlist_io import (  # noqa: E402,F401
     current_market_local_date,
     is_current_market_day,
@@ -41,15 +42,6 @@ THERMAL_CORE_LIVE_REVIEW_JSON = BASE_DIR / "reports" / "analysis" / "thermal_cor
 THERMAL_CORE_LIVE_CORRIDOR_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_live_corridor.json"
 OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.json"
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.md"
-
-
-def pct(value: Any) -> str:
-    parsed = safe_float(value)
-    if parsed is None:
-        return "n/a"
-    if abs(parsed) <= 1.0:
-        parsed *= 100.0
-    return f"{parsed:.0f}%"
 
 
 def format_entry_command(row: Mapping[str, Any]) -> Optional[str]:
@@ -706,50 +698,6 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def render_markdown(payload: Mapping[str, Any]) -> str:
-    summary = payload.get("summary") or {}
-    lines = [
-        "# Polymeteo 2.0 Daily Shortlist",
-        "",
-        f"Generated: `{payload.get('generated_at_utc')}`",
-        "",
-        "Mode: **shadow-only**. This is a daily operator shortlist, not execution.",
-        "",
-        "## Summary",
-        "",
-        f"- Rows: **{summary.get('rows')}**",
-        f"- By side: `{summary.get('by_side')}`",
-        f"- Thermal core labels: `{summary.get('thermal_core_labels')}`",
-        "",
-        "## Shortlist",
-        "",
-        "| Side | City | Bucket | Action | Conf | Rule | Thermal | YES | NO | Edge | Entry | Why |",
-        "|---|---|---:|---|---|---|---|---:|---:|---:|---|---|",
-    ]
-    for row in payload.get("rows") or []:
-        bucket = "" if row.get("bucket_c") is None else row.get("bucket_c")
-        lines.append(
-            f"| {row.get('side')} | {row.get('city')} / {row.get('icao')} | {bucket} | "
-            f"{row.get('operator_action')} | {row.get('confidence')} | {row.get('rule_match')} | "
-            f"{row.get('thermal_core_label') or ''} | "
-            f"{pct(row.get('yes_probability'))} | {pct(row.get('no_price'))} | {row.get('edge_pct')} | "
-            f"`{row.get('entry_command') or ''}` | "
-            f"{row.get('reason')} |"
-        )
-    lines.extend(
-        [
-            "",
-            "## Reading",
-            "",
-            "- `NO`: first manual inspection queue; still needs live market/weather check.",
-            "- `YES`: only watch-list unless future reports prove a strong YES branch.",
-            "- `WAIT`: monitor, do not force a trade.",
-            "- `DO_NOT_TOUCH`: training/noise, skip unless the setup materially changes.",
-        ]
-    )
-    return "\n".join(lines).rstrip() + "\n"
-
-
 def run_daily_shortlist(
     *,
     today_desk_json: Path = TODAY_DESK_JSON,
@@ -836,9 +784,7 @@ def run_daily_shortlist(
         "summary": summarize(rows),
         "rows": rows,
     }
-    output_json.parent.mkdir(parents=True, exist_ok=True)
-    output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
-    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_outputs(payload, output_json=output_json, output_md=output_md)
     return payload
 
 

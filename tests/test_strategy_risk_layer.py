@@ -12,6 +12,7 @@ from forecast.today_strategy_desk import desk_context_for
 from project_micro_live_entries import parse_micro_entry_text
 from scripts.polymeteo_2_0_anti_bad_yes_performance import confidence
 from scripts.polymeteo_2_0_daily_shortlist import build_rows as build_daily_shortlist_rows
+from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist
 from scripts.polymeteo_2_0_herbie_bias_matrix import classify_bias
 from scripts.polymeteo_2_0_micro_live_replay import (
     close_entry_rows as close_micro_live_rows,
@@ -1442,6 +1443,39 @@ def test_today_strategy_desk_builds_yes_lr_micro_probe_from_dry_run() -> None:
     assert rows[0]["strategy_code"] == "YES_LR"
     assert rows[0]["yes_lr_state"] == "YES_HOT"
     assert rows[0]["priority"] == "high"
+
+
+def test_daily_shortlist_run_writes_outputs(tmp_path) -> None:
+    empty_payload = {"rows": []}
+    input_paths = {
+        "today_desk_json": tmp_path / "desk.json",
+        "city_radar_json": tmp_path / "radar.json",
+        "validation_json": tmp_path / "validation.json",
+        "anti_bad_yes_json": tmp_path / "anti_bad_yes.json",
+        "yes_lr_json": tmp_path / "yes_lr.json",
+        "all_city_no_probe_json": tmp_path / "all_city_no_probe.json",
+        "edge_radar_regime_json": tmp_path / "edge_regime.json",
+        "edge_radar_watchlist_json": tmp_path / "edge_watchlist.json",
+        "thermal_core_candidates_json": tmp_path / "thermal_candidates.json",
+        "thermal_core_live_review_json": tmp_path / "thermal_review.json",
+        "thermal_core_live_corridor_json": tmp_path / "thermal_corridor.json",
+    }
+    for path in input_paths.values():
+        path.write_text(json.dumps(empty_payload), encoding="utf-8")
+    output_json = tmp_path / "out" / "daily_shortlist.json"
+    output_md = tmp_path / "out" / "daily_shortlist.md"
+
+    payload = run_daily_shortlist(
+        **input_paths,
+        feature_log_jsonl=tmp_path / "feature_log.jsonl",
+        day_state_json=tmp_path / "day_state.json",
+        output_json=output_json,
+        output_md=output_md,
+    )
+
+    assert payload["summary"]["rows"] == 0
+    assert json.loads(output_json.read_text(encoding="utf-8"))["mode"] == "shadow_only"
+    assert "# Polymeteo 2.0 Daily Shortlist" in output_md.read_text(encoding="utf-8")
 
 
 def test_today_strategy_desk_context_reads_best_bucket(tmp_path) -> None:
