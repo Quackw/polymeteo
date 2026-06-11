@@ -102,6 +102,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_backtest_post_analysis.py` | simulation_analysis | research | yes | no | Post-analysis for historical backtest outputs. |
 | `scripts/polymeteo_backtest_post_analysis_semantics.py` | simulation_helper | research | yes, library/helper | no | Pure semantic/numeric helper layer for post-analysis reports; keeps legacy imports re-exported by `polymeteo_backtest_post_analysis.py`. |
 | `scripts/polymeteo_backtest_post_analysis_outputs.py` | simulation_helper | research | yes, library/helper | no | Pure markdown/CSV/report output helpers used by backtest post-analysis; no dataset-join or trading-logic side effects. |
+| `scripts/polymeteo_discrepancy_resolution_helpers.py` | report_helper | research | yes, library/helper | no | Pure ranking, conflict, floor-forensics, and markdown report helpers used by `polymeteo_discrepancy_resolution_audit.py`; no runtime, network, or trading side effects. |
 | `scripts/polymeteo_floor_policy_only_replay.py` | simulation_replay | research | yes | no | Floor-policy-only replay using calibration/backtest helpers. |
 | `scripts/polymeteo_hardened_floor_policy_tables.py` | report_helper | research | yes, library/helper | no | Static policy table/rule builders used by hardened floor-policy resolution report; no IO/runtime side effects. |
 | `scripts/polymeteo_temperature_calibration_backtest.py` | simulation_backtest | research | yes | no | Temperature calibration backtest. |
