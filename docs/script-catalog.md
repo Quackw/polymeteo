@@ -130,6 +130,7 @@ split, relocation, or deletion.
 | `scripts/signal_alerter.py` | legacy_alert_sender | ops/alerts | no, operator only | manual/legacy | Shadow signal transition alerter that can send Telegram when outbound is enabled. |
 | `scripts/signal_alerter_formatting.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure formatting helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_market_context.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure market context helpers used by signal_alerter; no Telegram/runtime side effects. |
+| `scripts/signal_alerter_memory.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure memory-state normalization helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_message_outputs.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure alert message formatting helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_observations.py` | policy_helper | ops/alerts | yes, library/helper | no | Pure METAR/observation parsing helpers used by signal_alerter; no Telegram/runtime side effects. |
 | `scripts/signal_alerter_runtime_config.py` | policy_helper | ops/alerts | yes, library/helper | no | Runtime constants and default paths used by signal_alerter; no Telegram/runtime side effects. |

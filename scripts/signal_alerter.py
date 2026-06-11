@@ -71,6 +71,10 @@ from scripts.signal_alerter_observations import (  # noqa: E402,F401
     _parse_iso_datetime,
     compute_temperature_velocity,
 )
+from scripts.signal_alerter_memory import (  # noqa: E402
+    load_signal_memory,
+    memory_is_stale,
+)
 from scripts.signal_alerter_runtime_config import *  # noqa: F403,F405,E402
 from scripts.signal_alerter_source_sanity import (  # noqa: E402,F401
     _cached_source_disagreement_event,
@@ -179,57 +183,11 @@ def _merge_station_and_signal_context(
 
 
 def _load_memory(path: Path) -> Dict[str, Any]:
-    payload = _read_json(path)
-    if not isinstance(payload, dict):
-        return {
-            "updated_at": None,
-            "previous_states": {},
-            "last_alerts": {},
-            "previous_observations": {},
-            "last_breakout_alerts": {},
-            "last_false_cap_alerts": {},
-            "last_buy_dip_alerts": {},
-            "last_thermal_watch_alerts": {},
-            "last_exact_bucket_watch_alerts": {},
-            "last_city_alerts": {},
-            "last_alerted_temps": {},
-            "last_temp_step_alerts": {},
-        }
-    previous_states = payload.get("previous_states")
-    last_alerts = payload.get("last_alerts")
-    previous_observations = payload.get("previous_observations")
-    last_breakout_alerts = payload.get("last_breakout_alerts")
-    last_false_cap_alerts = payload.get("last_false_cap_alerts")
-    last_buy_dip_alerts = payload.get("last_buy_dip_alerts")
-    last_thermal_watch_alerts = payload.get("last_thermal_watch_alerts")
-    last_exact_bucket_watch_alerts = payload.get("last_exact_bucket_watch_alerts")
-    last_city_alerts = payload.get("last_city_alerts")
-    last_alerted_temps = payload.get("last_alerted_temps")
-    last_temp_step_alerts = payload.get("last_temp_step_alerts")
-    return {
-        "updated_at": payload.get("updated_at"),
-        "previous_states": previous_states if isinstance(previous_states, dict) else {},
-        "last_alerts": last_alerts if isinstance(last_alerts, dict) else {},
-        "previous_observations": previous_observations if isinstance(previous_observations, dict) else {},
-        "last_breakout_alerts": last_breakout_alerts if isinstance(last_breakout_alerts, dict) else {},
-        "last_false_cap_alerts": last_false_cap_alerts if isinstance(last_false_cap_alerts, dict) else {},
-        "last_buy_dip_alerts": last_buy_dip_alerts if isinstance(last_buy_dip_alerts, dict) else {},
-        "last_thermal_watch_alerts": last_thermal_watch_alerts if isinstance(last_thermal_watch_alerts, dict) else {},
-        "last_exact_bucket_watch_alerts": (
-            last_exact_bucket_watch_alerts if isinstance(last_exact_bucket_watch_alerts, dict) else {}
-        ),
-        "last_city_alerts": last_city_alerts if isinstance(last_city_alerts, dict) else {},
-        "last_alerted_temps": last_alerted_temps if isinstance(last_alerted_temps, dict) else {},
-        "last_temp_step_alerts": last_temp_step_alerts if isinstance(last_temp_step_alerts, dict) else {},
-    }
+    return load_signal_memory(path, _read_json)
 
 
 def _memory_is_stale(memory: Mapping[str, Any], *, max_age_sec: int) -> bool:
-    updated_at = _parse_iso_datetime(memory.get("updated_at"))
-    if updated_at is None:
-        return False
-    age_sec = (datetime.now(timezone.utc) - updated_at).total_seconds()
-    return age_sec > max_age_sec
+    return memory_is_stale(memory, max_age_sec=max_age_sec, parse_iso_datetime=_parse_iso_datetime)
 
 
 def _state_for_station(station_payload: Mapping[str, Any]) -> str:
