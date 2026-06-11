@@ -32,7 +32,8 @@ def test_retention_for_governance_and_generated_files() -> None:
     )
     assert inventory.retention_for("old_report.md", age_days=100, size_bytes=1)[1] == "archive_candidate"
     assert inventory.retention_for("fresh_report.json", age_days=2, size_bytes=1)[1] == "retain_recent"
-    assert inventory.retention_for("huge.csv", age_days=2, size_bytes=60 * 1024 * 1024)[1] == "review_large_file"
+    assert inventory.retention_for("huge.csv", age_days=2, size_bytes=60 * 1024 * 1024)[1] == "retain_recent_large"
+    assert inventory.retention_for("aged_huge.csv", age_days=20, size_bytes=60 * 1024 * 1024)[1] == "review_large_file"
 
 
 def test_build_inventory_classifies_reports(tmp_path: Path) -> None:
@@ -64,19 +65,21 @@ def test_build_inventory_surfaces_large_file_bloat_summary(tmp_path: Path) -> No
     now = datetime(2026, 6, 10, tzinfo=timezone.utc)
     base = tmp_path / "reports" / "analysis"
     write_file(base / "small.json", "{}", mtime=now - timedelta(days=1))
-    write_file(base / "huge.csv", "x" * (50 * 1024 * 1024 + 1), mtime=now - timedelta(days=1))
+    write_file(base / "recent_huge.csv", "x" * (50 * 1024 * 1024 + 1), mtime=now - timedelta(days=1))
+    write_file(base / "aged_huge.csv", "x" * (50 * 1024 * 1024 + 2), mtime=now - timedelta(days=20))
 
     payload = inventory.build_inventory(tmp_path, now=now)
     summary = payload["summary"]
 
     assert summary["large_file_review_rows"] == 1
+    assert summary["large_recent_rows"] == 1
     assert summary["largest_files"][0] == {
-        "path": "huge.csv",
-        "size_bytes": 50 * 1024 * 1024 + 1,
+        "path": "aged_huge.csv",
+        "size_bytes": 50 * 1024 * 1024 + 2,
         "retention_class": "30d",
         "recommended_action": "review_large_file",
     }
-    assert summary["largest_files"][1]["path"] == "small.json"
+    assert summary["largest_files"][1]["path"] == "recent_huge.csv"
 
 
 def test_exit_code_can_fail_on_governance_gap() -> None:

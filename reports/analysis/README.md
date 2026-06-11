@@ -41,6 +41,10 @@ The reports inventory publishes total size, large-file review count, and the
 largest generated files so bloat cleanup can be planned before storage pressure
 turns into an operational problem.
 
+Large generated artifacts are not treated as immediate cleanup debt on day one.
+They first appear as `retain_recent_large`, then graduate to
+`review_large_file` after two weeks if they are still sitting in place.
+
 `scripts/reports_analysis_archive_apply.py` is the only approved helper for
 moving generated reports from `reports/analysis/` into its archive subtree. It
 runs in dry-run mode unless `--execute` is supplied, refuses to overwrite

@@ -22,6 +22,8 @@ REPORT_DIR = ROOT / "reports" / "analysis"
 OUTPUT_JSON = REPORT_DIR / "reports_analysis_inventory.json"
 OUTPUT_CSV = REPORT_DIR / "reports_analysis_inventory.csv"
 OUTPUT_MD = REPORT_DIR / "reports_analysis_inventory.md"
+LARGE_FILE_REVIEW_SIZE_BYTES = 50 * 1024 * 1024
+LARGE_FILE_REVIEW_AGE_DAYS = 14.0
 
 GOVERNANCE_FILES = {
     "README.md",
@@ -81,8 +83,10 @@ def retention_for(relative_path: str, *, age_days: float, size_bytes: int) -> tu
         return ("archive", "archive_candidate", "older than 90 days")
     if age_days >= 30:
         return ("90d", "review_for_archive", "older than 30 days")
-    if size_bytes >= 50 * 1024 * 1024:
+    if size_bytes >= LARGE_FILE_REVIEW_SIZE_BYTES and age_days >= LARGE_FILE_REVIEW_AGE_DAYS:
         return ("30d", "review_large_file", "large generated artifact")
+    if size_bytes >= LARGE_FILE_REVIEW_SIZE_BYTES:
+        return ("30d", "retain_recent_large", "recent large generated artifact")
     return ("30d", "retain_recent", "recent generated artifact")
 
 
@@ -130,6 +134,7 @@ def build_inventory(root: Path = ROOT, *, now: datetime | None = None) -> dict[s
             "files": len(rows),
             "total_size_bytes": sum(row.size_bytes for row in rows),
             "large_file_review_rows": int(by_action.get("review_large_file") or 0),
+            "large_recent_rows": int(by_action.get("retain_recent_large") or 0),
             "largest_files": [
                 {
                     "path": row.path,
@@ -195,6 +200,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Files: `{summary_map.get('files')}`",
         f"- Total size bytes: `{summary_map.get('total_size_bytes')}`",
         f"- Large-file review rows: `{summary_map.get('large_file_review_rows')}`",
+        f"- Recent large rows: `{summary_map.get('large_recent_rows')}`",
         f"- By retention class: `{summary_map.get('by_retention_class')}`",
         f"- By recommended action: `{summary_map.get('by_recommended_action')}`",
         f"- Governance missing: `{summary_map.get('governance_missing')}`",
