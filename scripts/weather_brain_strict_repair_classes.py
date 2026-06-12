@@ -115,8 +115,26 @@ def price_context_repair_class(row: Mapping[str, Any]) -> str:
         ):
             return "strategy_bucket_absent_non_actionable"
         return "missing_strategy_bucket_late_or_historical" if timing_masked else "missing_strategy_bucket_current"
+    if diagnostic in {"candidate_quote_missing_price", "missing_candidate_market_price", "unlinked_market_price"}:
+        if (
+            str(row.get("paper_outcome") or "") == "paper_not_simulated_no_bucket"
+            and str(row.get("weather_brain_gate") or "") == "strategy_without_bucket"
+        ):
+            return "strategy_bucket_absent_non_actionable"
     if diagnostic != "candidate_bucket_mismatch":
         return diagnostic
+    strategy = str(row.get("strategy") or "")
+    side = str(row.get("side") or "").upper()
+    gate = str(row.get("weather_brain_gate") or "")
+    if (
+        row.get("strategy_bucket") in (None, "")
+        and (
+            strategy in {"thermal_observation", "source_conflict_block"}
+            or side in {"WAIT", "DO_NOT_TOUCH"}
+            or gate == "strategy_without_bucket"
+        )
+    ):
+        return "strategy_bucket_absent_non_actionable"
     if timing_masked:
         return "candidate_bucket_mismatch_late_or_historical"
     return "candidate_bucket_mismatch_current"

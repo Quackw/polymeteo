@@ -258,6 +258,51 @@ def test_defaulted_price_with_different_candidate_bucket_explains_link_mismatch(
     }
 
 
+def test_candidate_bucket_mismatch_wait_row_without_concrete_bucket_is_non_actionable(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                strategy="thermal_observation",
+                side="WAIT",
+                strategy_bucket=None,
+                weather_brain_gate="strategy_without_bucket",
+                paper_timing_label="entry_window",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+            )
+        ],
+        preflip_rows=[preflip_row(candidate_next_bucket=23, candidate_bucket_link_status="missing_strategy_bucket")],
+        city_timing_rows=[
+            {
+                "timing_status": "sniper_window_watch",
+                "recommended_action": "watch_current_window",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["KORD"]},
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["price_context_diagnostic_class"] == "candidate_bucket_mismatch"
+    assert row["price_context_repair_class"] == "strategy_bucket_absent_non_actionable"
+    assert summary["by_defaulted_price_repair_context"] == {
+        "strategy_bucket_absent_non_actionable": 1
+    }
+    assert not any(
+        item["repair_class"] == "price_context:candidate_bucket_mismatch_current"
+        for item in summary["strict_flow_repair_worklist"]
+    )
+    assert any(
+        item["repair_class"] == "price_context:strategy_bucket_absent_non_actionable"
+        and item["priority"] == "INFO"
+        for item in summary["strict_flow_repair_worklist"]
+    )
+
+
 def test_defaulted_price_with_strategy_above_runner_explains_current_link_status(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -646,6 +691,56 @@ def test_defaulted_price_with_missing_market_quote_explains_quote_gap(tmp_path: 
     assert row["price_context_diagnostic_class"] == "candidate_quote_missing_price"
     assert row["price_context_market_status"] == "candidate_quote_missing_price"
     assert payload["summary"]["by_required_price_context_diagnostic_class"] == {"candidate_quote_missing_price": 1}
+
+
+def test_strategy_without_bucket_no_bucket_row_does_not_raise_unlinked_market_price_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                strategy="printed_bucket_market_lag_v2",
+                side="YES",
+                strategy_bucket=91,
+                weather_brain_gate="strategy_without_bucket",
+                paper_outcome="paper_not_simulated_no_bucket",
+                paper_permission="paper_blocked_by_signal_state",
+                paper_timing_label="too_early_preheat",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                candidate_next_bucket=91,
+                candidate_bucket_link_status="candidate_aligned",
+                candidate_bucket_source="runner_next",
+                market_comparison={
+                    "candidate_market_yes_price": 0.49,
+                    "candidate_market_no_price": 0.51,
+                    "market_compare_status": "market_watching_candidate",
+                },
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["price_context_diagnostic_class"] == "unlinked_market_price"
+    assert row["price_context_repair_class"] == "strategy_bucket_absent_non_actionable"
+    assert summary["by_defaulted_price_repair_context"] == {
+        "strategy_bucket_absent_non_actionable": 1
+    }
+    assert not any(
+        item["repair_class"] == "price_context:unlinked_market_price"
+        for item in summary["strict_flow_repair_worklist"]
+    )
+    assert any(
+        item["repair_class"] == "price_context:strategy_bucket_absent_non_actionable"
+        and item["priority"] == "INFO"
+        for item in summary["strict_flow_repair_worklist"]
+    )
 
 
 def test_missing_raw_price_is_diagnosed_without_default_flag(tmp_path: Path) -> None:
