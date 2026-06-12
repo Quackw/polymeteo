@@ -138,3 +138,35 @@ def test_build_inventory_summarizes_modules_and_references(tmp_path: Path) -> No
     assert rows["market/scanner.py"]["path_reference_count"] == 1
     assert rows["market/scanner.py"]["direct_path_referrers"] == "consumer.py"
     assert rows["market/scanner.py"]["recommended_action"] == "keep_path_referenced_entrypoint"
+
+
+def test_build_inventory_honors_documented_large_module_exception(tmp_path: Path) -> None:
+    write(tmp_path / "config" / "package_module_review_exceptions.json", """{
+  "schema_version": 1,
+  "exceptions": [
+    {
+      "path": "trading/big_bot.py",
+      "review_state": "accepted_keep",
+      "owner": "trading-runtime",
+      "reason": "documented keep",
+      "evidence": ["tests/test_big_bot.py"]
+    }
+  ]
+}
+""")
+    write(tmp_path / "trading" / "big_bot.py", "\n".join("x = 1" for _ in range(1700)))
+    write(tmp_path / "consumer.py", "import trading.big_bot\n")
+
+    payload = inventory.build_inventory(
+        tmp_path,
+        tracked_files=[
+            "trading/big_bot.py",
+            "consumer.py",
+            "config/package_module_review_exceptions.json",
+        ],
+    )
+    rows = {row["path"]: row for row in payload["rows"]}
+
+    assert rows["trading/big_bot.py"]["recommended_action"] == inventory.DOCUMENTED_EXCEPTION_ACTION
+    assert "documented_review_exception" in rows["trading/big_bot.py"]["risk_flags"]
+    assert payload["summary"]["documented_review_exceptions"] == ["trading/big_bot.py"]

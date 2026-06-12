@@ -109,7 +109,7 @@ These areas look product-relevant and should stay in the integration branch:
 - City onboarding and settlement reliability lane:
   `scripts/build_*_readiness.py`, `scripts/refresh_*_market_history.py`,
   `scripts/probe_*_wu_web_settlement.py`, city readiness tests
-- Operator documentation and guardrails: `PROJECT_STATE.md`,
+- Operator documentation and guardrails: `docs/archive/root-status/PROJECT_STATE.md`,
   `docs/WORKSPACE_ORDER.md`, `docs/LIVE_SYSTEM_CONTRACT.md`,
   `docs/PROJECT_STRUCTURE_MAP.md`, `docs/PROJECT_REVIEW_READINESS.md`
 

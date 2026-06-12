@@ -27,6 +27,8 @@ class ServerSafePackageTests(TestCase):
             self.assertFalse((output_dir / ".git").exists())
             self.assertFalse((output_dir / "project_trading.py").exists())
             self.assertFalse((output_dir / "project_manual_trading_operator_console.py").exists())
+            root_markdown = sorted(path.name for path in output_dir.glob("*.md"))
+            self.assertEqual(["SERVER_SAFE_MANIFEST.md"], root_markdown)
 
     def test_server_safe_env_enables_collector_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

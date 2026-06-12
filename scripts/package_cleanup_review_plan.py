@@ -25,6 +25,7 @@ REPORT_DIR = ROOT / "reports" / "analysis"
 OUTPUT_JSON = REPORT_DIR / "package_cleanup_review_plan.json"
 OUTPUT_CSV = REPORT_DIR / "package_cleanup_review_plan.csv"
 OUTPUT_MD = REPORT_DIR / "package_cleanup_review_plan.md"
+TELEGRAM_CARD_OWNER_MAP = ROOT / "docs" / "architecture" / "telegram_weather_card_owner_map.md"
 
 REVIEW_ACTIONS = {
     "review_for_split_or_catalog_owner",
@@ -95,15 +96,19 @@ def review_type_for(row: Mapping[str, object]) -> str:
 
 def required_evidence_for(row: Mapping[str, object]) -> str:
     review_type = review_type_for(row)
+    path = str(row.get("path") or "")
     if review_type in {"legacy_orphan_review", "experiment_orphan_review", "entrypoint_or_orphan_review"}:
         return "rg import/text references; tests covering wrappers; confirm no runner/systemd/script catalog path"
     if review_type in {"legacy_bloat_review", "experiment_bloat_review"}:
         return "owner/use-case note; wrapper import tests; split/archive decision record"
+    if review_type == "split_or_owner_review" and path == "core/telegram_weather_card.py" and TELEGRAM_CARD_OWNER_MAP.exists():
+        return "owner map exists; keep facade stable; focused card/chaos tests before lowest-risk extract"
     return "module owner; public API map; focused tests before any split"
 
 
 def next_safe_step_for(row: Mapping[str, object]) -> str:
     review_type = review_type_for(row)
+    path = str(row.get("path") or "")
     if review_type == "legacy_orphan_review":
         return "perform reference audit; if still orphan, archive or delete in a separate batch with tests"
     if review_type == "experiment_orphan_review":
@@ -113,6 +118,8 @@ def next_safe_step_for(row: Mapping[str, object]) -> str:
     if review_type in {"legacy_bloat_review", "experiment_bloat_review"}:
         return "document owner and decide split vs archive; do not change imports in this plan"
     if review_type == "split_or_owner_review":
+        if path == "core/telegram_weather_card.py" and TELEGRAM_CARD_OWNER_MAP.exists():
+            return "owner map exists; extract lowest-risk zone behind unchanged facade and rerun card/chaos tests"
         return "create module owner map and identify cohesive split seams before editing"
     return "review public API and add focused tests before splitting"
 

@@ -2,12 +2,32 @@
 
 Last updated: 2026-05-12
 
+## 2026-06-12 Phase 3 Structural Cleanup Note
+
+Phase 3 structural cleanup is active for **root documentation and support
+surface reduction only**. That means markdown/reference material can move under
+`docs/` when all three conditions hold:
+
+- the moved artifact is not a runtime/import contract;
+- the old root path is preserved as a compatibility stub when needed;
+- structure guards and smoke checks stay green after the move.
+
+This does **not** reopen broad root Python refactoring. Root Python/runtime
+surfaces remain frozen unless a separate dependency-aware migration proves
+safety.
+
+The same rule now applies to root shell/operator entrypoints: keep the root
+paths stable for operators, but move canonical shell logic under `scripts/bin/`
+when the change is a pure compatibility-preserving extract.
+
 ## 2026-05-12 Review-Readiness Note
 
 The repository root is still intentionally frozen for live Python refactoring,
-but the freeze is now enforced with `config/root_python_allowlist.txt` instead
-of a stale magic count. `scripts/project_structure_guard.py` fails when a new
-root Python module appears without review.
+but the freeze is now enforced with
+`config/root_python_runtime_contracts.txt` and
+`config/root_python_compatibility_wrappers.txt` instead of a stale magic count.
+`scripts/project_structure_guard.py` fails when a new root Python module
+appears without review.
 
 Root-level research PDFs were moved back under `docs/research/papers/`, which is
 ignored by Git. Durable paper takeaways stay in `docs/research/README.md`.
@@ -32,7 +52,11 @@ work.
 
 ## FREEZE NOTICE
 
-Root directory refactoring is frozen as of 2026-04-30 after the frontend purge. Priority is now Trading Readiness and Operator Console. No further files should be moved from the root without explicit architect approval and a live smoke run.
+Root **Python/runtime** refactoring is frozen as of 2026-04-30 after the
+frontend purge. Priority is still Trading Readiness and Operator Console.
+Docs-only root cleanup may continue when it preserves compatibility and passes
+the structural/smoke guard set. No root Python/runtime file should be moved
+without explicit architect approval and a live smoke run.
 
 ## Canonical Rule
 
@@ -42,39 +66,52 @@ Do not hardcode local absolute paths in code or documentation. All internal path
 
 ## Current Inventory
 
-- Root Python files: **79**
+- Root Python files: **80**
+- Root `project_*.py` files: **57**
 - Non-allowlisted root Python files: **0**
-- Total tracked Python files: **593**
-- Current deployment smoke suite: **54 passed**
-- Current full pytest suite: **1252 passed, 4 skipped**
+- Total tracked Python files: **1614**
+- Current structural quality gate: **`scripts/project_quality_gate.sh quick` passed**
+- Current deploy smoke gate: **`scripts/polymeteo_deploy_smoke.sh` passed**
 - Import graph audit: **0 root-domain strongly connected cycles detected**
 
 Package counts:
 
 | Area | Python files | Current role |
 | --- | ---: | --- |
-| `forecast/` | 39 | Forecast math, derived forecast signals, airport/TAF helpers, narrative helpers. |
-| `evidence/` | 22 | Source QC, source backtests, LLBG evidence packs, readiness/evidence helpers. |
-| `market/` | 9 | Polymarket client/helpers, repricing, market evidence utilities. |
-| `gates/` | 4 | Shadow/action/runtime gate helpers. |
+| `forecast/` | 42 | Forecast math, derived forecast signals, airport/TAF helpers, narrative helpers. |
+| `evidence/` | 35 | Source QC, source backtests, truth/consensus helpers, readiness/evidence surfaces. |
+| `market/` | 10 | Polymarket client/helpers, repricing, market evidence utilities. |
+| `gates/` | 10 | Shadow/action/runtime gate helpers. |
 | `db/` | 4 | Station/static provider mappings. |
-| `monitoring/` | 2 | Alignment/data continuity monitoring helpers. |
-| `trading/` | 4 | Shadow decision interface/readiness layer. |
+| `monitoring/` | 3 | Alignment/data continuity monitoring helpers and operator console support. |
+| `trading/` | 12 | Auto-bot, live readiness/execution, paper executor, and trade helper surfaces. |
 | `analysis/` | 29 | Report-only audit helpers and static workspace analysis scripts. |
 | `scripts/` | 180 | Explicit operator/audit/build scripts. |
 | `tests/` | 217 | Unit and regression tests. |
 
-## Live-Critical Root Entrypoints
+## Remaining Root Runtime Contracts
 
-These files stay in root unless a separate migration task proves safety with a dependency map, compatibility shim, targeted tests, full tests, and a live smoke run:
+After the current Phase 3 migration batches, the explicit root runtime-contract
+manifest is down to three files:
 
 - `polymeteo_unified.py`: primary Telegram/weather runtime and orchestration.
-- `night_runner.py`: nightly/autopilot orchestration.
 - `project_config.py`: runtime configuration boundary.
 - `project_paths.py`: canonical path routing boundary.
-- `project_runtime.py`: shared runtime/network/Telegram helpers.
-- `bot_minute_runtime.py`, `bot_runtime_helpers.py`, `bot_route_maps.py`: runtime snapshot/support surface.
-- `monitor_ltac.py`, `monitor_llbg.py`, `monitor_ltfm.py`, `multi_monitor.py`: legacy/operator monitor entrypoints.
+
+Everything else in the root Python surface is now either a compatibility
+wrapper or a deliberately frozen support/import boundary.
+
+## Root-Stable Compatibility Surfaces
+
+These root paths still stay stable for operators/importers, but their canonical
+implementations already live elsewhere:
+
+- `night_runner.py`: legacy/manual nightly orchestration compatibility wrapper;
+  canonical implementation lives under `legacy/night_runner.py`.
+- `project_runtime.py`: shared runtime/network/Telegram compatibility alias;
+  canonical implementation lives under `core/project_runtime.py`.
+- `bot_minute_runtime.py`, `bot_runtime_helpers.py`, `bot_route_maps.py`: runtime snapshot/support compatibility aliases.
+- `monitor_ltac.py`, `monitor_llbg.py`, `monitor_ltfm.py`, `multi_monitor.py`: legacy/operator monitor compatibility wrappers whose implementations live under `legacy/`.
 
 Runtime-facing support that is not necessarily an entrypoint but should remain root-stable for now:
 
@@ -84,6 +121,157 @@ Runtime-facing support that is not necessarily an entrypoint but should remain r
 - `project_temperature_truth.py`
 - `project_trade_feed.py`
 - `project_trading.py`
+- `ltac_provider.py`, `ltac_status.py`, `ltac_canonical_surface.py`
+
+Current evidence behind that freeze:
+
+- `polymeteo_unified.py` still imports `bot_route_maps.py`,
+  `bot_runtime_helpers.py`, `bot_minute_runtime.py`, `card_renderers.py`,
+  `city_reply_payload.py`, `ltac_provider.py`, and `text_formatters.py`;
+- `project_trade_feed.py` still imports `runtime_preview_gate.py`;
+- `card_renderers.py` still imports `telegram_weather_card.py`,
+  `city_reply_payload.py`, and `text_formatters.py`;
+- the city reply and LTAC support clusters still have direct test and
+  helper-chain consumers, even when their old root paths are now only
+  compatibility aliases.
+
+That means the current remaining root support surface is a dependency problem,
+not a simple placement problem.
+
+Update after the current Phase 3 batch:
+
+- `runtime_preview_gate.py`
+- `project_trade_feed.py`
+- `project_trading.py`
+
+now keep the old root paths only as compatibility module aliases, with their
+implementations relocated under `gates/` and `trading/`.
+
+- `project_operator_dashboard.py`
+
+now keeps the old root path only as a compatibility module alias, with the
+implementation relocated under `analysis/`.
+
+- `project_operator_console_product.py`
+- `project_trading_console.py`
+
+now keep the old root paths only as compatibility module aliases, with the
+implementations relocated under `analysis/`.
+
+- `project_product_control_layer.py`
+
+now keeps the old root path only as a compatibility module alias, with the
+implementation relocated under `analysis/`.
+
+- `project_operator_report.py`
+
+now keeps the old root path only as a compatibility module alias, with the
+implementation relocated under `analysis/`.
+
+- `project_settlement_intelligence.py`
+
+now keeps the old root path only as a compatibility module alias, with the
+implementation relocated under `analysis/`.
+
+- `project_shadow_challenger.py`
+- `project_signal_quality.py`
+
+now keep the old root paths only as compatibility module aliases, with their
+implementations relocated under `analysis/`.
+
+- `project_cloud_timing.py`
+
+now keeps the old root path only as a compatibility module alias, with the
+implementation relocated under `analysis/`.
+
+- `project_backtest_operations.py`
+
+now keeps the old root path only as a compatibility module alias, with the
+implementation relocated under `analysis/`.
+
+- `project_nightly_decision.py`
+
+now keeps the old root path only as a compatibility module alias, with the
+implementation relocated under `analysis/`.
+
+- `project_shadow_watch_scoreboard.py`
+
+now keeps the old root path only as a compatibility module alias, with the
+implementation relocated under `monitoring/`.
+
+- `bot_route_maps.py`
+- `bot_runtime_helpers.py`
+- `bot_minute_runtime.py`
+- `telegram_weather_card.py`
+- `text_formatters.py`
+- `card_renderers.py`
+
+now keep the old root paths only as compatibility module aliases, with their
+implementations relocated under `core/`.
+
+The next controlled split candidate is now documented in
+`docs/architecture/telegram_weather_card_owner_map.md`: the large card surface
+should be split only behind the existing facade, starting from the lowest-risk
+internal zones rather than by renaming the public module.
+
+Current progress on that split:
+
+- schema/fixtures contract moved to `core/telegram_card_contract.py`
+- pure formatting/primitive helper zone moved to
+  `core/telegram_card_primitives.py`
+- low-risk scenario primitive helpers moved to
+  `core/telegram_card_scenario_primitives.py`
+- canonical scenario builder and confidence-calibration graph moved to
+  `core/telegram_card_scenario.py`
+- standard-card reasoning and hint visibility helpers moved to
+  `core/telegram_card_standard_hints.py`
+- standard-card field-builders moved to
+  `core/telegram_card_standard_fields.py`
+- market-reference / truth-note assembly helpers moved to
+  `core/telegram_card_standard_assembly.py`
+- standard text-render assembly helpers moved to
+  `core/telegram_card_standard_render.py`
+- quant/meaning/bucket-memory helpers moved to
+  `core/telegram_card_quant_primitives.py`
+- compact quant support helpers moved to
+  `core/telegram_card_quant_support.py`
+- `core/telegram_weather_card.py` remains the facade used by the old root alias
+  and current runtime/test consumers
+- preview-gate reporting/rendering helpers moved to
+  `gates/runtime_preview_gate_reports.py`, while
+  `gates/project_runtime_preview_gate.py` remains the gate facade
+- preview-gate history/rollup/timeline state helpers moved to
+  `gates/runtime_preview_gate_history.py`, while
+  `gates/project_runtime_preview_gate.py` remains the gate facade
+- preview-gate policy-row shaping and classification helpers moved to
+  `gates/runtime_preview_gate_policy.py`, while
+  `gates/project_runtime_preview_gate.py` remains the gate facade
+
+- `city_reply_context.py`
+- `city_reply_payload.py`
+- `city_reply_semantic_adapter.py`
+- `city_reply_presenter.py`
+- `city_reply_detailed_presenter.py`
+
+now keep the old root paths only as compatibility module aliases, with their
+implementations relocated under `core/`.
+
+- city reply presenter narrative/text helper zone moved to
+  `core/city_reply_presenter_primitives.py`, while
+  `core/city_reply_presenter.py` remains the presentation facade used by the
+  old root alias and current tests
+- city reply presenter risk/conflict helper zone moved to
+  `core/city_reply_risk_primitives.py`, while
+  `core/city_reply_presenter.py` remains the presentation facade and now sits
+  below the large-module review threshold
+- minute runtime source-health derivation helpers moved to
+  `core/minute_runtime_source_health.py`, while
+  `core/bot_minute_runtime.py` remains the runtime facade used by the old root
+  alias and current tests
+- minute runtime watchdog incident/state helpers moved to
+  `core/minute_runtime_watchdog.py`, while
+  `core/bot_minute_runtime.py` remains the runtime facade used by the old root
+  alias and current tests
 
 ## Current Domain Boundaries
 
@@ -112,7 +300,9 @@ Contains market client and market-evidence helpers. This is not live execution r
 
 ### `gates/`
 
-Contains safety/shadow gate helpers. `runtime_preview_gate.py` remains root-stable for now.
+Contains safety/shadow gate helpers. `runtime_preview_gate.py` now keeps the
+old root path only as a compatibility module alias, with the implementation
+living under `gates/project_runtime_preview_gate.py`.
 
 ### `db/`
 
@@ -121,6 +311,39 @@ Contains station and nearby station mappings. Some modules intentionally still d
 ### `monitoring/` and `trading/`
 
 Contain shadow-mode observability and decision-preparation layers. These do not enable live trading execution.
+
+Update after the current Phase 3 batch:
+
+- `project_trade_feed.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `trading/project_trade_feed.py`
+- `project_hot_market_alerts.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `trading/project_hot_market_alerts.py`
+- `project_micro_live_entries.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `trading/project_micro_live_entries.py`
+- `project_trade_tickets.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `trading/project_trade_tickets.py`
+- `project_auto_paper_executor.py` now keeps the old root path only as a
+  compatibility module alias, with the implementation under
+  `trading/project_auto_paper_executor.py`
+- `project_auto_trading_bot.py` now keeps the old root path only as a
+  compatibility module alias, with the implementation under
+  `trading/project_auto_trading_bot.py`
+- `project_polymarket_live_executor.py` now keeps the old root path only as a
+  compatibility module alias, with the implementation under
+  `trading/project_polymarket_live_executor.py`
+- `project_trading.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `trading/project_trading.py`
+- `project_wu_history_confirm.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `sources/project_wu_history_confirm.py`
+- `project_temperature_truth.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `evidence/project_temperature_truth.py`
+- `project_runtime.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `core/project_runtime.py`
+- `project_thermal_core.py` now keeps the old root path only as a compatibility
+  module alias, with the implementation under `core/project_thermal_core.py`
+- `project_manual_trading_operator_console.py` now keeps the old root path only as a
+  compatibility module alias, with the implementation under
+  `monitoring/project_manual_trading_operator_console.py`
 
 ### `analysis/`
 
@@ -174,7 +397,6 @@ These files are live/runtime critical, filename-contract critical, Telegram/card
 
 - `backtest.py`
 - `edge_finder.py`
-- `night_runner.py`
 - `polymeteo_unified.py`
 - `project_config.py`
 - `project_paths.py`
@@ -190,6 +412,8 @@ These files are live/runtime critical, filename-contract critical, Telegram/card
 - `city_reply_payload.py`
 - `city_reply_presenter.py`
 - `city_reply_semantic_adapter.py`
+- `card_renderers.py`
+- `text_formatters.py`
 - `ltac_canonical_surface.py`
 - `ltac_provider.py`
 - `ltac_status.py`
@@ -207,29 +431,46 @@ These files are live/runtime critical, filename-contract critical, Telegram/card
 - `project_operator_dashboard.py`
 - `project_product_control_layer.py`
 - `project_active_trading_watchlist.py`
+  wrapper -> `analysis/project_active_trading_watchlist.py`
 - `project_parallel_consensus.py`
+  wrapper -> `evidence/project_parallel_consensus.py`
 - `project_shadow_challenger.py`
 - `project_shadow_watch_scoreboard.py`
 - `project_signal_quality.py`
 - `project_temperature_truth.py`
 - `project_resolution_guard.py`
+  wrapper -> `gates/project_resolution_guard.py`
 - `project_wu_history_confirm.py`
 - `project_source_reliability.py`
+  wrapper -> `evidence/project_source_reliability.py`
 - `project_source_verification.py`
+  wrapper -> `evidence/project_source_verification.py`
 - `project_station_consensus.py`
+  wrapper -> `evidence/project_station_consensus.py`
 - `project_system_source_reliability_hardening.py`
+  wrapper -> `analysis/project_system_source_reliability_hardening.py`
 - `project_backtest_verification.py`
+  wrapper -> `evidence/project_backtest_verification.py`
+- `project_dry_run_recorder.py`
+  wrapper -> `monitoring/project_dry_run_recorder.py`
 - `project_evidence_reports.py`
+  wrapper -> `evidence/project_evidence_reports.py`
 - `project_post_analysis.py`
+  wrapper -> `analysis/project_post_analysis.py`
 - `project_performance.py`
+  wrapper -> `analysis/project_performance.py`
 - `project_moscow_live_archive.py`
 - `project_settlement_intelligence.py`
 - `project_explanations.py`
+  wrapper -> `core/project_explanations.py`
 - `project_fix_next_cities.py`
 - `project_monitoring.py`
+  wrapper -> `monitoring/project_monitoring.py`
 - `project_nightly_decision.py`
 - `project_nightly_system_audit.py`
+  wrapper -> `analysis/project_nightly_system_audit.py`
 - `project_support_layer_rollout.py`
+  wrapper -> `gates/project_support_layer_rollout.py`
 - `project_paris_tmin_telegram.py`
 
 ### DEFERRED
@@ -252,7 +493,27 @@ These files may be future refactor candidates, but moving them now is intentiona
 
 ## Refactor Scope Closed
 
-The cleanup phase is closed. Future work should pivot to Trading Readiness and Operator Console. Root movement is no longer an active backlog item.
+The broad root-Python cleanup phase is closed. Future work should pivot to
+Trading Readiness and Operator Console, with only narrow compatibility-preserving
+Phase 3 cleanup remaining for root docs/contracts and later dependency-aware
+support-module review.
+
+One safe exception already completed in this lane: the legacy monitor scripts
+were moved under `legacy/` behind root compatibility wrappers, preserving old
+entry/import paths while shrinking the root implementation surface.
+
+That legacy lane now also includes one internal cleanup step:
+`legacy/monitor_llbg_dashboard.py` owns the extracted LLBG dashboard/rendering
+slice while `legacy/monitor_llbg.py` stays below the package review threshold.
+
+Second safe exception completed in the same pattern: `backtest.py` and
+`edge_finder.py` now keep the old root paths only as compatibility wrappers,
+with their implementations moved under `legacy/`.
+
+Third safe exception completed in the same pattern: the LTAC support trio
+(`ltac_status.py`, `ltac_provider.py`, `ltac_canonical_surface.py`) now keeps
+the old root paths only as compatibility module aliases, with implementations
+moved under `core/`.
 
 ## Guard Commands
 

@@ -119,3 +119,33 @@ def test_exit_code_can_fail_on_review_rows() -> None:
     assert plan.exit_code_for(dirty_payload, fail_on_review_rows=False) == 0
     assert plan.exit_code_for(clean_payload, fail_on_review_rows=True) == 0
     assert plan.exit_code_for(dirty_payload, fail_on_review_rows=True) == 1
+
+
+def test_documented_large_module_exception_does_not_create_review_row(tmp_path: Path) -> None:
+    write(tmp_path / "config" / "package_module_review_exceptions.json", """{
+  "schema_version": 1,
+  "exceptions": [
+    {
+      "path": "trading/big_bot.py",
+      "review_state": "accepted_keep",
+      "owner": "trading-runtime",
+      "reason": "documented keep",
+      "evidence": ["tests/test_big_bot.py"]
+    }
+  ]
+}
+""")
+    write(tmp_path / "trading" / "big_bot.py", "\n".join("x = 1" for _ in range(1700)))
+    write(tmp_path / "consumer.py", "import trading.big_bot\n")
+
+    payload = plan.build_review_plan(
+        tmp_path,
+        tracked_files=[
+            "trading/big_bot.py",
+            "consumer.py",
+            "config/package_module_review_exceptions.json",
+        ],
+    )
+
+    assert payload["summary"]["review_rows"] == 0
+    assert payload["rows"] == []

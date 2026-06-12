@@ -22,11 +22,15 @@ REPORT_DIR = ROOT / "reports/analysis"
 REPORT_MD = REPORT_DIR / "project_structure_guard.md"
 REPORT_CSV = REPORT_DIR / "project_structure_guard.csv"
 REPORT_JSON = REPORT_DIR / "project_structure_guard.json"
-ROOT_PY_ALLOWLIST = ROOT / "config/root_python_allowlist.txt"
+ROOT_PY_RUNTIME_CONTRACTS = ROOT / "config/root_python_runtime_contracts.txt"
+ROOT_PY_COMPATIBILITY_WRAPPERS = ROOT / "config/root_python_compatibility_wrappers.txt"
 
-# Refactoring of the root directory is frozen around the allowlisted legacy
-# runtime surface. New root Python files must be explicitly reviewed and added
-# to config/root_python_allowlist.txt, or moved into a domain package.
+# Refactoring of the root directory is frozen around two explicit root Python
+# classes:
+# - runtime contracts that still genuinely live at root
+# - compatibility wrappers whose canonical implementation moved elsewhere
+# New root Python files must be explicitly reviewed into one of those manifests,
+# or moved into a domain package.
 
 TRACKED_JUNK_SUFFIXES = {".pyc", ".pyo", ".rtf", ".jpg", ".jpeg", ".png"}
 TRACKED_JUNK_NAMES = {
@@ -48,6 +52,21 @@ GENERATED_DIRS = {
     "trader",
     "models/checkpoints",
     "local_artifacts",
+}
+ROOT_IGNORED_RUNTIME_STATE = {
+    "day_state.json",
+    "day_state_floor.json",
+    "forecast_history.json",
+    "nearby_stations_result.json",
+}
+ROOT_IGNORED_OPERATOR_LOG_PREFIXES = (
+    "screenlog.",
+)
+ROOT_IGNORED_OPERATOR_LOG_NAMES = {
+    "bot_restart.log",
+}
+ROOT_IGNORED_SCRATCH_NAMES = {
+    "20",
 }
 
 
@@ -79,16 +98,28 @@ def _git_ignored() -> list[str]:
     return ignored
 
 
-def _root_python_allowlist() -> set[str]:
-    if not ROOT_PY_ALLOWLIST.exists():
+def _root_python_manifest(path: Path) -> set[str]:
+    if not path.exists():
         return set()
     entries: set[str] = set()
-    for raw_line in ROOT_PY_ALLOWLIST.read_text(encoding="utf-8").splitlines():
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         entries.add(line)
     return entries
+
+
+def _root_python_runtime_contracts() -> set[str]:
+    return _root_python_manifest(ROOT_PY_RUNTIME_CONTRACTS)
+
+
+def _root_python_compatibility_wrappers() -> set[str]:
+    return _root_python_manifest(ROOT_PY_COMPATIBILITY_WRAPPERS)
+
+
+def _root_python_allowlist() -> set[str]:
+    return _root_python_runtime_contracts() | _root_python_compatibility_wrappers()
 
 
 def _top_dir(path: str) -> str:
@@ -135,6 +166,21 @@ def is_tracked_junk(path: str) -> bool:
 
 def row_exists(row: FileRow) -> bool:
     return (ROOT / row.path).exists()
+
+
+def classify_ignored_root_artifact(path: str) -> tuple[str, str]:
+    name = Path(path).name
+    if name == ".env" or name.startswith(".env."):
+        return "local_secret_config", "local untracked environment/config secret"
+    if name in ROOT_IGNORED_RUNTIME_STATE:
+        return "generated_runtime_state", "legacy/generated runtime state fallback"
+    if name in ROOT_IGNORED_OPERATOR_LOG_NAMES or any(
+        name.startswith(prefix) for prefix in ROOT_IGNORED_OPERATOR_LOG_PREFIXES
+    ):
+        return "local_operator_log", "local operator log or detached terminal capture"
+    if name in ROOT_IGNORED_SCRATCH_NAMES or Path(path).suffix.lower() == ".rtf":
+        return "local_scratch_reference", "local scratch/reference artifact"
+    return "ignored_other", "ignored local/generated artifact"
 
 
 def build_rows() -> tuple[list[FileRow], list[str]]:
@@ -185,10 +231,22 @@ def build_summary(rows: list[FileRow], *, generated_at_utc: str | None = None) -
     tracked_junk = [row for row in tracked_rows if is_tracked_junk(row.path)]
     root_python = [row for row in root_tracked if row.path.endswith(".py")]
     root_python_paths = sorted(row.path for row in root_python)
-    allowlist = _root_python_allowlist()
+    runtime_contracts = _root_python_runtime_contracts()
+    compatibility_wrappers = _root_python_compatibility_wrappers()
+    allowlist = runtime_contracts | compatibility_wrappers
     unexpected_root_python = [path for path in root_python_paths if path not in allowlist]
+    missing_runtime_contract_entries = sorted(path for path in runtime_contracts if not (ROOT / path).exists())
+    missing_compatibility_wrapper_entries = sorted(
+        path for path in compatibility_wrappers if not (ROOT / path).exists()
+    )
     missing_allowlist_entries = sorted(path for path in allowlist if not (ROOT / path).exists())
     layer_counts = Counter(row.layer for row in tracked_rows)
+    ignored_root_rows = [row for row in ignored_rows if row.root_level]
+    ignored_root_file_rows = [row for row in ignored_root_rows if (ROOT / row.path).is_file()]
+    ignored_root_dir_rows = [row for row in ignored_root_rows if (ROOT / row.path).is_dir()]
+    ignored_root_class_counts = Counter(
+        classify_ignored_root_artifact(row.path)[0] for row in ignored_root_file_rows
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -197,16 +255,34 @@ def build_summary(rows: list[FileRow], *, generated_at_utc: str | None = None) -
         "ignored_entries": len(ignored_rows),
         "root_level_tracked_files": len(root_tracked),
         "root_python_files": len(root_python),
+        "root_python_runtime_contract_entries": len(runtime_contracts),
+        "root_python_compatibility_wrapper_entries": len(compatibility_wrappers),
         "root_python_allowlist_entries": len(allowlist),
         "unexpected_root_python": unexpected_root_python,
+        "missing_runtime_contract_entries": missing_runtime_contract_entries,
+        "missing_compatibility_wrapper_entries": missing_compatibility_wrapper_entries,
         "missing_allowlist_entries": missing_allowlist_entries,
         "tracked_junk": [row.path for row in tracked_junk],
         "by_tracked_layer": dict(sorted(layer_counts.items())),
+        "ignored_root_artifacts": [
+            {
+                "path": row.path,
+                "classification": classify_ignored_root_artifact(row.path)[0],
+                "note": classify_ignored_root_artifact(row.path)[1],
+            }
+            for row in sorted(ignored_root_file_rows, key=lambda row: row.path)
+        ],
+        "ignored_root_artifacts_by_class": dict(sorted(ignored_root_class_counts.items())),
+        "ignored_root_directories": sorted(row.path for row in ignored_root_dir_rows),
         "pass": not tracked_junk and not unexpected_root_python,
         "next_action": (
             "remove tracked junk candidates from git or classify unexpected root python"
             if tracked_junk or unexpected_root_python
-            else "root structure guard passes; keep new root python reviewed through config/root_python_allowlist.txt"
+            else (
+                "root structure guard passes; keep new root python reviewed through "
+                "config/root_python_runtime_contracts.txt or "
+                "config/root_python_compatibility_wrappers.txt"
+            )
         ),
     }
 
@@ -229,11 +305,22 @@ def write_reports(rows: list[FileRow]) -> None:
     tracked_junk = [row for row in tracked_rows if is_tracked_junk(row.path)]
     root_python = [row for row in root_tracked if row.path.endswith(".py")]
     root_python_paths = sorted(row.path for row in root_python)
-    allowlist = _root_python_allowlist()
+    runtime_contracts = _root_python_runtime_contracts()
+    compatibility_wrappers = _root_python_compatibility_wrappers()
+    allowlist = runtime_contracts | compatibility_wrappers
     unexpected_root_python = [path for path in root_python_paths if path not in allowlist]
+    missing_runtime_contract_entries = sorted(path for path in runtime_contracts if not (ROOT / path).exists())
+    missing_compatibility_wrapper_entries = sorted(
+        path for path in compatibility_wrappers if not (ROOT / path).exists()
+    )
     missing_allowlist_entries = sorted(path for path in allowlist if not (ROOT / path).exists())
     layer_counts = Counter(row.layer for row in tracked_rows)
     ignored_roots = [row for row in ignored_rows if row.root_level]
+    ignored_root_files = [row for row in ignored_roots if (ROOT / row.path).is_file()]
+    ignored_root_dirs = [row for row in ignored_roots if (ROOT / row.path).is_dir()]
+    ignored_root_classes = Counter(
+        classify_ignored_root_artifact(row.path)[0] for row in ignored_root_files
+    )
     summary = build_summary(rows)
     REPORT_JSON.write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
@@ -246,9 +333,13 @@ def write_reports(rows: list[FileRow]) -> None:
         f"- Ignored local/generated entries visible in status: `{len(ignored_rows)}`",
         f"- Root-level tracked files: `{len(root_tracked)}`",
         f"- Root-level tracked Python files: `{len(root_python)}`",
-        f"- Root Python allowlist entries: `{len(allowlist)}`",
+        f"- Root Python runtime contract entries: `{len(runtime_contracts)}`",
+        f"- Root Python compatibility wrapper entries: `{len(compatibility_wrappers)}`",
+        f"- Root Python total reviewed entries: `{len(allowlist)}`",
         f"- Unexpected root Python files: `{len(unexpected_root_python)}`",
-        f"- Missing allowlist entries: `{len(missing_allowlist_entries)}`",
+        f"- Missing runtime contract entries: `{len(missing_runtime_contract_entries)}`",
+        f"- Missing compatibility wrapper entries: `{len(missing_compatibility_wrapper_entries)}`",
+        f"- Missing total reviewed entries: `{len(missing_allowlist_entries)}`",
         f"- Tracked junk candidates: `{len(tracked_junk)}`",
         "",
         "## Verdict",
@@ -263,10 +354,22 @@ def write_reports(rows: list[FileRow]) -> None:
     if unexpected_root_python:
         lines.append("- ACTION NEEDED: new root Python modules are not allowlisted.")
     else:
-        lines.append("- PASS: all root Python modules are reviewed in the allowlist.")
+        lines.append("- PASS: all root Python modules are reviewed in the root policy manifests.")
 
     if missing_allowlist_entries:
-        lines.append("- WATCH: allowlist contains entries that no longer exist; clean it after the next migration batch.")
+        lines.append("- WATCH: root policy manifests contain entries that no longer exist; clean them after the next migration batch.")
+
+    lines.extend(["", "## Root Python Policy Manifests", ""])
+    lines.append(f"- Runtime contracts manifest: `config/{ROOT_PY_RUNTIME_CONTRACTS.name}`")
+    lines.append(f"- Compatibility wrappers manifest: `config/{ROOT_PY_COMPATIBILITY_WRAPPERS.name}`")
+
+    lines.extend(["", "## Root Runtime Contracts", ""])
+    for path in sorted(runtime_contracts):
+        lines.append(f"- `{path}`")
+
+    lines.extend(["", "## Root Compatibility Wrappers", ""])
+    for path in sorted(compatibility_wrappers):
+        lines.append(f"- `{path}`")
 
     lines.extend(["", "## Tracked Layers", ""])
     for layer, count in sorted(layer_counts.items()):
@@ -283,7 +386,21 @@ def write_reports(rows: list[FileRow]) -> None:
     else:
         lines.append("- None.")
 
-    lines.extend(["", "## Missing Allowlist Entries", ""])
+    lines.extend(["", "## Missing Runtime Contract Entries", ""])
+    if missing_runtime_contract_entries:
+        for path in missing_runtime_contract_entries:
+            lines.append(f"- `{path}`")
+    else:
+        lines.append("- None.")
+
+    lines.extend(["", "## Missing Compatibility Wrapper Entries", ""])
+    if missing_compatibility_wrapper_entries:
+        for path in missing_compatibility_wrapper_entries:
+            lines.append(f"- `{path}`")
+    else:
+        lines.append("- None.")
+
+    lines.extend(["", "## Missing Total Reviewed Entries", ""])
     if missing_allowlist_entries:
         for path in missing_allowlist_entries:
             lines.append(f"- `{path}`")
@@ -291,9 +408,20 @@ def write_reports(rows: list[FileRow]) -> None:
         lines.append("- None.")
 
     lines.extend(["", "## Ignored Root-Level Local Artifacts", ""])
-    if ignored_roots:
-        for row in ignored_roots[:80]:
-            lines.append(f"- `{row.path}`")
+    if ignored_root_files:
+        for name, count in sorted(ignored_root_classes.items()):
+            lines.append(f"- `{name}`: `{count}`")
+        lines.append("")
+        for row in ignored_root_files[:80]:
+            classification, note = classify_ignored_root_artifact(row.path)
+            lines.append(f"- `{row.path}` — `{classification}` ({note})")
+    else:
+        lines.append("- None visible.")
+
+    lines.extend(["", "## Ignored Root-Level Directories", ""])
+    if ignored_root_dirs:
+        for row in ignored_root_dirs[:80]:
+            lines.append(f"- `{row.path}/`")
     else:
         lines.append("- None visible.")
 
@@ -332,14 +460,24 @@ def main() -> int:
         for row in rows
         if row.tracked and row.root_level and row.path.endswith(".py") and row_exists(row)
     )
-    allowlist = _root_python_allowlist()
+    runtime_contracts = _root_python_runtime_contracts()
+    compatibility_wrappers = _root_python_compatibility_wrappers()
+    allowlist = runtime_contracts | compatibility_wrappers
     unexpected_root_python = [path for path in root_python if path not in allowlist]
+    missing_runtime_contract_entries = sorted(path for path in runtime_contracts if not (ROOT / path).exists())
+    missing_compatibility_wrapper_entries = sorted(
+        path for path in compatibility_wrappers if not (ROOT / path).exists()
+    )
     missing_allowlist_entries = sorted(path for path in allowlist if not (ROOT / path).exists())
     print(f"tracked_files={sum(1 for row in rows if row.tracked)}")
     print(f"ignored_entries={sum(1 for row in rows if not row.tracked)}")
     print(f"tracked_junk={len(tracked_junk)}")
     print(f"root_python_files={len(root_python)}")
+    print(f"root_python_runtime_contract_entries={len(runtime_contracts)}")
+    print(f"root_python_compatibility_wrapper_entries={len(compatibility_wrappers)}")
     print(f"unexpected_root_python={len(unexpected_root_python)}")
+    print(f"missing_runtime_contract_entries={len(missing_runtime_contract_entries)}")
+    print(f"missing_compatibility_wrapper_entries={len(missing_compatibility_wrapper_entries)}")
     print(f"missing_allowlist_entries={len(missing_allowlist_entries)}")
     print(f"report={REPORT_MD}")
     print(f"csv={REPORT_CSV}")

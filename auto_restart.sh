@@ -2,5 +2,4 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-exec "$SCRIPT_DIR/bot_supervisor.sh"
+exec bash "$SCRIPT_DIR/scripts/bin/auto_restart.sh" "$@"

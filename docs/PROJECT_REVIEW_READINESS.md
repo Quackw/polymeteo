@@ -43,7 +43,9 @@ The gate checks:
 - Python caches are not tracked.
 - `git diff --check` is clean.
 - all tracked Python files compile.
-- root-level Python files are covered by `config/root_python_allowlist.txt`.
+- root-level Python files are covered by
+  `config/root_python_runtime_contracts.txt` and
+  `config/root_python_compatibility_wrappers.txt`.
 - deployment smoke tests pass.
 - optional full pytest passes in `full` mode.
 
@@ -57,8 +59,9 @@ Last local verification on 2026-05-12:
 
 The root still contains legacy direct-import modules. That is not ideal, but it
 is intentional for runtime safety. New root Python files are blocked by the
-structure guard unless they are explicitly reviewed and added to
-`config/root_python_allowlist.txt`.
+structure guard unless they are explicitly reviewed into either
+`config/root_python_runtime_contracts.txt` or
+`config/root_python_compatibility_wrappers.txt`.
 
 Future cleanup should move one domain at a time, with compatibility shims and
 targeted tests. Do not mass-move runtime modules.

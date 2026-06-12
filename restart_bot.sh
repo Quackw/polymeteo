@@ -2,7 +2,4 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
-"$SCRIPT_DIR/stop_bot.sh" || true
-sleep 2
-"$SCRIPT_DIR/run_bot.sh"
+exec bash "$SCRIPT_DIR/scripts/bin/restart_bot.sh" "$@"

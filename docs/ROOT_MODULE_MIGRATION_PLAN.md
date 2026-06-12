@@ -55,13 +55,14 @@ domain migration.
 
 As of 2026-05-12, the root freeze is enforced by:
 
-- `config/root_python_allowlist.txt`
+- `config/root_python_runtime_contracts.txt`
+- `config/root_python_compatibility_wrappers.txt`
 - `python3 scripts/project_structure_guard.py`
 - `bash scripts/project_quality_gate.sh`
 
 Any new root-level Python file should either move into a domain package or be
-added to the allowlist with a short review reason. Do not solve the guard by
-raising a numeric limit.
+added to one of those manifests with a short review reason. Do not solve the
+guard by raising a numeric limit.
 
 ## Guardrails
 

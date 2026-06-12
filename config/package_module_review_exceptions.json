@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "exceptions": [
+    {
+      "path": "trading/project_auto_trading_bot.py",
+      "review_state": "accepted_keep",
+      "owner": "trading-runtime",
+      "reason": "Public auto-bot facade kept stable during Phase 3 structural cleanup; wrapper migration is complete and broad bot/regression coverage exists.",
+      "evidence": [
+        "tests/test_auto_trading_bot.py",
+        "tests/test_auto_trading_bot_risk_controls.py",
+        "tests/test_auto_trading_bot_live_routing.py",
+        "tests/test_auto_trading_bot_notifications.py",
+        "tests/test_promotion_matrix_live_gate_audit.py",
+        "tests/test_safety_recovery_audit.py"
+      ],
+      "doc": "docs/architecture/PACKAGE_MODULE_REVIEW_EXCEPTIONS.md"
+    },
+    {
+      "path": "evidence/project_temperature_truth.py",
+      "review_state": "accepted_keep",
+      "owner": "truth-consensus",
+      "reason": "Truth-contract builder remains a stable evidence boundary; Phase 3 cleanup preserves import contract instead of forcing a split without a truth redesign.",
+      "evidence": [
+        "tests/test_temperature_truth.py",
+        "tests/test_range_hint_layer.py",
+        "tests/test_model_signal_layer.py"
+      ],
+      "doc": "docs/architecture/PACKAGE_MODULE_REVIEW_EXCEPTIONS.md"
+    },
+    {
+      "path": "evidence/project_parallel_consensus.py",
+      "review_state": "accepted_keep",
+      "owner": "truth-consensus",
+      "reason": "Parallel consensus remains a stable evidence facade with direct test coverage; no safe split is required to finish Phase 3 root-surface cleanup.",
+      "evidence": [
+        "tests/test_parallel_consensus.py"
+      ],
+      "doc": "docs/architecture/PACKAGE_MODULE_REVIEW_EXCEPTIONS.md"
+    },
+    {
+      "path": "core/project_explanations.py",
+      "review_state": "accepted_keep",
+      "owner": "runtime-narrative",
+      "reason": "Narrative/explanation assembly is intentionally kept as a public core facade after root cleanup; future decomposition is separate from Phase 3 structural goals.",
+      "evidence": [
+        "tests/test_weather_math.py",
+        "tests/test_weather_math_narrative.py"
+      ],
+      "doc": "docs/architecture/PACKAGE_MODULE_REVIEW_EXCEPTIONS.md"
+    }
+  ]
+}

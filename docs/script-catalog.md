@@ -12,6 +12,12 @@ split, relocation, or deletion.
 | Script path | Status | Owner | Safe to run? | Invoked by cron/systemd? | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `scripts/thermal_core_live_micro_runner.sh` | active_entrypoint | ops | yes, operator/server only | yes | Main VPS runner; do not relocate in Phase 1. |
+| `scripts/bin/check_health.sh` | active_runtime_helper | ops | yes | no | Canonical local/runtime health-check implementation; root `./check_health.sh` is a compatibility wrapper. |
+| `scripts/bin/run_bot.sh` | operator_control | ops | no, operator only | no | Canonical local manual launcher; root `./run_bot.sh` is a compatibility wrapper. |
+| `scripts/bin/stop_bot.sh` | operator_control | ops | no, operator only | no | Canonical local stop helper; root `./stop_bot.sh` is a compatibility wrapper. |
+| `scripts/bin/restart_bot.sh` | operator_control | ops | no, operator only | no | Canonical local restart helper; root `./restart_bot.sh` is a compatibility wrapper. |
+| `scripts/bin/bot_supervisor.sh` | legacy_manual_entrypoint | ops | no, operator only | no | Canonical local supervisor loop; root `./bot_supervisor.sh` is a compatibility wrapper. |
+| `scripts/bin/auto_restart.sh` | legacy_manual_entrypoint | ops | no, operator only | no | Canonical local auto-restart wrapper over the supervisor loop; root `./auto_restart.sh` is a compatibility wrapper. |
 | `scripts/money_weather_brain_smoke.sh` | active_entrypoint | ops/test | yes | no | Canonical weather-brain smoke. |
 | `scripts/runner_safety_smoke.sh` | active_entrypoint | ops/test | yes | no | Telegram/runner safety smoke. |
 | `scripts/repo_hygiene_audit.py` | active_audit | ops/hygiene | yes | no | Read-only global repo hygiene audit. |
@@ -21,6 +27,7 @@ split, relocation, or deletion.
 | `scripts/root_module_usage_audit.py` | active_audit | ops/hygiene | yes | no | Read-only usage/reachability audit for root `project_*.py` modules. |
 | `scripts/root_module_relocation_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run relocation planner for non-active root `project_*.py`; never moves files. |
 | `scripts/root_module_wrapper_lifecycle_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run lifecycle planner for root compatibility wrappers; never deletes wrappers. |
+| `scripts/root_doc_stub_reference_audit.py` | active_audit | ops/hygiene | yes | no | Read-only reference audit for root markdown compatibility stubs; identifies `retire_review_candidate` stubs only when no non-doc in-repo consumers remain. |
 | `scripts/docs_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only docs inventory for governance, stale-doc and documentation bloat review. |
 | `scripts/tests_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only tests inventory for governance coverage and test-suite bloat review. |
 | `scripts/reports_analysis_inventory.py` | active_audit | ops/hygiene | yes | no | Read-only reports/analysis inventory and retention classifier. |

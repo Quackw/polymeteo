@@ -1,0 +1,9 @@
+# Root Python runtime contracts.
+#
+# These files remain at repo root because they are still active runtime,
+# operator, or shared-helper surfaces. They are not just compatibility wrappers.
+# New root Python files must be reviewed and placed either here or in
+# config/root_python_compatibility_wrappers.txt.
+polymeteo_unified.py
+project_config.py
+project_paths.py

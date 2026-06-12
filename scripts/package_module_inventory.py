@@ -26,6 +26,7 @@ REPORT_DIR = ROOT / "reports" / "analysis"
 OUTPUT_JSON = REPORT_DIR / "package_module_inventory.json"
 OUTPUT_CSV = REPORT_DIR / "package_module_inventory.csv"
 OUTPUT_MD = REPORT_DIR / "package_module_inventory.md"
+REVIEW_EXCEPTIONS_JSON = ROOT / "config" / "package_module_review_exceptions.json"
 
 PACKAGE_LAYERS = {
     "core": "active_core",
@@ -40,6 +41,7 @@ PACKAGE_LAYERS = {
 PACKAGE_ROOTS = tuple(PACKAGE_LAYERS)
 LARGE_MODULE_LINES = 800
 HUGE_MODULE_LINES = 1500
+DOCUMENTED_EXCEPTION_ACTION = "keep_documented_large_module"
 
 
 @dataclass(frozen=True)
@@ -182,6 +184,29 @@ def architecture_metadata(path: Path) -> tuple[str, str]:
     return tag, role
 
 
+def load_review_exceptions(root: Path = ROOT) -> dict[str, Mapping[str, object]]:
+    path = root / "config" / REVIEW_EXCEPTIONS_JSON.name
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    rows = payload.get("exceptions") if isinstance(payload, Mapping) else None
+    if not isinstance(rows, list):
+        return {}
+    exceptions: dict[str, Mapping[str, object]] = {}
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        review_state = str(row.get("review_state") or "").strip()
+        path_value = str(row.get("path") or "").strip()
+        if review_state != "accepted_keep" or not path_value:
+            continue
+        exceptions[path_value] = row
+    return exceptions
+
+
 def risk_flags_for(
     *,
     path: str,
@@ -241,6 +266,27 @@ def recommended_action_for(flags: Sequence[str], layer: str) -> str:
     return "keep_with_wrapper_context"
 
 
+def apply_review_exception(
+    *,
+    path: str,
+    flags: Sequence[str],
+    layer: str,
+    recommended_action: str,
+    review_exceptions: Mapping[str, Mapping[str, object]],
+) -> tuple[list[str], str]:
+    exception = review_exceptions.get(path)
+    if not exception:
+        return list(flags), recommended_action
+    if recommended_action not in {"review_for_split_or_catalog_owner", "review_large_module"}:
+        return list(flags), recommended_action
+    if not layer.startswith("active"):
+        return list(flags), recommended_action
+    updated_flags = list(flags)
+    if "documented_review_exception" not in updated_flags:
+        updated_flags.append("documented_review_exception")
+    return updated_flags, DOCUMENTED_EXCEPTION_ACTION
+
+
 def build_inventory(
     root: Path = ROOT,
     *,
@@ -250,6 +296,7 @@ def build_inventory(
     module_paths = tracked_package_modules(root, tracked_files=tracked)
     reference_map = import_reference_map(root, tracked)
     path_refs = path_reference_map(root, tracked, module_paths)
+    review_exceptions = load_review_exceptions(root)
     rows: list[PackageModuleRow] = []
     for path in module_paths:
         package = path.split("/", 1)[0]
@@ -266,6 +313,14 @@ def build_inventory(
             import_reference_count=len(direct_importers),
             path_reference_count=len(direct_path_referrers),
             arch_tag=arch_tag,
+        )
+        recommended_action = recommended_action_for(flags, layer)
+        flags, recommended_action = apply_review_exception(
+            path=path,
+            flags=flags,
+            layer=layer,
+            recommended_action=recommended_action,
+            review_exceptions=review_exceptions,
         )
         rows.append(
             PackageModuleRow(
@@ -286,7 +341,7 @@ def build_inventory(
                 path_reference_count=len(direct_path_referrers),
                 direct_path_referrers=", ".join(direct_path_referrers[:20]),
                 risk_flags=", ".join(flags),
-                recommended_action=recommended_action_for(flags, layer),
+                recommended_action=recommended_action,
             )
         )
 
@@ -306,6 +361,7 @@ def build_inventory(
             "by_layer": dict(sorted(by_layer.items())),
             "by_recommended_action": dict(sorted(by_action.items())),
             "by_risk_flag": dict(sorted(by_flag.items())),
+            "documented_review_exceptions": sorted(review_exceptions),
             "largest_modules": [
                 {"path": row.path, "loc": row.loc, "action": row.recommended_action}
                 for row in sorted(rows, key=lambda item: item.loc, reverse=True)[:20]

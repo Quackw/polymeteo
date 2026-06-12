@@ -119,6 +119,14 @@ Current relocation evidence is conservative: the existing relocation plan finds
 root modules. The remaining root module work is dependency migration planning,
 not a safe bulk move.
 
+Follow-up clarification from the next Phase 3 batch: those root Python surfaces
+are now governed by two explicit manifests instead of one mixed allowlist:
+
+- `config/root_python_runtime_contracts.txt`
+- `config/root_python_compatibility_wrappers.txt`
+
+That does not remove wrappers yet; it makes the remaining root policy legible.
+
 ### 3. Script Catalog Is Conservative By Design
 
 The script catalog is already useful, but `scripts/` still contains a very

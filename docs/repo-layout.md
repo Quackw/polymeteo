@@ -12,16 +12,30 @@ or active import paths.
 | `forecast/` | Weather, nowcast, TAF, probability, and model logic | Active package; normal code review only |
 | `core/` | Shared normalization, time, and lesson helpers | Active package; normal code review only |
 | `market/` | Polymarket clients, scanners, quote evidence | Active package; no broad relocation |
+| `evidence/` | Settlement, truth, verification, and readiness helpers | Active package; canonical home for audit/truth support moved off root |
+| `sources/` | Source-specific settlement, history, and upstream confirmation helpers | Active package; use for canonical source/truth adapters moved off root |
 | `gates/` | Runtime and threshold guardrails | Active safety layer; no relocation in Phase 1 |
 | `trading/` | Sizing/interface helpers | Active code, but not a permission to trade |
 | `scripts/weather_brain_*.py` | Active weather-brain boards and diagnostics | Keep old paths until runner/docs/tests are migrated |
 | `scripts/thermal_core_*.py` | Active thermal-core jobs and paper/live-adjacent boards | Keep old paths until runner/docs/tests are migrated |
+
+Root Python governance is intentionally split:
+
+- `config/root_python_runtime_contracts.txt`: files that still genuinely belong
+  at root for runtime/operator reasons.
+- `config/root_python_compatibility_wrappers.txt`: files that stay at root only
+  as compatibility aliases to canonical implementations under `core/`,
+  `legacy/`, `gates/`, `trading/`, or `experiments/`.
+- root shell helpers may also remain at `/` as stable operator-facing
+  compatibility entrypoints even when their canonical implementation has moved
+  under `scripts/bin/`.
 
 ## Operational Scripts
 
 | Path | Purpose | Cleanup rule |
 | --- | --- | --- |
 | `scripts/backfill/` | Scoped repair/backfill tools | Preferred home for new backfills |
+| `scripts/bin/` | Canonical operator shell entrypoints and extracted root shell logic | Prefer this over adding new operational shell logic at `/` |
 | `scripts/repair/` | One-off repair tools | Use only with explicit operator intent |
 | `scripts/research/` | Experiments and diagnostics | Must not be wired into systemd/runner without promotion |
 | `scripts/deploy/` | Deploy/service helpers | Must document target host and service |
@@ -44,6 +58,12 @@ or active import paths.
 | Path | Purpose | Cleanup rule |
 | --- | --- | --- |
 | `docs/` | Operator policy, runbooks, architecture and migration plans | Keep tracked and reviewed |
+| `docs/architecture/` | Canonical home for stable architecture/governance notes moved from root | Prefer this over adding new architecture notes at `/` |
+| `docs/archive/root-status/` | Historical root status/integration snapshots moved from root | Keep as tracked historical docs; use root stubs only for compatibility |
+| `docs/operations/` | Operational planning and monitoring docs moved from root | Use for durable non-runtime ops notes, not generated monitoring outputs |
+| `docs/product/` | Product overviews and operator-facing capability summaries moved from root | Use for stable product description docs rather than runtime instructions |
+| `docs/strategy/` | Trading/operator strategy references moved from root | Use for durable strategy manuals and market-playbook docs |
+| `docs/workspaces/` | Workspace-specific environment and worktree contracts moved from root | Use for canonical worktree/environment notes rather than ad hoc root files |
 | `tests/` | Safety and behavior tests | Keep alongside old entrypoints until migration is complete |
 | `scripts/README.md` | Active script notes | Update when stable entrypoints change |
 | `docs/ROOT_SURFACE_STATUS.md` | Root non-`project_*.py` surface inventory | Use before any root cleanup batch |
@@ -122,3 +142,7 @@ Important interpretation:
   (`day_state.json`, logs, ad hoc scratch files), but ignored local files are
   not archive/delete candidates until they are classified as generated,
   operator-owned, or obsolete.
+- that classification now comes from `scripts/project_structure_guard.py`,
+  which separates root ignored files into `generated_runtime_state`,
+  `local_operator_log`, `local_scratch_reference`, and
+  `local_secret_config`, with root ignored directories reported separately.
