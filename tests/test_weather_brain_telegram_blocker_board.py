@@ -180,3 +180,39 @@ def test_probability_overconfidence_gate_issue_blocks_telegram(tmp_path: Path) -
     assert row["row_state"] == "telegram_ready"
     assert "gate_audit:telegram_probability_overconfidence_segment" in blockers
     assert "probability segment clears repair board" in row["telegram_unblock_criterion"]
+
+
+def test_review_only_low_core_bridge_is_not_reported_as_raw_core_probability_failure(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        preflip_rows=[
+            preflip_row(
+                icao="SBGR",
+                telegram_alert_candidate=False,
+                review_alert_candidate=True,
+                strategy_core_gate="strategy_core_ready",
+                strategy_alignment={"strategy": "pre_peak_stall_upper_NO"},
+                strategy_core_blockers=[],
+                strategy_core_reasons=[
+                    "upper_no_soft_gate:runner_visible_but_brain_uncertain",
+                    "aligned_upper_no_low_core_bridge:0.054:0.242",
+                ],
+                market_comparison={
+                    "candidate_core_probability": 0.242216,
+                    "candidate_market_yes_price": 0.0545,
+                    "candidate_market_verdict": "core_probability_too_low",
+                    "candidate_recent_lift_move": 0.0325,
+                    "market_compare_status": "market_not_pricing_candidate_yet",
+                },
+                weather_trust_verdict="fragile_heating_path_weather_risk",
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    blockers = {item["blocker"] for item in row["blockers"]}
+    assert row["row_state"] == "review_only"
+    assert "review_only_low_core_bridge" in blockers
+    assert "core_probability_too_low" not in blockers
+    assert "fragile_weather_context" in blockers
+    assert "review bridge either graduates on stronger probability/weather or stays review-only" in row["telegram_unblock_criterion"]

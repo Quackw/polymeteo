@@ -90,6 +90,14 @@ def strategy_name(preflip: Mapping[str, Any]) -> str:
     return ""
 
 
+def has_low_core_bridge(preflip: Mapping[str, Any]) -> bool:
+    reasons = [str(item) for item in preflip.get("strategy_core_reasons") or []]
+    return any(
+        reason.startswith(("aligned_upper_no_low_core_bridge:", "directional_upper_no_low_core_bridge:"))
+        for reason in reasons
+    )
+
+
 def blocker_row(code: str, detail: str, next_action: str) -> dict[str, str]:
     return {"blocker": code, "detail": detail, "next_action": next_action}
 
@@ -102,6 +110,7 @@ UNBLOCK_CRITERION_BY_BLOCKER = {
     "strategy_not_money_lane": "strategy is promoted into money-lane policy",
     "core_market_not_confirming_strategy": "core_vs_market confirms strategy direction",
     "core_probability_too_low": "candidate core probability clears Telegram threshold",
+    "review_only_low_core_bridge": "review bridge either graduates on stronger probability/weather or stays review-only",
     "core_market_edge_unconfirmed": "core-market edge becomes confirmed instead of review-only",
     "fragile_weather_context": "weather trust is no longer fragile or row stays review-only",
     "missing_candidate_price": "candidate market price is present and fresh",
@@ -134,6 +143,8 @@ def telegram_blockers(preflip: Mapping[str, Any], gate: Mapping[str, Any]) -> li
     market_verdict = str(m.get("candidate_market_verdict") or "")
     market_status = str(m.get("market_compare_status") or "")
     weather_trust = str(preflip.get("weather_trust_verdict") or "")
+    review_only = bool(preflip.get("review_alert_candidate")) and not bool(preflip.get("telegram_alert_candidate"))
+    low_core_bridge = has_low_core_bridge(preflip)
     core_blockers = [str(item) for item in preflip.get("strategy_core_blockers") or []]
     gate_issues = [
         str(issue.get("issue_code"))
@@ -189,7 +200,15 @@ def telegram_blockers(preflip: Mapping[str, Any], gate: Mapping[str, Any]) -> li
                 "improve core_vs_market confirmation or keep review-only",
             )
         )
-    if market_verdict == "core_probability_too_low" or "core_probability_too_low" in core_blockers:
+    if review_only and low_core_bridge:
+        blockers.append(
+            blocker_row(
+                "review_only_low_core_bridge",
+                f"review_bridge core_probability={m.get('candidate_core_probability')} yes={yes} market_status={market_status or 'unknown'}",
+                "keep as review-only bridge until probability/weather improve; do not treat as strict TG-ready edge",
+            )
+        )
+    elif market_verdict == "core_probability_too_low" or "core_probability_too_low" in core_blockers:
         blockers.append(
             blocker_row(
                 "core_probability_too_low",
