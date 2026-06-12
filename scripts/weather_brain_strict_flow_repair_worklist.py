@@ -151,6 +151,10 @@ def strict_flow_repair_worklist(
             str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
             and str(row.get("effective_flow_blocker_class") or "")
             not in {NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET, NON_ACTIONABLE_RESEARCH_STRATEGY}
+            and not (
+                str(row.get("diagnostic_blocker_class") or "") == "source"
+                and str(row.get("source_repair_class") or "").endswith("_shadow")
+            )
         )
     ]
     by_underlying = Counter(

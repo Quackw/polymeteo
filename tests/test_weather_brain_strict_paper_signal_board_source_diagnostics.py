@@ -76,6 +76,66 @@ def test_source_advisory_shadow_is_not_reported_as_gate_relevant_conflict(tmp_pa
         item["repair_class"] == "source_diagnostic:source_gate_relevant_conflict"
         for item in payload["summary"]["strict_flow_repair_worklist"]
     )
+    assert not any(
+        item["repair_class"] == "underlying_diagnostic:source"
+        for item in payload["summary"]["strict_flow_repair_worklist"]
+    )
+
+
+def test_source_repair_required_shadow_does_not_raise_underlying_source_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="OEJN",
+                city="Jeddah",
+                paper_permission="paper_blocked_by_weather_brain",
+                paper_timing_label="late_hold",
+                diagnostic_blocker_class="source",
+                diagnostic_blocker_subclass="source_block_or_repair_required",
+                diagnostic_blocker_reason_group="source_block_or_repair_required",
+                weather_brain_gate="blocked_by_weather_brain_repair",
+                brain_verdict="brain_blocked_source",
+            )
+        ],
+        source_rows=[
+            {
+                "icao": "OEJN",
+                "conflict_class": "hard_source_conflict",
+                "brain_gate_recommendation": "source_repair_required",
+                "issues": "source_conflict",
+                "source_flags": "taf_conflict|nowcast_conflict",
+            }
+        ],
+        decision_rows=[
+            {
+                "icao": "OEJN",
+                "brain_verdict": "brain_blocked_source",
+                "source_trust": "source_repair_required",
+            }
+        ],
+        city_timing_rows=[
+            {
+                "icao": "OEJN",
+                "timing_status": "late_watch_only",
+                "recommended_action": "late_watch_only_no_tg",
+                "tg_timing_allowed": False,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_repair_class"] == "source_repair_required_shadow"
+    assert row["effective_flow_blocker_class"] == "timing"
+    assert not any(
+        item["repair_class"] == "underlying_diagnostic:source"
+        for item in payload["summary"]["strict_flow_repair_worklist"]
+    )
+    assert any(
+        item["repair_class"] == "source_diagnostic:source_repair_required_shadow"
+        and item["priority"] == "P3"
+        for item in payload["summary"]["strict_flow_repair_worklist"]
+    )
 
 
 def test_timing_allowed_source_advisory_shadow_does_not_mask_core_gate_repair(tmp_path: Path) -> None:
