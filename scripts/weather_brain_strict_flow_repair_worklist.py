@@ -12,6 +12,7 @@ from collections import Counter
 from typing import Any, Mapping
 
 from scripts.weather_brain_strict_repair_classes import (
+    NON_ACTIONABLE_RESEARCH_STRATEGY,
     NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
 )
 
@@ -113,7 +114,13 @@ def strict_flow_repair_worklist(
         row
         for row in out_rows
         if str(row.get("effective_flow_blocker_class") or "")
-        not in {"passed", "timing", "historical_local_date", NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET}
+        not in {
+            "passed",
+            "timing",
+            "historical_local_date",
+            NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
+            NON_ACTIONABLE_RESEARCH_STRATEGY,
+        }
     ]
     by_effective = Counter(
         str(row.get("effective_flow_blocker_class") or "unknown")
@@ -142,7 +149,8 @@ def strict_flow_repair_worklist(
         for row in out_rows
         if (
             str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
-            and str(row.get("effective_flow_blocker_class") or "") != NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET
+            and str(row.get("effective_flow_blocker_class") or "")
+            not in {NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET, NON_ACTIONABLE_RESEARCH_STRATEGY}
         )
     ]
     by_underlying = Counter(

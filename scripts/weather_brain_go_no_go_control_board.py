@@ -40,6 +40,7 @@ from scripts.weather_brain_go_no_go_reconciliation import (  # noqa: E402,F401
     strict_review_next_unlocks as reconcile_strict_review_next_unlocks,
 )
 from scripts.weather_brain_strict_repair_classes import (  # noqa: E402
+    NON_ACTIONABLE_RESEARCH_STRATEGY,
     NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
 )
 
@@ -82,6 +83,7 @@ BENIGN_STRICT_EFFECTIVE_FLOW_CLASSES = {
     "passed",
     "timing",
     "historical_local_date",
+    NON_ACTIONABLE_RESEARCH_STRATEGY,
     NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
 }
 TIMING_SUPPRESSED_QUALITY_REPAIR_STATUSES = {

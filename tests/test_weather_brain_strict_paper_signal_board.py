@@ -128,6 +128,39 @@ def test_repair_class_helpers_preserve_timing_and_brain_shadow_splits() -> None:
     assert board.underlying_repair_class(current_brain) == "brain_active_current_confirmation"
 
 
+def test_non_money_lane_brain_row_is_not_active_strict_flow_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="SBGR",
+                paper_permission="paper_blocked_by_weather_brain",
+                strategy="printed_bucket_market_lag_v2",
+                side="YES",
+                strategy_bucket=20,
+                paper_timing_label="entry_window",
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                diagnostic_blocker_class="brain",
+                diagnostic_blocker_subclass="brain_strategy_contradicts_weather_brain",
+                diagnostic_blocker_reason_group="strategy_bucket_not_primary_or_runner",
+                city_timing_status="entry_window",
+                city_timing_tg_allowed=True,
+                brain_verdict="brain_uncertain",
+                current_brain_verdict="brain_uncertain",
+                current_source_trust="low_or_watch_weather_trust",
+                paper_soft_reason=None,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["effective_flow_blocker_class"] == "non_actionable_research_strategy"
+    assert summary["by_effective_flow_blocker_class"] == {"non_actionable_research_strategy": 1}
+    assert "active_effective_flow:brain" not in summary["by_strict_flow_repair_class"]
+    assert "underlying_diagnostic:brain_active_current_confirmation" not in summary["by_strict_flow_repair_class"]
+
+
 def test_source_repair_class_distinguishes_gate_relevant_from_shadow_advisory() -> None:
     gate_row = {
         "source_diagnostic_class": "source_advisory_conflict",
@@ -246,5 +279,4 @@ def test_strict_review_backlog_reports_closed_quality_without_tg_promotion(tmp_p
     )
     assert trial_row["strict_review_backlog_class_decision"] == "negative_bootstrap_do_not_promote"
     assert "keep out of TG/live" in trial_row["strict_review_backlog_class_next_action"]
-
 

@@ -18,6 +18,7 @@ CANONICAL_TIMING_BLOCK_STATUSES = {
     "preheat_watch_only",
 }
 NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET = "non_actionable_strategy_without_bucket"
+NON_ACTIONABLE_RESEARCH_STRATEGY = "non_actionable_research_strategy"
 
 
 def effective_flow_blocker_class(row: Mapping[str, Any]) -> str:
@@ -50,6 +51,13 @@ def effective_flow_blocker_class(row: Mapping[str, Any]) -> str:
         )
     ):
         return NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET
+    blockers = {str(blocker) for blocker in row.get("blockers") or []}
+    if (
+        "not_money_lane_strategy" in blockers
+        and row.get("strict_review_backlog_candidate") is False
+        and str(row.get("promotion_target") or "") == "none"
+    ):
+        return NON_ACTIONABLE_RESEARCH_STRATEGY
     return str(row.get("diagnostic_blocker_class") or "unknown")
 
 
