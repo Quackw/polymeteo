@@ -39,6 +39,9 @@ from scripts.weather_brain_go_no_go_reconciliation import (  # noqa: E402,F401
     strict_lane_empty_reason,
     strict_review_next_unlocks as reconcile_strict_review_next_unlocks,
 )
+from scripts.weather_brain_strict_repair_classes import (  # noqa: E402
+    NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -75,7 +78,12 @@ MAX_PROMOTION_TOP_ICAO_SHARE = 0.50
 MIN_EDGE_DISTINCT_ICAOS = 3
 MIN_PROMOTION_DISTINCT_ICAOS = 4
 FALLBACK_MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
-BENIGN_STRICT_EFFECTIVE_FLOW_CLASSES = {"passed", "timing", "historical_local_date"}
+BENIGN_STRICT_EFFECTIVE_FLOW_CLASSES = {
+    "passed",
+    "timing",
+    "historical_local_date",
+    NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
+}
 TIMING_SUPPRESSED_QUALITY_REPAIR_STATUSES = {
     "preheat_wait",
     "preheat_watch_only",

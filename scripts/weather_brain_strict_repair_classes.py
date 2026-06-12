@@ -17,6 +17,7 @@ CANONICAL_TIMING_BLOCK_STATUSES = {
     "preheat_wait",
     "preheat_watch_only",
 }
+NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET = "non_actionable_strategy_without_bucket"
 
 
 def effective_flow_blocker_class(row: Mapping[str, Any]) -> str:
@@ -37,6 +38,18 @@ def effective_flow_blocker_class(row: Mapping[str, Any]) -> str:
         "waiting_near_peak_confirmation",
     }:
         return "timing"
+    strategy = str(row.get("strategy") or "")
+    side = str(row.get("side") or "").upper()
+    gate = str(row.get("weather_brain_gate") or "")
+    if (
+        row.get("strategy_bucket") in (None, "")
+        and gate == "strategy_without_bucket"
+        and (
+            strategy in {"thermal_missing_identity", "thermal_observation", "source_conflict_block"}
+            or side in {"WAIT", "DO_NOT_TOUCH"}
+        )
+    ):
+        return NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET
     return str(row.get("diagnostic_blocker_class") or "unknown")
 
 

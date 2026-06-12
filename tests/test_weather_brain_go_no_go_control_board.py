@@ -378,6 +378,42 @@ def test_go_no_go_reports_active_strict_effective_flow_repair_needed(tmp_path: P
     assert "repair listed active effective flow blockers" in strict_flow_check["note"]
 
 
+def test_go_no_go_ignores_non_actionable_strategy_without_bucket_effective_flow(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_summary={
+            "strict_paper_signal_candidates": 0,
+            "candidate_icaos": [],
+            "by_effective_flow_blocker_class": {"non_actionable_strategy_without_bucket": 1},
+        },
+        strict_signal_rows=[
+            {
+                "icao": "LFPG",
+                "city": "Paris",
+                "local_date": "2026-06-12",
+                "strategy": "thermal_missing_identity",
+                "side": "WAIT",
+                "strategy_bucket": None,
+                "paper_permission": "paper_blocked_by_weather_brain",
+                "city_timing_status": "sniper_window_watch",
+                "city_timing_local_date": "2026-06-12",
+                "diagnostic_blocker_class": "bucket_alignment",
+                "effective_flow_blocker_class": "non_actionable_strategy_without_bucket",
+                "diagnostic_blocker_reason_group": "strategy_without_bucket",
+                "weather_brain_gate": "strategy_without_bucket",
+                "source_diagnostic_class": "source_status_missing",
+            }
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["strict_effective_flow_status"] == "timing_or_historical_only"
+    assert summary["strict_active_effective_flow_blocker_classes"] == {}
+    assert summary["strict_active_effective_flow_icaos"] == []
+    assert summary["strict_active_effective_flow_details"] == []
+
+
 def test_go_no_go_passes_validation_window_with_positive_sample(tmp_path: Path) -> None:
     rows = []
     rows += [paper_row(icao="KMIA", outcome="paper_win", pnl=1.0) for _ in range(3)]

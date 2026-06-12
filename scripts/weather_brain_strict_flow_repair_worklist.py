@@ -11,6 +11,10 @@ import math
 from collections import Counter
 from typing import Any, Mapping
 
+from scripts.weather_brain_strict_repair_classes import (
+    NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
+)
+
 
 def _safe_float(value: Any, default: float | None = None) -> float | None:
     if value in (None, "", "—", "n/a"):
@@ -109,7 +113,7 @@ def strict_flow_repair_worklist(
         row
         for row in out_rows
         if str(row.get("effective_flow_blocker_class") or "")
-        not in {"passed", "timing", "historical_local_date"}
+        not in {"passed", "timing", "historical_local_date", NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET}
     ]
     by_effective = Counter(
         str(row.get("effective_flow_blocker_class") or "unknown")
@@ -136,7 +140,10 @@ def strict_flow_repair_worklist(
     underlying_rows = [
         row
         for row in out_rows
-        if str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
+        if (
+            str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
+            and str(row.get("effective_flow_blocker_class") or "") != NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET
+        )
     ]
     by_underlying = Counter(
         str(row.get("underlying_repair_class") or "unknown")

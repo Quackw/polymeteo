@@ -179,6 +179,57 @@ def test_missing_strategy_bucket_without_concrete_strategy_is_non_actionable(tmp
     )
 
 
+def test_strategy_without_bucket_wait_row_is_not_active_effective_flow_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="LFPG",
+                city="Paris",
+                strategy="thermal_missing_identity",
+                side="WAIT",
+                strategy_bucket=None,
+                weather_brain_gate="strategy_without_bucket",
+                paper_permission="paper_blocked_by_weather_brain",
+                diagnostic_blocker_class="bucket_alignment",
+                diagnostic_blocker_subclass="bucket_alignment:cancelled",
+                diagnostic_blocker_reason_group="strategy_without_bucket",
+                paper_timing_label="entry_window",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="LFPG",
+                candidate_next_bucket=None,
+                market_comparison={"market_compare_status": "no_candidate_bucket"},
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "LFPG",
+                "city": "Paris",
+                "local_date": "2026-06-08",
+                "timing_status": "sniper_window_watch",
+                "recommended_action": "watch_current_window",
+                "tg_timing_allowed": True,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["effective_flow_blocker_class"] == "non_actionable_strategy_without_bucket"
+    assert summary["by_effective_flow_blocker_class"] == {"non_actionable_strategy_without_bucket": 1}
+    assert not any(
+        item["repair_class"] == "active_effective_flow:bucket_alignment"
+        for item in summary["strict_flow_repair_worklist"]
+    )
+    assert not any(
+        item["repair_class"] == "underlying_diagnostic:bucket_alignment"
+        for item in summary["strict_flow_repair_worklist"]
+    )
+
+
 def test_defaulted_price_with_different_candidate_bucket_explains_link_mismatch(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -655,4 +706,3 @@ def test_non_money_lane_missing_price_is_diagnostic_not_operator_watch_blocker(t
     assert payload["summary"]["price_defaulted_gate_relevant_rows"] == 0
     assert payload["summary"]["by_defaulted_price_non_actionable_reason"] == {"missing_preflip_city_snapshot|passed|entry_window": 1}
     assert payload["summary"]["price_blocker_icaos"] == []
-
