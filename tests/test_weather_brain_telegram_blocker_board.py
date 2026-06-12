@@ -216,3 +216,43 @@ def test_review_only_low_core_bridge_is_not_reported_as_raw_core_probability_fai
     assert "core_probability_too_low" not in blockers
     assert "fragile_weather_context" in blockers
     assert "review bridge either graduates on stronger probability/weather or stays review-only" in row["telegram_unblock_criterion"]
+
+
+def test_observe_only_weather_warns_row_is_reported_as_observe_blocked_not_review_bridge(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        preflip_rows=[
+            preflip_row(
+                icao="SBGR",
+                alert_status="observe_only",
+                telegram_alert_candidate=False,
+                review_alert_candidate=False,
+                entry_timing_state="watch_only",
+                signal_state={"status": "cancelled"},
+                strategy_core_gate="strategy_core_ready",
+                strategy_alignment={"strategy": "pre_peak_stall_upper_NO"},
+                strategy_core_blockers=[],
+                strategy_core_reasons=[
+                    "upper_no_soft_gate:runner_visible_but_brain_uncertain",
+                    "core_edge:0.263",
+                ],
+                market_comparison={
+                    "candidate_core_probability": 0.268156,
+                    "candidate_market_yes_price": 0.005,
+                    "candidate_market_verdict": "core_market_edge_unconfirmed",
+                    "candidate_recent_lift_move": 0.0025,
+                },
+                weather_trust_verdict="weather_warns_against_bucket_chase",
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    blockers = {item["blocker"] for item in row["blockers"]}
+    assert row["row_state"] == "observe_blocked"
+    assert "not_active_pre_flip_shape" in blockers
+    assert "signal_state_not_active" in blockers
+    assert "not_in_entry_window" in blockers
+    assert "core_market_edge_unconfirmed" in blockers
+    assert "fragile_weather_context" in blockers
+    assert "review_only_low_core_bridge" not in blockers

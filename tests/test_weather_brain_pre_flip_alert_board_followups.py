@@ -443,3 +443,85 @@ def test_pre_flip_board_keeps_directional_upper_no_review_only_when_core_too_thi
     assert "core_probability_too_low" in row["strategy_core_blockers"]
 
 
+def test_pre_flip_board_does_not_keep_low_core_bridge_review_when_weather_warns_and_precip_brakes(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain=[
+            brain_row(
+                icao="SBGR",
+                city="Sao Paulo",
+                local_date="2026-06-12",
+                primary_bucket=16,
+                confidence=21,
+                runner_up_buckets=[
+                    {"bucket": 17, "probability": 0.268156, "roles": ["next_threshold"], "support": ["heating_path_threshold"]},
+                ],
+            )
+        ],
+        gap=[{"icao": "SBGR", "priority": "P2"}],
+        heat=[
+            {
+                "icao": "SBGR",
+                "heating_path": "accelerating",
+                "temperature_phase": "morning_build",
+                "hours_to_peak": 3.49,
+                "distance_to_next_bucket": 1.0,
+                "required_rate_to_next_bucket": 0.286,
+                "warm_rate_30m_c_h": 2.348,
+                "warm_rate_60m_c_h": 2.28,
+            }
+        ],
+        weather=[
+            {
+                "icao": "SBGR",
+                "weather_trust_verdict": "weather_warns_against_bucket_chase",
+                "cloud_signal": "cloud_suppression",
+                "moisture_signal": "humid_heating_suppression",
+                "wind_signal": "neutral_wind",
+                "precip_signal": "precip_heating_block",
+            }
+        ],
+        core_market=[
+            {
+                "icao": "SBGR",
+                "local_date": "2026-06-12",
+                "bucket": 17,
+                "market_yes_price": 0.005,
+                "market_no_price": 0.995,
+                "core_probability": 0.268156,
+                "market_verdict": "core_market_edge_unconfirmed",
+                "event_url": "https://polymarket.com/event/sbgr-test",
+                "market_unit": "C",
+            }
+        ],
+        strategy=[
+            {
+                "icao": "SBGR",
+                "weather_brain_icao": "SBGR",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 17,
+                "alignment_score": 40,
+                "weather_brain_gate": "runner_visible_but_brain_uncertain",
+                "strategy_bucket_weather_supported": False,
+                "strategy_decision": "watch_only",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["strategy_core_gate"] == "strategy_entry_window_watch"
+    assert row["strategy_core_reasons"] == [
+        "entry_window_strategy:pre_peak_stall_upper_NO",
+        "entry_window_decision:watch_only",
+    ]
+    assert "core_market_not_confirming_strategy" in row["strategy_core_blockers"]
+    assert row["weather_trust_verdict"] == "weather_warns_against_bucket_chase"
+    assert row["weather_brake"] == "precip_brake"
+    assert row["alert_status"] == "observe_only"
+    assert row["signal_state"]["status"] == "cancelled"
+    assert row["review_alert_candidate"] is False
+    assert row["telegram_alert_candidate"] is False
+    assert row["telegram_candidate_class"] == "not_candidate"
+    assert "weather_not_supportive:weather_warns_against_bucket_chase" in row["signal_state"]["reasons"]
+    assert "precip_brake" in row["signal_state"]["reasons"]
