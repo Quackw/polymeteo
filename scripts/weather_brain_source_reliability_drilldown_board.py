@@ -60,6 +60,10 @@ from scripts.weather_brain_source_reliability_outputs import (  # noqa: E402,F40
     render_markdown,
     write_outputs as write_source_reliability_outputs,
 )
+from scripts.weather_brain_source_reliability_candidates import (  # noqa: E402,F401
+    collect_source_candidates,
+    runtime_repair_next_action_detail,
+)
 from scripts.weather_brain_source_reliability_summary import build_source_reliability_summary  # noqa: E402
 from scripts.weather_brain_source_reliability_io import (  # noqa: E402,F401
     by_icao,
@@ -99,25 +103,6 @@ OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.j
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.csv"
 SOURCE_SPLIT_JOURNAL_JSON = ANALYSIS_DIR / "weather_brain_source_split_evidence_journal.json"
-
-GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS = {
-    "repair source/runtime before clearing",
-}
-
-
-def runtime_repair_next_action_detail(
-    *,
-    clearance_row: Mapping[str, Any],
-    progress_row: Mapping[str, Any],
-    worklist_row: Mapping[str, Any],
-) -> str:
-    clearance_action = str(clearance_row.get("next_action") or "").strip()
-    progress_action = str(progress_row.get("next_action") or "").strip()
-    worklist_action = str(worklist_row.get("next_action") or "").strip()
-    if clearance_action and clearance_action not in GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS:
-        return clearance_action
-    return progress_action or worklist_action or clearance_action
-
 
 def build_payload(
     *,
@@ -173,116 +158,14 @@ def build_payload(
         for row in calibration_payload.get("city_trust_matrix", [])
         if isinstance(row, Mapping)
     }
-    source_candidates: list[Mapping[str, Any]] = [
-        row for row in calibration_payload.get("source_scoring_table", []) if isinstance(row, Mapping)
-    ]
-    candidate_icaos = {
-        str(row.get("icao") or "").strip().upper()
-        for row in source_candidates
-        if str(row.get("operational_status") or "") in {"blocked", "noisy"}
-        or str((city_trust.get(str(row.get("icao") or "").strip().upper()) or {}).get("telegram_candidate_risk") or "") == "high"
-    }
-    for icao, response in response_by_icao.items():
-        if icao in candidate_icaos:
-            continue
-        if (
-            response.get("brain_gate_recommendation") != "source_repair_required"
-            and response.get("source_conflict_class") != "hard_source_conflict"
-        ):
-            continue
-        source_candidates.append(
-            {
-                "icao": icao,
-                "city": response.get("city"),
-                "source_name": response.get("primary_observed_source") or response.get("fastest_obs_source") or "unknown",
-                "operational_status": "blocked",
-                "source_conflict_class": response.get("source_conflict_class"),
-                "reliability_score": response.get("source_reliability_score"),
-                "effective_grade": response.get("effective_brain_grade") or response.get("source_grade"),
-                "source_flags": response.get("source_flags"),
-                "issues": response.get("issues"),
-                "freshest_source": response.get("fastest_obs_source"),
-                "freshest_age_min": response.get("fastest_obs_age_min"),
-                "metar_age_min": response.get("metar_age_min"),
-                "wu_age_min": response.get("wu_age_min"),
-                "pws_age_min": response.get("pws_age_min"),
-            }
-        )
-        candidate_icaos.add(icao)
-    repair_candidate_icaos = (
-        set(source_repair_progress_by_icao)
-        | set(source_repair_worklist_by_icao)
-        | set(source_repair_clearance_by_icao)
+    source_candidates, candidate_icaos = collect_source_candidates(
+        calibration_payload=calibration_payload,
+        response_by_icao=response_by_icao,
+        source_repair_progress_by_icao=source_repair_progress_by_icao,
+        source_repair_worklist_by_icao=source_repair_worklist_by_icao,
+        source_repair_clearance_by_icao=source_repair_clearance_by_icao,
+        city_trust=city_trust,
     )
-    for icao in sorted(repair_candidate_icaos):
-        if icao in candidate_icaos:
-            continue
-        progress = source_repair_progress_by_icao.get(icao, {})
-        worklist = source_repair_worklist_by_icao.get(icao, {})
-        clearance = source_repair_clearance_by_icao.get(icao, {})
-        clearance_verdict = str(clearance.get("clearance_verdict") or "")
-        repair_status = str(progress.get("repair_status") or "")
-        if clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}:
-            continue
-        if clearance_verdict not in {"hold_repair", "continue_sampling"} and repair_status not in {
-            "still_blocked",
-            "collecting_clean_samples",
-            "repair_ready_to_clear_to_watch",
-            "evidence_ready_for_review",
-        }:
-            continue
-        response = response_by_icao.get(icao, {})
-        conflict_candidates = [
-            str(progress.get("source_conflict_class") or ""),
-            str(worklist.get("source_conflict_class") or ""),
-            str(response.get("source_conflict_class") or ""),
-        ]
-        conflict_class = (
-            "hard_source_conflict"
-            if "hard_source_conflict" in conflict_candidates
-            else next((item for item in conflict_candidates if item), "")
-        )
-        operational_status = (
-            "blocked"
-            if clearance_verdict == "hold_repair"
-            or repair_status == "still_blocked"
-            or str(worklist.get("priority") or "").upper() == "P1"
-            else "noisy"
-        )
-        source_candidates.append(
-            {
-                "icao": icao,
-                "city": progress.get("city") or worklist.get("city") or clearance.get("city") or response.get("city"),
-                "source_name": response.get("primary_observed_source") or response.get("fastest_obs_source") or "unknown",
-                "operational_status": operational_status,
-                "brain_gate_recommendation": (
-                    worklist.get("brain_gate_recommendation")
-                    or progress.get("brain_gate_recommendation")
-                    or response.get("brain_gate_recommendation")
-                ),
-                "source_conflict_class": conflict_class,
-                "reliability_score": response.get("source_reliability_score"),
-                "effective_grade": (
-                    progress.get("effective_brain_grade")
-                    or worklist.get("effective_brain_grade")
-                    or response.get("effective_brain_grade")
-                    or progress.get("runtime_source_grade")
-                    or worklist.get("runtime_source_grade")
-                ),
-                "source_flags": response.get("source_flags"),
-                "issues": response.get("issues") or worklist.get("issues"),
-                "freshest_source": response.get("fastest_obs_source"),
-                "freshest_age_min": (
-                    response.get("fastest_obs_age_min")
-                    or worklist.get("fastest_obs_age_min")
-                    or progress.get("fastest_obs_age_min")
-                ),
-                "metar_age_min": response.get("metar_age_min"),
-                "wu_age_min": response.get("wu_age_min"),
-                "pws_age_min": response.get("pws_age_min"),
-            }
-        )
-        candidate_icaos.add(icao)
     source_split_backfill_added = (
         add_source_split_backfill_samples(
             journal_payload=source_split_journal,
