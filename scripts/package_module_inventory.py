@@ -12,6 +12,7 @@ import argparse
 import ast
 import csv
 import json
+import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
@@ -42,6 +43,9 @@ PACKAGE_ROOTS = tuple(PACKAGE_LAYERS)
 LARGE_MODULE_LINES = 800
 HUGE_MODULE_LINES = 1500
 DOCUMENTED_EXCEPTION_ACTION = "keep_documented_large_module"
+PACKAGE_PATH_TOKEN_PATTERN = re.compile(
+    r"\b(?:core|forecast|market|evidence|gates|trading|legacy|experiments)/[A-Za-z0-9_./]+\.py\b"
+)
 
 
 @dataclass(frozen=True)
@@ -139,16 +143,18 @@ def import_reference_map(root: Path, tracked_files: Sequence[str]) -> dict[str, 
 
 def path_reference_map(root: Path, tracked_files: Sequence[str], module_paths: Sequence[str]) -> dict[str, set[str]]:
     references: dict[str, set[str]] = defaultdict(set)
+    module_path_set = set(module_paths)
     candidates = [path for path in tracked_files if path.endswith((".py", ".sh", ".md", ".toml", ".yaml", ".yml"))]
     for referrer in candidates:
         try:
             text = (root / referrer).read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        for module_path in module_paths:
-            if referrer == module_path:
-                continue
-            if module_path in text:
+        if "/" not in text or ".py" not in text:
+            continue
+        referenced_paths = {match.group(0) for match in PACKAGE_PATH_TOKEN_PATTERN.finditer(text)}
+        for module_path in sorted(referenced_paths & module_path_set):
+            if referrer != module_path:
                 references[module_path].add(referrer)
     return references
 

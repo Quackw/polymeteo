@@ -70,6 +70,24 @@ def test_classification_signal_is_conservative() -> None:
     assert audit.classification_signal("", import_count=0, text_count=0, has_status=False) == "missing_module_status"
 
 
+def test_reference_maps_extracts_project_tokens_once_per_file(tmp_path: Path) -> None:
+    write(tmp_path / "docs" / "notes.md", "project_alpha.py and project_alpha plus project_beta")
+    write(tmp_path / "project_alpha.py", "pass\n")
+    write(tmp_path / "project_beta.py", "pass\n")
+
+    imports, text_refs = audit.reference_maps(
+        tmp_path,
+        tracked_files=["docs/notes.md", "project_alpha.py", "project_beta.py"],
+        module_names=["project_alpha", "project_beta"],
+    )
+
+    assert imports == {"project_alpha": [], "project_beta": []}
+    assert text_refs == {
+        "project_alpha": ["docs/notes.md"],
+        "project_beta": ["docs/notes.md"],
+    }
+
+
 def test_exit_code_can_fail_on_missing_module_status() -> None:
     clean_payload = {"summary": {"missing_module_status_rows": 0}}
     dirty_payload = {"summary": {"missing_module_status_rows": 1}}

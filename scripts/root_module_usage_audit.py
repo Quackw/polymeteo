@@ -40,6 +40,8 @@ TEXT_EXTENSIONS = {
     ".yml",
 }
 
+PROJECT_TOKEN_PATTERN = re.compile(r"\b(project_[A-Za-z0-9_]+)(?:\.py)?\b")
+
 
 @dataclass(frozen=True)
 class RootModuleUsageRow:
@@ -144,10 +146,11 @@ def reference_maps(
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        for name in module_name_set:
-            if relative_path == f"{name}.py":
-                continue
-            if re.search(rf"\b{re.escape(name)}(?:\.py)?\b", text):
+        if "project_" not in text:
+            continue
+        text_names = {match.group(1) for match in PROJECT_TOKEN_PATTERN.finditer(text)}
+        for name in sorted(text_names & module_name_set):
+            if relative_path != f"{name}.py":
                 text_refs[name].append(relative_path)
     return import_refs, text_refs
 

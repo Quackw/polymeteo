@@ -61,8 +61,8 @@ def compatibility_guard_text(root: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def guard_covers_module(root: Path, module_name: str) -> bool:
-    text = compatibility_guard_text(root)
+def guard_covers_module(module_name: str, *, guard_text: str) -> bool:
+    text = guard_text
     return bool(text and re.search(rf'["\']{re.escape(module_name)}["\']', text))
 
 
@@ -93,6 +93,7 @@ def build_wrapper_lifecycle_plan(
     relocation = relocation_plan.build_relocation_plan(root, tracked_files=tracked)
     relocation_rows = [row for row in relocation.get("rows", []) if isinstance(row, Mapping)]
     wrapper_rows = [row for row in relocation_rows if row.get("wrapper_target")]
+    guard_text = compatibility_guard_text(root)
 
     module_names = [str(row.get("module_name") or "") for row in wrapper_rows]
     import_refs, text_refs = usage_audit.reference_maps(root, tracked_files=tracked, module_names=module_names)
@@ -103,7 +104,7 @@ def build_wrapper_lifecycle_plan(
         imports = sorted(set(import_refs.get(module_name, [])))
         texts = sorted(set(text_refs.get(module_name, [])))
         target_exists = bool(row.get("wrapper_target_exists"))
-        guard_present = guard_covers_module(root, module_name)
+        guard_present = guard_covers_module(module_name, guard_text=guard_text)
         state, action = lifecycle_state_for(
             wrapper_target_exists=target_exists,
             python_import_count=len(imports),

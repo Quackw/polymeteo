@@ -49,6 +49,24 @@ def test_path_reference_map_captures_string_entrypoints(tmp_path: Path) -> None:
     assert refs["market/polymarket_scanner.py"] == {"runner.py"}
 
 
+def test_path_reference_map_deduplicates_repeated_path_mentions(tmp_path: Path) -> None:
+    write(
+        tmp_path / "notes.md",
+        "market/polymarket_scanner.py and again market/polymarket_scanner.py\nlegacy/old.py",
+    )
+    write(tmp_path / "market" / "polymarket_scanner.py", "def main():\n    return 0\n")
+    write(tmp_path / "legacy" / "old.py", "def main():\n    return 0\n")
+
+    refs = inventory.path_reference_map(
+        tmp_path,
+        ["notes.md", "market/polymarket_scanner.py", "legacy/old.py"],
+        ["market/polymarket_scanner.py", "legacy/old.py"],
+    )
+
+    assert refs["market/polymarket_scanner.py"] == {"notes.md"}
+    assert refs["legacy/old.py"] == {"notes.md"}
+
+
 def test_risk_flags_and_recommended_actions() -> None:
     large = inventory.risk_flags_for(
         path="forecast/big.py",
