@@ -51,6 +51,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_missed_opportunity_closeout_board.py` | active_board | weather-brain | yes | yes | Diagnostic-only missed-opportunity closeout. |
 | `scripts/weather_brain_supported_closeout_diagnostic_board.py` | active_board | weather-brain | yes | yes | Strict/soft supported closeout board. |
 | `scripts/weather_brain_soft_support_control_board.py` | active_board | weather-brain | yes | yes | Soft evidence governance; not TG/live promotion. |
+| `scripts/weather_brain_soft_support_helpers.py` | board_helper | weather-brain | yes, library/helper | no | Pure soft-support board helper/render layer; preserves the active control-board path while keeping money-lane shaping and markdown rendering side-effect free. |
 | `scripts/weather_brain_go_no_go_control_board.py` | active_board | weather-brain | yes | yes | Read-only go/no-go board. |
 | `scripts/weather_brain_go_no_go_helpers.py` | board_helper | weather-brain | yes, library/helper | no | Pure helper layer for go/no-go board watchlist, stage, counter-share, and timing-suppressed quality-repair shaping; no runner, Telegram, or output side effects. |
 | `scripts/weather_brain_strict_paper_signal_board.py` | active_board | weather-brain | yes | yes | Strict signal diagnostic board. |

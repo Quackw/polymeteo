@@ -41,6 +41,7 @@ paper lane, Telegram gate discipline, and go/no-go monitoring.
 | Script | Role |
 |---|---|
 | `board_io.py` | Small shared helpers for JSON/Markdown/CSV board IO and `safe_float`. |
+| `weather_brain_soft_support_helpers.py` | Pure helper/render layer for `weather_brain_soft_support_control_board.py`; keeps the active board path stable while extracting non-runner logic. |
 
 Use `board_io.py` only where behavior matches the existing board exactly. Do not
 bulk-refactor all boards at once.
