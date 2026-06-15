@@ -23,6 +23,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
+from scripts.thermal_core_yes_lp_exit_outputs import (  # noqa: E402
+    persist_payload,
+    summarize_exit_monitor,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -125,11 +129,6 @@ def iter_jsonl_lines(path: Path, *, tail_lines: int | None = None) -> Iterable[s
         yield line.decode("utf-8", errors="ignore")
 
 
-def write_json(path: Path, payload: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-
 def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
     rows = [dict(row) for row in rows]
     if not rows:
@@ -139,15 +138,6 @@ def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
     return len(rows)
-
-
-def write_csv(path: Path, rows: Sequence[Mapping[str, Any]], fieldnames: Sequence[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow(dict(row))
 
 
 def safe_float(value: Any, default: Optional[float] = None) -> Optional[float]:
@@ -693,7 +683,7 @@ def build_payload(
     )
     rescored_rows = [monitor_row(plan, quote_index, snapshot_index, generated_dt=generated_dt) for plan in monitor_plans]
     rows = [*reused_rows, *rescored_rows]
-    summary = summarize(
+    summary = summarize_exit_monitor(
         rows,
         corridor_rows,
         snapshots_appended=snapshots_appended,
@@ -722,119 +712,6 @@ def build_payload(
         },
         "rows": rows,
     }
-
-
-def summarize(
-    rows: Sequence[Mapping[str, Any]],
-    corridor_rows: Sequence[Mapping[str, Any]],
-    *,
-    snapshots_appended: int = 0,
-    snapshot_rows: int = 0,
-    topology_quote_rows: int = 0,
-) -> Dict[str, Any]:
-    by_status = Counter(str(row.get("exit_status") or "unknown") for row in rows)
-    by_strategy = Counter(str(row.get("strategy") or "unknown") for row in rows)
-    by_promotion_class = Counter(str(row.get("promotion_class") or "unknown") for row in rows)
-    closed = [row for row in rows if row.get("is_closed")]
-    winners = [row for row in closed if safe_float(row.get("paper_pnl_usd"), 0.0) and (safe_float(row.get("paper_pnl_usd")) or 0.0) > 0]
-    losers = [row for row in closed if safe_float(row.get("paper_pnl_usd"), 0.0) is not None and (safe_float(row.get("paper_pnl_usd")) or 0.0) <= 0]
-    return {
-        "plans": len(rows),
-        "closed": len(closed),
-        "pending": len(rows) - len(closed),
-        "wins": len(winners),
-        "losses_or_flat": len(losers),
-        "win_rate_closed": round(len(winners) / len(closed), 4) if closed else None,
-        "paper_pnl_usd": round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in closed), 4),
-        "by_exit_status": dict(by_status),
-        "by_strategy": dict(by_strategy),
-        "by_promotion_class": dict(by_promotion_class),
-        "corridor_yes_quote_rows": sum(1 for row in corridor_rows if str(row.get("side") or "").strip().upper() == "YES"),
-        "quote_snapshot_rows": snapshot_rows,
-        "quote_snapshots_appended": snapshots_appended,
-        "topology_quote_rows": topology_quote_rows,
-        "quote_snapshot_matches": sum(1 for row in rows if row.get("quote_match_source") == "quote_snapshot_journal"),
-        "current_corridor_matches": sum(1 for row in rows if row.get("quote_match_source") == "current_corridor"),
-        "missing_quote_rows": by_status.get("pending_quote_missing", 0) + by_status.get("pending_timeout_quote_missing", 0),
-    }
-
-
-def render_markdown(payload: Mapping[str, Any]) -> str:
-    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
-    lines = [
-        "# Thermal Core YES-LP Exit Monitor",
-        "",
-        f"Generated: `{payload.get('generated_at_utc')}`",
-        "",
-        "Mode: **paper-only exit monitor**. No orders, no live flags.",
-        "",
-        "## Summary",
-        "",
-        f"- Plans: **{summary.get('plans')}**",
-        f"- Closed / pending: **{summary.get('closed')} / {summary.get('pending')}**",
-        f"- Wins / losses-or-flat: **{summary.get('wins')} / {summary.get('losses_or_flat')}**",
-        f"- Closed win rate: **{summary.get('win_rate_closed')}**",
-        f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
-        f"- By exit status: `{summary.get('by_exit_status')}`",
-        f"- By promotion class: `{summary.get('by_promotion_class')}`",
-        f"- Quote matches: current={summary.get('current_corridor_matches')} snapshot={summary.get('quote_snapshot_matches')} missing={summary.get('missing_quote_rows')}",
-        f"- Quote journal rows/appended: **{summary.get('quote_snapshot_rows')} / {summary.get('quote_snapshots_appended')}**",
-        "",
-        "| Status | Strategy | City | Bucket | Entry | Current | Quote | Target | Stop | PnL | Reason |",
-        "|---|---|---|---:|---:|---:|---|---:|---:|---:|---|",
-    ]
-    for row in payload.get("rows") or []:
-        lines.append(
-            f"| {row.get('exit_status')} | {row.get('strategy')} | {row.get('city')} / {row.get('icao')} | "
-            f"{row.get('bucket_c')} {row.get('market_unit') or ''} | {row.get('entry_price')} | "
-            f"{row.get('current_yes_price')} | {row.get('quote_match_source') or ''} | {row.get('target_exit_price')} | {row.get('stop_price')} | "
-            f"{row.get('paper_pnl_usd')} | {row.get('exit_reason')} |"
-        )
-    return "\n".join(lines).rstrip() + "\n"
-
-
-def persist_payload(
-    payload: Mapping[str, Any],
-    *,
-    output_json: Path = OUTPUT_JSON,
-    output_md: Path = OUTPUT_MD,
-    output_csv: Path = OUTPUT_CSV,
-) -> None:
-    write_json(output_json, payload)
-    output_md.parent.mkdir(parents=True, exist_ok=True)
-    output_md.write_text(render_markdown(payload), encoding="utf-8")
-    write_csv(
-        output_csv,
-        payload.get("rows") or [],
-        [
-            "exit_status",
-            "strategy",
-            "promotion_class",
-            "entry_policy",
-            "evidence_lane",
-            "thermal_core_label",
-            "icao",
-            "city",
-            "local_date",
-            "bucket_c",
-            "market_unit",
-            "entry_price",
-            "current_yes_price",
-            "target_exit_price",
-            "stop_price",
-            "max_hold_minutes",
-            "paper_pnl_usd",
-            "paper_return_pct",
-            "exit_reason",
-            "quote_found",
-            "quote_match_source",
-            "quote_snapshot_timestamp_utc",
-            "quote_snapshot_age_min",
-            "quote_sequence_points",
-            "exit_evaluation_mode",
-            "yes_token_id",
-        ],
-    )
 
 
 def run_thermal_core_yes_lp_exit_monitor(
