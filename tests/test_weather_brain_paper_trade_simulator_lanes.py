@@ -1,0 +1,338 @@
+import sys
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent))
+
+from weather_brain_paper_trade_simulator_fixtures import alignment_row, build, preflip_row, truth_row
+
+
+def test_printed_bucket_market_lag_v2_gets_trial_lane_not_strict(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="EGLC",
+                strategy="printed_bucket_market_lag_v2",
+                strategy_bucket=19,
+                strategy_price=0.18,
+                weather_brain_gate="weather_brain_runner_supported",
+                brain_verdict="brain_bucket_hold_market_catchup",
+            )
+        ],
+        truth_rows=[truth_row(icao="EGLC", truth_bucket=19)],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == "paper_trial_runner_supported_review:printed_bucket_market_lag_v2"
+    assert row["paper_outcome"] == "paper_win"
+    assert row["paper_pnl_usd"] is not None
+    assert payload["summary"]["paper_trial_supported_rows"] == 1
+    assert payload["summary"]["paper_supported_rows"] == 0
+    assert payload["summary"]["by_strategy_trial_supported"] == {"printed_bucket_market_lag_v2": 1}
+
+
+def test_runner_supported_money_lane_strategy_is_trial_review_not_strict(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="UUWW",
+                city="Moscow",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=26,
+                strategy_price=0.485,
+                weather_brain_gate="weather_brain_runner_supported",
+                brain_verdict="brain_bucket_hold_market_catchup",
+            )
+        ],
+        truth_rows=[truth_row(icao="UUWW", truth_bucket=26)],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == "paper_trial_runner_supported_review:pre_peak_stall_upper_NO"
+    assert row["paper_outcome"] == "paper_loss"
+    assert row["paper_pnl_usd"] == -1.0
+    assert payload["summary"]["paper_supported_rows"] == 0
+    assert payload["summary"]["paper_closed_rows"] == 0
+    assert payload["summary"]["paper_trial_supported_rows"] == 1
+    assert payload["summary"]["paper_trial_closed_rows"] == 1
+
+
+def test_confirmed_bucket_lag_uncertain_runner_gets_trial_lane(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="NZWN",
+                strategy="confirmed_bucket_lag",
+                strategy_bucket=16,
+                strategy_price=0.17,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == "paper_trial_confirmed_bucket_lag_watch:runner_visible_but_brain_uncertain"
+    assert row["paper_outcome"] == "paper_pending_truth"
+    assert payload["summary"]["paper_trial_pending_truth_rows"] == 1
+
+
+def test_fast_warm_breakout_runner_uncertain_gets_trial_lane(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KLAX",
+                strategy="fast_warm_breakout",
+                strategy_bucket=72,
+                strategy_price=0.24,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == "paper_trial_fast_warm_breakout:runner_visible_but_brain_uncertain"
+
+
+def test_yes_ladder_hot_watch_gate_gets_trial_lane(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KSEA",
+                strategy="yes_ladder_hot",
+                strategy_bucket=71,
+                strategy_price=0.04,
+                weather_brain_gate="primary_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == "paper_trial_yes_ladder_hot_watch:primary_visible_but_brain_uncertain"
+
+
+def test_trial_lane_blocks_after_fact_market_moved(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="CYYZ",
+                strategy="printed_bucket_market_lag_v2",
+                strategy_bucket=23,
+                strategy_price=0.37,
+                weather_brain_gate="weather_brain_bucket_hold_supported",
+                brain_verdict="brain_bucket_hold_market_catchup",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="CYYZ",
+                primary_bucket=23,
+                candidate_next_bucket=23,
+                alert_status="bucket_hold_strong",
+                entry_timing_state="late_hold",
+                signal_state={"status": "cancelled", "reasons": ["market_already_moved"]},
+                market_comparison={"candidate_market_yes_price": 0.90, "candidate_recent_lift_move": 0.05},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_blocked_after_fact_market_moved"
+    assert row["paper_trial_reason"] is None
+    assert payload["summary"]["paper_trial_supported_rows"] == 0
+
+
+def test_active_bucket_hold_strong_enters_paper_lane(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="LTFM",
+                city="Istanbul",
+                weather_brain_gate="weather_brain_bucket_hold_supported",
+                strategy_bucket=22,
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="LTFM",
+                primary_bucket=22,
+                candidate_next_bucket=22,
+                alert_status="bucket_hold_strong",
+                entry_timing_state="entry_window",
+                telegram_alert_candidate=True,
+                signal_state={"status": "active", "reasons": ["model_holds_primary_bucket"]},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["base_paper_permission"] == "paper_sim_weather_supported"
+    assert row["paper_permission"] == "paper_sim_weather_supported"
+    assert row["preflip_signal_status"] == "active"
+    assert row["preflip_alert_status"] == "bucket_hold_strong"
+    assert row["operational_policy_reason"] is None
+    assert row["paper_outcome"] == "paper_pending_truth"
+    assert payload["summary"]["paper_supported_rows"] == 1
+    assert payload["summary"]["paper_pending_truth_rows"] == 1
+
+
+def test_review_only_preflip_signal_stays_active_for_paper_lane(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KATL",
+                city="Atlanta",
+                weather_brain_gate="weather_brain_bucket_hold_supported",
+                strategy_bucket=22,
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="KATL",
+                primary_bucket=22,
+                candidate_next_bucket=22,
+                alert_status="bucket_hold_strong",
+                entry_timing_state="entry_window",
+                telegram_alert_candidate=False,
+                review_alert_candidate=True,
+                signal_state={"status": "active", "reasons": ["model_holds_primary_bucket"]},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["preflip_signal_status"] == "active"
+    assert row["paper_permission"] == "paper_sim_weather_supported"
+    assert payload["summary"]["paper_supported_rows"] == 1
+
+
+def test_pre_peak_runner_uncertain_without_preflip_stays_watch_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="CYYZ",
+                city="Toronto",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=28,
+                strategy_price=0.25,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+            )
+        ],
+        truth_rows=[truth_row(icao="CYYZ", local_date="2026-06-04", truth_bucket=27)],
+        preflip_rows=[],
+    )
+
+    row = payload["rows"][0]
+    assert row["preflip_signal_status"] == "not_linked"
+    assert row["base_paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_outcome"] == "paper_blocked_replay_would_win"
+    assert row["paper_pnl_usd"] is None
+    assert row["paper_soft_reason"] is None
+    assert row["diagnostic_blocker_class"] == "brain"
+    assert payload["summary"]["paper_supported_rows"] == 0
+    assert payload["summary"]["paper_soft_supported_rows"] == 0
+    assert payload["summary"]["paper_supported_rows_all"] == 0
+    assert payload["summary"]["paper_soft_wins"] == 0
+
+
+def test_pre_peak_primary_uncertain_without_preflip_stays_watch_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="CYYZ",
+                city="Toronto",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=28,
+                strategy_price=0.25,
+                weather_brain_gate="primary_visible_but_brain_uncertain",
+            )
+        ],
+        truth_rows=[truth_row(icao="CYYZ", local_date="2026-06-04", truth_bucket=27)],
+        preflip_rows=[],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_soft_reason"] is None
+    assert row["diagnostic_blocker_class"] == "brain"
+    assert payload["summary"]["paper_soft_supported_rows"] == 0
+    assert payload["summary"]["by_soft_reason"] == {}
+
+
+def test_soft_paper_lane_rejects_active_p1_gap(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="CYYZ",
+                city="Toronto",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=28,
+                strategy_price=0.25,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                gap_priority="P1",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_soft_reason"] is None
+    assert row["diagnostic_blocker_class"] == "brain"
+    assert row["diagnostic_blocker_subclass"] == "brain_active_p0_p1"
+    assert payload["summary"]["paper_soft_supported_rows"] == 0
+
+
+def test_soft_paper_lane_rejects_source_block(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="CYYZ",
+                city="Toronto",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=28,
+                strategy_price=0.25,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                strategy_blockers=["source_conflict_block"],
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_soft_reason"] is None
+    assert row["diagnostic_blocker_class"] == "source"
+    assert payload["summary"]["paper_soft_supported_rows"] == 0
