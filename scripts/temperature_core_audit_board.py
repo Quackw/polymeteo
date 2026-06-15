@@ -301,8 +301,22 @@ def core_verdict(blockers: list[str], snapshot: Mapping[str, Any], day_info: Map
         return "blocked_missing_trace"
     phase = str(day_info.get("temperature_phase") or "").lower()
     closeout = bool(day_info.get("closeout_mode"))
-    thermal_class = str(snapshot.get("thermal_core_class") or "")
-    if closeout or phase in {"past_peak", "closing_day"} or "post_peak_stall" in thermal_class:
+    thermal_class = str(snapshot.get("thermal_core_class") or "").lower()
+    hours_to_peak = safe_float(day_info.get("hours_to_peak"))
+    post_peak_stall_h = safe_float(snapshot.get("thermal_core_post_peak_stall_h"))
+    has_post_peak_stall = "post_peak_stall" in thermal_class
+    pre_peak_override = (
+        has_post_peak_stall
+        and not closeout
+        and phase not in {"past_peak", "closing_day"}
+        and hours_to_peak is not None
+        and hours_to_peak > 0.75
+    )
+    if closeout or phase in {"past_peak", "closing_day"} or (
+        has_post_peak_stall
+        and not pre_peak_override
+        and (post_peak_stall_h is None or post_peak_stall_h > 0.0 or hours_to_peak is None or hours_to_peak <= 0.75)
+    ):
         return "blocked_late"
     if distance is not None and distance <= 0.35:
         return "paper"

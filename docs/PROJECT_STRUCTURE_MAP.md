@@ -1,6 +1,6 @@
 # Project Structure Map
 
-Last updated: 2026-05-12
+Last updated: 2026-06-13
 
 ## 2026-06-12 Phase 3 Structural Cleanup Note
 
@@ -15,6 +15,23 @@ surface reduction only**. That means markdown/reference material can move under
 This does **not** reopen broad root Python refactoring. Root Python/runtime
 surfaces remain frozen unless a separate dependency-aware migration proves
 safety.
+
+## 2026-06-13 Structural Release-Point Note
+
+The current dependency-aware audit pass did **not** produce a new root
+`project_*.py` migration batch:
+
+- `root_module_dependency_migration_plan`: `planned_modules=0`
+- `root_module_graph_migration_plan`: `planned_modules=0`
+- `root_module_wrapper_lifecycle_plan`: `14` wrapper rows, all
+  `guarded_docs_only`, `0` Python-import-blocked rows
+
+So the active structural cleanup story is now:
+
+- root runtime contracts are explicitly frozen;
+- root compatibility wrappers are explicitly manifested;
+- the legacy/experiment wrapper batch is complete;
+- the next queue is quality-maintenance, not another blind root move.
 
 The same rule now applies to root shell/operator entrypoints: keep the root
 paths stable for operators, but move canonical shell logic under `scripts/bin/`

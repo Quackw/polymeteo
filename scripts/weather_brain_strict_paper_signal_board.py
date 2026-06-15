@@ -33,6 +33,8 @@ from scripts.weather_brain_strict_signal_io import (  # noqa: E402,F401
     rows,
     rows_by_icao,
     rows_by_icao_date,
+    rows_by_icao_date_strategy,
+    rows_grouped_by_icao_date,
     safe_float,
     safe_int,
     signal_signature,
@@ -68,13 +70,20 @@ from scripts.weather_brain_strict_flow_repair_worklist import (  # noqa: E402,F4
     repair_worklist_item,
     sample_icaos,
     strict_flow_repair_worklist,
+    timing_masked_watch_repair_detail,
+)
+from scripts.weather_brain_strict_signal_candidate_helpers import (  # noqa: E402,F401
+    bucket_delta,
+    effective_flow_blocker_subclass,
+    effective_next_action,
+    timing_masked_post_window_blockers,
 )
 from scripts.weather_brain_strict_timing_diagnostics import (  # noqa: E402
-    bucket_delta as strict_bucket_delta,
     timing_allowed_core_repair_detail as strict_timing_allowed_core_repair_detail,
     timing_allowed_failure_detail as strict_timing_allowed_failure_detail,
     timing_allowed_non_candidate_details as strict_timing_allowed_non_candidate_details,
 )
+from scripts.weather_brain_go_no_go_helpers import current_money_lane_watchlist  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -83,6 +92,8 @@ SOURCE_CONFLICT_JSON = ANALYSIS_DIR / "source_conflict_resolution_board.json"
 PRE_FLIP_JSON = ANALYSIS_DIR / "weather_brain_pre_flip_alert_board.json"
 DECISION_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
 CITY_TIMING_JSON = ANALYSIS_DIR / "weather_brain_city_entry_timing_board.json"
+TELEGRAM_BLOCKER_JSON = ANALYSIS_DIR / "weather_brain_telegram_blocker_board.json"
+SOURCE_RELIABILITY_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_strict_paper_signal_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_strict_paper_signal_board.md"
@@ -101,12 +112,96 @@ CURRENT_STRICT_READY_BRAIN_VERDICTS = {
 MAX_TG_WATCH_LOCAL_HOUR = 16.5
 
 
+def merge_current_watch_focus(
+    rows_: list[dict[str, Any]],
+    *,
+    telegram_payload: Mapping[str, Any],
+    source_reliability_by_icao: Mapping[str, Mapping[str, Any]],
+) -> None:
+    telegram_blocker_by_icao: dict[str, list[Mapping[str, Any]]] = {}
+    for blocker_row in rows(telegram_payload):
+        icao = str(blocker_row.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        telegram_blocker_by_icao.setdefault(icao, []).append(blocker_row)
+
+    watch_focus = current_money_lane_watchlist(
+        rows_,
+        MONEY_LANE_STRATEGIES,
+        telegram_blocker_by_icao,
+        source_reliability_by_icao,
+        limit=max(100, len(rows_)),
+    )
+    focus_by_key = {
+        (
+            str(item.get("icao") or "").strip().upper(),
+            str(item.get("local_date") or "").strip(),
+            str(item.get("strategy") or "").strip(),
+        ): item
+        for item in watch_focus
+        if str(item.get("icao") or "").strip()
+    }
+    for row in rows_:
+        key = (
+            str(row.get("icao") or "").strip().upper(),
+            str(row.get("local_date") or "").strip(),
+            str(row.get("strategy") or "").strip(),
+        )
+        focus = focus_by_key.get(key)
+        if not isinstance(focus, Mapping):
+            continue
+        for field in (
+            "control_primary_blocker_class",
+            "control_primary_next_action",
+            "control_secondary_blockers",
+            "post_timing_primary_blocker_class",
+            "post_timing_primary_next_action",
+            "post_timing_secondary_blockers",
+            "post_timing_deferred_repair_class",
+            "post_timing_deferred_repair_next_action",
+            "source_first_strategy_without_bucket",
+            "source_first_strategy_without_bucket_next_action",
+            "current_repair_allowed",
+            "post_timing_repair_candidate",
+        ):
+            if field in focus:
+                row[field] = focus.get(field)
+
+
+def summary_next_action(
+    *,
+    candidates: list[Mapping[str, Any]],
+    flow_repair_worklist: list[Mapping[str, Any]],
+    default_next_action: str,
+) -> str:
+    if candidates:
+        return "operator may review these strict paper candidates; do not auto-send as live/TG trading recommendation"
+    if flow_repair_worklist:
+        lead = flow_repair_worklist[0]
+        lead_action = str(lead.get("next_action") or "").strip()
+        repair_class = str(lead.get("repair_class") or "").strip()
+        affected_icaos = [
+            str(icao).strip().upper()
+            for icao in (lead.get("affected_icaos") or [])
+            if str(icao).strip()
+        ]
+        if lead_action and repair_class:
+            suffix = f"leading strict repair: {repair_class}"
+            if affected_icaos:
+                suffix = f"{suffix} @ {', '.join(affected_icaos[:3])}"
+            return f"{lead_action} ({suffix})"
+        if lead_action:
+            return lead_action
+    return default_next_action
+
+
 def signal_blockers(
     row: Mapping[str, Any],
     *,
     generated_at_utc: str,
     source_by_icao: Mapping[str, Mapping[str, Any]],
     decision_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
+    source_reliability_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> list[str]:
     blockers: list[str] = []
     if str(row.get("paper_permission") or "") != STRICT_PERMISSION:
@@ -119,7 +214,12 @@ def signal_blockers(
         blockers.append("not_money_lane_strategy")
     if str(row.get("weather_brain_gate") or "") not in ALLOWED_GATES:
         blockers.append("gate_not_allowed_for_strict_signal")
-    source_class = source_diagnostic_class(row, source_by_icao, decision_by_icao)
+    source_class = source_diagnostic_class(
+        row,
+        source_by_icao,
+        decision_by_icao,
+        source_reliability_by_icao,
+    )
     if price_required_for_strict_watch(row) and source_class not in {"clean_source", "source_check_unavailable"}:
         blockers.append(f"source_not_clean_for_strict_signal:{source_class}")
     if price_required_for_strict_watch(row) and price_diagnostic_class(row) != "ok":
@@ -168,8 +268,71 @@ def timing_allowed_core_repair_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
-def bucket_delta(left: Any, right: Any) -> int | None:
-    return strict_bucket_delta(left, right)
+def normalized_telegram_blockers(
+    blockers: list[str],
+    *,
+    source_runtime_resolution_class: str | None,
+    source_hard_repair_required: bool = False,
+) -> list[str]:
+    normalized: list[str] = []
+    for raw in blockers:
+        blocker = str(raw).strip()
+        if not blocker:
+            continue
+        if (
+            not source_hard_repair_required
+            and source_runtime_resolution_class == "source_preference_review_ready"
+            and blocker in {
+            "source_context_replay",
+            "source_repair_required",
+            }
+        ):
+            blocker = "source_preference_review_ready"
+        if blocker in normalized:
+            continue
+        normalized.append(blocker)
+    return normalized
+
+
+def fallback_same_day_telegram_blocker(
+    *,
+    same_day_blockers: list[Mapping[str, Any]],
+    preflip: Mapping[str, Any] | None,
+    row: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    if len(same_day_blockers) != 1:
+        return {}
+    only = same_day_blockers[0]
+    if not isinstance(only, Mapping):
+        return {}
+    if not any(str(item.get("strategy") or "").strip() for item in same_day_blockers if isinstance(item, Mapping)):
+        return only
+    if not isinstance(preflip, Mapping):
+        return {}
+    candidate_bucket_source = str(preflip.get("candidate_bucket_source") or "").strip()
+    candidate_next_bucket = preflip.get("candidate_next_bucket")
+    primary_bucket = preflip.get("primary_bucket")
+    row_strategy_bucket = row.get("strategy_bucket")
+    weather_brain_gate = str(row.get("weather_brain_gate") or "").strip()
+    signal_state = preflip.get("signal_state")
+    signal_status = (
+        str(signal_state.get("status") or "").strip()
+        if isinstance(signal_state, Mapping)
+        else ""
+    )
+    if candidate_bucket_source != "missing_candidate" and candidate_next_bucket not in (None, ""):
+        return {}
+    bucket_aligned = (
+        primary_bucket not in (None, "")
+        and row_strategy_bucket not in (None, "")
+        and str(primary_bucket) == str(row_strategy_bucket)
+    )
+    strategy_without_bucket = weather_brain_gate == "strategy_without_bucket" or row_strategy_bucket in (None, "")
+    if not bucket_aligned and not strategy_without_bucket:
+        return {}
+    if signal_status != "cancelled":
+        return {}
+    return only
 
 
 def candidate_row(
@@ -180,7 +343,10 @@ def candidate_row(
     source_by_icao: Mapping[str, Mapping[str, Any]],
     preflip_by_icao_date: Mapping[tuple[str, str], Mapping[str, Any]],
     city_timing_by_icao: Mapping[str, Mapping[str, Any]],
+    telegram_blocker_by_icao_date_strategy: Mapping[tuple[str, str, str], Mapping[str, Any]],
+    telegram_blockers_by_icao_date: Mapping[tuple[str, str], list[Mapping[str, Any]]],
     decision_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
+    source_reliability_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     candidate = not blockers
     hour = local_hour(row, generated_at_utc)
@@ -188,8 +354,17 @@ def candidate_row(
     entry_price_effective = entry_price_raw if entry_price_raw is not None else row.get("entry_price")
     icao = str(row.get("icao") or "").upper()
     local_date = str(row.get("local_date") or "").strip()
+    strategy = str(row.get("strategy") or "").strip()
     preflip = preflip_by_icao_date.get((icao, local_date), {})
     city_timing = city_timing_by_icao.get(icao, {})
+    telegram_blocker = telegram_blocker_by_icao_date_strategy.get((icao, local_date, strategy), {})
+    if not telegram_blocker:
+        same_day_blockers = telegram_blockers_by_icao_date.get((icao, local_date), [])
+        telegram_blocker = fallback_same_day_telegram_blocker(
+            same_day_blockers=same_day_blockers,
+            preflip=preflip if isinstance(preflip, Mapping) else None,
+            row=row,
+        )
     preflip_candidate_bucket = preflip.get("candidate_next_bucket") if isinstance(preflip, Mapping) else None
     preflip_primary_bucket = preflip.get("primary_bucket") if isinstance(preflip, Mapping) else None
     strategy_alignment_bucket = preflip.get("strategy_alignment_bucket") if isinstance(preflip, Mapping) else None
@@ -206,6 +381,33 @@ def candidate_row(
     )
     price_context_class = price_context_diagnostic_class(row, preflip_by_icao_date)
     current_decision = (decision_by_icao or {}).get(icao, {})
+    source_reliability = (source_reliability_by_icao or {}).get(icao, {})
+    source_runtime_resolution_class = (
+        source_reliability.get("resolution_class")
+        if isinstance(source_reliability, Mapping)
+        else None
+    )
+    source_hard_repair_required = (
+        bool(source_reliability.get("source_hard_repair_required"))
+        if isinstance(source_reliability, Mapping)
+        else False
+    )
+    raw_telegram_blockers = (
+        [
+            str(item.get("blocker"))
+            for item in (telegram_blocker.get("blockers") or [])
+            if isinstance(item, Mapping) and str(item.get("blocker") or "").strip()
+        ]
+        if isinstance(telegram_blocker, Mapping)
+        else []
+    )
+    telegram_blockers = normalized_telegram_blockers(
+        raw_telegram_blockers,
+        source_runtime_resolution_class=(
+            str(source_runtime_resolution_class) if source_runtime_resolution_class is not None else None
+        ),
+        source_hard_repair_required=source_hard_repair_required,
+    )
     current_brain_verdict = current_decision.get("brain_verdict") if isinstance(current_decision, Mapping) else None
     current_source_trust = current_decision.get("source_trust") if isinstance(current_decision, Mapping) else None
     decision_snapshot_mismatch = bool(current_brain_verdict and current_brain_verdict != row.get("brain_verdict"))
@@ -220,6 +422,10 @@ def candidate_row(
         "city": row.get("city"),
         "local_date": row.get("local_date"),
         "strategy": row.get("strategy"),
+        "strategy_decision": row.get("strategy_decision"),
+        "strategy_decision_reason": row.get("strategy_decision_reason"),
+        "strategy_score": row.get("strategy_score"),
+        "strategy_blockers": row.get("strategy_blockers") or [],
         "side": row.get("side"),
         "strategy_bucket": row.get("strategy_bucket"),
         "entry_price": entry_price_effective,
@@ -243,11 +449,42 @@ def candidate_row(
         "preflip_primary_bucket": preflip_primary_bucket,
         "preflip_strategy_core_gate": preflip.get("strategy_core_gate") if isinstance(preflip, Mapping) else None,
         "preflip_candidate_core_probability": preflip_market.get("candidate_core_probability"),
+        "preflip_candidate_probability_method": preflip_market.get("candidate_probability_method"),
+        "preflip_candidate_core_confidence": preflip_market.get("candidate_core_confidence"),
         "preflip_candidate_market_verdict": preflip_market.get("candidate_market_verdict"),
         "preflip_candidate_market_yes_price": preflip_market.get("candidate_market_yes_price"),
         "preflip_candidate_market_no_price": preflip_market.get("candidate_market_no_price"),
+        "preflip_model_quality_only": preflip.get("model_quality_only") if isinstance(preflip, Mapping) else None,
         "price_required_for_strict_watch": price_required_for_strict_watch(row),
-        "source_diagnostic_class": source_diagnostic_class(row, source_by_icao, decision_by_icao),
+        "source_diagnostic_class": source_diagnostic_class(
+            row,
+            source_by_icao,
+            decision_by_icao,
+            source_reliability_by_icao,
+        ),
+        "source_runtime_flow_block_type": (
+            source_reliability.get("current_flow_block_type")
+            if isinstance(source_reliability, Mapping)
+            else None
+        ),
+        "source_runtime_resolution_class": (
+            source_runtime_resolution_class
+        ),
+        "source_runtime_recommended_action": (
+            source_reliability.get("recommended_action")
+            if isinstance(source_reliability, Mapping)
+            else None
+        ),
+        "source_runtime_alert_scope": (
+            source_reliability.get("source_alert_scope")
+            if isinstance(source_reliability, Mapping)
+            else None
+        ),
+        "source_runtime_replay_priority": (
+            source_reliability.get("source_replay_priority")
+            if isinstance(source_reliability, Mapping)
+            else None
+        ),
         "weather_brain_gate": row.get("weather_brain_gate"),
         "brain_verdict": row.get("brain_verdict"),
         "current_brain_verdict": current_brain_verdict,
@@ -279,6 +516,40 @@ def candidate_row(
         "strict_review_backlog_candidate": backlog.get("strict_review_backlog_candidate"),
         "promotion_target": backlog.get("promotion_target"),
         "promotion_next_action": backlog.get("promotion_next_action"),
+        "telegram_row_state": (
+            telegram_blocker.get("row_state") if isinstance(telegram_blocker, Mapping) else None
+        ),
+        "telegram_primary_next_action": (
+            telegram_blocker.get("primary_next_action") if isinstance(telegram_blocker, Mapping) else None
+        ),
+        "telegram_blockers": telegram_blockers,
+        "telegram_blockers_raw": raw_telegram_blockers,
+        "telegram_fragile_weather_context": (
+            "fragile_weather_context"
+            in {
+                str(item.get("blocker"))
+                for item in (telegram_blocker.get("blockers") or [])
+                if isinstance(item, Mapping)
+            }
+            if isinstance(telegram_blocker, Mapping)
+            else False
+        ),
+        "telegram_fallback_probability_surface": (
+            "fallback_probability_surface"
+            in {
+                str(item.get("blocker"))
+                for item in (telegram_blocker.get("blockers") or [])
+                if isinstance(item, Mapping)
+            }
+            if isinstance(telegram_blocker, Mapping)
+            else False
+        ),
+        "telegram_model_quality_only_upstream": (
+            telegram_blocker.get("model_quality_only") if isinstance(telegram_blocker, Mapping) else None
+        ),
+        "telegram_preflip_model_quality_only": (
+            telegram_blocker.get("preflip_model_quality_only") if isinstance(telegram_blocker, Mapping) else None
+        ),
         "read_only": True,
         "paper_only": True,
         "real_orders_sent": 0,
@@ -287,10 +558,43 @@ def candidate_row(
     }
     candidate_payload["effective_flow_blocker_class"] = effective_flow_blocker_class(candidate_payload)
     candidate_payload["price_context_repair_class"] = price_context_repair_class(candidate_payload)
+    telegram_model_quality_only = candidate_payload.get("telegram_model_quality_only_upstream")
+    telegram_model_quality_only_override_reason: str | None = None
+    if telegram_model_quality_only and (
+        price_context_class == "strategy_above_candidate_quote_missing"
+        or candidate_payload["price_context_repair_class"]
+        in {
+            "strategy_above_candidate_quote_missing_current",
+            "strategy_above_candidate_quote_missing_late_or_historical",
+            "strategy_not_selected_by_preflip_alignment",
+        }
+    ):
+        telegram_model_quality_only = False
+        telegram_model_quality_only_override_reason = (
+            f"price_context_override:{candidate_payload['price_context_repair_class'] or price_context_class}"
+        )
+    candidate_payload["telegram_model_quality_only_override_reason"] = telegram_model_quality_only_override_reason
+    candidate_payload["telegram_model_quality_only"] = telegram_model_quality_only
     candidate_payload["source_repair_class"] = source_repair_class(candidate_payload)
     candidate_payload["underlying_repair_class"] = underlying_repair_class(candidate_payload)
     candidate_payload.update(timing_allowed_failure_detail(candidate_payload))
     candidate_payload.update(timing_allowed_core_repair_detail(candidate_payload))
+    candidate_payload["effective_flow_blocker_subclass"] = effective_flow_blocker_subclass(candidate_payload)
+    candidate_payload["effective_next_action"] = effective_next_action(candidate_payload)
+    candidate_payload["timing_masked_post_window_blockers"] = timing_masked_post_window_blockers(candidate_payload)
+    timing_masked_detail = timing_masked_watch_repair_detail(candidate_payload)
+    candidate_payload["timing_masked_repair_class"] = (
+        timing_masked_detail.get("repair_class") if timing_masked_detail else None
+    )
+    candidate_payload["timing_masked_repair_gap"] = (
+        timing_masked_detail.get("gap") if timing_masked_detail else None
+    )
+    candidate_payload["timing_masked_repair_detail"] = (
+        timing_masked_detail.get("meaning") if timing_masked_detail else None
+    )
+    candidate_payload["timing_masked_repair_next_action"] = (
+        timing_masked_detail.get("next_action") if timing_masked_detail else None
+    )
     return candidate_payload
 
 
@@ -301,6 +605,8 @@ def build_payload(
     pre_flip_json: Path = PRE_FLIP_JSON,
     decision_json: Path = DECISION_JSON,
     city_timing_json: Path = CITY_TIMING_JSON,
+    telegram_blocker_json: Path = TELEGRAM_BLOCKER_JSON,
+    source_reliability_json: Path = SOURCE_RELIABILITY_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     generated = generated_at_utc or now_utc()
@@ -308,9 +614,13 @@ def build_payload(
     source_by_icao = rows_by_icao(read_json(source_conflict_json))
     preflip_by_icao_date = rows_by_icao_date(read_json(pre_flip_json))
     decision_by_icao = rows_by_icao(read_json(decision_json))
+    source_reliability_by_icao = rows_by_icao(read_json(source_reliability_json))
     city_timing_payload = read_json(city_timing_json)
     city_timing_by_icao = rows_by_icao(city_timing_payload)
     city_timing_summary = timing_summary(city_timing_payload)
+    telegram_payload = read_json(telegram_blocker_json)
+    telegram_blocker_by_icao_date_strategy = rows_by_icao_date_strategy(telegram_payload)
+    telegram_blockers_by_icao_date = rows_grouped_by_icao_date(telegram_payload)
     out_rows = [
         candidate_row(
             row,
@@ -319,15 +629,24 @@ def build_payload(
                 generated_at_utc=generated,
                 source_by_icao=source_by_icao,
                 decision_by_icao=decision_by_icao,
+                source_reliability_by_icao=source_reliability_by_icao,
             ),
             generated_at_utc=generated,
             source_by_icao=source_by_icao,
             preflip_by_icao_date=preflip_by_icao_date,
             city_timing_by_icao=city_timing_by_icao,
+            telegram_blocker_by_icao_date_strategy=telegram_blocker_by_icao_date_strategy,
+            telegram_blockers_by_icao_date=telegram_blockers_by_icao_date,
             decision_by_icao=decision_by_icao,
+            source_reliability_by_icao=source_reliability_by_icao,
         )
         for row in rows(paper_payload)
     ]
+    merge_current_watch_focus(
+        out_rows,
+        telegram_payload=telegram_payload,
+        source_reliability_by_icao=source_reliability_by_icao,
+    )
     candidates = [row for row in out_rows if row.get("strict_paper_signal_candidate")]
     by_blocker = Counter(blocker for row in out_rows for blocker in row.get("blockers") or [])
     by_price_diagnostic_class = Counter(str(row.get("price_diagnostic_class") or "unknown") for row in out_rows)
@@ -443,6 +762,67 @@ def build_payload(
     timing_allowed_non_candidate_detail_rows = timing_allowed_non_candidate_details(
         timing_allowed_non_candidate_rows
     )
+    timing_masked_rows = [
+        row for row in out_rows if row.get("timing_masked_post_window_blockers")
+    ]
+    timing_masked_post_window_by_blocker = Counter(
+        str(blocker)
+        for row in timing_masked_rows
+        for blocker in (row.get("timing_masked_post_window_blockers") or [])
+        if str(blocker)
+    )
+    timing_masked_post_window_by_blocker_set = Counter(
+        "|".join(str(blocker) for blocker in (row.get("timing_masked_post_window_blockers") or []))
+        for row in timing_masked_rows
+        if row.get("timing_masked_post_window_blockers")
+    )
+    telegram_model_quality_only_upstream_rows = [
+        row for row in out_rows if row.get("telegram_model_quality_only_upstream") is True
+    ]
+    telegram_model_quality_only_rows = [
+        row for row in out_rows if row.get("telegram_model_quality_only") is True
+    ]
+    telegram_model_quality_only_override_reason_counts = Counter(
+        str(row.get("telegram_model_quality_only_override_reason") or "unknown")
+        for row in out_rows
+        if str(row.get("telegram_model_quality_only_override_reason") or "").strip()
+    )
+    telegram_model_quality_only_suppressed_icaos = sorted(
+        {
+            str(row.get("icao") or "").strip().upper()
+            for row in out_rows
+            if row.get("telegram_model_quality_only_upstream") is True
+            and row.get("telegram_model_quality_only") is False
+            and str(row.get("icao") or "").strip()
+        }
+    )
+    telegram_model_quality_only_suppressed_details = [
+        {
+            "icao": str(row.get("icao") or "").strip().upper(),
+            "local_date": row.get("local_date"),
+            "strategy": row.get("strategy"),
+            "paper_timing_label": row.get("paper_timing_label"),
+            "price_context_diagnostic_class": row.get("price_context_diagnostic_class"),
+            "price_context_repair_class": row.get("price_context_repair_class"),
+            "telegram_model_quality_only_override_reason": row.get(
+                "telegram_model_quality_only_override_reason"
+            ),
+        }
+        for row in sorted(
+            (
+                row
+                for row in out_rows
+                if row.get("telegram_model_quality_only_upstream") is True
+                and row.get("telegram_model_quality_only") is False
+                and str(row.get("telegram_model_quality_only_override_reason") or "").strip()
+            ),
+            key=lambda row: (
+                str(row.get("icao") or "").strip().upper(),
+                str(row.get("local_date") or ""),
+                str(row.get("strategy") or ""),
+            ),
+        )
+    ]
     top_city_reason = Counter(
         (
             str(row.get("icao") or "unknown"),
@@ -578,9 +958,16 @@ def build_payload(
             str(row.get("strategy") or ""),
         )
     )
+    next_action = summary_next_action(
+        candidates=candidates,
+        flow_repair_worklist=flow_repair_worklist,
+        default_next_action=timing_operator_next_action,
+    )
+    candidate_icaos = [row.get("icao") for row in candidates]
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
+        "generated_at": generated,
         "mode": "weather_brain_strict_paper_signal_board",
         "read_only": True,
         "paper_only": True,
@@ -588,6 +975,9 @@ def build_payload(
         "real_orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
+        "strict_paper_signal_candidates": len(candidates),
+        "candidate_icaos": candidate_icaos,
+        "next_action": next_action,
         "summary": {
             "rows": len(out_rows),
             "strict_paper_signal_candidates": len(candidates),
@@ -624,6 +1014,20 @@ def build_payload(
                 timing_allowed_core_confirmation_by_repair_class
             ),
             "timing_allowed_core_confirmation_by_gap": dict(timing_allowed_core_confirmation_by_gap),
+            "timing_masked_rows": len(timing_masked_rows),
+            "timing_masked_post_window_by_blocker": dict(timing_masked_post_window_by_blocker),
+            "timing_masked_post_window_by_blocker_set": dict(
+                timing_masked_post_window_by_blocker_set
+            ),
+            "telegram_model_quality_only_upstream_rows": len(
+                telegram_model_quality_only_upstream_rows
+            ),
+            "telegram_model_quality_only_rows": len(telegram_model_quality_only_rows),
+            "telegram_model_quality_only_override_reason_counts": dict(
+                telegram_model_quality_only_override_reason_counts
+            ),
+            "telegram_model_quality_only_suppressed_icaos": telegram_model_quality_only_suppressed_icaos,
+            "telegram_model_quality_only_suppressed_details": telegram_model_quality_only_suppressed_details,
             "timing_allowed_non_candidate_details": timing_allowed_non_candidate_detail_rows,
             "strict_flow_repair_worklist": flow_repair_worklist,
             "by_strict_flow_repair_class": dict(by_flow_repair_class),
@@ -675,12 +1079,8 @@ def build_payload(
             "by_defaulted_price_non_actionable_reason": dict(by_defaulted_price_non_actionable_reason),
             "price_blocker_icaos": price_blocker_icaos,
             "by_candidate_strategy": dict(by_strategy),
-            "candidate_icaos": [row.get("icao") for row in candidates],
-            "next_action": (
-                "operator may review these strict paper candidates; do not auto-send as live/TG trading recommendation"
-                if candidates
-                else "wait for Wellington-like strict paper row with real price"
-            ),
+            "candidate_icaos": candidate_icaos,
+            "next_action": next_action,
         },
         "rows": out_rows,
         "source_paths": {

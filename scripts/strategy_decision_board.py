@@ -50,6 +50,7 @@ TARGET_STRATEGIES = {"printed_bucket_market_lag_v2", "pre_peak_stall_upper_NO"}
 AFTER_FACT_PRICE = 0.80
 CITY_LEVEL_QUARANTINE_ICAOS = {"EDDM", "HKO", "ZUUU"}
 SHADOW_ONLY_STRATEGIES = {"printed_bucket_market_lag_v2"}
+NEAR_PEAK_BUCKET_HOLD_MAX_HOURS = 1.5
 
 
 def now_utc() -> str:
@@ -185,6 +186,24 @@ def price_from(*items: Mapping[str, Any] | None) -> float | None:
     return None
 
 
+def near_peak_bucket_hold_window(
+    temp_core: Mapping[str, Any] | None,
+    heating_path: Mapping[str, Any] | None,
+) -> bool:
+    temp_phase = str((temp_core or {}).get("temperature_phase") or "").lower()
+    thermal_class = str((temp_core or {}).get("thermal_class") or "").lower()
+    heating_state = str((heating_path or {}).get("heating_path") or "")
+    hours_to_peak = safe_float((heating_path or {}).get("hours_to_peak"))
+
+    return (
+        heating_state == "peak_locked"
+        and hours_to_peak is not None
+        and 0 < hours_to_peak <= NEAR_PEAK_BUCKET_HOLD_MAX_HOURS
+        and temp_phase not in {"past_peak", "closing_day"}
+        and "post_peak_stall" not in thermal_class
+    )
+
+
 def source_blockers(*items: Mapping[str, Any] | None) -> list[str]:
     blockers: list[str] = []
     for item in items:
@@ -223,11 +242,17 @@ def decision_for(
 
     if price is not None and price >= AFTER_FACT_PRICE:
         return "blocked_by_late_price", "price is already after-fact; learning only", blockers, 15
+    if near_peak_bucket_hold_window(temp_core, heating_path):
+        heating_blockers = [
+            blocker
+            for blocker in heating_blockers
+            if "after_peak_or_closeout" not in blocker
+        ]
     if (
-        core_verdict == "blocked_late"
+        (core_verdict == "blocked_late" and not near_peak_bucket_hold_window(temp_core, heating_path))
         or temp_phase in {"past_peak", "closing_day"}
         or "post_peak_stall" in thermal_class
-        or heating_state in {"peak_locked", "stalling"}
+        or (heating_state in {"peak_locked", "stalling"} and not near_peak_bucket_hold_window(temp_core, heating_path))
         or any("after_peak_or_closeout" in blocker for blocker in heating_blockers)
     ):
         blockers.append("timing_heating_late_or_spent")

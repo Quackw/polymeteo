@@ -197,6 +197,42 @@ def test_decision_board_demotes_late_heating_paper_to_lesson_only(tmp_path: Path
     assert "timing_heating_late_or_spent" in row["blockers"]
 
 
+def test_decision_board_keeps_near_peak_bucket_hold_window_out_of_lesson_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        drilldown_rows=[
+            {
+                "icao": "SBGR",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "drilldown_status": "collect_more_evidence",
+            }
+        ],
+        temp_rows=[
+            {
+                "icao": "SBGR",
+                "core_verdict": "blocked_late",
+                "temperature_phase": "morning_build",
+                "thermal_class": "source_conflict+early_peak+model_too_hot",
+            }
+        ],
+        heating_rows=[
+            {
+                "icao": "SBGR",
+                "heating_path": "peak_locked",
+                "hours_to_peak": 1.38,
+                "early_signal_verdict": "not_early",
+                "blockers": ["after_peak_or_closeout"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["decision"] == "watch_only"
+    assert row["next_action"] == "watch quote path until lift/death/forward_clean"
+    assert "timing_heating_late_or_spent" not in row["blockers"]
+
+
 def test_decision_board_keeps_pre_peak_manual_candidate_without_shadow_override(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

@@ -49,6 +49,14 @@ def _observed_temp_from_key(value: Any) -> float | None:
     return _safe_float(text.rsplit("|", 1)[-1])
 
 
+def _sample_sort_key(sample: Mapping[str, Any]) -> tuple[str, str, str]:
+    return (
+        str(sample.get("recorded_at_utc") or ""),
+        str(sample.get("local_date") or ""),
+        str(sample.get("icao") or ""),
+    )
+
+
 def read_source_split_journal(path: Path | None) -> dict[str, Any]:
     if path is None:
         return {"schema_version": 1, "samples": []}
@@ -119,13 +127,7 @@ def add_source_split_sample(journal_payload: dict[str, Any], sample: Mapping[str
     if sample_key in existing_keys:
         return False
     samples.append(dict(sample))
-    samples.sort(
-        key=lambda item: (
-            str(item.get("icao") or ""),
-            str(item.get("local_date") or ""),
-            str(item.get("recorded_at_utc") or ""),
-        )
-    )
+    samples.sort(key=_sample_sort_key)
     if len(samples) > 500:
         del samples[:-500]
     return True

@@ -34,6 +34,7 @@ from scripts.source_brain_policy import (  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 SOURCE_RESPONSE_JSON = ANALYSIS_DIR / "source_response_integrity_audit.json"
+SOURCE_RELIABILITY_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "source_conflict_resolution_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_conflict_resolution_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "source_conflict_resolution_board.csv"
@@ -58,21 +59,54 @@ def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [row for row in data if isinstance(row, Mapping)] if isinstance(data, list) else []
 
 
+def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").upper()
+        if icao:
+            out[icao] = row
+    return out
+
+
+def review_ready_override(drilldown: Mapping[str, Any] | None) -> tuple[str, str, str, int, str] | None:
+    if not isinstance(drilldown, Mapping):
+        return None
+    if bool(drilldown.get("active_lane_exposure")):
+        return None
+    if str(drilldown.get("resolution_class") or "") != "source_preference_review_ready":
+        return None
+    root_cause = str(drilldown.get("root_cause") or "")
+    if root_cause == "taf_conflict":
+        return "advisory_taf_mapping_conflict", "C", "advisory_watch", 58, "source_preference_review_ready"
+    if root_cause == "nowcast_conflict":
+        return "advisory_nowcast_conflict", "C", "advisory_watch", 58, "source_preference_review_ready"
+    return "candidate_for_advisory_downgrade", "C", "advisory_watch", 58, "source_preference_review_ready"
+
+
+def drilldown_first(drilldown: Mapping[str, Any] | None, row: Mapping[str, Any], key: str) -> Any:
+    if isinstance(drilldown, Mapping) and drilldown.get(key) not in (None, ""):
+        return drilldown.get(key)
+    return row.get(key)
+
+
 def build_payload(
     *,
     source_response_json: Path = SOURCE_RESPONSE_JSON,
+    source_reliability_json: Path = SOURCE_RELIABILITY_JSON,
     source_registry_json: Path = SOURCE_REGISTRY_JSON,
     source_policy_json: Path = SOURCE_CONFLICT_POLICY_JSON,
     settlement_adapter_json: Path = SETTLEMENT_ADAPTER_REGISTRY_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     out_rows: list[dict[str, Any]] = []
+    source_reliability_map = by_icao(read_json(source_reliability_json))
     for row in rows(read_json(source_response_json)):
         icao = str(row.get("icao") or "").upper()
         if not icao:
             continue
         registry = source_registry_entry(icao, source_registry_json)
         settlement = settlement_registry_entry(icao, settlement_adapter_json)
+        drilldown = source_reliability_map.get(icao)
         conflict_class = str(row.get("source_conflict_class") or "")
         if not conflict_class:
             conflict_class = normalized_conflict_class(row.get("issues"))
@@ -93,7 +127,11 @@ def build_payload(
                 issues=row.get("issues"),
                 policy_json=source_policy_json,
             )
-        confidence_cap = int(cap) if isinstance(cap, (int, float)) else None
+        override = review_ready_override(drilldown)
+        if override is not None:
+            conflict_class, grade, gate, confidence_cap, reason = override
+        else:
+            confidence_cap = int(cap) if isinstance(cap, (int, float)) else None
         out_rows.append(
             {
                 "icao": icao,
@@ -120,8 +158,15 @@ def build_payload(
                 "status": row.get("status"),
                 "issues": row.get("issues"),
                 "source_flags": row.get("source_flags"),
-                "actual_bucket": row.get("actual_bucket"),
-                "actual_bucket_scanned": row.get("actual_bucket_scanned"),
+                "actual_bucket": drilldown_first(drilldown, row, "actual_bucket"),
+                "actual_bucket_c": drilldown_first(drilldown, row, "actual_bucket_c"),
+                "actual_bucket_unit": drilldown_first(drilldown, row, "actual_bucket_unit"),
+                "actual_bucket_scanned": drilldown_first(drilldown, row, "actual_bucket_scanned"),
+                "day_max_c": drilldown_first(drilldown, row, "day_max_c"),
+                "day_max_time_local": drilldown_first(drilldown, row, "day_max_time_local"),
+                "metar_observed_temp_c": drilldown_first(drilldown, row, "metar_observed_temp_c"),
+                "pws_observed_temp_c": drilldown_first(drilldown, row, "pws_observed_temp_c"),
+                "freshest_age_min": drilldown_first(drilldown, row, "freshest_age_min"),
                 "scanned_strikes": row.get("scanned_strikes"),
                 "topology_status": row.get("topology_status"),
                 "preview_verdict": row.get("preview_verdict"),
@@ -148,6 +193,7 @@ def build_payload(
         "rows": out_rows,
         "source_paths": {
             "source_response_json": str(source_response_json),
+            "source_reliability_json": str(source_reliability_json),
             "source_registry_json": str(source_registry_json),
             "source_policy_json": str(source_policy_json),
             "settlement_adapter_json": str(settlement_adapter_json),

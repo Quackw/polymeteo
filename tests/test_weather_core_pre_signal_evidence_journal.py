@@ -99,3 +99,42 @@ def test_pre_signal_journal_ignores_blocked_detector_rows(tmp_path: Path) -> Non
 
     assert payload["summary"]["signals"] == 0
     assert payload["summary"]["new_signals_appended"] == 0
+
+
+def test_pre_signal_journal_fast_mode_reuses_previous_closed_rows(tmp_path: Path) -> None:
+    detector = tmp_path / "detector.json"
+    journal = tmp_path / "journal.jsonl"
+    history = tmp_path / "history"
+    previous = tmp_path / "previous.json"
+    row = detector_row()
+    row["signal_key"] = "CYYZ|2026-06-01|printed_bucket_market_lag_v2|YES|18.0"
+    row["detected_at_utc"] = "2026-06-01T12:00:00+00:00"
+    scored = {
+        **row,
+        "future_quote_points": 2,
+        "entry_price_used": 0.12,
+        "max_future_price": 0.91,
+        "min_future_price": 0.14,
+        "last_future_price": 0.91,
+        "move_from_entry_to_max": 0.79,
+        "outcome": "proven_pre_helicopter",
+        "proved_before_move": True,
+    }
+    write_json(detector, {"generated_at_utc": "2026-06-01T12:05:00+00:00", "rows": []})
+    write_jsonl(journal, [row])
+    write_json(previous, {"rows": [scored]})
+
+    payload = build_payload(
+        detector_json=detector,
+        journal_jsonl=journal,
+        quote_history_dir=history,
+        previous_output_json=previous,
+        fast_mode=True,
+        fast_recheck_limit=0,
+    )
+
+    assert payload["summary"]["fast_mode"] is True
+    assert payload["summary"]["reused_previous_rows"] == 1
+    assert payload["summary"]["rescored_rows"] == 0
+    assert payload["summary"]["proven_pre_helicopter"] == 1
+    assert payload["rows"][0]["outcome"] == "proven_pre_helicopter"

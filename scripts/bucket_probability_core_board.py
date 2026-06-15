@@ -66,23 +66,55 @@ def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return out
 
 
-def herbie_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+def herbie_surfaces(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     surfaces = payload.get("surfaces")
-    if not isinstance(surfaces, list):
-        return {}
-    out: dict[str, Mapping[str, Any]] = {}
-    for surface in surfaces:
-        if not isinstance(surface, Mapping):
-            continue
+    return [surface for surface in surfaces if isinstance(surface, Mapping)] if isinstance(surfaces, list) else []
+
+
+def latest_surface(first: Mapping[str, Any] | None, second: Mapping[str, Any]) -> Mapping[str, Any]:
+    if first is None:
+        return second
+    first_key = str(first.get("generated_at_utc") or first.get("cycle_utc") or "")
+    second_key = str(second.get("generated_at_utc") or second.get("cycle_utc") or "")
+    return second if second_key >= first_key else first
+
+
+def herbie_surface_indexes(
+    payload: Mapping[str, Any],
+) -> tuple[dict[tuple[str, str], Mapping[str, Any]], dict[str, Mapping[str, Any]], set[str]]:
+    by_icao_date: dict[tuple[str, str], Mapping[str, Any]] = {}
+    undated_by_icao: dict[str, Mapping[str, Any]] = {}
+    available_icaos: set[str] = set()
+    for surface in herbie_surfaces(payload):
         icao = str(surface.get("icao") or surface.get("station") or "").strip().upper()
         if not icao:
             continue
-        key = str(surface.get("generated_at_utc") or surface.get("cycle_utc") or "")
-        old = out.get(icao)
-        old_key = str((old or {}).get("generated_at_utc") or (old or {}).get("cycle_utc") or "")
-        if old is None or key >= old_key:
-            out[icao] = surface
-    return out
+        available_icaos.add(icao)
+        local_date = str(surface.get("local_date") or "").strip()
+        if local_date:
+            key = (icao, local_date)
+            by_icao_date[key] = latest_surface(by_icao_date.get(key), surface)
+            continue
+        undated_by_icao[icao] = latest_surface(undated_by_icao.get(icao), surface)
+    return by_icao_date, undated_by_icao, available_icaos
+
+
+def herbie_surface_for_row(
+    icao: str,
+    local_date: str,
+    by_icao_date: Mapping[tuple[str, str], Mapping[str, Any]],
+    undated_by_icao: Mapping[str, Mapping[str, Any]],
+    available_icaos: set[str],
+) -> tuple[Mapping[str, Any], str]:
+    dated = by_icao_date.get((icao, local_date))
+    if isinstance(dated, Mapping):
+        return dated, "matched_current_local_date"
+    undated = undated_by_icao.get(icao)
+    if isinstance(undated, Mapping):
+        return undated, "matched_undated_surface"
+    if icao in available_icaos:
+        return {}, "stale_local_date_available"
+    return {}, "missing_surface"
 
 
 def normalize_probabilities(probabilities: Mapping[Any, Any]) -> dict[int, float]:
@@ -365,15 +397,23 @@ def build_payload(
     heat_map = by_icao(read_json(heating_path_json))
     weather_map = by_icao(read_json(weather_impact_json))
     confidence_map = by_icao(read_json(core_confidence_json))
-    herbie_map = herbie_by_icao(read_json(herbie_prob_json))
+    herbie_payload = read_json(herbie_prob_json)
+    herbie_by_icao_date, herbie_undated_by_icao, herbie_available_icaos = herbie_surface_indexes(herbie_payload)
     out_rows: list[dict[str, Any]] = []
 
     for icao, temp in sorted(temp_map.items()):
         heat = heat_map.get(icao, {})
         weather = weather_map.get(icao, {})
         confidence = confidence_map.get(icao, {})
+        local_date = str(temp.get("local_date") or "")
         unit = str(temp.get("market_unit") or "C").upper()
-        herbie = herbie_map.get(icao, {})
+        herbie, herbie_surface_status = herbie_surface_for_row(
+            icao,
+            local_date,
+            herbie_by_icao_date,
+            herbie_undated_by_icao,
+            herbie_available_icaos,
+        )
         herbie_probs = c_probabilities_to_market(herbie.get("probabilities") or {}, unit)
         raw_probs = herbie_probs or fallback_probabilities(temp)
         method = "herbie_probability_surface" if herbie_probs else "fallback_forecast_bucket_normal"
@@ -390,9 +430,11 @@ def build_payload(
             {
                 "icao": icao,
                 "city": temp.get("city"),
-                "local_date": temp.get("local_date"),
+                "local_date": local_date,
                 "market_unit": unit,
                 "probability_method": method,
+                "herbie_surface_status": herbie_surface_status,
+                "herbie_surface_local_date": herbie.get("local_date"),
                 "bucket_posture": posture,
                 "best_bucket": best_bucket,
                 "best_probability": None if best_probability is None else round(best_probability, 6),
@@ -430,6 +472,7 @@ def build_payload(
     out_rows.sort(key=lambda row: (order.get(str(row.get("bucket_posture")), 9), -(safe_float(row.get("best_probability")) or 0.0), str(row.get("icao"))))
     by_posture = Counter(str(row.get("bucket_posture")) for row in out_rows)
     by_method = Counter(str(row.get("probability_method")) for row in out_rows)
+    by_herbie_status = Counter(str(row.get("herbie_surface_status")) for row in out_rows)
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -441,6 +484,7 @@ def build_payload(
             "rows": len(out_rows),
             "by_bucket_posture": dict(by_posture),
             "by_probability_method": dict(by_method),
+            "by_herbie_surface_status": dict(by_herbie_status),
             "next_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "next_bucket_watch"],
             "bucket_hold_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "bucket_hold_watch"],
             "best_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "best_bucket_watch"],

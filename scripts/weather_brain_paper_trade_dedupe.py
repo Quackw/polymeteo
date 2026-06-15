@@ -27,6 +27,17 @@ PERMISSION_RANK = {
     STRICT_SUPPORTED_PERMISSION: 7,
 }
 
+SOURCE_BOARD_RANK = {
+    "strategy_decision_board": 5,
+    "strategy_focus_execution_board": 4,
+    "weather_brain_strategy_alignment_board": 3,
+    "polymeteo_2_0_daily_shortlist": 2,
+}
+
+
+def _source_board_rank(row: Mapping[str, Any]) -> int:
+    return SOURCE_BOARD_RANK.get(str(row.get("source_board") or ""), 0)
+
 
 def paper_case_rank(row: Mapping[str, Any]) -> tuple[int, int, float, str]:
     permission = str(row.get("paper_permission") or "")
@@ -37,6 +48,7 @@ def paper_case_rank(row: Mapping[str, Any]) -> tuple[int, int, float, str]:
         PERMISSION_RANK.get(permission, 3),
         closed,
         pnl if pnl is not None else -999.0,
+        _source_board_rank(row),
         str(row.get("source_board") or ""),
     )
 

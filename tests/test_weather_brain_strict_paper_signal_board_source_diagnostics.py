@@ -127,6 +127,10 @@ def test_source_repair_required_shadow_does_not_raise_underlying_source_repair(t
     row = payload["rows"][0]
     assert row["source_repair_class"] == "source_repair_required_shadow"
     assert row["effective_flow_blocker_class"] == "timing"
+    assert row["underlying_repair_class"] == "source_shadow_historical_or_timing"
+    assert payload["summary"]["by_underlying_repair_class"] == {
+        "source_shadow_historical_or_timing": 1
+    }
     assert not any(
         item["repair_class"] == "underlying_diagnostic:source"
         for item in payload["summary"]["strict_flow_repair_worklist"]
@@ -180,6 +184,99 @@ def test_timing_allowed_source_advisory_shadow_does_not_mask_core_gate_repair(tm
         item["repair_class"] == "timing_window_no_strict_candidate:source_not_clean_for_strict"
         for item in payload["summary"]["strict_flow_repair_worklist"]
     )
+
+
+def test_timing_allowed_fragile_low_core_bridge_stays_review_only_not_raw_core_low(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="SBGR",
+                city="Sao Paulo",
+                paper_permission="paper_blocked_by_signal_state",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+                diagnostic_blocker_class="timing",
+                diagnostic_blocker_subclass="timing_waiting_near_peak_confirmation",
+                diagnostic_blocker_reason_group="late_context_core_blocked",
+                strategy_bucket=22,
+                entry_price=0.996,
+                entry_price_raw=0.996,
+                entry_price_defaulted=False,
+                paper_timing_label="entry_window",
+            )
+        ],
+        source_rows=[
+            {
+                "icao": "SBGR",
+                "conflict_class": "advisory_taf_mapping_conflict",
+                "brain_gate_recommendation": "advisory_watch",
+                "issues": "taf_conflict_advisory",
+                "source_flags": "taf_conflict",
+            }
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="SBGR",
+                local_date="2026-06-08",
+                candidate_next_bucket=22,
+                primary_bucket=21,
+                strategy_alignment_bucket=22,
+                market_comparison={
+                    "candidate_market_yes_price": 0.004,
+                    "candidate_market_no_price": 0.996,
+                    "candidate_core_probability": 0.243735,
+                    "candidate_market_verdict": "core_probability_too_low",
+                    "market_compare_status": "market_watching_candidate",
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "SBGR",
+                "timing_status": "entry_window",
+                "recommended_action": "entry_window_open_if_core_ready",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["SBGR"]},
+        telegram_blocker_rows=[
+            {
+                "icao": "SBGR",
+                "local_date": "2026-06-08",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "observe_blocked",
+                "primary_next_action": "keep fragile heating/weather rows in review until truth/evidence confirms them",
+                "blockers": [
+                    {"blocker": "fallback_probability_surface"},
+                    {"blocker": "fragile_weather_context"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_repair_class"] == "source_advisory_shadow"
+    assert row["telegram_fragile_weather_context"] is True
+    assert row["timing_allowed_failure_class"] == "fragile_weather_context_review_only"
+    assert "fragile_weather_context" in row["timing_allowed_failure_factors"]
+    assert "market:core_probability_too_low" in row["timing_allowed_failure_factors"]
+    assert "source_shadow:source_advisory_conflict" in row["timing_allowed_failure_factors"]
+    assert row["timing_allowed_next_repair"] == "keep fragile low-core row review-only until weather/core confirmation strengthens; do not weaken TG gate"
+    assert row["timing_allowed_core_repair_class"] == "fragile_weather_context_review_only"
+    assert row["timing_allowed_core_confirmation_gap"] == "fragile_weather_context_low_core_bridge"
+    assert row["timing_allowed_core_repair_next_action"] == "keep row review-only until fragile weather/core context strengthens; do not weaken TG strictness"
+    assert payload["summary"]["timing_allowed_non_candidate_by_failure_class"] == {
+        "fragile_weather_context_review_only": 1
+    }
+    assert payload["summary"]["timing_allowed_core_confirmation_by_repair_class"] == {
+        "fragile_weather_context_review_only": 1
+    }
+    assert payload["summary"]["timing_allowed_core_confirmation_by_gap"] == {
+        "fragile_weather_context_low_core_bridge": 1
+    }
 
 
 def test_current_decision_source_repair_keeps_hard_source_diagnostic(tmp_path: Path) -> None:
@@ -236,6 +333,109 @@ def test_current_decision_non_repair_downgrades_stale_hard_source_diagnostic(tmp
     assert row["source_diagnostic_class"] == "source_advisory_conflict"
     assert "source_not_clean_for_strict_signal:source_advisory_conflict" in row["blockers"]
     assert "current_decision_source_repair_required" not in row["blockers"]
+
+
+def test_source_reliability_non_hard_replay_downgrades_stale_hard_source_signal(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="KLAX",
+                city="Los Angeles",
+                paper_permission="paper_blocked_by_signal_state",
+                paper_timing_label="too_early_preheat",
+                diagnostic_blocker_class="timing",
+                diagnostic_blocker_subclass="timing_too_early_preheat:cancelled",
+                diagnostic_blocker_reason_group="late_context_core_blocked",
+                weather_brain_gate="blocked_by_weather_brain_repair",
+                brain_verdict="brain_blocked_source",
+            )
+        ],
+        source_rows=[
+            {
+                "icao": "KLAX",
+                "conflict_class": "hard_source_conflict",
+                "brain_gate_recommendation": "source_repair_required",
+                "issues": "source_conflict|taf_missing",
+                "source_flags": "taf_conflict|nowcast_conflict",
+            }
+        ],
+        decision_rows=[
+            {
+                "icao": "KLAX",
+                "brain_verdict": "brain_blocked_source",
+                "source_trust": "source_repair_required",
+            }
+        ],
+        city_timing_rows=[
+            {
+                "icao": "KLAX",
+                "timing_status": "preheat_wait",
+                "recommended_action": "wait_preheat",
+                "tg_timing_allowed": False,
+            }
+        ],
+        source_reliability_rows=[
+            {
+                "icao": "KLAX",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "source_context_replay",
+                "recommended_action": "restore or confirm missing TAF context before strong candidate promotion",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_diagnostic_class"] == "source_advisory_conflict"
+    assert row["source_repair_class"] == "source_advisory_shadow"
+
+
+def test_source_reliability_source_context_replay_marks_clean_source_as_advisory(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="LEMD",
+                city="Madrid",
+                paper_permission="paper_blocked_by_signal_state",
+                paper_timing_label="too_early_preheat",
+                diagnostic_blocker_class="timing",
+                diagnostic_blocker_subclass="timing_too_early_preheat:cancelled",
+                diagnostic_blocker_reason_group="late_context_core_blocked",
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_late_context",
+            )
+        ],
+        source_rows=[
+            {
+                "icao": "LEMD",
+                "conflict_class": "late_context_conflict_watch",
+                "brain_gate_recommendation": "advisory_watch",
+                "issues": "",
+                "source_flags": "",
+            }
+        ],
+        city_timing_rows=[
+            {
+                "icao": "LEMD",
+                "timing_status": "preheat_wait",
+                "recommended_action": "wait_preheat",
+                "tg_timing_allowed": False,
+            }
+        ],
+        source_reliability_rows=[
+            {
+                "icao": "LEMD",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "source_context_replay",
+                "recommended_action": "resolve TAF and observed-source divergence against active bucket truth before promotion",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["source_diagnostic_class"] == "source_advisory_conflict"
+    assert row["source_repair_class"] == "source_advisory_shadow"
 
 
 def test_current_decision_blocks_stale_otherwise_strict_operator_watch_candidate(tmp_path: Path) -> None:

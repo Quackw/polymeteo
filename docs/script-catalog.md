@@ -46,11 +46,15 @@ split, relocation, or deletion.
 | `scripts/weather_brain_strategy_alignment_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_pre_flip_alert_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_paper_trade_simulator.py` | active_board | weather-brain | yes | yes | Active paper simulator. |
+| `scripts/weather_brain_paper_trade_permissions.py` | board_helper | weather-brain | yes, library/helper | no | Pure paper-simulator permission and diagnostic policy helpers; no runner, TG, live, or output side effects. |
+| `scripts/weather_brain_paper_trade_summary.py` | board_helper | weather-brain | yes, library/helper | no | Pure paper-simulator aggregate summary helper; no runner, TG, live, or output side effects. |
 | `scripts/weather_brain_missed_opportunity_closeout_board.py` | active_board | weather-brain | yes | yes | Diagnostic-only missed-opportunity closeout. |
 | `scripts/weather_brain_supported_closeout_diagnostic_board.py` | active_board | weather-brain | yes | yes | Strict/soft supported closeout board. |
 | `scripts/weather_brain_soft_support_control_board.py` | active_board | weather-brain | yes | yes | Soft evidence governance; not TG/live promotion. |
 | `scripts/weather_brain_go_no_go_control_board.py` | active_board | weather-brain | yes | yes | Read-only go/no-go board. |
+| `scripts/weather_brain_go_no_go_helpers.py` | board_helper | weather-brain | yes, library/helper | no | Pure helper layer for go/no-go board watchlist, stage, counter-share, and timing-suppressed quality-repair shaping; no runner, Telegram, or output side effects. |
 | `scripts/weather_brain_strict_paper_signal_board.py` | active_board | weather-brain | yes | yes | Strict signal diagnostic board. |
+| `scripts/weather_brain_strict_signal_candidate_helpers.py` | board_helper | weather-brain | yes, library/helper | no | Pure helper layer for strict signal candidate blocker subclassing, next-action shaping, and bucket delta passthrough; no runner, Telegram, live, or output side effects. |
 | `scripts/weather_brain_strict_paper_telegram_watcher.py` | active_entrypoint | weather-brain/ops | yes, with policy | yes | Strict paper Telegram watcher; do not relocate in Phase 1. |
 | `scripts/weather_brain_telegram_gate_audit.py` | active_board | weather-brain/ops | yes | yes | Telegram gate audit. |
 | `scripts/vps_health_board.py` | active_board | ops | yes | yes | VPS health board. |

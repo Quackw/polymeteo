@@ -12,6 +12,39 @@ from typing import Any, Mapping, Sequence
 from scripts.weather_brain_strict_signal_io import safe_float, safe_int
 
 
+def fragile_low_core_review_only(
+    row: Mapping[str, Any],
+    *,
+    core_low: bool,
+) -> bool:
+    return core_low and bool(row.get("telegram_fragile_weather_context"))
+
+
+def quote_gap_also_needs_core_confirmation(
+    row: Mapping[str, Any],
+    *,
+    price_repair: str,
+    market_verdict: str,
+    core_low: bool,
+    diagnostic_class: str,
+    diagnostic_subclass: str,
+    blockers: set[str],
+) -> bool:
+    if price_repair != "strategy_above_candidate_quote_missing_current":
+        return False
+    reason_group = str(row.get("diagnostic_blocker_reason_group") or "")
+    effective_flow = str(row.get("effective_flow_blocker_class") or "")
+    return (
+        market_verdict == "core_probability_too_low"
+        or core_low
+        or diagnostic_class == "core_market"
+        or diagnostic_subclass == "core_market_not_confirming_strategy"
+        or reason_group == "core_market_not_confirming_strategy"
+        or effective_flow == "core_market"
+        or "core_market_not_confirming_strategy" in blockers
+    )
+
+
 def timing_allowed_non_candidate_details(rows_: list[Mapping[str, Any]], *, limit: int = 20) -> list[dict[str, Any]]:
     items = [
         row
@@ -98,8 +131,10 @@ def timing_allowed_failure_detail(
     gate = str(row.get("weather_brain_gate") or "")
     brain = str(row.get("current_brain_verdict") or row.get("brain_verdict") or "")
     diagnostic_class = str(row.get("diagnostic_blocker_class") or "")
+    diagnostic_subclass = str(row.get("diagnostic_blocker_subclass") or "")
     strategy = str(row.get("strategy") or "")
     side = str(row.get("side") or "").upper()
+    paper_permission = str(row.get("paper_permission") or "")
     raw_price = safe_float(row.get("entry_price_raw"))
     candidate_bucket = row.get("preflip_candidate_next_bucket")
     strategy_bucket = row.get("strategy_bucket")
@@ -107,6 +142,24 @@ def timing_allowed_failure_detail(
     market_verdict = str(row.get("preflip_candidate_market_verdict") or "")
     core_probability = safe_float(row.get("preflip_candidate_core_probability"))
     no_price = safe_float(row.get("preflip_candidate_market_no_price"))
+    core_low = market_verdict == "core_probability_too_low" or (
+        core_probability is not None and core_probability < 0.3
+    )
+    quote_gap_with_core_confirmation_gap = quote_gap_also_needs_core_confirmation(
+        row,
+        price_repair=price_repair,
+        market_verdict=market_verdict,
+        core_low=core_low,
+        diagnostic_class=diagnostic_class,
+        diagnostic_subclass=diagnostic_subclass,
+        blockers=blockers,
+    )
+    fragile_review_only = fragile_low_core_review_only(row, core_low=core_low)
+    after_fact_market_moved = (
+        paper_permission == "paper_blocked_after_fact_market_moved"
+        or diagnostic_subclass == "timing_after_fact_market_moved"
+        or str(row.get("diagnostic_blocker_reason_group") or "") == "after_fact_market_already_moved"
+    )
     source_actionable = (
         source_class
         and source_class not in {"clean_source", "source_check_unavailable"}
@@ -123,8 +176,12 @@ def timing_allowed_failure_detail(
         factors.append(f"gate:{gate or 'missing'}")
     if market_verdict:
         factors.append(f"market:{market_verdict}")
-    if market_verdict == "core_probability_too_low" or (core_probability is not None and core_probability < 0.3):
+    if core_low:
         factors.append("core_probability_low")
+    if after_fact_market_moved:
+        factors.append("after_fact_market_moved")
+    if fragile_review_only:
+        factors.append("fragile_weather_context")
     directional_alignment_context = price_repair in {
         "strategy_above_candidate_current",
         "strategy_above_candidate_late_or_historical",
@@ -158,13 +215,25 @@ def timing_allowed_failure_detail(
         next_repair = "repair or review source advisory before strict/TG promotion"
     elif price_repair == "strategy_above_candidate_quote_missing_current":
         failure_class = "strategy_above_candidate_quote_missing"
-        next_repair = "restore quote coverage for selected strategy-above-runner bucket before strict review"
+        if quote_gap_with_core_confirmation_gap:
+            next_repair = (
+                "restore quote coverage for selected strategy-above-runner bucket, "
+                "then improve core/market confirmation before strict review"
+            )
+        else:
+            next_repair = "restore quote coverage for selected strategy-above-runner bucket before strict review"
     elif price_repair == "strategy_not_selected_by_preflip_alignment":
         failure_class = "strategy_not_selected_by_preflip_alignment"
         next_repair = "do not repair this paper row first; preflip selected a different strategy bucket"
     elif "candidate_bucket_mismatch" in unique_factors or diagnostic_class == "bucket_alignment":
         failure_class = "candidate_bucket_mismatch"
         next_repair = "align paper strategy bucket with current preflip candidate bucket before strict review"
+    elif after_fact_market_moved:
+        failure_class = "after_fact_market_moved"
+        next_repair = "keep after-fact row blocked; require a fresher/cheaper candidate before strict review"
+    elif fragile_review_only:
+        failure_class = "fragile_weather_context_review_only"
+        next_repair = "keep fragile low-core row review-only until weather/core confirmation strengthens; do not weaken TG gate"
     elif market_verdict == "core_probability_too_low" or "core_probability_low" in unique_factors:
         failure_class = "core_probability_too_low"
         next_repair = "improve core/market confirmation before strict review; do not weaken TG gate"
@@ -214,8 +283,10 @@ def timing_allowed_core_repair_detail(
     gate = str(row.get("weather_brain_gate") or "")
     brain = str(row.get("current_brain_verdict") or row.get("brain_verdict") or "")
     diagnostic_class = str(row.get("diagnostic_blocker_class") or "")
+    diagnostic_subclass = str(row.get("diagnostic_blocker_subclass") or "")
     strategy = str(row.get("strategy") or "")
     side = str(row.get("side") or "").upper()
+    paper_permission = str(row.get("paper_permission") or "")
     candidate_bucket = row.get("preflip_candidate_next_bucket")
     strategy_bucket = row.get("strategy_bucket")
     price_repair = str(row.get("price_context_repair_class") or "")
@@ -240,6 +311,21 @@ def timing_allowed_core_repair_detail(
     core_low = market_verdict == "core_probability_too_low" or (
         core_probability is not None and core_probability < 0.3
     )
+    quote_gap_with_core_confirmation_gap = quote_gap_also_needs_core_confirmation(
+        row,
+        price_repair=price_repair,
+        market_verdict=market_verdict,
+        core_low=core_low,
+        diagnostic_class=diagnostic_class,
+        diagnostic_subclass=diagnostic_subclass,
+        blockers=blockers,
+    )
+    fragile_review_only = fragile_low_core_review_only(row, core_low=core_low)
+    after_fact_market_moved = (
+        paper_permission == "paper_blocked_after_fact_market_moved"
+        or diagnostic_subclass == "timing_after_fact_market_moved"
+        or str(row.get("diagnostic_blocker_reason_group") or "") == "after_fact_market_already_moved"
+    )
     source_not_clean = (
         source_class
         and source_class not in {"clean_source", "source_check_unavailable"}
@@ -255,11 +341,25 @@ def timing_allowed_core_repair_detail(
     elif price_repair == "strategy_above_candidate_quote_missing_current":
         klass = "repair_strategy_bucket_quote_before_core_confirmation"
         gap = "strategy_above_candidate_quote_missing"
-        action = "restore quote coverage for selected strategy-above-runner bucket before judging core/market confirmation"
+        if quote_gap_with_core_confirmation_gap:
+            action = (
+                "restore quote coverage for selected strategy-above-runner bucket, "
+                "then refresh core/market confirmation before judging strict promotion"
+            )
+        else:
+            action = "restore quote coverage for selected strategy-above-runner bucket before judging core/market confirmation"
     elif bucket_mismatch or diagnostic_class == "bucket_alignment":
         klass = "repair_bucket_alignment_before_core_confirmation"
         gap = f"bucket_mismatch:paper={strategy_bucket}:preflip={candidate_bucket}"
         action = "align paper strategy bucket with current preflip candidate before reading core confirmation"
+    elif after_fact_market_moved:
+        klass = "after_fact_market_moved_review_only"
+        gap = "after_fact_market_moved"
+        action = "do not promote after-fact row; wait for fresher/cheaper price context before core confirmation matters"
+    elif fragile_review_only:
+        klass = "fragile_weather_context_review_only"
+        gap = "fragile_weather_context_low_core_bridge"
+        action = "keep row review-only until fragile weather/core context strengthens; do not weaken TG strictness"
     elif core_low:
         klass = "core_probability_repair_needed"
         gap = f"core_probability_low:{core_probability}"

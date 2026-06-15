@@ -52,6 +52,27 @@ def rows_by_icao_date(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mappi
     return out
 
 
+def rows_by_icao_date_strategy(payload: Mapping[str, Any]) -> dict[tuple[str, str, str], Mapping[str, Any]]:
+    out: dict[tuple[str, str, str], Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        local_date = str(row.get("local_date") or "").strip()
+        strategy = str(row.get("strategy") or "").strip()
+        if icao and local_date and strategy:
+            out[(icao, local_date, strategy)] = row
+    return out
+
+
+def rows_grouped_by_icao_date(payload: Mapping[str, Any]) -> dict[tuple[str, str], list[Mapping[str, Any]]]:
+    out: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        local_date = str(row.get("local_date") or "").strip()
+        if icao and local_date:
+            out.setdefault((icao, local_date), []).append(row)
+    return out
+
+
 def timing_summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     value = payload.get("summary")
     return value if isinstance(value, Mapping) else {}

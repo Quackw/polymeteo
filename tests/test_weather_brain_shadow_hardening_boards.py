@@ -199,9 +199,9 @@ def test_source_drilldown_splits_nocturnal_daymax_taf_nowcast_conflict(tmp_path:
     assert row["promotion_safety_state"] == "blocked_until_nocturnal_daymax_replay_resolved"
     assert row["resolution_class"] == "nocturnal_daymax_replay_required"
     assert row["next_evidence_gate"] == "replay_daytime_heating_vs_overnight_daymax"
-    assert row["current_flow_block_type"] == "hard_source_repair"
-    assert "hard blocker" in row["current_flow_interpretation"]
-    assert payload["summary"]["by_current_flow_block_type"] == {"hard_source_repair": 1}
+    assert row["current_flow_block_type"] == "hard_source_background_repair"
+    assert "no active strict/TG lane is currently exposed" in row["current_flow_interpretation"]
+    assert payload["summary"]["by_current_flow_block_type"] == {"hard_source_background_repair": 1}
     assert row["auto_unblock_allowed"] is False
     assert row["safe_policy_effect"] == "keep_hard_for_tg_until_nocturnal_daymax_replay_clears"
     assert "overnight daymax is replayed against daytime heating path" in row["unblock_conditions"]

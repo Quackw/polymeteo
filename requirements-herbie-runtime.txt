@@ -1,0 +1,19 @@
+cfgrib>=0.9.14
+eccodes>=2.35
+herbie-data
+metpy>=1.7
+netcdf4
+numpy>=1.26
+pandas>=2.2
+pyproj>=3.6
+requests>=2.31
+s3fs
+toml
+xarray>=2024.1
+
+# Minimal pip runtime for Polymeteo Herbie shadow jobs on low-memory servers.
+# Keep this aligned with:
+# - scripts/polymeteo_2_0_herbie_probe.py
+# - scripts/polymeteo_2_0_herbie_tmax_shadow.py
+# - scripts/polymeteo_2_0_herbie_bucket_probabilities.py
+# - scripts/run_polymeteo2_conda_herbie.sh / tooling readiness imports

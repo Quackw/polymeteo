@@ -171,6 +171,75 @@ def test_gate_audit_flags_sent_inactive_signal_state(tmp_path: Path) -> None:
     assert "telegram_allowed_without_strategy_core_ready" in codes
 
 
+def test_gate_audit_marks_after_fact_market_move_as_not_model_quality_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        preflip=[
+            {
+                "icao": "SBGR",
+                "city": "Sao Paulo",
+                "local_date": "2026-06-13",
+                "telegram_alert_candidate": False,
+                "review_alert_candidate": False,
+                "alert_status": "bucket_hold_strong",
+                "entry_timing_state": "late_hold",
+                "signal_state": {"status": "cancelled", "reasons": ["market_already_moved"]},
+                "strategy_core_gate": "weather_only_watch",
+                "brain_verdict": "brain_bucket_hold_market_catchup",
+                "market_comparison": {"candidate_market_yes_price": 0.9975},
+            }
+        ],
+        brain=[
+            {
+                "icao": "SBGR",
+                "brain_verdict": "brain_bucket_hold_market_catchup",
+                "core_confidence": "core_bucket_hold_watch",
+            }
+        ],
+        confidence=[{"icao": "SBGR", "core_confidence": "core_bucket_hold_watch"}],
+        prob=[{"icao": "SBGR", "bucket_posture": "bucket_hold_watch"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["model_quality_only"] is False
+
+
+def test_gate_audit_marks_source_repair_missing_bucket_row_as_not_model_quality_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        preflip=[
+            {
+                "icao": "SBGR",
+                "city": "Sao Paulo",
+                "local_date": "2026-06-05",
+                "telegram_alert_candidate": False,
+                "review_alert_candidate": False,
+                "alert_status": "observe_only",
+                "entry_timing_state": "watch_only",
+                "signal_state": {"status": "cancelled", "reasons": ["missing_primary_bucket"]},
+                "strategy_core_gate": "weather_only_watch",
+                "strategy_core_blockers": ["no_strategy_bucket_alignment", "core_market_not_confirming_strategy"],
+                "brain_verdict": "brain_missing_bucket",
+                "candidate_next_bucket": None,
+                "market_comparison": {"candidate_market_yes_price": None},
+            }
+        ],
+        brain=[
+            {
+                "icao": "SBGR",
+                "brain_verdict": "brain_missing_bucket",
+                "core_confidence": "core_blocked_source",
+                "source_trust": "source_repair_required",
+            }
+        ],
+        confidence=[{"icao": "SBGR", "core_confidence": "core_blocked_source"}],
+        prob=[{"icao": "SBGR", "bucket_posture": "probability_missing"}],
+    )
+
+    row = payload["rows"][0]
+    assert row["model_quality_only"] is False
+
+
 def test_gate_audit_allows_early_upper_no_low_core_bridge_when_strategy_is_ready(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

@@ -421,6 +421,19 @@ def output_rows(payload: Mapping[str, Any]) -> List[Mapping[str, Any]]:
     )
 
 
+def missing_herbie_runtime(payload: Mapping[str, Any]) -> bool:
+    attempts = list(payload.get("attempts") or [])
+    if not attempts:
+        return False
+    failed = [
+        row
+        for row in attempts
+        if row.get("status") == "metadata_error"
+        and "ModuleNotFoundError: No module named 'herbie'" in str(row.get("error") or "")
+    ]
+    return len(failed) == len(attempts)
+
+
 def write_csv(rows: Sequence[Mapping[str, Any]], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = [
@@ -637,6 +650,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         cycle_utc=datetime.fromisoformat(args.cycle_utc.replace("Z", "+00:00")) if args.cycle_utc else None,
     )
     rows = output_rows(payload)
+    if not rows and missing_herbie_runtime(payload):
+        print(
+            "polymeteo_2_0_herbie_tmax_shadow: Herbie runtime is unavailable; "
+            "run through scripts/run_polymeteo2_conda_herbie.sh",
+            file=sys.stderr,
+        )
+        return 127
     write_json(payload, args.json)
     write_csv(rows, args.csv)
     write_markdown(payload, args.markdown)

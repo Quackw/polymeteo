@@ -66,6 +66,7 @@ def test_bucket_probability_core_uses_herbie_and_boosts_next_bucket(tmp_path: Pa
             "surfaces": [
                 {
                     "icao": "CYYZ",
+                    "local_date": "2026-06-02",
                     "generated_at_utc": "2026-06-02T12:00:00+00:00",
                     "probabilities": {"19": 0.45, "20": 0.35, "21": 0.20},
                     "best_bucket_c": 19,
@@ -85,6 +86,7 @@ def test_bucket_probability_core_uses_herbie_and_boosts_next_bucket(tmp_path: Pa
 
     row = payload["rows"][0]
     assert row["probability_method"] == "herbie_probability_surface"
+    assert row["herbie_surface_status"] == "matched_current_local_date"
     assert row["bucket_posture"] == "next_bucket_watch"
     assert row["next_bucket_probability"] > 0.35
     assert row["surface_concentration"] in {"surface_watchable", "surface_neighbor_blur"}
@@ -116,6 +118,44 @@ def test_bucket_probability_core_converts_c_surface_to_f_market(tmp_path: Path) 
     probs = payload["rows"][0]["probabilities"]
     assert "68" in probs
     assert "70" in probs
+
+
+def test_bucket_probability_core_ignores_stale_dated_herbie_surface(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(temp, {"rows": [temp_row("LTFM", city="Istanbul", local_date="2026-06-13", current_bucket=24, day_max_bucket=24, forecast_bucket=24, next_bucket=25)]})
+    write_json(heat, {"rows": [heat_row("LTFM", heating_path="building")]})
+    write_json(weather, {"rows": [weather_row("LTFM", weather_trust_verdict="supports_early_heating_path", weather_impact_score=1.0)]})
+    write_json(confidence, {"rows": [confidence_row("LTFM", core_confidence="core_confidence_medium", core_confidence_score=55)]})
+    write_json(
+        herbie,
+        {
+            "surfaces": [
+                {
+                    "icao": "LTFM",
+                    "local_date": "2026-05-07",
+                    "generated_at_utc": "2026-05-11T00:34:39+00:00",
+                    "probabilities": {"22": 0.33, "23": 0.25, "24": 0.09, "25": 0.02},
+                }
+            ]
+        },
+    )
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    row = payload["rows"][0]
+    assert row["probability_method"] == "fallback_forecast_bucket_normal"
+    assert row["herbie_surface_status"] == "stale_local_date_available"
+    assert payload["summary"]["by_herbie_surface_status"]["stale_local_date_available"] == 1
 
 
 def test_bucket_probability_core_marks_blocked_as_context_only(tmp_path: Path) -> None:

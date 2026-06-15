@@ -284,6 +284,53 @@ def test_execution_money_demotes_late_heating_paper_to_lesson_only(tmp_path: Pat
     assert "timing_heating_late_or_spent" in row["blockers"]
 
 
+def test_execution_money_keeps_near_peak_bucket_hold_window_as_watch_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        decision_rows=[
+            {
+                "icao": "SBGR",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "bucket": 18,
+                "price": 0.0415,
+                "decision": "watch_only",
+            }
+        ],
+        alignment_rows=[
+            {
+                "icao": "SBGR",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "bucket": 18,
+                "alignment": "core_supports_stall_watch",
+            }
+        ],
+        temp_rows=[
+            {
+                "icao": "SBGR",
+                "core_verdict": "blocked_late",
+                "temperature_phase": "morning_build",
+                "thermal_class": "source_conflict+early_peak+model_too_hot",
+            }
+        ],
+        heating_rows=[
+            {
+                "icao": "SBGR",
+                "heating_path": "peak_locked",
+                "hours_to_peak": 1.38,
+                "early_signal_verdict": "not_early",
+                "blockers": ["after_peak_or_closeout"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["money_status"] == "watch_only"
+    assert row["next_action"] == "watch quote path and collect evidence"
+    assert "timing_heating_late_or_spent" not in row["blockers"]
+
+
 def test_execution_money_does_not_promote_strategy_lesson_only_from_pre_signal(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

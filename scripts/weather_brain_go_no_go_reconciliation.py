@@ -93,6 +93,7 @@ def strict_effective_flow_detail(
             "strict_effective_flow_status": "effective_flow_missing",
             "strict_effective_flow_blocker_classes": {},
             "strict_active_effective_flow_blocker_classes": {},
+            "strict_active_effective_flow_repair_classes": {},
             "strict_active_effective_flow_icaos": [],
             "strict_active_effective_flow_details": [],
             "strict_effective_flow_next_action": "rebuild weather_brain_strict_paper_signal_board with effective_flow_blocker_class before judging active flow repairs",
@@ -114,6 +115,63 @@ def strict_effective_flow_detail(
         for row in strict_rows
         if str(row.get("effective_flow_blocker_class") or "") in active_classes
     ]
+
+    def refined_repair_class(row: Mapping[str, Any]) -> str:
+        effective = str(row.get("effective_flow_blocker_class") or "").strip() or "unknown"
+        timing_failure_class = str(row.get("timing_allowed_failure_class") or "").strip()
+        timing_core_repair_class = str(row.get("timing_allowed_core_repair_class") or "").strip()
+        candidates: list[str] = []
+        if effective == "bucket_alignment":
+            candidates = [
+                str(row.get("price_context_repair_class") or "").strip(),
+                timing_failure_class,
+                timing_core_repair_class,
+                str(row.get("underlying_repair_class") or "").strip(),
+                str(row.get("diagnostic_blocker_reason_group") or "").strip(),
+            ]
+        elif effective == "core_market":
+            candidates = [
+                timing_failure_class,
+                timing_core_repair_class,
+                str(row.get("price_context_repair_class") or "").strip(),
+                str(row.get("diagnostic_blocker_reason_group") or "").strip(),
+                str(row.get("underlying_repair_class") or "").strip(),
+            ]
+        elif effective == "source":
+            candidates = [
+                str(row.get("source_repair_class") or "").strip(),
+                str(row.get("source_diagnostic_class") or "").strip(),
+                str(row.get("diagnostic_blocker_reason_group") or "").strip(),
+            ]
+        elif effective == "brain":
+            candidates = [
+                str(row.get("diagnostic_blocker_reason_group") or "").strip(),
+                str(row.get("current_brain_verdict") or "").strip(),
+                str(row.get("brain_verdict") or "").strip(),
+            ]
+        elif effective == "price":
+            candidates = [
+                str(row.get("price_context_repair_class") or "").strip(),
+                str(row.get("price_context_diagnostic_class") or "").strip(),
+                str(row.get("diagnostic_blocker_reason_group") or "").strip(),
+            ]
+        else:
+            candidates = [
+                str(row.get("diagnostic_blocker_reason_group") or "").strip(),
+                str(row.get("underlying_repair_class") or "").strip(),
+            ]
+        for candidate in candidates:
+            if candidate and candidate != effective and candidate != "unknown":
+                if candidate == "candidate_bucket_mismatch":
+                    return "candidate_bucket_mismatch_current"
+                if (
+                    candidate == "repair_bucket_alignment_before_core_confirmation"
+                    and timing_failure_class == "candidate_bucket_mismatch"
+                ):
+                    return "candidate_bucket_mismatch_current"
+                return candidate
+        return effective
+
     active_icaos = sorted(
         {
             str(row.get("icao") or "").strip().upper()
@@ -121,10 +179,12 @@ def strict_effective_flow_detail(
             if str(row.get("icao") or "").strip()
         }
     )
+    active_refined_classes = dict(
+        Counter(refined_repair_class(row) for row in active_rows if isinstance(row, Mapping))
+    )
     details: list[dict[str, Any]] = []
     for row in active_rows[:limit]:
-        details.append(
-            {
+        detail = {
                 "icao": row.get("icao"),
                 "city": row.get("city"),
                 "local_date": row.get("local_date"),
@@ -136,11 +196,28 @@ def strict_effective_flow_detail(
                 "city_timing_local_date": row.get("city_timing_local_date"),
                 "diagnostic_blocker_class": row.get("diagnostic_blocker_class"),
                 "effective_flow_blocker_class": row.get("effective_flow_blocker_class"),
+                "refined_repair_class": refined_repair_class(row),
                 "diagnostic_blocker_reason_group": row.get("diagnostic_blocker_reason_group"),
                 "weather_brain_gate": row.get("weather_brain_gate"),
                 "source_diagnostic_class": row.get("source_diagnostic_class"),
+                "source_repair_class": row.get("source_repair_class"),
+                "price_context_diagnostic_class": row.get("price_context_diagnostic_class"),
+                "price_context_repair_class": row.get("price_context_repair_class"),
+                "price_context_market_status": row.get("price_context_market_status"),
+                "preflip_candidate_next_bucket": row.get("preflip_candidate_next_bucket"),
+                "preflip_primary_bucket": row.get("preflip_primary_bucket"),
+                "price_context_bucket_delta": row.get("price_context_bucket_delta"),
+                "price_context_primary_bucket_delta": row.get("price_context_primary_bucket_delta"),
+                "timing_allowed_failure_class": row.get("timing_allowed_failure_class"),
+                "timing_allowed_core_repair_class": row.get("timing_allowed_core_repair_class"),
+                "timing_allowed_next_repair": row.get("timing_allowed_next_repair"),
+                "entry_price_source": row.get("entry_price_source"),
+                "entry_price_raw": row.get("entry_price_raw"),
+                "entry_price_defaulted": row.get("entry_price_defaulted"),
             }
-        )
+        if row.get("strategy_decision") not in (None, ""):
+            detail["strategy_decision"] = row.get("strategy_decision")
+        details.append(detail)
 
     if _safe_int(strict_summary.get("strict_paper_signal_candidates")) > 0:
         status = "strict_candidate_available"
@@ -156,6 +233,7 @@ def strict_effective_flow_detail(
         "strict_effective_flow_status": status,
         "strict_effective_flow_blocker_classes": by_effective,
         "strict_active_effective_flow_blocker_classes": active_classes,
+        "strict_active_effective_flow_repair_classes": active_refined_classes,
         "strict_active_effective_flow_icaos": active_icaos,
         "strict_active_effective_flow_details": details,
         "strict_effective_flow_next_action": next_action,

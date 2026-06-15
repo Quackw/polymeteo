@@ -99,6 +99,8 @@ def parse_raw_metar(raw: str) -> dict[str, Any]:
         if inches is not None:
             out["pressure_hpa"] = round((inches / 100.0) * 33.8639, 1)
     clouds = re.findall(r"\b(FEW|SCT|BKN|OVC|VV)\d{3}\b", text)
+    clear_sky = re.findall(r"\b(CAVOK|CLR|SKC|NSC|NCD)\b", text)
+    clouds.extend(clear_sky)
     if clouds:
         out["cloud_tokens"] = clouds
     wx = re.findall(r"\b(?:-|\+|VC)?(?:RA|SHRA|TS|TSRA|DZ|SN|FG|BR|HZ)\b", text)
@@ -130,6 +132,11 @@ def merge_weather(city_state: Mapping[str, Any]) -> dict[str, Any]:
         weather["metar_age_min"] = qc.get("metar_age_min")
         weather["source_freshness_score"] = qc.get("freshness_score")
         weather["source_parse_flags"] = qc.get("parse_flags") or qc.get("flags")
+        weather["source_quality_grade"] = qc.get("source_quality_grade")
+        weather["source_quality_reason"] = qc.get("source_quality_reason")
+        weather["source_conflict_flags"] = qc.get("source_conflict_flags")
+        weather["stale_flags"] = qc.get("stale_flags")
+        weather["observation_trust_score"] = qc.get("observation_trust_score")
     return weather
 
 
@@ -209,6 +216,9 @@ def merge_weather_with_archive(
 def cloud_impact(weather: Mapping[str, Any]) -> tuple[str, float, str]:
     cover = safe_float(weather.get("cloud_cover") or weather.get("cloud_cover_pct"))
     tokens = [str(item) for item in weather.get("cloud_tokens") or weather.get("sky") or []]
+    category = str(weather.get("cloud_cover_category") or "").strip()
+    if category:
+        tokens.append(category)
     joined = " ".join(tokens).upper()
     if cover is not None:
         if cover >= 75:
@@ -223,6 +233,8 @@ def cloud_impact(weather: Mapping[str, Any]) -> tuple[str, float, str]:
         return "mixed_cloud_risk", -0.5, f"scattered cloud layer {joined}"
     if "FEW" in joined:
         return "clear_heating_support", 0.5, f"few clouds {joined}"
+    if any(token in joined for token in ("CAVOK", "CLR", "SKC", "NSC", "NCD")):
+        return "clear_heating_support", 1.0, f"clear sky token {joined}"
     return "cloud_unknown", 0.0, "cloud variable missing"
 
 
@@ -388,6 +400,11 @@ def build_payload(
                 "metar_age_min": weather.get("metar_age_min"),
                 "source_freshness_score": weather.get("source_freshness_score"),
                 "source_parse_flags": weather.get("source_parse_flags"),
+                "source_quality_grade": weather.get("source_quality_grade"),
+                "source_quality_reason": weather.get("source_quality_reason"),
+                "source_conflict_flags": weather.get("source_conflict_flags"),
+                "stale_flags": weather.get("stale_flags"),
+                "observation_trust_score": weather.get("observation_trust_score"),
                 "money_allowed_by_this_report": False,
             }
         )

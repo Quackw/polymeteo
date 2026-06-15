@@ -12,6 +12,8 @@ from collections import Counter
 from typing import Any, Mapping
 
 from scripts.weather_brain_strict_repair_classes import (
+    NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
+    NON_ACTIONABLE_PREFLIP_NOT_SELECTED,
     NON_ACTIONABLE_RESEARCH_STRATEGY,
     NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
 )
@@ -67,6 +69,228 @@ def repair_worklist_item(
     }
 
 
+def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str]:
+    effective = str(row.get("effective_flow_blocker_class") or "unknown").strip() or "unknown"
+    timing_failure_class = str(row.get("timing_allowed_failure_class") or "").strip()
+    timing_core_repair_class = str(row.get("timing_allowed_core_repair_class") or "").strip()
+    timing_next_repair = str(row.get("timing_allowed_next_repair") or "").strip()
+
+    if effective == "core_market" and (
+        timing_failure_class == "candidate_bucket_mismatch"
+        or timing_core_repair_class == "repair_bucket_alignment_before_core_confirmation"
+    ):
+        return {
+            "priority": "P1",
+            "repair_class": "candidate_bucket_mismatch_current",
+            "gap": "candidate_bucket_mismatch_current",
+            "meaning": "This current strict row is still blocked by bucket alignment before core-market confirmation becomes actionable.",
+            "next_action": timing_next_repair
+            or "align paper strategy bucket with current preflip candidate bucket before strict review",
+        }
+
+    return {
+        "priority": "P1",
+        "repair_class": effective,
+        "gap": effective,
+        "meaning": "This is a current non-timing blocker after the board removes late/preheat/history noise.",
+        "next_action": "repair this class before treating timing or price as the main bottleneck",
+    }
+
+
+def timing_masked_watch_repair_detail(row: Mapping[str, Any]) -> dict[str, str] | None:
+    blockers = {
+        str(blocker).strip()
+        for blocker in (row.get("timing_masked_post_window_blockers") or [])
+        if str(blocker).strip()
+    }
+    if not blockers:
+        return None
+
+    model_quality_only = bool(
+        row.get("telegram_model_quality_only")
+        or row.get("telegram_model_quality_only_upstream")
+        or row.get("preflip_model_quality_only")
+    )
+    model_quality_repair_context = model_quality_only and (
+        "fallback_probability_surface" in blockers or "candidate_core_not_ready" in blockers
+    )
+    source_runtime_flow_block_type = str(row.get("source_runtime_flow_block_type") or "").strip()
+    source_runtime_resolution_class = str(row.get("source_runtime_resolution_class") or "").strip()
+    source_runtime_recommended_action = str(row.get("source_runtime_recommended_action") or "").strip()
+    price_context_repair_class = str(row.get("price_context_repair_class") or "").strip()
+
+    if (
+        source_runtime_flow_block_type == "source_context_replay"
+        and source_runtime_resolution_class == "policy_or_shadow_wait"
+    ):
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:source_policy_shadow_wait_after_window",
+            "gap": "source_policy_shadow_wait_after_window",
+            "meaning": "This row is timing-masked now, but after the window opens it is still waiting on source-policy/shadow replay clearance before strict review.",
+            "next_action": source_runtime_recommended_action
+            or "keep the city shadow/review-only until policy coverage and replayed nowcast agreement allow strict review",
+        }
+    if source_runtime_flow_block_type == "source_context_replay" or (
+        "source_context_replay" in blockers
+        and source_runtime_flow_block_type == "regime_replay_with_timing_context"
+    ):
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:source_context_replay_after_window",
+            "gap": "source_context_replay_after_window",
+            "meaning": "This row is timing-masked now, but after the window opens it is still blocked by a source-context replay issue rather than a clean strategy/core read.",
+            "next_action": source_runtime_recommended_action
+            or "repair source/runtime context after the entry window opens",
+        }
+    if "source_repair_required" in blockers and source_runtime_flow_block_type == "hard_source_background_repair":
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:hard_source_truth_conflict_after_window",
+            "gap": "hard_source_truth_conflict_after_window",
+            "meaning": "This row is timing-masked now, but once timing opens it is still led by a hard source/truth conflict that must be resolved before strict review.",
+            "next_action": source_runtime_recommended_action
+            or "resolve hard source/truth conflict before treating the row as promotion-ready",
+        }
+    if "source_repair_required" in blockers and source_runtime_flow_block_type in {
+        "runtime_source_background_repair",
+        "regime_replay_with_timing_context",
+        "timing_or_truth_wait",
+    }:
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:source_runtime_repair_after_window",
+            "gap": "source_runtime_repair_after_window",
+            "meaning": "This row is timing-masked now, but once timing opens it is still led by source/runtime repair rather than a clean strategy/core confirmation path.",
+            "next_action": source_runtime_recommended_action
+            or "repair source/runtime context after the entry window opens",
+        }
+    if price_context_repair_class in {
+        "strategy_above_candidate_quote_missing_current",
+        "strategy_above_candidate_quote_missing_late_or_historical",
+    }:
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:strategy_above_candidate_quote_missing_after_window",
+            "gap": "strategy_above_candidate_quote_missing_after_window",
+            "meaning": "This row is timing-masked now, but after the window opens the leading blocker is still missing quote coverage for the selected strategy-above-runner bucket.",
+            "next_action": "wait for the next entry window, then restore quote coverage for the selected strategy-above-runner bucket before strict review",
+        }
+    if price_context_repair_class == "strategy_not_selected_by_preflip_alignment":
+        return {
+            "priority": "P3",
+            "repair_class": "timing_masked_watch:strategy_not_selected_by_preflip_alignment_after_window",
+            "gap": "strategy_not_selected_by_preflip_alignment_after_window",
+            "meaning": "This row is timing-masked now, but after the window opens the preflip path still prefers a different strategy bucket.",
+            "next_action": "wait for the next entry window, then do not repair this paper row first; preflip selected a different strategy bucket",
+        }
+    if "strategy_not_money_lane" in blockers:
+        return {
+            "priority": "P3",
+            "repair_class": "timing_masked_watch:non_money_lane_strategy_after_window",
+            "gap": "non_money_lane_strategy_after_window",
+            "meaning": "This row is timing-masked now, and after the window opens it is still outside the strict money-lane strategy set.",
+            "next_action": "wait for the next entry window, but keep this row in paper/review until the strategy itself is money-lane eligible",
+        }
+    if (
+        model_quality_repair_context
+        and {"core_probability_too_low", "fragile_weather_context"} <= blockers
+        and "candidate_core_not_ready" in blockers
+        and "core_market_not_confirming_strategy" in blockers
+    ):
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:model_quality_core_probability_fragile_after_window",
+            "gap": "model_quality_core_probability_fragile_after_window",
+            "meaning": "This row is outside the current entry window, but once timing opens it is still blocked by weak model/core probability quality, late/source-blocked candidate core confidence, fragile weather context, and missing core-vs-market confirmation.",
+            "next_action": "wait for the next entry window, then refresh model/core probability quality first and keep the row review-only until candidate core confidence leaves late/source-blocked context, core-vs-market confirmation returns, and weather context strengthens",
+        }
+    if (
+        model_quality_repair_context
+        and {"core_probability_too_low", "fragile_weather_context"} <= blockers
+        and "core_market_not_confirming_strategy" in blockers
+    ):
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:model_quality_core_probability_fragile_after_window",
+            "gap": "model_quality_core_probability_fragile_after_window",
+            "meaning": "This row is outside the current entry window, but once timing opens it is still blocked by weak model/core probability quality, fragile weather context, and missing core-vs-market confirmation.",
+            "next_action": "wait for the next entry window, then refresh model/core probability quality first and keep the row review-only until both core-vs-market confirmation and weather context strengthen",
+        }
+    if (
+        model_quality_repair_context
+        and {"core_probability_too_low", "fragile_weather_context"} <= blockers
+        and "candidate_core_not_ready" in blockers
+    ):
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:model_quality_core_probability_fragile_after_window",
+            "gap": "model_quality_core_probability_fragile_after_window",
+            "meaning": "This row is outside the current entry window, but once timing opens it is still blocked by weak model/core probability quality, late/source-blocked candidate core confidence, and fragile weather context.",
+            "next_action": "wait for the next entry window, then refresh model/core probability quality first and keep the row review-only until candidate core confidence leaves late/source-blocked context and weather context strengthens",
+        }
+    if model_quality_repair_context and {"core_probability_too_low", "fragile_weather_context"} <= blockers:
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:model_quality_core_probability_fragile_after_window",
+            "gap": "model_quality_core_probability_fragile_after_window",
+            "meaning": "This row is outside the current entry window, but once timing opens it is still blocked by weak model/core probability quality plus fragile weather context.",
+            "next_action": "wait for the next entry window, then refresh model/core probability quality first and keep the row review-only until weather context strengthens",
+        }
+    if {"core_probability_too_low", "fragile_weather_context"} <= blockers:
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:core_probability_fragile_after_window",
+            "gap": "core_probability_fragile_after_window",
+            "meaning": "This row is outside the current entry window, but once timing opens it is still blocked by low core probability plus fragile weather context.",
+            "next_action": "wait for the next entry window, then require both stronger core probability and stronger weather trust before strict review",
+        }
+    if "review_only_low_core_bridge" in blockers:
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:review_only_low_core_bridge_after_window",
+            "gap": "review_only_low_core_bridge_after_window",
+            "meaning": "This row is timing-masked now, but after the window opens it still remains a review-only low-core bridge rather than a clean strict-ready edge.",
+            "next_action": "wait for the next entry window, then keep the row review-only until stronger probability/weather evidence lifts it out of the low-core bridge",
+        }
+    if (
+        model_quality_repair_context
+        and "fallback_probability_surface" in blockers
+        and "fragile_weather_context" in blockers
+        and "core_probability_too_low" not in blockers
+    ):
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:model_quality_probability_surface_fragile_after_window",
+            "gap": "model_quality_probability_surface_fragile_after_window",
+            "meaning": "This row is timing-masked now, but after the window opens it still needs both a real probability surface and cleaner fragile weather/core context.",
+            "next_action": "wait for the next entry window, then refresh the model/Herbie probability surface and keep the row review-only until fragile weather/core context strengthens",
+        }
+    if model_quality_repair_context and "fallback_probability_surface" in blockers:
+        return {
+            "priority": "P2",
+            "repair_class": "timing_masked_watch:model_quality_probability_surface_after_window",
+            "gap": "model_quality_probability_surface_after_window",
+            "meaning": "This row is timing-masked now, but it still depends on a fallback/model-quality-only probability surface after the window opens.",
+            "next_action": "wait for the next entry window, then refresh the model/Herbie probability surface before treating the row as promotion-ready",
+        }
+    if {"fragile_weather_context", "missing_candidate_bucket"} <= blockers:
+        return {
+            "priority": "P3",
+            "repair_class": "timing_masked_watch:fragile_weather_bucket_chase_after_window",
+            "gap": "fragile_weather_bucket_chase_after_window",
+            "meaning": "This row is timing-masked now, and after the window opens it still looks like a fragile weather bucket-chase setup.",
+            "next_action": "wait for the next entry window and do not chase bucket formation until weather/context evidence becomes cleaner",
+        }
+    return {
+        "priority": "P3",
+        "repair_class": "timing_masked_watch:post_window_repair_needed",
+        "gap": "post_window_repair_needed",
+        "meaning": "This row is timing-masked now, but it still carries a real post-window repair class once timing opens.",
+        "next_action": "wait for the next entry window, then inspect the masked post-window blocker set before promoting the row",
+    }
+
+
 def strict_flow_repair_worklist(
     *,
     out_rows: list[Mapping[str, Any]],
@@ -82,14 +306,28 @@ def strict_flow_repair_worklist(
     worklist: list[dict[str, Any]] = []
 
     if timing_allowed_non_candidate_rows:
+        actionable_timing_rows = [
+            row
+            for row in timing_allowed_non_candidate_rows
+            if (
+                str(row.get("timing_allowed_failure_class") or "") == "strategy_not_selected_by_preflip_alignment"
+                or str(row.get("effective_flow_blocker_class") or "")
+                not in {
+                    "historical_local_date",
+                    NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
+                    NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
+                    NON_ACTIONABLE_RESEARCH_STRATEGY,
+                }
+            )
+        ]
         by_failure = Counter(
             str(row.get("timing_allowed_failure_class") or "unknown")
-            for row in timing_allowed_non_candidate_rows
+            for row in actionable_timing_rows
         )
         for klass, count in by_failure.most_common():
             class_rows = [
                 row
-                for row in timing_allowed_non_candidate_rows
+                for row in actionable_timing_rows
                 if str(row.get("timing_allowed_failure_class") or "unknown") == klass
             ]
             action = str(class_rows[0].get("timing_allowed_next_repair") or "inspect timing-open row blockers")
@@ -118,29 +356,64 @@ def strict_flow_repair_worklist(
             "passed",
             "timing",
             "historical_local_date",
+            NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
             NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
             NON_ACTIONABLE_RESEARCH_STRATEGY,
+            NON_ACTIONABLE_PREFLIP_NOT_SELECTED,
         }
     ]
-    by_effective = Counter(
-        str(row.get("effective_flow_blocker_class") or "unknown")
+    active_effective_details = [
+        (row, active_effective_flow_repair_detail(row))
         for row in active_effective_rows
-    )
+    ]
+    by_effective = Counter(detail["repair_class"] for _, detail in active_effective_details)
     for klass, count in by_effective.most_common():
         class_rows = [
             row
-            for row in active_effective_rows
-            if str(row.get("effective_flow_blocker_class") or "unknown") == klass
+            for row, detail in active_effective_details
+            if detail["repair_class"] == klass
         ]
+        detail = next(detail for _, detail in active_effective_details if detail["repair_class"] == klass)
         worklist.append(
             repair_worklist_item(
-                priority="P1",
+                priority=detail["priority"],
                 repair_class=f"active_effective_flow:{klass}",
                 rows_count=count,
                 affected_icaos=sample_icaos(class_rows),
-                gap=klass,
-                meaning="This is a current non-timing blocker after the board removes late/preheat/history noise.",
-                next_action="repair this class before treating timing or price as the main bottleneck",
+                gap=detail["gap"],
+                meaning=detail["meaning"],
+                next_action=detail["next_action"],
+            )
+        )
+
+    timing_masked_watch_rows = [
+        row for row in out_rows if row.get("timing_masked_post_window_blockers")
+    ]
+    timing_masked_by_repair_class = Counter()
+    timing_masked_repair_details: dict[str, dict[str, str]] = {}
+    for row in timing_masked_watch_rows:
+        detail = timing_masked_watch_repair_detail(row)
+        if not detail:
+            continue
+        repair_class = str(detail["repair_class"])
+        timing_masked_by_repair_class[repair_class] += 1
+        timing_masked_repair_details.setdefault(repair_class, detail)
+    for repair_class, count in timing_masked_by_repair_class.most_common():
+        class_rows = [
+            row
+            for row in timing_masked_watch_rows
+            if (timing_masked_watch_repair_detail(row) or {}).get("repair_class") == repair_class
+        ]
+        detail = timing_masked_repair_details[repair_class]
+        worklist.append(
+            repair_worklist_item(
+                priority=detail["priority"],
+                repair_class=repair_class,
+                rows_count=count,
+                affected_icaos=sample_icaos(class_rows),
+                gap=detail["gap"],
+                meaning=detail["meaning"],
+                next_action=detail["next_action"],
             )
         )
 
@@ -150,7 +423,12 @@ def strict_flow_repair_worklist(
         if (
             str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
             and str(row.get("effective_flow_blocker_class") or "")
-            not in {NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET, NON_ACTIONABLE_RESEARCH_STRATEGY}
+            not in {
+                NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
+                NON_ACTIONABLE_RESEARCH_STRATEGY,
+                NON_ACTIONABLE_PREFLIP_NOT_SELECTED,
+                NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
+            }
             and not (
                 str(row.get("diagnostic_blocker_class") or "") == "source"
                 and str(row.get("source_repair_class") or "").endswith("_shadow")
@@ -237,12 +515,16 @@ def strict_flow_repair_worklist(
             row
             for row in defaulted_price_rows
             if str(row.get("price_context_repair_class") or "unknown") == context
+            and str(row.get("effective_flow_blocker_class") or "")
+            != NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH
         ]
+        if not class_rows:
+            continue
         worklist.append(
             repair_worklist_item(
                 priority=str(action.get("severity") or "P2"),
                 repair_class=f"price_context:{context}",
-                rows_count=rows_count,
+                rows_count=len(class_rows),
                 affected_icaos=sample_icaos(class_rows),
                 gap=context,
                 meaning="Defaulted price exists; current board classifies whether it is gate-relevant or only diagnostic.",

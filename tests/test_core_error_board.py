@@ -60,3 +60,32 @@ def test_core_error_board_no_errors_for_clean_high_confidence(tmp_path: Path) ->
     payload = ceb.build_payload(core_confidence_json=conf, bucket_probability_json=bucket, core_vs_market_json=market, forward_core_json=forward)
 
     assert payload["summary"]["by_error_type"] == {"forward_core_pending": 1}
+
+
+def test_core_error_board_flags_stale_herbie_probability_surface(tmp_path: Path) -> None:
+    conf = tmp_path / "conf.json"
+    bucket = tmp_path / "bucket.json"
+    market = tmp_path / "market.json"
+    forward = tmp_path / "forward.json"
+    write_json(conf, {"rows": [{"icao": "LTFM", "core_confidence": "core_confidence_medium", "core_confidence_score": 55}]})
+    write_json(
+        bucket,
+        {
+            "rows": [
+                {
+                    "icao": "LTFM",
+                    "bucket_posture": "best_bucket_watch",
+                    "probability_method": "fallback_forecast_bucket_normal",
+                    "herbie_surface_status": "stale_local_date_available",
+                    "best_probability": 0.4,
+                }
+            ]
+        },
+    )
+    write_json(market, {"rows": []})
+    write_json(forward, {"rows": []})
+
+    payload = ceb.build_payload(core_confidence_json=conf, bucket_probability_json=bucket, core_vs_market_json=market, forward_core_json=forward)
+
+    types = {row["error_type"] for row in payload["rows"]}
+    assert "stale_herbie_probability_surface" in types

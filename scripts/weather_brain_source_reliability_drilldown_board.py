@@ -85,6 +85,9 @@ INTRADAY_REPLAY_JSON = ANALYSIS_DIR / "weather_brain_intraday_replay.json"
 PAPER_SIM_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
 STRICT_SIGNAL_JSON = ANALYSIS_DIR / "weather_brain_strict_paper_signal_board.json"
 CITY_TIMING_JSON = ANALYSIS_DIR / "weather_brain_city_entry_timing_board.json"
+SOURCE_REPAIR_PROGRESS_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
+SOURCE_REPAIR_WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
+SOURCE_REPAIR_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 POSITIONING_CSV = ANALYSIS_DIR / "current_positioning_matrix.csv"
 CITY_STATUS_CSV = ANALYSIS_DIR / "city_status_matrix.csv"
 READINESS_CSV = ANALYSIS_DIR / "confidence_activation_readiness.csv"
@@ -96,6 +99,24 @@ OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.j
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.csv"
 SOURCE_SPLIT_JOURNAL_JSON = ANALYSIS_DIR / "weather_brain_source_split_evidence_journal.json"
+
+GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS = {
+    "repair source/runtime before clearing",
+}
+
+
+def runtime_repair_next_action_detail(
+    *,
+    clearance_row: Mapping[str, Any],
+    progress_row: Mapping[str, Any],
+    worklist_row: Mapping[str, Any],
+) -> str:
+    clearance_action = str(clearance_row.get("next_action") or "").strip()
+    progress_action = str(progress_row.get("next_action") or "").strip()
+    worklist_action = str(worklist_row.get("next_action") or "").strip()
+    if clearance_action and clearance_action not in GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS:
+        return clearance_action
+    return progress_action or worklist_action or clearance_action
 
 
 def build_payload(
@@ -110,6 +131,9 @@ def build_payload(
     paper_sim_json: Path = PAPER_SIM_JSON,
     strict_signal_json: Path = STRICT_SIGNAL_JSON,
     city_timing_json: Path = CITY_TIMING_JSON,
+    source_repair_progress_json: Path | None = None,
+    source_repair_worklist_json: Path | None = None,
+    source_repair_clearance_json: Path | None = None,
     positioning_csv: Path = POSITIONING_CSV,
     city_status_csv: Path = CITY_STATUS_CSV,
     readiness_csv: Path = READINESS_CSV,
@@ -135,6 +159,9 @@ def build_payload(
     paper_by_icao = rows_by_icao_multi(read_json(paper_sim_json))
     strict_by_icao = rows_by_icao_multi(read_json(strict_signal_json))
     city_timing_by_icao = by_icao(read_json(city_timing_json))
+    source_repair_progress_by_icao = by_icao(read_json(source_repair_progress_json)) if source_repair_progress_json else {}
+    source_repair_worklist_by_icao = by_icao(read_json(source_repair_worklist_json)) if source_repair_worklist_json else {}
+    source_repair_clearance_by_icao = by_icao(read_json(source_repair_clearance_json)) if source_repair_clearance_json else {}
     positioning_icaos = csv_icaos(positioning_csv)
     city_status_icaos = csv_icaos(city_status_csv)
     readiness_rows = read_csv_rows(readiness_csv)
@@ -176,6 +203,80 @@ def build_payload(
                 "issues": response.get("issues"),
                 "freshest_source": response.get("fastest_obs_source"),
                 "freshest_age_min": response.get("fastest_obs_age_min"),
+                "metar_age_min": response.get("metar_age_min"),
+                "wu_age_min": response.get("wu_age_min"),
+                "pws_age_min": response.get("pws_age_min"),
+            }
+        )
+        candidate_icaos.add(icao)
+    repair_candidate_icaos = (
+        set(source_repair_progress_by_icao)
+        | set(source_repair_worklist_by_icao)
+        | set(source_repair_clearance_by_icao)
+    )
+    for icao in sorted(repair_candidate_icaos):
+        if icao in candidate_icaos:
+            continue
+        progress = source_repair_progress_by_icao.get(icao, {})
+        worklist = source_repair_worklist_by_icao.get(icao, {})
+        clearance = source_repair_clearance_by_icao.get(icao, {})
+        clearance_verdict = str(clearance.get("clearance_verdict") or "")
+        repair_status = str(progress.get("repair_status") or "")
+        if clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}:
+            continue
+        if clearance_verdict not in {"hold_repair", "continue_sampling"} and repair_status not in {
+            "still_blocked",
+            "collecting_clean_samples",
+            "repair_ready_to_clear_to_watch",
+            "evidence_ready_for_review",
+        }:
+            continue
+        response = response_by_icao.get(icao, {})
+        conflict_candidates = [
+            str(progress.get("source_conflict_class") or ""),
+            str(worklist.get("source_conflict_class") or ""),
+            str(response.get("source_conflict_class") or ""),
+        ]
+        conflict_class = (
+            "hard_source_conflict"
+            if "hard_source_conflict" in conflict_candidates
+            else next((item for item in conflict_candidates if item), "")
+        )
+        operational_status = (
+            "blocked"
+            if clearance_verdict == "hold_repair"
+            or repair_status == "still_blocked"
+            or str(worklist.get("priority") or "").upper() == "P1"
+            else "noisy"
+        )
+        source_candidates.append(
+            {
+                "icao": icao,
+                "city": progress.get("city") or worklist.get("city") or clearance.get("city") or response.get("city"),
+                "source_name": response.get("primary_observed_source") or response.get("fastest_obs_source") or "unknown",
+                "operational_status": operational_status,
+                "brain_gate_recommendation": (
+                    worklist.get("brain_gate_recommendation")
+                    or progress.get("brain_gate_recommendation")
+                    or response.get("brain_gate_recommendation")
+                ),
+                "source_conflict_class": conflict_class,
+                "reliability_score": response.get("source_reliability_score"),
+                "effective_grade": (
+                    progress.get("effective_brain_grade")
+                    or worklist.get("effective_brain_grade")
+                    or response.get("effective_brain_grade")
+                    or progress.get("runtime_source_grade")
+                    or worklist.get("runtime_source_grade")
+                ),
+                "source_flags": response.get("source_flags"),
+                "issues": response.get("issues") or worklist.get("issues"),
+                "freshest_source": response.get("fastest_obs_source"),
+                "freshest_age_min": (
+                    response.get("fastest_obs_age_min")
+                    or worklist.get("fastest_obs_age_min")
+                    or progress.get("fastest_obs_age_min")
+                ),
                 "metar_age_min": response.get("metar_age_min"),
                 "wu_age_min": response.get("wu_age_min"),
                 "pws_age_min": response.get("pws_age_min"),
@@ -238,17 +339,83 @@ def build_payload(
         output_status = status
         output_tg_risk = tg_risk
         candidate_safety_rule = "suppress Telegram until source root cause is resolved"
-        source_gate_recommendation = str(response.get("brain_gate_recommendation") or "")
-        current_conflict_class = str(
-            response.get("source_conflict_class")
-            or source_row.get("source_conflict_class")
-            or conflict.get("conflict_class")
+        clearance = source_repair_clearance_by_icao.get(icao, {})
+        clearance_verdict = str(clearance.get("clearance_verdict") or "")
+        worklist_row = source_repair_worklist_by_icao.get(icao, {})
+        progress_row = source_repair_progress_by_icao.get(icao, {})
+        response_gate = str(response.get("brain_gate_recommendation") or "")
+        conflict_gate = str(conflict.get("brain_gate_recommendation") or "")
+        worklist_gate = str(worklist_row.get("brain_gate_recommendation") or "")
+        progress_gate = str(progress_row.get("brain_gate_recommendation") or "")
+        response_conflict = str(response.get("source_conflict_class") or "")
+        conflict_conflict = str(conflict.get("conflict_class") or "")
+        worklist_conflict = str(worklist_row.get("source_conflict_class") or "")
+        progress_conflict = str(progress_row.get("source_conflict_class") or "")
+        runtime_repair_rows_active = bool(worklist_row) or bool(progress_row)
+        clearance_soft_override = (
+            clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+            and not runtime_repair_rows_active
+            and conflict_gate in {"", "advisory_watch", "source_clear"}
+            and conflict_conflict != "hard_source_conflict"
+        )
+        runtime_source_gate_recommendation = str(
+            conflict_gate
+            if clearance_soft_override
+            else response_gate
+            or worklist_gate
+            or progress_gate
             or ""
         )
+        source_gate_recommendation = str(
+            runtime_source_gate_recommendation
+            or source_row.get("brain_gate_recommendation")
+            or ""
+        )
+        runtime_conflict_candidates = [
+            *(
+                [conflict_conflict]
+                if clearance_soft_override
+                else [response_conflict, conflict_conflict]
+            ),
+            worklist_conflict,
+            progress_conflict,
+        ]
+        snapshot_conflict_candidates = [str(source_row.get("source_conflict_class") or "")]
+        runtime_has_current_signal = bool(runtime_source_gate_recommendation) or any(runtime_conflict_candidates)
+        conflict_candidates = (
+            runtime_conflict_candidates + snapshot_conflict_candidates
+            if runtime_has_current_signal
+            else snapshot_conflict_candidates + runtime_conflict_candidates
+        )
+        current_conflict_class = (
+            "hard_source_conflict"
+            if (
+                runtime_has_current_signal
+                and "hard_source_conflict" in runtime_conflict_candidates
+            )
+            else next((item for item in runtime_conflict_candidates if item), "")
+            if runtime_has_current_signal
+            else "hard_source_conflict"
+            if "hard_source_conflict" in conflict_candidates
+            else next((item for item in conflict_candidates if item), "")
+        )
+        runtime_soft_clearance = (
+            clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+            and runtime_has_current_signal
+            and runtime_source_gate_recommendation in {"", "advisory_watch", "source_clear"}
+            and current_conflict_class != "hard_source_conflict"
+        )
         source_hard_repair_required = (
-            source_gate_recommendation == "source_repair_required"
+            runtime_source_gate_recommendation == "source_repair_required"
+            or current_conflict_class == "hard_source_conflict"
+            if runtime_has_current_signal
+            else source_gate_recommendation == "source_repair_required"
             or current_conflict_class == "hard_source_conflict"
         )
+        if runtime_soft_clearance:
+            source_hard_repair_required = False
+            if output_status == "blocked":
+                output_status = "conditional"
         if source_hard_repair_required:
             promotion_block_type = "hard_source_repair"
         elif cause in {"intraday_pending_bucket", "late_context_conflict"}:
@@ -291,7 +458,38 @@ def build_payload(
             else {}
         )
         replay_priority = source_replay_priority(queue=queue, hard_source=source_hard_repair_required)
-        next_action = str(resolution.get("next_evidence_gate") or action or "")
+        runtime_repair_lane = str(progress_row.get("repair_lane") or worklist_row.get("repair_lane") or "")
+        runtime_repair_status = str(progress_row.get("repair_status") or "")
+        runtime_repair_priority = str(progress_row.get("priority") or worklist_row.get("priority") or "")
+        runtime_repair_clearance_verdict = clearance_verdict or None
+        runtime_repair_blockers = [
+            str(item)
+            for item in (
+                clearance.get("clearance_blockers")
+                or progress_row.get("sample_blockers")
+                or []
+            )
+            if str(item).strip()
+        ]
+        runtime_repair_next_action = runtime_repair_next_action_detail(
+            clearance_row=clearance,
+            progress_row=progress_row,
+            worklist_row=worklist_row,
+        )
+        runtime_repair_is_active_blocker = (
+            clearance_verdict in {"hold_repair", "continue_sampling"}
+            or runtime_repair_status in {
+                "still_blocked",
+                "collecting_clean_samples",
+                "repair_ready_to_clear_to_watch",
+                "evidence_ready_for_review",
+            }
+        )
+        next_action = str(
+            runtime_repair_next_action
+            if runtime_repair_is_active_blocker and runtime_repair_next_action
+            else resolution.get("next_evidence_gate") or action or ""
+        )
         flow_detail = current_flow_block_detail(
             root_cause_name=cause,
             detail=detail,
@@ -302,13 +500,45 @@ def build_payload(
             root_cause_name=cause,
             detail=detail,
         )
+        city_timing_row = city_timing_by_icao.get(icao, {})
         exposure_detail = lane_exposure_detail(
             hard_source=source_hard_repair_required,
             paper_rows=paper_by_icao.get(icao, []),
             strict_rows=strict_by_icao.get(icao, []),
             tg_row=tg_row,
-            city_timing_row=city_timing_by_icao.get(icao),
+            city_timing_row=city_timing_row,
         )
+        runtime_background_repair_required = (
+            not source_hard_repair_required
+            and runtime_repair_is_active_blocker
+            and clearance_verdict in {"hold_repair", "continue_sampling"}
+            and exposure_detail.get("current_lane_exposure_state") == "no_current_lane_exposure"
+        )
+        if runtime_background_repair_required:
+            exposure_detail = {
+                **exposure_detail,
+                "source_alert_scope": "quality_repair_no_current_signal_exposure",
+            }
+            flow_detail = {
+                "current_flow_block_type": "runtime_source_background_repair",
+                "current_flow_interpretation": (
+                    "runtime/source repair is still holding the city out before watch/strict promotion; "
+                    "keep TG/live suppressed and repair runtime freshness/grade evidence"
+                ),
+            }
+        if (
+            source_hard_repair_required
+            and exposure_detail.get("source_alert_scope") == "quality_repair_no_current_signal_exposure"
+        ):
+            flow_detail = {
+                "current_flow_block_type": "hard_source_background_repair",
+                "current_flow_interpretation": (
+                    "source evidence still needs repair/review, but no active strict/TG lane is currently exposed; "
+                    "keep TG/live suppressed and collect forward evidence"
+                ),
+            }
+            if cause == "taf_context_bypass_recorded":
+                promotion_block_type = "hard_source_background_repair"
         policy_detail = policy_artifact_detail(
             icao=icao,
             positioning_icaos=positioning_icaos,
@@ -338,6 +568,12 @@ def build_payload(
                 "source_replay_priority": replay_priority,
                 "repair_queue": queue,
                 "replay_priority": replay_priority,
+                "runtime_repair_lane": runtime_repair_lane or None,
+                "runtime_repair_status": runtime_repair_status or None,
+                "runtime_repair_priority": runtime_repair_priority or None,
+                "runtime_repair_clearance_verdict": runtime_repair_clearance_verdict,
+                "runtime_repair_blockers": runtime_repair_blockers,
+                "runtime_repair_next_action": runtime_repair_next_action or None,
                 "current_flow_block_type": flow_detail.get("current_flow_block_type"),
                 "current_flow_interpretation": flow_detail.get("current_flow_interpretation"),
                 "current_lane_exposure_state": exposure_detail.get("current_lane_exposure_state"),
@@ -350,6 +586,13 @@ def build_payload(
                 "city_timing_status": exposure_detail.get("city_timing_status"),
                 "city_timing_recommended_action": exposure_detail.get("city_timing_recommended_action"),
                 "city_timing_blocks_active_exposure": exposure_detail.get("city_timing_blocks_active_exposure"),
+                "city_timing_timezone": city_timing_row.get("timezone"),
+                "city_timing_local_time": city_timing_row.get("local_time"),
+                "city_timing_local_hour": city_timing_row.get("local_hour"),
+                "city_timing_entry_open_hour": city_timing_row.get("entry_open_hour"),
+                "city_timing_entry_close_hour": city_timing_row.get("entry_close_hour"),
+                "city_timing_minutes_until_entry_open": city_timing_row.get("minutes_until_entry_open"),
+                "city_timing_minutes_until_entry_close": city_timing_row.get("minutes_until_entry_close"),
                 "strict_blockers_seen": exposure_detail.get("strict_blockers_seen"),
                 "telegram_row_state": exposure_detail.get("telegram_row_state"),
                 "telegram_blockers_seen": exposure_detail.get("telegram_blockers_seen"),
@@ -358,7 +601,7 @@ def build_payload(
                 "next_action": next_action,
                 "reliability_score": source_row.get("reliability_score"),
                 "effective_grade": source_row.get("effective_grade"),
-                "conflict_class": source_row.get("source_conflict_class") or conflict.get("conflict_class"),
+                "conflict_class": current_conflict_class or source_row.get("source_conflict_class") or conflict.get("conflict_class"),
                 "freshest_age_min": source_row.get("freshest_age_min"),
                 "source_truth_scored_rows": truth.get("scored_rows"),
                 "source_truth_usable_hit_rate": truth.get("usable_hit_rate"),
@@ -519,6 +762,9 @@ def build_payload(
             "intraday_replay_json": str(intraday_replay_json),
             "paper_sim_json": str(paper_sim_json),
             "strict_signal_json": str(strict_signal_json),
+            "source_repair_progress_json": str(source_repair_progress_json) if source_repair_progress_json else None,
+            "source_repair_worklist_json": str(source_repair_worklist_json) if source_repair_worklist_json else None,
+            "source_repair_clearance_json": str(source_repair_clearance_json) if source_repair_clearance_json else None,
             "source_registry_json": str(source_registry_json),
             "source_split_journal_json": str(source_split_journal_json) if source_split_journal_json else None,
             "backtest_snapshot_dir": str(backtest_snapshot_dir) if backtest_snapshot_dir else None,
@@ -538,6 +784,9 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
 
 def run_weather_brain_source_reliability_drilldown_board() -> dict[str, Any]:
     payload = build_payload(
+        source_repair_progress_json=SOURCE_REPAIR_PROGRESS_JSON,
+        source_repair_worklist_json=SOURCE_REPAIR_WORKLIST_JSON,
+        source_repair_clearance_json=SOURCE_REPAIR_CLEARANCE_JSON,
         source_split_journal_json=SOURCE_SPLIT_JOURNAL_JSON,
         write_source_split_journal_enabled=True,
     )
@@ -570,6 +819,9 @@ def main() -> int:
         if item.strip()
     }
     payload = build_payload(
+        source_repair_progress_json=SOURCE_REPAIR_PROGRESS_JSON,
+        source_repair_worklist_json=SOURCE_REPAIR_WORKLIST_JSON,
+        source_repair_clearance_json=SOURCE_REPAIR_CLEARANCE_JSON,
         source_split_journal_json=SOURCE_SPLIT_JOURNAL_JSON,
         write_source_split_journal_enabled=True,
         backtest_snapshot_dir=BACKTEST_SNAPSHOT_DIR if args.backfill_source_split else None,

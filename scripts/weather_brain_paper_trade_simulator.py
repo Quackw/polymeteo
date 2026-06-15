@@ -9,7 +9,7 @@ orders, no live flags, no risk-limit changes.
 from __future__ import annotations
 
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -24,6 +24,7 @@ from scripts.weather_brain_paper_trade_price_context import (  # noqa: E402,F401
     entry_price,
     entry_price_source,
     has_fresh_bucket_and_price,
+    market_for_strategy_bucket,
     market_price_from_preflip,
     preflip_bucket_link,
     preflip_bucket_matches_strategy,
@@ -65,6 +66,16 @@ from scripts.weather_brain_paper_trade_outputs import (  # noqa: E402,F401
     render_markdown,
     write_outputs as write_paper_trade_outputs,
 )
+from scripts.weather_brain_paper_trade_summary import summarize as summarize_paper_rows  # noqa: E402,F401
+from scripts.weather_brain_paper_trade_permissions import (  # noqa: E402,F401
+    diagnostic_blocker_class,
+    diagnostic_blocker_reason_group,
+    diagnostic_blocker_subclass,
+    operational_policy_override,
+    sim_permission,
+    soft_paper_reason,
+    trial_paper_reason,
+)
 from scripts.weather_brain_paper_trade_lineage import (  # noqa: E402,F401
     REQUIRED_LINEAGE_FIELDS,
     lineage_summary,
@@ -81,6 +92,7 @@ from scripts.weather_brain_paper_trade_scoring import (  # noqa: E402,F401
     paper_outcome,
     pnl_for,
 )
+from scripts.weather_brain_go_no_go_helpers import current_money_lane_watchlist  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -88,6 +100,9 @@ ALIGNMENT_JSON = ANALYSIS_DIR / "weather_brain_strategy_alignment_board.json"
 TRUTH_JSON = ANALYSIS_DIR / "weather_brain_truth_audit.json"
 PREFLIP_JSON = ANALYSIS_DIR / "weather_brain_pre_flip_alert_board.json"
 DECISION_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
+TELEGRAM_BLOCKER_JSON = ANALYSIS_DIR / "weather_brain_telegram_blocker_board.json"
+SOURCE_DRILLDOWN_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json"
+CITY_TIMING_JSON = ANALYSIS_DIR / "weather_brain_city_entry_timing_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.md"
@@ -112,12 +127,83 @@ SOFT_SUPPORTED_PERMISSION = "paper_sim_weather_supported_soft"
 TRIAL_SUPPORTED_PERMISSION = "paper_trial_weather_supported"
 TRADABLE_PAPER_PERMISSIONS = {STRICT_SUPPORTED_PERMISSION, SOFT_SUPPORTED_PERMISSION}
 SIMULATED_PAPER_PERMISSIONS = TRADABLE_PAPER_PERMISSIONS | {TRIAL_SUPPORTED_PERMISSION}
+MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
 TRIAL_STRATEGIES = {
     "confirmed_bucket_lag",
     "fast_warm_breakout",
     "printed_bucket_market_lag_v2",
     "yes_ladder_hot",
 }
+
+
+def city_timing_by_icao_date(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
+    out: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        local_date = str(row.get("local_date") or "").strip()
+        if not local_date:
+            local_time = str(row.get("local_time") or "").strip()
+            if local_time:
+                local_date = local_time.split("T", 1)[0]
+        if icao and local_date:
+            out[(icao, local_date)] = row
+    return out
+
+
+def merge_current_watch_focus(
+    rows_: list[dict[str, Any]],
+    *,
+    telegram_payload: Mapping[str, Any],
+    source_drilldown_by_icao: Mapping[str, Mapping[str, Any]],
+) -> None:
+    telegram_blocker_by_icao: dict[str, list[Mapping[str, Any]]] = {}
+    for blocker_row in rows(telegram_payload):
+        icao = str(blocker_row.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        telegram_blocker_by_icao.setdefault(icao, []).append(blocker_row)
+
+    watch_focus = current_money_lane_watchlist(
+        rows_,
+        MONEY_LANE_STRATEGIES,
+        telegram_blocker_by_icao,
+        source_drilldown_by_icao,
+        limit=max(100, len(rows_)),
+    )
+    focus_by_key = {
+        (
+            str(item.get("icao") or "").strip().upper(),
+            str(item.get("local_date") or "").strip(),
+            str(item.get("strategy") or "").strip(),
+        ): item
+        for item in watch_focus
+        if str(item.get("icao") or "").strip()
+    }
+    for row in rows_:
+        key = (
+            str(row.get("icao") or "").strip().upper(),
+            str(row.get("local_date") or "").strip(),
+            str(row.get("strategy") or "").strip(),
+        )
+        focus = focus_by_key.get(key)
+        if not isinstance(focus, Mapping):
+            continue
+        for field in (
+            "control_primary_blocker_class",
+            "control_primary_next_action",
+            "control_secondary_blockers",
+            "post_timing_primary_blocker_class",
+            "post_timing_primary_next_action",
+            "post_timing_secondary_blockers",
+            "post_timing_deferred_repair_class",
+            "post_timing_deferred_repair_next_action",
+            "source_first_strategy_without_bucket",
+            "source_first_strategy_without_bucket_next_action",
+            "current_repair_allowed",
+            "post_timing_repair_candidate",
+        ):
+            if field in focus:
+                row[field] = focus.get(field)
 
 
 def preflip_signal_status(
@@ -198,10 +284,27 @@ def is_after_fact_market_moved(preflip: Mapping[str, Any]) -> bool:
     reasons = signal_reasons(preflip)
     return (
         "market_already_moved" in reasons
+        or "market_price_already_high" in reasons
         or market_verdict == "after_fact_price"
         or market_status == "market_already_prices_candidate_high"
         or (yes is not None and yes >= 0.80)
         or (recent_lift is not None and recent_lift >= 0.35)
+    )
+
+
+def is_side_after_fact_market_moved(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> bool:
+    if is_after_fact_market_moved(preflip):
+        return True
+    if not preflip_bucket_matches_strategy(row, preflip):
+        return False
+    market = market_for_strategy_bucket(row, preflip)
+    no = safe_float(market.get("candidate_market_no_price"))
+    side = str(row.get("side") or "").upper()
+    return (
+        is_pre_peak_upper_no(row)
+        and side == "NO"
+        and no is not None
+        and no >= 0.99
     )
 
 
@@ -226,279 +329,45 @@ def cheap_early_no_bridge(row: Mapping[str, Any], preflip: Mapping[str, Any]) ->
     )
 
 
-def safe_soft_paper_candidate(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> bool:
-    return (
-        is_pre_peak_upper_no(row)
-        and has_fresh_bucket_and_price(row, preflip)
-        and not has_source_block(row)
-        and not has_active_p0_p1(row)
+def fallback_same_day_telegram_blocker(
+    *,
+    same_day_blockers: list[Mapping[str, Any]],
+    preflip: Mapping[str, Any] | None,
+    row: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    if len(same_day_blockers) != 1:
+        return {}
+    only = same_day_blockers[0]
+    if not isinstance(only, Mapping):
+        return {}
+    if not any(str(item.get("strategy") or "").strip() for item in same_day_blockers if isinstance(item, Mapping)):
+        return only
+    if not isinstance(preflip, Mapping):
+        return {}
+    candidate_bucket_source = str(preflip.get("candidate_bucket_source") or "").strip()
+    candidate_next_bucket = preflip.get("candidate_next_bucket")
+    primary_bucket = preflip.get("primary_bucket")
+    row_strategy_bucket = row.get("strategy_bucket")
+    weather_brain_gate = str(row.get("weather_brain_gate") or "").strip()
+    signal_state = preflip.get("signal_state")
+    signal_status = (
+        str(signal_state.get("status") or "").strip()
+        if isinstance(signal_state, Mapping)
+        else ""
     )
-
-
-def exploratory_soft_support(
-    row: Mapping[str, Any],
-    *,
-    preflip_status: str,
-    preflip: Mapping[str, Any],
-) -> bool:
-    gate = str(row.get("weather_brain_gate") or "")
-    if not safe_soft_paper_candidate(row, preflip):
-        return False
-    if gate in WATCH_ONLY_GATES:
-        return True
-    if preflip_status in {"cancelled", "weakened", "not_active"} and has_core_market_blocker(preflip):
-        return paper_timing_label(preflip) in EARLY_PAPER_TIMING_STATES
-    if cheap_early_no_bridge(row, preflip):
-        return True
-    return (
-        gate == "runner_visible_but_brain_uncertain"
-        and preflip_status == "not_linked"
+    if candidate_bucket_source != "missing_candidate" and candidate_next_bucket not in (None, ""):
+        return {}
+    bucket_aligned = (
+        primary_bucket not in (None, "")
+        and row_strategy_bucket not in (None, "")
+        and str(primary_bucket) == str(row_strategy_bucket)
     )
-
-
-def soft_paper_reason(row: Mapping[str, Any], preflip_status: str, preflip: Mapping[str, Any]) -> str:
-    gate = str(row.get("weather_brain_gate") or "")
-    if gate in WATCH_ONLY_GATES:
-        return f"watch_only_uncertain_gate:{gate}"
-    if has_core_market_blocker(preflip):
-        return "core_market_not_confirming_strategy_paper_soft"
-    if cheap_early_no_bridge(row, preflip):
-        return "cheap_early_no_paper_soft_bridge"
-    return f"exploratory_soft_support:{preflip_status}"
-
-
-def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: Mapping[str, Any]) -> str:
-    strategy = str(row.get("strategy") or "")
-    gate = str(row.get("weather_brain_gate") or "")
-    brain = str(row.get("brain_verdict") or "")
-    if gate in RUNNER_REVIEW_GATES:
-        return f"paper_trial_runner_supported_review:{strategy or 'unknown_strategy'}"
-    if strategy not in TRIAL_STRATEGIES:
-        return ""
-    if not has_fresh_bucket_and_price(row, preflip):
-        return ""
-    if has_source_block(row) or has_active_p0_p1(row):
-        return ""
-    if is_waiting_near_peak(preflip) or is_after_fact_market_moved(preflip):
-        return ""
-    if strategy == "confirmed_bucket_lag" and gate in SUPPORTED_GATES and brain not in {"brain_late_context", "brain_blocked_source"}:
-        return f"paper_trial_confirmed_bucket_lag:{gate}"
-    if strategy == "confirmed_bucket_lag" and gate in WATCH_ONLY_GATES and brain == "brain_uncertain":
-        return f"paper_trial_confirmed_bucket_lag_watch:{gate}"
-    if strategy == "fast_warm_breakout" and gate in {"weather_brain_runner_supported", "runner_visible_but_brain_uncertain"} and brain not in {"brain_late_context", "brain_blocked_source"}:
-        return f"paper_trial_fast_warm_breakout:{gate}"
-    if strategy == "yes_ladder_hot" and gate in WATCH_ONLY_GATES:
-        return f"paper_trial_yes_ladder_hot_watch:{gate}"
-    return ""
-
-
-def diagnostic_blocker_class(
-    row: Mapping[str, Any],
-    *,
-    permission: str,
-    preflip_status: str,
-    preflip: Mapping[str, Any],
-    current_decision: Mapping[str, Any] | None = None,
-) -> str:
-    if permission in SIMULATED_PAPER_PERMISSIONS:
-        return "passed"
-    timing = paper_timing_label(preflip)
-    stale_source_repair_cleared = current_decision_clears_source_repair(row, current_decision)
-    if permission == "paper_blocked_waiting_near_peak":
-        return "timing"
-    if permission == "paper_blocked_after_fact_market_moved":
-        return "timing"
-    if preflip_status in {"cancelled", "weakened", "not_active"} and timing not in {"entry_window", "unknown"}:
-        return "timing"
-    if has_source_block(row) and not stale_source_repair_cleared:
-        return "source"
-    if has_active_p0_p1(row) and not stale_source_repair_cleared:
-        return "brain"
-    if permission == "paper_shadow_only_strategy_policy":
-        return "policy"
-    if permission == "paper_watch_only_brain_uncertain":
-        return "brain"
-    if "no_strategy_bucket_alignment" in preflip_reasons(preflip):
-        return "bucket_alignment"
-    if has_core_market_blocker(preflip):
-        return "core_market"
-    if str(row.get("weather_brain_gate") or "") == "strategy_without_bucket":
-        return "bucket_alignment"
-    if permission == "paper_blocked_by_weather_brain":
-        return "brain"
-    if raw_entry_price(row, preflip) is None:
-        return "price"
-    if permission == "paper_blocked_by_signal_state":
-        return "signal_state"
-    return "other"
-
-
-def diagnostic_blocker_subclass(
-    row: Mapping[str, Any],
-    *,
-    permission: str,
-    preflip_status: str,
-    preflip: Mapping[str, Any],
-    current_decision: Mapping[str, Any] | None = None,
-) -> str:
-    blocker = diagnostic_blocker_class(
-        row,
-        permission=permission,
-        preflip_status=preflip_status,
-        preflip=preflip,
-        current_decision=current_decision,
-    )
-    if blocker == "passed":
-        return "passed"
-    gate = str(row.get("weather_brain_gate") or "")
-    timing = paper_timing_label(preflip)
-    if blocker == "timing":
-        if permission == "paper_blocked_waiting_near_peak" or timing == "waiting_near_peak_confirmation":
-            return "timing_waiting_near_peak_confirmation"
-        if permission == "paper_blocked_after_fact_market_moved":
-            return "timing_after_fact_market_moved"
-        if timing == "too_early_preheat":
-            return f"timing_too_early_preheat:{preflip_status or 'unknown_signal'}"
-        if timing == "late_hold":
-            return f"timing_late_hold:{preflip_status or 'unknown_signal'}"
-        return f"timing_{timing or 'unknown'}:{preflip_status or 'unknown_signal'}"
-    if blocker == "brain":
-        if has_active_p0_p1(row):
-            return "brain_active_p0_p1"
-        if permission == "paper_watch_only_brain_uncertain":
-            return f"watch_only_brain_uncertain:{gate or 'unknown'}"
-        if gate == "strategy_contradicts_weather_brain":
-            return "brain_strategy_contradicts_weather_brain"
-        if gate == "strategy_without_bucket":
-            return "brain_strategy_without_bucket"
-        if gate in WATCH_ONLY_GATES:
-            return f"brain_uncertain_watch_gate:{gate}"
-        return f"brain_gate:{gate or 'unknown'}"
-    if blocker == "signal_state":
-        return f"signal_state:{preflip_status or 'unknown'}"
-    if blocker == "bucket_alignment":
-        if gate == "strategy_without_bucket":
-            return "strategy_without_bucket"
-        return f"bucket_alignment:{preflip_status or 'unknown'}"
-    if blocker == "core_market":
-        return "core_market_not_confirming_strategy"
-    if blocker == "price":
-        return "price_missing_or_defaulted"
-    if blocker == "source":
-        return "source_block_or_repair_required"
-    if blocker == "policy":
-        return "policy_shadow_only_strategy"
-    if permission == "paper_watch_only_brain_uncertain":
-        return f"watch_only_brain_uncertain:{gate or 'unknown'}"
-    return f"{blocker}:{permission or 'unknown_permission'}"
-
-
-def preflip_reasons(preflip: Mapping[str, Any]) -> list[str]:
-    signal_state = preflip.get("signal_state") if isinstance(preflip.get("signal_state"), Mapping) else {}
-    reasons = signal_state.get("reasons") if isinstance(signal_state, Mapping) else []
-    if isinstance(reasons, list):
-        return [str(reason) for reason in reasons if str(reason)]
-    return []
-
-
-def diagnostic_blocker_reason_group(
-    row: Mapping[str, Any],
-    *,
-    permission: str,
-    preflip_status: str,
-    preflip: Mapping[str, Any],
-    current_decision: Mapping[str, Any] | None = None,
-) -> str:
-    subclass = diagnostic_blocker_subclass(
-        row,
-        permission=permission,
-        preflip_status=preflip_status,
-        preflip=preflip,
-        current_decision=current_decision,
-    )
-    reasons = set(preflip_reasons(preflip))
-    if subclass == "passed":
-        return "passed"
-    if subclass == "timing_after_fact_market_moved" or "market_already_moved" in reasons:
-        return "after_fact_market_already_moved"
-    if subclass == "timing_waiting_near_peak_confirmation":
-        return "waiting_near_peak_confirmation"
-    if {"no_strategy_bucket_alignment", "core_market_not_confirming_strategy"} <= reasons:
-        return "no_strategy_bucket_alignment_and_core_market_not_confirming"
-    if (
-        "late_context" in reasons
-        or any(reason.startswith("brain_context:brain_late_context") for reason in reasons)
-        or "core_not_bucket_hold_ready:core_blocked_late" in reasons
-    ):
-        return "late_context_core_blocked"
-    if "core_market_not_confirming_strategy" in reasons:
-        return "core_market_not_confirming_strategy"
-    if "no_strategy_bucket_alignment" in reasons:
-        return "no_strategy_bucket_alignment"
-    if subclass == "brain_strategy_contradicts_weather_brain":
-        return "strategy_bucket_not_primary_or_runner"
-    if subclass.startswith("watch_only_brain_uncertain"):
-        return "watch_only_brain_uncertain"
-    if subclass.startswith("brain_gate:weather_brain_bucket_hold_supported"):
-        return "bucket_hold_supported_not_strict_paper"
-    if subclass == "price_missing_or_defaulted":
-        return "missing_or_defaulted_entry_price"
-    if subclass == "source_block_or_repair_required":
-        return "source_block_or_repair_required"
-    return subclass
-
-
-def sim_permission(
-    row: Mapping[str, Any],
-    preflip_by_key: Mapping[tuple[str, str, int], Mapping[str, Any]],
-    preflip_by_city_date: Mapping[tuple[str, str], Mapping[str, Any]],
-) -> tuple[str, str, Mapping[str, Any]]:
-    gate = str(row.get("weather_brain_gate") or "")
-    preflip_status, preflip = preflip_signal_status(row, preflip_by_key, preflip_by_city_date)
-    city_preflip = preflip if preflip else preflip_by_city_date.get((str(row.get("icao") or "").strip().upper(), str(row.get("local_date") or "").strip()), {})
-    if is_waiting_near_peak(city_preflip):
-        return "paper_blocked_waiting_near_peak", preflip_status, city_preflip
-    if is_after_fact_market_moved(city_preflip):
-        return "paper_blocked_after_fact_market_moved", preflip_status, city_preflip
-    if exploratory_soft_support(row, preflip_status=preflip_status, preflip=city_preflip):
-        return SOFT_SUPPORTED_PERMISSION, preflip_status, city_preflip
-    if preflip_status in {"cancelled", "weakened", "not_active"}:
-        return "paper_blocked_by_signal_state", preflip_status, city_preflip
-    if bucket_hold_paper_supported(row, preflip_status=preflip_status, preflip=preflip):
-        return STRICT_SUPPORTED_PERMISSION, preflip_status, preflip
-    if gate in STRICT_SUPPORTED_GATES:
-        return STRICT_SUPPORTED_PERMISSION, preflip_status, preflip
-    if gate in RUNNER_REVIEW_GATES:
-        return TRIAL_SUPPORTED_PERMISSION, preflip_status, preflip
-    trial_reason = trial_paper_reason(row, preflip_status=preflip_status, preflip=city_preflip)
-    if trial_reason:
-        return TRIAL_SUPPORTED_PERMISSION, preflip_status, city_preflip
-    if gate in WATCH_ONLY_GATES:
-        return "paper_watch_only_brain_uncertain", preflip_status, city_preflip
-    return "paper_blocked_by_weather_brain", preflip_status, city_preflip
-
-
-def operational_policy_override(
-    row: Mapping[str, Any],
-    *,
-    paper_permission: str,
-    preflip_status: str,
-    preflip: Mapping[str, Any],
-) -> tuple[str, str]:
-    if paper_permission not in TRADABLE_PAPER_PERMISSIONS:
-        return paper_permission, ""
-    if not str(row.get("local_date") or "").strip():
-        return "paper_blocked_missing_local_date", "missing_local_date"
-    icao = str(row.get("icao") or "").strip().upper()
-    strategy = str(row.get("strategy") or "").strip()
-    if icao in CITY_LEVEL_QUARANTINE_ICAOS:
-        return "paper_review_only_city_quarantine", f"city_quarantine:{icao}"
-    if bucket_hold_paper_supported(row, preflip_status=preflip_status, preflip=preflip):
-        return paper_permission, ""
-    if strategy in SHADOW_ONLY_STRATEGIES:
-        gate = str(row.get("weather_brain_gate") or "")
-        return TRIAL_SUPPORTED_PERMISSION, f"paper_trial_printed_bucket_market_lag_v2:{gate}"
-    return paper_permission, ""
+    strategy_without_bucket = weather_brain_gate == "strategy_without_bucket" or row_strategy_bucket in (None, "")
+    if not bucket_aligned and not strategy_without_bucket:
+        return {}
+    if signal_status != "cancelled":
+        return {}
+    return only
 
 
 def simulate_row(
@@ -506,16 +375,31 @@ def simulate_row(
     truth_by_icao_date: Mapping[tuple[str, str], Mapping[str, Any]],
     preflip_by_key: Mapping[tuple[str, str, int], Mapping[str, Any]],
     preflip_by_city_date: Mapping[tuple[str, str], Mapping[str, Any]],
+    city_timing_by_icao_date: Mapping[tuple[str, str], Mapping[str, Any]],
+    telegram_blocker_by_icao_date_strategy: Mapping[tuple[str, str, str], Mapping[str, Any]],
+    telegram_blockers_by_icao_date: Mapping[tuple[str, str], list[Mapping[str, Any]]],
     decision_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
+    source_drilldown_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     icao = str(row.get("icao") or "").upper()
     local_date = str(row.get("local_date") or "").strip()
     current_decision = (decision_by_icao or {}).get(icao, {})
+    source_drilldown = (source_drilldown_by_icao or {}).get(icao, {})
     current_brain_verdict = current_decision.get("brain_verdict") if isinstance(current_decision, Mapping) else None
     current_source_trust = current_decision.get("source_trust") if isinstance(current_decision, Mapping) else None
     decision_snapshot_mismatch = bool(current_brain_verdict and current_brain_verdict != row.get("brain_verdict"))
     current_decision_repair_cleared = current_decision_clears_source_repair(row, current_decision)
+    historical_repair_snapshot_cleared = bool(
+        current_decision_repair_cleared and (has_source_block(row) or has_active_p0_p1(row))
+    )
+    effective_gap_priority = None if historical_repair_snapshot_cleared else row.get("gap_priority")
+    effective_alignment_reason = (
+        "historical_repair_snapshot_cleared_by_current_decision"
+        if historical_repair_snapshot_cleared
+        else row.get("alignment_reason")
+    )
     truth = truth_by_icao_date.get((icao, local_date), {}) if local_date else {}
+    city_timing = city_timing_by_icao_date.get((icao, local_date), {}) if local_date else {}
     side = str(row.get("side") or "").upper()
     outcome, win = paper_outcome(row, truth)
     base_permission, preflip_status, preflip = sim_permission(row, preflip_by_key, preflip_by_city_date)
@@ -538,9 +422,31 @@ def simulate_row(
         preflip_status=preflip_status,
         preflip=preflip,
     )
+    strategy = str(row.get("strategy") or "").strip()
+    telegram_blocker = telegram_blocker_by_icao_date_strategy.get((icao, local_date, strategy), {})
+    if not telegram_blocker:
+        same_day_blockers = telegram_blockers_by_icao_date.get((icao, local_date), [])
+        telegram_blocker = fallback_same_day_telegram_blocker(
+            same_day_blockers=same_day_blockers,
+            preflip=preflip if isinstance(preflip, Mapping) else None,
+            row=row,
+        )
+    telegram_blockers = [
+        str(item.get("blocker"))
+        for item in (telegram_blocker.get("blockers") or [])
+        if isinstance(item, Mapping) and str(item.get("blocker") or "").strip()
+    ]
+    telegram_blocker_codes = set(telegram_blockers)
     if permission not in SIMULATED_PAPER_PERMISSIONS and outcome in {"paper_win", "paper_loss"}:
         outcome = "paper_blocked_replay_" + ("would_win" if win else "would_lose")
     signal_state = preflip.get("signal_state") if isinstance(preflip.get("signal_state"), Mapping) else {}
+    diagnostic_market_row: Mapping[str, Any] = row
+    if bucket_int(row.get("strategy_bucket")) is None and diagnostic_strategy_bucket is not None:
+        diagnostic_market_row = {**row, "strategy_bucket": diagnostic_strategy_bucket}
+    if isinstance(preflip, Mapping):
+        preflip_market_snapshot = market_for_strategy_bucket(diagnostic_market_row, preflip)
+    else:
+        preflip_market_snapshot = {}
     diagnostic_class = diagnostic_blocker_class(row, permission=permission, preflip_status=preflip_status, preflip=preflip, current_decision=current_decision)
     diagnostic_subclass = diagnostic_blocker_subclass(row, permission=permission, preflip_status=preflip_status, preflip=preflip, current_decision=current_decision)
     trial_reason = None
@@ -562,6 +468,10 @@ def simulate_row(
         "local_date": row.get("local_date") or truth.get("local_date"),
         "strategy": row.get("strategy"),
         "source_board": row.get("source_board"),
+        "strategy_decision": row.get("strategy_decision"),
+        "strategy_decision_reason": row.get("strategy_reason"),
+        "strategy_score": row.get("strategy_score"),
+        "strategy_blockers": row.get("strategy_blockers") or [],
         "side": side,
         "strategy_bucket": diagnostic_strategy_bucket,
         "original_strategy_bucket": bucket_int(row.get("strategy_bucket")),
@@ -576,11 +486,28 @@ def simulate_row(
         "brain_verdict": row.get("brain_verdict"),
         "current_brain_verdict": current_brain_verdict,
         "current_source_trust": current_source_trust,
+        "source_runtime_flow_block_type": (
+            source_drilldown.get("current_flow_block_type") if isinstance(source_drilldown, Mapping) else None
+        ),
+        "source_runtime_resolution_class": (
+            source_drilldown.get("resolution_class") if isinstance(source_drilldown, Mapping) else None
+        ),
+        "source_hard_repair_required": (
+            source_drilldown.get("source_hard_repair_required") if isinstance(source_drilldown, Mapping) else None
+        ),
+        "source_next_evidence_gate": (
+            source_drilldown.get("next_evidence_gate") if isinstance(source_drilldown, Mapping) else None
+        ),
+        "source_runtime_repair_next_action": (
+            source_drilldown.get("runtime_repair_next_action") if isinstance(source_drilldown, Mapping) else None
+        ),
         "decision_snapshot_mismatch": decision_snapshot_mismatch,
         "current_decision_repair_cleared": current_decision_repair_cleared,
+        "historical_repair_snapshot_cleared": historical_repair_snapshot_cleared,
         "brain_primary_bucket": row.get("brain_primary_bucket"),
         "brain_runner_buckets": row.get("brain_runner_buckets") or [],
         "gap_priority": row.get("gap_priority"),
+        "effective_gap_priority": effective_gap_priority,
         "truth_bucket": truth.get("truth_bucket"),
         "truth_audit_verdict": truth.get("audit_verdict"),
         "truth_source": truth.get("truth_source"),
@@ -589,6 +516,16 @@ def simulate_row(
         "paper_soft_reason": soft_paper_reason(row, preflip_status, preflip) if permission == SOFT_SUPPORTED_PERMISSION else None,
         "paper_trial_reason": trial_reason,
         "paper_timing_label": paper_timing_label(preflip),
+        "city_timing_status": city_timing.get("timing_status") if isinstance(city_timing, Mapping) else None,
+        "city_timing_local_date": (
+            str(city_timing.get("local_time") or "").split("T", 1)[0]
+            if isinstance(city_timing, Mapping) and city_timing.get("local_time")
+            else None
+        ),
+        "city_timing_recommended_action": (
+            city_timing.get("recommended_action") if isinstance(city_timing, Mapping) else None
+        ),
+        "city_timing_tg_allowed": city_timing.get("tg_timing_allowed") if isinstance(city_timing, Mapping) else None,
         "candidate_bucket_source": preflip.get("candidate_bucket_source") if isinstance(preflip, Mapping) else None,
         **preflip_link,
         "diagnostic_blocker_class": diagnostic_class,
@@ -598,105 +535,37 @@ def simulate_row(
         "preflip_signal_status": preflip_status,
         "preflip_alert_status": preflip.get("alert_status") if preflip else None,
         "preflip_signal_reasons": signal_state.get("reasons") if isinstance(signal_state, Mapping) else [],
+        "preflip_candidate_core_probability": preflip_market_snapshot.get("candidate_core_probability"),
+        "preflip_candidate_probability_method": preflip_market_snapshot.get("candidate_probability_method"),
+        "preflip_candidate_core_confidence": preflip_market_snapshot.get("candidate_core_confidence"),
+        "preflip_candidate_market_verdict": preflip_market_snapshot.get("candidate_market_verdict"),
+        "preflip_candidate_market_yes_price": preflip_market_snapshot.get("candidate_market_yes_price"),
+        "preflip_candidate_market_no_price": preflip_market_snapshot.get("candidate_market_no_price"),
+        "preflip_model_quality_only": preflip.get("model_quality_only") if preflip else None,
+        "preflip_strategy_core_blockers": list(preflip.get("strategy_core_blockers") or []) if preflip else [],
+        "telegram_row_state": telegram_blocker.get("row_state") if isinstance(telegram_blocker, Mapping) else None,
+        "telegram_primary_next_action": (
+            telegram_blocker.get("primary_next_action") if isinstance(telegram_blocker, Mapping) else None
+        ),
+        "telegram_blockers": telegram_blockers,
+        "telegram_fragile_weather_context": "fragile_weather_context" in telegram_blocker_codes,
+        "telegram_fallback_probability_surface": "fallback_probability_surface" in telegram_blocker_codes,
+        "telegram_preflip_model_quality_only": (
+            telegram_blocker.get("preflip_model_quality_only") if isinstance(telegram_blocker, Mapping) else None
+        ),
+        "telegram_model_quality_only_upstream": (
+            telegram_blocker.get("model_quality_only") if isinstance(telegram_blocker, Mapping) else None
+        ),
         "paper_outcome": outcome,
         "paper_win": win if permission in SIMULATED_PAPER_PERMISSIONS else None,
         "paper_pnl_usd": pnl_for(win=win, price=price, side=side, stake_usd=STAKE_USD) if permission in SIMULATED_PAPER_PERMISSIONS else None,
         "alignment_reason": row.get("alignment_reason"),
+        "effective_alignment_reason": effective_alignment_reason,
         "read_only": True,
         "paper_only": True,
         "real_orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-    }
-
-
-def summarize(rows_to_score: list[Mapping[str, Any]]) -> dict[str, Any]:
-    supported = [row for row in rows_to_score if row.get("paper_permission") == STRICT_SUPPORTED_PERMISSION]
-    soft_supported = [row for row in rows_to_score if row.get("paper_permission") == SOFT_SUPPORTED_PERMISSION]
-    trial_supported = [row for row in rows_to_score if row.get("paper_permission") == TRIAL_SUPPORTED_PERMISSION]
-    all_supported = [row for row in rows_to_score if row.get("paper_permission") in TRADABLE_PAPER_PERMISSIONS]
-    all_simulated = [row for row in rows_to_score if row.get("paper_permission") in SIMULATED_PAPER_PERMISSIONS]
-    closed = [row for row in supported if row.get("paper_pnl_usd") is not None]
-    soft_closed = [row for row in soft_supported if row.get("paper_pnl_usd") is not None]
-    trial_closed = [row for row in trial_supported if row.get("paper_pnl_usd") is not None]
-    all_closed = [row for row in all_supported if row.get("paper_pnl_usd") is not None]
-    all_simulated_closed = [row for row in all_simulated if row.get("paper_pnl_usd") is not None]
-    wins = sum(1 for row in closed if row.get("paper_win") is True)
-    losses = sum(1 for row in closed if row.get("paper_win") is False)
-    pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in closed), 4)
-    soft_wins = sum(1 for row in soft_closed if row.get("paper_win") is True)
-    soft_losses = sum(1 for row in soft_closed if row.get("paper_win") is False)
-    soft_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in soft_closed), 4)
-    trial_wins = sum(1 for row in trial_closed if row.get("paper_win") is True)
-    trial_losses = sum(1 for row in trial_closed if row.get("paper_win") is False)
-    trial_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in trial_closed), 4)
-    all_wins = sum(1 for row in all_closed if row.get("paper_win") is True)
-    all_losses = sum(1 for row in all_closed if row.get("paper_win") is False)
-    all_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in all_closed), 4)
-    all_simulated_wins = sum(1 for row in all_simulated_closed if row.get("paper_win") is True)
-    all_simulated_losses = sum(1 for row in all_simulated_closed if row.get("paper_win") is False)
-    all_simulated_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in all_simulated_closed), 4)
-    by_preflip_bucket_used_source = Counter(str(row.get("preflip_bucket_used_source") or "unknown") for row in rows_to_score)
-    by_preflip_bucket_link_status = Counter(str(row.get("preflip_bucket_link_status") or "unknown") for row in rows_to_score)
-    lineage = lineage_summary(rows_to_score, run_today=datetime.now(timezone.utc).date())
-    return {
-        "rows": len(rows_to_score),
-        "raw_rows_before_dedup": sum(int(row.get("paper_case_duplicate_count") or 1) for row in rows_to_score),
-        "duplicate_paper_cases": sum(1 for row in rows_to_score if int(row.get("paper_case_duplicate_count") or 1) > 1),
-        "duplicate_rows_removed": sum(max(0, int(row.get("paper_case_duplicate_count") or 1) - 1) for row in rows_to_score),
-        "paper_supported_rows": len(supported),
-        "paper_soft_supported_rows": len(soft_supported),
-        "paper_trial_supported_rows": len(trial_supported),
-        "paper_supported_rows_all": len(all_supported),
-        "paper_simulated_rows_all": len(all_simulated),
-        "paper_closed_rows": len(closed),
-        "paper_soft_closed_rows": len(soft_closed),
-        "paper_trial_closed_rows": len(trial_closed),
-        "paper_closed_rows_all": len(all_closed),
-        "paper_simulated_closed_rows_all": len(all_simulated_closed),
-        "paper_pending_truth_rows": sum(1 for row in supported if row.get("paper_outcome") == "paper_pending_truth"),
-        "paper_soft_pending_truth_rows": sum(1 for row in soft_supported if row.get("paper_outcome") == "paper_pending_truth"),
-        "paper_trial_pending_truth_rows": sum(1 for row in trial_supported if row.get("paper_outcome") == "paper_pending_truth"),
-        "paper_pending_truth_rows_all": sum(1 for row in all_supported if row.get("paper_outcome") == "paper_pending_truth"),
-        "paper_simulated_pending_truth_rows_all": sum(1 for row in all_simulated if row.get("paper_outcome") == "paper_pending_truth"),
-        "paper_wins": wins,
-        "paper_losses": losses,
-        "paper_win_rate": round(wins / len(closed), 4) if closed else None,
-        "paper_pnl_usd": pnl,
-        "paper_soft_wins": soft_wins,
-        "paper_soft_losses": soft_losses,
-        "paper_soft_win_rate": round(soft_wins / len(soft_closed), 4) if soft_closed else None,
-        "paper_soft_pnl_usd": soft_pnl,
-        "paper_trial_wins": trial_wins,
-        "paper_trial_losses": trial_losses,
-        "paper_trial_win_rate": round(trial_wins / len(trial_closed), 4) if trial_closed else None,
-        "paper_trial_pnl_usd": trial_pnl,
-        "paper_wins_all": all_wins,
-        "paper_losses_all": all_losses,
-        "paper_win_rate_all": round(all_wins / len(all_closed), 4) if all_closed else None,
-        "paper_pnl_usd_all": all_pnl,
-        "paper_simulated_wins_all": all_simulated_wins,
-        "paper_simulated_losses_all": all_simulated_losses,
-        "paper_simulated_win_rate_all": round(all_simulated_wins / len(all_simulated_closed), 4) if all_simulated_closed else None,
-        "paper_simulated_pnl_usd_all": all_simulated_pnl,
-        "by_preflip_bucket_used_source": dict(by_preflip_bucket_used_source),
-        "by_preflip_bucket_link_status": dict(by_preflip_bucket_link_status),
-        "by_permission": dict(Counter(str(row.get("paper_permission")) for row in rows_to_score)),
-        "by_base_permission": dict(Counter(str(row.get("base_paper_permission")) for row in rows_to_score)),
-        "by_outcome": dict(Counter(str(row.get("paper_outcome")) for row in rows_to_score)),
-        "by_gate": dict(Counter(str(row.get("weather_brain_gate")) for row in rows_to_score)),
-        "by_strategy": dict(Counter(str(row.get("strategy")) for row in supported)),
-        "by_strategy_all_supported": dict(Counter(str(row.get("strategy")) for row in all_supported)),
-        "by_strategy_trial_supported": dict(Counter(str(row.get("strategy")) for row in trial_supported)),
-        "by_strategy_all_simulated": dict(Counter(str(row.get("strategy")) for row in all_simulated)),
-        "by_soft_reason": dict(Counter(str(row.get("paper_soft_reason")) for row in soft_supported if row.get("paper_soft_reason"))),
-        "by_trial_reason": dict(Counter(str(row.get("paper_trial_reason")) for row in trial_supported if row.get("paper_trial_reason"))),
-        "by_timing_label": dict(Counter(str(row.get("paper_timing_label")) for row in rows_to_score)),
-        "by_diagnostic_blocker_class": dict(Counter(str(row.get("diagnostic_blocker_class")) for row in rows_to_score)),
-        "by_diagnostic_blocker_subclass": dict(Counter(str(row.get("diagnostic_blocker_subclass")) for row in rows_to_score)),
-        "by_diagnostic_blocker_reason_group": dict(Counter(str(row.get("diagnostic_blocker_reason_group")) for row in rows_to_score)),
-        "policy_overrides": dict(Counter(str(row.get("operational_policy_reason")) for row in rows_to_score if row.get("operational_policy_reason"))),
-        **lineage,
     }
 
 
@@ -706,6 +575,9 @@ def build_payload(
     truth_json: Path = TRUTH_JSON,
     preflip_json: Path = PREFLIP_JSON,
     decision_json: Path = DECISION_JSON,
+    telegram_blocker_json: Path = TELEGRAM_BLOCKER_JSON,
+    source_drilldown_json: Path = SOURCE_DRILLDOWN_JSON,
+    city_timing_json: Path = CITY_TIMING_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     alignment = read_json(alignment_json)
@@ -714,11 +586,43 @@ def build_payload(
     preflip_payload = read_json(preflip_json)
     preflip_by_key = preflip_by_icao_date_bucket(preflip_payload)
     preflip_by_city_date = preflip_by_icao_date(preflip_payload)
+    city_timing_by_icao_date_map = city_timing_by_icao_date(read_json(city_timing_json))
+    telegram_blocker_payload = read_json(telegram_blocker_json)
+    telegram_blocker_by_icao_date_strategy: dict[tuple[str, str, str], Mapping[str, Any]] = {}
+    telegram_blockers_by_icao_date: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
+    for blocker_row in rows(telegram_blocker_payload):
+        icao = str(blocker_row.get("icao") or "").strip().upper()
+        local_date = str(blocker_row.get("local_date") or "").strip()
+        strategy = str(blocker_row.get("strategy") or "").strip()
+        if icao and local_date:
+            telegram_blockers_by_icao_date[(icao, local_date)].append(blocker_row)
+            if strategy:
+                telegram_blocker_by_icao_date_strategy[(icao, local_date, strategy)] = blocker_row
     decision_by_icao = latest_decision_by_icao(read_json(decision_json))
+    source_drilldown_by_icao: dict[str, Mapping[str, Any]] = {}
+    for source_row in rows(read_json(source_drilldown_json)):
+        icao = str(source_row.get("icao") or "").strip().upper()
+        if icao:
+            source_drilldown_by_icao[icao] = source_row
     out_rows = [
-        simulate_row(row, truth_by_icao_date, preflip_by_key, preflip_by_city_date, decision_by_icao)
+        simulate_row(
+            row,
+            truth_by_icao_date,
+            preflip_by_key,
+            preflip_by_city_date,
+            city_timing_by_icao_date_map,
+            telegram_blocker_by_icao_date_strategy,
+            telegram_blockers_by_icao_date,
+            decision_by_icao,
+            source_drilldown_by_icao,
+        )
         for row in rows(alignment)
     ]
+    merge_current_watch_focus(
+        out_rows,
+        telegram_payload=telegram_blocker_payload,
+        source_drilldown_by_icao=source_drilldown_by_icao,
+    )
     out_rows = dedupe_paper_cases(out_rows)
     out_rows.sort(
         key=lambda row: (
@@ -737,14 +641,30 @@ def build_payload(
         "real_orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": summarize(out_rows),
+        "summary": summarize_paper_rows(
+            out_rows,
+            strict_supported_permission=STRICT_SUPPORTED_PERMISSION,
+            soft_supported_permission=SOFT_SUPPORTED_PERMISSION,
+            trial_supported_permission=TRIAL_SUPPORTED_PERMISSION,
+            tradable_paper_permissions=TRADABLE_PAPER_PERMISSIONS,
+            simulated_paper_permissions=SIMULATED_PAPER_PERMISSIONS,
+            money_lane_strategies=MONEY_LANE_STRATEGIES,
+        ),
         "rows": out_rows,
         "thresholds": {"stake_usd": STAKE_USD, "default_entry_price": DEFAULT_ENTRY_PRICE},
         "policy": {
             "city_level_quarantine_icaos": sorted(CITY_LEVEL_QUARANTINE_ICAOS),
             "shadow_only_strategies": sorted(SHADOW_ONLY_STRATEGIES),
         },
-        "source_paths": {"alignment_json": str(alignment_json), "truth_json": str(truth_json), "preflip_json": str(preflip_json), "decision_json": str(decision_json)},
+        "source_paths": {
+            "alignment_json": str(alignment_json),
+            "truth_json": str(truth_json),
+            "preflip_json": str(preflip_json),
+            "decision_json": str(decision_json),
+            "telegram_blocker_json": str(telegram_blocker_json),
+            "source_drilldown_json": str(source_drilldown_json),
+            "city_timing_json": str(city_timing_json),
+        },
     }
 
 
@@ -789,6 +709,10 @@ def main() -> int:
     print(
         "weather_brain_paper_trade_simulator "
         f"rows={s['rows']} supported={s['paper_supported_rows']} "
+        f"blocked_actionable={s['paper_actionable_blocked_rows']} "
+        f"money_lane_blocked_actionable={s['paper_money_lane_actionable_blocked_rows']} "
+        f"research_blocked_actionable={s['paper_research_actionable_blocked_rows']} "
+        f"blocked_no_bucket={s['paper_blocked_strategy_without_bucket_rows']} "
         f"closed={s['paper_closed_rows']} pnl={s['paper_pnl_usd']}"
     )
     return 0

@@ -420,3 +420,87 @@ def test_source_drilldown_records_hko_support_only_taf_bypass(tmp_path: Path) ->
     assert row["telegram_sent"] == 0
     assert row["orders_sent"] == 0
 
+
+def test_source_drilldown_marks_hko_hard_bypass_as_background_repair(tmp_path: Path) -> None:
+    cal = tmp_path / "calibration.json"
+    response = tmp_path / "response.json"
+    conflict = tmp_path / "conflict.json"
+    truth = tmp_path / "source_truth.json"
+    settle = tmp_path / "settlement.json"
+    tg = tmp_path / "tg.json"
+    registry = tmp_path / "source_registry.json"
+    write_json(
+        cal,
+        {
+            "source_scoring_table": [
+                {
+                    "icao": "HKO",
+                    "city": "Hong Kong",
+                    "source_name": "metar",
+                    "operational_status": "blocked",
+                    "source_conflict_class": "hard_source_conflict",
+                    "reliability_score": 93,
+                    "source_flags": "nowcast_conflict|taf_missing",
+                }
+            ],
+            "city_trust_matrix": [{"icao": "HKO", "telegram_candidate_risk": "high"}],
+        },
+    )
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "HKO",
+                    "source_flags": "nowcast_conflict|taf_missing",
+                    "fastest_obs_age_min": 9,
+                    "source_conflict_class": "hard_source_conflict",
+                    "brain_gate_recommendation": "source_repair_required",
+                }
+            ]
+        },
+    )
+    write_json(conflict, {"rows": [{"icao": "HKO", "conflict_class": "hard_source_conflict", "source_flags": "nowcast_conflict|taf_missing"}]})
+    write_json(truth, {"rows": [{"source_name": "metar", "scored_rows": 12, "usable_hit_rate": 0.7}]})
+    write_json(settle, {"rows": [{"icao": "HKO", "source_match_status": "match"}]})
+    write_json(tg, {"rows": [{"icao": "HKO", "row_state": "observe_blocked"}]})
+    write_json(
+        registry,
+        {
+            "defaults": {},
+            "icaos": {
+                "HKO": {
+                    "source_role": "settlement_daily_primary_with_airport_support",
+                    "settlement_reference_source": "hko_daily_extract_absolute_daily_max",
+                    "support_hourly_icao": "VHHH",
+                    "taf_context_policy": "support_only_optional",
+                }
+            },
+        },
+    )
+
+    payload = source.build_payload(
+        calibration_json=cal,
+        source_response_json=response,
+        source_conflict_json=conflict,
+        source_truth_json=truth,
+        settlement_json=settle,
+        tg_blocker_json=tg,
+        source_registry_json=registry,
+        generated_at_utc="2026-06-08T09:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "taf_context_bypass_recorded"
+    assert row["source_hard_repair_required"] is True
+    assert row["source_alert_scope"] == "quality_repair_no_current_signal_exposure"
+    assert row["active_lane_exposure"] is False
+    assert row["repair_queue"] == "hard_source_repair"
+    assert row["current_flow_block_type"] == "hard_source_background_repair"
+    assert "no active strict/TG lane is currently exposed" in row["current_flow_interpretation"]
+    assert row["promotion_block_type"] == "hard_source_background_repair"
+    assert payload["summary"]["by_current_flow_block_type"] == {"hard_source_background_repair": 1}
+    assert payload["summary"]["by_promotion_block_type"] == {"hard_source_background_repair": 1}
+    assert payload["summary"]["hard_source_repair_icaos"] == ["HKO"]
+    assert payload["summary"]["background_hard_source_repair_icaos"] == ["HKO"]
+    assert payload["summary"]["source_repair_waiting_for_timing_or_evidence_icaos"] == ["HKO"]

@@ -9,6 +9,7 @@ Polymarket topology watchdog.
 from __future__ import annotations
 
 import csv
+import argparse
 import json
 import math
 import re
@@ -39,6 +40,8 @@ TOPOLOGY_JSON = ANALYSIS_DIR / "polymarket_weather_topology_watchdog.json"
 OUTPUT_JSON = ANALYSIS_DIR / "thermal_core_bucket_flip_exit_monitor.json"
 OUTPUT_MD = ANALYSIS_DIR / "thermal_core_bucket_flip_exit_monitor.md"
 OUTPUT_CSV = ANALYSIS_DIR / "thermal_core_bucket_flip_exit_monitor.csv"
+FAST_SNAPSHOT_TAIL_LINES = 200_000
+FAST_RECHECK_LIMIT = 500
 
 
 def now_utc() -> str:
@@ -74,24 +77,50 @@ def read_jsonl(path: Path) -> list[Dict[str, Any]]:
 def read_jsonl_matching_keys(
     path: Path,
     wanted_keys: set[tuple[str, str, str, str]],
+    *,
+    tail_lines: int | None = None,
 ) -> list[Dict[str, Any]]:
     if not path.exists() or not wanted_keys:
         return []
     rows: list[Dict[str, Any]] = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(row, dict):
-                continue
-            row_key = key(row.get("icao"), row.get("local_date"), row.get("side"), row.get("bucket_c"))
-            if all(row_key) and row_key in wanted_keys:
-                rows.append(row)
+    for line in iter_jsonl_lines(path, tail_lines=tail_lines):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        row_key = key(row.get("icao"), row.get("local_date"), row.get("side"), row.get("bucket_c"))
+        if all(row_key) and row_key in wanted_keys:
+            rows.append(row)
     return rows
+
+
+def iter_jsonl_lines(path: Path, *, tail_lines: int | None = None) -> Iterable[str]:
+    if tail_lines is None:
+        with path.open("r", encoding="utf-8") as handle:
+            yield from handle
+        return
+    if tail_lines <= 0:
+        return
+    chunk_size = 1024 * 1024
+    chunks: list[bytes] = []
+    newline_count = 0
+    with path.open("rb") as handle:
+        handle.seek(0, 2)
+        position = handle.tell()
+        while position > 0 and newline_count <= tail_lines:
+            read_size = min(chunk_size, position)
+            position -= read_size
+            handle.seek(position)
+            chunk = handle.read(read_size)
+            chunks.append(chunk)
+            newline_count += chunk.count(b"\n")
+    lines = b"".join(reversed(chunks)).splitlines()[-tail_lines:]
+    for line in lines:
+        yield line.decode("utf-8", errors="ignore")
 
 
 def append_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
@@ -260,6 +289,47 @@ def build_snapshot_index(rows: Sequence[Mapping[str, Any]], wanted_keys: set[tup
     return index
 
 
+def previous_rows_by_plan_key(previous_output_json: Path | None) -> dict[str, Mapping[str, Any]]:
+    if previous_output_json is None:
+        return {}
+    payload = read_json(previous_output_json, {})
+    if not isinstance(payload, Mapping):
+        return {}
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows_from_payload(payload):
+        plan_key = str(row.get("plan_key") or "")
+        if plan_key:
+            out[plan_key] = row
+    return out
+
+
+def reusable_previous_row(row: Mapping[str, Any], *, generated_dt: datetime) -> bool:
+    if bool(row.get("is_closed")):
+        return True
+    status = str(row.get("exit_status") or "")
+    local_date = str(row.get("local_date") or "")
+    if status in {"pending_quote_missing", "pending_timeout_quote_missing"} and local_date and local_date < generated_dt.date().isoformat():
+        return True
+    return False
+
+
+def fast_monitor_plan_keys(
+    plans: Sequence[Mapping[str, Any]],
+    previous_by_key: Mapping[str, Mapping[str, Any]],
+    *,
+    generated_dt: datetime,
+    recheck_limit: int,
+) -> set[str]:
+    candidates: list[Mapping[str, Any]] = []
+    for plan in plans:
+        plan_key = str(plan.get("plan_key") or "")
+        previous = previous_by_key.get(plan_key)
+        if previous is None or not reusable_previous_row(previous, generated_dt=generated_dt):
+            candidates.append(plan)
+    candidates.sort(key=lambda row: str(row.get("timestamp_utc") or ""), reverse=True)
+    return {str(row.get("plan_key") or "") for row in candidates[: max(0, recheck_limit)] if row.get("plan_key")}
+
+
 def classify_exit(plan: Mapping[str, Any], quotes: Sequence[Mapping[str, Any]], *, generated_dt: datetime) -> Dict[str, Any]:
     side = str(plan.get("side") or "").upper()
     entry = safe_float(plan.get("entry_price"))
@@ -396,8 +466,12 @@ def build_payload(
     quote_snapshots_jsonl: Path = QUOTE_SNAPSHOTS_JSONL,
     connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
     topology_json: Path = TOPOLOGY_JSON,
+    previous_output_json: Path | None = None,
     generated_at_utc: Optional[str] = None,
     append_quote_snapshots_enabled: bool = True,
+    fast_mode: bool = False,
+    fast_snapshot_tail_lines: int = FAST_SNAPSHOT_TAIL_LINES,
+    fast_recheck_limit: int = FAST_RECHECK_LIMIT,
 ) -> Dict[str, Any]:
     generated = generated_at_utc or now_utc()
     generated_dt = parse_dt(generated) or datetime.now(timezone.utc)
@@ -416,11 +490,35 @@ def build_payload(
             quote_snapshots_jsonl,
             snapshots,
         )
-    wanted = {key(row.get("icao"), row.get("local_date"), row.get("side"), row.get("bucket_c")) for row in plans}
+    previous_by_key = previous_rows_by_plan_key(previous_output_json)
+    monitor_keys = (
+        fast_monitor_plan_keys(
+            plans,
+            previous_by_key,
+            generated_dt=generated_dt,
+            recheck_limit=fast_recheck_limit,
+        )
+        if fast_mode
+        else {str(row.get("plan_key") or "") for row in plans}
+    )
+    reused_rows = [
+        dict(previous_by_key[str(row.get("plan_key") or "")])
+        for row in plans
+        if fast_mode
+        and str(row.get("plan_key") or "") not in monitor_keys
+        and str(row.get("plan_key") or "") in previous_by_key
+    ]
+    monitor_plans = [row for row in plans if str(row.get("plan_key") or "") in monitor_keys]
+    wanted = {key(row.get("icao"), row.get("local_date"), row.get("side"), row.get("bucket_c")) for row in monitor_plans}
     wanted = {item for item in wanted if all(item)}
-    snapshot_rows = read_jsonl_matching_keys(quote_snapshots_jsonl, wanted)
+    snapshot_rows = read_jsonl_matching_keys(
+        quote_snapshots_jsonl,
+        wanted,
+        tail_lines=fast_snapshot_tail_lines if fast_mode else None,
+    )
     snapshot_index = build_snapshot_index(snapshot_rows, wanted)
-    rows = [monitor_row(plan, snapshot_index, generated_dt=generated_dt) for plan in plans]
+    rescored_rows = [monitor_row(plan, snapshot_index, generated_dt=generated_dt) for plan in monitor_plans]
+    rows = [*reused_rows, *rescored_rows]
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -433,6 +531,13 @@ def build_payload(
             "polymarket_weather_topology_watchdog": str(topology_json),
         },
         "summary": summarize(rows, snapshots_appended=snapshots_appended, snapshot_rows=len(snapshot_rows)),
+        "runtime": {
+            "fast_mode": fast_mode,
+            "fast_snapshot_tail_lines": fast_snapshot_tail_lines if fast_mode else None,
+            "fast_recheck_limit": fast_recheck_limit if fast_mode else None,
+            "reused_previous_rows": len(reused_rows),
+            "rescored_rows": len(rescored_rows),
+        },
         "rows": rows,
     }
 
@@ -542,12 +647,15 @@ def run_thermal_core_bucket_flip_exit_monitor(
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
+    fast_mode: bool = True,
 ) -> Dict[str, Any]:
     payload = build_payload(
         plans_jsonl=plans_jsonl,
         quote_snapshots_jsonl=quote_snapshots_jsonl,
         connection_quote_cache_json=connection_quote_cache_json,
         topology_json=topology_json,
+        previous_output_json=output_json,
+        fast_mode=fast_mode,
     )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
@@ -581,14 +689,21 @@ def run_thermal_core_bucket_flip_exit_monitor(
 
 
 def main() -> int:
-    payload = run_thermal_core_bucket_flip_exit_monitor()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true", help="rescore all plans against the full quote snapshot journal")
+    args = parser.parse_args()
+    payload = run_thermal_core_bucket_flip_exit_monitor(fast_mode=not args.full)
     summary = payload.get("summary") or {}
+    runtime = payload.get("runtime") if isinstance(payload.get("runtime"), Mapping) else {}
     print(
         "thermal_core_bucket_flip_exit_monitor "
         f"plans={summary.get('plans')} "
         f"closed={summary.get('closed')} "
         f"pending={summary.get('pending')} "
         f"pnl={summary.get('paper_pnl_usd')} "
+        f"fast={runtime.get('fast_mode')} "
+        f"rescored={runtime.get('rescored_rows')} "
+        f"reused={runtime.get('reused_previous_rows')} "
         f"report={OUTPUT_MD}"
     )
     return 0

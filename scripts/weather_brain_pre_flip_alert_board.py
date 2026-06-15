@@ -98,6 +98,22 @@ def strategy_core_gate(
     candidate_bucket: Any,
     market: Mapping[str, Any],
 ) -> dict[str, Any]:
+    def has_market_confirmation_context(market_row: Mapping[str, Any]) -> bool:
+        market_status_local = str(market_row.get("market_compare_status") or "")
+        if market_status_local in {"no_candidate_bucket", "candidate_not_quoted", "candidate_quote_missing_price"}:
+            return False
+        return any(
+            market_row.get(field) not in (None, "", [])
+            for field in (
+                "candidate_market_yes_price",
+                "candidate_market_no_price",
+                "candidate_core_probability",
+                "candidate_core_minus_yes_edge",
+                "candidate_market_verdict",
+                "candidate_quote_timestamp_utc",
+            )
+        )
+
     candidate = bucket_int(candidate_bucket)
     all_rows = [row for row in strategy_rows if isinstance(row, Mapping)]
     aligned = [
@@ -141,6 +157,7 @@ def strategy_core_gate(
     core_edge = safe_float(market.get("candidate_core_minus_yes_edge"))
     market_status = str(market.get("market_compare_status") or "")
     market_verdict = str(market.get("candidate_market_verdict") or "")
+    market_confirmation_context = has_market_confirmation_context(market)
     reasons: list[str] = []
     blockers: list[str] = []
     if best:
@@ -236,7 +253,7 @@ def strategy_core_gate(
         core_ok = True
         upper_no_low_core_bridge_ok = True
         reasons.append(f"aligned_upper_no_low_core_bridge:{market_yes:.3f}:{core_probability:.3f}")
-    else:
+    elif market_confirmation_context:
         blockers.append("core_market_not_confirming_strategy")
     if core_ok and directional_upper_no_bridge_candidate and not any(str(item).startswith("directional_upper_no_low_core_bridge:") for item in reasons):
         upper_no_low_core_bridge_ok = True
@@ -313,6 +330,47 @@ def strategy_core_gate(
         if best_support or directional_upper_no or fallback
         else {},
     }
+
+
+def hydrate_strategy_alignment(
+    *,
+    strategy_gate: Mapping[str, Any],
+    inferred_alignment: Mapping[str, Any],
+    bucket_linkage: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Keep strategy-core diagnostics consistent with inferred bucket linkage."""
+
+    alignment = strategy_gate.get("strategy_alignment")
+    has_alignment = isinstance(alignment, Mapping) and bool(alignment)
+    if has_alignment or not inferred_alignment:
+        return dict(strategy_gate)
+
+    candidate_bucket = bucket_linkage.get("candidate_next_bucket")
+    strategy_alignment_bucket = bucket_linkage.get("strategy_alignment_bucket")
+    if (
+        candidate_bucket not in (None, "")
+        and strategy_alignment_bucket not in (None, "")
+        and str(candidate_bucket) != str(strategy_alignment_bucket)
+    ):
+        return dict(strategy_gate)
+
+    hydrated = dict(strategy_gate)
+    hydrated["strategy_alignment"] = {
+        "icao": inferred_alignment.get("icao"),
+        "source_board": inferred_alignment.get("source_board"),
+        "strategy": inferred_alignment.get("strategy"),
+        "side": inferred_alignment.get("side"),
+        "strategy_bucket": inferred_alignment.get("strategy_bucket"),
+        "weather_brain_gate": inferred_alignment.get("weather_brain_gate"),
+        "alignment_score": inferred_alignment.get("alignment_score"),
+        "alignment_reason": inferred_alignment.get("alignment_reason"),
+    }
+
+    blockers = [str(item) for item in strategy_gate.get("strategy_core_blockers") or []]
+    if bucket_linkage.get("strategy_alignment_bucket") not in (None, ""):
+        blockers = [item for item in blockers if item != "no_strategy_bucket_alignment"]
+    hydrated["strategy_core_blockers"] = blockers
+    return hydrated
 
 
 def signal_state(
@@ -470,6 +528,12 @@ def build_payload(
             candidate_bucket=raw_candidate_bucket,
             market=market,
         )
+        inferred_alignment = linkage_strategy_alignment(
+            strategy_rows=strategy_map.get(icao, []),
+            primary_bucket=primary,
+            raw_candidate_bucket=raw_candidate_bucket,
+            local_date=brain.get("local_date") or heat.get("local_date"),
+        )
         bucket_linkage = bucket_linkage_detail(
             status=status,
             primary_bucket=primary,
@@ -477,6 +541,11 @@ def build_payload(
             strategy_gate=strategy_gate,
             strategy_rows=strategy_map.get(icao, []),
             local_date=brain.get("local_date") or heat.get("local_date"),
+        )
+        strategy_gate = hydrate_strategy_alignment(
+            strategy_gate=strategy_gate,
+            inferred_alignment=inferred_alignment,
+            bucket_linkage=bucket_linkage,
         )
         candidate_bucket = bucket_linkage["candidate_next_bucket"]
         candidate_bucket_market = (
@@ -609,7 +678,7 @@ def build_payload(
                 "review_alert_candidate": review_candidate,
                 "telegram_candidate_class": candidate_class,
                 "read_only": True,
-                "model_quality_only": True,
+                "model_quality_only": review_only_ready_lane,
                 "market_inputs_used_for_weather_brain": False,
                 "orders_sent": 0,
                 "live_flags_changed": False,
@@ -659,7 +728,7 @@ def build_payload(
         "generated_at_utc": generated_at_utc or now_utc(),
         "mode": "weather_brain_pre_flip_alert_board",
         "read_only": True,
-        "model_quality_only": True,
+        "model_quality_only": any(bool(row.get("model_quality_only")) for row in out_rows),
         "market_inputs_used_for_weather_brain": False,
         "orders_sent": 0,
         "live_flags_changed": False,

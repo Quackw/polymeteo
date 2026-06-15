@@ -159,11 +159,25 @@ def timing_heating_late_or_spent(
     core_verdict = str((temp_core or {}).get("core_verdict") or "")
     heating_state = str((heating_path or {}).get("heating_path") or "")
     heating_blockers = listify((heating_path or {}).get("blockers"))
+    hours_to_peak = safe_float((heating_path or {}).get("hours_to_peak"))
+    near_peak_bucket_hold_window = (
+        heating_state == "peak_locked"
+        and hours_to_peak is not None
+        and 0 < hours_to_peak <= 1.5
+        and temp_phase not in {"past_peak", "closing_day"}
+        and "post_peak_stall" not in thermal_class
+    )
+    if near_peak_bucket_hold_window:
+        heating_blockers = [
+            blocker
+            for blocker in heating_blockers
+            if "after_peak_or_closeout" not in blocker
+        ]
     return (
-        core_verdict == "blocked_late"
+        (core_verdict == "blocked_late" and not near_peak_bucket_hold_window)
         or temp_phase in {"past_peak", "closing_day"}
         or "post_peak_stall" in thermal_class
-        or heating_state in {"peak_locked", "stalling"}
+        or (heating_state in {"peak_locked", "stalling"} and not near_peak_bucket_hold_window)
         or any("after_peak_or_closeout" in blocker for blocker in heating_blockers)
     )
 

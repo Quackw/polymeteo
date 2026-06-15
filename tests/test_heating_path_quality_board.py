@@ -121,3 +121,42 @@ def test_heating_path_board_keeps_source_block_from_counting_early(tmp_path: Pat
     row = payload["rows"][0]
     assert row["early_signal_verdict"] == "not_early"
     assert "source_blocked" in row["blockers"]
+
+
+def test_heating_path_board_does_not_force_peak_locked_for_pre_peak_post_peak_stall_composite(tmp_path: Path) -> None:
+    temp = tmp_path / "temperature.json"
+    pre = tmp_path / "pre.json"
+    forward = tmp_path / "forward.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row(
+                    "SBGR",
+                    city="Sao Paulo",
+                    thermal_class="early_peak+post_peak_stall",
+                    temperature_phase="morning_build",
+                    day_state="BUILDING",
+                    hours_to_peak=5.9,
+                    post_peak_stall_h=0.0,
+                    warm_rate_30m_c_h=0.9,
+                    warm_rate_60m_c_h=0.7,
+                    warm_rate_120m_c_h=0.4,
+                )
+            ]
+        },
+    )
+    write_json(pre, {"rows": [{"icao": "SBGR", "verdict": "pre_helicopter_watch"}]})
+    write_json(forward, {"rows": []})
+
+    payload = hpqb.build_payload(
+        temperature_core_json=temp,
+        pre_helicopter_json=pre,
+        forward_closeout_json=forward,
+    )
+
+    row = payload["rows"][0]
+    assert row["heating_path"] == "building"
+    assert row["early_signal_verdict"] == "early_watch"
+    assert "after_peak_or_closeout" not in row["blockers"]
+    assert "stall_detected" not in row["blockers"]

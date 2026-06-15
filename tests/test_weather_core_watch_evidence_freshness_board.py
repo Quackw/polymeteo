@@ -49,6 +49,16 @@ def test_fresh_queue_with_recovered_runner_is_ok(tmp_path: Path) -> None:
     )
 
     summary = payload["summary"]
+    assert payload["status"] == summary["status"] == "fresh"
+    assert payload["severity"] == summary["severity"] == "OK"
+    assert payload["queue_age_sec"] == summary["queue_age_sec"] == 300
+    assert payload["queue_rows"] == summary["queue_rows"] == 3
+    assert payload["pending_or_developing"] == summary["pending_or_developing"] == 2
+    assert payload["helicopters"] == summary["helicopters"] == 1
+    assert payload["active_p0_components"] == summary["active_p0_components"] == []
+    assert payload["active_p1_components"] == summary["active_p1_components"] == []
+    assert payload["next_action"] == summary["next_action"]
+    assert payload["generated_at"] == payload["generated_at_utc"]
     assert summary["status"] == "fresh"
     assert summary["severity"] == "OK"
     assert summary["timeout_after_last_done"] is False

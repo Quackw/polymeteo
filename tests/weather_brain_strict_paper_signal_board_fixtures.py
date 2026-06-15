@@ -60,12 +60,16 @@ def build(
     decision_rows: list[dict] | None = None,
     city_timing_rows: list[dict] | None = None,
     city_timing_summary: dict | None = None,
+    telegram_blocker_rows: list[dict] | None = None,
+    source_reliability_rows: list[dict] | None = None,
 ) -> dict:
     paper = tmp_path / "paper.json"
     source = tmp_path / "source.json"
     preflip = tmp_path / "preflip.json"
     decision = tmp_path / "decision.json"
     city_timing = tmp_path / "city_timing.json"
+    telegram_blocker = tmp_path / "telegram_blocker.json"
+    source_reliability = tmp_path / "source_reliability.json"
     write_json(paper, {"rows": rows})
     if source_rows is not None:
         write_json(source, {"rows": source_rows})
@@ -74,11 +78,15 @@ def build(
         write_json(decision, {"rows": decision_rows})
     if city_timing_rows is not None or city_timing_summary is not None:
         write_json(city_timing, {"rows": city_timing_rows or [], "summary": city_timing_summary or {}})
+    write_json(telegram_blocker, {"rows": telegram_blocker_rows or []})
+    write_json(source_reliability, {"rows": source_reliability_rows or []})
     return board.build_payload(
         paper_json=paper,
         source_conflict_json=source,
         pre_flip_json=preflip,
         decision_json=decision,
         city_timing_json=city_timing,
+        telegram_blocker_json=telegram_blocker,
+        source_reliability_json=source_reliability,
         generated_at_utc="2026-06-08T12:00:00+00:00",
     )

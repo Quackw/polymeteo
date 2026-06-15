@@ -75,6 +75,52 @@ def resolution_detail(*, root_cause_name: str, detail: Mapping[str, Any]) -> dic
             "minimum_evidence_target": "documented HKO settlement-source samples showing support-only TAF absence does not distort bucket truth",
         }
     if root_cause_name == "taf_conflict":
+        durable_rows_to_resolution = _safe_float(detail.get("observed_source_split_durable_rows_to_resolution"), 1.0)
+        observed_preferred_source = str(detail.get("observed_source_preferred_source") or "")
+        split_decision = str(detail.get("observed_source_split_decision") or "")
+        durable_source_matches_current = (
+            bool(durable_preferred_source)
+            and bool(observed_preferred_source)
+            and durable_preferred_source == observed_preferred_source
+            and (durable_rows_to_resolution or 0.0) <= 0
+        )
+        coherent_current_snapshot = split_decision in {
+            "multiple_observed_sources_match_truth",
+            "observed_sources_coherent_but_miss_truth",
+        }
+        if durable_review_ready and (durable_source_matches_current or coherent_current_snapshot):
+            source_label = durable_preferred_source or "closest observed source"
+            return {
+                "resolution_class": "source_preference_review_ready",
+                "next_evidence_gate": "operator_review_source_preference_keep_tg_suppressed",
+                "auto_unblock_allowed": False,
+                "safe_policy_effect": "keep_review_only_until_operator_accepts_source_preference_and_full_strict_gate",
+                "minimum_evidence_target": (
+                    f"{source_label} has durable observed-source support and matches the current TAF-vs-observed split; "
+                    "review source preference without TG/live promotion"
+                ),
+            }
+        if observed_split_class in {
+            "primary_metar_cold_backup_supports_daymax",
+            "primary_metar_vs_backup_split",
+            "backup_sources_disagree",
+            "observed_sources_split",
+            "observed_sources_coherent_low_trust",
+        } or observed_split_tags & {
+            "low_observation_trust",
+            "low_source_consistency",
+            "backup_sources_disagree",
+            "primary_metar_cold_vs_backups",
+            "primary_metar_warm_vs_backups",
+            "primary_metar_split_vs_one_backup",
+        }:
+            return {
+                "resolution_class": "observed_source_split_replay_required",
+                "next_evidence_gate": "replay_observed_source_split_against_bucket_truth",
+                "auto_unblock_allowed": False,
+                "safe_policy_effect": "keep_hard_or_suppressed_until_observed_source_split_is_resolved",
+                "minimum_evidence_target": "METAR/WU/PWS split replay chooses or deweights the noisy source before TAF promotion review",
+            }
         return {
             "resolution_class": "source_context_conflict",
             "next_evidence_gate": "reconcile_taf_vs_observed_heating_path",

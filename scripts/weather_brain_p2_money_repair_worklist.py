@@ -27,6 +27,7 @@ from project_paths import BASE_DIR  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 GAP_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
 PREFLIP_JSON = ANALYSIS_DIR / "weather_brain_pre_flip_alert_board.json"
+CITY_TIMING_JSON = ANALYSIS_DIR / "weather_brain_city_entry_timing_board.json"
 CORE_MARKET_JSON = ANALYSIS_DIR / "core_vs_market_board.json"
 HEATING_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 WEATHER_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
@@ -121,13 +122,21 @@ def main_gap(gaps: list[str]) -> str:
     return gaps[0] if gaps else ""
 
 
-def repair_score(*, gap_row: Mapping[str, Any], preflip: Mapping[str, Any], core_market: Mapping[str, Any], gaps: list[str]) -> int:
+def repair_score(
+    *,
+    gap_row: Mapping[str, Any],
+    preflip: Mapping[str, Any],
+    city_timing: Mapping[str, Any],
+    core_market: Mapping[str, Any],
+    gaps: list[str],
+) -> int:
     score = int(safe_float(gap_row.get("score"), 0.0) or 0)
     if preflip.get("review_alert_candidate"):
         score += 30
     elif str(preflip.get("alert_status") or "") in {"pre_flip_watch", "pre_flip_strong"}:
         score += 20
-    if str(preflip.get("entry_timing_state") or "") == "entry_window":
+    effective_timing = str(city_timing.get("entry_timing_state") or preflip.get("entry_timing_state") or "")
+    if effective_timing == "entry_window" and city_timing.get("tg_timing_allowed") is not False:
         score += 10
     if str(core_market.get("market_verdict") or "").startswith("core_market_edge"):
         score += 8
@@ -142,12 +151,14 @@ def build_payload(
     *,
     gap_json: Path = GAP_JSON,
     preflip_json: Path = PREFLIP_JSON,
+    city_timing_json: Path = CITY_TIMING_JSON,
     core_market_json: Path = CORE_MARKET_JSON,
     heating_json: Path = HEATING_JSON,
     weather_json: Path = WEATHER_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     preflip_by_icao = by_icao(read_json(preflip_json))
+    city_timing_by_icao = by_icao(read_json(city_timing_json))
     core_market_by_icao = by_icao(read_json(core_market_json))
     heating_by_icao = by_icao(read_json(heating_json))
     weather_by_icao = by_icao(read_json(weather_json))
@@ -160,11 +171,20 @@ def build_payload(
         if not gaps:
             continue
         preflip = preflip_by_icao.get(icao, {})
+        city_timing = city_timing_by_icao.get(icao, {})
         core_market = core_market_by_icao.get(icao, {})
         heating = heating_by_icao.get(icao, {})
         weather = weather_by_icao.get(icao, {})
         lead_gap = main_gap(gaps)
-        score = repair_score(gap_row=gap, preflip=preflip, core_market=core_market, gaps=gaps)
+        score = repair_score(
+            gap_row=gap,
+            preflip=preflip,
+            city_timing=city_timing,
+            core_market=core_market,
+            gaps=gaps,
+        )
+        current_repair = gap.get("repair") or gap.get("primary_repair")
+        effective_timing = city_timing.get("entry_timing_state") or preflip.get("entry_timing_state")
         out_rows.append(
             {
                 "icao": icao,
@@ -174,14 +194,24 @@ def build_payload(
                 "priority": "P2",
                 "lead_gap": lead_gap,
                 "gaps": gaps,
-                "current_repair": gap.get("repair"),
-                "next_action": NEXT_ACTION_BY_GAP.get(lead_gap, gap.get("repair") or "inspect_gap_before_policy_change"),
+                "current_repair": current_repair,
+                "repair_actions": listify(gap.get("repair_actions")),
+                "brain_verdict": gap.get("brain_verdict"),
+                "bucket_risk": gap.get("bucket_risk"),
+                "surface_concentration": gap.get("surface_concentration"),
+                "surface_width": gap.get("surface_width"),
+                "surface_runner_gap": gap.get("surface_runner_gap"),
+                "next_action": NEXT_ACTION_BY_GAP.get(lead_gap, current_repair or "inspect_gap_before_policy_change"),
                 "what_it_means_for_head": head_meaning(gaps),
                 "closure_criterion": closure_criterion(gaps),
                 "alert_status": preflip.get("alert_status"),
                 "review_alert_candidate": bool(preflip.get("review_alert_candidate")),
                 "telegram_alert_candidate": bool(preflip.get("telegram_alert_candidate")),
-                "entry_timing_state": preflip.get("entry_timing_state"),
+                "entry_timing_state": effective_timing,
+                "preflip_entry_timing_state": preflip.get("entry_timing_state"),
+                "city_timing_status": city_timing.get("timing_status"),
+                "city_timing_tg_allowed": city_timing.get("tg_timing_allowed"),
+                "city_timing_recommended_action": city_timing.get("recommended_action"),
                 "strategy_core_gate": preflip.get("strategy_core_gate"),
                 "candidate_bucket": preflip.get("candidate_next_bucket"),
                 "candidate_core_probability": (preflip.get("market_comparison") or {}).get("candidate_core_probability")
@@ -192,6 +222,23 @@ def build_payload(
                 else None,
                 "heating_path": heating.get("heating_path") or preflip.get("heating_path"),
                 "weather_trust_verdict": weather.get("weather_trust_verdict") or preflip.get("weather_trust_verdict"),
+                "weather_impact": weather.get("weather_impact"),
+                "weather_impact_score": weather.get("weather_impact_score"),
+                "cloud_signal": weather.get("cloud_signal"),
+                "cloud_reason": weather.get("cloud_reason"),
+                "moisture_signal": weather.get("moisture_signal"),
+                "moisture_reason": weather.get("moisture_reason"),
+                "wind_signal": weather.get("wind_signal"),
+                "wind_reason": weather.get("wind_reason"),
+                "precip_signal": weather.get("precip_signal"),
+                "precip_reason": weather.get("precip_reason"),
+                "weather_source": weather.get("weather_source"),
+                "metar_age_min": weather.get("metar_age_min"),
+                "source_quality_grade": weather.get("source_quality_grade"),
+                "source_quality_reason": weather.get("source_quality_reason"),
+                "source_conflict_flags": listify(weather.get("source_conflict_flags")),
+                "stale_flags": listify(weather.get("stale_flags")),
+                "observation_trust_score": weather.get("observation_trust_score"),
                 "core_market_verdict": core_market.get("market_verdict"),
                 "read_only": True,
                 "model_quality_only": True,
@@ -224,6 +271,7 @@ def build_payload(
         "source_paths": {
             "gap_json": str(gap_json),
             "preflip_json": str(preflip_json),
+            "city_timing_json": str(city_timing_json),
             "core_market_json": str(core_market_json),
             "heating_json": str(heating_json),
             "weather_json": str(weather_json),
@@ -264,14 +312,14 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By gap: `{summary.get('by_gap')}`",
         f"- Top next action: `{summary.get('top_next_action')}`",
         "",
-        "| Rank | ICAO | Gaps | Alert | Timing | Gate | Core p | Yes | Meaning | Next action | Closure |",
-        "|---:|---:|---|---|---|---|---:|---:|---|---|---|",
+        "| Rank | ICAO | Gaps | Alert | Timing | Gate | Core p | Yes | Weather | Meaning | Next action | Closure |",
+        "|---:|---:|---|---|---|---|---:|---:|---|---|---|---|",
     ]
     for idx, row in enumerate(payload.get("rows") or [], start=1):
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| {rank} | `{icao}` | `{gaps}` | {alert} | {timing} | {gate} | {core} | {yes} | {meaning} | {next_action} | {closure} |".format(
+            "| {rank} | `{icao}` | `{gaps}` | {alert} | {timing} | {gate} | {core} | {yes} | {weather} | {meaning} | {next_action} | {closure} |".format(
                 rank=idx,
                 icao=row.get("icao"),
                 gaps=",".join(row.get("gaps") or []),
@@ -280,6 +328,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
                 gate=row.get("strategy_core_gate"),
                 core=row.get("candidate_core_probability"),
                 yes=row.get("candidate_market_yes_price"),
+                weather="{} / {} / {}".format(
+                    row.get("weather_trust_verdict"),
+                    row.get("weather_impact"),
+                    row.get("weather_impact_score"),
+                ),
                 meaning=row.get("what_it_means_for_head"),
                 next_action=row.get("next_action"),
                 closure=row.get("closure_criterion"),
@@ -296,18 +349,45 @@ CSV_FIELDS = [
     "priority",
     "lead_gap",
     "current_repair",
+    "repair_actions",
+    "brain_verdict",
+    "bucket_risk",
+    "surface_concentration",
+    "surface_width",
+    "surface_runner_gap",
     "next_action",
     "what_it_means_for_head",
     "closure_criterion",
     "alert_status",
     "review_alert_candidate",
     "entry_timing_state",
+    "preflip_entry_timing_state",
+    "city_timing_status",
+    "city_timing_tg_allowed",
+    "city_timing_recommended_action",
     "strategy_core_gate",
     "candidate_bucket",
     "candidate_core_probability",
     "candidate_market_yes_price",
     "heating_path",
     "weather_trust_verdict",
+    "weather_impact",
+    "weather_impact_score",
+    "cloud_signal",
+    "cloud_reason",
+    "moisture_signal",
+    "moisture_reason",
+    "wind_signal",
+    "wind_reason",
+    "precip_signal",
+    "precip_reason",
+    "weather_source",
+    "metar_age_min",
+    "source_quality_grade",
+    "source_quality_reason",
+    "source_conflict_flags",
+    "stale_flags",
+    "observation_trust_score",
     "core_market_verdict",
 ]
 
@@ -325,6 +405,7 @@ def run_weather_brain_p2_money_repair_worklist(
     *,
     gap_json: Path = GAP_JSON,
     preflip_json: Path = PREFLIP_JSON,
+    city_timing_json: Path = CITY_TIMING_JSON,
     core_market_json: Path = CORE_MARKET_JSON,
     heating_json: Path = HEATING_JSON,
     weather_json: Path = WEATHER_JSON,
@@ -335,6 +416,7 @@ def run_weather_brain_p2_money_repair_worklist(
     payload = build_payload(
         gap_json=gap_json,
         preflip_json=preflip_json,
+        city_timing_json=city_timing_json,
         core_market_json=core_market_json,
         heating_json=heating_json,
         weather_json=weather_json,

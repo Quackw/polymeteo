@@ -67,14 +67,14 @@ def test_missing_candidate_bucket_with_primary_bucket_is_linkage_not_plain_no_ca
     )
     aligned_row = aligned["rows"][0]
     assert aligned_row["price_context_diagnostic_class"] == "primary_fallback_aligned"
-    assert aligned_row["price_context_repair_class"] == "primary_fallback_aligned"
+    assert aligned_row["price_context_repair_class"] == "primary_fallback_aligned_current"
     assert aligned_row["price_context_primary_bucket"] == 16
     assert aligned_row["price_context_primary_bucket_delta"] == 0
     assert aligned["summary"]["by_required_price_context_diagnostic_class"] == {
         "primary_fallback_aligned": 1
     }
     assert aligned["summary"]["by_required_price_context_repair_class"] == {
-        "primary_fallback_aligned": 1
+        "primary_fallback_aligned_current": 1
     }
     assert not any(
         item["repair_class"] == "price_context:no_candidate_bucket"
@@ -104,6 +104,49 @@ def test_missing_candidate_bucket_with_primary_bucket_is_linkage_not_plain_no_ca
     assert mismatched_row["price_context_diagnostic_class"] == "primary_fallback_mismatch"
     assert mismatched_row["price_context_repair_class"] == "primary_fallback_mismatch_current"
     assert mismatched_row["price_context_primary_bucket_delta"] == -2
+
+
+def test_primary_fallback_mismatch_wait_row_without_bucket_is_non_actionable(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                strategy="thermal_observation",
+                side="WAIT",
+                strategy_bucket=None,
+                weather_brain_gate="strategy_without_bucket",
+                paper_timing_label="entry_window",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                candidate_next_bucket=None,
+                primary_bucket=16,
+                market_comparison={"market_compare_status": "no_candidate_bucket"},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["price_context_diagnostic_class"] == "primary_fallback_mismatch"
+    assert row["price_context_repair_class"] == "strategy_bucket_absent_non_actionable"
+    assert summary["by_defaulted_price_repair_context"] == {
+        "strategy_bucket_absent_non_actionable": 1
+    }
+    assert not any(
+        item["repair_class"] == "price_context:primary_fallback_mismatch_current"
+        for item in summary["strict_flow_repair_worklist"]
+    )
+    assert any(
+        item["repair_class"] == "price_context:strategy_bucket_absent_non_actionable"
+        and item["priority"] == "INFO"
+        for item in summary["strict_flow_repair_worklist"]
+    )
 
 
 def test_primary_fallback_mismatch_late_rows_are_shadow_not_active_repair(tmp_path: Path) -> None:
@@ -137,6 +180,47 @@ def test_primary_fallback_mismatch_late_rows_are_shadow_not_active_repair(tmp_pa
     assert payload["summary"]["by_required_price_context_repair_class"] == {
         "primary_fallback_mismatch_late_or_historical": 1
     }
+
+
+def test_primary_fallback_aligned_late_rows_are_stale_not_current_frontier(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=16,
+                paper_timing_label="late_hold",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                candidate_next_bucket=None,
+                primary_bucket=16,
+                market_comparison={"market_compare_status": "no_candidate_bucket"},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["price_context_diagnostic_class"] == "primary_fallback_aligned"
+    assert row["price_context_repair_class"] == "primary_fallback_aligned_late_or_historical"
+    assert row["effective_flow_blocker_class"] == "timing"
+    assert payload["summary"]["by_required_price_context_repair_class"] == {
+        "primary_fallback_aligned_late_or_historical": 1
+    }
+    assert payload["summary"]["price_default_diagnostic_actions"] == [
+        {
+            "context": "primary_fallback_aligned_late_or_historical",
+            "rows": 1,
+            "severity": "P3",
+            "next_action": "keep as stale/late primary-fallback alignment evidence; inspect only if it recurs in current entry window",
+        }
+    ]
 
 
 def test_missing_strategy_bucket_without_concrete_strategy_is_non_actionable(tmp_path: Path) -> None:
@@ -256,6 +340,35 @@ def test_defaulted_price_with_different_candidate_bucket_explains_link_mismatch(
     assert payload["summary"]["by_required_price_context_repair_class"] == {
         "candidate_bucket_mismatch_current": 1
     }
+
+
+def test_review_only_city_quarantine_bucket_mismatch_is_not_active_flow(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=22,
+                strategy_decision="review_only_city_quarantine",
+                diagnostic_blocker_class="bucket_alignment",
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+            )
+        ],
+        preflip_rows=[preflip_row(candidate_next_bucket=24)],
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["price_context_diagnostic_class"] == "candidate_bucket_mismatch"
+    assert row["price_context_repair_class"] == "candidate_bucket_mismatch_current"
+    assert row["effective_flow_blocker_class"] == "non_actionable_city_quarantine"
+    assert row["underlying_repair_class"] == "city_quarantine_shadow"
+    assert summary["by_effective_flow_blocker_class"] == {"non_actionable_city_quarantine": 1}
 
 
 def test_candidate_bucket_mismatch_wait_row_without_concrete_bucket_is_non_actionable(tmp_path: Path) -> None:
@@ -384,8 +497,8 @@ def test_strategy_above_candidate_quote_missing_is_current_quote_gap(tmp_path: P
     assert row["price_context_diagnostic_class"] == "strategy_above_candidate_quote_missing"
     assert row["price_context_repair_class"] == "strategy_above_candidate_quote_missing_current"
     assert row["price_context_market_status"] == "candidate_not_quoted"
-    assert row["preflip_candidate_market_yes_price"] is None
-    assert row["preflip_candidate_market_no_price"] is None
+    assert row["preflip_candidate_market_yes_price"] == 0.365
+    assert row["preflip_candidate_market_no_price"] == 0.635
     assert row["timing_allowed_failure_class"] == "strategy_above_candidate_quote_missing"
     assert row["timing_allowed_core_repair_class"] == "repair_strategy_bucket_quote_before_core_confirmation"
     assert any(
@@ -393,6 +506,149 @@ def test_strategy_above_candidate_quote_missing_is_current_quote_gap(tmp_path: P
         and item["priority"] == "P2"
         for item in payload["summary"]["strict_flow_repair_worklist"]
     )
+
+
+def test_missing_strategy_alignment_on_defaulted_upper_no_below_candidate_is_not_selected(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=68,
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+                diagnostic_blocker_class="bucket_alignment",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                candidate_next_bucket=72,
+                primary_bucket=71,
+                candidate_bucket_source="runner_next",
+                candidate_bucket_link_status="missing_strategy_bucket",
+                strategy_alignment_bucket=None,
+                market_comparison={
+                    "market_compare_status": "market_watching_candidate",
+                    "candidate_market_yes_price": 0.405,
+                    "candidate_market_no_price": 0.595,
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "NZWN",
+                "timing_status": "entry_window",
+                "recommended_action": "entry_window_open_if_core_ready",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["NZWN"]},
+    )
+
+    row = payload["rows"][0]
+    assert row["price_context_diagnostic_class"] == "strategy_not_selected_by_preflip_alignment"
+    assert row["price_context_repair_class"] == "strategy_not_selected_by_preflip_alignment"
+    assert row["timing_allowed_failure_class"] == "strategy_not_selected_by_preflip_alignment"
+    assert row["timing_allowed_core_repair_class"] == "repair_bucket_alignment_before_core_confirmation"
+
+
+def test_missing_strategy_alignment_with_strategy_price_is_not_selected_not_generic_mismatch(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                strategy="printed_bucket_market_lag_v2",
+                side="YES",
+                strategy_bucket=66,
+                entry_price=0.245,
+                entry_price_raw=0.245,
+                entry_price_defaulted=False,
+                entry_price_source="strategy_price",
+                diagnostic_blocker_class="bucket_alignment",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                candidate_next_bucket=72,
+                primary_bucket=71,
+                candidate_bucket_source="runner_next",
+                candidate_bucket_link_status="missing_strategy_bucket",
+                strategy_alignment_bucket=None,
+                market_comparison={
+                    "market_compare_status": "market_watching_candidate",
+                    "candidate_market_yes_price": 0.405,
+                    "candidate_market_no_price": 0.595,
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "NZWN",
+                "timing_status": "entry_window",
+                "recommended_action": "entry_window_open_if_core_ready",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["NZWN"]},
+    )
+
+    row = payload["rows"][0]
+    assert row["price_context_diagnostic_class"] == "strategy_not_selected_by_preflip_alignment"
+    assert row["price_context_repair_class"] == "strategy_not_selected_by_preflip_alignment"
+    assert row["timing_allowed_failure_class"] == "strategy_not_selected_by_preflip_alignment"
+
+
+def test_missing_candidate_with_hydrated_upper_no_alignment_stays_quote_missing_current(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=68,
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+                diagnostic_blocker_class="bucket_alignment",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                candidate_next_bucket=None,
+                primary_bucket=73,
+                candidate_bucket_source="missing_candidate",
+                candidate_bucket_link_status="primary_fallback_mismatch",
+                strategy_alignment_bucket=68,
+                market_comparison={
+                    "market_compare_status": "no_candidate_bucket",
+                    "candidate_market_yes_price": None,
+                    "candidate_market_no_price": None,
+                },
+                strategy_alignment_market_comparison={
+                    "market_compare_status": "candidate_not_quoted",
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "NZWN",
+                "timing_status": "entry_window",
+                "recommended_action": "entry_window_open_if_core_ready",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["NZWN"]},
+    )
+
+    row = payload["rows"][0]
+    assert row["price_context_diagnostic_class"] == "strategy_above_candidate_quote_missing"
+    assert row["price_context_repair_class"] == "strategy_above_candidate_quote_missing_current"
+    assert row["timing_allowed_failure_class"] == "strategy_above_candidate_quote_missing"
+    assert row["timing_allowed_core_repair_class"] == "repair_strategy_bucket_quote_before_core_confirmation"
 
 
 def test_non_selected_strategy_bucket_is_not_current_bucket_repair(tmp_path: Path) -> None:
@@ -453,6 +709,118 @@ def test_non_selected_strategy_bucket_is_not_current_bucket_repair(tmp_path: Pat
         and item["priority"] == "P3"
         for item in payload["summary"]["strict_flow_repair_worklist"]
     )
+
+
+def test_contradicted_non_selected_bucket_is_non_actionable_effective_flow(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="LIMC",
+                city="Milan / Malpensa",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=27,
+                paper_permission="paper_blocked_by_signal_state",
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+                diagnostic_blocker_class="bucket_alignment",
+                diagnostic_blocker_subclass="bucket_alignment:cancelled",
+                diagnostic_blocker_reason_group="no_strategy_bucket_alignment_and_core_market_not_confirming",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="LIMC",
+                candidate_next_bucket=32,
+                primary_bucket=31,
+                candidate_bucket_source="runner_next",
+                candidate_bucket_link_status="missing_strategy_bucket",
+                strategy_alignment_bucket=None,
+                market_comparison={
+                    "market_compare_status": "market_watching_candidate",
+                    "candidate_market_yes_price": 0.39,
+                    "candidate_market_no_price": 0.61,
+                    "candidate_core_probability": 0.243735,
+                    "candidate_market_verdict": "core_probability_too_low",
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "LIMC",
+                "timing_status": "entry_window",
+                "recommended_action": "entry_window_open_if_core_ready",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["LIMC"]},
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["price_context_diagnostic_class"] == "strategy_not_selected_by_preflip_alignment"
+    assert row["effective_flow_blocker_class"] == "non_actionable_preflip_not_selected"
+    assert summary["by_effective_flow_blocker_class"] == {"non_actionable_preflip_not_selected": 1}
+
+
+def test_runner_uncertain_non_selected_bucket_is_non_actionable_effective_flow(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="EDDM",
+                city="Munich",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=22,
+                paper_permission="paper_blocked_by_signal_state",
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+                diagnostic_blocker_class="bucket_alignment",
+                diagnostic_blocker_subclass="bucket_alignment:cancelled",
+                diagnostic_blocker_reason_group="no_strategy_bucket_alignment_and_core_market_not_confirming",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="EDDM",
+                candidate_next_bucket=25,
+                primary_bucket=24,
+                candidate_bucket_source="runner_next",
+                candidate_bucket_link_status="missing_strategy_bucket",
+                strategy_alignment_bucket=None,
+                market_comparison={
+                    "market_compare_status": "market_watching_candidate",
+                    "candidate_market_yes_price": 0.435,
+                    "candidate_market_no_price": 0.565,
+                    "candidate_core_probability": 0.243735,
+                    "candidate_market_verdict": "core_probability_too_low",
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "EDDM",
+                "timing_status": "entry_window",
+                "recommended_action": "entry_window_open_if_core_ready",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["EDDM"]},
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["price_context_diagnostic_class"] == "strategy_not_selected_by_preflip_alignment"
+    assert row["effective_flow_blocker_class"] == "non_actionable_preflip_not_selected"
+    assert summary["by_effective_flow_blocker_class"] == {"non_actionable_preflip_not_selected": 1}
 
 
 def test_directional_strategy_bucket_expected_is_not_primary_fallback_mismatch(tmp_path: Path) -> None:

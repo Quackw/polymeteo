@@ -85,3 +85,104 @@ def test_source_conflict_resolution_board_prefers_precomputed_source_audit_field
     assert row["effective_brain_grade"] == "B"
     assert row["brain_gate_recommendation"] == "advisory_watch"
     assert row["brain_gate_reason"] == "late_context_conflict_watch"
+
+
+def test_source_conflict_resolution_board_downgrades_review_ready_drilldown_without_lane_exposure(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    drilldown = tmp_path / "drilldown.json"
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "city": "Sao Paulo",
+                    "source_grade": "D",
+                    "issues": "weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                    "source_conflict_class": "hard_source_conflict",
+                    "effective_brain_grade": "D",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "brain_gate_confidence_cap": 20,
+                    "brain_gate_reason": "effective_grade_hard_block",
+                }
+            ]
+        },
+    )
+    write_json(
+        drilldown,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "active_lane_exposure": False,
+                    "resolution_class": "source_preference_review_ready",
+                    "root_cause": "taf_conflict",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        source_reliability_json=drilldown,
+        generated_at_utc="2026-06-12T14:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["conflict_class"] == "advisory_taf_mapping_conflict"
+    assert row["effective_brain_grade"] == "C"
+    assert row["brain_gate_recommendation"] == "advisory_watch"
+    assert row["brain_gate_confidence_cap"] == 58
+    assert row["brain_gate_reason"] == "source_preference_review_ready"
+
+
+def test_source_conflict_resolution_board_preserves_drilldown_bucket_context(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    drilldown = tmp_path / "drilldown.json"
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "source_grade": "D",
+                    "issues": "weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                    "source_conflict_class": "hard_source_conflict",
+                    "actual_bucket": "57",
+                    "actual_bucket_scanned": True,
+                }
+            ]
+        },
+    )
+    write_json(
+        drilldown,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "actual_bucket": "70",
+                    "actual_bucket_c": 21.11,
+                    "actual_bucket_unit": "F",
+                    "actual_bucket_scanned": True,
+                    "day_max_c": 14.0,
+                    "day_max_time_local": "00:02",
+                    "metar_observed_temp_c": 14.5,
+                    "freshest_age_min": 4.0,
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        source_reliability_json=drilldown,
+        generated_at_utc="2026-06-15T07:30:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["actual_bucket"] == "70"
+    assert row["actual_bucket_c"] == 21.11
+    assert row["actual_bucket_unit"] == "F"
+    assert row["day_max_c"] == 14.0
+    assert row["metar_observed_temp_c"] == 14.5

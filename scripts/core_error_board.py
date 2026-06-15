@@ -104,6 +104,7 @@ def errors_from_core(
     core_score = safe_float(confidence.get("core_confidence_score"), 0.0) or 0.0
     bucket_posture = str(bucket.get("bucket_posture") or "")
     probability_method = str(bucket.get("probability_method") or "")
+    herbie_surface_status = str(bucket.get("herbie_surface_status") or "")
     best_probability = safe_float(bucket.get("best_probability"))
     weather = str(confidence.get("weather_trust_verdict") or bucket.get("weather_trust_verdict") or "")
     heating = str(confidence.get("heating_path") or bucket.get("heating_path") or "")
@@ -137,6 +138,14 @@ def errors_from_core(
     if bucket_posture == "probability_missing":
         add("missing_bucket_probability", "high", "bucket_probability surface missing", "repair Herbie/probability surface or fallback inputs", "probability")
     elif probability_method == "fallback_forecast_bucket_normal":
+        if herbie_surface_status == "stale_local_date_available":
+            add(
+                "stale_herbie_probability_surface",
+                "medium",
+                "Herbie surface exists only for older local_date; current row fell back",
+                "refresh current-day Herbie probability surface before trusting bucket-quality improvements",
+                "probability",
+            )
         add("fallback_probability_surface", "low", "using fallback probability surface", "prefer fresh Herbie/model probability surface when available", "probability")
     if best_probability is not None and best_probability < 0.25:
         add("weak_bucket_focus", "medium", f"best_probability={best_probability:.3f}", "do not chase; wait for stronger local bucket focus", "probability")

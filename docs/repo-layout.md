@@ -146,3 +146,28 @@ Important interpretation:
   which separates root ignored files into `generated_runtime_state`,
   `local_operator_log`, `local_scratch_reference`, and
   `local_secret_config`, with root ignored directories reported separately.
+
+## Structural Release Point (2026-06-13)
+
+The next dependency-aware Phase 3 audit pass closed the current root
+`project_*.py` migration queue:
+
+- `scripts/root_module_dependency_migration_plan.py`:
+  `planned_modules=0`, `blocking_importer_count=0`
+- `scripts/root_module_graph_migration_plan.py`:
+  `planned_modules=0`, `groups=0`
+- `scripts/root_module_wrapper_lifecycle_plan.py`:
+  `wrapper_rows=14`, `python_import_blocked_rows=0`,
+  `guarded_docs_only_rows=14`
+
+Interpretation:
+
+- the obvious `legacy` / `experiment` root relocations are already complete;
+- the remaining root Python surface is governed as either runtime contract or
+  compatibility wrapper;
+- the next repo-order queue is no longer "move more root modules", but
+  quality-maintenance on large scripts, large tests, and reports/runtime
+  governance.
+
+See `docs/REPO_STRUCTURE_RELEASE_POINT_2026-06-13.md` for the explicit
+checkpoint.

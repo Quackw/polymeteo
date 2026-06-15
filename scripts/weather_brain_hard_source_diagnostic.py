@@ -102,6 +102,28 @@ def hard_source_diagnostic(
             "Observed sources disagree around the active bucket; choose or deweight the noisy source "
             "before judging nowcast or strict/TG readiness."
         )
+    elif root_cause_name == "taf_conflict" and detail.get("observed_source_durable_decision") in {
+        "preferred_source_candidate_review_only",
+        "closest_source_candidate_review_only",
+    }:
+        diagnostic_class = "observed_source_preference_review_ready"
+        preferred = detail.get("observed_source_durable_preferred_source") or "preferred observed source"
+        reason = (
+            f"{preferred} has durable truth support through the TAF-vs-observed conflict, but this is operator-review evidence only; "
+            "keep TG/live suppressed until full strict gate is clean."
+        )
+    elif root_cause_name == "taf_conflict" and detail.get("observed_source_split_class") in {
+        "primary_metar_cold_backup_supports_daymax",
+        "primary_metar_vs_backup_split",
+        "backup_sources_disagree",
+        "observed_sources_split",
+        "observed_sources_coherent_low_trust",
+    }:
+        diagnostic_class = "observed_source_split_conflict"
+        reason = (
+            "TAF conflict is riding on an unresolved observed-source split; choose or deweight the noisy source "
+            "before judging TAF alignment or strict/TG readiness."
+        )
     elif root_cause_name == "source_conflict":
         diagnostic_class = "generic_hard_source_conflict"
         reason = "Source conflict is still too broad for promotion; classify into a narrower repair before strict/TG use."

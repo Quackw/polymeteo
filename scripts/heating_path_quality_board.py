@@ -73,25 +73,39 @@ def safe_float(value: Any, default: float | None = None) -> float | None:
 def classify_heating_path(row: Mapping[str, Any]) -> tuple[str, list[str]]:
     blockers: list[str] = []
     verdict = str(row.get("core_verdict") or "")
-    thermal_class = str(row.get("thermal_class") or "")
+    thermal_class = str(row.get("thermal_class") or "").lower()
     temp_phase = str(row.get("temperature_phase") or "").lower()
     day_state = str(row.get("day_state") or "").lower()
     closeout = bool(row.get("closeout_mode"))
     hours_left = safe_float(row.get("hours_to_peak"))
+    post_peak_stall_h = safe_float(row.get("post_peak_stall_h"))
     warm30 = safe_float(row.get("warm_rate_30m_c_h"), 0.0) or 0.0
     warm60 = safe_float(row.get("warm_rate_60m_c_h"), 0.0) or 0.0
     warm120 = safe_float(row.get("warm_rate_120m_c_h"), 0.0) or 0.0
     distance = safe_float(row.get("distance_to_next_bucket"))
     required = safe_float(row.get("required_rate_to_next_bucket"))
+    has_post_peak_stall = "post_peak_stall" in thermal_class
+    pre_peak_override = (
+        has_post_peak_stall
+        and not closeout
+        and temp_phase not in {"past_peak", "closing_day"}
+        and hours_left is not None
+        and hours_left > 0.75
+    )
+    has_non_post_peak_stall = "stall" in thermal_class and not has_post_peak_stall
 
     if verdict == "blocked_source":
         blockers.append("source_blocked")
     if verdict == "blocked_missing_trace":
         blockers.append("missing_temperature_trace")
-    if closeout or temp_phase in {"past_peak", "closing_day"} or "post_peak_stall" in thermal_class:
+    if closeout or temp_phase in {"past_peak", "closing_day"} or (
+        has_post_peak_stall
+        and not pre_peak_override
+        and (post_peak_stall_h is None or post_peak_stall_h > 0.0 or hours_left is None or hours_left <= 0.75)
+    ):
         blockers.append("after_peak_or_closeout")
         return "peak_locked", blockers
-    if "stall" in thermal_class or "stall" in day_state:
+    if has_non_post_peak_stall or "stall" in day_state:
         blockers.append("stall_detected")
         return "stalling", blockers
     if hours_left is not None and hours_left <= 0.25:

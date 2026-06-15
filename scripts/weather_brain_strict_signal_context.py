@@ -66,6 +66,14 @@ LOCAL_TIMEZONE_FALLBACKS = {
     "CYYZ": "America/Toronto",
 }
 
+NON_HARD_SOURCE_RELIABILITY_FLOW_TYPES = {
+    "bootstrap_or_watch",
+    "closeout_replay",
+    "regime_replay_with_timing_context",
+    "source_context_replay",
+    "timing_or_truth_wait",
+}
+
 
 def current_decision_source_trust(
     row: Mapping[str, Any],
@@ -82,12 +90,29 @@ def source_diagnostic_class(
     row: Mapping[str, Any],
     source_by_icao: Mapping[str, Mapping[str, Any]],
     decision_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
+    source_reliability_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     icao = str(row.get("icao") or "").strip().upper()
+    source_reliability = (source_reliability_by_icao or {}).get(icao)
+    source_reliability_flow = (
+        str(source_reliability.get("current_flow_block_type") or "")
+        if isinstance(source_reliability, Mapping)
+        else ""
+    )
+    source_reliability_non_hard = isinstance(source_reliability, Mapping) and not bool(
+        source_reliability.get("source_hard_repair_required")
+    ) and source_reliability_flow in NON_HARD_SOURCE_RELIABILITY_FLOW_TYPES
+    source_replay_advisory = source_reliability_flow in {
+        "closeout_replay",
+        "regime_replay_with_timing_context",
+        "source_context_replay",
+    }
     current_source = current_decision_source_trust(row, decision_by_icao)
-    if current_source == "source_repair_required":
+    if current_source == "source_repair_required" and not source_reliability_non_hard:
         return "source_repair_required"
     if not source_by_icao:
+        if source_reliability_non_hard and source_replay_advisory:
+            return "source_advisory_conflict"
         return "source_check_unavailable"
     source_row = source_by_icao.get(icao)
     if not isinstance(source_row, Mapping):
@@ -104,10 +129,14 @@ def source_diagnostic_class(
         )
     ).lower()
     if recommendation == "source_repair_required" or conflict_class == "hard_source_conflict":
+        if source_reliability_non_hard:
+            return "source_advisory_conflict"
         if current_source:
             return "source_advisory_conflict"
         return "source_repair_required"
     if any(token in text for token in ("taf_conflict", "taf_missing", "nowcast_conflict", "source_conflict")):
+        return "source_advisory_conflict"
+    if source_reliability_non_hard and source_replay_advisory:
         return "source_advisory_conflict"
     return "clean_source"
 

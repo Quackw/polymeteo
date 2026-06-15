@@ -171,6 +171,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Active lane source blockers: `{summary.get('active_lane_source_blocker_icaos')}`",
         f"- Active hard source repairs: `{summary.get('active_hard_source_repair_icaos')}`",
         f"- Background hard source repairs: `{summary.get('background_hard_source_repair_icaos')}`",
+        f"- Background runtime/source repairs: `{summary.get('background_runtime_source_repair_icaos')}`",
         f"- Source repairs waiting for timing/evidence: `{summary.get('source_repair_waiting_for_timing_or_evidence_icaos')}`",
         f"- Source watch/timing rows: `{summary.get('source_watch_or_timing_icaos')}`",
         f"- Source watch/timing by flow block: `{summary.get('source_watch_or_timing_by_flow_block')}`",

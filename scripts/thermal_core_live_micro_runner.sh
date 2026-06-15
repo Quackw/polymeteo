@@ -51,6 +51,7 @@ export POLYMETEO_THERMAL_CORE_RUN_CANDIDATE_GENERATOR="${POLYMETEO_THERMAL_CORE_
 export POLYMETEO_THERMAL_CORE_RUN_NEAR_DEAL_ALERTS="${POLYMETEO_THERMAL_CORE_ALLOW_NEAR_DEAL_ALERTS:-0}"
 export POLYMETEO_THERMAL_CORE_RUN_UPPER_NO_COMBINED_ALERTS="${POLYMETEO_THERMAL_CORE_ALLOW_UPPER_NO_COMBINED_ALERTS:-0}"
 export POLYMETEO_THERMAL_CORE_RUN_LIVE_FILL_ALERTS="${POLYMETEO_THERMAL_CORE_ALLOW_LIVE_FILL_ALERTS:-0}"
+export POLYMETEO_THERMAL_CORE_RUN_HERBIE_SHADOW="${POLYMETEO_THERMAL_CORE_ALLOW_HERBIE_SHADOW:-1}"
 
 interval="${POLYMETEO_THERMAL_CORE_LIVE_MICRO_INTERVAL_SEC:-60}"
 python_bin="${POLYMETEO_PYTHON_BIN:-$PWD/.venv/bin/python}"
@@ -58,6 +59,8 @@ if [[ ! -x "$python_bin" ]]; then
   python_bin="${POLYMETEO_PYTHON_BIN:-python3}"
 fi
 step_timeout_sec="${POLYMETEO_THERMAL_CORE_STEP_TIMEOUT_SEC:-180}"
+herbie_step_timeout_sec="${POLYMETEO_THERMAL_CORE_HERBIE_STEP_TIMEOUT_SEC:-900}"
+herbie_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_HERBIE_REFRESH_INTERVAL_SEC:-3600}"
 
 run_py() {
   local script_path="$1"
@@ -72,6 +75,52 @@ run_py() {
   else
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') step_timeout_or_failed ${script_path}"
   fi
+}
+
+run_herbie_py() {
+  local script_path="$1"
+  shift
+  local runner_path="scripts/run_polymeteo2_conda_herbie.sh"
+  if [[ ! -x "$runner_path" ]]; then
+    echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_runner_missing_skipped ${runner_path}"
+    return 127
+  fi
+  echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_step_start ${script_path} timeout_sec=${herbie_step_timeout_sec}"
+  if timeout "$herbie_step_timeout_sec" "$runner_path" "$script_path" "$@" 9>&-; then
+    echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_step_done ${script_path}"
+    return 0
+  fi
+  echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_step_timeout_or_failed ${script_path}"
+  return 1
+}
+
+herbie_shadow_runtime_ready() {
+  local runner_path="scripts/run_polymeteo2_conda_herbie.sh"
+  [[ -x "$runner_path" ]] || return 1
+  timeout 60 "$runner_path" -c 'import herbie, xarray, cfgrib, eccodes, metpy' 9>&- >/dev/null 2>&1
+}
+
+herbie_shadow_refresh_due() {
+  local latest_path="${POLYMETEO_THERMAL_CORE_HERBIE_LATEST_PATH:-reports/analysis/polymeteo_2_0_herbie_bucket_probabilities_latest.json}"
+  "$python_bin" -c '
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+path = Path(sys.argv[1])
+try:
+    interval_sec = int(float(sys.argv[2]))
+except (TypeError, ValueError):
+    interval_sec = 0
+
+if interval_sec <= 0 or not path.exists():
+    raise SystemExit(0)
+
+age_sec = time.time() - path.stat().st_mtime
+raise SystemExit(0 if age_sec >= interval_sec else 1)
+' "$latest_path" "$herbie_refresh_interval_sec"
 }
 
 append_auto_bot_loop_log() {
@@ -237,6 +286,20 @@ while true; do
     run_py scripts/source_quality_execution_board.py
     run_py scripts/source_tail_evidence_journal.py
     run_py scripts/source_weak_grade_evidence_board.py
+    if [[ "$POLYMETEO_THERMAL_CORE_RUN_HERBIE_SHADOW" == "1" ]]; then
+      if herbie_shadow_refresh_due; then
+        if herbie_shadow_runtime_ready; then
+          run_herbie_py scripts/polymeteo_2_0_herbie_tmax_shadow.py
+          run_herbie_py scripts/polymeteo_2_0_herbie_bucket_probabilities.py
+        else
+          echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_runtime_unavailable"
+        fi
+      else
+        echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_refresh_throttled interval_sec=${herbie_refresh_interval_sec}"
+      fi
+    else
+      echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_refresh_skipped"
+    fi
     run_py scripts/temperature_core_audit_board.py
     run_py scripts/heating_path_quality_board.py
     run_py scripts/weather_variable_impact_board.py
@@ -278,7 +341,7 @@ while true; do
     run_py scripts/weather_core_helicopter_entry_simulator.py
     run_py scripts/weather_core_helicopter_promotion_gate.py
     run_py scripts/weather_core_pre_helicopter_detector.py
-    run_py scripts/weather_core_pre_signal_evidence_journal.py
+    run_py scripts/weather_core_pre_signal_evidence_journal.py --fast
     run_py scripts/weather_core_signal_survival_board.py
     run_py scripts/weather_core_money_promotion_ladder.py
     run_py scripts/weather_core_forward_closeout_v2.py
@@ -310,24 +373,30 @@ while true; do
     run_py scripts/strategy_focus_execution_board.py
     run_py scripts/core_strategy_city_alignment_board.py
     run_py scripts/weather_brain_strategy_alignment_board.py
+    # Refresh the quote/core surface immediately before the preflip -> strict
+    # chain so downstream boards do not read an older market snapshot mid-cycle.
+    run_py scripts/core_vs_market_board.py
     run_py scripts/weather_brain_pre_flip_alert_board.py
     run_py scripts/weather_brain_paper_trade_simulator.py
     run_py scripts/weather_brain_missed_opportunity_closeout_board.py
     run_py scripts/weather_brain_city_entry_timing_board.py
-    run_py scripts/weather_brain_strict_paper_signal_board.py
+    # Refresh source drilldown before soft/TG/strict joins so those boards
+    # read the current-cycle source context rather than the prior-cycle view.
+    run_py scripts/weather_brain_source_reliability_drilldown_board.py
     run_py scripts/weather_brain_supported_closeout_diagnostic_board.py
     run_py scripts/weather_brain_soft_support_control_board.py
-    run_py scripts/weather_brain_pre_flip_telegram_watcher.py
-    run_py scripts/weather_brain_strict_paper_telegram_watcher.py
+    # Gate audit/blocker boards must refresh before strict/go-no-go joins them.
     run_py scripts/weather_brain_telegram_gate_audit.py
     run_py scripts/weather_brain_telegram_blocker_board.py
+    run_py scripts/weather_brain_strict_paper_signal_board.py
+    run_py scripts/weather_brain_pre_flip_telegram_watcher.py
+    run_py scripts/weather_brain_strict_paper_telegram_watcher.py
     run_py scripts/weather_brain_p2_money_repair_worklist.py
     run_py scripts/weather_brain_parallel_hardening_board.py
     run_py scripts/weather_brain_calibration_source_scoring_board.py
     run_py scripts/weather_brain_quality_repair_action_board.py
     run_py scripts/weather_brain_calibration_hardening_board.py
     run_py scripts/weather_brain_intraday_replay.py
-    run_py scripts/weather_brain_source_reliability_drilldown_board.py
     run_py scripts/weather_brain_probability_repair_board.py
     run_py scripts/weather_brain_settlement_city_verification_board.py
     run_py scripts/weather_brain_consensus_vs_primary_shadow_board.py

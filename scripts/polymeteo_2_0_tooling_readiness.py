@@ -32,12 +32,40 @@ DEFAULT_JSON_PATH = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_tooling_r
 DEFAULT_CSV_PATH = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_tooling_readiness.csv"
 DEFAULT_MD_PATH = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_tooling_readiness.md"
 
-CONDA_PATH = Path("/Users/mac/miniforge3/bin/conda")
-MAMBA_PATH = Path("/Users/mac/miniforge3/bin/mamba")
-CONDA_HERBIE_ENV = Path("/Users/mac/miniforge3/envs/herbie")
-CONDA_HERBIE_BIN = CONDA_HERBIE_ENV / "bin"
+CONDA_FALLBACK_PATHS = (
+    Path("/root/miniforge3/bin/conda"),
+    Path("/opt/conda/bin/conda"),
+    Path("/usr/local/miniconda3/bin/conda"),
+    Path("/Users/mac/miniforge3/bin/conda"),
+)
+MAMBA_FALLBACK_PATHS = (
+    Path("/root/miniforge3/bin/mamba"),
+    Path("/opt/conda/bin/mamba"),
+    Path("/usr/local/miniconda3/bin/mamba"),
+    Path("/Users/mac/miniforge3/bin/mamba"),
+)
+PROJECT_HERBIE_RUNTIME_PYTHON = BASE_DIR / ".venv-herbie" / "bin" / "python"
+PROJECT_RUNTIME_PYTHON = BASE_DIR / ".venv" / "bin" / "python"
 PROJECT_HERBIE_VENV_PYTHON = Path("/Users/mac/.venvs/polymeteo2/bin/python")
 CONDA_HERBIE_RUNNER = BASE_DIR / "scripts" / "run_polymeteo2_conda_herbie.sh"
+
+
+def env_path(name: str) -> Path | None:
+    value = __import__("os").environ.get(name)
+    return Path(value) if value else None
+
+
+def first_existing_path(candidates: Sequence[Path | None]) -> Path | None:
+    for path in candidates:
+        if path and path.exists():
+            return path
+    return None
+
+
+CONDA_PATH = first_existing_path((env_path("POLYMETEO_HERBIE_CONDA"), env_path("CONDA_EXE"), *CONDA_FALLBACK_PATHS)) or CONDA_FALLBACK_PATHS[-1]
+MAMBA_PATH = first_existing_path((env_path("POLYMETEO_HERBIE_MAMBA"), *MAMBA_FALLBACK_PATHS)) or MAMBA_FALLBACK_PATHS[-1]
+CONDA_HERBIE_ENV = Path(__import__("os").environ.get("POLYMETEO_HERBIE_ENV_PATH", str(CONDA_PATH.parent.parent / "envs" / __import__("os").environ.get("POLYMETEO_HERBIE_ENV_NAME", "herbie"))))
+CONDA_HERBIE_BIN = CONDA_HERBIE_ENV / "bin"
 
 
 @dataclass(frozen=True)
@@ -68,11 +96,11 @@ TOOL_SPECS: Tuple[ToolSpec, ...] = (
         tool_id="conda",
         label="conda",
         category="environment",
-        importance="critical",
+        importance="recommended",
         command="conda",
         version_args=("--version",),
-        purpose="Stable scientific environments for GRIB/Herbie stacks.",
-        install_hint="Miniforge or Mambaforge.",
+        purpose="Fallback environment manager for scientific GRIB/Herbie stacks.",
+        install_hint="Install Miniforge only when the lightweight runtime is missing or broken.",
         fallback_paths=(CONDA_PATH,),
     ),
     ToolSpec(
@@ -270,11 +298,27 @@ def tool_row(spec: ToolSpec) -> Dict[str, Any]:
     }
 
 
+def module_import_check_with_python(spec: ModuleSpec, python_path: Path) -> Tuple[bool, str]:
+    distribution = spec.distribution or spec.module
+    code = (
+        "import importlib, importlib.metadata; "
+        f"module=importlib.import_module({spec.module!r}); "
+        "version=''; "
+        "\ntry:\n"
+        f"    version=importlib.metadata.version({distribution!r})\n"
+        "except importlib.metadata.PackageNotFoundError:\n"
+        "    version=str(getattr(module, '__version__', ''))\n"
+        "print(version)"
+    )
+    return run_version(str(python_path), ("-c", code))
+
+
 def module_row(spec: ModuleSpec) -> Dict[str, Any]:
     available = importlib.util.find_spec(spec.module) is not None
     import_ok = False
     version = ""
     error = ""
+    path = ""
     if available:
         try:
             module = importlib.import_module(spec.module)
@@ -287,6 +331,14 @@ def module_row(spec: ModuleSpec) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             message = str(exc).splitlines()[0] if str(exc) else repr(exc)
             error = f"{type(exc).__name__}: {message}"
+    if not import_ok and PROJECT_RUNTIME_PYTHON.exists():
+        fallback_ok, fallback_version = module_import_check_with_python(spec, PROJECT_RUNTIME_PYTHON)
+        if fallback_ok:
+            available = True
+            import_ok = True
+            version = fallback_version
+            error = ""
+            path = str(PROJECT_RUNTIME_PYTHON)
     return {
         "kind": "python_module",
         "id": spec.module,
@@ -295,7 +347,7 @@ def module_row(spec: ModuleSpec) -> Dict[str, Any]:
         "importance": spec.importance,
         "available": available,
         "ready": import_ok,
-        "path": "",
+        "path": path,
         "version": version or error,
         "purpose": spec.purpose,
         "install_hint": spec.install_hint,
@@ -318,39 +370,70 @@ def check_path(path: Path, *, label: str, category: str, importance: str, purpos
     }
 
 
-def conda_herbie_import_check() -> Dict[str, Any]:
-    if not CONDA_PATH.exists():
-        return {
-            "kind": "runtime_check",
-            "id": "conda_herbie_imports",
-            "label": "conda herbie imports",
-            "category": "runtime",
-            "importance": "critical",
-            "available": False,
-            "ready": False,
-            "path": str(CONDA_PATH),
-            "version": "conda not found",
-            "purpose": "Verify Herbie/xarray/cfgrib/eccodes/MetPy import in conda env.",
-            "install_hint": "Install Miniforge and create the herbie environment.",
-        }
+def resolve_herbie_runtime_python() -> Path | None:
+    candidate = first_existing_path(
+        (
+            env_path("POLYMETEO_HERBIE_PYTHON"),
+            PROJECT_HERBIE_RUNTIME_PYTHON,
+            PROJECT_HERBIE_VENV_PYTHON,
+        )
+    )
+    if candidate and candidate.exists():
+        return candidate
+    return None
 
+
+def herbie_runtime_import_check() -> Dict[str, Any]:
+    runtime_python = resolve_herbie_runtime_python()
     code = (
         "import herbie, xarray, cfgrib, eccodes, metpy; "
         "print('herbie=' + getattr(herbie, '__version__', 'unknown'))"
     )
+
+    if runtime_python is not None:
+        ok, version = run_version(str(runtime_python), ("-c", code))
+        return {
+            "kind": "runtime_check",
+            "id": "herbie_runtime_imports",
+            "label": "herbie runtime imports",
+            "category": "runtime",
+            "importance": "critical",
+            "available": True,
+            "ready": ok,
+            "path": str(runtime_python),
+            "version": version,
+            "purpose": "Verify Herbie/xarray/cfgrib/eccodes/MetPy import in the active project runtime.",
+            "install_hint": "Create .venv-herbie or set POLYMETEO_HERBIE_PYTHON to a working Herbie runtime.",
+        }
+
+    if not CONDA_PATH.exists():
+        return {
+            "kind": "runtime_check",
+            "id": "herbie_runtime_imports",
+            "label": "herbie runtime imports",
+            "category": "runtime",
+            "importance": "critical",
+            "available": False,
+            "ready": False,
+            "path": str(PROJECT_HERBIE_RUNTIME_PYTHON),
+            "version": "no project runtime or conda fallback found",
+            "purpose": "Verify Herbie/xarray/cfgrib/eccodes/MetPy import in the active project runtime.",
+            "install_hint": "Create .venv-herbie or install Miniforge and create the herbie environment.",
+        }
+
     ok, version = run_version(str(CONDA_PATH), ("run", "-n", "herbie", "python", "-c", code))
     return {
         "kind": "runtime_check",
-        "id": "conda_herbie_imports",
-        "label": "conda herbie imports",
+        "id": "herbie_runtime_imports",
+        "label": "herbie runtime imports",
         "category": "runtime",
         "importance": "critical",
         "available": CONDA_HERBIE_ENV.exists(),
         "ready": ok,
         "path": str(CONDA_HERBIE_ENV),
         "version": version,
-        "purpose": "Verify Herbie/xarray/cfgrib/eccodes/MetPy import in conda env.",
-        "install_hint": "Use /Users/mac/miniforge3/bin/mamba env update/create for the herbie env.",
+        "purpose": "Verify Herbie/xarray/cfgrib/eccodes/MetPy import in the active project runtime.",
+        "install_hint": "Create .venv-herbie or use Miniforge/mamba for the herbie env.",
     }
 
 
@@ -359,6 +442,14 @@ def build_rows() -> List[Dict[str, Any]]:
     rows.extend(module_row(spec) for spec in MODULE_SPECS)
     rows.extend(
         [
+            check_path(
+                PROJECT_HERBIE_RUNTIME_PYTHON,
+                label="project herbie runtime python",
+                category="runtime",
+                importance="recommended",
+                purpose="Preferred lightweight runtime for VPS Herbie shadow jobs.",
+                install_hint="Create .venv-herbie inside the repo when VPS resources are tight.",
+            ),
             check_path(
                 CONDA_HERBIE_RUNNER,
                 label="conda Herbie runner",
@@ -375,7 +466,7 @@ def build_rows() -> List[Dict[str, Any]]:
                 purpose="Fallback ASCII-path Python runtime used by earlier Herbie jobs.",
                 install_hint="Create /Users/mac/.venvs/polymeteo2 if fallback is needed.",
             ),
-            conda_herbie_import_check(),
+            herbie_runtime_import_check(),
         ]
     )
     return rows

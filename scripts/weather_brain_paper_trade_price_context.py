@@ -28,6 +28,20 @@ def _bucket_int(value: Any) -> int | None:
     return int(round(parsed)) if parsed is not None else None
 
 
+def _market_has_signal_context(market: Mapping[str, Any]) -> bool:
+    return any(
+        market.get(key) not in (None, "", "—", "n/a")
+        for key in (
+            "candidate_core_probability",
+            "candidate_probability_method",
+            "candidate_market_verdict",
+            "candidate_market_yes_price",
+            "candidate_market_no_price",
+            "candidate_core_confidence",
+        )
+    )
+
+
 def raw_strategy_price(row: Mapping[str, Any]) -> float | None:
     price = _safe_float(row.get("strategy_price"))
     if price is None or price <= 0 or price >= 1:
@@ -40,10 +54,52 @@ def preflip_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def preflip_candidate_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
+    value = preflip.get("candidate_bucket_market_comparison")
+    if isinstance(value, Mapping) and value:
+        return value
+    return preflip_market(preflip)
+
+
+def preflip_strategy_alignment_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
+    value = preflip.get("strategy_alignment_market_comparison")
+    candidate = preflip_candidate_market(preflip)
+    if isinstance(value, Mapping):
+        if _market_has_signal_context(value) or not _market_has_signal_context(candidate):
+            return value
+        merged = dict(candidate)
+        for key, field_value in value.items():
+            if key == "market_compare_status" or field_value not in (None, "", "—", "n/a"):
+                merged[key] = field_value
+        return merged
+    return candidate
+
+
+def market_for_strategy_bucket(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> Mapping[str, Any]:
+    strategy_bucket = _bucket_int(row.get("strategy_bucket"))
+    if strategy_bucket is None:
+        return preflip_market(preflip)
+    candidate_bucket = _bucket_int(preflip.get("candidate_next_bucket"))
+    strategy_alignment_bucket = _bucket_int(preflip.get("strategy_alignment_bucket"))
+    primary_bucket = _bucket_int(preflip.get("primary_bucket"))
+    candidate_source = str(preflip.get("candidate_bucket_source") or "")
+    if strategy_alignment_bucket is not None and strategy_alignment_bucket == strategy_bucket:
+        aligned = preflip_strategy_alignment_market(preflip)
+        if aligned:
+            return aligned
+    if candidate_bucket is not None and candidate_bucket == strategy_bucket:
+        linked = preflip_candidate_market(preflip)
+        if linked:
+            return linked
+    if candidate_source == "bucket_hold_primary" and primary_bucket is not None and primary_bucket == strategy_bucket:
+        return preflip_market(preflip)
+    return preflip_market(preflip)
+
+
 def market_price_from_preflip(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> tuple[float | None, str]:
     if not preflip_bucket_matches_strategy(row, preflip):
         return None, ""
-    market = preflip_market(preflip)
+    market = market_for_strategy_bucket(row, preflip)
     side = str(row.get("side") or "").upper()
     yes = _safe_float(market.get("candidate_market_yes_price"))
     no = _safe_float(market.get("candidate_market_no_price"))

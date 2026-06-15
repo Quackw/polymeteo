@@ -48,6 +48,8 @@ EARLY_UPPER_NO_BRIDGE_REASONS = (
 FRAGILE_EARLY_TG_WEATHER = {"fragile_heating_path_weather_risk", "weather_warns_against_bucket_chase"}
 SOFT_UPPER_NO_PREFIX = "upper_no_soft_gate:"
 REVIEW_ONLY_DUST_YES_MAX = 0.01
+NON_MODEL_QUALITY_ENTRY_TIMING_STATES = {"late_hold", "too_late_entry"}
+NON_MODEL_QUALITY_SIGNAL_REASONS = {"market_already_moved", "missing_primary_bucket"}
 
 
 def now_utc() -> str:
@@ -105,6 +107,39 @@ def signal_status(row: Mapping[str, Any]) -> str:
 def market_yes(row: Mapping[str, Any]) -> float | None:
     market = row.get("market_comparison") if isinstance(row.get("market_comparison"), Mapping) else {}
     return safe_float(market.get("candidate_market_yes_price"))
+
+
+def model_quality_only(
+    *,
+    preflip: Mapping[str, Any],
+    brain: Mapping[str, Any],
+    issues: list[dict[str, Any]],
+) -> bool:
+    entry_timing_state = str(preflip.get("entry_timing_state") or "").strip()
+    if entry_timing_state in NON_MODEL_QUALITY_ENTRY_TIMING_STATES:
+        return False
+
+    source_trust = str(brain.get("source_trust") or "").strip()
+    if source_trust == "source_repair_required":
+        return False
+
+    signal_reasons = {
+        str(item).strip()
+        for item in ((preflip.get("signal_state") or {}).get("reasons") or [])
+        if str(item).strip()
+    }
+    if signal_reasons & NON_MODEL_QUALITY_SIGNAL_REASONS:
+        return False
+
+    issue_codes = {
+        str(item.get("issue_code") or "").strip()
+        for item in issues
+        if isinstance(item, Mapping) and str(item.get("issue_code") or "").strip()
+    }
+    if "telegram_allowed_after_fact_market_move" in issue_codes:
+        return False
+
+    return True
 
 
 def candidate_core_probability(row: Mapping[str, Any], probability: Mapping[str, Any]) -> float | None:
@@ -447,7 +482,11 @@ def build_payload(
                 "candidate_bucket": preflip.get("candidate_next_bucket"),
                 "market_yes": market_yes(preflip),
                 "read_only": True,
-                "model_quality_only": True,
+                "model_quality_only": model_quality_only(
+                    preflip=preflip,
+                    brain=brain,
+                    issues=issues,
+                ),
                 "orders_sent": 0,
                 "live_flags_changed": False,
                 "risk_limits_changed": False,

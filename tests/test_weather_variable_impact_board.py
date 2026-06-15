@@ -66,6 +66,74 @@ def test_weather_variables_support_active_heating_path(tmp_path: Path) -> None:
     assert row["money_allowed_by_this_report"] is False
 
 
+def test_cavok_metar_counts_as_clear_cloud_support(tmp_path: Path) -> None:
+    temp = tmp_path / "temperature.json"
+    heat = tmp_path / "heat.json"
+    day = tmp_path / "day.json"
+    write_json(temp, {"rows": [temp_row("LEMD", city="Madrid", current_temp_c=21.0)]})
+    write_json(heat, {"rows": [heat_row("LEMD", heating_path="accelerating")]})
+    write_json(
+        day,
+        {
+            "LEMD": {
+                "last_good_metar_raw": "LEMD 150800Z 10001KT CAVOK 21/14 Q1017 NOSIG",
+                "last_source_qc_info": {"metar_age_min": 14, "freshness_score": 0.84},
+            }
+        },
+    )
+
+    payload = wvib.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        day_state_json=day,
+        generated_at_utc="2026-06-15T08:15:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["raw_metar_present"] is True
+    assert row["cloud_signal"] == "clear_heating_support"
+    assert row["cloud_reason"] == "clear sky token CAVOK"
+
+
+def test_weather_variable_board_carries_source_quality_flags(tmp_path: Path) -> None:
+    temp = tmp_path / "temperature.json"
+    heat = tmp_path / "heat.json"
+    day = tmp_path / "day.json"
+    write_json(temp, {"rows": [temp_row("MMMX", city="Mexico City", current_temp_c=17.0)]})
+    write_json(heat, {"rows": [heat_row("MMMX", heating_path="building")]})
+    write_json(
+        day,
+        {
+            "MMMX": {
+                "last_good_metar_raw": "MMMX 150741Z 00000KT 8SM SCT220 17/11 A3036 NOSIG",
+                "last_source_qc_info": {
+                    "metar_age_min": 41,
+                    "freshness_score": 0.47,
+                    "source_quality_grade": "D",
+                    "source_quality_reason": "quality grade degraded: airport METAR is stale",
+                    "source_conflict_flags": ["nowcast_conflict", "taf_conflict"],
+                    "stale_flags": ["stale_metar"],
+                    "observation_trust_score": 0.42,
+                },
+            }
+        },
+    )
+
+    payload = wvib.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        day_state_json=day,
+        generated_at_utc="2026-06-15T08:30:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["source_quality_grade"] == "D"
+    assert row["source_quality_reason"] == "quality grade degraded: airport METAR is stale"
+    assert row["source_conflict_flags"] == ["nowcast_conflict", "taf_conflict"]
+    assert row["stale_flags"] == ["stale_metar"]
+    assert row["observation_trust_score"] == 0.42
+
+
 def test_weather_variables_warn_against_bucket_chase(tmp_path: Path) -> None:
     temp = tmp_path / "temperature.json"
     heat = tmp_path / "heat.json"

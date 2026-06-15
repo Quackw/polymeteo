@@ -37,6 +37,7 @@ CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 WEATHER_BRAIN_ACTIVE_DRILLDOWN_JSON = ANALYSIS_DIR / "weather_brain_active_p0_drilldown_board.json"
 WEATHER_BRAIN_GAP_REPAIR_JSON = ANALYSIS_DIR / "weather_brain_gap_repair_board.json"
 SOURCE_CONFLICT_RESOLUTION_JSON = ANALYSIS_DIR / "source_conflict_resolution_board.json"
+WEATHER_BRAIN_SOURCE_RELIABILITY_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_runtime_repair_worklist.md"
@@ -332,6 +333,33 @@ def money_policy(lane: str) -> str:
     return "money blocked until repair exit criteria pass"
 
 
+def preferred_runtime_repair_step(source_reliability: Mapping[str, Any] | None) -> str | None:
+    if not isinstance(source_reliability, Mapping):
+        return None
+    recommended = str(source_reliability.get("recommended_action") or "").strip()
+    if recommended:
+        return recommended
+    next_action = str(source_reliability.get("next_action") or "").strip()
+    if next_action:
+        return next_action.replace("_", " ")
+    return None
+
+
+def effective_repair_checks(lane: str, source_reliability: Mapping[str, Any] | None = None) -> list[str]:
+    checks = list(repair_checks(lane))
+    preferred = preferred_runtime_repair_step(source_reliability)
+    flow_block_type = str((source_reliability or {}).get("current_flow_block_type") or "")
+    if preferred and preferred not in checks and (
+        lane in {"weak_runtime_source_repair", "advisory_conflict_validation"}
+        or (
+            lane == "monitor_ok"
+            and flow_block_type in {"source_context_replay", "regime_replay_with_timing_context", "closeout_replay", "bootstrap_or_watch"}
+        )
+    ):
+        checks.insert(0, preferred)
+    return checks
+
+
 def build_row(
     icao: str,
     source_response: Mapping[str, Any] | None,
@@ -341,8 +369,10 @@ def build_row(
     hard_set: set[str],
     source_resolution: Mapping[str, Any] | None = None,
     brain_source_block: Mapping[str, Any] | None = None,
+    source_reliability: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     lane = repair_lane(source_response, city_passport, p0_row, source_resolution, brain_source_block)
+    checks = effective_repair_checks(lane, source_reliability)
     issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
     effective_grade = effective_runtime_grade(source_response, city_passport, source_resolution)
     conflict_class = normalized_conflict_class(source_response, source_resolution)
@@ -375,10 +405,14 @@ def build_row(
         "city_qc_age_min": (source_response or {}).get("city_qc_age_min"),
         "hard_source_live_blocked": icao in hard_set,
         "issues": sorted(issues),
-        "repair_checks": repair_checks(lane),
+        "repair_checks": checks,
         "exit_criteria": exit_criteria(lane),
         "money_policy": money_policy(lane),
-        "next_action": f"{lane}: {repair_checks(lane)[0]}",
+        "next_action": f"{lane}: {checks[0]}",
+        "weather_brain_root_cause": (source_reliability or {}).get("root_cause"),
+        "weather_brain_diagnostic_class": (source_reliability or {}).get("hard_source_diagnostic_class"),
+        "weather_brain_recommended_action": (source_reliability or {}).get("recommended_action"),
+        "weather_brain_next_action": (source_reliability or {}).get("next_action"),
     }
 
 
@@ -408,6 +442,7 @@ def build_payload(
     brain_drilldown_json: Path = WEATHER_BRAIN_ACTIVE_DRILLDOWN_JSON,
     brain_gap_json: Path = WEATHER_BRAIN_GAP_REPAIR_JSON,
     source_conflict_resolution_json: Path = SOURCE_CONFLICT_RESOLUTION_JSON,
+    weather_brain_source_reliability_json: Path = WEATHER_BRAIN_SOURCE_RELIABILITY_JSON,
     watch_icaos: set[str] | None = None,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
@@ -416,11 +451,23 @@ def build_payload(
     city_passport = by_icao(read_json(city_passport_json))
     p0_rows = by_icao(read_json(p0_json))
     source_resolution = by_icao(read_json(source_conflict_resolution_json))
+    source_reliability = by_icao(read_json(weather_brain_source_reliability_json))
     hard_set = hard_icaos(read_json(hard_source_json))
     cleared = cleared_to_watch_icaos(read_json(clearance_json))
     brain_source_blocks = weather_brain_source_block_rows(read_json(brain_drilldown_json))
     brain_gap_source_blocks = weather_brain_gap_source_block_rows(read_json(brain_gap_json))
-    requested_icaos = sorted(set(watch_icaos or WATCH_ICAOS) | set(brain_source_blocks) | set(brain_gap_source_blocks))
+    active_source_repair_icaos: set[str] = set(hard_set)
+    for icao in set(source_response) | set(source_resolution):
+        gate = normalized_gate(source_response.get(icao), source_resolution.get(icao))
+        conflict_class = normalized_conflict_class(source_response.get(icao), source_resolution.get(icao))
+        if gate == "source_repair_required" or conflict_class == "hard_source_conflict":
+            active_source_repair_icaos.add(icao)
+    requested_icaos = sorted(
+        set(watch_icaos or WATCH_ICAOS)
+        | set(brain_source_blocks)
+        | set(brain_gap_source_blocks)
+        | active_source_repair_icaos
+    )
     icaos: list[str] = []
     for icao in requested_icaos:
         gate = normalized_gate(source_response.get(icao), source_resolution.get(icao))
@@ -437,6 +484,7 @@ def build_payload(
             hard_set,
             source_resolution.get(icao),
             brain_source_blocks.get(icao) or brain_gap_source_blocks.get(icao),
+            source_reliability.get(icao),
         )
         for icao in icaos
     ]
@@ -468,6 +516,7 @@ def build_payload(
             "brain_drilldown_json": str(brain_drilldown_json),
             "brain_gap_json": str(brain_gap_json),
             "source_conflict_resolution_json": str(source_conflict_resolution_json),
+            "weather_brain_source_reliability_json": str(weather_brain_source_reliability_json),
         },
     }
 

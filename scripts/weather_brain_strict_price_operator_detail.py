@@ -51,6 +51,12 @@ def price_default_operator_detail(
         elif context == "primary_fallback_aligned":
             action = "candidate bucket missing; primary aligns but remains fallback-only for strict diagnostics"
             severity = "P2"
+        elif context == "primary_fallback_aligned_current":
+            action = "candidate bucket missing; primary aligns but remains fallback-only for strict diagnostics"
+            severity = "P2"
+        elif context == "primary_fallback_aligned_late_or_historical":
+            action = "keep as stale/late primary-fallback alignment evidence; inspect only if it recurs in current entry window"
+            severity = "P3"
         elif context == "primary_fallback_mismatch":
             action = "repair candidate_next_bucket generation and inspect primary-vs-strategy bucket drift"
             severity = "P2"

@@ -280,6 +280,26 @@ def test_temperature_core_audit_board_keeps_source_warning_non_blocking(tmp_path
     assert payload["summary"]["source_blocked_icaos"] == []
 
 
+def test_temperature_core_audit_board_does_not_force_blocked_late_for_pre_peak_post_peak_stall_composite() -> None:
+    verdict = board.core_verdict(
+        [],
+        {
+            "thermal_core_available": True,
+            "thermal_core_freshness_status": "fresh",
+            "thermal_core_class": "early_peak+post_peak_stall",
+            "thermal_core_post_peak_stall_h": 0.0,
+        },
+        {
+            "temperature_phase": "morning_build",
+            "hours_to_peak": 5.9,
+            "closeout_mode": False,
+        },
+        1.0,
+    )
+
+    assert verdict == "watch"
+
+
 def test_temperature_core_audit_board_uses_live_source_response_over_stale_passport_d(tmp_path: Path) -> None:
     passport = tmp_path / "passport.json"
     repair = tmp_path / "repair.json"

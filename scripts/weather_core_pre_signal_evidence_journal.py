@@ -44,6 +44,7 @@ PROVEN_PRICE = 0.80
 PROVEN_MOVE = 0.35
 DEAD_MAX_PRICE = 0.25
 MIN_FUTURE_POINTS = 2
+FAST_RECHECK_LIMIT = 120
 
 
 def now_utc() -> str:
@@ -253,6 +254,40 @@ def score_signal(signal: Mapping[str, Any], quote_index: Mapping[tuple[str, str,
     }
 
 
+def previous_scored_by_key(path: Path) -> dict[str, Mapping[str, Any]]:
+    payload = read_json(path)
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        key = str(row.get("signal_key") or signal_key(row))
+        if key:
+            out[key] = row
+    return out
+
+
+def unresolved_recheck_keys(previous_rows: Iterable[Mapping[str, Any]], *, limit: int) -> set[str]:
+    unresolved = [
+        row
+        for row in previous_rows
+        if row.get("outcome") in {"pending_quote_path", "developing_or_partial"}
+    ]
+    unresolved.sort(
+        key=lambda row: (
+            parse_dt(row.get("detected_at_utc")) or datetime.min.replace(tzinfo=timezone.utc),
+            str(row.get("icao") or ""),
+        ),
+        reverse=True,
+    )
+    keys: set[str] = set()
+    for row in unresolved[: max(0, limit)]:
+        key = str(row.get("signal_key") or signal_key(row))
+        if key:
+            keys.add(key)
+    return keys
+
+
 def summarize(scored: Sequence[Mapping[str, Any]], appended: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     by_outcome = Counter(str(row.get("outcome")) for row in scored)
     by_verdict = Counter(str(row.get("verdict")) for row in scored)
@@ -295,14 +330,31 @@ def build_payload(
     detector_json: Path = DETECTOR_JSON,
     journal_jsonl: Path = JOURNAL_JSONL,
     quote_history_dir: Path = QUOTE_HISTORY_DIR,
+    previous_output_json: Path = OUTPUT_JSON,
     generated_at_utc: str | None = None,
+    fast_mode: bool = False,
+    fast_recheck_limit: int = FAST_RECHECK_LIMIT,
 ) -> dict[str, Any]:
     detector = read_json(detector_json)
     new_signals = detector_rows(detector)
     appended = append_first_signals(journal_jsonl, new_signals)
     journal_rows = list(iter_jsonl(journal_jsonl))
-    quote_index = build_quote_history_index(journal_rows, quote_history_dir)
-    scored = [score_signal(row, quote_index) for row in journal_rows]
+    previous_by_key = previous_scored_by_key(previous_output_json) if fast_mode else {}
+    recheck_keys = unresolved_recheck_keys(previous_by_key.values(), limit=fast_recheck_limit) if fast_mode else set()
+    recheck_keys.update(str(row.get("signal_key") or signal_key(row)) for row in appended)
+
+    reused: list[Mapping[str, Any]] = []
+    to_score: list[Mapping[str, Any]] = []
+    for row in journal_rows:
+        key = str(row.get("signal_key") or signal_key(row))
+        previous = previous_by_key.get(key)
+        if fast_mode and previous is not None and key not in recheck_keys:
+            reused.append(previous)
+        else:
+            to_score.append(row)
+
+    quote_index = build_quote_history_index(to_score, quote_history_dir)
+    scored = [*reused, *[score_signal(row, quote_index) for row in to_score]]
     scored.sort(
         key=lambda row: (
             row.get("outcome") != "proven_pre_helicopter",
@@ -318,7 +370,13 @@ def build_payload(
         "read_only": True,
         "real_orders_sent": 0,
         "live_flags_changed": False,
-        "summary": summarize(scored, appended),
+        "summary": {
+            **summarize(scored, appended),
+            "fast_mode": fast_mode,
+            "fast_recheck_limit": fast_recheck_limit if fast_mode else None,
+            "reused_previous_rows": len(reused),
+            "rescored_rows": len(to_score),
+        },
         "rows": scored,
         "thresholds": {
             "tracked_verdicts": sorted(TRACKED_VERDICTS),
@@ -412,8 +470,15 @@ def run_weather_core_pre_signal_evidence_journal(
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
+    fast_mode: bool = False,
 ) -> dict[str, Any]:
-    payload = build_payload(detector_json=detector_json, journal_jsonl=journal_jsonl, quote_history_dir=quote_history_dir)
+    payload = build_payload(
+        detector_json=detector_json,
+        journal_jsonl=journal_jsonl,
+        quote_history_dir=quote_history_dir,
+        previous_output_json=output_json,
+        fast_mode=fast_mode,
+    )
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     output_md.write_text(render_markdown(payload), encoding="utf-8")
@@ -422,12 +487,18 @@ def run_weather_core_pre_signal_evidence_journal(
 
 
 def main() -> int:
-    payload = run_weather_core_pre_signal_evidence_journal()
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fast", action="store_true", help="reuse previous closed scores and recheck only new/recent unresolved signals")
+    args = parser.parse_args()
+    payload = run_weather_core_pre_signal_evidence_journal(fast_mode=args.fast)
     s = payload["summary"]
     print(
         "weather_core_pre_signal_evidence_journal "
         f"signals={s['signals']} new={s['new_signals_appended']} "
-        f"proven={s['proven_pre_helicopter']} forward_clean={s['forward_clean_evidence']}"
+        f"proven={s['proven_pre_helicopter']} forward_clean={s['forward_clean_evidence']} "
+        f"fast={s['fast_mode']} rescored={s['rescored_rows']} reused={s['reused_previous_rows']}"
     )
     return 0
 

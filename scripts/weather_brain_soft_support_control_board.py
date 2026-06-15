@@ -36,6 +36,12 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_soft_support_control_board.csv"
 
 SOFT_PERMISSION = "paper_sim_weather_supported_soft"
 CLOSED_OUTCOMES = {"paper_win", "paper_loss"}
+SUPPORTED_PERMISSIONS = {
+    "paper_sim_weather_supported",
+    "paper_sim_weather_supported_soft",
+    "paper_trial_weather_supported",
+}
+FALLBACK_MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
 
 VALIDATION_MIN_CLOSED = 10
 EDGE_MIN_CLOSED = 25
@@ -96,11 +102,249 @@ def source_hard_repair_icaos(payload: Mapping[str, Any]) -> set[str]:
     return out
 
 
+def source_rows_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    return {
+        str(row.get("icao") or "").strip().upper(): row
+        for row in rows(payload)
+        if str(row.get("icao") or "").strip()
+    }
+
+
 def counter_share(counter: Counter[str], total: int) -> tuple[str | None, int, float | None]:
     if total <= 0 or not counter:
         return None, 0, None
     name, count = counter.most_common(1)[0]
     return name, count, ratio(count, total)
+
+
+def mapping_counts(value: Any) -> dict[str, int]:
+    if not isinstance(value, Mapping):
+        return {}
+    out: dict[str, int] = {}
+    for key, raw in value.items():
+        name = str(key).strip()
+        if not name:
+            continue
+        try:
+            out[name] = int(raw)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def top_count_key(counts: Mapping[str, int]) -> str | None:
+    normalized = mapping_counts(counts)
+    if not normalized:
+        return None
+    return sorted(normalized, key=lambda key: (-normalized[key], key))[0]
+
+
+def repair_focus_details(
+    value: Any,
+    *,
+    source_rows_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, Mapping):
+            continue
+        icao = str(item.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        current_repair_focus_class = str(item.get("current_repair_focus_class") or "").strip()
+        source_row = (source_rows_by_icao or {}).get(icao) if source_rows_by_icao else None
+        if (
+            current_repair_focus_class == "source_context_replay"
+            and isinstance(source_row, Mapping)
+            and str(source_row.get("current_flow_block_type") or "").strip() == "source_context_replay"
+            and str(source_row.get("resolution_class") or "").strip() == "source_preference_review_ready"
+        ):
+            current_repair_focus_class = "source_preference_review_ready_current"
+        out.append(
+            {
+                "icao": icao,
+                "local_date": item.get("local_date"),
+                "diagnostic_blocker_class": str(item.get("diagnostic_blocker_class") or "unknown"),
+                "diagnostic_blocker_reason_group": str(item.get("diagnostic_blocker_reason_group") or "unknown"),
+                "paper_timing_label": str(item.get("paper_timing_label") or "unknown"),
+                **(
+                    {"current_repair_focus_class": current_repair_focus_class}
+                    if current_repair_focus_class
+                    else {}
+                ),
+                **(
+                    {"post_window_repair_class": str(item.get("post_window_repair_class") or "unknown")}
+                    if str(item.get("post_window_repair_class") or "").strip()
+                    else {}
+                ),
+                **(
+                    {
+                        "source_shadowed_quality_repair_class": str(
+                            item.get("source_shadowed_quality_repair_class") or "unknown"
+                        )
+                    }
+                    if str(item.get("source_shadowed_quality_repair_class") or "").strip()
+                    else {}
+                ),
+            }
+        )
+    return out
+
+
+def explicit_money_lane_focus_from_rows(
+    paper_rows: list[Mapping[str, Any]],
+    *,
+    source_rows_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
+    money_lane_strategies: set[str] | None = None,
+) -> dict[str, Any]:
+    money_lane = {
+        str(item).strip()
+        for item in (money_lane_strategies or FALLBACK_MONEY_LANE_STRATEGIES)
+        if str(item).strip()
+    }
+    blocked_money_lane_rows = [
+        row
+        for row in paper_rows
+        if str(row.get("strategy") or "").strip() in money_lane
+        and str(row.get("paper_permission") or "").strip() not in SUPPORTED_PERMISSIONS
+    ]
+    current_rows = [
+        row
+        for row in blocked_money_lane_rows
+        if row.get("current_repair_allowed") is True
+        and str(row.get("control_primary_blocker_class") or "").strip()
+        not in {"", "telegram_gate_blockers"}
+    ]
+    current_live_rows = [
+        row
+        for row in current_rows
+        if str(row.get("paper_timing_label") or "").strip() == "entry_window"
+    ]
+    post_window_rows = [
+        row
+        for row in blocked_money_lane_rows
+        if row.get("post_timing_repair_candidate") is True
+        and str(row.get("post_timing_primary_blocker_class") or "").strip()
+        not in {"", "pure_timing_wait", "timing_after_fact_or_late_context"}
+    ]
+
+    def detail_rows(rows_: list[Mapping[str, Any]], class_field: str) -> list[dict[str, Any]]:
+        detail_input = []
+        for row in rows_:
+            class_value = str(row.get(class_field) or "").strip()
+            detail = {
+                "icao": str(row.get("icao") or "").strip().upper(),
+                "local_date": row.get("local_date"),
+                "diagnostic_blocker_class": str(row.get("diagnostic_blocker_class") or "unknown"),
+                "diagnostic_blocker_reason_group": str(
+                    row.get("diagnostic_blocker_reason_group") or "unknown"
+                ),
+                "paper_timing_label": str(row.get("paper_timing_label") or "unknown"),
+            }
+            if class_field == "control_primary_blocker_class":
+                detail["current_repair_focus_class"] = class_value
+            elif class_field == "post_timing_primary_blocker_class":
+                detail["post_window_repair_class"] = class_value
+            detail_input.append(detail)
+        return repair_focus_details(detail_input, source_rows_by_icao=source_rows_by_icao)
+
+    return {
+        "current_rows": current_rows,
+        "current_icaos": sorted(
+            {str(row.get("icao") or "").strip().upper() for row in current_rows if str(row.get("icao") or "").strip()}
+        ),
+        "current_details": detail_rows(current_rows, "control_primary_blocker_class"),
+        "current_class_counts": dict(
+            Counter(str(row.get("diagnostic_blocker_class") or "unknown") for row in current_rows)
+        ),
+        "current_reason_counts": dict(
+            Counter(str(row.get("diagnostic_blocker_reason_group") or "unknown") for row in current_rows)
+        ),
+        "current_timing_counts": dict(
+            Counter(str(row.get("paper_timing_label") or "unknown") for row in current_rows)
+        ),
+        "current_live_rows": current_live_rows,
+        "current_live_icaos": sorted(
+            {str(row.get("icao") or "").strip().upper() for row in current_live_rows if str(row.get("icao") or "").strip()}
+        ),
+        "current_live_details": detail_rows(current_live_rows, "control_primary_blocker_class"),
+        "current_live_class_counts": dict(
+            Counter(str(row.get("diagnostic_blocker_class") or "unknown") for row in current_live_rows)
+        ),
+        "current_live_reason_counts": dict(
+            Counter(str(row.get("diagnostic_blocker_reason_group") or "unknown") for row in current_live_rows)
+        ),
+        "current_live_timing_counts": dict(
+            Counter(str(row.get("paper_timing_label") or "unknown") for row in current_live_rows)
+        ),
+        "post_window_rows": post_window_rows,
+        "post_window_icaos": sorted(
+            {str(row.get("icao") or "").strip().upper() for row in post_window_rows if str(row.get("icao") or "").strip()}
+        ),
+        "post_window_details": [
+            {
+                "icao": str(row.get("icao") or "").strip().upper(),
+                "local_date": row.get("local_date"),
+                "diagnostic_blocker_class": str(row.get("diagnostic_blocker_class") or "unknown"),
+                "diagnostic_blocker_reason_group": str(row.get("diagnostic_blocker_reason_group") or "unknown"),
+                "paper_timing_label": str(row.get("paper_timing_label") or "unknown"),
+                "post_window_repair_class": str(
+                    row.get("post_timing_primary_blocker_class") or "unknown"
+                ),
+            }
+            for row in sorted(
+                post_window_rows,
+                key=lambda item: (
+                    str(item.get("icao") or "").strip().upper(),
+                    str(item.get("local_date") or ""),
+                    str(item.get("paper_timing_label") or ""),
+                    str(item.get("diagnostic_blocker_reason_group") or ""),
+                ),
+            )
+        ],
+        "post_window_class_counts": dict(
+            Counter(str(row.get("post_timing_primary_blocker_class") or "unknown") for row in post_window_rows)
+        ),
+        "post_window_reason_counts": dict(
+            Counter(str(row.get("diagnostic_blocker_reason_group") or "unknown") for row in post_window_rows)
+        ),
+        "post_window_timing_counts": dict(
+            Counter(str(row.get("paper_timing_label") or "unknown") for row in post_window_rows)
+        ),
+    }
+
+
+def upstream_blocker_interpretation(
+    *,
+    top_blocker_class: str | None,
+    top_reason_group: str | None,
+    top_timing_label: str | None,
+) -> str | None:
+    if top_reason_group == "timing_watch_only:cancelled":
+        return (
+            "Most current money-lane rows are already in watch-only cancelled timing state; "
+            "this is a real timing/policy blocker, not a soft-lane accounting bug."
+        )
+    if top_reason_group == "after_fact_market_already_moved":
+        return (
+            "A large share of money-lane rows are already after-fact; waiting for fresh entry-window rows "
+            "is more useful than widening soft support."
+        )
+    if top_blocker_class == "timing":
+        return "Timing is the dominant upstream blocker for money-lane rows right now."
+    if top_blocker_class == "brain":
+        return "Brain/head disagreement is the dominant upstream blocker for money-lane rows right now."
+    if top_blocker_class == "bucket_alignment":
+        return "Bucket alignment is the dominant upstream blocker for money-lane rows right now."
+    if top_blocker_class == "source":
+        return "Source trust/repair is the dominant upstream blocker for money-lane rows right now."
+    if top_blocker_class == "core_market":
+        return "Core-market confirmation is the dominant upstream blocker for money-lane rows right now."
+    if top_timing_label:
+        return f"Most upstream money-lane blockers are clustering in `{top_timing_label}` timing state."
+    return None
 
 
 def stage_name(closed_rows: int) -> str:
@@ -130,6 +374,69 @@ def check_row(*, check: str, current: Any, threshold: str, status: str, note: st
         "note": note,
         "read_only": True,
     }
+
+
+def mismatch_details(rows_: list[Mapping[str, Any]], *, limit: int = 10) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in rows_[:limit]:
+        out.append(
+            {
+                "icao": row.get("icao"),
+                "city": row.get("city"),
+                "local_date": row.get("local_date"),
+                "strategy": row.get("strategy"),
+                "side": row.get("side"),
+                "strategy_bucket": row.get("strategy_bucket"),
+                "paper_permission": row.get("paper_permission"),
+                "paper_soft_reason": row.get("paper_soft_reason"),
+                "brain_verdict": row.get("brain_verdict"),
+                "current_brain_verdict": row.get("current_brain_verdict"),
+                "current_source_trust": row.get("current_source_trust"),
+                "paper_timing_label": row.get("paper_timing_label"),
+                "weather_brain_gate": row.get("weather_brain_gate"),
+            }
+        )
+    return out
+
+
+def current_soft_open_details(rows_: list[Mapping[str, Any]], *, limit: int = 20) -> list[dict[str, Any]]:
+    items = [
+        row
+        for row in rows_
+        if str(row.get("paper_outcome") or "") == "paper_pending_truth"
+    ]
+    items.sort(
+        key=lambda row: (
+            str(row.get("local_date") or ""),
+            str(row.get("paper_timing_label") or ""),
+            str(row.get("icao") or ""),
+            str(row.get("strategy") or ""),
+        ),
+        reverse=True,
+    )
+    out: list[dict[str, Any]] = []
+    for row in items[:limit]:
+        out.append(
+            {
+                "icao": row.get("icao"),
+                "city": row.get("city"),
+                "local_date": row.get("local_date"),
+                "strategy": row.get("strategy"),
+                "side": row.get("side"),
+                "strategy_bucket": row.get("strategy_bucket"),
+                "paper_permission": row.get("paper_permission"),
+                "paper_outcome": row.get("paper_outcome"),
+                "paper_soft_reason": row.get("paper_soft_reason"),
+                "paper_timing_label": row.get("paper_timing_label"),
+                "preflip_bucket_link_status": row.get("preflip_bucket_link_status"),
+                "weather_brain_gate": row.get("weather_brain_gate"),
+                "brain_verdict": row.get("brain_verdict"),
+                "current_brain_verdict": row.get("current_brain_verdict"),
+                "current_source_trust": row.get("current_source_trust"),
+                "entry_price": row.get("entry_price"),
+            }
+        )
+    return out
 
 
 def soft_class(row: Mapping[str, Any]) -> str:
@@ -239,8 +546,11 @@ def build_payload_from_inputs(
     source_drilldown_json: Path,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
-    raw_soft_rows = [row for row in rows(paper_payload) if str(row.get("paper_permission") or "") == SOFT_PERMISSION]
+    paper_summary = paper_payload.get("summary") if isinstance(paper_payload.get("summary"), Mapping) else {}
+    paper_rows = rows(paper_payload)
+    raw_soft_rows = [row for row in paper_rows if str(row.get("paper_permission") or "") == SOFT_PERMISSION]
     hard_source_icaos = source_hard_repair_icaos(source_payload)
+    source_row_map = source_rows_by_icao(source_payload)
     quarantined_source_rows = [
         row for row in raw_soft_rows if str(row.get("icao") or "").strip().upper() in hard_source_icaos
     ]
@@ -249,6 +559,248 @@ def build_payload_from_inputs(
     ]
     closed = [row for row in soft_rows if str(row.get("paper_outcome") or "") in CLOSED_OUTCOMES]
     pending = [row for row in soft_rows if str(row.get("paper_outcome") or "") == "paper_pending_truth"]
+    decision_snapshot_mismatch_rows = [
+        row for row in soft_rows if row.get("decision_snapshot_mismatch") is True
+    ]
+    decision_snapshot_mismatch_icaos = sorted(
+        {
+            str(row.get("icao") or "").strip().upper()
+            for row in decision_snapshot_mismatch_rows
+            if str(row.get("icao") or "").strip()
+        }
+    )
+    current_soft_open = current_soft_open_details(soft_rows)
+    current_soft_open_icaos = sorted(
+        {
+            str(row.get("icao") or "").strip().upper()
+            for row in pending
+            if str(row.get("icao") or "").strip()
+        }
+    )
+    current_soft_open_by_class = Counter(
+        str(row.get("paper_soft_reason") or "unknown_soft_class") for row in pending
+    )
+    current_soft_open_by_timing = Counter(
+        str(row.get("paper_timing_label") or "unknown") for row in pending
+    )
+    current_soft_open_by_source_trust = Counter(
+        str(row.get("current_source_trust") or "unknown") for row in pending
+    )
+    current_soft_open_by_brain_verdict = Counter(
+        str(row.get("brain_verdict") or "unknown") for row in pending
+    )
+    current_soft_open_by_link_status = Counter(
+        str(row.get("preflip_bucket_link_status") or "unknown") for row in pending
+    )
+    upstream_money_lane_rows = int(paper_summary.get("paper_money_lane_rows") or 0)
+    upstream_money_lane_blocked_rows = int(paper_summary.get("paper_money_lane_blocked_rows") or 0)
+    upstream_money_lane_actionable_blocked_rows = int(
+        paper_summary.get("paper_money_lane_actionable_blocked_rows") or 0
+    )
+    upstream_money_lane_current_actionable_blocked_rows = int(
+        paper_summary.get("paper_money_lane_current_actionable_blocked_rows") or 0
+    )
+    upstream_money_lane_current_repair_focus_rows = int(
+        paper_summary.get("paper_money_lane_current_repair_focus_rows") or 0
+    )
+    upstream_money_lane_current_repair_focus_icaos = sorted(
+        {
+            str(item).strip().upper()
+            for item in (paper_summary.get("paper_money_lane_current_repair_focus_icaos") or [])
+            if str(item).strip()
+        }
+    )
+    upstream_money_lane_current_repair_focus_details = repair_focus_details(
+        paper_summary.get("paper_money_lane_current_repair_focus_details"),
+        source_rows_by_icao=source_row_map,
+    )
+    upstream_money_lane_current_live_repair_focus_rows = int(
+        paper_summary.get("paper_money_lane_current_live_repair_focus_rows") or 0
+    )
+    upstream_money_lane_current_live_repair_focus_icaos = sorted(
+        {
+            str(item).strip().upper()
+            for item in (paper_summary.get("paper_money_lane_current_live_repair_focus_icaos") or [])
+            if str(item).strip()
+        }
+    )
+    upstream_money_lane_current_live_repair_focus_details = repair_focus_details(
+        paper_summary.get("paper_money_lane_current_live_repair_focus_details"),
+        source_rows_by_icao=source_row_map,
+    )
+    upstream_money_lane_post_window_repair_focus_rows = int(
+        paper_summary.get("paper_money_lane_post_window_repair_focus_rows") or 0
+    )
+    upstream_money_lane_post_window_repair_focus_icaos = sorted(
+        {
+            str(item).strip().upper()
+            for item in (paper_summary.get("paper_money_lane_post_window_repair_focus_icaos") or [])
+            if str(item).strip()
+        }
+    )
+    upstream_money_lane_post_window_repair_focus_details = repair_focus_details(
+        paper_summary.get("paper_money_lane_post_window_repair_focus_details")
+    )
+    upstream_money_lane_source_shadowed_quality_focus_rows = int(
+        paper_summary.get("paper_money_lane_source_shadowed_quality_focus_rows") or 0
+    )
+    upstream_money_lane_source_shadowed_quality_focus_icaos = sorted(
+        {
+            str(item).strip().upper()
+            for item in (paper_summary.get("paper_money_lane_source_shadowed_quality_focus_icaos") or [])
+            if str(item).strip()
+        }
+    )
+    upstream_money_lane_source_shadowed_quality_focus_details = repair_focus_details(
+        paper_summary.get("paper_money_lane_source_shadowed_quality_focus_details")
+    )
+    explicit_focus = explicit_money_lane_focus_from_rows(
+        paper_rows,
+        source_rows_by_icao=source_row_map,
+        money_lane_strategies={
+            str(item).strip()
+            for item in (paper_summary.get("money_lane_strategies") or FALLBACK_MONEY_LANE_STRATEGIES)
+            if str(item).strip()
+        },
+    )
+    if upstream_money_lane_current_repair_focus_rows == 0 and explicit_focus["current_rows"]:
+        upstream_money_lane_current_repair_focus_rows = len(explicit_focus["current_rows"])
+        upstream_money_lane_current_repair_focus_icaos = explicit_focus["current_icaos"]
+        upstream_money_lane_current_repair_focus_details = explicit_focus["current_details"]
+    if upstream_money_lane_current_live_repair_focus_rows == 0 and explicit_focus["current_live_rows"]:
+        upstream_money_lane_current_live_repair_focus_rows = len(explicit_focus["current_live_rows"])
+        upstream_money_lane_current_live_repair_focus_icaos = explicit_focus["current_live_icaos"]
+        upstream_money_lane_current_live_repair_focus_details = explicit_focus["current_live_details"]
+    if upstream_money_lane_post_window_repair_focus_rows == 0 and explicit_focus["post_window_rows"]:
+        upstream_money_lane_post_window_repair_focus_rows = len(explicit_focus["post_window_rows"])
+        upstream_money_lane_post_window_repair_focus_icaos = explicit_focus["post_window_icaos"]
+        upstream_money_lane_post_window_repair_focus_details = explicit_focus["post_window_details"]
+    upstream_money_lane_zero_reason = str(paper_summary.get("paper_money_lane_zero_reason") or "").strip() or None
+    upstream_money_lane_actionable_blocker_class_counts = mapping_counts(
+        paper_summary.get("by_money_lane_actionable_blocker_class")
+    )
+    upstream_money_lane_actionable_reason_group_counts = mapping_counts(
+        paper_summary.get("by_money_lane_actionable_reason_group")
+    )
+    upstream_money_lane_actionable_timing_counts = mapping_counts(
+        paper_summary.get("by_money_lane_actionable_timing")
+    )
+    upstream_money_lane_current_actionable_blocker_class_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_actionable_blocker_class")
+    )
+    upstream_money_lane_current_actionable_reason_group_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_actionable_reason_group")
+    )
+    upstream_money_lane_current_actionable_timing_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_actionable_timing")
+    )
+    upstream_money_lane_current_repair_focus_blocker_class_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_repair_focus_blocker_class")
+    )
+    upstream_money_lane_current_repair_focus_reason_group_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_repair_focus_reason_group")
+    )
+    upstream_money_lane_current_repair_focus_timing_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_repair_focus_timing")
+    )
+    upstream_money_lane_current_live_repair_focus_blocker_class_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_live_repair_focus_blocker_class")
+    )
+    upstream_money_lane_current_live_repair_focus_reason_group_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_live_repair_focus_reason_group")
+    )
+    upstream_money_lane_current_live_repair_focus_timing_counts = mapping_counts(
+        paper_summary.get("by_money_lane_current_live_repair_focus_timing")
+    )
+    upstream_money_lane_post_window_repair_focus_class_counts = mapping_counts(
+        paper_summary.get("by_money_lane_post_window_repair_focus_class")
+    )
+    upstream_money_lane_post_window_repair_focus_reason_group_counts = mapping_counts(
+        paper_summary.get("by_money_lane_post_window_repair_focus_reason_group")
+    )
+    upstream_money_lane_post_window_repair_focus_timing_counts = mapping_counts(
+        paper_summary.get("by_money_lane_post_window_repair_focus_timing")
+    )
+    upstream_money_lane_source_shadowed_quality_focus_class_counts = mapping_counts(
+        paper_summary.get("by_money_lane_source_shadowed_quality_focus_class")
+    )
+    upstream_money_lane_source_shadowed_quality_focus_reason_group_counts = mapping_counts(
+        paper_summary.get("by_money_lane_source_shadowed_quality_focus_reason_group")
+    )
+    upstream_money_lane_source_shadowed_quality_focus_timing_counts = mapping_counts(
+        paper_summary.get("by_money_lane_source_shadowed_quality_focus_timing")
+    )
+    if not upstream_money_lane_current_repair_focus_blocker_class_counts and explicit_focus["current_rows"]:
+        upstream_money_lane_current_repair_focus_blocker_class_counts = explicit_focus["current_class_counts"]
+    if not upstream_money_lane_current_repair_focus_reason_group_counts and explicit_focus["current_rows"]:
+        upstream_money_lane_current_repair_focus_reason_group_counts = explicit_focus["current_reason_counts"]
+    if not upstream_money_lane_current_repair_focus_timing_counts and explicit_focus["current_rows"]:
+        upstream_money_lane_current_repair_focus_timing_counts = explicit_focus["current_timing_counts"]
+    if (
+        not upstream_money_lane_current_live_repair_focus_blocker_class_counts
+        and explicit_focus["current_live_rows"]
+    ):
+        upstream_money_lane_current_live_repair_focus_blocker_class_counts = explicit_focus["current_live_class_counts"]
+    if (
+        not upstream_money_lane_current_live_repair_focus_reason_group_counts
+        and explicit_focus["current_live_rows"]
+    ):
+        upstream_money_lane_current_live_repair_focus_reason_group_counts = explicit_focus["current_live_reason_counts"]
+    if not upstream_money_lane_current_live_repair_focus_timing_counts and explicit_focus["current_live_rows"]:
+        upstream_money_lane_current_live_repair_focus_timing_counts = explicit_focus["current_live_timing_counts"]
+    if not upstream_money_lane_post_window_repair_focus_class_counts and explicit_focus["post_window_rows"]:
+        upstream_money_lane_post_window_repair_focus_class_counts = explicit_focus["post_window_class_counts"]
+    if not upstream_money_lane_post_window_repair_focus_reason_group_counts and explicit_focus["post_window_rows"]:
+        upstream_money_lane_post_window_repair_focus_reason_group_counts = explicit_focus["post_window_reason_counts"]
+    if not upstream_money_lane_post_window_repair_focus_timing_counts and explicit_focus["post_window_rows"]:
+        upstream_money_lane_post_window_repair_focus_timing_counts = explicit_focus["post_window_timing_counts"]
+    top_upstream_blocker_class = top_count_key(upstream_money_lane_actionable_blocker_class_counts)
+    top_upstream_reason_group = top_count_key(upstream_money_lane_actionable_reason_group_counts)
+    top_upstream_timing_label = top_count_key(upstream_money_lane_actionable_timing_counts)
+    top_upstream_current_blocker_class = top_count_key(upstream_money_lane_current_actionable_blocker_class_counts)
+    top_upstream_current_reason_group = top_count_key(upstream_money_lane_current_actionable_reason_group_counts)
+    top_upstream_current_timing_label = top_count_key(upstream_money_lane_current_actionable_timing_counts)
+    top_upstream_current_repair_focus_blocker_class = top_count_key(
+        upstream_money_lane_current_repair_focus_blocker_class_counts
+    )
+    top_upstream_current_repair_focus_reason_group = top_count_key(
+        upstream_money_lane_current_repair_focus_reason_group_counts
+    )
+    top_upstream_current_repair_focus_timing_label = top_count_key(
+        upstream_money_lane_current_repair_focus_timing_counts
+    )
+    top_upstream_current_live_repair_focus_blocker_class = top_count_key(
+        upstream_money_lane_current_live_repair_focus_blocker_class_counts
+    )
+    top_upstream_current_live_repair_focus_reason_group = top_count_key(
+        upstream_money_lane_current_live_repair_focus_reason_group_counts
+    )
+    top_upstream_current_live_repair_focus_timing_label = top_count_key(
+        upstream_money_lane_current_live_repair_focus_timing_counts
+    )
+    top_upstream_post_window_repair_focus_class = top_count_key(
+        upstream_money_lane_post_window_repair_focus_class_counts
+    )
+    top_upstream_post_window_repair_focus_reason_group = top_count_key(
+        upstream_money_lane_post_window_repair_focus_reason_group_counts
+    )
+    top_upstream_post_window_repair_focus_timing_label = top_count_key(
+        upstream_money_lane_post_window_repair_focus_timing_counts
+    )
+    top_upstream_source_shadowed_quality_focus_class = top_count_key(
+        upstream_money_lane_source_shadowed_quality_focus_class_counts
+    )
+    top_upstream_source_shadowed_quality_focus_reason_group = top_count_key(
+        upstream_money_lane_source_shadowed_quality_focus_reason_group_counts
+    )
+    top_upstream_source_shadowed_quality_focus_timing_label = top_count_key(
+        upstream_money_lane_source_shadowed_quality_focus_timing_counts
+    )
+    upstream_interpretation = upstream_blocker_interpretation(
+        top_blocker_class=top_upstream_blocker_class,
+        top_reason_group=top_upstream_reason_group,
+        top_timing_label=top_upstream_timing_label,
+    )
 
     wins = sum(1 for row in closed if str(row.get("paper_outcome") or "") == "paper_win")
     losses = sum(1 for row in closed if str(row.get("paper_outcome") or "") == "paper_loss")
@@ -310,6 +862,104 @@ def build_payload_from_inputs(
             else "keep soft lane separate; settled truth is not durable enough"
         )
 
+    if len(soft_rows) == 0 and upstream_money_lane_actionable_blocked_rows > 0:
+        if upstream_money_lane_current_live_repair_focus_rows > 0:
+            live_focus_icaos_text = ", ".join(upstream_money_lane_current_live_repair_focus_icaos[:5])
+            live_focus_detail_text = "; ".join(
+                f"{item['icao']} {item.get('current_repair_focus_class') or item['diagnostic_blocker_reason_group']}"
+                for item in upstream_money_lane_current_live_repair_focus_details[:3]
+            )
+            live_focus_work_label = (
+                "operator review/repair work"
+                if any(
+                    str(item.get("current_repair_focus_class") or "").startswith(
+                        "source_preference_review_ready"
+                    )
+                    for item in upstream_money_lane_current_live_repair_focus_details
+                )
+                else "repairs"
+            )
+            queued_focus_icaos = sorted(
+                {
+                    icao
+                    for icao in upstream_money_lane_current_repair_focus_icaos
+                    if icao not in set(upstream_money_lane_current_live_repair_focus_icaos)
+                }
+                | set(upstream_money_lane_post_window_repair_focus_icaos)
+                | set(upstream_money_lane_source_shadowed_quality_focus_icaos)
+            )
+            queued_focus_icaos_text = ", ".join(queued_focus_icaos[:5])
+            next_action = (
+                "keep watch-only cancelled rows out of soft support; focus active non-timing "
+                f"{live_focus_work_label} on "
+                f"{upstream_money_lane_current_live_repair_focus_rows} live row(s)"
+                f"{': ' + live_focus_icaos_text if live_focus_icaos_text else ''}"
+            )
+            if live_focus_detail_text:
+                next_action += f" ({live_focus_detail_text})"
+            if queued_focus_icaos:
+                next_action += (
+                    "; keep the remaining post-timing repair subset queued"
+                    f"{': ' + queued_focus_icaos_text if queued_focus_icaos_text else ''}"
+                )
+        elif upstream_money_lane_post_window_repair_focus_rows > 0:
+            post_window_icaos_text = ", ".join(upstream_money_lane_post_window_repair_focus_icaos[:5])
+            next_action = (
+                "keep watch-only cancelled rows out of soft support; queue the post-window repair subset "
+                f"({upstream_money_lane_post_window_repair_focus_rows} rows"
+                f"{': ' + post_window_icaos_text if post_window_icaos_text else ''}) before widening soft support"
+            )
+        elif upstream_money_lane_source_shadowed_quality_focus_rows > 0:
+            source_shadowed_icaos_text = ", ".join(upstream_money_lane_source_shadowed_quality_focus_icaos[:5])
+            next_action = (
+                "keep watch-only cancelled rows out of soft support; queue the source-shadowed quality subset "
+                f"({upstream_money_lane_source_shadowed_quality_focus_rows} rows"
+                f"{': ' + source_shadowed_icaos_text if source_shadowed_icaos_text else ''}) until source/runtime repair stops leading"
+            )
+        elif upstream_money_lane_current_repair_focus_rows > 0:
+            focus_icaos_text = ", ".join(upstream_money_lane_current_repair_focus_icaos[:5])
+            next_action = (
+                "keep watch-only cancelled rows out of soft support; isolate the smaller non-timing current repair subset "
+                f"({upstream_money_lane_current_repair_focus_rows} rows"
+                f"{': ' + focus_icaos_text if focus_icaos_text else ''}) before widening soft support"
+            )
+        elif top_upstream_reason_group == "timing_watch_only:cancelled":
+            if upstream_money_lane_current_actionable_blocked_rows > 0:
+                if top_upstream_current_blocker_class == "timing" or str(
+                    top_upstream_current_reason_group or ""
+                ).startswith("timing_"):
+                    next_action = (
+                        "keep watch-only cancelled rows out of soft support; wait for fresh entry-window "
+                        f"money-lane rows instead of repairing timing-cancelled rows ({upstream_money_lane_current_actionable_blocked_rows} current-ish rows)"
+                        f"{': top current blocker ' + top_upstream_current_blocker_class if top_upstream_current_blocker_class else ''}"
+                        f"{' / ' + top_upstream_current_reason_group if top_upstream_current_reason_group else ''}"
+                    )
+                else:
+                    next_action = (
+                        "keep watch-only cancelled rows out of soft support; focus repairs on the smaller current-ish "
+                        f"money-lane subset ({upstream_money_lane_current_actionable_blocked_rows} rows)"
+                        f"{': top current blocker ' + top_upstream_current_blocker_class if top_upstream_current_blocker_class else ''}"
+                        f"{' / ' + top_upstream_current_reason_group if top_upstream_current_reason_group else ''}"
+                    )
+            else:
+                next_action = (
+                    "wait for fresh entry-window money-lane rows; do not widen soft support just to absorb "
+                    "watch-only cancelled rows"
+                )
+        else:
+            next_action = (
+                "inspect upstream money-lane blocker concentration before widening soft support"
+                f"{': top blocker ' + top_upstream_blocker_class if top_upstream_blocker_class else ''}"
+                f"{' / ' + top_upstream_reason_group if top_upstream_reason_group else ''}"
+            )
+        soft_zero_reason = "upstream_money_lane_rows_blocked_before_soft_support"
+    elif len(soft_rows) == 0 and upstream_money_lane_zero_reason:
+        soft_zero_reason = upstream_money_lane_zero_reason
+    elif len(soft_rows) == 0:
+        soft_zero_reason = "no_soft_supported_rows_present"
+    else:
+        soft_zero_reason = None
+
     control_rows = [
         check_row(
             check="soft_supported_closed_rows",
@@ -364,6 +1014,16 @@ def build_payload_from_inputs(
             ),
             note="Soft support cannot move toward strict-review if one narrow city cluster explains the result.",
         ),
+        check_row(
+            check="soft_decision_snapshot_mismatch",
+            current={
+                "rows": len(decision_snapshot_mismatch_rows),
+                "icaos": decision_snapshot_mismatch_icaos,
+            },
+            threshold="prefer 0 current soft rows where snapshot brain differs from current decision",
+            status="track" if decision_snapshot_mismatch_rows else "pass",
+            note="A mismatch means the current weather-brain head moved since the row snapshot; keep soft-only and inspect before any strict-review discussion.",
+        ),
     ]
     class_rows = soft_class_rows(soft_rows)
     by_soft_class_decision = Counter(str(row.get("decision") or "") for row in class_rows if row.get("decision"))
@@ -390,6 +1050,15 @@ def build_payload_from_inputs(
             ),
             "soft_supported_closed_rows": len(closed),
             "soft_supported_pending_truth_rows": len(pending),
+            "current_soft_open_rows": len(pending),
+            "current_soft_open_icaos": current_soft_open_icaos,
+            "current_soft_open_details": current_soft_open,
+            "soft_supported_pending_truth_details": current_soft_open,
+            "current_soft_open_by_class": dict(current_soft_open_by_class),
+            "current_soft_open_by_timing": dict(current_soft_open_by_timing),
+            "current_soft_open_by_source_trust": dict(current_soft_open_by_source_trust),
+            "current_soft_open_by_brain_verdict": dict(current_soft_open_by_brain_verdict),
+            "current_soft_open_by_link_status": dict(current_soft_open_by_link_status),
             "soft_supported_wins": wins,
             "soft_supported_losses": losses,
             "soft_supported_win_rate": win_rate,
@@ -405,6 +1074,75 @@ def build_payload_from_inputs(
             "soft_supported_by_class": dict(by_soft_class_all),
             "soft_closed_by_class": dict(by_soft_class_closed),
             "by_soft_class_decision": dict(by_soft_class_decision),
+            "soft_zero_reason": soft_zero_reason,
+            "upstream_money_lane_rows": upstream_money_lane_rows,
+            "upstream_money_lane_blocked_rows": upstream_money_lane_blocked_rows,
+            "upstream_money_lane_actionable_blocked_rows": upstream_money_lane_actionable_blocked_rows,
+            "upstream_money_lane_current_actionable_blocked_rows": upstream_money_lane_current_actionable_blocked_rows,
+            "upstream_money_lane_current_repair_focus_rows": upstream_money_lane_current_repair_focus_rows,
+            "upstream_money_lane_current_repair_focus_icaos": upstream_money_lane_current_repair_focus_icaos,
+            "upstream_money_lane_current_repair_focus_details": upstream_money_lane_current_repair_focus_details,
+            "upstream_money_lane_current_live_repair_focus_rows": upstream_money_lane_current_live_repair_focus_rows,
+            "upstream_money_lane_current_live_repair_focus_icaos": upstream_money_lane_current_live_repair_focus_icaos,
+            "upstream_money_lane_current_live_repair_focus_details": upstream_money_lane_current_live_repair_focus_details,
+            "upstream_money_lane_post_window_repair_focus_rows": upstream_money_lane_post_window_repair_focus_rows,
+            "upstream_money_lane_post_window_repair_focus_icaos": upstream_money_lane_post_window_repair_focus_icaos,
+            "upstream_money_lane_post_window_repair_focus_details": upstream_money_lane_post_window_repair_focus_details,
+            "upstream_money_lane_source_shadowed_quality_focus_rows": (
+                upstream_money_lane_source_shadowed_quality_focus_rows
+            ),
+            "upstream_money_lane_source_shadowed_quality_focus_icaos": (
+                upstream_money_lane_source_shadowed_quality_focus_icaos
+            ),
+            "upstream_money_lane_source_shadowed_quality_focus_details": (
+                upstream_money_lane_source_shadowed_quality_focus_details
+            ),
+            "upstream_money_lane_zero_reason": upstream_money_lane_zero_reason,
+            "upstream_money_lane_actionable_blocker_class_counts": upstream_money_lane_actionable_blocker_class_counts,
+            "upstream_money_lane_actionable_reason_group_counts": upstream_money_lane_actionable_reason_group_counts,
+            "upstream_money_lane_actionable_timing_counts": upstream_money_lane_actionable_timing_counts,
+            "upstream_money_lane_current_actionable_blocker_class_counts": upstream_money_lane_current_actionable_blocker_class_counts,
+            "upstream_money_lane_current_actionable_reason_group_counts": upstream_money_lane_current_actionable_reason_group_counts,
+            "upstream_money_lane_current_actionable_timing_counts": upstream_money_lane_current_actionable_timing_counts,
+            "upstream_money_lane_current_repair_focus_blocker_class_counts": upstream_money_lane_current_repair_focus_blocker_class_counts,
+            "upstream_money_lane_current_repair_focus_reason_group_counts": upstream_money_lane_current_repair_focus_reason_group_counts,
+            "upstream_money_lane_current_repair_focus_timing_counts": upstream_money_lane_current_repair_focus_timing_counts,
+            "upstream_money_lane_current_live_repair_focus_blocker_class_counts": upstream_money_lane_current_live_repair_focus_blocker_class_counts,
+            "upstream_money_lane_current_live_repair_focus_reason_group_counts": upstream_money_lane_current_live_repair_focus_reason_group_counts,
+            "upstream_money_lane_current_live_repair_focus_timing_counts": upstream_money_lane_current_live_repair_focus_timing_counts,
+            "upstream_money_lane_post_window_repair_focus_class_counts": upstream_money_lane_post_window_repair_focus_class_counts,
+            "upstream_money_lane_post_window_repair_focus_reason_group_counts": upstream_money_lane_post_window_repair_focus_reason_group_counts,
+            "upstream_money_lane_post_window_repair_focus_timing_counts": upstream_money_lane_post_window_repair_focus_timing_counts,
+            "upstream_money_lane_source_shadowed_quality_focus_class_counts": (
+                upstream_money_lane_source_shadowed_quality_focus_class_counts
+            ),
+            "upstream_money_lane_source_shadowed_quality_focus_reason_group_counts": (
+                upstream_money_lane_source_shadowed_quality_focus_reason_group_counts
+            ),
+            "upstream_money_lane_source_shadowed_quality_focus_timing_counts": (
+                upstream_money_lane_source_shadowed_quality_focus_timing_counts
+            ),
+            "upstream_money_lane_top_blocker_class": top_upstream_blocker_class,
+            "upstream_money_lane_top_reason_group": top_upstream_reason_group,
+            "upstream_money_lane_top_timing_label": top_upstream_timing_label,
+            "upstream_money_lane_current_top_blocker_class": top_upstream_current_blocker_class,
+            "upstream_money_lane_current_top_reason_group": top_upstream_current_reason_group,
+            "upstream_money_lane_current_top_timing_label": top_upstream_current_timing_label,
+            "upstream_money_lane_current_repair_focus_top_blocker_class": top_upstream_current_repair_focus_blocker_class,
+            "upstream_money_lane_current_repair_focus_top_reason_group": top_upstream_current_repair_focus_reason_group,
+            "upstream_money_lane_current_repair_focus_top_timing_label": top_upstream_current_repair_focus_timing_label,
+            "upstream_money_lane_current_live_repair_focus_top_blocker_class": top_upstream_current_live_repair_focus_blocker_class,
+            "upstream_money_lane_current_live_repair_focus_top_reason_group": top_upstream_current_live_repair_focus_reason_group,
+            "upstream_money_lane_current_live_repair_focus_top_timing_label": top_upstream_current_live_repair_focus_timing_label,
+            "upstream_money_lane_post_window_repair_focus_top_class": top_upstream_post_window_repair_focus_class,
+            "upstream_money_lane_post_window_repair_focus_top_reason_group": top_upstream_post_window_repair_focus_reason_group,
+            "upstream_money_lane_post_window_repair_focus_top_timing_label": top_upstream_post_window_repair_focus_timing_label,
+            "upstream_money_lane_source_shadowed_quality_focus_top_class": top_upstream_source_shadowed_quality_focus_class,
+            "upstream_money_lane_source_shadowed_quality_focus_top_reason_group": top_upstream_source_shadowed_quality_focus_reason_group,
+            "upstream_money_lane_source_shadowed_quality_focus_top_timing_label": top_upstream_source_shadowed_quality_focus_timing_label,
+            "upstream_money_lane_interpretation": upstream_interpretation,
+            "decision_snapshot_mismatch_rows": len(decision_snapshot_mismatch_rows),
+            "decision_snapshot_mismatch_icaos": decision_snapshot_mismatch_icaos,
             "soft_closed_icaos": sorted(by_icao),
             "distinct_closed_icaos": distinct_closed_icaos,
             "top_icao": top_icao,
@@ -428,6 +1166,8 @@ def build_payload_from_inputs(
         },
         "rows": control_rows,
         "soft_classes": class_rows,
+        "current_soft_open_details": current_soft_open,
+        "decision_snapshot_mismatch_details": mismatch_details(decision_snapshot_mismatch_rows),
         "source_paths": {
             "paper_json": str(paper_json),
             "source_drilldown_json": str(source_drilldown_json),
@@ -450,10 +1190,54 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Soft-supported rows raw/eligible: **{s.get('soft_supported_rows_raw')} / {s.get('soft_supported_rows')}**",
         f"- Source-quarantined soft rows: **{s.get('source_quarantined_soft_rows')}** `{s.get('source_quarantined_soft_icaos')}`",
         f"- Soft-supported rows: **{s.get('soft_supported_rows')}**",
+        f"- Soft zero reason: **{s.get('soft_zero_reason')}**",
         f"- Soft-supported closed rows: **{s.get('soft_supported_closed_rows')}**",
         f"- Soft-supported pending truth rows: **{s.get('soft_supported_pending_truth_rows')}**",
+        f"- Upstream money-lane rows / blocked / actionable blocked: **{s.get('upstream_money_lane_rows')} / {s.get('upstream_money_lane_blocked_rows')} / {s.get('upstream_money_lane_actionable_blocked_rows')}**",
+        f"- Upstream current-ish actionable blocked rows: **{s.get('upstream_money_lane_current_actionable_blocked_rows')}**",
+        f"- Upstream non-timing current repair-focus rows: **{s.get('upstream_money_lane_current_repair_focus_rows')}** `{s.get('upstream_money_lane_current_repair_focus_icaos')}`",
+        f"- Upstream repair-focus details: `{s.get('upstream_money_lane_current_repair_focus_details')}`",
+        f"- Upstream live-now repair-focus rows: **{s.get('upstream_money_lane_current_live_repair_focus_rows')}** `{s.get('upstream_money_lane_current_live_repair_focus_icaos')}`",
+        f"- Upstream live-now repair-focus details: `{s.get('upstream_money_lane_current_live_repair_focus_details')}`",
+        f"- Upstream post-window repair-focus rows: **{s.get('upstream_money_lane_post_window_repair_focus_rows')}** `{s.get('upstream_money_lane_post_window_repair_focus_icaos')}`",
+        f"- Upstream post-window repair-focus details: `{s.get('upstream_money_lane_post_window_repair_focus_details')}`",
+        f"- Upstream source-shadowed quality rows: **{s.get('upstream_money_lane_source_shadowed_quality_focus_rows')}** `{s.get('upstream_money_lane_source_shadowed_quality_focus_icaos')}`",
+        f"- Upstream source-shadowed quality details: `{s.get('upstream_money_lane_source_shadowed_quality_focus_details')}`",
+        f"- Upstream money-lane zero reason: `{s.get('upstream_money_lane_zero_reason')}`",
+        f"- Upstream money-lane actionable blocker classes: `{s.get('upstream_money_lane_actionable_blocker_class_counts')}`",
+        f"- Upstream money-lane actionable reason groups: `{s.get('upstream_money_lane_actionable_reason_group_counts')}`",
+        f"- Upstream money-lane actionable timing: `{s.get('upstream_money_lane_actionable_timing_counts')}`",
+        f"- Upstream current-ish actionable blocker classes: `{s.get('upstream_money_lane_current_actionable_blocker_class_counts')}`",
+        f"- Upstream current-ish actionable reason groups: `{s.get('upstream_money_lane_current_actionable_reason_group_counts')}`",
+        f"- Upstream current-ish actionable timing: `{s.get('upstream_money_lane_current_actionable_timing_counts')}`",
+        f"- Upstream repair-focus blocker classes: `{s.get('upstream_money_lane_current_repair_focus_blocker_class_counts')}`",
+        f"- Upstream repair-focus reason groups: `{s.get('upstream_money_lane_current_repair_focus_reason_group_counts')}`",
+        f"- Upstream repair-focus timing: `{s.get('upstream_money_lane_current_repair_focus_timing_counts')}`",
+        f"- Upstream live-now repair-focus blocker classes: `{s.get('upstream_money_lane_current_live_repair_focus_blocker_class_counts')}`",
+        f"- Upstream live-now repair-focus reason groups: `{s.get('upstream_money_lane_current_live_repair_focus_reason_group_counts')}`",
+        f"- Upstream live-now repair-focus timing: `{s.get('upstream_money_lane_current_live_repair_focus_timing_counts')}`",
+        f"- Upstream post-window repair-focus classes: `{s.get('upstream_money_lane_post_window_repair_focus_class_counts')}`",
+        f"- Upstream post-window repair-focus reason groups: `{s.get('upstream_money_lane_post_window_repair_focus_reason_group_counts')}`",
+        f"- Upstream post-window repair-focus timing: `{s.get('upstream_money_lane_post_window_repair_focus_timing_counts')}`",
+        f"- Upstream source-shadowed quality classes: `{s.get('upstream_money_lane_source_shadowed_quality_focus_class_counts')}`",
+        f"- Upstream source-shadowed quality reason groups: `{s.get('upstream_money_lane_source_shadowed_quality_focus_reason_group_counts')}`",
+        f"- Upstream source-shadowed quality timing: `{s.get('upstream_money_lane_source_shadowed_quality_focus_timing_counts')}`",
+        f"- Upstream money-lane top blocker / reason / timing: **{s.get('upstream_money_lane_top_blocker_class')} / {s.get('upstream_money_lane_top_reason_group')} / {s.get('upstream_money_lane_top_timing_label')}**",
+        f"- Upstream current-ish top blocker / reason / timing: **{s.get('upstream_money_lane_current_top_blocker_class')} / {s.get('upstream_money_lane_current_top_reason_group')} / {s.get('upstream_money_lane_current_top_timing_label')}**",
+        f"- Upstream repair-focus top blocker / reason / timing: **{s.get('upstream_money_lane_current_repair_focus_top_blocker_class')} / {s.get('upstream_money_lane_current_repair_focus_top_reason_group')} / {s.get('upstream_money_lane_current_repair_focus_top_timing_label')}**",
+        f"- Upstream live-now repair-focus top blocker / reason / timing: **{s.get('upstream_money_lane_current_live_repair_focus_top_blocker_class')} / {s.get('upstream_money_lane_current_live_repair_focus_top_reason_group')} / {s.get('upstream_money_lane_current_live_repair_focus_top_timing_label')}**",
+        f"- Upstream post-window repair-focus top class / reason / timing: **{s.get('upstream_money_lane_post_window_repair_focus_top_class')} / {s.get('upstream_money_lane_post_window_repair_focus_top_reason_group')} / {s.get('upstream_money_lane_post_window_repair_focus_top_timing_label')}**",
+        f"- Upstream source-shadowed quality top class / reason / timing: **{s.get('upstream_money_lane_source_shadowed_quality_focus_top_class')} / {s.get('upstream_money_lane_source_shadowed_quality_focus_top_reason_group')} / {s.get('upstream_money_lane_source_shadowed_quality_focus_top_timing_label')}**",
+        f"- Upstream interpretation: **{s.get('upstream_money_lane_interpretation')}**",
+        f"- Current soft open ICAOs: `{s.get('current_soft_open_icaos')}`",
+        f"- Current soft open by class: `{s.get('current_soft_open_by_class')}`",
+        f"- Current soft open by timing: `{s.get('current_soft_open_by_timing')}`",
+        f"- Current soft open by source trust: `{s.get('current_soft_open_by_source_trust')}`",
+        f"- Current soft open by brain verdict: `{s.get('current_soft_open_by_brain_verdict')}`",
+        f"- Current soft open by bucket link: `{s.get('current_soft_open_by_link_status')}`",
         f"- Soft-supported PnL: **{s.get('soft_supported_pnl_usd')}**",
         f"- Soft-supported win rate: **{s.get('soft_supported_win_rate')}**",
+        f"- Decision snapshot mismatch rows: **{s.get('decision_snapshot_mismatch_rows')}** `{s.get('decision_snapshot_mismatch_icaos')}`",
         f"- Rows to validation/edge/promotion: **{s.get('rows_to_10')} / {s.get('rows_to_25')} / {s.get('rows_to_40')}**",
         f"- By strategy: `{s.get('soft_supported_by_strategy')}`",
         f"- By soft class: `{s.get('soft_supported_by_class')}`",
@@ -501,6 +1285,60 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
                 target=row.get("promotion_target"),
             )
         )
+    current_soft_rows = payload.get("current_soft_open_details") or []
+    if current_soft_rows:
+        lines.extend(
+            [
+                "",
+                "## Current Soft Open Rows",
+                "",
+                "| ICAO | Date | Strategy | Side | Bucket | Soft Class | Timing | Link | Brain | Current Source |",
+                "|---|---|---|---|---:|---|---|---|---|---|",
+            ]
+        )
+        for row in current_soft_rows:
+            if not isinstance(row, Mapping):
+                continue
+            lines.append(
+                "| {icao} | {date} | {strategy} | {side} | {bucket} | {soft} | {timing} | {link} | {brain} | {source} |".format(
+                    icao=row.get("icao"),
+                    date=row.get("local_date"),
+                    strategy=row.get("strategy"),
+                    side=row.get("side"),
+                    bucket=row.get("strategy_bucket"),
+                    soft=row.get("paper_soft_reason"),
+                    timing=row.get("paper_timing_label"),
+                    link=row.get("preflip_bucket_link_status"),
+                    brain=row.get("current_brain_verdict") or row.get("brain_verdict"),
+                    source=row.get("current_source_trust"),
+                )
+            )
+    mismatch_rows = payload.get("decision_snapshot_mismatch_details") or []
+    if mismatch_rows:
+        lines.extend(
+            [
+                "",
+                "## Decision Snapshot Mismatch",
+                "",
+                "| ICAO | Date | Strategy | Permission | Snapshot Brain | Current Brain | Current Source | Timing |",
+                "|---|---|---|---|---|---|---|---|",
+            ]
+        )
+        for row in mismatch_rows:
+            if not isinstance(row, Mapping):
+                continue
+            lines.append(
+                "| {icao} | {date} | {strategy} | {permission} | {brain} | {current_brain} | {source} | {timing} |".format(
+                    icao=row.get("icao"),
+                    date=row.get("local_date"),
+                    strategy=row.get("strategy"),
+                    permission=row.get("paper_permission"),
+                    brain=row.get("brain_verdict"),
+                    current_brain=row.get("current_brain_verdict"),
+                    source=row.get("current_source_trust"),
+                    timing=row.get("paper_timing_label"),
+                )
+            )
     return "\n".join(lines) + "\n"
 
 

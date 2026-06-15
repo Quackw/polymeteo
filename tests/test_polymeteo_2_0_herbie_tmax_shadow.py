@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from scripts.polymeteo_2_0_herbie_tmax_shadow import (
     choose_cycle,
     get_model_spec,
+    missing_herbie_runtime,
     parse_model_ids,
     summarize_ensemble_tmax,
     summarize_tmax_by_city,
@@ -168,3 +169,50 @@ def test_summarize_ensemble_tmax_builds_bucket_votes():
     assert summaries[0]["member_count"] == 3
     assert summaries[0]["tmax_p50_c"] == 18.2
     assert summaries[0]["bucket_probabilities"] == {"18": 0.667, "19": 0.333}
+
+
+def test_missing_herbie_runtime_detects_all_import_failures():
+    payload = {
+        "attempts": [
+            {
+                "status": "metadata_error",
+                "error": "ModuleNotFoundError: No module named 'herbie'",
+            },
+            {
+                "status": "metadata_error",
+                "error": "ModuleNotFoundError: No module named 'herbie'",
+            },
+        ]
+    }
+
+    assert missing_herbie_runtime(payload) is True
+
+
+def test_missing_herbie_runtime_ignores_regular_metadata_failures():
+    payload = {
+        "attempts": [
+            {
+                "status": "metadata_error",
+                "error": "FileNotFoundError: inventory unavailable",
+            }
+        ]
+    }
+
+    assert missing_herbie_runtime(payload) is False
+
+
+def test_missing_herbie_runtime_requires_all_attempts_to_be_import_failures():
+    payload = {
+        "attempts": [
+            {
+                "status": "metadata_error",
+                "error": "ModuleNotFoundError: No module named 'herbie'",
+            },
+            {
+                "status": "metadata_ok",
+                "error": "",
+            },
+        ]
+    }
+
+    assert missing_herbie_runtime(payload) is False

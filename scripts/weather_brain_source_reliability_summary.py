@@ -8,7 +8,12 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
+import sys
 from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.weather_brain_source_replay_priority import (
     source_repair_operator_priority,
@@ -123,6 +128,54 @@ def _source_repair_wait_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _current_evidence_gate_detail(row: Mapping[str, Any]) -> dict[str, Any]:
+    durable_rows_to_resolution = row.get("observed_source_split_durable_rows_to_resolution")
+    current_rows_to_resolution = row.get("observed_source_split_rows_to_resolution")
+    sample_state = str(row.get("observed_source_split_sample_state") or "")
+    durable_complete = durable_rows_to_resolution == 0
+    current_gap = bool(current_rows_to_resolution)
+    timing_blocks = bool(row.get("city_timing_blocks_active_exposure"))
+    historical_backfill_helpful = not (
+        durable_complete and current_gap and sample_state == "current_snapshot_only"
+    )
+    if timing_blocks and current_gap:
+        blocking_gate = "local_timing_window_and_fresh_current_source_split"
+    elif timing_blocks:
+        blocking_gate = "local_timing_window"
+    elif current_gap:
+        blocking_gate = "fresh_current_source_split"
+    else:
+        blocking_gate = str(row.get("next_evidence_gate") or "operator_review")
+    return {
+        "icao": row.get("icao"),
+        "repair_queue": row.get("source_replay_queue"),
+        "replay_priority": row.get("source_replay_priority"),
+        "root_cause": row.get("root_cause"),
+        "blocking_gate": blocking_gate,
+        "historical_backfill_helpful": historical_backfill_helpful,
+        "current_lane_exposure_state": row.get("current_lane_exposure_state"),
+        "source_alert_scope": row.get("source_alert_scope"),
+        "city_timing_status": row.get("city_timing_status"),
+        "city_timing_recommended_action": row.get("city_timing_recommended_action"),
+        "city_timing_timezone": row.get("city_timing_timezone"),
+        "city_timing_local_time": row.get("city_timing_local_time"),
+        "city_timing_local_hour": row.get("city_timing_local_hour"),
+        "city_timing_entry_open_hour": row.get("city_timing_entry_open_hour"),
+        "city_timing_entry_close_hour": row.get("city_timing_entry_close_hour"),
+        "city_timing_minutes_until_entry_open": row.get("city_timing_minutes_until_entry_open"),
+        "city_timing_minutes_until_entry_close": row.get("city_timing_minutes_until_entry_close"),
+        "next_evidence_gate": row.get("next_evidence_gate"),
+        "observed_source_split_sample_state": row.get("observed_source_split_sample_state"),
+        "observed_source_split_sample_count": row.get("observed_source_split_sample_count"),
+        "observed_source_split_min_samples": row.get("observed_source_split_min_samples"),
+        "observed_source_split_rows_to_resolution": row.get("observed_source_split_rows_to_resolution"),
+        "observed_source_split_durable_sample_count": row.get("observed_source_split_durable_sample_count"),
+        "observed_source_split_durable_rows_to_resolution": durable_rows_to_resolution,
+        "observed_source_durable_decision": row.get("observed_source_durable_decision"),
+        "suggested_source_repair_step": row.get("suggested_source_repair_step"),
+    }
+
+
 def build_source_reliability_summary(
     *,
     out_rows: Sequence[Mapping[str, Any]],
@@ -182,6 +235,12 @@ def build_source_reliability_summary(
         for row in out_rows
         if row.get("source_hard_repair_required")
         and row.get("source_alert_scope") != "active_lane_source_blocker"
+    ]
+    background_runtime_source_repairs = [
+        row
+        for row in out_rows
+        if not row.get("source_hard_repair_required")
+        and row.get("source_alert_scope") == "quality_repair_no_current_signal_exposure"
     ]
     source_watch_or_timing_rows = [
         row
@@ -260,6 +319,16 @@ def build_source_reliability_summary(
         if source_repair_operator_priority(row) in {"P0", "P1", "P2"}
         or row.get("repair_queue") in {"source_preference_review", "source_truth_sample"}
     ][:24]
+    current_evidence_gate_rows = [
+        row
+        for row in out_rows
+        if row.get("source_replay_priority") in {"P1", "P2"}
+        and (
+            row.get("source_hard_repair_required")
+            or row.get("source_replay_queue")
+            in {"observed_source_split_replay", "observed_support_refresh", "nocturnal_daymax_replay"}
+        )
+    ]
     return {
         "rows": len(out_rows),
         "by_root_cause": _counter(out_rows, "root_cause"),
@@ -292,10 +361,24 @@ def build_source_reliability_summary(
         "source_split_backfill_snapshot_dir": str(backtest_snapshot_dir) if backtest_snapshot_dir else None,
         "source_split_backfill_max_files": source_split_backfill_max_files,
         "source_split_backfill_icaos": sorted(source_split_backfill_icaos) if source_split_backfill_icaos else [],
+        "current_evidence_gate_details": [
+            _current_evidence_gate_detail(row)
+            for row in sorted(
+                current_evidence_gate_rows,
+                key=lambda item: (
+                    priority_rank.get(str(item.get("source_replay_priority") or ""), 9),
+                    str(item.get("source_replay_queue") or ""),
+                    str(item.get("icao") or ""),
+                ),
+            )
+        ],
         "by_observed_source_durable_decision": _counter_present(out_rows, "observed_source_durable_decision"),
         "hard_source_repair_icaos": [row.get("icao") for row in out_rows if row.get("source_hard_repair_required")],
         "active_hard_source_repair_icaos": [row.get("icao") for row in active_hard_source_repairs],
         "background_hard_source_repair_icaos": [row.get("icao") for row in background_hard_source_repairs],
+        "background_runtime_source_repair_icaos": [
+            row.get("icao") for row in background_runtime_source_repairs
+        ],
         "source_watch_or_timing_icaos": [row.get("icao") for row in source_watch_or_timing_rows],
         "source_watch_or_timing_by_flow_block": dict(
             Counter(str(row.get("current_flow_block_type")) for row in source_watch_or_timing_rows)

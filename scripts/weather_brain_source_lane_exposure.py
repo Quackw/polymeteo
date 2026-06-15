@@ -78,13 +78,10 @@ def lane_exposure_detail(
     canonical_timing_blocks_active_exposure = city_timing_status in CANONICAL_TIMING_BLOCK_STATUSES
 
     strict_candidate_exposed = any(not row.get("blockers") for row in strict_rows)
-    paper_supported_exposed = bool(
-        paper_permissions
-        & {
-            "paper_sim_weather_supported",
-            "paper_sim_weather_supported_soft",
-            "paper_trial_weather_supported",
-        }
+    paper_supported_exposed = any(
+        str(row.get("paper_permission") or "") in {"paper_sim_weather_supported", "paper_sim_weather_supported_soft"}
+        and str(row.get("paper_outcome") or "") in {"", "paper_pending_truth"}
+        for row in paper_rows
     )
     tg_row_state = str(tg_row.get("row_state") or "")
     tg_candidate_exposed = tg_row_state in {

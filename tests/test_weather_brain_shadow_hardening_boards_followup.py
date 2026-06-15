@@ -418,3 +418,96 @@ def test_source_drilldown_writes_nowcast_unblock_conditions(tmp_path: Path) -> N
     assert "nowcast agrees with observed heating path or is downgraded as noisy" in row["unblock_conditions"]
 
 
+def test_source_drilldown_keeps_trial_only_rows_out_of_active_lane_source_blockers(tmp_path: Path) -> None:
+    cal = tmp_path / "calibration.json"
+    response = tmp_path / "response.json"
+    conflict = tmp_path / "conflict.json"
+    truth = tmp_path / "source_truth.json"
+    settle = tmp_path / "settlement.json"
+    tg = tmp_path / "tg.json"
+    paper = tmp_path / "paper.json"
+    strict = tmp_path / "strict.json"
+    flags = "consensus_sparse_support|nearby_all_stale|nowcast_conflict"
+    write_json(
+        cal,
+        {
+            "source_scoring_table": [
+                {
+                    "icao": "WMKK",
+                    "city": "Kuala Lumpur",
+                    "source_name": "metar",
+                    "operational_status": "blocked",
+                    "source_conflict_class": "hard_source_conflict",
+                    "reliability_score": 64,
+                    "source_flags": flags,
+                }
+            ],
+            "city_trust_matrix": [{"icao": "WMKK", "telegram_candidate_risk": "high"}],
+        },
+    )
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "WMKK",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "source_conflict_class": "hard_source_conflict",
+                    "source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "primary_observed_source": "metar",
+                    "fastest_obs_source": "metar",
+                    "fastest_obs_age_min": 27,
+                    "metar_age_min": 27,
+                    "source_flags": flags,
+                    "issues": "medium_source_grade_C|obs_signal_stale_over_25m|preview_blocked|source_conflict",
+                    "actual_bucket": "34",
+                    "actual_bucket_scanned": True,
+                    "wu_metar_delta_c": 0.0,
+                    "source_consistency_score": 0.92,
+                    "observation_trust_score": 0.59,
+                    "day_max_c": 34.0,
+                }
+            ]
+        },
+    )
+    write_json(conflict, {"rows": [{"icao": "WMKK", "conflict_class": "hard_source_conflict", "source_flags": flags}]})
+    write_json(truth, {"rows": [{"source_name": "metar", "scored_rows": 12, "usable_hit_rate": 0.7}]})
+    write_json(settle, {"rows": [{"icao": "WMKK", "source_match_status": "match"}]})
+    write_json(tg, {"rows": [{"icao": "WMKK", "row_state": "observe_blocked"}]})
+    write_json(
+        paper,
+        {
+            "rows": [
+                {
+                    "icao": "WMKK",
+                    "paper_permission": "paper_trial_weather_supported",
+                    "paper_outcome": "paper_pending_truth",
+                    "paper_timing_label": "watch_only",
+                }
+            ]
+        },
+    )
+    write_json(strict, {"rows": []})
+
+    payload = source.build_payload(
+        calibration_json=cal,
+        source_response_json=response,
+        source_conflict_json=conflict,
+        source_truth_json=truth,
+        settlement_json=settle,
+        tg_blocker_json=tg,
+        paper_sim_json=paper,
+        strict_signal_json=strict,
+        generated_at_utc="2026-06-13T08:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["current_lane_exposure_state"] in {
+        "paper_blocked_by_signal_or_timing",
+        "strict_blocked_by_timing",
+    }
+    assert row["source_alert_scope"] == "quality_repair_no_current_signal_exposure"
+    assert row["active_lane_exposure"] is False
+    assert payload["summary"]["active_lane_source_blocker_icaos"] == []
+    assert payload["summary"]["background_hard_source_repair_icaos"] == ["WMKK"]

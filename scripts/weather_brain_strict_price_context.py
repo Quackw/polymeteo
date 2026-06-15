@@ -27,6 +27,20 @@ def _safe_float(value: Any, default: float | None = None) -> float | None:
     return parsed if math.isfinite(parsed) else default
 
 
+def _market_has_signal_context(market: Mapping[str, Any]) -> bool:
+    return any(
+        market.get(key) not in (None, "", "—", "n/a")
+        for key in (
+            "candidate_core_probability",
+            "candidate_probability_method",
+            "candidate_market_verdict",
+            "candidate_market_yes_price",
+            "candidate_market_no_price",
+            "candidate_core_confidence",
+        )
+    )
+
+
 def preflip_candidate_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
     linked = preflip.get("candidate_bucket_market_comparison")
     if isinstance(linked, Mapping):
@@ -37,9 +51,16 @@ def preflip_candidate_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def preflip_strategy_alignment_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:
     linked = preflip.get("strategy_alignment_market_comparison")
+    candidate = preflip_candidate_market(preflip)
     if isinstance(linked, Mapping):
-        return linked
-    return preflip_candidate_market(preflip)
+        if _market_has_signal_context(linked) or not _market_has_signal_context(candidate):
+            return linked
+        merged = dict(candidate)
+        for key, value in linked.items():
+            if key == "market_compare_status" or value not in (None, "", "—", "n/a"):
+                merged[key] = value
+        return merged
+    return candidate
 
 
 def price_diagnostic_class(row: Mapping[str, Any]) -> str:
@@ -78,19 +99,25 @@ def price_context_diagnostic_class(
     row: Mapping[str, Any],
     preflip_by_icao_date: Mapping[tuple[str, str], Mapping[str, Any]],
 ) -> str:
-    if price_diagnostic_class(row) == "ok":
-        return "ok"
+    price_diag = price_diagnostic_class(row)
     icao = str(row.get("icao") or "").strip().upper()
     local_date = str(row.get("local_date") or "").strip()
     preflip = preflip_by_icao_date.get((icao, local_date))
     if not isinstance(preflip, Mapping):
+        if price_diag == "ok":
+            return "ok"
         return "missing_preflip_city_snapshot"
     candidate_bucket = preflip.get("candidate_next_bucket")
     primary_bucket = preflip.get("primary_bucket")
     strategy_bucket = row.get("strategy_bucket")
+    strategy = str(row.get("strategy") or "")
+    side = str(row.get("side") or "").upper()
+    raw_price = _safe_float(row.get("entry_price_raw"))
     bucket_source = str(preflip.get("candidate_bucket_source") or "")
     link_status = str(preflip.get("candidate_bucket_link_status") or "")
     alignment_bucket = preflip.get("strategy_alignment_bucket")
+    strategy_market = preflip_strategy_alignment_market(preflip)
+    strategy_market_status = str(strategy_market.get("market_compare_status") or "")
     link_matches_row = (
         alignment_bucket not in (None, "")
         and strategy_bucket not in (None, "")
@@ -98,6 +125,27 @@ def price_context_diagnostic_class(
     )
     if alignment_bucket not in (None, "") and strategy_bucket not in (None, "") and not link_matches_row:
         return "strategy_not_selected_by_preflip_alignment"
+    if link_status == "missing_strategy_bucket" and candidate_bucket not in (None, "") and strategy_bucket not in (None, ""):
+        if strategy == "pre_peak_stall_upper_NO" and side == "NO" and raw_price is None:
+            try:
+                if int(strategy_bucket) > int(candidate_bucket):
+                    return "strategy_above_candidate_quote_missing"
+            except (TypeError, ValueError):
+                pass
+            return "strategy_not_selected_by_preflip_alignment"
+        if raw_price is not None:
+            return "strategy_not_selected_by_preflip_alignment"
+    if (
+        candidate_bucket in (None, "")
+        and link_matches_row
+        and strategy == "pre_peak_stall_upper_NO"
+        and side == "NO"
+        and raw_price is None
+        and strategy_market_status in {"", "no_candidate_bucket", "candidate_not_quoted", "candidate_quote_missing_price"}
+    ):
+        return "strategy_above_candidate_quote_missing"
+    if price_diag == "ok":
+        return "ok"
     if bucket_source == "directional_strategy_bucket":
         if (
             link_matches_row
@@ -107,8 +155,6 @@ def price_context_diagnostic_class(
             return "directional_strategy_bucket_expected"
         return "candidate_bucket_mismatch"
     if link_status == "strategy_above_candidate" and link_matches_row:
-        strategy_market = preflip_strategy_alignment_market(preflip)
-        strategy_market_status = str(strategy_market.get("market_compare_status") or "")
         if strategy_market_status in {"", "no_candidate_bucket", "candidate_not_quoted", "candidate_quote_missing_price"}:
             return "strategy_above_candidate_quote_missing"
         return "strategy_above_candidate"

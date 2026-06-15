@@ -204,6 +204,125 @@ def test_bucket_linkage_primary_fallback_alignment_stays_diagnostic_only() -> No
     }
 
 
+def test_bucket_linkage_keeps_mismatched_strategy_alignment_bucket_with_runner_candidate() -> None:
+    detail = board.bucket_linkage_detail(
+        status="pre_flip_watch",
+        primary_bucket=74,
+        raw_candidate_bucket=75,
+        strategy_gate={
+            "strategy_core_gate": "weather_only_watch",
+            "strategy_core_reasons": ["strategy_core_not_ready"],
+            "strategy_alignment": {},
+        },
+        strategy_rows=[
+            {
+                "icao": "KLAX",
+                "local_date": "2026-06-14",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 72,
+                "weather_brain_gate": "runner_visible_but_brain_uncertain",
+                "strategy_decision": "watch_only",
+                "alignment_score": 40,
+                "source_board": "strategy_decision_board",
+            }
+        ],
+        local_date="2026-06-14",
+    )
+
+    assert detail == {
+        "candidate_next_bucket": 75,
+        "raw_candidate_next_bucket": 75,
+        "candidate_bucket_source": "runner_next",
+        "candidate_bucket_link_status": "primary_fallback_mismatch",
+        "strategy_alignment_bucket": 72,
+    }
+
+
+def test_hydrate_strategy_alignment_keeps_runner_mismatch_diagnostic_only() -> None:
+    hydrated = board.hydrate_strategy_alignment(
+        strategy_gate={
+            "strategy_core_gate": "weather_only_watch",
+            "strategy_core_reasons": ["strategy_core_not_ready"],
+            "strategy_core_blockers": ["no_strategy_bucket_alignment", "core_market_not_confirming_strategy"],
+            "strategy_alignment": {},
+        },
+        inferred_alignment={
+            "icao": "KLAX",
+            "source_board": "strategy_decision_board",
+            "strategy": "pre_peak_stall_upper_NO",
+            "side": "NO",
+            "strategy_bucket": 72,
+            "weather_brain_gate": "runner_visible_but_brain_uncertain",
+            "alignment_score": 40,
+            "alignment_reason": "bucket is runner-up but brain is uncertain/context-only",
+        },
+        bucket_linkage={
+            "candidate_next_bucket": 75,
+            "candidate_bucket_source": "runner_next",
+            "candidate_bucket_link_status": "primary_fallback_mismatch",
+            "strategy_alignment_bucket": 72,
+        },
+    )
+
+    assert hydrated["strategy_alignment"] == {}
+    assert hydrated["strategy_core_blockers"] == [
+        "no_strategy_bucket_alignment",
+        "core_market_not_confirming_strategy",
+    ]
+
+
+def test_pre_flip_board_hydrates_contradictory_upper_no_alignment_for_diagnostics(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain=[
+            brain_row(
+                icao="KSEA",
+                city="Seattle",
+                local_date="2026-06-12",
+                primary_bucket=73,
+                runner_up_buckets=[],
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        gap=[{"icao": "KSEA", "priority": "P2"}],
+        heat=[
+            {
+                "icao": "KSEA",
+                "heating_path": "watching",
+                "temperature_phase": "late_watch",
+                "distance_to_next_bucket": 3.2,
+                "required_rate_to_next_bucket": 1.3,
+                "warm_rate_30m_c_h": 0.1,
+                "warm_rate_60m_c_h": 0.2,
+            }
+        ],
+        weather=[{"icao": "KSEA", "weather_trust_verdict": "weather_context_watch"}],
+        strategy=[
+            {
+                "icao": "KSEA",
+                "local_date": "2026-06-12",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 68,
+                "weather_brain_gate": "strategy_contradicts_weather_brain",
+                "strategy_decision": "lesson_only",
+                "alignment_score": 10,
+                "strategy_score": 18,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["candidate_next_bucket"] is None
+    assert row["candidate_bucket_source"] == "missing_candidate"
+    assert row["candidate_bucket_link_status"] == "primary_fallback_mismatch"
+    assert row["strategy_alignment_bucket"] == 68
+    assert row["strategy_alignment"]["strategy"] == "pre_peak_stall_upper_NO"
+    assert "no_strategy_bucket_alignment" not in row["strategy_core_blockers"]
+    assert "core_market_not_confirming_strategy" not in row["strategy_core_blockers"]
+
+
 def test_pre_flip_board_adds_linked_market_for_directional_strategy_bucket(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -256,12 +375,54 @@ def test_pre_flip_board_adds_linked_market_for_directional_strategy_bucket(tmp_p
     row = payload["rows"][0]
     assert row["candidate_next_bucket"] == 82
     assert row["candidate_bucket_source"] == "directional_strategy_bucket"
+    assert row["strategy_alignment"]["strategy"] == "pre_peak_stall_upper_NO"
+    assert row["strategy_alignment"]["strategy_bucket"] == 82
+    assert "no_strategy_bucket_alignment" not in row["strategy_core_blockers"]
+    assert "core_market_not_confirming_strategy" not in row["strategy_core_blockers"]
     assert row["market_comparison"]["market_compare_status"] == "no_candidate_bucket"
     assert row["candidate_bucket_market_comparison"]["market_compare_status"] == "market_not_pricing_candidate_yet"
     assert row["candidate_bucket_market_comparison"]["candidate_market_yes_price"] == 0.22
     assert row["candidate_bucket_market_comparison"]["candidate_market_no_price"] == 0.78
     assert row["strategy_alignment_market_comparison"]["market_compare_status"] == "market_not_pricing_candidate_yet"
     assert row["strategy_alignment_market_comparison"]["candidate_market_yes_price"] == 0.22
+
+
+def test_pre_flip_board_does_not_claim_market_rejection_without_candidate_market_context(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain=[brain_row(runner_up_buckets=[])],
+        gap=[{"icao": "KORD", "priority": "P2"}],
+        heat=[
+            {
+                "icao": "KORD",
+                "heating_path": "accelerating",
+                "temperature_phase": "morning_build",
+                "distance_to_next_bucket": 0.7,
+                "required_rate_to_next_bucket": 0.4,
+                "warm_rate_30m_c_h": 1.1,
+                "warm_rate_60m_c_h": 1.3,
+            }
+        ],
+        weather=[{"icao": "KORD", "weather_trust_verdict": "weather_context_watch"}],
+        strategy=[
+            {
+                "icao": "KORD",
+                "local_date": "2026-06-04",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 82,
+                "weather_brain_gate": "runner_visible_but_brain_uncertain",
+                "strategy_decision": "lesson_only",
+                "alignment_score": 40,
+            }
+        ],
+        core_market=[],
+    )
+
+    row = payload["rows"][0]
+    assert row["market_comparison"]["market_compare_status"] == "no_candidate_bucket"
+    assert row["candidate_bucket_market_comparison"]["market_compare_status"] == "candidate_not_quoted"
+    assert "core_market_not_confirming_strategy" not in row["strategy_core_blockers"]
 
 
 def test_pre_flip_board_promotes_strategy_core_confirmed_next_threshold_to_telegram(tmp_path: Path) -> None:
@@ -587,5 +748,90 @@ def test_pre_flip_board_demotes_unconfirmed_core_market_edge_to_review_only(tmp_
     assert row["telegram_alert_candidate"] is False
     assert row["review_alert_candidate"] is True
     assert row["telegram_candidate_class"] == "review_only"
+    assert row["model_quality_only"] is True
 
 
+def test_pre_flip_board_late_hold_bucket_hold_is_not_marked_model_quality_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        brain=[
+            brain_row(
+                icao="SBGR",
+                city="Sao Paulo",
+                local_date="2026-06-14",
+                brain_verdict="brain_bucket_hold_market_catchup",
+                primary_bucket=22,
+                primary_bucket_role={
+                    "bucket": 22,
+                    "probability": 0.643612,
+                    "roles": ["current_trace", "observed_day_max", "forecast_target"],
+                    "support": ["temperature_trace", "model_tmax"],
+                },
+                runner_up_buckets=[
+                    {"bucket": 20, "probability": 0.214537, "roles": ["weather_runner"]},
+                    {"bucket": 21, "probability": 0.12, "roles": ["neighbor_noise"]},
+                    {"bucket": 23, "probability": 0.11, "roles": ["next_threshold"]},
+                ],
+                best_probability=0.643612,
+                surface_runner_gap=0.429,
+                core_confidence="core_bucket_hold_watch",
+            )
+        ],
+        gap=[{"icao": "SBGR", "priority": "P2"}],
+        heat=[
+            {
+                "icao": "SBGR",
+                "heating_path": "peak_locked",
+                "temperature_phase": "near_peak",
+                "distance_to_next_bucket": 1.0,
+                "required_rate_to_next_bucket": 4.0,
+                "warm_rate_30m_c_h": 3.129,
+                "warm_rate_60m_c_h": 2.415,
+            }
+        ],
+        weather=[
+            {
+                "icao": "SBGR",
+                "weather_trust_verdict": "late_weather_context_only",
+                "cloud_signal": "cloud_suppression",
+                "moisture_signal": "humid_heating_suppression",
+                "wind_signal": "neutral_wind",
+                "precip_signal": "no_precip_signal",
+            }
+        ],
+        core_market=[
+            {
+                "icao": "SBGR",
+                "local_date": "2026-06-14",
+                "bucket": 22,
+                "market_yes_price": 0.28,
+                "market_no_price": 0.72,
+                "core_probability": 0.643612,
+                "market_verdict": "core_market_edge_unconfirmed",
+                "event_url": "https://polymarket.com/event/sao-paulo-test",
+                "market_unit": "C",
+            }
+        ],
+        strategy=[
+            {
+                "icao": "SBGR",
+                "weather_brain_icao": "SBGR",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 23,
+                "strategy_decision": "paper_rehearsal",
+                "decision_reason": "upper bucket still looks overpriced near peak",
+                "alignment_score": 65,
+                "weather_brain_gate": "weather_brain_runner_supported",
+                "strategy_bucket_weather_supported": True,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["alert_status"] == "bucket_hold_strong"
+    assert row["entry_timing_state"] == "late_hold"
+    assert row["telegram_alert_candidate"] is False
+    assert row["review_alert_candidate"] is False
+    assert row["telegram_candidate_class"] == "not_candidate"
+    assert row["model_quality_only"] is False

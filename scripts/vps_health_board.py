@@ -34,9 +34,15 @@ DEFAULT_SERVICES = ("polymeteo-executor.service", "polymeteo-executor-autobot.se
 WATCH_FILES = {
     "live_status": BASE_DIR / "monitoring" / "live_status.json",
     "evidence_freshness": ANALYSIS_DIR / "weather_core_watch_evidence_freshness_board.json",
+    "tooling_readiness": ANALYSIS_DIR / "polymeteo_2_0_tooling_readiness.json",
     "paper_trade_simulator": ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json",
     "city_entry_timing": ANALYSIS_DIR / "weather_brain_city_entry_timing_board.json",
+    "source_runtime_repair_worklist": ANALYSIS_DIR / "source_runtime_repair_worklist.json",
+    "source_runtime_repair_progress": ANALYSIS_DIR / "source_runtime_repair_progress.json",
+    "source_runtime_repair_clearance": ANALYSIS_DIR / "source_runtime_repair_clearance_review.json",
+    "source_reliability": ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json",
     "strict_paper_signal": ANALYSIS_DIR / "weather_brain_strict_paper_signal_board.json",
+    "telegram_blocker": ANALYSIS_DIR / "weather_brain_telegram_blocker_board.json",
     "go_no_go": ANALYSIS_DIR / "weather_brain_go_no_go_control_board.json",
 }
 WATCH_LOGS = {
@@ -53,6 +59,23 @@ WARN_LOAD_PER_CPU = 2.0
 CRITICAL_LOAD_PER_CPU = 3.0
 WARN_FILE_AGE_SEC = 1800
 CRITICAL_FILE_AGE_SEC = 3600
+WATCH_FILE_AGE_THRESHOLDS = {
+    # Tooling readiness is an environment/runtime inventory snapshot, not a
+    # per-cycle operational board. It should not turn VPS health critical on
+    # the same freshness window as live/paper/telegram artifacts.
+    "tooling_readiness": {"warn": 12 * 3600, "critical": 48 * 3600},
+}
+WARN_DEPENDENCY_LAG_SEC = 300
+CRITICAL_DEPENDENCY_LAG_SEC = 1800
+
+ARTIFACT_DEPENDENCIES = {
+    "source_reliability": (
+        "source_runtime_repair_worklist",
+        "source_runtime_repair_progress",
+        "source_runtime_repair_clearance",
+    ),
+    "go_no_go": ("paper_trade_simulator", "source_reliability", "strict_paper_signal"),
+}
 
 
 def now_utc() -> str:
@@ -179,12 +202,43 @@ def service_status(service: str) -> dict[str, Any]:
     }
 
 
-def file_health(path: Path, *, now_ts: float) -> dict[str, Any]:
+def top_processes(*, limit: int = 8) -> list[dict[str, Any]]:
+    rc, out, _err = run_cmd(
+        ["ps", "-eo", "pid,ppid,etime,pcpu,pmem,args", "--sort=-pcpu"],
+        timeout=5,
+    )
+    if rc != 0:
+        return []
+    rows_out: list[dict[str, Any]] = []
+    for line in out.splitlines()[1:]:
+        parts = line.strip().split(None, 5)
+        if len(parts) < 6:
+            continue
+        pid, ppid, etime, pcpu, pmem, command = parts
+        rows_out.append(
+            {
+                "pid": int(safe_float(pid, 0) or 0),
+                "ppid": int(safe_float(ppid, 0) or 0),
+                "etime": etime,
+                "pcpu": safe_float(pcpu, 0.0),
+                "pmem": safe_float(pmem, 0.0),
+                "command": command,
+            }
+        )
+        if len(rows_out) >= limit:
+            break
+    return rows_out
+
+
+def file_health(path: Path, *, now_ts: float, watch_name: str | None = None) -> dict[str, Any]:
     if not path.exists():
         return {"path": str(path), "exists": False, "age_sec": None, "size_mb": None, "status": "critical"}
     stat = path.stat()
     age = max(0, int(now_ts - stat.st_mtime))
-    status = classify_threshold(float(age), warn=WARN_FILE_AGE_SEC, critical=CRITICAL_FILE_AGE_SEC)
+    thresholds = WATCH_FILE_AGE_THRESHOLDS.get(str(watch_name or ""))
+    warn_age = float((thresholds or {}).get("warn", WARN_FILE_AGE_SEC))
+    critical_age = float((thresholds or {}).get("critical", CRITICAL_FILE_AGE_SEC))
+    status = classify_threshold(float(age), warn=warn_age, critical=critical_age)
     return {
         "path": str(path),
         "exists": True,
@@ -196,7 +250,11 @@ def file_health(path: Path, *, now_ts: float) -> dict[str, Any]:
 
 def journal_summary() -> dict[str, Any]:
     rc, out, err = run_cmd(["journalctl", "-p", "warning..alert", "--since", "30 minutes ago", "--no-pager"], timeout=8)
-    lines = [line for line in out.splitlines() if line.strip()]
+    lines = [
+        line
+        for line in out.splitlines()
+        if line.strip() and line.strip() != "-- No entries --"
+    ]
     buckets = Counter()
     for line in lines:
         lower = line.lower()
@@ -220,9 +278,76 @@ def journal_summary() -> dict[str, Any]:
     }
 
 
+def journal_actionable_warning_lines(journal: Mapping[str, Any]) -> int:
+    by_class = journal.get("by_class") if isinstance(journal.get("by_class"), Mapping) else {}
+    total = int(safe_float(journal.get("warning_lines_30m"), 0) or 0)
+    ssh_noise = int(safe_float(by_class.get("ssh_noise"), 0) or 0)
+    return max(0, total - ssh_noise)
+
+
+def artifact_dependency_health(
+    *,
+    files: Mapping[str, Mapping[str, Any]],
+    now_ts: float,
+) -> dict[str, Any]:
+    rows: list[dict[str, Any]] = []
+    for target_name, upstream_names in ARTIFACT_DEPENDENCIES.items():
+        target_path = WATCH_FILES[target_name]
+        if not target_path.exists():
+            rows.append(
+                {
+                    "target": target_name,
+                    "status": "critical",
+                    "lag_sec": None,
+                    "newer_upstreams": [],
+                    "missing_inputs": [target_name],
+                }
+            )
+            continue
+        target_age = files.get(target_name, {}).get("age_sec")
+        target_mtime = now_ts - float(target_age) if target_age is not None else target_path.stat().st_mtime
+        newer_upstreams: list[str] = []
+        missing_inputs: list[str] = []
+        lag_sec = 0
+        for upstream_name in upstream_names:
+            upstream_path = WATCH_FILES[upstream_name]
+            if not upstream_path.exists():
+                missing_inputs.append(upstream_name)
+                continue
+            upstream_age = files.get(upstream_name, {}).get("age_sec")
+            upstream_mtime = (
+                now_ts - float(upstream_age) if upstream_age is not None else upstream_path.stat().st_mtime
+            )
+            if upstream_mtime > target_mtime:
+                newer_upstreams.append(upstream_name)
+                lag_sec = max(lag_sec, int(round(upstream_mtime - target_mtime)))
+        if missing_inputs:
+            status = "critical"
+        else:
+            status = classify_threshold(
+                float(lag_sec),
+                warn=WARN_DEPENDENCY_LAG_SEC,
+                critical=CRITICAL_DEPENDENCY_LAG_SEC,
+            ) if newer_upstreams else "ok"
+        rows.append(
+            {
+                "target": target_name,
+                "status": status,
+                "lag_sec": lag_sec if newer_upstreams else 0,
+                "newer_upstreams": newer_upstreams,
+                "missing_inputs": missing_inputs,
+            }
+        )
+    overall = "critical" if any(row["status"] == "critical" for row in rows) else "warning" if any(
+        row["status"] == "warning" for row in rows
+    ) else "ok"
+    return {"status": overall, "rows": rows}
+
+
 def board_statuses() -> dict[str, Any]:
     live = read_json(WATCH_FILES["live_status"])
     evidence = read_json(WATCH_FILES["evidence_freshness"])
+    tooling = read_json(WATCH_FILES["tooling_readiness"])
     go_no_go = read_json(WATCH_FILES["go_no_go"])
     signal = read_json(WATCH_FILES["strict_paper_signal"])
     return {
@@ -234,6 +359,7 @@ def board_statuses() -> dict[str, Any]:
             "non_critical_source_issues": live.get("non_critical_source_issues"),
         },
         "evidence_freshness": evidence.get("summary") or evidence,
+        "tooling_readiness": tooling.get("summary") or tooling,
         "go_no_go": (go_no_go.get("summary") or {}),
         "strict_paper_signal": (signal.get("summary") or {}),
     }
@@ -248,10 +374,28 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
     root_disk = disk_usage(Path("/"))
     app_disk = disk_usage(BASE_DIR)
     service_rows = [service_status(service) for service in services]
-    files = {name: file_health(path, now_ts=now_ts) for name, path in WATCH_FILES.items()}
-    logs = {name: file_health(path, now_ts=now_ts) for name, path in WATCH_LOGS.items()}
+    top_process_rows = top_processes()
+    files = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_FILES.items()}
+    logs = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_LOGS.items()}
     journal = journal_summary()
+    journal_actionable_warnings = journal_actionable_warning_lines(journal)
     boards = board_statuses()
+    artifact_dependencies = artifact_dependency_health(files=files, now_ts=now_ts)
+    tooling_summary = boards.get("tooling_readiness") if isinstance(boards.get("tooling_readiness"), Mapping) else {}
+    tooling_critical_missing = {
+        str(item) for item in tooling_summary.get("critical_missing", [])
+    } if isinstance(tooling_summary, Mapping) else set()
+    herbie_runtime_blockers = {
+        "conda Herbie runner",
+        "conda herbie imports",
+        "herbie runtime imports",
+    }
+    herbie_runtime_status = (
+        "warning"
+        if str(tooling_summary.get("verdict") or "") == "blocked"
+        and bool(herbie_runtime_blockers & tooling_critical_missing)
+        else "ok"
+    )
 
     checks = {
         "root_disk": classify_threshold(root_disk.get("used_pct"), warn=WARN_DISK_USED_PCT, critical=CRITICAL_DISK_USED_PCT),
@@ -270,7 +414,9 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
         else "warning"
         if any(row.get("status") == "warning" for row in files.values())
         else "ok",
-        "journal": "warning" if journal.get("warning_lines_30m", 0) else "ok",
+        "journal": "warning" if journal_actionable_warnings else "ok",
+        "artifact_dependencies": artifact_dependencies.get("status") or "unknown",
+        "herbie_shadow_runtime": herbie_runtime_status,
     }
     if "critical" in checks.values():
         overall = "critical"
@@ -278,16 +424,23 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
         overall = "warning"
     else:
         overall = "ok"
+    warning_count = sum(1 for value in checks.values() if value == "warning")
+    critical_count = sum(1 for value in checks.values() if value == "critical")
+    service_status_map = {str(row.get("service") or ""): str(row.get("status") or "unknown") for row in service_rows}
 
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
+        "generated_at": generated,
         "mode": "vps_health_board",
         "read_only": True,
         "real_orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
         "overall_status": overall,
+        "service_status": service_status_map,
+        "warning_count": warning_count,
+        "critical_count": critical_count,
         "summary": {
             "overall_status": overall,
             "checks": checks,
@@ -297,19 +450,27 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             "swap_used_mib": mem.get("swap_used_mib"),
             "load1": round(load1, 2),
             "cpu_count": cpu_count,
+            "top_cpu_processes": top_process_rows[:5],
             "services_active": [row["service"] for row in service_rows if row.get("active")],
             "services_down": [row["service"] for row in service_rows if not row.get("active")],
             "stale_or_missing_files": [name for name, row in files.items() if row.get("status") != "ok"],
+            "herbie_shadow_runtime_status": herbie_runtime_status,
+            "artifact_dependency_warnings": [
+                row for row in artifact_dependencies.get("rows", []) if row.get("status") != "ok"
+            ],
             "journal_warning_lines_30m": journal.get("warning_lines_30m"),
+            "journal_actionable_warning_lines_30m": journal_actionable_warnings,
             "next_action": "investigate critical/warning checks" if overall != "ok" else "no VPS health action needed",
         },
         "system": {
             "memory": mem,
             "load": {"load1": round(load1, 2), "load5": round(load5, 2), "load15": round(load15, 2), "cpu_count": cpu_count},
+            "top_processes": top_process_rows,
             "disk": {"root": root_disk, "app": app_disk},
         },
         "services": service_rows,
         "watched_files": files,
+        "artifact_dependencies": artifact_dependencies,
         "watched_logs": logs,
         "journal": journal,
         "polymeteo_boards": boards,
@@ -319,6 +480,8 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
 def render_markdown(payload: Mapping[str, Any]) -> str:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
     checks = summary.get("checks") if isinstance(summary.get("checks"), Mapping) else {}
+    top_cpu = summary.get("top_cpu_processes")
+    top_cpu_head = top_cpu[0] if isinstance(top_cpu, list) and top_cpu and isinstance(top_cpu[0], Mapping) else {}
     lines = [
         "# VPS Health Board",
         "",
@@ -329,8 +492,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Memory available: **{summary.get('mem_available_mib')} MiB**",
         f"- Swap used: **{summary.get('swap_used_mib')} MiB**",
         f"- Load: **{summary.get('load1')}** on `{summary.get('cpu_count')}` CPU",
+        f"- Top CPU: `{top_cpu_head.get('pcpu')}`% `{top_cpu_head.get('command')}`",
         f"- Services down: `{summary.get('services_down')}`",
         f"- Stale/missing files: `{summary.get('stale_or_missing_files')}`",
+        f"- Artifact dependency warnings: `{summary.get('artifact_dependency_warnings')}`",
         f"- Journal warning lines 30m: `{summary.get('journal_warning_lines_30m')}`",
         f"- Next action: **{summary.get('next_action')}**",
         "",
@@ -352,11 +517,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build a lightweight Polymeteo VPS health board.")
     parser.add_argument("--output-json", type=Path, default=OUTPUT_JSON)
     parser.add_argument("--output-md", type=Path, default=OUTPUT_MD)
+    parser.add_argument(
+        "--fail-on-critical",
+        action="store_true",
+        help="Return a non-zero exit code when the board status is critical.",
+    )
     args = parser.parse_args(argv)
     payload = build_payload()
     write_outputs(payload, output_json=args.output_json, output_md=args.output_md)
     print("vps_health_board status={status} checks={checks}".format(status=payload["overall_status"], checks=payload["summary"]["checks"]))
-    return 0 if payload["overall_status"] != "critical" else 2
+    return 2 if args.fail_on_critical and payload["overall_status"] == "critical" else 0
 
 
 if __name__ == "__main__":

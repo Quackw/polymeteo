@@ -60,6 +60,12 @@ def linkage_strategy_alignment(
             0 if str(row.get("source_board") or "") == "strategy_decision_board" else -1,
         )
 
+    def is_decision_blocked(row: Mapping[str, Any]) -> bool:
+        return str(row.get("strategy_decision") or row.get("decision") or "") in {
+            "blocked_by_filter",
+            "blocked_by_strategy_rule",
+        }
+
     if raw_candidate_bucket is None and primary_bucket is not None:
         directional_rows = [
             row
@@ -69,8 +75,7 @@ def linkage_strategy_alignment(
             and _bucket_int(row.get("strategy_bucket")) is not None
             and _bucket_int(row.get("strategy_bucket")) > primary_bucket
             and str(row.get("weather_brain_gate") or "") in UPPER_NO_LINKAGE_GATES
-            and str(row.get("strategy_decision") or row.get("decision") or "")
-            not in {"blocked_by_filter", "blocked_by_strategy_rule"}
+            and not is_decision_blocked(row)
         ]
         directional_rows.sort(
             key=lambda row: (
@@ -93,6 +98,80 @@ def linkage_strategy_alignment(
         primary_rows.sort(key=score, reverse=True)
         if primary_rows:
             return dict(primary_rows[0])
+
+        diagnostic_directional_rows = [
+            row
+            for row in rows_
+            if str(row.get("strategy") or "") in UPPER_NO_DIRECTIONAL_STRATEGIES
+            and str(row.get("side") or "").upper() == "NO"
+            and _bucket_int(row.get("strategy_bucket")) is not None
+            and not is_decision_blocked(row)
+        ]
+        diagnostic_directional_rows.sort(
+            key=lambda row: (
+                abs((_bucket_int(row.get("strategy_bucket")) or primary_bucket) - primary_bucket),
+                -score(row)[0],
+                -score(row)[1],
+                score(row)[2],
+            )
+        )
+        if diagnostic_directional_rows:
+            return dict(diagnostic_directional_rows[0])
+
+    if raw_candidate_bucket is not None:
+        exact_rows = [
+            row
+            for row in rows_
+            if _bucket_int(row.get("strategy_bucket")) == raw_candidate_bucket
+            and not is_decision_blocked(row)
+        ]
+        exact_rows.sort(key=score, reverse=True)
+        if exact_rows:
+            return dict(exact_rows[0])
+
+        directional_rows = [
+            row
+            for row in rows_
+            if str(row.get("strategy") or "") in UPPER_NO_DIRECTIONAL_STRATEGIES
+            and str(row.get("side") or "").upper() == "NO"
+            and _bucket_int(row.get("strategy_bucket")) is not None
+            and _bucket_int(row.get("strategy_bucket")) > raw_candidate_bucket
+            and not is_decision_blocked(row)
+        ]
+        directional_rows.sort(
+            key=lambda row: (
+                _bucket_int(row.get("strategy_bucket")) - raw_candidate_bucket,
+                -score(row)[0],
+                -score(row)[1],
+                -score(row)[2],
+            )
+        )
+        if directional_rows:
+            return dict(directional_rows[0])
+
+        fallback_rows = [
+            row
+            for row in rows_
+            if _bucket_int(row.get("strategy_bucket")) is not None
+            and str(row.get("strategy") or "") not in {"thermal_observation", "source_conflict_block"}
+            and not is_decision_blocked(row)
+        ]
+        fallback_rows.sort(
+            key=lambda row: (
+                abs((_bucket_int(row.get("strategy_bucket")) or raw_candidate_bucket) - raw_candidate_bucket),
+                0
+                if (
+                    str(row.get("strategy") or "") in UPPER_NO_DIRECTIONAL_STRATEGIES
+                    and str(row.get("side") or "").upper() == "NO"
+                )
+                else 1,
+                0 if str(row.get("source_board") or "") == "strategy_decision_board" else 1,
+                -score(row)[0],
+                -score(row)[1],
+            )
+        )
+        if fallback_rows:
+            return dict(fallback_rows[0])
 
     return {}
 
