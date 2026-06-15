@@ -12,11 +12,8 @@ the answer in one place instead of spreading it across multiple boards.
 
 from __future__ import annotations
 
-import json
-import math
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -25,6 +22,18 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.weather_brain_go_no_go_basics import (  # noqa: E402
+    money_lane_strategies,
+    now_utc,
+    ratio,
+    read_json,
+    rows,
+    rows_grouped_by_icao,
+    safe_float,
+    safe_int,
+    summary,
+    supported_rows,
+)
 from scripts.weather_brain_go_no_go_outputs import (  # noqa: E402
     CSV_FIELDS,
     render_markdown,
@@ -116,66 +125,6 @@ NON_ACTIONABLE_TIMING_SUPPRESSED_STATUSES = TIMING_SUPPRESSED_QUALITY_REPAIR_STA
 }
 
 
-def now_utc() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-
-
-def read_json(path: Path) -> Mapping[str, Any]:
-    if not path.exists():
-        return {}
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return payload if isinstance(payload, Mapping) else {}
-
-
-def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    value = payload.get("rows")
-    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
-
-
-def rows_grouped_by_icao(payload: Mapping[str, Any]) -> dict[str, list[Mapping[str, Any]]]:
-    grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
-    for row in rows(payload):
-        icao = str(row.get("icao") or "").strip().upper()
-        if icao:
-            grouped[icao].append(row)
-    return grouped
-
-
-def summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
-    value = payload.get("summary")
-    return value if isinstance(value, Mapping) else {}
-
-
-def safe_float(value: Any, default: float | None = None) -> float | None:
-    if value in (None, "", "—", "n/a"):
-        return default
-    try:
-        parsed = float(str(value).replace(",", "."))
-    except (TypeError, ValueError):
-        return default
-    return parsed if math.isfinite(parsed) else default
-
-
-def safe_int(value: Any, default: int = 0) -> int:
-    parsed = safe_float(value)
-    return int(parsed) if parsed is not None else default
-
-
-def ratio(num: int, den: int) -> float | None:
-    if den <= 0:
-        return None
-    return round(num / den, 4)
-
-
-def supported_rows(payload: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
-    supported = [row for row in rows(payload) if str(row.get("paper_permission") or "") == SUPPORTED_PERMISSION]
-    closed = [row for row in supported if str(row.get("paper_outcome") or "") in CLOSED_OUTCOMES]
-    return supported, closed
-
-
 def refine_wait_supported_rows_next_action(
     default_next_action: str,
     soft_summary: Mapping[str, Any],
@@ -195,16 +144,6 @@ def refine_wait_supported_rows_next_action(
     ):
         return f"money-lane supported rows are still at 0; {soft_next_action}"
     return default_next_action
-
-
-def money_lane_strategies(payload: Mapping[str, Any]) -> set[str]:
-    summary_map = summary(payload)
-    strategies = {
-        str(item).strip()
-        for item in (summary_map.get("money_candidate_strategies") or [])
-        if str(item).strip()
-    }
-    return strategies or set(FALLBACK_MONEY_LANE_STRATEGIES)
 
 
 def strict_review_next_unlocks(strict_summary: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -268,8 +207,15 @@ def build_payload(
     telegram_blocker_payload = read_json(telegram_blocker_json)
     telegram_blocker_by_icao = rows_grouped_by_icao(telegram_blocker_payload)
 
-    supported_all, closed_all = supported_rows(paper_payload)
-    money_strategies = money_lane_strategies(money_lane_payload)
+    supported_all, closed_all = supported_rows(
+        paper_payload,
+        supported_permission=SUPPORTED_PERMISSION,
+        closed_outcomes=CLOSED_OUTCOMES,
+    )
+    money_strategies = money_lane_strategies(
+        money_lane_payload,
+        fallback_strategies=FALLBACK_MONEY_LANE_STRATEGIES,
+    )
     supported, research_supported = filter_rows_by_strategy(supported_all, money_strategies)
     closed = [row for row in supported if str(row.get("paper_outcome") or "") in CLOSED_OUTCOMES]
     research_closed = [row for row in research_supported if str(row.get("paper_outcome") or "") in CLOSED_OUTCOMES]
