@@ -21,6 +21,7 @@ from project_paths import BASE_DIR  # noqa: E402
 from scripts.weather_brain_pre_flip_bucket_linkage import (  # noqa: E402,F401
     UPPER_NO_DIRECTIONAL_STRATEGIES,
     bucket_linkage_detail,
+    hydrate_strategy_alignment,
     linkage_strategy_alignment,
 )
 from scripts.weather_brain_pre_flip_io import (  # noqa: E402,F401
@@ -330,47 +331,6 @@ def strategy_core_gate(
         if best_support or directional_upper_no or fallback
         else {},
     }
-
-
-def hydrate_strategy_alignment(
-    *,
-    strategy_gate: Mapping[str, Any],
-    inferred_alignment: Mapping[str, Any],
-    bucket_linkage: Mapping[str, Any],
-) -> dict[str, Any]:
-    """Keep strategy-core diagnostics consistent with inferred bucket linkage."""
-
-    alignment = strategy_gate.get("strategy_alignment")
-    has_alignment = isinstance(alignment, Mapping) and bool(alignment)
-    if has_alignment or not inferred_alignment:
-        return dict(strategy_gate)
-
-    candidate_bucket = bucket_linkage.get("candidate_next_bucket")
-    strategy_alignment_bucket = bucket_linkage.get("strategy_alignment_bucket")
-    if (
-        candidate_bucket not in (None, "")
-        and strategy_alignment_bucket not in (None, "")
-        and str(candidate_bucket) != str(strategy_alignment_bucket)
-    ):
-        return dict(strategy_gate)
-
-    hydrated = dict(strategy_gate)
-    hydrated["strategy_alignment"] = {
-        "icao": inferred_alignment.get("icao"),
-        "source_board": inferred_alignment.get("source_board"),
-        "strategy": inferred_alignment.get("strategy"),
-        "side": inferred_alignment.get("side"),
-        "strategy_bucket": inferred_alignment.get("strategy_bucket"),
-        "weather_brain_gate": inferred_alignment.get("weather_brain_gate"),
-        "alignment_score": inferred_alignment.get("alignment_score"),
-        "alignment_reason": inferred_alignment.get("alignment_reason"),
-    }
-
-    blockers = [str(item) for item in strategy_gate.get("strategy_core_blockers") or []]
-    if bucket_linkage.get("strategy_alignment_bucket") not in (None, ""):
-        blockers = [item for item in blockers if item != "no_strategy_bucket_alignment"]
-    hydrated["strategy_core_blockers"] = blockers
-    return hydrated
 
 
 def signal_state(
