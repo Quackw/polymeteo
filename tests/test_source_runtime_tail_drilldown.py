@@ -364,7 +364,50 @@ def test_tail_drilldown_keeps_clear_to_watch_city_visible(tmp_path: Path) -> Non
 
     payload = build_payload(source_response_json=e, worklist_json=e, progress_json=progress, clearance_json=clearance, city_board_json=e)
 
+    row = payload["rows"][0]
+    assert row["root_cause"] == "monitor"
+    assert row["next_action"] == "remove from repair queue after one more board refresh; keep watch/shadow only"
     assert payload["summary"]["clear_to_watch_icaos"] == ["KBKF"]
+
+
+def test_tail_drilldown_drops_ready_to_clear_rows_from_priority_frontier(tmp_path: Path) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "repair_ready_to_clear_to_watch",
+                    "consecutive_pass": 6,
+                    "required_clean_samples": 6,
+                },
+                {
+                    "icao": "EGLC",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "consecutive_pass": 2,
+                    "required_clean_samples": 6,
+                },
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {"icao": "KBKF", "repair_lane": "advisory_conflict_validation"},
+                {"icao": "EGLC", "repair_lane": "advisory_conflict_validation"},
+            ]
+        },
+    )
+
+    payload = build_payload(source_response_json=e, worklist_json=worklist, progress_json=progress, clearance_json=e, city_board_json=e)
+
+    assert payload["summary"]["priority_frontier_icaos"] == ["EGLC"]
 
 
 def test_tail_drilldown_skips_persisted_monitor_only_clear_rows(tmp_path: Path) -> None:

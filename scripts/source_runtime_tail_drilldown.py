@@ -232,8 +232,17 @@ def build_payload(
         cause, explanation = root_cause(source, worklist, progress)
         verdict = str((clearance or {}).get("clearance_verdict") or "")
         repair_status = str((progress or {}).get("repair_status") or "")
+        ready_to_clear = repair_status == "repair_ready_to_clear_to_watch"
+        if ready_to_clear:
+            cause = "monitor"
+            explanation = "runtime advisory tail already satisfied clean-sample requirements; hold one more refresh for watch clearance handoff"
         if cause == "monitor" and verdict in {"", "clear_to_watch"} and repair_status not in active_statuses:
             continue
+        row_next_action = (
+            "remove from repair queue after one more board refresh; keep watch/shadow only"
+            if ready_to_clear
+            else next_action(cause, progress)
+        )
         out_rows.append(
             {
                 "icao": icao,
@@ -254,7 +263,7 @@ def build_payload(
                 "source_flags": (source or {}).get("source_flags"),
                 "issues": sorted(split_flags((source or {}).get("issues") or (worklist or {}).get("issues"))),
                 "money_allowed_by_this_report": False,
-                "next_action": next_action(cause, progress),
+                "next_action": row_next_action,
             }
         )
     out_rows.sort(
