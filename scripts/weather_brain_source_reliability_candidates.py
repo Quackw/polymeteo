@@ -69,6 +69,32 @@ def runtime_repair_next_action_detail(
     return progress_action or worklist_action or clearance_action
 
 
+def runtime_repair_still_active(
+    *,
+    progress_row: Mapping[str, Any],
+    worklist_row: Mapping[str, Any],
+    clearance_row: Mapping[str, Any],
+) -> bool:
+    clearance_verdict = str(clearance_row.get("clearance_verdict") or "")
+    progress_status = str(progress_row.get("repair_status") or "")
+    progress_lane = str(progress_row.get("repair_lane") or "")
+    worklist_lane = str(worklist_row.get("repair_lane") or "")
+    if clearance_verdict in {"hold_repair", "continue_sampling"}:
+        return True
+    if progress_status in {
+        "still_blocked",
+        "collecting_clean_samples",
+        "repair_ready_to_clear_to_watch",
+        "evidence_ready_for_review",
+    }:
+        return True
+    if worklist_lane and worklist_lane != "monitor_ok":
+        return True
+    if progress_lane and progress_lane != "monitor_ok":
+        return True
+    return False
+
+
 def collect_source_candidates(
     *,
     calibration_payload: Mapping[str, Any],
@@ -83,6 +109,18 @@ def collect_source_candidates(
         if not isinstance(row, Mapping):
             continue
         icao = str(row.get("icao") or "").strip().upper()
+        progress = source_repair_progress_by_icao.get(icao, {})
+        worklist = source_repair_worklist_by_icao.get(icao, {})
+        clearance = source_repair_clearance_by_icao.get(icao, {})
+        if (
+            str(clearance.get("clearance_verdict") or "") in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+            and not runtime_repair_still_active(
+                progress_row=progress,
+                worklist_row=worklist,
+                clearance_row=clearance,
+            )
+        ):
+            continue
         source_candidates.append(_candidate_with_current_response(row, response_by_icao.get(icao)))
     candidate_icaos = {
         str(row.get("icao") or "").strip().upper()
@@ -92,6 +130,18 @@ def collect_source_candidates(
     }
     for icao, response in response_by_icao.items():
         if icao in candidate_icaos:
+            continue
+        progress = source_repair_progress_by_icao.get(icao, {})
+        worklist = source_repair_worklist_by_icao.get(icao, {})
+        clearance = source_repair_clearance_by_icao.get(icao, {})
+        if (
+            str(clearance.get("clearance_verdict") or "") in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+            and not runtime_repair_still_active(
+                progress_row=progress,
+                worklist_row=worklist,
+                clearance_row=clearance,
+            )
+        ):
             continue
         if (
             response.get("brain_gate_recommendation") != "source_repair_required"
