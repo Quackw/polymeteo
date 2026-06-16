@@ -96,6 +96,7 @@ def test_soft_support_explains_zero_lane_from_upstream_money_lane_blockers(tmp_p
 
     summary = payload["summary"]
     assert summary["soft_supported_rows"] == 0
+    assert summary["verdict"] == "wait_more_soft_support_closes"
     assert summary["soft_zero_reason"] == "upstream_money_lane_rows_blocked_before_soft_support"
     assert summary["upstream_money_lane_rows"] == 5
     assert summary["upstream_money_lane_blocked_rows"] == 5
@@ -103,8 +104,12 @@ def test_soft_support_explains_zero_lane_from_upstream_money_lane_blockers(tmp_p
     assert summary["upstream_money_lane_current_actionable_blocked_rows"] == 2
     assert summary["upstream_money_lane_current_repair_focus_rows"] == 1
     assert summary["upstream_money_lane_current_repair_focus_icaos"] == ["LTFM"]
+    assert summary["current_repair_focus_rows"] == 1
+    assert summary["current_repair_focus_icaos"] == ["LTFM"]
     assert payload["upstream_money_lane_current_repair_focus_rows"] == 1
     assert payload["upstream_money_lane_current_repair_focus_icaos"] == ["LTFM"]
+    assert payload["current_repair_focus_rows"] == 1
+    assert payload["current_repair_focus_icaos"] == ["LTFM"]
     assert summary["upstream_money_lane_current_repair_focus_details"] == [
         {
             "icao": "LTFM",
@@ -116,8 +121,12 @@ def test_soft_support_explains_zero_lane_from_upstream_money_lane_blockers(tmp_p
     ]
     assert summary["upstream_money_lane_current_live_repair_focus_rows"] == 1
     assert summary["upstream_money_lane_current_live_repair_focus_icaos"] == ["LTFM"]
+    assert summary["current_live_repair_focus_rows"] == 1
+    assert summary["current_live_repair_focus_icaos"] == ["LTFM"]
     assert payload["upstream_money_lane_current_live_repair_focus_rows"] == 1
     assert payload["upstream_money_lane_current_live_repair_focus_icaos"] == ["LTFM"]
+    assert payload["current_live_repair_focus_rows"] == 1
+    assert payload["current_live_repair_focus_icaos"] == ["LTFM"]
     assert summary["upstream_money_lane_current_live_repair_focus_details"] == [
         {
             "icao": "LTFM",
@@ -129,8 +138,12 @@ def test_soft_support_explains_zero_lane_from_upstream_money_lane_blockers(tmp_p
     ]
     assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 2
     assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == ["KLGA", "SBGR"]
+    assert summary["post_window_repair_focus_rows"] == 2
+    assert summary["post_window_repair_focus_icaos"] == ["KLGA", "SBGR"]
     assert payload["upstream_money_lane_post_window_repair_focus_rows"] == 2
     assert payload["upstream_money_lane_post_window_repair_focus_icaos"] == ["KLGA", "SBGR"]
+    assert payload["post_window_repair_focus_rows"] == 2
+    assert payload["post_window_repair_focus_icaos"] == ["KLGA", "SBGR"]
     assert summary["upstream_money_lane_post_window_repair_focus_details"] == [
         {
             "icao": "KLGA",
