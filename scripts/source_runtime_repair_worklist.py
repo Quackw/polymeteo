@@ -98,6 +98,13 @@ def split_flags(value: Any) -> set[str]:
     return {item for item in str(value or "").replace(";", "|").split("|") if item}
 
 
+def merged_flags(*values: Any) -> set[str]:
+    out: set[str] = set()
+    for value in values:
+        out |= split_flags(value)
+    return out
+
+
 def is_hard_gate(value: Any) -> bool:
     return str(value or "") == "source_repair_required"
 
@@ -259,7 +266,14 @@ def repair_lane(
     preferred = choose_normalized_source(source_response, source_resolution)
     has_runtime_response = bool(source_response)
     preferred_issues = (preferred or {}).get("issues") if preferred is not None else None
-    issues = split_flags(preferred_issues if preferred_issues not in (None, "") else (source_response or {}).get("issues") if preferred is None else (city_passport or {}).get("source_issues"))
+    issues = merged_flags(
+        preferred_issues if preferred_issues not in (None, "") else (source_response or {}).get("issues") if preferred is None else (city_passport or {}).get("source_issues"),
+        (source_reliability or {}).get("source_issues"),
+    )
+    flags = merged_flags(
+        (source_response or {}).get("source_flags"),
+        (source_reliability or {}).get("source_flags"),
+    )
     preferred_status = (preferred or {}).get("status") if preferred is not None else None
     status = str(preferred_status if preferred_status not in (None, "") else (source_response or {}).get("status") if preferred is None else "")
     source_grade = effective_runtime_grade(source_response, city_passport, source_resolution)
@@ -271,6 +285,19 @@ def repair_lane(
     if status == "critical" or "city_qc_stale_over_90m" in issues:
         return "integrity_critical_repair"
     if obs_age is not None and obs_age >= 45:
+        return "stale_actual_repair"
+    if (
+        reliability_root_cause == "stale_observation"
+        or (
+            "stale_metar" in flags
+            and (
+                "obs_signal_stale_over_25m" in issues
+                or "obs_signal_stale_over_45m" in issues
+                or "shadow_source_repair_obs_signal_stale_over_45m" in issues
+                or "weak_source_grade_D_live_block" in issues
+            )
+        )
+    ):
         return "stale_actual_repair"
     if "weak_source_grade_D_obs_support_advisory" in issues and "weak_source_grade_D_live_block" not in issues:
         return "advisory_conflict_validation"
@@ -395,7 +422,7 @@ def effective_repair_checks(lane: str, source_reliability: Mapping[str, Any] | N
     preferred = preferred_runtime_repair_step(source_reliability)
     flow_block_type = str((source_reliability or {}).get("current_flow_block_type") or "")
     if preferred and preferred not in checks and (
-        lane in {"weak_runtime_source_repair", "advisory_conflict_validation", "source_c_evidence_upgrade"}
+        lane in {"stale_actual_repair", "weak_runtime_source_repair", "advisory_conflict_validation", "source_c_evidence_upgrade"}
         or (
             lane == "monitor_ok"
             and flow_block_type in {"source_context_replay", "regime_replay_with_timing_context", "closeout_replay", "bootstrap_or_watch"}
@@ -426,7 +453,14 @@ def build_row(
     )
     checks = effective_repair_checks(lane, source_reliability)
     preferred_brain_next_action = preferred_runtime_repair_step(source_reliability)
-    issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
+    issues = merged_flags(
+        (source_response or {}).get("issues") or (city_passport or {}).get("source_issues"),
+        (source_reliability or {}).get("source_issues"),
+    )
+    source_flags = merged_flags(
+        (source_response or {}).get("source_flags"),
+        (source_reliability or {}).get("source_flags"),
+    )
     effective_grade = effective_runtime_grade(source_response, city_passport, source_resolution)
     conflict_class = normalized_conflict_class(source_response, source_resolution)
     gate = normalized_gate(source_response, source_resolution)
@@ -457,7 +491,7 @@ def build_row(
         "fastest_obs_age_min": (source_response or {}).get("fastest_obs_age_min") or (city_passport or {}).get("fastest_obs_age_min"),
         "city_qc_age_min": (source_response or {}).get("city_qc_age_min"),
         "hard_source_live_blocked": icao in hard_set,
-        "source_flags": sorted(split_flags((source_response or {}).get("source_flags"))),
+        "source_flags": sorted(source_flags),
         "issues": sorted(issues),
         "repair_checks": checks,
         "exit_criteria": exit_criteria(lane),
@@ -539,8 +573,9 @@ def build_payload(
         conflict_class = normalized_conflict_class(source_response.get(icao), source_resolution.get(icao))
         if gate == "source_repair_required" or conflict_class == "hard_source_conflict":
             active_source_repair_icaos.add(icao)
+    requested_watch_icaos = WATCH_ICAOS if watch_icaos is None else set(watch_icaos)
     requested_icaos = sorted(
-        set(watch_icaos or WATCH_ICAOS)
+        set(requested_watch_icaos)
         | set(brain_source_blocks)
         | set(brain_gap_source_blocks)
         | active_source_repair_icaos
@@ -567,7 +602,13 @@ def build_payload(
             hard_set,
             source_resolution.get(icao),
             brain_source_blocks.get(icao) or brain_gap_source_blocks.get(icao),
-            source_reliability.get(icao),
+            source_reliability.get(icao)
+            if (
+                source_response.get(icao) is not None
+                or source_resolution.get(icao) is not None
+                or (brain_source_blocks.get(icao) or brain_gap_source_blocks.get(icao)) is not None
+            )
+            else None,
         )
         for icao in icaos
     ]
