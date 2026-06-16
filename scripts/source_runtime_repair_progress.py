@@ -180,7 +180,6 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
             "runtime_not_fresh_enough" not in blockers
             and (
                 (root_cause == "stale_observation" and not source_preference_advisory)
-                or ("stale_metar" in flags and not source_preference_advisory)
                 or "obs_signal_stale_over_25m" in issues
                 or "obs_signal_stale_over_45m" in issues
                 or "shadow_source_repair_obs_signal_stale_over_45m" in issues
@@ -202,7 +201,6 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
             "runtime_not_fresh_enough" not in blockers
             and (
                 (root_cause == "stale_observation" and not source_preference_advisory)
-                or ("stale_metar" in flags and not source_preference_advisory)
                 or "obs_signal_stale_over_25m" in issues
                 or "obs_signal_stale_over_45m" in issues
                 or "shadow_source_repair_obs_signal_stale_over_45m" in issues

@@ -152,7 +152,6 @@ def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | N
                 "runtime_not_fresh_enough" in sample_blockers
                 or "obs_signal_stale_over_25m" in issues
                 or "obs_signal_stale_over_45m" in issues
-                or "stale_metar" in flags
             )
         ):
             return (

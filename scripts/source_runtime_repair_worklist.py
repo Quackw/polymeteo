@@ -320,7 +320,6 @@ def repair_lane(
                 "obs_signal_stale_over_25m" in issues
                 or "obs_signal_stale_over_45m" in issues
                 or "shadow_source_repair_obs_signal_stale_over_45m" in issues
-                or "weak_source_grade_D_live_block" in issues
             )
         )
     ):

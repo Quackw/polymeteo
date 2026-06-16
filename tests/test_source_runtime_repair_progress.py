@@ -507,3 +507,42 @@ def test_progress_allows_fresh_observed_source_preference_advisory_sampling(tmp_
     assert row["sample_blockers"] == []
     assert row["consecutive_pass"] == 2
     assert row["repair_status"] == "collecting_clean_samples"
+
+
+def test_progress_keeps_fresh_taf_conflict_advisory_sampling_despite_stale_metar_flag(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "city": "Sao Paulo",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 9,
+                    "city_qc_age_min": 6,
+                    "hard_source_live_blocked": False,
+                    "issues": ["late_context_conflict_advisory", "preview_blocked", "taf_conflict_advisory", "weak_source_grade_D_obs_support_advisory"],
+                    "source_flags": ["consensus_sparse_support", "nearby_all_stale", "nowcast_conflict", "stale_metar", "taf_conflict"],
+                    "source_conflict_class": "advisory_taf_mapping_conflict",
+                    "weather_brain_root_cause": "taf_conflict",
+                    "next_action": "resolve TAF vs observed heating path before bucket judgment",
+                }
+            ]
+        },
+    )
+    write_json(state, {"by_icao": {"SBGR": {"repair_lane": "advisory_conflict_validation", "consecutive_pass": 0, "consecutive_fail": 1}}})
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["sample_blockers"] == []
+    assert row["consecutive_pass"] == 1
+    assert row["repair_status"] == "collecting_clean_samples"

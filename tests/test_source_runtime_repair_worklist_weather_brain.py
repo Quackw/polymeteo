@@ -377,6 +377,76 @@ def test_runtime_worklist_monitor_ok_still_carries_source_replay_next_action_whe
     assert row["next_action"] == "monitor_ok: restore or confirm missing TAF context before strong candidate promotion"
 
 
+def test_runtime_worklist_keeps_taf_missing_hard_conflict_in_weak_runtime_lane_when_obs_is_fresh(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "city": "Atlanta",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "effective_brain_grade": "D",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|stale_metar|taf_missing",
+                    "issues": "preview_blocked|source_conflict|weak_source_grade_D_live_block",
+                    "fastest_obs_age_min": 3,
+                    "city_qc_age_min": 8,
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "KATL", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "effective_brain_grade": "D",
+                    "conflict_class": "hard_source_conflict",
+                    "brain_gate_recommendation": "source_repair_required",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "root_cause": "taf_missing",
+                    "recommended_action": "restore or confirm missing TAF context before strong candidate promotion",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KATL"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "weak_runtime_source_repair"
+    assert row["next_action"] == "weak_runtime_source_repair: restore or confirm missing TAF context before strong candidate promotion"
+
+
 def test_runtime_worklist_registers_weather_brain_source_block(tmp_path: Path) -> None:
     brain = tmp_path / "brain.json"
     e = empty(tmp_path / "empty.json")
