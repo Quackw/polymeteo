@@ -361,6 +361,7 @@ def test_quality_repair_board_next_focus_prefers_runtime_source_frontier_over_ca
     tooling_readiness = tmp_path / "tooling_readiness.json"
     settlement = tmp_path / "settlement.json"
     consensus = tmp_path / "consensus.json"
+    source_quality_execution = tmp_path / "source_quality_execution.json"
     write_json(
         calibration,
         {
@@ -432,6 +433,25 @@ def test_quality_repair_board_next_focus_prefers_runtime_source_frontier_over_ca
     write_json(tooling_readiness, {"summary": {}})
     write_json(settlement, {"rows": []})
     write_json(consensus, {"summary": {}})
+    write_json(
+        source_quality_execution,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "city": "Atlanta",
+                    "repair_status": "still_blocked",
+                    "repair_lane": "weak_runtime_source_repair",
+                    "priority": "P1",
+                    "action": "repair_source_context_then_grade",
+                    "action_detail": "weak_runtime_source_repair: restore or confirm missing TAF context before strong candidate promotion",
+                    "runtime_source_grade": "D",
+                    "passport_source_grade": "B",
+                    "sample_blockers": ["runtime_grade_not_AB", "stale_or_weak_issue_still_present"],
+                }
+            ]
+        },
+    )
 
     payload = board.build_payload(
         calibration_json=calibration,
@@ -449,14 +469,17 @@ def test_quality_repair_board_next_focus_prefers_runtime_source_frontier_over_ca
         tooling_readiness_json=tooling_readiness,
         settlement_verification_json=settlement,
         consensus_shadow_json=consensus,
+        source_quality_execution_json=source_quality_execution,
         generated_at_utc="2026-06-16T09:00:00+00:00",
     )
 
     next_focus = payload["summary"]["next_focus"]
-    assert next_focus[0]["domain"] == "source_reliability_drilldown"
+    assert next_focus[0]["domain"] == "source_quality_execution"
     assert next_focus[0]["icao"] == "KATL"
     assert next_focus[0]["next_action"].startswith("weak_runtime_source_repair:")
     assert payload["summary"]["next_action"].startswith("weak_runtime_source_repair:")
+    assert payload["summary"]["source_quality_execution_rows"] == 1
+    assert payload["summary"]["source_quality_execution_icaos"] == ["KATL"]
 
 
 def test_quality_repair_board_downgrades_timing_wait_hard_source_gap(tmp_path: Path) -> None:

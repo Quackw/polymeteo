@@ -24,6 +24,7 @@ def build(
     core_error_rows: list[dict] | None = None,
     bucket_probability_rows: list[dict] | None = None,
     tooling_readiness_summary: dict | None = None,
+    source_quality_execution_rows: list[dict] | None = None,
 ) -> dict:
     calibration = tmp_path / "calibration.json"
     gap = tmp_path / "gap.json"
@@ -40,6 +41,7 @@ def build(
     tooling_readiness = tmp_path / "tooling_readiness.json"
     settlement = tmp_path / "settlement.json"
     consensus = tmp_path / "consensus.json"
+    source_quality_execution = tmp_path / "source_quality_execution.json"
     write_json(
         calibration,
         {
@@ -176,6 +178,7 @@ def build(
             "rows": [],
         },
     )
+    write_json(source_quality_execution, {"rows": source_quality_execution_rows or []})
     return board.build_payload(
         calibration_json=calibration,
         gap_repair_json=gap,
@@ -192,5 +195,6 @@ def build(
         tooling_readiness_json=tooling_readiness,
         settlement_verification_json=settlement,
         consensus_shadow_json=consensus,
+        source_quality_execution_json=source_quality_execution,
         generated_at_utc="2026-06-08T09:00:00+00:00",
     )

@@ -71,10 +71,53 @@ BUCKET_PROBABILITY_CORE_JSON = ANALYSIS_DIR / "bucket_probability_core_board.jso
 TOOLING_READINESS_JSON = ANALYSIS_DIR / "polymeteo_2_0_tooling_readiness.json"
 SETTLEMENT_VERIFICATION_JSON = ANALYSIS_DIR / "weather_brain_settlement_city_verification_board.json"
 CONSENSUS_SHADOW_JSON = ANALYSIS_DIR / "weather_brain_consensus_vs_primary_shadow_board.json"
+SOURCE_QUALITY_EXECUTION_JSON = ANALYSIS_DIR / "source_quality_execution_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.csv"
+
+
+def source_quality_execution_priority(row: Mapping[str, Any]) -> str:
+    explicit = str(row.get("priority") or "").strip().upper()
+    if explicit in {"P0", "P1", "P2"}:
+        return explicit
+    action = str(row.get("action") or "")
+    status = str(row.get("repair_status") or "")
+    if action == "clear_to_watch_review":
+        return "P2"
+    if status == "still_blocked":
+        return "P1"
+    return "P2"
+
+
+def build_source_quality_execution_actions(
+    source_quality_execution_payload: Mapping[str, Any],
+    out: list[dict[str, Any]],
+) -> None:
+    for row in rows(source_quality_execution_payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        add_action(
+            out,
+            priority=source_quality_execution_priority(row),
+            domain="source_quality_execution",
+            icao=icao,
+            issue=(
+                f"action={row.get('action')};status={row.get('repair_status')};"
+                f"lane={row.get('repair_lane')}"
+            ),
+            action=str(row.get("action_detail") or row.get("next_action") or row.get("action") or ""),
+            evidence=(
+                f"runtime_grade={row.get('runtime_source_grade')}; "
+                f"passport_grade={row.get('passport_source_grade')}; "
+                f"blockers={row.get('sample_blockers') or []}; "
+                f"flags={row.get('source_flags')}; "
+                f"issues={row.get('issues')}"
+            ),
+            safety="execution queue only; read-only runtime/source repair guidance; no forecast/gate/live/risk/trading change",
+        )
 
 
 def build_current_probability_context_actions(
@@ -511,6 +554,7 @@ def dedupe_actions(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
         out.append(dict(action))
     priority_order = {"P0": 0, "P1": 1, "P2": 2}
     domain_order = {
+        "source_quality_execution": 0,
         "brain_gap_repair": 0,
         "current_probability_context": 1,
         "source_reliability_drilldown": 2,
@@ -541,6 +585,7 @@ def operator_focus_sort_key(row: Mapping[str, Any]) -> tuple[int, int, int, str,
     next_action = str(row.get("next_action") or row.get("recommended_action") or "")
     source_runtime_focus = any(
         (
+            domain == "source_quality_execution",
             row.get("source_drilldown_hard_context"),
             row.get("source_drilldown_review_ready"),
             row.get("source_drilldown_timing_wait"),
@@ -557,21 +602,29 @@ def operator_focus_sort_key(row: Mapping[str, Any]) -> tuple[int, int, int, str,
             or "source_drilldown_" in issue
         )
     )
-    if source_runtime_focus and domain in {"source_reliability_drilldown", "brain_gap_repair", "source_reliability"}:
+    if source_runtime_focus and domain in {
+        "source_quality_execution",
+        "source_reliability_drilldown",
+        "brain_gap_repair",
+        "source_reliability",
+    }:
         focus_rank = 0
     elif current_probability_source_focus:
         focus_rank = 1
     elif domain == "current_probability_context" and row.get("current_live_repair_focus"):
         focus_rank = 2
-    elif domain == "probability_overconfidence":
+    elif domain == "current_probability_context":
         focus_rank = 3
-    elif domain == "forecast_calibration":
+    elif domain == "probability_overconfidence":
         focus_rank = 4
-    elif domain == "calibration_hardening":
+    elif domain == "forecast_calibration":
         focus_rank = 5
-    else:
+    elif domain == "calibration_hardening":
         focus_rank = 6
+    else:
+        focus_rank = 7
     domain_order = {
+        "source_quality_execution": 0,
         "source_reliability_drilldown": 0,
         "brain_gap_repair": 1,
         "source_reliability": 2,
@@ -613,6 +666,7 @@ def build_payload(
     tooling_readiness_json: Path = TOOLING_READINESS_JSON,
     settlement_verification_json: Path = SETTLEMENT_VERIFICATION_JSON,
     consensus_shadow_json: Path = CONSENSUS_SHADOW_JSON,
+    source_quality_execution_json: Path = SOURCE_QUALITY_EXECUTION_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     calibration_payload = read_json(calibration_json)
@@ -630,7 +684,9 @@ def build_payload(
     tooling_readiness_payload = read_json(tooling_readiness_json)
     settlement_payload = read_json(settlement_verification_json)
     consensus_payload = read_json(consensus_shadow_json)
+    source_quality_execution_payload = read_json(source_quality_execution_json)
     actions: list[dict[str, Any]] = []
+    build_source_quality_execution_actions(source_quality_execution_payload, actions)
     build_source_actions(calibration_payload, actions)
     build_calibration_actions(calibration_payload, actions)
     build_gap_actions(gap_payload, actions)
@@ -761,6 +817,14 @@ def build_payload(
             ),
             "shadow_cap_rows": len(rows(calibration_hardening_payload)),
             "consensus_shadow_verdict": summary(consensus_payload).get("verdict"),
+            "source_quality_execution_rows": len(rows(source_quality_execution_payload)),
+            "source_quality_execution_icaos": sorted(
+                {
+                    str(row.get("icao") or "")
+                    for row in rows(source_quality_execution_payload)
+                    if row.get("icao")
+                }
+            ),
             "next_action": (
                 str(operator_focus[0].get("next_action") or operator_focus[0].get("recommended_action"))
                 if operator_focus
@@ -785,6 +849,7 @@ def build_payload(
             "tooling_readiness_json": str(tooling_readiness_json),
             "settlement_verification_json": str(settlement_verification_json),
             "consensus_shadow_json": str(consensus_shadow_json),
+            "source_quality_execution_json": str(source_quality_execution_json),
         },
     }
 
