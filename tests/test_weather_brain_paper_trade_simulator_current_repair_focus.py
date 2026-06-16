@@ -293,6 +293,97 @@ def test_summary_surfaces_source_context_replay_for_core_market_when_runtime_blo
     ]
 
 
+def test_summary_keeps_bucket_alignment_current_focus_when_reason_group_is_not_selected_but_bucket_repair_is_explicit(
+    tmp_path: Path,
+) -> None:
+    summary = summarize_paper_rows(
+        [
+            {
+                "icao": "KSEA",
+                "city": "Seattle / Sea-Tac",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "weather_brain_gate": "strategy_contradicts_weather_brain",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "clean_source",
+                "diagnostic_blocker_class": "bucket_alignment",
+                "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                "diagnostic_blocker_subclass": "bucket_alignment:cancelled",
+                "paper_timing_label": "entry_window",
+                "price_context_diagnostic_class": "candidate_bucket_mismatch",
+                "price_context_repair_class": "candidate_bucket_mismatch_current",
+                "timing_allowed_failure_class": "candidate_bucket_mismatch",
+                "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+            }
+        ],
+        strict_supported_permission=sim.STRICT_SUPPORTED_PERMISSION,
+        soft_supported_permission=sim.SOFT_SUPPORTED_PERMISSION,
+        trial_supported_permission=sim.TRIAL_SUPPORTED_PERMISSION,
+        tradable_paper_permissions=sim.TRADABLE_PAPER_PERMISSIONS,
+        simulated_paper_permissions=sim.SIMULATED_PAPER_PERMISSIONS,
+        money_lane_strategies=sim.MONEY_LANE_STRATEGIES,
+    )
+
+    assert summary["paper_money_lane_current_repair_focus_rows"] == 1
+    assert summary["paper_money_lane_current_live_repair_focus_rows"] == 1
+    assert summary["paper_money_lane_current_repair_focus_details"] == [
+        {
+            "icao": "KSEA",
+            "local_date": "2026-06-16",
+            "diagnostic_blocker_class": "bucket_alignment",
+            "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+            "paper_timing_label": "entry_window",
+            "current_repair_focus_class": "candidate_bucket_mismatch_current",
+        }
+    ]
+
+
+def test_summary_keeps_quote_gap_current_focus_when_reason_group_is_not_selected_but_quote_gap_is_explicit(
+    tmp_path: Path,
+) -> None:
+    summary = summarize_paper_rows(
+        [
+            {
+                "icao": "KSFO",
+                "city": "San Francisco",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "weather_brain_gate": "strategy_contradicts_weather_brain",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "clean_source",
+                "diagnostic_blocker_class": "bucket_alignment",
+                "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                "diagnostic_blocker_subclass": "bucket_alignment:cancelled",
+                "paper_timing_label": "entry_window",
+                "price_context_diagnostic_class": "strategy_above_candidate_quote_missing",
+                "price_context_repair_class": "strategy_above_candidate_quote_missing_current",
+                "price_context_market_status": "candidate_not_quoted",
+            }
+        ],
+        strict_supported_permission=sim.STRICT_SUPPORTED_PERMISSION,
+        soft_supported_permission=sim.SOFT_SUPPORTED_PERMISSION,
+        trial_supported_permission=sim.TRIAL_SUPPORTED_PERMISSION,
+        tradable_paper_permissions=sim.TRADABLE_PAPER_PERMISSIONS,
+        simulated_paper_permissions=sim.SIMULATED_PAPER_PERMISSIONS,
+        money_lane_strategies=sim.MONEY_LANE_STRATEGIES,
+    )
+
+    assert summary["paper_money_lane_current_repair_focus_rows"] == 1
+    assert summary["paper_money_lane_current_live_repair_focus_rows"] == 1
+    assert summary["paper_money_lane_current_repair_focus_details"] == [
+        {
+            "icao": "KSFO",
+            "local_date": "2026-06-16",
+            "diagnostic_blocker_class": "bucket_alignment",
+            "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+            "paper_timing_label": "entry_window",
+            "current_repair_focus_class": "strategy_above_candidate_quote_missing_current",
+        }
+    ]
+
+
 def test_summary_refines_source_context_replay_to_source_preference_review_ready(
     tmp_path: Path,
 ) -> None:

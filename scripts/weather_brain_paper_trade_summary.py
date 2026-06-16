@@ -45,10 +45,12 @@ def _is_source_repair_shadow(row: Mapping[str, Any]) -> bool:
 
 def _is_non_actionable_preflip_not_selected_focus(row: Mapping[str, Any]) -> bool:
     reason_group = str(row.get("diagnostic_blocker_reason_group") or "").strip()
+    price_context_diagnostic_class = str(row.get("price_context_diagnostic_class") or "").strip()
     preflip_bucket_link_status = str(row.get("preflip_bucket_link_status") or "").strip()
     price_context_repair_class = str(row.get("price_context_repair_class") or "").strip()
     effective_flow_blocker_class = str(row.get("effective_flow_blocker_class") or "").strip()
     timing_allowed_failure_class = str(row.get("timing_allowed_failure_class") or "").strip()
+    timing_allowed_core_repair_class = str(row.get("timing_allowed_core_repair_class") or "").strip()
     if price_context_repair_class == "strategy_not_selected_by_preflip_alignment":
         return True
     if effective_flow_blocker_class == "non_actionable_preflip_not_selected":
@@ -56,6 +58,17 @@ def _is_non_actionable_preflip_not_selected_focus(row: Mapping[str, Any]) -> boo
     if timing_allowed_failure_class == "strategy_not_selected_by_preflip_alignment":
         return True
     if reason_group == "no_strategy_bucket_alignment_and_core_market_not_confirming":
+        if price_context_repair_class in {
+            "candidate_bucket_mismatch_current",
+            "strategy_above_candidate_quote_missing_current",
+        }:
+            return False
+        if price_context_diagnostic_class == "strategy_above_candidate_quote_missing":
+            return False
+        if timing_allowed_failure_class == "candidate_bucket_mismatch":
+            return False
+        if timing_allowed_core_repair_class == "repair_bucket_alignment_before_core_confirmation":
+            return False
         return True
     return (
         reason_group

@@ -1179,3 +1179,124 @@ def test_soft_support_next_action_deduplicates_live_focus_from_post_window_queue
     assert "CYYZ, SAEZ" in summary["next_action"]
     assert "queued: KATL, KBKF" in summary["next_action"]
     assert "queued: CYYZ" not in summary["next_action"]
+
+
+def test_soft_support_prefers_current_live_repair_frontier_over_generic_post_window_queue(tmp_path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        paper_summary={
+            "paper_money_lane_rows": 2,
+            "paper_money_lane_blocked_rows": 2,
+            "paper_money_lane_actionable_blocked_rows": 2,
+            "paper_money_lane_current_actionable_blocked_rows": 2,
+            "paper_money_lane_current_repair_focus_rows": 2,
+            "paper_money_lane_current_repair_focus_icaos": ["KSEA", "KSFO"],
+            "paper_money_lane_current_repair_focus_details": [
+                {
+                    "icao": "KSEA",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "price_context",
+                    "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                    "paper_timing_label": "entry_window",
+                    "current_repair_focus_class": "candidate_bucket_mismatch_current",
+                },
+                {
+                    "icao": "KSFO",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "price_context",
+                    "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                    "paper_timing_label": "entry_window",
+                    "current_repair_focus_class": "strategy_above_candidate_quote_missing_current",
+                },
+            ],
+            "paper_money_lane_current_live_repair_focus_rows": 2,
+            "paper_money_lane_current_live_repair_focus_icaos": ["KSEA", "KSFO"],
+            "paper_money_lane_current_live_repair_focus_details": [
+                {
+                    "icao": "KSEA",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "price_context",
+                    "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                    "paper_timing_label": "entry_window",
+                    "current_repair_focus_class": "candidate_bucket_mismatch_current",
+                },
+                {
+                    "icao": "KSFO",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "price_context",
+                    "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                    "paper_timing_label": "entry_window",
+                    "current_repair_focus_class": "strategy_above_candidate_quote_missing_current",
+                },
+            ],
+            "paper_money_lane_post_window_repair_focus_rows": 3,
+            "paper_money_lane_post_window_repair_focus_icaos": ["HKO", "KAUS", "KBKF"],
+            "paper_money_lane_post_window_repair_focus_details": [
+                {
+                    "icao": "HKO",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "timing",
+                    "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                    "paper_timing_label": "watch_only",
+                    "post_window_repair_class": "source_runtime_repair_after_window",
+                },
+                {
+                    "icao": "KAUS",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "timing",
+                    "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                    "paper_timing_label": "watch_only",
+                    "post_window_repair_class": "source_runtime_repair_after_window",
+                },
+                {
+                    "icao": "KBKF",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "timing",
+                    "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                    "paper_timing_label": "watch_only",
+                    "post_window_repair_class": "source_policy_shadow_wait_after_window",
+                },
+            ],
+            "paper_money_lane_source_shadowed_quality_focus_rows": 0,
+            "paper_money_lane_source_shadowed_quality_focus_icaos": [],
+            "paper_money_lane_source_shadowed_quality_focus_details": [],
+            "paper_money_lane_zero_reason": None,
+            "by_money_lane_actionable_blocker_class": {"price_context": 2},
+            "by_money_lane_actionable_reason_group": {
+                "no_strategy_bucket_alignment_and_core_market_not_confirming": 2,
+            },
+            "by_money_lane_actionable_timing": {"entry_window": 2},
+            "by_money_lane_current_actionable_blocker_class": {"price_context": 2},
+            "by_money_lane_current_actionable_reason_group": {
+                "no_strategy_bucket_alignment_and_core_market_not_confirming": 2,
+            },
+            "by_money_lane_current_actionable_timing": {"entry_window": 2},
+            "by_money_lane_current_repair_focus_blocker_class": {"price_context": 2},
+            "by_money_lane_current_repair_focus_reason_group": {
+                "no_strategy_bucket_alignment_and_core_market_not_confirming": 2,
+            },
+            "by_money_lane_current_repair_focus_timing": {"entry_window": 2},
+            "by_money_lane_current_live_repair_focus_blocker_class": {"price_context": 2},
+            "by_money_lane_current_live_repair_focus_reason_group": {
+                "no_strategy_bucket_alignment_and_core_market_not_confirming": 2,
+            },
+            "by_money_lane_current_live_repair_focus_timing": {"entry_window": 2},
+            "by_money_lane_post_window_repair_focus_class": {
+                "source_runtime_repair_after_window": 2,
+                "source_policy_shadow_wait_after_window": 1,
+            },
+            "by_money_lane_post_window_repair_focus_reason_group": {
+                "timing_watch_only:cancelled": 3,
+            },
+            "by_money_lane_post_window_repair_focus_timing": {"watch_only": 3},
+        },
+    )
+
+    summary = payload["summary"]
+    assert (
+        summary["next_action"]
+        == "keep watch-only cancelled rows out of soft support; focus active non-timing repairs on 2 live row(s): "
+        "KSEA, KSFO (KSEA candidate_bucket_mismatch_current; KSFO strategy_above_candidate_quote_missing_current); "
+        "keep the remaining post-timing repair subset queued: HKO, KAUS, KBKF"
+    )
