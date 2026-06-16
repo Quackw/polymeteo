@@ -204,6 +204,20 @@ def repair_focus_details(
     return out
 
 
+def _is_non_actionable_preflip_not_selected_focus(row: Mapping[str, Any]) -> bool:
+    return any(
+        [
+            str(row.get("price_context_repair_class") or "").strip() == "strategy_not_selected_by_preflip_alignment",
+            str(row.get("effective_flow_blocker_class") or "").strip() == "non_actionable_preflip_not_selected",
+            str(row.get("timing_allowed_failure_class") or "").strip() == "strategy_not_selected_by_preflip_alignment",
+        ]
+    )
+
+
+def _is_historical_repair_snapshot_cleared(row: Mapping[str, Any]) -> bool:
+    return bool(row.get("historical_repair_snapshot_cleared"))
+
+
 def explicit_money_lane_focus_from_rows(
     paper_rows: list[Mapping[str, Any]],
     *,
@@ -248,6 +262,10 @@ def explicit_money_lane_focus_from_rows(
         for row in blocked_money_lane_rows
         if row.get("post_timing_repair_candidate") is True
         and str(row.get("paper_timing_label") or "").strip() not in LIVE_REPAIR_TIMING_LABELS
+        and str(row.get("strategy_decision") or "").strip()
+        not in NON_ACTIONABLE_REPAIR_FOCUS_DECISIONS
+        and not _is_non_actionable_preflip_not_selected_focus(row)
+        and not _is_historical_repair_snapshot_cleared(row)
         and str(row.get("post_timing_primary_blocker_class") or "").strip()
         not in {
             "",

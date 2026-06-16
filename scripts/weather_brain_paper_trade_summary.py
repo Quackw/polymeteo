@@ -437,6 +437,9 @@ def _explicit_post_window_focus_rows(rows: list[Mapping[str, Any]]) -> list[Mapp
         for row in rows
         if row.get("post_timing_repair_candidate") is True
         and str(row.get("paper_timing_label") or "").strip() not in LIVE_REPAIR_TIMING_LABELS
+        and not _is_non_actionable_repair_focus_decision(row)
+        and not _is_non_actionable_preflip_not_selected_focus(row)
+        and not _is_historical_repair_snapshot_cleared(row)
         and str(row.get("post_timing_primary_blocker_class") or "").strip()
         not in {
             "",

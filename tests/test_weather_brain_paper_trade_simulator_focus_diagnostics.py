@@ -707,6 +707,40 @@ def test_summary_falls_back_to_explicit_candidate_quote_missing_price_focus(
     ]
 
 
+def test_summary_excludes_explicit_post_window_lesson_only_rows(
+    tmp_path: Path,
+) -> None:
+    summary = summarize_paper_rows(
+        [
+            {
+                "icao": "RKSI",
+                "city": "Seoul",
+                "local_date": "2026-06-17",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "candidate_bucket_mismatch_late_or_historical",
+                "strategy_decision": "lesson_only",
+                "promotion_target": "none",
+            }
+        ],
+        strict_supported_permission=sim.STRICT_SUPPORTED_PERMISSION,
+        soft_supported_permission=sim.SOFT_SUPPORTED_PERMISSION,
+        trial_supported_permission=sim.TRIAL_SUPPORTED_PERMISSION,
+        tradable_paper_permissions=sim.TRADABLE_PAPER_PERMISSIONS,
+        simulated_paper_permissions=sim.SIMULATED_PAPER_PERMISSIONS,
+        money_lane_strategies=sim.MONEY_LANE_STRATEGIES,
+    )
+
+    assert summary["paper_money_lane_post_window_repair_focus_rows"] == 0
+    assert summary["paper_money_lane_post_window_repair_focus_icaos"] == []
+    assert summary["paper_money_lane_post_window_repair_focus_details"] == []
+    assert summary["by_money_lane_post_window_repair_focus_class"] == {}
+
+
 def test_summary_falls_back_to_explicit_intraday_pending_bucket_focus(
     tmp_path: Path,
 ) -> None:

@@ -1014,6 +1014,59 @@ def test_soft_support_current_focus_uses_explicit_row_flags_over_stale_summary_s
     }
 
 
+def test_soft_support_excludes_explicit_post_window_lesson_only_rows(
+    tmp_path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            {
+                "icao": "RKSI",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "local_date": "2026-06-17",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "candidate_bucket_mismatch_late_or_historical",
+                "strategy_decision": "lesson_only",
+                "promotion_target": "none",
+            }
+        ],
+        paper_summary={
+            "paper_money_lane_rows": 1,
+            "paper_money_lane_blocked_rows": 1,
+            "paper_money_lane_actionable_blocked_rows": 1,
+            "paper_money_lane_current_actionable_blocked_rows": 1,
+            "paper_money_lane_current_repair_focus_rows": 0,
+            "paper_money_lane_current_repair_focus_icaos": [],
+            "paper_money_lane_current_repair_focus_details": [],
+            "paper_money_lane_current_live_repair_focus_rows": 0,
+            "paper_money_lane_current_live_repair_focus_icaos": [],
+            "paper_money_lane_current_live_repair_focus_details": [],
+            "paper_money_lane_post_window_repair_focus_rows": 0,
+            "paper_money_lane_post_window_repair_focus_icaos": [],
+            "paper_money_lane_post_window_repair_focus_details": [],
+            "by_money_lane_current_repair_focus_blocker_class": {},
+            "by_money_lane_current_repair_focus_reason_group": {},
+            "by_money_lane_current_repair_focus_timing": {},
+            "by_money_lane_current_live_repair_focus_blocker_class": {},
+            "by_money_lane_current_live_repair_focus_reason_group": {},
+            "by_money_lane_current_live_repair_focus_timing": {},
+            "by_money_lane_post_window_repair_focus_class": {},
+            "by_money_lane_post_window_repair_focus_reason_group": {},
+            "by_money_lane_post_window_repair_focus_timing": {},
+        },
+    )
+
+    summary = payload["summary"]
+    assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 0
+    assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == []
+    assert summary["upstream_money_lane_post_window_repair_focus_details"] == []
+    assert summary["upstream_money_lane_post_window_repair_focus_class_counts"] == {}
+
+
 def test_soft_support_excludes_watch_only_current_focus_even_with_explicit_row_flags(
     tmp_path,
 ) -> None:
