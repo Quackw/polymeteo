@@ -666,6 +666,7 @@ def compact_operator_focus(
     source_runtime_tail_payload: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     source_quality_covered_icaos: set[str] = set()
+    source_review_handoff_icaos: set[str] = set()
     tail_by_icao = {
         str(row.get("icao") or "").strip().upper(): row
         for row in rows_fn(source_runtime_tail_payload)
@@ -681,6 +682,17 @@ def compact_operator_focus(
         action = dict(row)
         icao = str(action.get("icao") or "").strip().upper()
         domain = str(action.get("domain") or "")
+        handoff_text = " ".join(
+            str(action.get(field) or "").lower()
+            for field in ("action", "recommended_action", "next_action")
+        )
+        review_handoff = (
+            domain == "source_reliability_drilldown"
+            and action.get("source_drilldown_review_ready")
+            and "normal watch/shadow review" in handoff_text
+        )
+        if review_handoff and icao:
+            source_review_handoff_icaos.add(icao)
         tail_row = tail_by_icao.get(icao, {})
         issue = str(action.get("issue") or "")
         monitor_clear_handoff = (
@@ -701,10 +713,27 @@ def compact_operator_focus(
             icao
             and domain in duplicate_source_domains
             and (
+                icao in source_review_handoff_icaos
+                or review_handoff
+                or (
+                    domain == "source_reliability_drilldown"
+                    and action.get("source_drilldown_review_ready")
+                    and "normal watch/shadow review" in handoff_text
+                )
+                or (
+                    domain == "brain_gap_repair"
+                    and icao in source_review_handoff_icaos
+                )
+                or (
+                    domain == "source_reliability"
+                    and icao in source_review_handoff_icaos
+                )
+                or (
                 monitor_clear_handoff
                 or (
                     str(tail_row.get("root_cause") or "") == "monitor"
                     and not str(tail_row.get("repair_lane") or "").strip()
+                )
                 )
             )
         ):
