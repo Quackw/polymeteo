@@ -255,6 +255,24 @@ def weather_brain_gap_source_block_rows(payload: Mapping[str, Any]) -> dict[str,
     return out
 
 
+def fresh_observed_source_preference_advisory(
+    *,
+    reliability_root_cause: str,
+    conflict_class: str,
+    obs_age: float | None,
+    issues: set[str],
+) -> bool:
+    return (
+        reliability_root_cause == "observed_source_preference_conflict"
+        and conflict_class in ADVISORY_CONFLICT_CLASSES
+        and obs_age is not None
+        and obs_age < 20.0
+        and "obs_signal_stale_over_25m" not in issues
+        and "obs_signal_stale_over_45m" not in issues
+        and "shadow_source_repair_obs_signal_stale_over_45m" not in issues
+    )
+
+
 def repair_lane(
     source_response: Mapping[str, Any] | None,
     city_passport: Mapping[str, Any] | None,
@@ -282,13 +300,21 @@ def repair_lane(
     p0_runtime_grade = str((p0_row or {}).get("runtime_source_grade") or "").upper()
     obs_age = safe_float((source_response or {}).get("fastest_obs_age_min") or (city_passport or {}).get("fastest_obs_age_min"))
     reliability_root_cause = str((source_reliability or {}).get("root_cause") or "")
+    source_preference_advisory = fresh_observed_source_preference_advisory(
+        reliability_root_cause=reliability_root_cause,
+        conflict_class=conflict_class,
+        obs_age=obs_age,
+        issues=issues,
+    )
     if status == "critical" or "city_qc_stale_over_90m" in issues:
         return "integrity_critical_repair"
     if obs_age is not None and obs_age >= 45:
         return "stale_actual_repair"
     if (
-        reliability_root_cause == "stale_observation"
+        (reliability_root_cause == "stale_observation" and not source_preference_advisory)
         or (
+            not source_preference_advisory
+            and
             "stale_metar" in flags
             and (
                 "obs_signal_stale_over_25m" in issues

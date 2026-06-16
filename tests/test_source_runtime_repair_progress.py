@@ -468,3 +468,42 @@ def test_progress_blocks_advisory_sample_when_stale_metar_support_remains(tmp_pa
     assert "runtime_not_fresh_enough" in row["sample_blockers"]
     assert row["consecutive_pass"] == 0
     assert row["repair_status"] == "still_blocked"
+
+
+def test_progress_allows_fresh_observed_source_preference_advisory_sampling(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 7,
+                    "city_qc_age_min": 6,
+                    "hard_source_live_blocked": False,
+                    "issues": ["preview_blocked", "source_conflict", "weak_source_grade_D_live_block"],
+                    "source_flags": ["consensus_sparse_support", "metar_duplicate", "stale_metar", "wu_metar_divergence"],
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "weather_brain_root_cause": "observed_source_preference_conflict",
+                    "next_action": "review durable observed-source preference and keep Telegram suppressed until full strict gate is clean",
+                }
+            ]
+        },
+    )
+    write_json(state, {"by_icao": {"KBKF": {"repair_lane": "advisory_conflict_validation", "consecutive_pass": 1, "consecutive_fail": 0}}})
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["sample_blockers"] == []
+    assert row["consecutive_pass"] == 2
+    assert row["repair_status"] == "collecting_clean_samples"

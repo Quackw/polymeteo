@@ -228,6 +228,80 @@ def test_runtime_worklist_promotes_stale_observation_root_cause_into_stale_actua
     assert row["next_action"] == "stale_actual_repair: restore freshness or keep city suppressed"
 
 
+def test_runtime_worklist_keeps_fresh_observed_source_preference_conflict_in_advisory_lane(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|stale_metar|wu_metar_divergence",
+                    "issues": "preview_blocked|source_conflict|weak_source_grade_D_live_block",
+                    "fastest_obs_age_min": 7,
+                    "city_qc_age_min": 6,
+                }
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "source_preference_review_ready",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "root_cause": "observed_source_preference_conflict",
+                    "recommended_action": "review durable observed-source preference and keep Telegram suppressed until full strict gate is clean",
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "KBKF", "fastest_obs_age_min": 7}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KBKF"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert row["source_flags"] == ["consensus_sparse_support", "metar_duplicate", "stale_metar", "wu_metar_divergence"]
+    assert row["next_action"] == "advisory_conflict_validation: review durable observed-source preference and keep Telegram suppressed until full strict gate is clean"
+
+
 def test_runtime_worklist_monitor_ok_still_carries_source_replay_next_action_when_present(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"

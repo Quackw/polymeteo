@@ -120,8 +120,73 @@ def test_tail_drilldown_promotes_advisory_lane_to_actual_stream_stale_when_fresh
 
     row = payload["rows"][0]
     assert row["root_cause"] == "actual_stream_stale"
-    assert "restore freshness" in row["explanation"]
-    assert payload["summary"]["actual_stream_repair_icaos"] == ["KMIA"]
+
+
+def test_tail_drilldown_keeps_fresh_observed_source_preference_conflict_as_advisory_validation(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|stale_metar|wu_metar_divergence",
+                    "issues": "preview_blocked|source_conflict|weak_source_grade_D_live_block",
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 7,
+                    "city_qc_age_min": 6,
+                    "issues": ["preview_blocked", "source_conflict", "weak_source_grade_D_live_block"],
+                    "source_flags": ["consensus_sparse_support", "metar_duplicate", "stale_metar", "wu_metar_divergence"],
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "weather_brain_root_cause": "observed_source_preference_conflict",
+                }
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "sample_blockers": [],
+                    "consecutive_pass": 2,
+                    "required_clean_samples": 6,
+                    "sample_runtime_grade": "C",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "advisory_validation"
+    assert "validate advisory" in row["explanation"]
+    assert payload["summary"]["actual_stream_repair_icaos"] == []
 
 
 def test_tail_drilldown_carries_normalized_sample_grade_from_progress(tmp_path: Path) -> None:

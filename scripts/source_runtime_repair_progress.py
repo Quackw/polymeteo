@@ -129,6 +129,24 @@ def fresh_enough(row: Mapping[str, Any], issues: set[str] | None = None, lane: s
     return obs is not None and obs < 20.0 and (qc is None or qc < 45.0)
 
 
+def fresh_observed_source_preference_advisory(
+    *,
+    root_cause: str,
+    conflict_classification: str,
+    obs_age: float | None,
+    issues: set[str],
+) -> bool:
+    return (
+        root_cause == "observed_source_preference_conflict"
+        and conflict_classification == "candidate_for_advisory_downgrade"
+        and obs_age is not None
+        and obs_age < 20.0
+        and "obs_signal_stale_over_25m" not in issues
+        and "obs_signal_stale_over_45m" not in issues
+        and "shadow_source_repair_obs_signal_stale_over_45m" not in issues
+    )
+
+
 def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None = None) -> tuple[bool, list[str]]:
     lane = str(row.get("repair_lane") or "")
     icao = str(row.get("icao") or "").upper()
@@ -136,6 +154,13 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
     flags = flag_set(row)
     conflict_classification = str(row.get("source_conflict_class") or (conflict_map or {}).get(icao) or "")
     root_cause = str(row.get("weather_brain_root_cause") or "")
+    obs_age = safe_float(row.get("fastest_obs_age_min"))
+    source_preference_advisory = fresh_observed_source_preference_advisory(
+        root_cause=root_cause,
+        conflict_classification=conflict_classification,
+        obs_age=obs_age,
+        issues=issues,
+    )
     blockers: list[str] = []
     if not passport_ok(row):
         blockers.append("passport_or_settlement_not_clean")
@@ -154,8 +179,8 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
         if (
             "runtime_not_fresh_enough" not in blockers
             and (
-                root_cause == "stale_observation"
-                or "stale_metar" in flags
+                (root_cause == "stale_observation" and not source_preference_advisory)
+                or ("stale_metar" in flags and not source_preference_advisory)
                 or "obs_signal_stale_over_25m" in issues
                 or "obs_signal_stale_over_45m" in issues
                 or "shadow_source_repair_obs_signal_stale_over_45m" in issues
@@ -176,8 +201,8 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
         if (
             "runtime_not_fresh_enough" not in blockers
             and (
-                root_cause == "stale_observation"
-                or "stale_metar" in flags
+                (root_cause == "stale_observation" and not source_preference_advisory)
+                or ("stale_metar" in flags and not source_preference_advisory)
                 or "obs_signal_stale_over_25m" in issues
                 or "obs_signal_stale_over_45m" in issues
                 or "shadow_source_repair_obs_signal_stale_over_45m" in issues

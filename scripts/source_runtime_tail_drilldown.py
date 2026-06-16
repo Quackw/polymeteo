@@ -98,6 +98,15 @@ def merged_flags(*values: Any) -> set[str]:
     return out
 
 
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        return float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+
+
 def safe_int(value: Any, default: int = 0) -> int:
     try:
         return int(float(str(value)))
@@ -125,11 +134,26 @@ def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | N
             return "actual_stream_stale", "runtime actual stream is fresh enough by age, but METAR/duplicate quality flags keep grade weak"
         return "weak_runtime_source", "runtime source is still weak; require grade A/B before watch clearance"
     if lane == "advisory_conflict_validation":
+        weather_brain_root = str((worklist or {}).get("weather_brain_root_cause") or "")
+        obs_age = safe_float((worklist or {}).get("fastest_obs_age_min"))
+        advisory_conflict = str((worklist or {}).get("source_conflict_class") or "")
+        fresh_source_preference_advisory = (
+            weather_brain_root == "observed_source_preference_conflict"
+            and advisory_conflict == "candidate_for_advisory_downgrade"
+            and obs_age is not None
+            and obs_age < 20.0
+            and "obs_signal_stale_over_25m" not in issues
+            and "obs_signal_stale_over_45m" not in issues
+            and "runtime_not_fresh_enough" not in sample_blockers
+        )
         if (
-            "runtime_not_fresh_enough" in sample_blockers
-            or "obs_signal_stale_over_25m" in issues
-            or "obs_signal_stale_over_45m" in issues
-            or "stale_metar" in flags
+            not fresh_source_preference_advisory
+            and (
+                "runtime_not_fresh_enough" in sample_blockers
+                or "obs_signal_stale_over_25m" in issues
+                or "obs_signal_stale_over_45m" in issues
+                or "stale_metar" in flags
+            )
         ):
             return (
                 "actual_stream_stale",
