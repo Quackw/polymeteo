@@ -39,6 +39,19 @@ OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_runtime_tail_drilldown.md"
 OUTPUT_CSV = ANALYSIS_DIR / "source_runtime_tail_drilldown.csv"
 
+ROOT_CAUSE_PRIORITY = {
+    "hard_advisory_conflict": 0,
+    "runtime_source_conflict": 1,
+    "advisory_validation": 2,
+    "nowcast_advisory_conflict": 3,
+    "actual_stream_stale": 4,
+    "advisory_qc_lag_obs_fresh": 5,
+    "weak_runtime_grade": 6,
+    "weak_runtime_source": 7,
+    "source_c_needs_evidence": 8,
+    "monitor": 9,
+}
+
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -144,6 +157,10 @@ def next_action(cause: str, progress: Mapping[str, Any] | None) -> str:
     return "normal monitoring"
 
 
+def cause_priority(cause: str) -> int:
+    return ROOT_CAUSE_PRIORITY.get(str(cause or ""), 99)
+
+
 def build_payload(
     *,
     source_response_json: Path = SOURCE_RESPONSE_JSON,
@@ -200,9 +217,23 @@ def build_payload(
                 "next_action": next_action(cause, progress),
             }
         )
-    out_rows.sort(key=lambda row: (str(row.get("clearance_verdict") != "clear_to_watch"), str(row.get("root_cause")), str(row.get("icao"))))
+    out_rows.sort(
+        key=lambda row: (
+            str(row.get("clearance_verdict") != "clear_to_watch"),
+            cause_priority(str(row.get("root_cause") or "")),
+            -safe_int(row.get("remaining_clean_samples")),
+            str(row.get("icao")),
+        )
+    )
     by_cause = Counter(str(row.get("root_cause")) for row in out_rows)
     by_verdict = Counter(str(row.get("clearance_verdict")) for row in out_rows)
+    actionable_rows = [row for row in out_rows if str(row.get("root_cause") or "") != "monitor"]
+    priority_frontier = actionable_rows[:5]
+    priority_root_causes = []
+    for row in actionable_rows:
+        cause = str(row.get("root_cause") or "")
+        if cause and cause not in priority_root_causes:
+            priority_root_causes.append(cause)
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -221,6 +252,20 @@ def build_payload(
             "hard_advisory_conflict_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "hard_advisory_conflict"],
             "advisory_validation_icaos": [row.get("icao") for row in out_rows if str(row.get("root_cause")).startswith("advisory") or row.get("root_cause") == "nowcast_advisory_conflict"],
             "source_c_evidence_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "source_c_needs_evidence"],
+            "active_repair_icaos": [row.get("icao") for row in actionable_rows],
+            "priority_root_causes": priority_root_causes,
+            "priority_frontier_icaos": [row.get("icao") for row in priority_frontier],
+            "priority_frontier_details": [
+                {
+                    "icao": row.get("icao"),
+                    "root_cause": row.get("root_cause"),
+                    "repair_lane": row.get("repair_lane"),
+                    "remaining_clean_samples": row.get("remaining_clean_samples"),
+                    "runtime_source_grade": row.get("runtime_source_grade"),
+                    "sample_runtime_grade": row.get("sample_runtime_grade"),
+                }
+                for row in priority_frontier
+            ],
         },
         "rows": out_rows,
     }
@@ -246,6 +291,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Hard advisory conflict: `{s.get('hard_advisory_conflict_icaos')}`",
         f"- Advisory validation: `{s.get('advisory_validation_icaos')}`",
         f"- Source-C evidence: `{s.get('source_c_evidence_icaos')}`",
+        f"- Priority root causes: `{s.get('priority_root_causes')}`",
+        f"- Priority frontier: `{s.get('priority_frontier_icaos')}`",
         "",
         "| ICAO | City | Cause | Verdict | Samples left | Runtime | Obs age | QC age | Next action |",
         "|---:|---|---|---|---:|---|---:|---:|---|",

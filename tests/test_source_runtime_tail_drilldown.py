@@ -225,3 +225,56 @@ def test_tail_drilldown_surfaces_hard_advisory_conflict(tmp_path: Path) -> None:
     assert row["root_cause"] == "hard_advisory_conflict"
     assert row["next_action"].startswith("resolve hard source conflict")
     assert payload["summary"]["hard_advisory_conflict_icaos"] == ["RPLL"]
+
+
+def test_tail_drilldown_builds_priority_frontier_in_cause_order(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {"icao": "WMKK", "issues": "source_conflict|preview_blocked"},
+                {"icao": "KMIA", "issues": "preview_blocked"},
+                {"icao": "CYYZ", "issues": "weak_source_grade_D_live_block|preview_blocked"},
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {"icao": "WMKK", "repair_lane": "weak_runtime_source_repair", "runtime_source_grade": "C"},
+                {"icao": "KMIA", "repair_lane": "advisory_conflict_validation", "runtime_source_grade": "D"},
+                {"icao": "CYYZ", "repair_lane": "weak_runtime_source_repair", "runtime_source_grade": "D"},
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {"icao": "WMKK", "repair_lane": "weak_runtime_source_repair", "repair_status": "still_blocked", "consecutive_pass": 0, "required_clean_samples": 3, "sample_runtime_grade": "C"},
+                {"icao": "KMIA", "repair_lane": "advisory_conflict_validation", "repair_status": "still_blocked", "consecutive_pass": 0, "required_clean_samples": 6, "sample_runtime_grade": "C"},
+                {"icao": "CYYZ", "repair_lane": "weak_runtime_source_repair", "repair_status": "still_blocked", "consecutive_pass": 0, "required_clean_samples": 3, "sample_runtime_grade": "D"},
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    summary = payload["summary"]
+    assert summary["priority_root_causes"] == [
+        "runtime_source_conflict",
+        "advisory_validation",
+        "weak_runtime_grade",
+    ]
+    assert summary["priority_frontier_icaos"] == ["WMKK", "KMIA", "CYYZ"]
