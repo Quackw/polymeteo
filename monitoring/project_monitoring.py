@@ -132,6 +132,32 @@ def _short_reason(text: str) -> str:
     return stripped[:137] + "..."
 
 
+def _is_recovered_watchdog_source_error_reason(
+    *,
+    runtime_snapshot: Dict[str, object],
+    log_metrics: Dict[str, object],
+) -> bool:
+    issues = runtime_snapshot.get("issues") or {}
+    sources = runtime_snapshot.get("sources") or {}
+    metar_pipeline = sources.get("metar_pipeline") or {}
+    last_error_line = str(log_metrics.get("last_error_line") or "").strip()
+    if "[MinuteRuntime] [ERROR] WATCHDOG ERROR:" not in last_error_line:
+        return False
+    if "(source)" not in last_error_line:
+        return False
+    if bool(issues.get("listener_stale")):
+        return False
+    if list(issues.get("failed_sources") or []) or list(issues.get("stale_sources") or []):
+        return False
+    if metar_pipeline.get("health_state") == "degraded" or metar_pipeline.get("status") == "failed":
+        return False
+    if _safe_int(log_metrics.get("traceback_count_60m")) > 0:
+        return False
+    if _safe_int(log_metrics.get("nameerror_count_60m")) > 0:
+        return False
+    return True
+
+
 def _build_live_reasons(
     *,
     runtime_snapshot: Dict[str, object],
@@ -161,11 +187,46 @@ def _build_live_reasons(
         reasons.append(f"tracebacks_60m={log_metrics.get('traceback_count_60m')}")
     if _safe_int(log_metrics.get("nameerror_count_60m")) > 0:
         reasons.append(f"nameerrors_60m={log_metrics.get('nameerror_count_60m')}")
-    if not reasons and _safe_int(log_metrics.get("error_lines_15m")) > 0:
+    if (
+        not reasons
+        and _safe_int(log_metrics.get("error_lines_15m")) > 0
+        and not _is_recovered_watchdog_source_error_reason(
+            runtime_snapshot=runtime_snapshot,
+            log_metrics=log_metrics,
+        )
+    ):
         reasons.append(f"error_lines_15m={log_metrics.get('error_lines_15m')}")
     if not reasons and non_critical_source_issues:
         reasons.append("non_critical_source_issues=" + ", ".join(str(item) for item in non_critical_source_issues[:3]))
     return reasons[:3]
+
+
+def _normalized_live_overall_status(
+    *,
+    runtime_snapshot: Dict[str, object],
+    issues: Dict[str, object],
+    metar_pipeline: Dict[str, object],
+    log_metrics: Dict[str, object],
+    warming_up: bool,
+) -> str:
+    raw_overall_status = str(runtime_snapshot.get("overall_status") or "").strip().lower()
+    has_actionable_degradation = bool(
+        metar_pipeline.get("health_state") == "degraded"
+        or metar_pipeline.get("status") == "failed"
+        or warming_up
+        or (bool(issues.get("listener_stale")) and not warming_up)
+        or list(issues.get("failed_sources") or [])
+        or list(issues.get("stale_sources") or [])
+        or _safe_int(log_metrics.get("traceback_count_60m")) > 0
+        or _safe_int(log_metrics.get("nameerror_count_60m")) > 0
+    )
+    if raw_overall_status == "failed":
+        return "failed"
+    if raw_overall_status == "degraded" and not has_actionable_degradation:
+        return "ok"
+    if has_actionable_degradation:
+        return "degraded"
+    return "ok"
 
 
 def _derive_odds_source_from_trade_feed(trade_feed_payload: Dict[str, object]) -> Optional[Dict[str, object]]:
@@ -257,25 +318,24 @@ def _build_live_status_payload(
 
     preview_counter = Counter(str(row.get("preview_verdict") or "") for row in preview_rows)
     warming_up = bool(cycle.get("startup_warming_up") or issues.get("startup_warming_up"))
+    normalized_overall_status = _normalized_live_overall_status(
+        runtime_snapshot=runtime_snapshot,
+        issues=issues,
+        metar_pipeline=metar_pipeline,
+        log_metrics=log_metrics,
+        warming_up=warming_up,
+    )
 
     status = "ok"
     if (
-        runtime_snapshot.get("overall_status") == "failed"
+        normalized_overall_status == "failed"
         or cycle.get("cycle_status") in {"failed", "error"}
         or metar_pipeline.get("health_state") == "down"
         or metar_pipeline.get("status") == "failed"
         or (bool(issues.get("listener_stale")) and not warming_up)
     ):
         status = "failed"
-    elif (
-        runtime_snapshot.get("overall_status") == "degraded"
-        or metar_pipeline.get("health_state") == "degraded"
-        or warming_up
-        or list(issues.get("failed_sources") or [])
-        or list(issues.get("stale_sources") or [])
-        or _safe_int(log_metrics.get("traceback_count_60m")) > 0
-        or _safe_int(log_metrics.get("nameerror_count_60m")) > 0
-    ):
+    elif normalized_overall_status == "degraded":
         status = "degraded"
 
     normalized_runtime_snapshot = dict(runtime_snapshot)
@@ -289,7 +349,8 @@ def _build_live_status_payload(
         "generated_at": None,
         "updated_at": None,
         "status": status,
-        "overall_status": runtime_snapshot.get("overall_status") or "",
+        "overall_status": normalized_overall_status,
+        "runtime_overall_status_raw": runtime_snapshot.get("overall_status") or "",
         "cycle_status": cycle.get("cycle_status") or "",
         "cycle_last_success_at": cycle.get("last_successful_cycle_at") or "",
         "cycle_duration_sec": cycle.get("cycle_duration_sec") or "",
@@ -315,6 +376,13 @@ def _build_live_status_payload(
         "nameerrors_60m": log_metrics.get("nameerror_count_60m") or 0,
         "error_lines_15m": log_metrics.get("error_lines_15m") or 0,
         "warning_lines_15m": log_metrics.get("warning_lines_15m") or 0,
+        # Backward-compatible aliases for older readers and quick one-off probes.
+        "today_traceback_count": log_metrics.get("today_traceback_count") or 0,
+        "today_nameerror_count": log_metrics.get("today_nameerror_count") or 0,
+        "today_error_lines": log_metrics.get("today_error_lines") or 0,
+        "today_warning_lines": log_metrics.get("today_warning_lines") or 0,
+        "traceback_count_60m": log_metrics.get("traceback_count_60m") or 0,
+        "nameerror_count_60m": log_metrics.get("nameerror_count_60m") or 0,
         "last_error_line": log_metrics.get("last_error_line") or "",
         "reasons": reasons,
         "non_critical_source_issues": non_critical_source_issues,

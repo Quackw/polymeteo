@@ -48,6 +48,20 @@
         "tests/test_weather_math_narrative.py"
       ],
       "doc": "docs/architecture/PACKAGE_MODULE_REVIEW_EXCEPTIONS.md"
+    },
+    {
+      "path": "core/bot_minute_runtime.py",
+      "review_state": "accepted_keep",
+      "owner": "runtime-minute-health",
+      "reason": "Minute runtime health remains a stable core facade behind the old root alias and active runtime checks; forcing a split now would mix cleanup with live runtime redesign.",
+      "evidence": [
+        "tests/test_minute_runtime_health.py",
+        "tests/test_minute_runtime_health_source_policy.py",
+        "tests/test_minute_runtime_health_source_policy_followup.py",
+        "tests/test_bot_minute_runtime_partial_trade_feed.py",
+        "tests/test_auto_trading_bot_risk_controls.py"
+      ],
+      "doc": "docs/architecture/PACKAGE_MODULE_REVIEW_EXCEPTIONS.md"
     }
   ]
 }

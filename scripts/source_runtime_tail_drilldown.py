@@ -34,6 +34,7 @@ WORKLIST_JSON = ANALYSIS_DIR / "source_runtime_repair_worklist.json"
 PROGRESS_JSON = ANALYSIS_DIR / "source_runtime_repair_progress.json"
 CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 CITY_BOARD_JSON = ANALYSIS_DIR / "city_topic_closure_board.json"
+SOURCE_RELIABILITY_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_runtime_tail_drilldown.md"
@@ -43,13 +44,26 @@ ROOT_CAUSE_PRIORITY = {
     "hard_advisory_conflict": 0,
     "runtime_source_conflict": 1,
     "advisory_validation": 2,
-    "nowcast_advisory_conflict": 3,
-    "actual_stream_stale": 4,
-    "advisory_qc_lag_obs_fresh": 5,
-    "weak_runtime_grade": 6,
-    "weak_runtime_source": 7,
-    "source_c_needs_evidence": 8,
-    "monitor": 9,
+    "advisory_shadow_wait": 3,
+    "nowcast_advisory_conflict": 4,
+    "actual_stream_stale": 5,
+    "advisory_qc_lag_obs_fresh": 6,
+    "weak_runtime_grade": 7,
+    "weak_runtime_source": 8,
+    "source_c_needs_evidence": 9,
+    "monitor": 10,
+}
+
+GENERIC_NEXT_ACTIONS = {
+    "repair actual feed: fresh METAR/WU actual <20m, runtime grade A/B, then collect 3 clean cycles",
+    "allow advisory-clean sampling; needs {gap} more clean cycles before watch clearance",
+    "keep advisory validation; needs {gap} more clean cycles and no settlement-bucket disagreement",
+    "keep advisory source replay in watch/shadow mode; needs {gap} more clean cycles before operator review while TG/live stay suppressed",
+    "collect source-C closeout/evidence; needs {gap} more clean/evidence cycles before review",
+    "repair source/runtime: lift runtime grade to A/B, remove weak_source_grade_D_live_block, then collect 3 clean cycles",
+    "resolve source conflict against settlement actual; keep money blocked until conflict is advisory or gone",
+    "resolve hard source conflict so it becomes advisory-only, then restart clean sample collection",
+    "repair weak runtime source; require grade A/B and clean samples before watch clearance",
 }
 
 
@@ -114,11 +128,21 @@ def safe_int(value: Any, default: int = 0) -> int:
         return default
 
 
-def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | None, progress: Mapping[str, Any] | None) -> tuple[str, str]:
+def root_cause(
+    source: Mapping[str, Any] | None,
+    worklist: Mapping[str, Any] | None,
+    progress: Mapping[str, Any] | None,
+    source_reliability: Mapping[str, Any] | None,
+) -> tuple[str, str]:
     lane = str((worklist or progress or {}).get("repair_lane") or "")
     issues = merged_flags((source or {}).get("issues"), (worklist or {}).get("issues"))
     flags = merged_flags((source or {}).get("source_flags"), (worklist or {}).get("source_flags"))
     sample_blockers = split_flags((progress or {}).get("sample_blockers"))
+    flow_block_type = str((source_reliability or {}).get("current_flow_block_type") or "")
+    current_lane_exposure_state = str((source_reliability or {}).get("current_lane_exposure_state") or "")
+    active_lane_exposure = bool((source_reliability or {}).get("active_lane_exposure"))
+    source_alert_scope = str((source_reliability or {}).get("source_alert_scope") or "")
+    resolution_class = str((source_reliability or {}).get("resolution_class") or "")
     if "hard_conflict_not_advisory" in sample_blockers:
         return "hard_advisory_conflict", "source conflict is still hard, not advisory; clean samples cannot start"
     if lane == "stale_actual_repair":
@@ -137,6 +161,56 @@ def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | N
         weather_brain_root = str((worklist or {}).get("weather_brain_root_cause") or "")
         obs_age = safe_float((worklist or {}).get("fastest_obs_age_min"))
         advisory_conflict = str((worklist or {}).get("source_conflict_class") or "")
+        if (
+            flow_block_type == "closeout_replay"
+            and not active_lane_exposure
+            and current_lane_exposure_state in {
+                "strict_blocked_by_timing",
+                "strict_blocked_by_gate_or_policy",
+                "paper_blocked_by_signal_or_timing",
+                "no_current_lane_exposure",
+            }
+            and (
+                weather_brain_root == "post_peak_forecast_above_daymax_conflict"
+                or "closeout_mode_active" in issues
+            )
+        ):
+            return (
+                "source_c_needs_evidence",
+                "post-peak closeout replay is still pending; keep watch-only and finish evidence/closeout review before money promotion",
+            )
+        if (
+            flow_block_type in {"source_context_replay", "timing_or_truth_wait"}
+            and not active_lane_exposure
+            and current_lane_exposure_state in {
+                "strict_blocked_by_timing",
+                "strict_blocked_by_gate_or_policy",
+                "paper_blocked_by_signal_or_timing",
+                "no_current_lane_exposure",
+            }
+        ):
+            return (
+                "advisory_shadow_wait",
+                "advisory source replay is currently timing-masked/watch-only; keep TG/live suppressed and continue clean-sample collection without treating this as an active runtime repair push",
+            )
+        if (
+            flow_block_type == "bootstrap_or_watch"
+            and not active_lane_exposure
+            and current_lane_exposure_state in {
+                "strict_blocked_by_timing",
+                "strict_blocked_by_gate_or_policy",
+                "paper_blocked_by_signal_or_timing",
+                "no_current_lane_exposure",
+            }
+            and weather_brain_root == "observed_source_preference_conflict"
+            and advisory_conflict == "candidate_for_advisory_downgrade"
+            and source_alert_scope == "watch_or_advisory_no_hard_source"
+            and resolution_class == "source_preference_review_ready"
+        ):
+            return (
+                "advisory_shadow_wait",
+                "bootstrap/watch source preference review is currently timing-masked/watch-only; keep TG/live suppressed and continue clean-sample collection without treating this as an active runtime repair push",
+            )
         fresh_source_preference_advisory = (
             weather_brain_root == "observed_source_preference_conflict"
             and advisory_conflict == "candidate_for_advisory_downgrade"
@@ -184,6 +258,11 @@ def next_action(cause: str, progress: Mapping[str, Any] | None) -> str:
         return f"keep advisory validation; needs {gap} more clean cycles and no settlement-bucket disagreement"
     if cause == "nowcast_advisory_conflict":
         return f"keep advisory validation; needs {gap} more clean cycles and no settlement-bucket disagreement"
+    if cause == "advisory_shadow_wait":
+        return (
+            f"keep advisory source replay in watch/shadow mode; needs {gap} more clean cycles "
+            "before operator review while TG/live stay suppressed"
+        )
     if cause == "source_c_needs_evidence":
         return f"collect source-C closeout/evidence; needs {gap} more clean/evidence cycles before review"
     if cause == "weak_runtime_grade":
@@ -197,6 +276,32 @@ def next_action(cause: str, progress: Mapping[str, Any] | None) -> str:
     return "normal monitoring"
 
 
+def preferred_row_next_action(
+    *,
+    cause: str,
+    progress: Mapping[str, Any] | None,
+    worklist: Mapping[str, Any] | None,
+) -> str:
+    generic = next_action(cause, progress)
+    progress_action = str((progress or {}).get("next_action") or "").strip()
+    worklist_action = str((worklist or {}).get("next_action") or "").strip()
+    if cause in {"source_c_needs_evidence", "advisory_shadow_wait"}:
+        for candidate in (progress_action, worklist_action):
+            if (
+                candidate
+                and candidate != generic
+                and "keep collecting clean samples until required threshold" not in candidate
+                and "promote to normal watch review" not in candidate
+            ):
+                return candidate
+        return generic
+    if progress_action and progress_action != generic:
+        return progress_action
+    if worklist_action and worklist_action != generic:
+        return worklist_action
+    return generic
+
+
 def cause_priority(cause: str) -> int:
     return ROOT_CAUSE_PRIORITY.get(str(cause or ""), 99)
 
@@ -208,6 +313,7 @@ def build_payload(
     progress_json: Path = PROGRESS_JSON,
     clearance_json: Path = CLEARANCE_JSON,
     city_board_json: Path = CITY_BOARD_JSON,
+    source_reliability_json: Path = SOURCE_RELIABILITY_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     source_map = by_icao(read_json(source_response_json))
@@ -215,6 +321,8 @@ def build_payload(
     progress_map = by_icao(read_json(progress_json))
     clearance_map = by_icao(read_json(clearance_json))
     city_map = by_icao(read_json(city_board_json))
+    source_reliability_map = by_icao(read_json(source_reliability_json))
+    has_current_worklist = bool(worklist_map)
     icaos = sorted(set(worklist_map) | set(progress_map) | set(clearance_map))
     out_rows: list[dict[str, Any]] = []
     active_statuses = {
@@ -224,12 +332,15 @@ def build_payload(
         "evidence_ready_for_review",
     }
     for icao in icaos:
+        if has_current_worklist and icao not in worklist_map:
+            continue
         source = source_map.get(icao)
         worklist = worklist_map.get(icao)
         progress = progress_map.get(icao)
         clearance = clearance_map.get(icao)
         city = city_map.get(icao)
-        cause, explanation = root_cause(source, worklist, progress)
+        source_reliability = source_reliability_map.get(icao)
+        cause, explanation = root_cause(source, worklist, progress, source_reliability)
         verdict = str((clearance or {}).get("clearance_verdict") or "")
         repair_status = str((progress or {}).get("repair_status") or "")
         ready_to_clear = repair_status == "repair_ready_to_clear_to_watch"
@@ -241,7 +352,12 @@ def build_payload(
         row_next_action = (
             "remove from repair queue after one more board refresh; keep watch/shadow only"
             if ready_to_clear
-            else next_action(cause, progress)
+            else preferred_row_next_action(cause=cause, progress=progress, worklist=worklist)
+        )
+        effective_clearance_verdict = (
+            verdict
+            if cause == "monitor" and verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+            else ""
         )
         out_rows.append(
             {
@@ -251,6 +367,7 @@ def build_payload(
                 "root_cause": cause,
                 "explanation": explanation,
                 "clearance_verdict": verdict,
+                "effective_clearance_verdict": effective_clearance_verdict or None,
                 "repair_status": repair_status or None,
                 "consecutive_pass": (progress or {}).get("consecutive_pass"),
                 "required_clean_samples": (progress or {}).get("required_clean_samples"),
@@ -268,16 +385,24 @@ def build_payload(
         )
     out_rows.sort(
         key=lambda row: (
-            str(row.get("clearance_verdict") != "clear_to_watch"),
+            str(row.get("effective_clearance_verdict") != "clear_to_watch"),
             cause_priority(str(row.get("root_cause") or "")),
             -safe_int(row.get("remaining_clean_samples")),
             str(row.get("icao")),
         )
     )
     by_cause = Counter(str(row.get("root_cause")) for row in out_rows)
-    by_verdict = Counter(str(row.get("clearance_verdict")) for row in out_rows)
+    by_verdict = Counter(
+        str(row.get("effective_clearance_verdict") or "none")
+        for row in out_rows
+    )
     actionable_rows = [row for row in out_rows if str(row.get("root_cause") or "") != "monitor"]
-    priority_frontier = actionable_rows[:5]
+    active_repair_rows = [
+        row
+        for row in actionable_rows
+        if str(row.get("root_cause") or "") not in {"advisory_shadow_wait", "source_c_needs_evidence"}
+    ]
+    priority_frontier = active_repair_rows[:5]
     priority_root_causes = []
     for row in actionable_rows:
         cause = str(row.get("root_cause") or "")
@@ -294,14 +419,17 @@ def build_payload(
             "rows": len(out_rows),
             "by_root_cause": dict(by_cause),
             "by_clearance_verdict": dict(by_verdict),
-            "clear_to_watch_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "clear_to_watch"],
+            "clear_to_watch_icaos": [
+                row.get("icao") for row in out_rows if row.get("effective_clearance_verdict") == "clear_to_watch"
+            ],
             "actual_stream_repair_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "actual_stream_stale"],
             "weak_runtime_grade_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "weak_runtime_grade"],
             "runtime_source_conflict_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "runtime_source_conflict"],
             "hard_advisory_conflict_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "hard_advisory_conflict"],
+            "advisory_shadow_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "advisory_shadow_wait"],
             "advisory_validation_icaos": [row.get("icao") for row in out_rows if str(row.get("root_cause")).startswith("advisory") or row.get("root_cause") == "nowcast_advisory_conflict"],
             "source_c_evidence_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "source_c_needs_evidence"],
-            "active_repair_icaos": [row.get("icao") for row in actionable_rows],
+            "active_repair_icaos": [row.get("icao") for row in active_repair_rows],
             "priority_root_causes": priority_root_causes,
             "priority_frontier_icaos": [row.get("icao") for row in priority_frontier],
             "priority_frontier_details": [

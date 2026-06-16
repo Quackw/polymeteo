@@ -110,6 +110,13 @@ def verdict_for(progress: Mapping[str, Any], worklist: Mapping[str, Any] | None)
     return "clear_to_watch", [], "move from repair queue to normal watch/shadow review"
 
 
+def should_keep_persisted_clearance(worklist_row: Mapping[str, Any] | None) -> bool:
+    if not isinstance(worklist_row, Mapping):
+        return True
+    lane = str(worklist_row.get("repair_lane") or "").strip()
+    return lane in {"", "monitor_ok"}
+
+
 def build_payload(
     *,
     progress_json: Path = PROGRESS_JSON,
@@ -123,6 +130,7 @@ def build_payload(
     city_board = read_json(city_board_json)
     city_map = by_icao(city_board)
     previous_cleared = clearance_state_by_icao(read_json(clearance_state_json))
+    has_current_worklist = bool(worklist_map)
     out_rows: list[dict[str, Any]] = []
     active_rows: list[dict[str, Any]] = []
     persisted_rows: list[dict[str, Any]] = []
@@ -130,6 +138,8 @@ def build_payload(
     for row in rows(progress):
         icao = norm_icao(row)
         if not icao:
+            continue
+        if has_current_worklist and icao not in worklist_map:
             continue
         seen_icaos.add(icao)
         worklist_row = worklist_map.get(icao)
@@ -157,6 +167,8 @@ def build_payload(
         )
     for icao, row in sorted(previous_cleared.items()):
         if icao in seen_icaos:
+            continue
+        if not should_keep_persisted_clearance(worklist_map.get(icao)):
             continue
         persisted_rows.append(
             {

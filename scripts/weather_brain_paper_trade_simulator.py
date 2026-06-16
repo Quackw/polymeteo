@@ -92,6 +92,16 @@ from scripts.weather_brain_paper_trade_scoring import (  # noqa: E402,F401
     paper_outcome,
     pnl_for,
 )
+from scripts.weather_brain_strict_price_context import (  # noqa: E402,F401
+    price_context_diagnostic_class as strict_price_context_diagnostic_class,
+    price_diagnostic_class as strict_price_diagnostic_class,
+    price_relevance_class as strict_price_relevance_class,
+    price_required_for_strict_watch as strict_price_required_for_strict_watch,
+)
+from scripts.weather_brain_strict_repair_classes import (  # noqa: E402,F401
+    effective_flow_blocker_class as strict_effective_flow_blocker_class,
+    price_context_repair_class as strict_price_context_repair_class,
+)
 from scripts.weather_brain_go_no_go_helpers import current_money_lane_watchlist  # noqa: E402
 
 
@@ -208,6 +218,40 @@ def merge_current_watch_focus(
         ):
             if field in focus:
                 row[field] = focus.get(field)
+
+
+def merge_summary_repair_focus(rows_: list[dict[str, Any]], summary: Mapping[str, Any]) -> None:
+    focus_details = list(summary.get("paper_money_lane_current_repair_focus_details") or [])
+    focus_by_key = {
+        (
+            str(item.get("icao") or "").strip().upper(),
+            str(item.get("local_date") or "").strip(),
+            str(item.get("diagnostic_blocker_class") or "").strip(),
+            str(item.get("diagnostic_blocker_reason_group") or "").strip(),
+            str(item.get("paper_timing_label") or "").strip(),
+        ): str(item.get("current_repair_focus_class") or "").strip()
+        for item in focus_details
+        if str(item.get("current_repair_focus_class") or "").strip()
+    }
+    for row in rows_:
+        key = (
+            str(row.get("icao") or "").strip().upper(),
+            str(row.get("local_date") or "").strip(),
+            str(row.get("diagnostic_blocker_class") or "").strip(),
+            str(row.get("diagnostic_blocker_reason_group") or "").strip(),
+            str(row.get("paper_timing_label") or "").strip(),
+        )
+        current_repair_focus_class = focus_by_key.get(key)
+        if current_repair_focus_class:
+            row["current_repair_focus_class"] = current_repair_focus_class
+            continue
+        if row.get("current_repair_allowed") is True:
+            fallback_focus_class = str(row.get("control_primary_blocker_class") or "").strip()
+            if fallback_focus_class and fallback_focus_class not in {
+                "pure_timing_wait",
+                "timing_after_fact_or_late_context",
+            }:
+                row["current_repair_focus_class"] = fallback_focus_class
 
 
 def preflip_signal_status(
@@ -456,7 +500,7 @@ def simulate_row(
     trial_reason = None
     if permission == TRIAL_SUPPORTED_PERMISSION:
         trial_reason = policy_reason if str(policy_reason).startswith("paper_trial_") else trial_paper_reason(row, preflip_status=preflip_status, preflip=preflip)
-    return {
+    simulated_payload = {
         "paper_trade_id": "|".join(
             [
                 str(row.get("source_board") or ""),
@@ -571,6 +615,22 @@ def simulate_row(
         "live_flags_changed": False,
         "risk_limits_changed": False,
     }
+    simulated_payload["price_diagnostic_class"] = strict_price_diagnostic_class(simulated_payload)
+    simulated_payload["price_required_for_strict_watch"] = strict_price_required_for_strict_watch(
+        simulated_payload
+    )
+    simulated_payload["price_relevance_class"] = strict_price_relevance_class(simulated_payload)
+    simulated_payload["price_context_diagnostic_class"] = strict_price_context_diagnostic_class(
+        simulated_payload,
+        preflip_by_city_date,
+    )
+    simulated_payload["effective_flow_blocker_class"] = strict_effective_flow_blocker_class(
+        simulated_payload
+    )
+    simulated_payload["price_context_repair_class"] = strict_price_context_repair_class(
+        simulated_payload
+    )
+    return simulated_payload
 
 
 def build_payload(
@@ -646,6 +706,7 @@ def build_payload(
         simulated_paper_permissions=SIMULATED_PAPER_PERMISSIONS,
         money_lane_strategies=MONEY_LANE_STRATEGIES,
     )
+    merge_summary_repair_focus(out_rows, summary)
     return {
         "schema_version": 1,
         "generated_at_utc": generated,

@@ -211,7 +211,10 @@ from evidence.project_source_qc import (
 from project_backtest_verification import append_source_verification_row
 from project_evidence_reports import append_closeout_audit_row
 from project_source_verification import build_closeout_truth_path_guard, build_runtime_source_verification_row
-from project_moscow_live_archive import append_moscow_live_archive_row
+try:
+    from legacy.project_moscow_live_archive import append_moscow_live_archive_row
+except ModuleNotFoundError:  # pragma: no cover - compatibility with older VPS layouts
+    from project_moscow_live_archive import append_moscow_live_archive_row
 from project_post_analysis import (
     explain_boundary_day,
     explain_forecast_day,
@@ -234,7 +237,10 @@ if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     def build_paris_tmin_telegram_card(*_args, **_kwargs):
         return "Server-safe collector: market cards disabled."
 else:
-    from project_paris_tmin_telegram import build_paris_tmin_telegram_card
+    try:
+        from legacy.project_paris_tmin_telegram import build_paris_tmin_telegram_card
+    except ModuleNotFoundError:  # pragma: no cover - compatibility with older VPS layouts
+        from project_paris_tmin_telegram import build_paris_tmin_telegram_card
 from project_station_consensus import compute_station_consensus
 from project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history
 from monitoring.alignment_metrics import AlignmentMonitor
@@ -279,6 +285,7 @@ from bot_runtime_helpers import (
     send_tomorrow_callback_analysis,
 )
 from bot_minute_runtime import (
+    SOURCE_STALE_AFTER_SEC,
     build_watchdog_incidents,
     build_minute_runtime_snapshot,
     emit_watchdog_incidents,
@@ -3891,6 +3898,30 @@ def _trade_feed_heartbeat_interval_sec():
     return 180 if cpu_count <= 1 else 120
 
 
+def _trade_feed_heartbeat_initial_delay_sec():
+    """Avoid stacking heartbeat export on top of startup warmup on thin hosts."""
+    raw = get_env("POLYMETEO_TRADE_FEED_HEARTBEAT_INITIAL_DELAY_SEC", "")
+    if str(raw).strip():
+        try:
+            return max(0, int(raw))
+        except Exception:
+            pass
+    cpu_count = os.cpu_count() or 1
+    return 45 if cpu_count <= 1 else 20
+
+
+def _heavy_init_initial_delay_sec():
+    """Delay heavy cold-start bootstrap on thin hosts so warmup gets first pass."""
+    raw = get_env("POLYMETEO_HEAVY_INIT_INITIAL_DELAY_SEC", "")
+    if str(raw).strip():
+        try:
+            return max(0, int(raw))
+        except Exception:
+            pass
+    cpu_count = os.cpu_count() or 1
+    return 30 if cpu_count <= 1 else 0
+
+
 def _trade_feed_refresh_every_cities_default():
     raw = get_env("POLYMETEO_SAFE_PREVIEW_REFRESH_EVERY_CITIES", "")
     if str(raw).strip():
@@ -3911,6 +3942,100 @@ def _trade_feed_refresh_every_sec_default():
             pass
     cpu_count = os.cpu_count() or 1
     return 180 if cpu_count <= 1 else 120
+
+
+def _trade_feed_odds_tail_refresh_limit():
+    """Keep odds source health moving without re-enabling the heavy full refresh loop."""
+    raw = get_env("POLYMETEO_TRADE_FEED_ODDS_TAIL_REFRESH_LIMIT", "")
+    if str(raw).strip():
+        try:
+            return max(0, int(raw))
+        except Exception:
+            pass
+    cpu_count = os.cpu_count() or 1
+    return 1 if cpu_count <= 1 else 2
+
+
+def _trade_feed_odds_tail_max_age_sec():
+    raw = get_env("POLYMETEO_TRADE_FEED_ODDS_TAIL_MAX_AGE_SEC", "")
+    if str(raw).strip():
+        try:
+            return max(300, int(raw))
+        except Exception:
+            pass
+    return int(SOURCE_STALE_AFTER_SEC.get("odds", 1800))
+
+
+def _refresh_trade_feed_odds_tail(limit=None, *, max_age_sec=None):
+    """Lightweight stale-odds upkeep for the heartbeat path.
+
+    This is intentionally much smaller than the legacy full odds refresher: it
+    only nudges the stalest/highest-priority city rows so aggregate runtime
+    source health does not stay stale for hours after startup.
+    """
+    if limit is None:
+        limit = _trade_feed_odds_tail_refresh_limit()
+    limit = max(0, int(limit or 0))
+    if limit <= 0:
+        return []
+
+    max_age_sec = max(300, int(max_age_sec or _trade_feed_odds_tail_max_age_sec()))
+    now_utc = datetime.now(timezone.utc)
+    candidates = []
+    for priority_index, icao in enumerate(_ordered_station_poll_icaos()):
+        st = state.get(icao) or {}
+        odds_status = str(st.get("odds_status") or "").strip()
+        if odds_status == "inactive_market":
+            continue
+        live_odds = st.get("live_odds") or {}
+        odds_updated_at = st.get("odds_updated_at")
+        odds_last_checked_at = st.get("odds_last_checked_at")
+        reference_dt = odds_updated_at or odds_last_checked_at
+        quote_age_sec = None
+        if reference_dt is not None:
+            try:
+                if getattr(reference_dt, "tzinfo", None) is None:
+                    reference_dt = reference_dt.replace(tzinfo=timezone.utc)
+                quote_age_sec = max(0, int((now_utc - reference_dt).total_seconds()))
+            except Exception:
+                quote_age_sec = None
+        refresh_due = (
+            odds_status in {"", "unknown", "cached_context_only", "fetch_failed", "needs_verification"}
+            or not live_odds
+            or quote_age_sec is None
+            or quote_age_sec > max_age_sec
+        )
+        if not refresh_due:
+            continue
+        last_checked_age_sec = None
+        if odds_last_checked_at is not None:
+            try:
+                checked_dt = odds_last_checked_at
+                if getattr(checked_dt, "tzinfo", None) is None:
+                    checked_dt = checked_dt.replace(tzinfo=timezone.utc)
+                last_checked_age_sec = max(0, int((now_utc - checked_dt).total_seconds()))
+            except Exception:
+                last_checked_age_sec = None
+        # Avoid hammering the same city when the heartbeat loops faster than the source TTL.
+        if last_checked_age_sec is not None and last_checked_age_sec < min(600, max_age_sec):
+            continue
+        candidates.append(
+            (
+                0 if odds_status in {"fetch_failed", "needs_verification", "cached_context_only", "unknown", ""} else 1,
+                0 if quote_age_sec is None else -quote_age_sec,
+                priority_index,
+                icao,
+            )
+        )
+
+    refreshed = []
+    for *_meta, icao in sorted(candidates)[:limit]:
+        try:
+            fetch_live_odds(icao, force=True)
+            refreshed.append(icao)
+        except Exception:
+            continue
+    return refreshed
 
 
 def _run_hot_market_fast_pass(last_trade_feed_payload, cycle_started_at):
@@ -15779,10 +15904,14 @@ def scan_cheap_no_markets():
 
 def init_heavy_data():
     """Загрузка тяжелых данных в отдельном потоке"""
+    initial_delay_sec = _heavy_init_initial_delay_sec()
     try:
         step_delay_sec = max(0.0, float(get_env("POLYMETEO_HEAVY_INIT_STEP_DELAY_SEC", "3")))
     except Exception:
         step_delay_sec = 3.0
+
+    if initial_delay_sec > 0:
+        time.sleep(initial_delay_sec)
 
     def pause_between_steps():
         if step_delay_sec > 0:
@@ -15854,6 +15983,10 @@ def trade_feed_heartbeat_publisher():
     state, change gates, or emit trading actions.
     """
     interval_sec = _trade_feed_heartbeat_interval_sec()
+    initial_delay_sec = _trade_feed_heartbeat_initial_delay_sec()
+
+    if initial_delay_sec > 0:
+        time.sleep(initial_delay_sec)
 
     while True:
         try:
@@ -15870,6 +16003,7 @@ def trade_feed_heartbeat_publisher():
                 minute_snapshot,
                 trade_feed_payload=trade_feed_payload,
             )
+            _refresh_trade_feed_odds_tail()
         except Exception as exc:
             log_event_throttled(
                 "TradeFeedHeartbeat",

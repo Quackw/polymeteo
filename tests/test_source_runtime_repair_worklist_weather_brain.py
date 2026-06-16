@@ -80,6 +80,77 @@ def test_runtime_worklist_uses_weather_brain_specific_next_action_when_available
     assert row["next_action"] == "weak_runtime_source_repair: restore or confirm missing TAF context before strong candidate promotion"
 
 
+def test_runtime_worklist_prefers_immediate_runtime_repair_step_when_clean_sample_collection_is_active(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "issues": "preview_blocked|source_conflict|weak_source_grade_D_live_block",
+                    "fastest_obs_age_min": 7,
+                }
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "root_cause": "taf_conflict",
+                    "runtime_repair_status": "collecting_clean_samples",
+                    "runtime_repair_next_action": "keep collecting clean samples until required threshold",
+                    "recommended_action": "resolve TAF vs observed heating path before bucket judgment",
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "KBKF", "fastest_obs_age_min": 7}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KBKF"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_checks"][0] == "keep collecting clean samples until required threshold"
+    assert row["next_action"] == "advisory_conflict_validation: keep collecting clean samples until required threshold"
+
+
 def test_runtime_worklist_carries_source_flags_for_progress_alignment(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"
@@ -228,6 +299,82 @@ def test_runtime_worklist_promotes_stale_observation_root_cause_into_stale_actua
     assert row["next_action"] == "stale_actual_repair: restore freshness or keep city suppressed"
 
 
+def test_runtime_worklist_does_not_inherit_stale_observation_issue_from_source_reliability_when_current_response_is_fresh(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "status": "warning",
+                    "source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "source_flags": "closeout_mode|consensus_sparse_support|forecast_above_daymax_after_peak|metar_duplicate|stale_metar",
+                    "issues": "medium_source_grade_C|source_conflict|closeout_mode_active|preview_blocked",
+                    "fastest_obs_age_min": 2,
+                    "city_qc_age_min": 3,
+                }
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "source_preference_review_ready",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "root_cause": "post_peak_forecast_above_daymax_conflict",
+                    "source_flags": ["closeout_mode", "consensus_sparse_support", "forecast_above_daymax_after_peak", "metar_duplicate", "stale_metar"],
+                    "source_issues": ["obs_signal_stale_over_25m", "medium_source_grade_C", "closeout_mode_active", "preview_blocked"],
+                    "recommended_action": "reconcile post-peak forecast-above-daymax conflict before strict-review promotion",
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "FACT", "source_grade": "C", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "FACT", "fastest_obs_age_min": 2}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"FACT"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert "obs_signal_stale_over_25m" not in row["issues"]
+    assert row["next_action"] == "advisory_conflict_validation: reconcile post-peak forecast-above-daymax conflict before strict-review promotion"
+
+
 def test_runtime_worklist_keeps_fresh_observed_source_preference_conflict_in_advisory_lane(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"
@@ -300,6 +447,90 @@ def test_runtime_worklist_keeps_fresh_observed_source_preference_conflict_in_adv
     assert row["repair_lane"] == "advisory_conflict_validation"
     assert row["source_flags"] == ["consensus_sparse_support", "metar_duplicate", "stale_metar", "wu_metar_divergence"]
     assert row["next_action"] == "advisory_conflict_validation: review durable observed-source preference and keep Telegram suppressed until full strict gate is clean"
+
+
+def test_runtime_worklist_does_not_count_timing_masked_advisory_shadow_as_money_blocked(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "status": "warning",
+                    "source_grade": "B",
+                    "issues": "taf_conflict_advisory|preview_blocked",
+                    "fastest_obs_age_min": 8,
+                    "city_qc_age_min": 10,
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "KBKF", "fastest_obs_age_min": 8}]})
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "source_preference_review_ready",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "root_cause": "taf_observed_source_divergence",
+                    "current_flow_block_type": "source_context_replay",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "active_lane_exposure": False,
+                    "source_replay_priority": "watch",
+                    "source_alert_scope": "watch_or_advisory_no_hard_source",
+                    "resolution_class": "source_preference_review_ready",
+                    "recommended_action": "review durable observed-source preference and keep Telegram suppressed until full strict gate is clean",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KBKF"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert row["money_policy"] == "watch/shadow only while source replay stays advisory and inactive for the money lane"
+    assert row["money_lane_blocked"] is False
+    assert row["shadow_watch_only"] is True
+    assert row["next_action"] == "advisory_conflict_validation: keep advisory source replay in watch/shadow mode until fresh in-window timing context returns"
+    assert payload["summary"]["money_blocked_until_repaired"] == 0
+    assert payload["summary"]["advisory_shadow_watch_rows"] == 1
+    assert payload["summary"]["advisory_shadow_watch_icaos"] == ["KBKF"]
+    assert payload["summary"]["current_priority_focus"][0]["icao"] == "KBKF"
 
 
 def test_runtime_worklist_monitor_ok_still_carries_source_replay_next_action_when_present(tmp_path: Path) -> None:
@@ -604,6 +835,199 @@ def test_runtime_worklist_summary_exposes_priority_focus_and_root_causes(tmp_pat
     summary = payload["summary"]
     assert summary["by_weather_brain_root_cause"] == {"taf_missing": 2}
     assert [row["icao"] for row in summary["current_priority_focus"]] == ["KATL", "KMIA"]
+
+
+def test_runtime_worklist_summary_hides_shadow_watch_rows_from_priority_focus_when_active_rows_exist(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "issues": "weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                    "fastest_obs_age_min": 3,
+                },
+                {
+                    "icao": "KBKF",
+                    "status": "warning",
+                    "source_grade": "B",
+                    "issues": "taf_conflict_advisory|preview_blocked",
+                    "fastest_obs_age_min": 8,
+                    "city_qc_age_min": 10,
+                },
+            ]
+        },
+    )
+    write_json(
+        source,
+        {
+            "rows": [
+                {"icao": "KATL", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"},
+                {"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"},
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "effective_brain_grade": "D",
+                    "conflict_class": "hard_source_conflict",
+                    "brain_gate_recommendation": "source_repair_required",
+                },
+                {
+                    "icao": "KBKF",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                },
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "root_cause": "taf_missing",
+                    "recommended_action": "restore or confirm missing TAF context before strong candidate promotion",
+                },
+                {
+                    "icao": "KBKF",
+                    "root_cause": "taf_observed_source_divergence",
+                    "current_flow_block_type": "source_context_replay",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "active_lane_exposure": False,
+                    "source_replay_priority": "watch",
+                    "source_alert_scope": "watch_or_advisory_no_hard_source",
+                    "resolution_class": "source_preference_review_ready",
+                    "recommended_action": "review durable observed-source preference and keep Telegram suppressed until full strict gate is clean",
+                },
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KATL", "KBKF"},
+    )
+
+    summary = payload["summary"]
+    assert summary["advisory_shadow_watch_icaos"] == ["KBKF"]
+    assert [row["icao"] for row in summary["current_priority_focus"]] == ["KATL"]
+
+
+def test_runtime_worklist_summary_hides_closeout_evidence_only_rows_from_priority_focus_when_active_rows_exist(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "issues": "preview_blocked|source_conflict|weak_source_grade_D_live_block",
+                    "fastest_obs_age_min": 7,
+                },
+                {
+                    "icao": "VILK",
+                    "status": "warning",
+                    "source_grade": "B",
+                    "issues": "closeout_mode_active|forecast_above_daymax_post_peak_edge|preview_blocked",
+                    "fastest_obs_age_min": 3,
+                },
+            ]
+        },
+    )
+    write_json(
+        source,
+        {
+            "rows": [
+                {"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"},
+                {"icao": "VILK", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"},
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "advisory_taf_mapping_conflict",
+                },
+                {
+                    "icao": "VILK",
+                    "effective_brain_grade": "B",
+                    "conflict_class": "no_source_conflict",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "preview_blocked",
+                },
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "root_cause": "taf_conflict",
+                    "recommended_action": "resolve TAF vs observed heating path before bucket judgment",
+                },
+                {
+                    "icao": "VILK",
+                    "root_cause": "post_peak_forecast_above_daymax_conflict",
+                    "recommended_action": "reconcile post-peak forecast-above-daymax conflict before strict-review promotion",
+                },
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KBKF", "VILK"},
+    )
+
+    summary = payload["summary"]
+    assert summary["true_runtime_repair_rows"] == 0
+    assert [row["icao"] for row in summary["current_priority_focus"]] == ["KBKF"]
 
 
 def test_runtime_worklist_prefers_refined_local_hotspot_next_action(tmp_path: Path) -> None:

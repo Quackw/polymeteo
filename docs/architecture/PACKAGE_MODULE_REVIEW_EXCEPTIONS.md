@@ -23,6 +23,7 @@ separate task.
 | `evidence/project_temperature_truth.py` | `truth-consensus` | Truth contract builder is a stable evidence boundary; forced splitting would mix cleanup with truth model redesign. | `tests/test_temperature_truth.py`, `tests/test_range_hint_layer.py`, `tests/test_model_signal_layer.py` |
 | `evidence/project_parallel_consensus.py` | `truth-consensus` | Consensus facade has direct tests and a clear public role; no root-surface risk remains that would justify immediate decomposition. | `tests/test_parallel_consensus.py` |
 | `core/project_explanations.py` | `runtime-narrative` | Explanation assembly remains the public narrative facade after root cleanup; future decomposition belongs to a narrative refactor, not Phase 3. | `tests/test_weather_math.py`, `tests/test_weather_math_narrative.py` |
+| `core/bot_minute_runtime.py` | `runtime-minute-health` | Minute runtime health is a stable core facade behind the old root alias and active runtime checks; a split here belongs to a dedicated runtime redesign track, not cleanup. | `tests/test_minute_runtime_health.py`, `tests/test_minute_runtime_health_source_policy.py`, `tests/test_minute_runtime_health_source_policy_followup.py`, `tests/test_bot_minute_runtime_partial_trade_feed.py`, `tests/test_auto_trading_bot_risk_controls.py` |
 
 ## Exit Criteria For Removing An Exception
 

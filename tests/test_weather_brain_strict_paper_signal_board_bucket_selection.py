@@ -202,6 +202,70 @@ def test_strategy_above_candidate_quote_missing_is_current_quote_gap(tmp_path: P
     )
 
 
+def test_strategy_above_candidate_market_not_pricing_yet_stays_quote_missing_current(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="KSEA",
+                city="Seattle",
+                local_date="2026-06-12",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=68,
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+                paper_permission="paper_blocked_by_signal_state",
+                paper_timing_label="entry_window",
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                diagnostic_blocker_class="brain",
+                diagnostic_blocker_subclass="brain_runner_visible_but_brain_uncertain",
+                diagnostic_blocker_reason_group="no_strategy_bucket_alignment_and_core_market_not_confirming",
+                current_brain_verdict="brain_uncertain",
+                current_source_trust="low_or_watch_weather_trust",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="KSEA",
+                local_date="2026-06-12",
+                candidate_next_bucket=64,
+                primary_bucket=63,
+                candidate_bucket_source="runner_next",
+                candidate_bucket_link_status="strategy_above_candidate",
+                strategy_alignment_bucket=68,
+                market_comparison={
+                    "market_compare_status": "market_not_pricing_candidate_yet",
+                    "candidate_market_yes_price": 0.36,
+                    "candidate_market_no_price": 0.64,
+                },
+                strategy_alignment_market_comparison={
+                    "market_compare_status": "market_not_pricing_candidate_yet",
+                    "candidate_market_yes_price": None,
+                    "candidate_market_no_price": None,
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "KSEA",
+                "local_time": "2026-06-12T12:00:00-07:00",
+                "timing_status": "entry_window",
+                "recommended_action": "entry_window_open_if_core_ready",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["KSEA"]},
+    )
+
+    row = payload["rows"][0]
+    assert row["price_context_diagnostic_class"] == "strategy_above_candidate_quote_missing"
+    assert row["price_context_repair_class"] == "strategy_above_candidate_quote_missing_current"
+    assert row["price_context_market_status"] == "market_not_pricing_candidate_yet"
+
+
 def test_missing_strategy_alignment_on_defaulted_upper_no_below_candidate_is_not_selected(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

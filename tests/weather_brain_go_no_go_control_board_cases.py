@@ -305,6 +305,46 @@ def test_go_no_go_prefers_source_runtime_tail_next_action_over_post_window_queue
     )
 
 
+def test_go_no_go_does_not_overprioritize_advisory_shadow_only_tail(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            paper_row(
+                icao="KBKF",
+                strategy="pre_peak_stall_upper_NO",
+                permission="paper_sim_weather_supported_soft",
+                outcome="paper_pending_truth",
+            )
+        ],
+        soft_support_summary={
+            "soft_support_verdict": "wait_more_soft_support_closes",
+            "next_action": "keep watch-only cancelled rows out of soft support; queue the post-window repair subset (3 rows: KBKF, KLGA, SBGR) before widening soft support",
+            "upstream_money_lane_current_live_repair_focus_rows": 0,
+            "upstream_money_lane_current_repair_focus_rows": 0,
+            "upstream_money_lane_post_window_repair_focus_rows": 3,
+            "upstream_money_lane_source_shadowed_quality_focus_rows": 1,
+        },
+        source_runtime_tail_summary={
+            "rows": 1,
+            "by_root_cause": {
+                "advisory_shadow_wait": 1,
+            },
+            "advisory_shadow_icaos": ["KBKF"],
+            "advisory_validation_icaos": [],
+            "runtime_source_conflict_icaos": [],
+            "weak_runtime_grade_icaos": [],
+            "actual_stream_repair_icaos": [],
+        },
+    )
+
+    summary = payload["summary"]
+    assert summary["go_no_go_verdict"] == "wait_supported_rows"
+    assert summary["next_action"] == (
+        "money-lane supported rows are still at 0; keep watch-only cancelled rows out of soft support; "
+        "queue the post-window repair subset (3 rows: KBKF, KLGA, SBGR) before widening soft support"
+    )
+
+
 def test_go_no_go_watchlist_keeps_source_shadow_and_replay_context(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -1245,6 +1285,71 @@ def test_go_no_go_refines_observed_support_refresh_from_generic_source_context_r
     }
 
 
+def test_go_no_go_refines_observed_source_split_replay_from_generic_source_context_replay(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "CYYZ",
+                "city": "Toronto",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_after_fact_market_moved",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "after_fact_market_already_moved",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "entry_window",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "CYYZ",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "source_context_replay",
+                "resolution_class": "observed_source_split_replay_required",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_priority": "P2",
+                "active_lane_exposure": False,
+                "current_lane_exposure_state": "strict_blocked_by_gate_or_policy",
+                "recommended_action": "resolve nowcast vs observed heating path before Telegram readiness",
+                "data_gap_type": "nowcast_vs_observed_conflict",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "CYYZ",
+                "row_state": "review_only",
+                "primary_next_action": "resolve nowcast vs observed heating path before Telegram readiness",
+                "blockers": [
+                    {"blocker": "source_context_replay"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "observed_source_split_replay_current"
+    assert row["control_primary_next_action"] == "resolve nowcast vs observed heating path before Telegram readiness"
+    assert row["post_timing_primary_blocker_class"] == "observed_source_split_replay_current"
+    assert payload["summary"]["current_money_lane_watch_current_primary_counts"] == {
+        "observed_source_split_replay_current": 1
+    }
+
+
 def test_go_no_go_post_timing_source_preference_review_ready_normalizes_stale_source_repair_blocker(
     tmp_path: Path,
 ) -> None:
@@ -1591,6 +1696,75 @@ def test_go_no_go_watch_only_timing_wait_with_no_active_exposure_becomes_shadow_
         "late_context_conflict",
         "late_context_or_stale_observed_support",
     ]
+    assert payload["summary"]["current_money_lane_watch_post_timing_primary_counts"] == {
+        "source_policy_shadow_wait_after_window": 1
+    }
+    assert payload["summary"]["current_money_lane_watch_post_timing_repair_icaos"] == []
+
+
+def test_go_no_go_post_timing_observed_source_split_shadow_wait_stays_out_of_active_repair_queue(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "KBKF",
+                "city": "Denver",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_after_fact_market_moved",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_too_early_preheat:cancelled",
+                "diagnostic_blocker_reason_group": "after_fact_market_already_moved",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "too_early_preheat",
+                "city_timing_status": "preheat_wait",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "price_context_diagnostic_class": "ok",
+                "price_context_repair_class": "ok",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "KBKF",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "source_context_replay",
+                "resolution_class": "observed_source_split_replay_required",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_priority": "P2",
+                "current_lane_exposure_state": "strict_blocked_by_timing",
+                "active_lane_exposure": False,
+                "recommended_action": "resolve TAF vs observed heating path before bucket judgment",
+                "root_cause": "taf_conflict",
+                "data_gap_type": "taf_vs_observed_conflict",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "KBKF",
+                "row_state": "observe_blocked",
+                "primary_next_action": "resolve TAF vs observed heating path before bucket judgment",
+                "blockers": [
+                    {"blocker": "source_context_replay"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "review_only_low_core_bridge"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "timing_preheat_wait"
+    assert row["post_timing_primary_blocker_class"] == "source_policy_shadow_wait_after_window"
+    assert row["post_timing_primary_next_action"] == "resolve TAF vs observed heating path before bucket judgment"
     assert payload["summary"]["current_money_lane_watch_post_timing_primary_counts"] == {
         "source_policy_shadow_wait_after_window": 1
     }
@@ -5045,3 +5219,62 @@ def test_go_no_go_post_timing_quote_gap_beats_review_only_low_core_bridge(tmp_pa
     row = next(item for item in payload["summary"]["current_money_lane_watchlist"] if item["icao"] == "EHAM")
     assert row["post_timing_primary_blocker_class"] == "strategy_above_candidate_quote_missing_current"
     assert row["post_timing_primary_next_action"] == "restore quote coverage for selected strategy-above-runner bucket before strict review"
+
+
+def test_go_no_go_post_timing_non_actionable_defaulted_quote_gap_defers_to_review_only_bridge(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "SAEZ",
+                "city": "Buenos Aires",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_weather_brain",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "watch_only",
+                "city_timing_status": "preheat_wait",
+                "price_diagnostic_class": "defaulted_price",
+                "price_relevance_class": "non_actionable:defaulted_price",
+                "price_required_for_strict_watch": False,
+                "price_context_diagnostic_class": "strategy_above_candidate_quote_missing",
+                "price_context_repair_class": "strategy_above_candidate_quote_missing_current",
+                "price_context_market_status": "candidate_not_quoted",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "SAEZ",
+                "row_state": "review_only",
+                "primary_next_action": "keep as review-only bridge until probability/weather improve; do not treat as strict TG-ready edge",
+                "model_quality_only": True,
+                "preflip_model_quality_only": True,
+                "blockers": [
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "review_only_low_core_bridge"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = next(item for item in payload["summary"]["current_money_lane_watchlist"] if item["icao"] == "SAEZ")
+    assert row["control_primary_blocker_class"] == "timing_preheat_wait"
+    assert row["post_timing_primary_blocker_class"] == "review_only_low_core_bridge_after_window"
+    assert row["post_timing_primary_next_action"] == (
+        "keep as review-only bridge until probability/weather improve; do not treat as strict TG-ready edge"
+    )

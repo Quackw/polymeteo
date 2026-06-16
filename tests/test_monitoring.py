@@ -1,8 +1,10 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
+from monitoring import project_monitoring as monitoring
 from project_monitoring import (
     write_live_monitoring_outputs,
     write_nightly_monitoring_outputs,
@@ -146,6 +148,54 @@ class MonitoringTests(unittest.TestCase):
             self.assertEqual(payload["non_critical_source_issues_count"], 1)
             self.assertEqual(payload["non_critical_source_issues"], ["odds"])
             self.assertIn("non_critical_source_issues=odds", payload["reasons"])
+
+    def test_write_live_monitoring_outputs_normalizes_degraded_runtime_status_when_only_non_critical_issues_remain(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_root = Path(tmpdir)
+            (repo_root / "runtime").mkdir(parents=True)
+            (repo_root / "logs").mkdir(parents=True)
+            (repo_root / "runtime" / "polymeteo_minute_state.json").write_text(
+                json.dumps(
+                    {
+                        "overall_status": "degraded",
+                        "cycle": {
+                            "cycle_status": "running",
+                            "last_successful_cycle_at": "2026-06-16T13:46:19+00:00",
+                            "updated_cities": ["KBKF", "VILK"],
+                            "startup_warming_up": False,
+                        },
+                        "sources": {
+                            "metar_pipeline": {
+                                "status": "fresh",
+                                "health_state": "healthy",
+                                "current_mode": "noaa_primary",
+                                "last_success_at": "2026-06-16T13:46:19+00:00",
+                            }
+                        },
+                        "issues": {
+                            "listener_stale": False,
+                            "failed_sources": [],
+                            "stale_sources": [],
+                            "stale_cities": [],
+                            "non_critical_source_issues": ["satellite"],
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            outputs = write_live_monitoring_outputs(repo_root=repo_root)
+
+            payload = outputs["payload"]
+            self.assertEqual(payload["status"], "ok")
+            self.assertEqual(payload["overall_status"], "ok")
+            self.assertEqual(payload["runtime_overall_status_raw"], "degraded")
+            self.assertEqual(payload["non_critical_source_issues"], ["satellite"])
+            self.assertIn("non_critical_source_issues=satellite", payload["reasons"])
+            self.assertEqual(payload["error_lines_today"], payload["today_error_lines"])
+            self.assertEqual(payload["warning_lines_today"], payload["today_warning_lines"])
+            self.assertEqual(payload["tracebacks_60m"], payload["traceback_count_60m"])
+            self.assertEqual(payload["nameerrors_60m"], payload["nameerror_count_60m"])
 
     def test_write_live_monitoring_outputs_uses_trade_feed_for_odds_when_runtime_snapshot_lags(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -325,6 +375,71 @@ class MonitoringTests(unittest.TestCase):
             self.assertEqual(payload["status"], "degraded")
             self.assertTrue(payload["startup_warming_up"])
             self.assertEqual(payload["reasons"], ["startup warmup"])
+
+    def test_write_live_monitoring_outputs_suppresses_recovered_watchdog_source_error_reason(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo_root = Path(tmpdir)
+            (repo_root / "runtime").mkdir(parents=True)
+            (repo_root / "logs").mkdir(parents=True)
+            (repo_root / "runtime" / "polymeteo_minute_state.json").write_text(
+                json.dumps(
+                    {
+                        "overall_status": "healthy",
+                        "cycle": {
+                            "cycle_status": "running",
+                            "last_successful_cycle_at": "2026-06-16T17:09:26+00:00",
+                            "updated_cities": ["KSEA", "KBKF"],
+                            "startup_warming_up": False,
+                        },
+                        "sources": {
+                            "metar_pipeline": {
+                                "status": "fresh",
+                                "health_state": "healthy",
+                                "current_mode": "noaa_primary",
+                                "last_success_at": "2026-06-16T17:09:26+00:00",
+                            }
+                        },
+                        "issues": {
+                            "listener_stale": False,
+                            "failed_sources": [],
+                            "stale_sources": [],
+                            "stale_cities": [],
+                            "non_critical_source_issues": [],
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (repo_root / "logs" / "runtime.log").write_text(
+                "\n".join(
+                    [
+                        "[2026-06-16 16:59:28 UTC] [MinuteRuntime] [ERROR] WATCHDOG ERROR: taf_fetch failed for 28s (source)",
+                        "[2026-06-16 17:00:28 UTC] [MinuteRuntime] [INFO] WATCHDOG RECOVERED: taf_fetch failed after 1m",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            class FrozenDateTime(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    frozen = datetime(2026, 6, 16, 17, 1, 0, tzinfo=timezone.utc)
+                    return frozen if tz is not None else frozen.replace(tzinfo=None)
+
+            original_datetime = monitoring.datetime
+            try:
+                monitoring.datetime = FrozenDateTime
+                outputs = write_live_monitoring_outputs(repo_root=repo_root)
+            finally:
+                monitoring.datetime = original_datetime
+
+            payload = outputs["payload"]
+            self.assertEqual(payload["status"], "ok")
+            self.assertEqual(payload["overall_status"], "ok")
+            self.assertEqual(payload["error_lines_15m"], 1)
+            self.assertEqual(payload["last_error_line"], "[2026-06-16 16:59:28 UTC] [MinuteRuntime] [ERROR] WATCHDOG ERROR: taf_fetch failed for 28s (source)")
+            self.assertEqual(payload["reasons"], [])
 
 
 if __name__ == "__main__":

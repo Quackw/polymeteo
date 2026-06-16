@@ -151,14 +151,17 @@ def refine_wait_supported_rows_next_action(
         else {}
     )
     advisory_rows = safe_int(source_tail_counts.get("advisory_validation"))
+    advisory_shadow_rows = safe_int(source_tail_counts.get("advisory_shadow_wait"))
     conflict_rows = safe_int(source_tail_counts.get("runtime_source_conflict"))
     weak_grade_rows = safe_int(source_tail_counts.get("weak_runtime_grade"))
     actual_stream_rows = safe_int(source_tail_counts.get("actual_stream_stale"))
-    actionable_source_tail_rows = advisory_rows + conflict_rows + weak_grade_rows + actual_stream_rows
-    if actionable_source_tail_rows > 0 and live_repair_focus_rows <= 0 and post_window_rows > 0:
+    hard_actionable_source_tail_rows = conflict_rows + weak_grade_rows + actual_stream_rows
+    actionable_source_tail_rows = advisory_rows + advisory_shadow_rows + hard_actionable_source_tail_rows
+    if hard_actionable_source_tail_rows > 0 and live_repair_focus_rows <= 0 and post_window_rows > 0:
         focus_icaos: list[str] = []
         for key in (
             "advisory_validation_icaos",
+            "advisory_shadow_icaos",
             "runtime_source_conflict_icaos",
             "weak_runtime_grade_icaos",
             "actual_stream_repair_icaos",
@@ -170,6 +173,8 @@ def refine_wait_supported_rows_next_action(
         cause_parts: list[str] = []
         if advisory_rows > 0:
             cause_parts.append(f"advisory_validation={advisory_rows}")
+        if advisory_shadow_rows > 0:
+            cause_parts.append(f"advisory_shadow_wait={advisory_shadow_rows}")
         if conflict_rows > 0:
             cause_parts.append(f"runtime_source_conflict={conflict_rows}")
         if weak_grade_rows > 0:

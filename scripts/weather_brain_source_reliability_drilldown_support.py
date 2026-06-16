@@ -1,0 +1,692 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Mapping
+
+from scripts.source_brain_policy import source_registry_entry
+from scripts.weather_brain_current_flow_block import current_flow_block_detail
+from scripts.weather_brain_hard_source_diagnostic import hard_source_diagnostic
+from scripts.weather_brain_nowcast_repair import nowcast_repair_detail
+from scripts.weather_brain_source_context_repairs import (
+    post_peak_closeout_repair_detail,
+    preview_policy_detail,
+    taf_conflict_repair_detail,
+)
+from scripts.weather_brain_source_detail import source_detail
+from scripts.weather_brain_source_lane_exposure import lane_exposure_detail
+from scripts.weather_brain_source_policy_context import (
+    policy_artifact_detail,
+    settlement_status_for_icao,
+)
+from scripts.weather_brain_source_reliability_candidates import (
+    collect_source_candidates,
+    runtime_repair_next_action_detail,
+)
+from scripts.weather_brain_source_reliability_io import (
+    by_icao,
+    csv_icaos,
+    now_utc,
+    read_csv_rows,
+    read_json,
+    rows_by_icao_multi,
+    source_truth_by_name,
+)
+from scripts.weather_brain_source_reliability_summary import build_source_reliability_summary
+from scripts.weather_brain_source_replay_detail import (
+    replay_evidence_detail,
+    replay_operator_detail,
+)
+from scripts.weather_brain_source_replay_priority import (
+    source_replay_priority,
+    source_replay_queue,
+)
+from scripts.weather_brain_source_resolution import resolution_detail
+from scripts.weather_brain_source_root_cause import root_cause
+from scripts.weather_brain_source_split_durability import observed_source_split_durable_detail
+from scripts.weather_brain_source_split_journal import (
+    add_source_split_backfill_samples,
+    add_source_split_sample,
+    observed_source_split_sample,
+    read_source_split_journal,
+    write_source_split_journal,
+)
+
+
+def _refine_root_cause_with_durable_observed_split(
+    *,
+    root_cause_name: str,
+    detail: Mapping[str, Any],
+) -> tuple[str, str | None]:
+    if root_cause_name != "taf_observed_source_divergence":
+        return root_cause_name, None
+
+    flags = {str(item).lower() for item in detail.get("source_flags") or []}
+    durable_decision = str(detail.get("observed_source_durable_decision") or "")
+    preferred_source = str(
+        detail.get("observed_source_durable_preferred_source")
+        or detail.get("observed_source_preferred_source")
+        or ""
+    ).lower()
+    deweight_candidates = {
+        str(item).lower()
+        for item in (
+            detail.get("observed_source_durable_deweight_candidates")
+            or detail.get("observed_source_deweight_candidates")
+            or []
+        )
+    }
+
+    durable_review_ready = durable_decision in {
+        "preferred_source_candidate_review_only",
+        "closest_source_candidate_review_only",
+    }
+    pws_only_split = (
+        "pws_metar_divergence" in flags
+        and "wu_metar_divergence" not in flags
+        and "nowcast_conflict" not in flags
+        and preferred_source == "metar"
+        and "pws" in deweight_candidates
+        and durable_review_ready
+    )
+    if not pws_only_split:
+        return root_cause_name, None
+
+    return (
+        "pws_metar_local_hotspot_conflict",
+        "resolve PWS/METAR local-hotspot divergence against observed heating path before promotion",
+    )
+
+
+def build_payload(
+    *,
+    calibration_json: Path,
+    source_response_json: Path,
+    source_conflict_json: Path,
+    source_truth_json: Path,
+    settlement_json: Path,
+    tg_blocker_json: Path,
+    intraday_replay_json: Path,
+    paper_sim_json: Path,
+    strict_signal_json: Path,
+    city_timing_json: Path,
+    source_repair_progress_json: Path | None,
+    source_repair_worklist_json: Path | None,
+    source_repair_clearance_json: Path | None,
+    positioning_csv: Path,
+    city_status_csv: Path,
+    readiness_csv: Path,
+    promotion_review_csv: Path,
+    maturity_report_csv: Path,
+    source_registry_json: Path,
+    source_split_journal_json: Path | None,
+    write_source_split_journal_enabled: bool,
+    backtest_snapshot_dir: Path | None,
+    source_split_backfill_enabled: bool,
+    source_split_backfill_max_files: int,
+    source_split_backfill_icaos: set[str] | None,
+    generated_at_utc: str | None,
+) -> dict[str, Any]:
+    generated_at = generated_at_utc or now_utc()
+    calibration_payload = read_json(calibration_json)
+    response_by_icao = by_icao(read_json(source_response_json))
+    conflict_by_icao = by_icao(read_json(source_conflict_json))
+    source_truth_map = source_truth_by_name(read_json(source_truth_json))
+    settlement_payload = read_json(settlement_json)
+    tg_by_icao = by_icao(read_json(tg_blocker_json))
+    intraday_replay_payload = read_json(intraday_replay_json)
+    paper_by_icao = rows_by_icao_multi(read_json(paper_sim_json))
+    strict_by_icao = rows_by_icao_multi(read_json(strict_signal_json))
+    city_timing_by_icao = by_icao(read_json(city_timing_json))
+    source_repair_progress_by_icao = by_icao(read_json(source_repair_progress_json)) if source_repair_progress_json else {}
+    source_repair_worklist_by_icao = by_icao(read_json(source_repair_worklist_json)) if source_repair_worklist_json else {}
+    source_repair_clearance_by_icao = by_icao(read_json(source_repair_clearance_json)) if source_repair_clearance_json else {}
+    positioning_icaos = csv_icaos(positioning_csv)
+    city_status_icaos = csv_icaos(city_status_csv)
+    readiness_rows = read_csv_rows(readiness_csv)
+    maturity_icaos = csv_icaos(promotion_review_csv) or csv_icaos(maturity_report_csv)
+    source_split_journal = read_source_split_journal(source_split_journal_json)
+    source_split_journal_changed = False
+    city_trust = {
+        str(row.get("icao") or "").upper(): row
+        for row in calibration_payload.get("city_trust_matrix", [])
+        if isinstance(row, Mapping)
+    }
+    source_candidates, candidate_icaos = collect_source_candidates(
+        calibration_payload=calibration_payload,
+        response_by_icao=response_by_icao,
+        source_repair_progress_by_icao=source_repair_progress_by_icao,
+        source_repair_worklist_by_icao=source_repair_worklist_by_icao,
+        source_repair_clearance_by_icao=source_repair_clearance_by_icao,
+        city_trust=city_trust,
+    )
+    source_split_backfill_added = (
+        add_source_split_backfill_samples(
+            journal_payload=source_split_journal,
+            snapshot_dir=backtest_snapshot_dir,
+            candidate_icaos=source_split_backfill_icaos or candidate_icaos,
+            generated_at_utc=generated_at,
+            max_files=source_split_backfill_max_files,
+        )
+        if source_split_backfill_enabled
+        else 0
+    )
+    source_split_journal_changed = source_split_backfill_added > 0
+    out_rows: list[dict[str, Any]] = []
+    for source_row in source_candidates:
+        icao = str(source_row.get("icao") or "").upper()
+        status = str(source_row.get("operational_status") or "")
+        tg_risk = str((city_trust.get(icao) or {}).get("telegram_candidate_risk") or "")
+        if status not in {"blocked", "noisy"} and tg_risk != "high":
+            continue
+        source_name = str(source_row.get("source_name") or source_row.get("primary_source") or "unknown")
+        response = response_by_icao.get(icao, {})
+        conflict = conflict_by_icao.get(icao, {})
+        settlement_status, settlement_issues = settlement_status_for_icao(settlement_payload, icao)
+        truth = source_truth_map.get(source_name, {})
+        registry = source_registry_entry(icao, source_registry_json)
+        cause, action = root_cause(
+            source_row=source_row,
+            response_row=response,
+            conflict_row=conflict,
+            source_truth_row=truth,
+            settlement_status=settlement_status,
+            settlement_issues=settlement_issues,
+            source_registry_row=registry,
+        )
+        tg_row = tg_by_icao.get(icao, {})
+        detail = source_detail(
+            source_row=source_row,
+            response_row=response,
+            conflict_row=conflict,
+            root_cause_name=cause,
+            tg_row=tg_row,
+            source_registry_row=registry,
+        )
+        split_sample = observed_source_split_sample(icao=icao, detail=detail, generated_at_utc=generated_at)
+        source_split_journal_changed = add_source_split_sample(source_split_journal, split_sample) or source_split_journal_changed
+        detail.update(
+            observed_source_split_durable_detail(
+                icao=icao,
+                journal_payload=source_split_journal,
+                journal_path=source_split_journal_json,
+            )
+        )
+        refined_cause, refined_action = _refine_root_cause_with_durable_observed_split(
+            root_cause_name=cause,
+            detail=detail,
+        )
+        if refined_cause != cause:
+            cause = refined_cause
+            action = refined_action or action
+            detail = source_detail(
+                source_row=source_row,
+                response_row=response,
+                conflict_row=conflict,
+                root_cause_name=cause,
+                tg_row=tg_row,
+                source_registry_row=registry,
+            )
+            detail.update(
+                observed_source_split_durable_detail(
+                    icao=icao,
+                    journal_payload=source_split_journal,
+                    journal_path=source_split_journal_json,
+                )
+            )
+        resolution = resolution_detail(root_cause_name=cause, detail=detail)
+        output_status = status
+        output_tg_risk = tg_risk
+        candidate_safety_rule = "suppress Telegram until source root cause is resolved"
+        clearance = source_repair_clearance_by_icao.get(icao, {})
+        clearance_verdict = str(clearance.get("clearance_verdict") or "")
+        worklist_row = source_repair_worklist_by_icao.get(icao, {})
+        progress_row = source_repair_progress_by_icao.get(icao, {})
+        response_gate = str(response.get("brain_gate_recommendation") or "")
+        conflict_gate = str(conflict.get("brain_gate_recommendation") or "")
+        worklist_gate = str(worklist_row.get("brain_gate_recommendation") or "")
+        progress_gate = str(progress_row.get("brain_gate_recommendation") or "")
+        response_conflict = str(response.get("source_conflict_class") or "")
+        conflict_conflict = str(conflict.get("conflict_class") or "")
+        worklist_conflict = str(worklist_row.get("source_conflict_class") or "")
+        progress_conflict = str(progress_row.get("source_conflict_class") or "")
+        runtime_repair_rows_active = bool(worklist_row) or bool(progress_row)
+        clearance_soft_override = (
+            clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+            and not runtime_repair_rows_active
+            and conflict_gate in {"", "advisory_watch", "source_clear"}
+            and conflict_conflict != "hard_source_conflict"
+        )
+        runtime_sampling_soft_override = (
+            clearance_verdict == "continue_sampling"
+            and runtime_repair_rows_active
+            and conflict_gate in {"", "advisory_watch", "source_clear"}
+            and worklist_gate in {"", "advisory_watch", "source_clear"}
+            and progress_gate in {"", "advisory_watch", "source_clear"}
+            and conflict_conflict != "hard_source_conflict"
+            and worklist_conflict != "hard_source_conflict"
+            and progress_conflict != "hard_source_conflict"
+        )
+        runtime_source_gate_recommendation = str(
+            conflict_gate
+            if clearance_soft_override or runtime_sampling_soft_override
+            else response_gate
+            or worklist_gate
+            or progress_gate
+            or ""
+        )
+        source_gate_recommendation = str(
+            runtime_source_gate_recommendation
+            or source_row.get("brain_gate_recommendation")
+            or ""
+        )
+        runtime_conflict_candidates = [
+            *(
+                [conflict_conflict]
+                if clearance_soft_override or runtime_sampling_soft_override
+                else [response_conflict, conflict_conflict]
+            ),
+            worklist_conflict,
+            progress_conflict,
+        ]
+        snapshot_conflict_candidates = [str(source_row.get("source_conflict_class") or "")]
+        runtime_has_current_signal = bool(runtime_source_gate_recommendation) or any(runtime_conflict_candidates)
+        conflict_candidates = (
+            runtime_conflict_candidates + snapshot_conflict_candidates
+            if runtime_has_current_signal
+            else snapshot_conflict_candidates + runtime_conflict_candidates
+        )
+        current_conflict_class = (
+            "hard_source_conflict"
+            if (
+                runtime_has_current_signal
+                and "hard_source_conflict" in runtime_conflict_candidates
+            )
+            else next((item for item in runtime_conflict_candidates if item), "")
+            if runtime_has_current_signal
+            else "hard_source_conflict"
+            if "hard_source_conflict" in conflict_candidates
+            else next((item for item in conflict_candidates if item), "")
+        )
+        runtime_soft_clearance = (
+            clearance_verdict in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+            and runtime_has_current_signal
+            and runtime_source_gate_recommendation in {"", "advisory_watch", "source_clear"}
+            and current_conflict_class != "hard_source_conflict"
+        )
+        runtime_repair_lane = str(progress_row.get("repair_lane") or worklist_row.get("repair_lane") or "")
+        runtime_repair_status = str(progress_row.get("repair_status") or "")
+        runtime_repair_priority = str(progress_row.get("priority") or worklist_row.get("priority") or "")
+        runtime_repair_clearance_verdict = clearance_verdict or None
+        runtime_repair_blockers = [
+            str(item)
+            for item in (
+                clearance.get("clearance_blockers")
+                or progress_row.get("sample_blockers")
+                or []
+            )
+            if str(item).strip()
+        ]
+        advisory_runtime_sampling_clearance = (
+            runtime_repair_lane == "advisory_conflict_validation"
+            and runtime_repair_status == "collecting_clean_samples"
+            and clearance_verdict == "continue_sampling"
+            and not runtime_repair_blockers
+            and runtime_source_gate_recommendation in {"", "advisory_watch", "source_clear"}
+            and current_conflict_class != "hard_source_conflict"
+        )
+        source_hard_repair_required = (
+            runtime_source_gate_recommendation == "source_repair_required"
+            or current_conflict_class == "hard_source_conflict"
+            if runtime_has_current_signal
+            else source_gate_recommendation == "source_repair_required"
+            or current_conflict_class == "hard_source_conflict"
+        )
+        if runtime_soft_clearance or advisory_runtime_sampling_clearance:
+            source_hard_repair_required = False
+            if output_status in {"blocked", "noisy"}:
+                output_status = "conditional"
+        if source_hard_repair_required:
+            promotion_block_type = "hard_source_repair"
+        elif cause in {"intraday_pending_bucket", "late_context_conflict"}:
+            promotion_block_type = "timing_or_late_context_wait"
+        elif cause in {
+            "nowcast_conflict",
+            "taf_conflict",
+            "taf_missing",
+            "taf_observed_source_divergence",
+            "nocturnal_daymax_taf_nowcast_conflict",
+            "post_peak_forecast_above_daymax_conflict",
+        }:
+            promotion_block_type = "advisory_source_replay_before_promotion"
+        elif cause == "taf_context_bypass_recorded":
+            promotion_block_type = "advisory_or_bootstrap_watch"
+        else:
+            promotion_block_type = "advisory_or_bootstrap_watch"
+        if cause == "intraday_pending_bucket":
+            output_status = "conditional"
+            output_tg_risk = "medium"
+            candidate_safety_rule = "suppress Telegram until first usable bucket, fresh timing, and real price"
+        queue = source_replay_queue(
+            root_cause_name=cause,
+            resolution_class=str(resolution.get("resolution_class") or ""),
+            detail=detail,
+            hard_source=source_hard_repair_required,
+        )
+        replay_detail = (
+            replay_evidence_detail(intraday_replay_payload, icao)
+            if queue
+            in {
+                "direct_nowcast_replay",
+                "observed_support_refresh",
+                "taf_context_or_bypass",
+                "taf_vs_observed_reconcile",
+                "nocturnal_daymax_replay",
+                "post_peak_closeout_replay",
+                "hard_source_repair",
+            }
+            else {}
+        )
+        replay_priority = source_replay_priority(queue=queue, hard_source=source_hard_repair_required)
+        runtime_repair_next_action = runtime_repair_next_action_detail(
+            clearance_row=clearance,
+            progress_row=progress_row,
+            worklist_row=worklist_row,
+        )
+        runtime_repair_is_active_blocker = (
+            clearance_verdict in {"hold_repair", "continue_sampling"}
+            or runtime_repair_status in {
+                "still_blocked",
+                "collecting_clean_samples",
+                "repair_ready_to_clear_to_watch",
+                "evidence_ready_for_review",
+            }
+        )
+        next_action = str(
+            runtime_repair_next_action
+            if runtime_repair_is_active_blocker and runtime_repair_next_action
+            else resolution.get("next_evidence_gate") or action or ""
+        )
+        flow_detail = current_flow_block_detail(
+            root_cause_name=cause,
+            detail=detail,
+            hard_source=source_hard_repair_required,
+        )
+        hard_diagnostic = hard_source_diagnostic(
+            hard_source=source_hard_repair_required,
+            root_cause_name=cause,
+            detail=detail,
+        )
+        city_timing_row = city_timing_by_icao.get(icao, {})
+        exposure_detail = lane_exposure_detail(
+            hard_source=source_hard_repair_required,
+            paper_rows=paper_by_icao.get(icao, []),
+            strict_rows=strict_by_icao.get(icao, []),
+            tg_row=tg_row,
+            city_timing_row=city_timing_row,
+        )
+        runtime_background_repair_required = (
+            not source_hard_repair_required
+            and runtime_repair_is_active_blocker
+            and clearance_verdict in {"hold_repair", "continue_sampling"}
+            and exposure_detail.get("current_lane_exposure_state") == "no_current_lane_exposure"
+        )
+        if runtime_background_repair_required:
+            exposure_detail = {
+                **exposure_detail,
+                "source_alert_scope": "quality_repair_no_current_signal_exposure",
+            }
+            flow_detail = {
+                "current_flow_block_type": "runtime_source_background_repair",
+                "current_flow_interpretation": (
+                    "runtime/source repair is still holding the city out before watch/strict promotion; "
+                    "keep TG/live suppressed and repair runtime freshness/grade evidence"
+                ),
+            }
+        if (
+            source_hard_repair_required
+            and exposure_detail.get("source_alert_scope") == "quality_repair_no_current_signal_exposure"
+        ):
+            flow_detail = {
+                "current_flow_block_type": "hard_source_background_repair",
+                "current_flow_interpretation": (
+                    "source evidence still needs repair/review, but no active strict/TG lane is currently exposed; "
+                    "keep TG/live suppressed and collect forward evidence"
+                ),
+            }
+            if cause == "taf_context_bypass_recorded":
+                promotion_block_type = "hard_source_background_repair"
+        policy_detail = policy_artifact_detail(
+            icao=icao,
+            positioning_icaos=positioning_icaos,
+            city_status_icaos=city_status_icaos,
+            readiness_rows=readiness_rows,
+            maturity_icaos=maturity_icaos,
+        )
+        operator_detail = replay_operator_detail(
+            replay_detail=replay_detail,
+            exposure_detail=exposure_detail,
+            hard_source=source_hard_repair_required,
+        )
+        detail.update(preview_policy_detail(detail))
+        detail.update(nowcast_repair_detail(detail))
+        detail.update(post_peak_closeout_repair_detail(detail))
+        detail.update(taf_conflict_repair_detail(detail))
+        out_rows.append(
+            {
+                "icao": icao,
+                "city": source_row.get("city"),
+                "source_name": source_name,
+                "operational_status": output_status,
+                "telegram_candidate_risk": output_tg_risk,
+                "source_gate_recommendation": source_gate_recommendation,
+                "source_hard_repair_required": source_hard_repair_required,
+                "hard_source_diagnostic_class": hard_diagnostic.get("hard_source_diagnostic_class"),
+                "hard_source_diagnostic_components": hard_diagnostic.get("hard_source_diagnostic_components"),
+                "hard_source_operator_reason": hard_diagnostic.get("hard_source_operator_reason"),
+                "promotion_block_type": promotion_block_type,
+                "source_replay_queue": queue,
+                "source_replay_priority": replay_priority,
+                "repair_queue": queue,
+                "replay_priority": replay_priority,
+                "runtime_repair_lane": runtime_repair_lane or None,
+                "runtime_repair_status": runtime_repair_status or None,
+                "runtime_repair_priority": runtime_repair_priority or None,
+                "runtime_repair_clearance_verdict": runtime_repair_clearance_verdict,
+                "runtime_repair_blockers": runtime_repair_blockers,
+                "runtime_repair_next_action": runtime_repair_next_action or None,
+                "current_flow_block_type": flow_detail.get("current_flow_block_type"),
+                "current_flow_interpretation": flow_detail.get("current_flow_interpretation"),
+                "current_lane_exposure_state": exposure_detail.get("current_lane_exposure_state"),
+                "source_alert_scope": exposure_detail.get("source_alert_scope"),
+                "active_lane_exposure": exposure_detail.get("active_lane_exposure"),
+                "paper_row_count": exposure_detail.get("paper_row_count"),
+                "strict_signal_row_count": exposure_detail.get("strict_signal_row_count"),
+                "paper_permissions_seen": exposure_detail.get("paper_permissions_seen"),
+                "paper_timing_labels_seen": exposure_detail.get("paper_timing_labels_seen"),
+                "city_timing_status": exposure_detail.get("city_timing_status"),
+                "city_timing_recommended_action": exposure_detail.get("city_timing_recommended_action"),
+                "city_timing_blocks_active_exposure": exposure_detail.get("city_timing_blocks_active_exposure"),
+                "city_timing_timezone": city_timing_row.get("timezone"),
+                "city_timing_local_time": city_timing_row.get("local_time"),
+                "city_timing_local_hour": city_timing_row.get("local_hour"),
+                "city_timing_entry_open_hour": city_timing_row.get("entry_open_hour"),
+                "city_timing_entry_close_hour": city_timing_row.get("entry_close_hour"),
+                "city_timing_minutes_until_entry_open": city_timing_row.get("minutes_until_entry_open"),
+                "city_timing_minutes_until_entry_close": city_timing_row.get("minutes_until_entry_close"),
+                "strict_blockers_seen": exposure_detail.get("strict_blockers_seen"),
+                "telegram_row_state": exposure_detail.get("telegram_row_state"),
+                "telegram_blockers_seen": exposure_detail.get("telegram_blockers_seen"),
+                "root_cause": cause,
+                "recommended_action": action,
+                "next_action": next_action,
+                "reliability_score": source_row.get("reliability_score"),
+                "effective_grade": source_row.get("effective_grade"),
+                "conflict_class": current_conflict_class or source_row.get("source_conflict_class") or conflict.get("conflict_class"),
+                "freshest_age_min": source_row.get("freshest_age_min"),
+                "source_truth_scored_rows": truth.get("scored_rows"),
+                "source_truth_usable_hit_rate": truth.get("usable_hit_rate"),
+                "settlement_status": settlement_status,
+                "settlement_issues": settlement_issues,
+                "tg_row_state": tg_row.get("row_state"),
+                "source_role": detail.get("source_role"),
+                "taf_context_policy": detail.get("taf_context_policy"),
+                "settlement_reference_source": detail.get("settlement_reference_source"),
+                "support_hourly_icao": detail.get("support_hourly_icao"),
+                "data_gap_type": detail.get("data_gap_type"),
+                "promotion_safety_state": detail.get("promotion_safety_state"),
+                "source_flags": detail.get("source_flags"),
+                "source_issues": detail.get("issues"),
+                "fastest_source": detail.get("fastest_source"),
+                "metar_age_min": detail.get("metar_age_min"),
+                "wu_age_min": detail.get("wu_age_min"),
+                "pws_age_min": detail.get("pws_age_min"),
+                "wu_metar_delta_c": detail.get("wu_metar_delta_c"),
+                "pws_metar_delta_c": detail.get("pws_metar_delta_c"),
+                "source_consistency_score": detail.get("source_consistency_score"),
+                "observation_trust_score": detail.get("observation_trust_score"),
+                "pws_support_rate": detail.get("pws_support_rate"),
+                "pws_metar_divergence_rate": detail.get("pws_metar_divergence_rate"),
+                "nearby_support_rate": detail.get("nearby_support_rate"),
+                "source_reliability_score": detail.get("source_reliability_score"),
+                "source_reliability_sample_size": detail.get("source_reliability_sample_size"),
+                "metar_observed_temp_c": detail.get("metar_observed_temp_c"),
+                "wu_observed_temp_c": detail.get("wu_observed_temp_c"),
+                "pws_observed_temp_c": detail.get("pws_observed_temp_c"),
+                "day_max_c": detail.get("day_max_c"),
+                "actual_bucket_unit": detail.get("actual_bucket_unit"),
+                "actual_bucket_c": detail.get("actual_bucket_c"),
+                "observed_source_split_class": detail.get("observed_source_split_class"),
+                "observed_source_split_tags": detail.get("observed_source_split_tags"),
+                "observed_source_split_summary": detail.get("observed_source_split_summary"),
+                "observed_source_errors_c": detail.get("observed_source_errors_c"),
+                "observed_source_signed_errors_c": detail.get("observed_source_signed_errors_c"),
+                "observed_source_exact_match_sources": detail.get("observed_source_exact_match_sources"),
+                "observed_source_closest_sources": detail.get("observed_source_closest_sources"),
+                "observed_source_split_sample_count": detail.get("observed_source_split_sample_count"),
+                "observed_source_split_min_samples": detail.get("observed_source_split_min_samples"),
+                "observed_source_split_rows_to_resolution": detail.get("observed_source_split_rows_to_resolution"),
+                "observed_source_split_sample_state": detail.get("observed_source_split_sample_state"),
+                "observed_source_split_decision": detail.get("observed_source_split_decision"),
+                "observed_source_preferred_source": detail.get("observed_source_preferred_source"),
+                "observed_source_deweight_candidates": detail.get("observed_source_deweight_candidates"),
+                "observed_source_split_operator_decision": detail.get("observed_source_split_operator_decision"),
+                "observed_source_split_durable_sample_count": detail.get("observed_source_split_durable_sample_count"),
+                "observed_source_split_durable_min_samples": detail.get("observed_source_split_durable_min_samples"),
+                "observed_source_split_durable_rows_to_resolution": detail.get("observed_source_split_durable_rows_to_resolution"),
+                "observed_source_split_journal_state": detail.get("observed_source_split_journal_state"),
+                "observed_source_split_journal_path": detail.get("observed_source_split_journal_path"),
+                "observed_source_truth_exact_counts": detail.get("observed_source_truth_exact_counts"),
+                "observed_source_truth_closest_counts": detail.get("observed_source_truth_closest_counts"),
+                "observed_source_avg_abs_error_c": detail.get("observed_source_avg_abs_error_c"),
+                "observed_source_durable_decision": detail.get("observed_source_durable_decision"),
+                "observed_source_durable_preferred_source": detail.get("observed_source_durable_preferred_source"),
+                "observed_source_durable_deweight_candidates": detail.get("observed_source_durable_deweight_candidates"),
+                "observed_source_durable_operator_decision": detail.get("observed_source_durable_operator_decision"),
+                "observed_source_recent_split_decisions": detail.get("observed_source_recent_split_decisions"),
+                "suggested_source_repair_step": detail.get("suggested_source_repair_step"),
+                "runtime_cycle_status": detail.get("runtime_cycle_status"),
+                "runtime_updated_this_cycle": detail.get("runtime_updated_this_cycle"),
+                "preview_verdict": detail.get("preview_verdict"),
+                "preview_blocking_gates": detail.get("preview_blocking_gates"),
+                "preview_blocking_reason": detail.get("preview_blocking_reason"),
+                "preview_policy_class": detail.get("preview_policy_class"),
+                "next_preview_policy_step": detail.get("next_preview_policy_step"),
+                "policy_artifact_state": policy_detail.get("policy_artifact_state"),
+                "policy_artifact_gaps": policy_detail.get("policy_artifact_gaps"),
+                "thermal_issues": detail.get("thermal_issues"),
+                "day_max_time_local": detail.get("day_max_time_local"),
+                "day_state": detail.get("day_state"),
+                "temperature_phase": detail.get("temperature_phase"),
+                "thermal_movement": detail.get("thermal_movement"),
+                "actual_bucket": detail.get("actual_bucket"),
+                "actual_bucket_scanned": detail.get("actual_bucket_scanned"),
+                "nowcast_repair_class": detail.get("nowcast_repair_class"),
+                "nowcast_repair_tags": detail.get("nowcast_repair_tags"),
+                "next_nowcast_repair_step": detail.get("next_nowcast_repair_step"),
+                "post_peak_closeout_repair_class": detail.get("post_peak_closeout_repair_class"),
+                "post_peak_closeout_repair_tags": detail.get("post_peak_closeout_repair_tags"),
+                "next_post_peak_closeout_repair_step": detail.get("next_post_peak_closeout_repair_step"),
+                "taf_conflict_repair_class": detail.get("taf_conflict_repair_class"),
+                "taf_conflict_repair_tags": detail.get("taf_conflict_repair_tags"),
+                "next_taf_conflict_repair_step": detail.get("next_taf_conflict_repair_step"),
+                "resolution_class": resolution.get("resolution_class"),
+                "next_evidence_gate": resolution.get("next_evidence_gate"),
+                "auto_unblock_allowed": resolution.get("auto_unblock_allowed"),
+                "safe_policy_effect": resolution.get("safe_policy_effect"),
+                "minimum_evidence_target": resolution.get("minimum_evidence_target"),
+                "replay_evidence_state": replay_detail.get("replay_evidence_state"),
+                "replay_series_rows": replay_detail.get("replay_series_rows"),
+                "replay_closed_rows": replay_detail.get("replay_closed_rows"),
+                "replay_truth_hit_rows": replay_detail.get("replay_truth_hit_rows"),
+                "replay_exact_rows": replay_detail.get("replay_exact_rows"),
+                "replay_miss_rows": replay_detail.get("replay_miss_rows"),
+                "replay_closed_dates": replay_detail.get("replay_closed_dates"),
+                "replay_current_local_date": replay_detail.get("replay_current_local_date"),
+                "replay_current_status": replay_detail.get("replay_current_status"),
+                "replay_current_timing_class": replay_detail.get("replay_current_timing_class"),
+                "replay_current_head_visibility": replay_detail.get("replay_current_head_visibility"),
+                "replay_current_truth_verdict": replay_detail.get("replay_current_truth_verdict"),
+                "replay_current_truth_bucket": replay_detail.get("replay_current_truth_bucket"),
+                "replay_current_bucket_error": replay_detail.get("replay_current_bucket_error"),
+                "replay_current_primary_path": replay_detail.get("replay_current_primary_path"),
+                "replay_current_heating_path": replay_detail.get("replay_current_heating_path"),
+                "replay_current_latest_primary_bucket": replay_detail.get("replay_current_latest_primary_bucket"),
+                "replay_current_next_action": replay_detail.get("replay_current_next_action"),
+                "replay_promotion_hint": replay_detail.get("replay_promotion_hint"),
+                "replay_operator_state": operator_detail.get("replay_operator_state"),
+                "replay_operator_action": operator_detail.get("replay_operator_action"),
+                "unblock_conditions": detail.get("unblock_conditions"),
+                "candidate_safety_rule": candidate_safety_rule,
+                "read_only": True,
+                "core_forecast_logic_changed": False,
+                "trading_logic_changed": False,
+                "telegram_sent": 0,
+                "orders_sent": 0,
+                "live_flags_changed": False,
+                "risk_limits_changed": False,
+            }
+        )
+    out_rows.sort(key=lambda row: (str(row.get("operational_status") != "blocked"), str(row.get("root_cause")), str(row.get("icao"))))
+    summary = build_source_reliability_summary(
+        out_rows=out_rows,
+        source_split_journal=source_split_journal,
+        source_split_journal_json=source_split_journal_json,
+        source_split_backfill_enabled=source_split_backfill_enabled,
+        source_split_backfill_added=source_split_backfill_added,
+        backtest_snapshot_dir=backtest_snapshot_dir,
+        source_split_backfill_max_files=source_split_backfill_max_files,
+        source_split_backfill_icaos=source_split_backfill_icaos,
+    )
+    if source_split_journal_json is not None and write_source_split_journal_enabled and source_split_journal_changed:
+        write_source_split_journal(source_split_journal_json, source_split_journal, generated_at)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at,
+        "mode": "weather_brain_source_reliability_drilldown_board",
+        "read_only": True,
+        "core_forecast_logic_changed": False,
+        "trading_logic_changed": False,
+        "telegram_sent": 0,
+        "orders_sent": 0,
+        "live_flags_changed": False,
+        "risk_limits_changed": False,
+        "summary": summary,
+        "rows": out_rows,
+        "source_paths": {
+            "calibration_json": str(calibration_json),
+            "source_response_json": str(source_response_json),
+            "source_conflict_json": str(source_conflict_json),
+            "source_truth_json": str(source_truth_json),
+            "settlement_json": str(settlement_json),
+            "tg_blocker_json": str(tg_blocker_json),
+            "intraday_replay_json": str(intraday_replay_json),
+            "paper_sim_json": str(paper_sim_json),
+            "strict_signal_json": str(strict_signal_json),
+            "source_repair_progress_json": str(source_repair_progress_json) if source_repair_progress_json else None,
+            "source_repair_worklist_json": str(source_repair_worklist_json) if source_repair_worklist_json else None,
+            "source_repair_clearance_json": str(source_repair_clearance_json) if source_repair_clearance_json else None,
+            "source_registry_json": str(source_registry_json),
+            "source_split_journal_json": str(source_split_journal_json) if source_split_journal_json else None,
+            "backtest_snapshot_dir": str(backtest_snapshot_dir) if backtest_snapshot_dir else None,
+        },
+    }

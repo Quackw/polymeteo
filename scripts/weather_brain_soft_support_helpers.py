@@ -15,6 +15,20 @@ SUPPORTED_PERMISSIONS = {
     "paper_trial_weather_supported",
 }
 FALLBACK_MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
+NON_ACTIONABLE_REPAIR_FOCUS_DECISIONS = {
+    "lesson_only",
+    "paper_rehearsal",
+    "review_only_city_quarantine",
+    "watch_only",
+}
+WATCH_ONLY_NON_ACTIONABLE_POST_WINDOW_CLASSES = {
+    "core_probability_fragile_review_after_window",
+    "fragile_weather_review_after_window",
+    "core_or_strategy_repair_after_window",
+    "model_quality_core_probability_fragile_after_window",
+    "model_quality_probability_surface_after_window",
+    "model_quality_probability_surface_fragile_after_window",
+}
 
 VALIDATION_MIN_CLOSED = 10
 EDGE_MIN_CLOSED = 25
@@ -143,6 +157,13 @@ def repair_focus_details(
             and str(source_row.get("resolution_class") or "").strip() == "observed_support_refresh_required"
         ):
             current_repair_focus_class = "observed_support_refresh_current"
+        if (
+            current_repair_focus_class == "source_context_replay"
+            and isinstance(source_row, Mapping)
+            and str(source_row.get("current_flow_block_type") or "").strip() == "source_context_replay"
+            and str(source_row.get("resolution_class") or "").strip() == "observed_source_split_replay_required"
+        ):
+            current_repair_focus_class = "observed_source_split_replay_current"
         out.append(
             {
                 "icao": icao,
@@ -199,6 +220,8 @@ def explicit_money_lane_focus_from_rows(
         row
         for row in blocked_money_lane_rows
         if row.get("current_repair_allowed") is True
+        and str(row.get("strategy_decision") or "").strip()
+        not in NON_ACTIONABLE_REPAIR_FOCUS_DECISIONS
         and str(row.get("control_primary_blocker_class") or "").strip()
         not in {"", "telegram_gate_blockers"}
     ]
@@ -215,7 +238,13 @@ def explicit_money_lane_focus_from_rows(
             "pure_timing_wait",
             "timing_after_fact_or_late_context",
             "source_policy_shadow_wait_after_window",
+            "review_only_low_core_bridge_after_window",
         }
+        and not (
+            str(row.get("paper_timing_label") or "").strip() == "watch_only"
+            and str(row.get("post_timing_primary_blocker_class") or "").strip()
+            in WATCH_ONLY_NON_ACTIONABLE_POST_WINDOW_CLASSES
+        )
     ]
 
     def detail_rows(rows_: list[Mapping[str, Any]], class_field: str) -> list[dict[str, Any]]:

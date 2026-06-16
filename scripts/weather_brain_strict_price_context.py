@@ -15,6 +15,13 @@ STRICT_PERMISSION = "paper_sim_weather_supported"
 PENDING_OUTCOME = "paper_pending_truth"
 MONEY_LANE_STRATEGIES = {"confirmed_bucket_lag", "pre_peak_stall_upper_NO"}
 ALLOWED_GATES = {"weather_brain_primary_aligned", "profile_supports_upper_no_caution"}
+QUOTE_MISSING_MARKET_STATUSES = {
+    "",
+    "no_candidate_bucket",
+    "candidate_not_quoted",
+    "candidate_quote_missing_price",
+    "market_not_pricing_candidate_yet",
+}
 
 
 def _safe_float(value: Any, default: float | None = None) -> float | None:
@@ -141,7 +148,7 @@ def price_context_diagnostic_class(
         and strategy == "pre_peak_stall_upper_NO"
         and side == "NO"
         and raw_price is None
-        and strategy_market_status in {"", "no_candidate_bucket", "candidate_not_quoted", "candidate_quote_missing_price"}
+        and strategy_market_status in QUOTE_MISSING_MARKET_STATUSES
     ):
         return "strategy_above_candidate_quote_missing"
     if price_diag == "ok":
@@ -155,7 +162,7 @@ def price_context_diagnostic_class(
             return "directional_strategy_bucket_expected"
         return "candidate_bucket_mismatch"
     if link_status == "strategy_above_candidate" and link_matches_row:
-        if strategy_market_status in {"", "no_candidate_bucket", "candidate_not_quoted", "candidate_quote_missing_price"}:
+        if strategy_market_status in QUOTE_MISSING_MARKET_STATUSES:
             return "strategy_above_candidate_quote_missing"
         return "strategy_above_candidate"
     if candidate_bucket in (None, ""):

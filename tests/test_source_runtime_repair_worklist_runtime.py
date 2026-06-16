@@ -270,6 +270,60 @@ def test_runtime_worklist_prefers_resolution_when_source_response_stays_harder(t
     assert row["brain_gate_recommendation"] == "advisory_watch"
 
 
+def test_runtime_worklist_surfaces_stale_upstream_inputs_in_summary(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "generated_at_utc": "2026-06-01T00:00:00+00:00",
+            "rows": [{"icao": "KBKF", "status": "warning", "source_grade": "B", "fastest_obs_age_min": 5}],
+        },
+    )
+    write_json(
+        source,
+        {
+            "generated_at_utc": "2026-06-01T00:00:00+00:00",
+            "rows": [{"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}],
+        },
+    )
+    write_json(
+        city,
+        {
+            "generated_at_utc": "2026-06-01T00:00:00+00:00",
+            "rows": [{"icao": "KBKF", "fastest_obs_age_min": 5}],
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        clearance_json=e,
+        source_conflict_resolution_json=e,
+        weather_brain_source_reliability_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KBKF"},
+        generated_at_utc="2026-06-16T12:00:00+00:00",
+    )
+
+    summary = payload["summary"]
+    freshness = payload["thresholds"]["artifact_freshness"]
+    assert summary["snapshot_status"] == "stale"
+    assert summary["stale_upstream_inputs"] == [
+        "city_passport_matrix",
+        "source_passport_backfill",
+        "source_response_integrity_audit",
+    ]
+    assert freshness["source_response_integrity_audit"]["status"] == "stale"
+    assert freshness["city_passport_matrix"]["status"] == "stale"
+
+
 def test_runtime_worklist_keeps_late_context_conflict_watch_out_of_repair_lane(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"

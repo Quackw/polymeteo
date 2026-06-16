@@ -21,6 +21,12 @@ def test_wellington_like_strict_paper_row_becomes_operator_watch_candidate(tmp_p
     assert payload["generated_at"] == payload["generated_at_utc"]
     assert summary["strict_paper_signal_candidates"] == 1
     assert summary["telegram_auto_send_allowed_by_this_board"] is False
+    assert payload["filter_diagnostic_classes"] == summary["filter_diagnostic_classes"] == {"passed": 1}
+    assert payload["source_repair_classes"] == summary["source_repair_classes"] == summary["by_source_repair_class"]
+    assert payload["price_repair_classes"] == summary["price_repair_classes"] == summary["by_price_context_repair_class"]
+    assert payload["bucket_repair_classes"] == summary["bucket_repair_classes"] == summary["by_effective_flow_blocker_class"]
+    assert payload["timing_repair_classes"] == summary["timing_repair_classes"] == summary["timing_allowed_core_confirmation_by_repair_class"]
+    assert payload["brain_repair_classes"] == summary["brain_repair_classes"] == summary["by_underlying_repair_class"]
     assert row["strict_paper_signal_candidate"] is True
     assert row["telegram_policy"] == "operator_watch_only"
     assert row["blockers"] == []

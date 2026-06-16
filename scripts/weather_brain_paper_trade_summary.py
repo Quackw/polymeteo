@@ -17,6 +17,14 @@ NON_ACTIONABLE_REPAIR_FOCUS_DECISIONS = {
     "review_only_city_quarantine",
     "watch_only",
 }
+WATCH_ONLY_NON_ACTIONABLE_POST_WINDOW_CLASSES = {
+    "core_probability_fragile_review_after_window",
+    "fragile_weather_review_after_window",
+    "core_or_strategy_repair_after_window",
+    "model_quality_core_probability_fragile_after_window",
+    "model_quality_probability_surface_after_window",
+    "model_quality_probability_surface_fragile_after_window",
+}
 
 
 def _is_source_repair_shadow(row: Mapping[str, Any]) -> bool:
@@ -80,6 +88,8 @@ def _repair_focus_details(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]
         current_repair_focus_class = str(row.get("price_context_repair_class") or "").strip()
         if current_repair_focus_class in {"", "ok", "strategy_not_selected_by_preflip_alignment"}:
             current_repair_focus_class = ""
+        elif _non_actionable_quote_gap_review_bridge_current(row):
+            current_repair_focus_class = "review_only_low_core_bridge_current"
         if not current_repair_focus_class:
             reason_group = str(row.get("diagnostic_blocker_reason_group") or "").strip()
             timing_failure_class = str(row.get("timing_allowed_failure_class") or "").strip()
@@ -88,7 +98,10 @@ def _repair_focus_details(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]
                 reason_group == "strategy_bucket_not_primary_or_runner"
                 and str(row.get("preflip_bucket_link_status") or "").strip() == "strategy_above_candidate"
             ):
-                current_repair_focus_class = "strategy_above_candidate_quote_missing_current"
+                if _non_actionable_quote_gap_review_bridge_current(row):
+                    current_repair_focus_class = "review_only_low_core_bridge_current"
+                else:
+                    current_repair_focus_class = "strategy_above_candidate_quote_missing_current"
             elif (
                 reason_group == "core_market_not_confirming_strategy"
             ):
@@ -152,6 +165,8 @@ def _source_context_replay_focus_class(row: Mapping[str, Any]) -> str | None:
         return "source_preference_review_ready_current"
     if flow_block_type == "source_context_replay" and resolution_class == "observed_support_refresh_required":
         return "observed_support_refresh_current"
+    if flow_block_type == "source_context_replay" and resolution_class == "observed_source_split_replay_required":
+        return "observed_source_split_replay_current"
     if flow_block_type in {"", "source_context_replay"}:
         return "source_context_replay"
     return None
@@ -187,6 +202,28 @@ def _has_core_probability_too_low(row: Mapping[str, Any]) -> bool:
     )
 
 
+def _non_actionable_quote_gap_review_bridge_current(row: Mapping[str, Any]) -> bool:
+    price_context_diagnostic_class = str(row.get("price_context_diagnostic_class") or "").strip()
+    price_context_repair_class = str(row.get("price_context_repair_class") or "").strip()
+    price_relevance_class = str(row.get("price_relevance_class") or "").strip()
+    price_required_for_strict_watch = bool(row.get("price_required_for_strict_watch"))
+    blockers = _telegram_blockers(row)
+    return (
+        (
+            price_context_diagnostic_class == "strategy_above_candidate_quote_missing"
+            or price_context_repair_class
+            in {
+                "strategy_above_candidate_quote_missing_current",
+                "strategy_above_candidate_quote_missing_late_or_historical",
+            }
+        )
+        and price_relevance_class == "non_actionable:defaulted_price"
+        and not price_required_for_strict_watch
+        and "review_only_low_core_bridge" in blockers
+        and _is_model_quality_only(row)
+    )
+
+
 def _current_core_market_quality_repair_class(row: Mapping[str, Any]) -> str | None:
     fragile = _has_fragile_weather_context(row)
     fallback = _has_fallback_probability_surface(row)
@@ -209,7 +246,10 @@ def _current_core_market_quality_repair_class(row: Mapping[str, Any]) -> str | N
 
 
 def _post_window_repair_class(row: Mapping[str, Any]) -> str | None:
-    if str(row.get("post_timing_primary_blocker_class") or "").strip() == "source_policy_shadow_wait_after_window":
+    if str(row.get("post_timing_primary_blocker_class") or "").strip() in {
+        "source_policy_shadow_wait_after_window",
+        "review_only_low_core_bridge_after_window",
+    }:
         return None
     if (
         str(row.get("source_runtime_flow_block_type") or "").strip() == "source_context_replay"
@@ -328,6 +368,16 @@ def _post_window_repair_focus_details(rows: list[Mapping[str, Any]]) -> list[dic
     return details
 
 
+def _is_non_actionable_watch_only_post_window_focus(
+    row: Mapping[str, Any],
+    post_window_class: str,
+) -> bool:
+    return (
+        str(row.get("paper_timing_label") or "").strip() == "watch_only"
+        and post_window_class in WATCH_ONLY_NON_ACTIONABLE_POST_WINDOW_CLASSES
+    )
+
+
 def _source_shadowed_quality_focus_details(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     details: list[dict[str, Any]] = []
     for row in sorted(
@@ -363,7 +413,12 @@ def _explicit_post_window_focus_rows(rows: list[Mapping[str, Any]]) -> list[Mapp
             "pure_timing_wait",
             "timing_after_fact_or_late_context",
             "source_policy_shadow_wait_after_window",
+            "review_only_low_core_bridge_after_window",
         }
+        and not _is_non_actionable_watch_only_post_window_focus(
+            row,
+            str(row.get("post_timing_primary_blocker_class") or "").strip(),
+        )
     ]
 
 
@@ -462,11 +517,14 @@ def summarize(
         for row in money_lane_current_repair_focus_rows
         if str(row.get("paper_timing_label") or "").strip() in live_repair_timing_labels
     ]
-    money_lane_post_window_repair_focus_rows = [
-        row
-        for row in money_lane_current_actionable_blocked_rows
-        if _post_window_repair_class(row) is not None
-    ]
+    money_lane_post_window_repair_focus_rows = []
+    for row in money_lane_current_actionable_blocked_rows:
+        post_window_class = _post_window_repair_class(row)
+        if post_window_class is None:
+            continue
+        if _is_non_actionable_watch_only_post_window_focus(row, post_window_class):
+            continue
+        money_lane_post_window_repair_focus_rows.append(row)
     money_lane_source_shadowed_quality_focus_rows = [
         row
         for row in money_lane_actionable_blocked_rows

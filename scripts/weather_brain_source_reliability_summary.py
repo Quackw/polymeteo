@@ -187,6 +187,15 @@ def build_source_reliability_summary(
     source_split_backfill_max_files: int,
     source_split_backfill_icaos: set[str] | None,
 ) -> dict[str, Any]:
+    runtime_repair_active_statuses = {
+        "still_blocked",
+        "collecting_clean_samples",
+    }
+    runtime_repair_ready_statuses = {
+        "repair_ready_to_clear_to_watch",
+        "evidence_ready_for_review",
+    }
+    runtime_repair_active_verdicts = {"hold_repair", "continue_sampling"}
     priority_rank = {"P1": 0, "P2": 1, "watch": 2}
     immediate_next_actions = [
         {
@@ -241,6 +250,39 @@ def build_source_reliability_summary(
         for row in out_rows
         if not row.get("source_hard_repair_required")
         and row.get("source_alert_scope") == "quality_repair_no_current_signal_exposure"
+    ]
+    runtime_repair_active_rows = [
+        row
+        for row in out_rows
+        if str(row.get("runtime_repair_clearance_verdict") or "") in runtime_repair_active_verdicts
+        or str(row.get("runtime_repair_status") or "") in runtime_repair_active_statuses
+    ]
+    runtime_repair_hold_rows = [
+        row
+        for row in runtime_repair_active_rows
+        if str(row.get("runtime_repair_clearance_verdict") or "") == "hold_repair"
+        or str(row.get("runtime_repair_status") or "") == "still_blocked"
+    ]
+    runtime_repair_sampling_rows = [
+        row
+        for row in runtime_repair_active_rows
+        if str(row.get("runtime_repair_clearance_verdict") or "") == "continue_sampling"
+        or str(row.get("runtime_repair_status") or "") == "collecting_clean_samples"
+    ]
+    runtime_repair_ready_to_clear_rows = [
+        row
+        for row in out_rows
+        if str(row.get("runtime_repair_status") or "") in runtime_repair_ready_statuses
+    ]
+    runtime_repair_watch_scope_rows = [
+        row
+        for row in out_rows
+        if str(row.get("source_alert_scope") or "") == "watch_or_advisory_no_hard_source"
+        and (
+            str(row.get("runtime_repair_clearance_verdict") or "") in runtime_repair_active_verdicts
+            or str(row.get("runtime_repair_status") or "") in runtime_repair_active_statuses
+            or str(row.get("runtime_repair_status") or "") in runtime_repair_ready_statuses
+        )
     ]
     source_watch_or_timing_rows = [
         row
@@ -379,6 +421,13 @@ def build_source_reliability_summary(
         "background_runtime_source_repair_icaos": [
             row.get("icao") for row in background_runtime_source_repairs
         ],
+        "runtime_repair_active_icaos": [row.get("icao") for row in runtime_repair_active_rows],
+        "runtime_repair_hold_icaos": [row.get("icao") for row in runtime_repair_hold_rows],
+        "runtime_repair_sampling_icaos": [row.get("icao") for row in runtime_repair_sampling_rows],
+        "runtime_repair_ready_to_clear_icaos": [
+            row.get("icao") for row in runtime_repair_ready_to_clear_rows
+        ],
+        "runtime_repair_watch_scope_icaos": [row.get("icao") for row in runtime_repair_watch_scope_rows],
         "source_watch_or_timing_icaos": [row.get("icao") for row in source_watch_or_timing_rows],
         "source_watch_or_timing_by_flow_block": dict(
             Counter(str(row.get("current_flow_block_type")) for row in source_watch_or_timing_rows)

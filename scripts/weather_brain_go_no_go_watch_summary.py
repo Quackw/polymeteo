@@ -125,6 +125,7 @@ def summarize_money_lane_watch(
             if str(item.get("control_primary_blocker_class") or "") in {
                 "timing_preheat_wait",
                 "timing_waiting_near_peak_confirmation",
+                "timing_watch_only_wait",
             }
             if bool(item.get("telegram_model_quality_only_upstream"))
             and not bool(item.get("telegram_model_quality_only"))
@@ -137,6 +138,7 @@ def summarize_money_lane_watch(
         if str(item.get("control_primary_blocker_class") or "") in {
             "timing_preheat_wait",
             "timing_waiting_near_peak_confirmation",
+            "timing_watch_only_wait",
         }
     ]
     post_timing_primary_counts = dict(
@@ -176,6 +178,7 @@ def summarize_money_lane_watch(
             if str(item.get("control_primary_blocker_class") or "") in {
                 "timing_preheat_wait",
                 "timing_waiting_near_peak_confirmation",
+                "timing_watch_only_wait",
             }
             if bool(item.get("telegram_model_quality_only")) and str(item.get("icao") or "").strip()
         }
@@ -187,6 +190,7 @@ def summarize_money_lane_watch(
             if str(item.get("control_primary_blocker_class") or "") in {
                 "timing_preheat_wait",
                 "timing_waiting_near_peak_confirmation",
+                "timing_watch_only_wait",
             }
             if bool(item.get("telegram_model_quality_only"))
         )
@@ -198,6 +202,7 @@ def summarize_money_lane_watch(
             if str(item.get("control_primary_blocker_class") or "") in {
                 "timing_preheat_wait",
                 "timing_waiting_near_peak_confirmation",
+                "timing_watch_only_wait",
             }
             if bool(item.get("telegram_model_quality_only_upstream"))
             and not bool(item.get("telegram_model_quality_only"))

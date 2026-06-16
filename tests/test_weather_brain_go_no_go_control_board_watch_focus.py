@@ -430,3 +430,111 @@ def test_go_no_go_watchlist_treats_core_market_diagnostic_as_current_even_withou
         "core_market_not_confirming_strategy",
         "core_probability_too_low",
     ]
+
+
+def test_go_no_go_watchlist_keeps_non_actionable_quote_gap_in_review_only_low_core_bridge_current(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "SAEZ",
+                "city": "Buenos Aires",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_weather_brain",
+                "strict_paper_signal_candidate": False,
+                "diagnostic_blocker_class": "brain",
+                "effective_flow_blocker_class": "bucket_alignment",
+                "current_brain_verdict": "brain_uncertain",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "entry_window",
+                "price_diagnostic_class": "defaulted_price",
+                "price_relevance_class": "non_actionable:defaulted_price",
+                "price_required_for_strict_watch": False,
+                "price_context_diagnostic_class": "strategy_above_candidate_quote_missing",
+                "price_context_repair_class": "strategy_above_candidate_quote_missing_current",
+                "price_context_market_status": "candidate_not_quoted",
+                "preflip_candidate_market_verdict": "core_probability_too_low",
+                "preflip_candidate_core_probability": 0.209952,
+                "preflip_candidate_probability_method": "herbie_probability_surface",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "SAEZ",
+                "row_state": "review_only",
+                "primary_next_action": "keep as review-only bridge until probability/weather improve; do not treat as strict TG-ready edge",
+                "model_quality_only": True,
+                "preflip_model_quality_only": True,
+                "blockers": [
+                    {"blocker": "review_only_low_core_bridge"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "review_only_low_core_bridge_current"
+    assert row["control_primary_next_action"] == (
+        "keep as review-only bridge until probability/weather improve; do not treat as strict TG-ready edge"
+    )
+    assert row["post_timing_primary_blocker_class"] == "review_only_low_core_bridge_current"
+    assert row["post_timing_primary_next_action"] == (
+        "keep as review-only bridge until probability/weather improve; do not treat as strict TG-ready edge"
+    )
+    assert row["control_secondary_blockers"] == [
+        "review_only_low_core_bridge",
+        "core_probability_too_low",
+    ]
+
+
+def test_go_no_go_watchlist_keeps_model_quality_bridge_current_without_price_fields(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "SAEZ",
+                "city": "Buenos Aires",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_weather_brain",
+                "strict_paper_signal_candidate": False,
+                "diagnostic_blocker_class": "brain",
+                "diagnostic_blocker_reason_group": "strategy_bucket_not_primary_or_runner",
+                "current_brain_verdict": "brain_uncertain",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "entry_window",
+                "preflip_candidate_market_verdict": "core_probability_too_low",
+                "preflip_candidate_probability_method": "herbie_probability_surface",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "SAEZ",
+                "row_state": "review_only",
+                "primary_next_action": "keep as review-only bridge until probability/weather improve; do not treat as strict TG-ready edge",
+                "model_quality_only": True,
+                "preflip_model_quality_only": True,
+                "blockers": [
+                    {"blocker": "review_only_low_core_bridge"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "review_only_low_core_bridge_current"
+    assert row["post_timing_primary_blocker_class"] == "review_only_low_core_bridge_current"
+    assert row["control_primary_next_action"] == (
+        "keep as review-only bridge until probability/weather improve; do not treat as strict TG-ready edge"
+    )

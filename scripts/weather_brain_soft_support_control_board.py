@@ -400,6 +400,7 @@ def build_payload_from_inputs(
     if len(soft_rows) == 0 and upstream_money_lane_actionable_blocked_rows > 0:
         if upstream_money_lane_current_live_repair_focus_rows > 0:
             live_focus_icaos_text = ", ".join(upstream_money_lane_current_live_repair_focus_icaos[:5])
+            live_focus_icaos_set = set(upstream_money_lane_current_live_repair_focus_icaos)
             live_focus_detail_text = "; ".join(
                 f"{item['icao']} {item.get('current_repair_focus_class') or item['diagnostic_blocker_reason_group']}"
                 for item in upstream_money_lane_current_live_repair_focus_details[:3]
@@ -418,10 +419,18 @@ def build_payload_from_inputs(
                 {
                     icao
                     for icao in upstream_money_lane_current_repair_focus_icaos
-                    if icao not in set(upstream_money_lane_current_live_repair_focus_icaos)
+                    if icao not in live_focus_icaos_set
                 }
-                | set(upstream_money_lane_post_window_repair_focus_icaos)
-                | set(upstream_money_lane_source_shadowed_quality_focus_icaos)
+                | {
+                    icao
+                    for icao in upstream_money_lane_post_window_repair_focus_icaos
+                    if icao not in live_focus_icaos_set
+                }
+                | {
+                    icao
+                    for icao in upstream_money_lane_source_shadowed_quality_focus_icaos
+                    if icao not in live_focus_icaos_set
+                }
             )
             queued_focus_icaos_text = ", ".join(queued_focus_icaos[:5])
             next_action = (
@@ -695,6 +704,42 @@ def build_payload_from_inputs(
         "soft_supported_win_rate": summary.get("soft_supported_win_rate"),
         "current_soft_open_rows": summary.get("current_soft_open_rows"),
         "current_soft_open_details": summary.get("current_soft_open_details"),
+        "upstream_money_lane_current_repair_focus_rows": summary.get(
+            "upstream_money_lane_current_repair_focus_rows"
+        ),
+        "upstream_money_lane_current_repair_focus_icaos": summary.get(
+            "upstream_money_lane_current_repair_focus_icaos"
+        ),
+        "upstream_money_lane_current_repair_focus_details": summary.get(
+            "upstream_money_lane_current_repair_focus_details"
+        ),
+        "upstream_money_lane_current_live_repair_focus_rows": summary.get(
+            "upstream_money_lane_current_live_repair_focus_rows"
+        ),
+        "upstream_money_lane_current_live_repair_focus_icaos": summary.get(
+            "upstream_money_lane_current_live_repair_focus_icaos"
+        ),
+        "upstream_money_lane_current_live_repair_focus_details": summary.get(
+            "upstream_money_lane_current_live_repair_focus_details"
+        ),
+        "upstream_money_lane_post_window_repair_focus_rows": summary.get(
+            "upstream_money_lane_post_window_repair_focus_rows"
+        ),
+        "upstream_money_lane_post_window_repair_focus_icaos": summary.get(
+            "upstream_money_lane_post_window_repair_focus_icaos"
+        ),
+        "upstream_money_lane_post_window_repair_focus_details": summary.get(
+            "upstream_money_lane_post_window_repair_focus_details"
+        ),
+        "upstream_money_lane_source_shadowed_quality_focus_rows": summary.get(
+            "upstream_money_lane_source_shadowed_quality_focus_rows"
+        ),
+        "upstream_money_lane_source_shadowed_quality_focus_icaos": summary.get(
+            "upstream_money_lane_source_shadowed_quality_focus_icaos"
+        ),
+        "upstream_money_lane_source_shadowed_quality_focus_details": summary.get(
+            "upstream_money_lane_source_shadowed_quality_focus_details"
+        ),
         "upstream_money_lane_post_window_repair_focus_class_counts": summary.get("upstream_money_lane_post_window_repair_focus_class_counts"),
         "summary": summary,
         "rows": control_rows,

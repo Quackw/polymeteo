@@ -42,6 +42,18 @@ def test_go_no_go_keeps_top_level_compatibility_aliases(tmp_path: Path) -> None:
             "soft_supported_win_rate": 0.5,
         },
         gap_summary={"p0_icaos": ["KBKF"], "p1_icaos": ["HKO"]},
+        strict_signal_summary={
+            "strict_paper_signal_candidates": 0,
+            "candidate_icaos": [],
+            "by_diagnostic_blocker_class": {"timing": 2},
+            "by_source_repair_class": {"source_advisory_shadow": 1},
+            "by_price_context_repair_class": {"strategy_above_candidate_quote_missing_current": 1},
+            "by_effective_flow_blocker_class": {"bucket_alignment": 2},
+            "timing_allowed_core_confirmation_by_repair_class": {
+                "repair_strategy_bucket_quote_before_core_confirmation": 1
+            },
+            "by_underlying_repair_class": {"brain_active_current_confirmation": 1},
+        },
     )
 
     summary = payload["summary"]
@@ -68,6 +80,22 @@ def test_go_no_go_keeps_top_level_compatibility_aliases(tmp_path: Path) -> None:
     )
     assert payload["strict_paper_signal_candidates"] == summary["strict_paper_signal_candidates"] == 0
     assert payload["strict_candidate_icaos"] == summary["strict_candidate_icaos"] == []
+    assert payload["filter_diagnostic_classes"] == summary["filter_diagnostic_classes"] == {"timing": 2}
+    assert payload["source_repair_classes"] == summary["source_repair_classes"] == {
+        "source_advisory_shadow": 1
+    }
+    assert payload["price_repair_classes"] == summary["price_repair_classes"] == {
+        "strategy_above_candidate_quote_missing_current": 1
+    }
+    assert payload["bucket_repair_classes"] == summary["bucket_repair_classes"] == {
+        "bucket_alignment": 2
+    }
+    assert payload["timing_repair_classes"] == summary["timing_repair_classes"] == {
+        "repair_strategy_bucket_quote_before_core_confirmation": 1
+    }
+    assert payload["brain_repair_classes"] == summary["brain_repair_classes"] == {
+        "brain_active_current_confirmation": 1
+    }
     assert payload["next_action"] == summary["next_action"]
 
 

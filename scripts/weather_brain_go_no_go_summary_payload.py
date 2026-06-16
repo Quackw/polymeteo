@@ -134,6 +134,36 @@ def build_summary_map(
         "strict_candidate_icaos": strict_summary.get("candidate_icaos")
         if isinstance(strict_summary.get("candidate_icaos"), list)
         else [],
+        "filter_diagnostic_classes": strict_summary.get("filter_diagnostic_classes")
+        if isinstance(strict_summary.get("filter_diagnostic_classes"), Mapping)
+        else strict_summary.get("by_diagnostic_blocker_class")
+        if isinstance(strict_summary.get("by_diagnostic_blocker_class"), Mapping)
+        else {},
+        "source_repair_classes": strict_summary.get("source_repair_classes")
+        if isinstance(strict_summary.get("source_repair_classes"), Mapping)
+        else strict_summary.get("by_source_repair_class")
+        if isinstance(strict_summary.get("by_source_repair_class"), Mapping)
+        else {},
+        "price_repair_classes": strict_summary.get("price_repair_classes")
+        if isinstance(strict_summary.get("price_repair_classes"), Mapping)
+        else strict_summary.get("by_price_context_repair_class")
+        if isinstance(strict_summary.get("by_price_context_repair_class"), Mapping)
+        else {},
+        "bucket_repair_classes": strict_summary.get("bucket_repair_classes")
+        if isinstance(strict_summary.get("bucket_repair_classes"), Mapping)
+        else strict_summary.get("by_effective_flow_blocker_class")
+        if isinstance(strict_summary.get("by_effective_flow_blocker_class"), Mapping)
+        else {},
+        "timing_repair_classes": strict_summary.get("timing_repair_classes")
+        if isinstance(strict_summary.get("timing_repair_classes"), Mapping)
+        else strict_summary.get("timing_allowed_core_confirmation_by_repair_class")
+        if isinstance(strict_summary.get("timing_allowed_core_confirmation_by_repair_class"), Mapping)
+        else {},
+        "brain_repair_classes": strict_summary.get("brain_repair_classes")
+        if isinstance(strict_summary.get("brain_repair_classes"), Mapping)
+        else strict_summary.get("by_underlying_repair_class")
+        if isinstance(strict_summary.get("by_underlying_repair_class"), Mapping)
+        else {},
         "strict_effective_flow_status": strict_effective_flow["strict_effective_flow_status"],
         "strict_effective_flow_blocker_classes": strict_effective_flow["strict_effective_flow_blocker_classes"],
         "strict_active_effective_flow_blocker_classes": strict_effective_flow[
@@ -444,5 +474,11 @@ def build_compatibility_aliases(summary_map: Mapping[str, Any]) -> dict[str, Any
         "current_money_lane_watch_icaos": summary_map["current_money_lane_watch_icaos"],
         "strict_paper_signal_candidates": summary_map["strict_paper_signal_candidates"],
         "strict_candidate_icaos": summary_map["strict_candidate_icaos"],
+        "filter_diagnostic_classes": summary_map["filter_diagnostic_classes"],
+        "source_repair_classes": summary_map["source_repair_classes"],
+        "price_repair_classes": summary_map["price_repair_classes"],
+        "bucket_repair_classes": summary_map["bucket_repair_classes"],
+        "timing_repair_classes": summary_map["timing_repair_classes"],
+        "brain_repair_classes": summary_map["brain_repair_classes"],
         "next_action": summary_map["next_action"],
     }

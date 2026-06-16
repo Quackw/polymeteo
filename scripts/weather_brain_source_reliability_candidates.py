@@ -11,6 +11,11 @@ from typing import Any, Mapping
 
 GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS = {
     "repair source/runtime before clearing",
+    "stale_actual_repair: refresh METAR/WU actual fact stream",
+}
+
+GENERIC_RUNTIME_PROGRESS_NEXT_ACTIONS = {
+    "stale_actual_repair: refresh METAR/WU actual fact stream",
 }
 
 
@@ -66,6 +71,13 @@ def runtime_repair_next_action_detail(
     worklist_action = str(worklist_row.get("next_action") or "").strip()
     if clearance_action and clearance_action not in GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS:
         return clearance_action
+    if (
+        progress_action
+        and progress_action in GENERIC_RUNTIME_PROGRESS_NEXT_ACTIONS
+        and worklist_action
+        and worklist_action != progress_action
+    ):
+        return worklist_action
     return progress_action or worklist_action or clearance_action
 
 

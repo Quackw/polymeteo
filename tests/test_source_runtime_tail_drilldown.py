@@ -38,6 +38,43 @@ def test_tail_drilldown_identifies_sbgr_stale_actual(tmp_path: Path) -> None:
     assert payload["summary"]["actual_stream_repair_icaos"] == ["SBGR"]
 
 
+def test_tail_drilldown_prefers_specific_worklist_action_for_stale_actual_runtime_tail(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(source, {"rows": [{"icao": "SBGR", "source_flags": "stale_metar", "issues": "obs_signal_stale_over_25m"}]})
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "repair_lane": "stale_actual_repair",
+                    "runtime_source_grade": "D",
+                    "fastest_obs_age_min": 44,
+                    "next_action": "stale_actual_repair: resolve nowcast vs observed heating path before Telegram readiness",
+                }
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {"rows": [{"icao": "SBGR", "repair_lane": "stale_actual_repair", "repair_status": "still_blocked", "consecutive_pass": 0, "required_clean_samples": 3}]},
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["next_action"] == "stale_actual_repair: resolve nowcast vs observed heating path before Telegram readiness"
+
+
 def test_tail_drilldown_identifies_advisory_qc_lag_with_fresh_obs(tmp_path: Path) -> None:
     source = tmp_path / "source.json"
     worklist = tmp_path / "worklist.json"
@@ -59,6 +96,41 @@ def test_tail_drilldown_identifies_advisory_qc_lag_with_fresh_obs(tmp_path: Path
     assert row["root_cause"] == "advisory_qc_lag_obs_fresh"
     assert row["remaining_clean_samples"] == 5
     assert payload["summary"]["advisory_validation_icaos"] == ["RPLL"]
+
+
+def test_tail_drilldown_prefers_specific_progress_action_over_generic_advisory_text(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(source, {"rows": [{"icao": "KBKF", "issues": "preview_blocked"}]})
+    write_json(worklist, {"rows": [{"icao": "KBKF", "repair_lane": "advisory_conflict_validation", "runtime_source_grade": "C", "fastest_obs_age_min": 5}]})
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "consecutive_pass": 2,
+                    "required_clean_samples": 6,
+                    "next_action": "advisory_conflict_validation: keep collecting clean samples until required threshold",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["next_action"] == "advisory_conflict_validation: keep collecting clean samples until required threshold"
 
 
 def test_tail_drilldown_promotes_advisory_lane_to_actual_stream_stale_when_freshness_is_blocker(tmp_path: Path) -> None:
@@ -255,6 +327,363 @@ def test_tail_drilldown_keeps_fresh_taf_conflict_as_advisory_validation(tmp_path
     assert payload["summary"]["actual_stream_repair_icaos"] == []
 
 
+def test_tail_drilldown_classifies_timing_masked_source_replay_as_advisory_shadow_wait(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|stale_metar|taf_conflict",
+                    "issues": "preview_blocked|taf_conflict_advisory",
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "B",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 8,
+                    "city_qc_age_min": 13,
+                    "issues": ["preview_blocked", "taf_conflict_advisory"],
+                    "source_flags": ["consensus_sparse_support", "metar_duplicate", "stale_metar", "taf_conflict"],
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "weather_brain_root_cause": "taf_observed_source_divergence",
+                }
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "sample_blockers": [],
+                    "consecutive_pass": 3,
+                    "required_clean_samples": 6,
+                    "sample_runtime_grade": "C",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "current_flow_block_type": "source_context_replay",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "active_lane_exposure": False,
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+        source_reliability_json=source_reliability,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "advisory_shadow_wait"
+    assert payload["summary"]["advisory_shadow_icaos"] == ["KBKF"]
+    assert payload["summary"]["advisory_validation_icaos"] == ["KBKF"]
+
+
+def test_tail_drilldown_classifies_timing_or_truth_wait_without_active_lane_as_advisory_shadow_wait(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|nearby_all_stale|nowcast_conflict|stale_metar",
+                    "issues": "late_context_conflict_advisory|medium_source_grade_C_advisory|preview_blocked",
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 3,
+                    "city_qc_age_min": 4,
+                    "issues": [
+                        "late_context_conflict_advisory",
+                        "medium_source_grade_C_advisory",
+                        "preview_blocked",
+                    ],
+                    "source_flags": [
+                        "consensus_sparse_support",
+                        "metar_duplicate",
+                        "nearby_all_stale",
+                        "nowcast_conflict",
+                        "stale_metar",
+                    ],
+                    "source_conflict_class": "advisory_nowcast_conflict",
+                    "weather_brain_root_cause": "late_context_conflict",
+                }
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "sample_blockers": [],
+                    "consecutive_pass": 3,
+                    "required_clean_samples": 6,
+                    "sample_runtime_grade": "C",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "SBGR",
+                    "current_flow_block_type": "timing_or_truth_wait",
+                    "current_lane_exposure_state": "strict_blocked_by_gate_or_policy",
+                    "active_lane_exposure": False,
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+        source_reliability_json=source_reliability,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "advisory_shadow_wait"
+    assert row["next_action"].startswith("keep advisory source replay in watch/shadow mode")
+    assert payload["summary"]["advisory_shadow_icaos"] == ["SBGR"]
+    assert payload["summary"]["active_repair_icaos"] == []
+    assert payload["summary"]["priority_frontier_icaos"] == []
+
+
+def test_tail_drilldown_classifies_bootstrap_watch_source_preference_review_as_advisory_shadow_wait(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|stale_metar|wu_metar_divergence",
+                    "issues": "preview_blocked|source_conflict|weak_source_grade_D_live_block",
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 7,
+                    "city_qc_age_min": 2,
+                    "issues": ["preview_blocked", "source_conflict", "weak_source_grade_D_live_block"],
+                    "source_flags": ["consensus_sparse_support", "metar_duplicate", "stale_metar", "wu_metar_divergence"],
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "weather_brain_root_cause": "observed_source_preference_conflict",
+                }
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "sample_blockers": [],
+                    "consecutive_pass": 3,
+                    "required_clean_samples": 6,
+                    "sample_runtime_grade": "C",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "current_flow_block_type": "bootstrap_or_watch",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "active_lane_exposure": False,
+                    "source_alert_scope": "watch_or_advisory_no_hard_source",
+                    "resolution_class": "source_preference_review_ready",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+        source_reliability_json=source_reliability,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "advisory_shadow_wait"
+    assert row["next_action"].startswith("keep advisory source replay in watch/shadow mode")
+    assert payload["summary"]["advisory_shadow_icaos"] == ["KBKF"]
+    assert payload["summary"]["active_repair_icaos"] == []
+    assert payload["summary"]["priority_frontier_icaos"] == []
+
+
+def test_tail_drilldown_classifies_closeout_replay_without_active_lane_as_source_c_evidence(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "source_flags": "closeout_mode|consensus_sparse_support|forecast_above_daymax_after_peak|metar_duplicate|stale_metar",
+                    "issues": "closeout_mode_active|forecast_above_daymax_post_peak_edge|preview_blocked|weak_source_grade_D_obs_support_advisory",
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 2,
+                    "city_qc_age_min": 4,
+                    "issues": [
+                        "closeout_mode_active",
+                        "forecast_above_daymax_post_peak_edge",
+                        "preview_blocked",
+                    ],
+                    "source_flags": [
+                        "closeout_mode",
+                        "consensus_sparse_support",
+                        "forecast_above_daymax_after_peak",
+                        "metar_duplicate",
+                        "stale_metar",
+                    ],
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "weather_brain_root_cause": "post_peak_forecast_above_daymax_conflict",
+                }
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "sample_blockers": [],
+                    "consecutive_pass": 3,
+                    "required_clean_samples": 6,
+                    "sample_runtime_grade": "C",
+                    "next_action": "advisory_conflict_validation: keep collecting clean samples until required threshold",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "current_flow_block_type": "closeout_replay",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "active_lane_exposure": False,
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+        source_reliability_json=source_reliability,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "source_c_needs_evidence"
+    assert row["next_action"].startswith("collect source-C closeout/evidence")
+    assert payload["summary"]["source_c_evidence_icaos"] == ["FACT"]
+    assert payload["summary"]["active_repair_icaos"] == []
+    assert payload["summary"]["priority_frontier_icaos"] == []
+
+
 def test_tail_drilldown_carries_normalized_sample_grade_from_progress(tmp_path: Path) -> None:
     source = tmp_path / "source.json"
     worklist = tmp_path / "worklist.json"
@@ -367,6 +796,7 @@ def test_tail_drilldown_keeps_clear_to_watch_city_visible(tmp_path: Path) -> Non
     row = payload["rows"][0]
     assert row["root_cause"] == "monitor"
     assert row["next_action"] == "remove from repair queue after one more board refresh; keep watch/shadow only"
+    assert row["effective_clearance_verdict"] == "clear_to_watch"
     assert payload["summary"]["clear_to_watch_icaos"] == ["KBKF"]
 
 
@@ -425,6 +855,90 @@ def test_tail_drilldown_skips_persisted_monitor_only_clear_rows(tmp_path: Path) 
 
     assert payload["rows"] == []
     assert payload["summary"]["clear_to_watch_icaos"] == []
+
+
+def test_tail_drilldown_ignores_stale_progress_and_clearance_rows_missing_from_current_nonempty_worklist(tmp_path: Path) -> None:
+    progress = tmp_path / "progress.json"
+    clearance = tmp_path / "clearance.json"
+    worklist = tmp_path / "worklist.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "VILK",
+                    "repair_lane": "closeout_evidence_only",
+                    "repair_status": "evidence_ready_for_review",
+                    "consecutive_pass": 1,
+                    "required_clean_samples": 1,
+                    "runtime_source_grade": "B",
+                    "fastest_obs_age_min": 5,
+                }
+            ]
+        },
+    )
+    write_json(clearance, {"rows": [{"icao": "VILK", "clearance_verdict": "clear_to_watch_with_evidence_note"}]})
+    write_json(worklist, {"rows": [{"icao": "KBKF", "repair_lane": "advisory_conflict_validation"}]})
+
+    payload = build_payload(
+        source_response_json=e,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=clearance,
+        city_board_json=e,
+    )
+
+    assert all(row["icao"] != "VILK" for row in payload["rows"])
+    assert payload["summary"]["clear_to_watch_icaos"] == []
+
+
+def test_tail_drilldown_does_not_treat_historical_clearance_as_current_clear_when_runtime_tail_returns(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    clearance = tmp_path / "clearance.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "issues": "obs_signal_stale_over_25m|weak_source_grade_D_live_block|source_conflict",
+                    "source_flags": "stale_metar|metar_duplicate",
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "repair_lane": "stale_actual_repair",
+                    "runtime_source_grade": "D",
+                    "fastest_obs_age_min": 31,
+                }
+            ]
+        },
+    )
+    write_json(clearance, {"rows": [{"icao": "FACT", "clearance_verdict": "clear_to_watch"}]})
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=e,
+        clearance_json=clearance,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "actual_stream_stale"
+    assert row["effective_clearance_verdict"] is None
+    assert payload["summary"]["clear_to_watch_icaos"] == []
+    assert payload["summary"]["by_clearance_verdict"] == {"none": 1}
 
 
 def test_tail_drilldown_surfaces_hard_advisory_conflict(tmp_path: Path) -> None:
