@@ -673,7 +673,7 @@ def test_soft_support_falls_back_to_explicit_paper_row_repair_flags_when_summary
     assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 2
     assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == ["EPWA", "SBGR"]
     assert summary["upstream_money_lane_post_window_repair_focus_class_counts"] == {
-        "source_context_replay": 1,
+        "source_context_replay_after_window": 1,
         "source_preference_review_ready_after_window": 1,
     }
 
@@ -1010,7 +1010,7 @@ def test_soft_support_current_focus_uses_explicit_row_flags_over_stale_summary_s
     assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 1
     assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == ["NZWN"]
     assert summary["upstream_money_lane_post_window_repair_focus_class_counts"] == {
-        "strategy_above_candidate_quote_missing_current": 1
+        "strategy_above_candidate_quote_missing_after_window": 1
     }
 
 
@@ -1066,8 +1066,8 @@ def test_soft_support_excludes_watch_only_current_focus_even_with_explicit_row_f
     assert summary["upstream_money_lane_current_repair_focus_icaos"] == []
     assert summary["upstream_money_lane_current_live_repair_focus_rows"] == 0
     assert summary["upstream_money_lane_current_live_repair_focus_icaos"] == []
-    assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 1
-    assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == ["MMMX"]
+    assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 0
+    assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == []
 
 
 def test_soft_support_next_action_deduplicates_live_focus_from_post_window_queue(tmp_path) -> None:

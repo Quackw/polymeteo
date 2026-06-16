@@ -15,6 +15,7 @@ SUPPORTED_PERMISSIONS = {
     "paper_trial_weather_supported",
 }
 FALLBACK_MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
+LIVE_REPAIR_TIMING_LABELS = {"entry_window"}
 NON_ACTIONABLE_REPAIR_FOCUS_DECISIONS = {
     "lesson_only",
     "paper_rehearsal",
@@ -28,6 +29,14 @@ WATCH_ONLY_NON_ACTIONABLE_POST_WINDOW_CLASSES = {
     "model_quality_core_probability_fragile_after_window",
     "model_quality_probability_surface_after_window",
     "model_quality_probability_surface_fragile_after_window",
+}
+EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS = {
+    "candidate_bucket_mismatch_current": "candidate_bucket_mismatch_late_or_historical",
+    "core_or_strategy_repair": "core_or_strategy_repair_after_window",
+    "core_probability_fragile_review": "core_probability_fragile_review_after_window",
+    "fragile_weather_review": "fragile_weather_review_after_window",
+    "source_context_replay": "source_context_replay_after_window",
+    "strategy_above_candidate_quote_missing_current": "strategy_above_candidate_quote_missing_after_window",
 }
 
 VALIDATION_MIN_CLOSED = 10
@@ -201,6 +210,12 @@ def explicit_money_lane_focus_from_rows(
     source_rows_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
     money_lane_strategies: set[str] | None = None,
 ) -> dict[str, Any]:
+    def normalized_post_window_class(row: Mapping[str, Any]) -> str:
+        repair_class = str(row.get("post_timing_primary_blocker_class") or "").strip()
+        if not repair_class:
+            return "unknown"
+        return EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS.get(repair_class, repair_class)
+
     money_lane = {
         str(item).strip()
         for item in (money_lane_strategies or FALLBACK_MONEY_LANE_STRATEGIES)
@@ -226,12 +241,13 @@ def explicit_money_lane_focus_from_rows(
         not in {"", "telegram_gate_blockers"}
     ]
     current_live_rows = [
-        row for row in current_rows if str(row.get("paper_timing_label") or "").strip() == "entry_window"
+        row for row in current_rows if str(row.get("paper_timing_label") or "").strip() in LIVE_REPAIR_TIMING_LABELS
     ]
     post_window_rows = [
         row
         for row in blocked_money_lane_rows
         if row.get("post_timing_repair_candidate") is True
+        and str(row.get("paper_timing_label") or "").strip() not in LIVE_REPAIR_TIMING_LABELS
         and str(row.get("post_timing_primary_blocker_class") or "").strip()
         not in {
             "",
@@ -242,8 +258,7 @@ def explicit_money_lane_focus_from_rows(
         }
         and not (
             str(row.get("paper_timing_label") or "").strip() == "watch_only"
-            and str(row.get("post_timing_primary_blocker_class") or "").strip()
-            in WATCH_ONLY_NON_ACTIONABLE_POST_WINDOW_CLASSES
+            and normalized_post_window_class(row) in WATCH_ONLY_NON_ACTIONABLE_POST_WINDOW_CLASSES
         )
     ]
 
@@ -263,7 +278,7 @@ def explicit_money_lane_focus_from_rows(
             if class_field == "control_primary_blocker_class":
                 detail["current_repair_focus_class"] = class_value
             elif class_field == "post_timing_primary_blocker_class":
-                detail["post_window_repair_class"] = class_value
+                detail["post_window_repair_class"] = normalized_post_window_class(row)
             detail_input.append(detail)
         return repair_focus_details(detail_input, source_rows_by_icao=source_rows_by_icao)
 
@@ -312,7 +327,7 @@ def explicit_money_lane_focus_from_rows(
                 "diagnostic_blocker_class": str(row.get("diagnostic_blocker_class") or "unknown"),
                 "diagnostic_blocker_reason_group": str(row.get("diagnostic_blocker_reason_group") or "unknown"),
                 "paper_timing_label": str(row.get("paper_timing_label") or "unknown"),
-                "post_window_repair_class": str(row.get("post_timing_primary_blocker_class") or "unknown"),
+                "post_window_repair_class": normalized_post_window_class(row),
             }
             for row in sorted(
                 post_window_rows,
@@ -325,7 +340,7 @@ def explicit_money_lane_focus_from_rows(
             )
         ],
         "post_window_class_counts": dict(
-            Counter(str(row.get("post_timing_primary_blocker_class") or "unknown") for row in post_window_rows)
+            Counter(normalized_post_window_class(row) for row in post_window_rows)
         ),
         "post_window_reason_counts": dict(
             Counter(str(row.get("diagnostic_blocker_reason_group") or "unknown") for row in post_window_rows)

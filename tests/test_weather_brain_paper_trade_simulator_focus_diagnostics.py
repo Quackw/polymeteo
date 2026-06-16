@@ -542,6 +542,45 @@ def test_summary_excludes_normalized_watch_only_review_rows_from_post_window_rep
     assert summary["by_money_lane_post_window_repair_focus_class"] == {}
 
 
+def test_summary_excludes_entry_window_rows_from_post_window_repair_focus(
+    tmp_path: Path,
+) -> None:
+    summary = summarize_paper_rows(
+        [
+            {
+                "icao": "KAUS",
+                "city": "Austin",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "diagnostic_blocker_class": "bucket_alignment",
+                "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                "paper_timing_label": "entry_window",
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "core_probability_fragile_review",
+                "telegram_blockers": [
+                    "signal_state_not_active",
+                    "strategy_core_not_ready",
+                    "core_market_not_confirming_strategy",
+                    "core_probability_too_low",
+                    "fragile_weather_context",
+                ],
+            }
+        ],
+        strict_supported_permission=sim.STRICT_SUPPORTED_PERMISSION,
+        soft_supported_permission=sim.SOFT_SUPPORTED_PERMISSION,
+        trial_supported_permission=sim.TRIAL_SUPPORTED_PERMISSION,
+        tradable_paper_permissions=sim.TRADABLE_PAPER_PERMISSIONS,
+        simulated_paper_permissions=sim.SIMULATED_PAPER_PERMISSIONS,
+        money_lane_strategies=sim.MONEY_LANE_STRATEGIES,
+    )
+
+    assert summary["paper_money_lane_post_window_repair_focus_rows"] == 0
+    assert summary["paper_money_lane_post_window_repair_focus_icaos"] == []
+    assert summary["paper_money_lane_post_window_repair_focus_details"] == []
+    assert summary["by_money_lane_post_window_repair_focus_class"] == {}
+
+
 def test_simulator_carries_strict_price_context_into_watch_focus_for_saez_lesson_only(
     tmp_path: Path,
 ) -> None:

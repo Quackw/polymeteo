@@ -11,6 +11,7 @@ TIMING_ONLY_REASON_GROUPS = {
     "after_fact_market_already_moved",
     "waiting_near_peak_confirmation",
 }
+LIVE_REPAIR_TIMING_LABELS = {"entry_window"}
 NON_ACTIONABLE_REPAIR_FOCUS_DECISIONS = {
     "lesson_only",
     "paper_rehearsal",
@@ -435,6 +436,7 @@ def _explicit_post_window_focus_rows(rows: list[Mapping[str, Any]]) -> list[Mapp
         row
         for row in rows
         if row.get("post_timing_repair_candidate") is True
+        and str(row.get("paper_timing_label") or "").strip() not in LIVE_REPAIR_TIMING_LABELS
         and str(row.get("post_timing_primary_blocker_class") or "").strip()
         not in {
             "",
@@ -487,7 +489,6 @@ def summarize(
     money_lane_strategies: set[str] | None = None,
 ) -> dict[str, Any]:
     currentish_timing_labels = {"entry_window", "too_early_preheat", "waiting_near_peak_confirmation"}
-    live_repair_timing_labels = {"entry_window"}
     money_lane = {str(item).strip() for item in (money_lane_strategies or set()) if str(item).strip()}
     supported = [row for row in rows_to_score if row.get("paper_permission") == strict_supported_permission]
     soft_supported = [row for row in rows_to_score if row.get("paper_permission") == soft_supported_permission]
@@ -541,10 +542,12 @@ def summarize(
     money_lane_current_live_repair_focus_rows = [
         row
         for row in money_lane_current_repair_focus_rows
-        if str(row.get("paper_timing_label") or "").strip() in live_repair_timing_labels
+        if str(row.get("paper_timing_label") or "").strip() in LIVE_REPAIR_TIMING_LABELS
     ]
     money_lane_post_window_repair_focus_rows = []
     for row in money_lane_current_actionable_blocked_rows:
+        if str(row.get("paper_timing_label") or "").strip() in LIVE_REPAIR_TIMING_LABELS:
+            continue
         post_window_class = _post_window_repair_class(row)
         if post_window_class is None:
             continue
