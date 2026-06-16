@@ -121,6 +121,14 @@ def build_source_quality_execution_actions(
         )
 
 
+def active_source_quality_execution_rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [
+        row
+        for row in rows(payload)
+        if str(row.get("action") or "") != "clear_to_watch_review"
+    ]
+
+
 def build_current_probability_context_actions(
     telegram_blocker_payload: Mapping[str, Any],
     probability_repair_payload: Mapping[str, Any],
@@ -887,11 +895,11 @@ def build_payload(
             ),
             "shadow_cap_rows": len(rows(calibration_hardening_payload)),
             "consensus_shadow_verdict": summary(consensus_payload).get("verdict"),
-            "source_quality_execution_rows": len(rows(source_quality_execution_payload)),
+            "source_quality_execution_rows": len(active_source_quality_execution_rows(source_quality_execution_payload)),
             "source_quality_execution_icaos": sorted(
                 {
                     str(row.get("icao") or "")
-                    for row in rows(source_quality_execution_payload)
+                    for row in active_source_quality_execution_rows(source_quality_execution_payload)
                     if row.get("icao")
                 }
             ),

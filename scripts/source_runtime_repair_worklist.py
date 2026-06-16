@@ -457,6 +457,38 @@ def effective_repair_checks(lane: str, source_reliability: Mapping[str, Any] | N
     return checks
 
 
+def normalized_runtime_issues(
+    issues: set[str],
+    *,
+    lane: str,
+    conflict_class: str,
+    gate: str,
+    effective_grade: str,
+) -> set[str]:
+    out = set(issues)
+    downgraded_conflict = conflict_class in ADVISORY_CONFLICT_CLASSES or conflict_class == "late_context_conflict_watch"
+    if lane == "monitor_ok" or downgraded_conflict or gate in NON_HARD_GATES or effective_grade in {"A", "B", "C"}:
+        out.discard("weak_source_grade_D_live_block")
+        out.discard("shadow_source_repair_weak_source_grade_D")
+    if conflict_class != "hard_source_conflict" and gate != "source_repair_required":
+        out.discard("source_conflict")
+    return out
+
+
+def normalized_runtime_flags(
+    flags: set[str],
+    *,
+    source_response: Mapping[str, Any] | None,
+    conflict_class: str,
+    gate: str,
+    effective_grade: str,
+) -> set[str]:
+    response_flags = split_flags((source_response or {}).get("source_flags"))
+    if response_flags and conflict_class != "hard_source_conflict" and gate in NON_HARD_GATES and effective_grade in {"A", "B", "C"}:
+        return response_flags
+    return set(flags)
+
+
 def build_row(
     icao: str,
     source_response: Mapping[str, Any] | None,
@@ -478,17 +510,31 @@ def build_row(
     )
     checks = effective_repair_checks(lane, source_reliability)
     preferred_brain_next_action = preferred_runtime_repair_step(source_reliability)
-    issues = merged_flags(
+    raw_issues = merged_flags(
         (source_response or {}).get("issues") or (city_passport or {}).get("source_issues"),
         (source_reliability or {}).get("source_issues"),
     )
-    source_flags = merged_flags(
+    raw_source_flags = merged_flags(
         (source_response or {}).get("source_flags"),
         (source_reliability or {}).get("source_flags"),
     )
     effective_grade = effective_runtime_grade(source_response, city_passport, source_resolution)
     conflict_class = normalized_conflict_class(source_response, source_resolution)
     gate = normalized_gate(source_response, source_resolution)
+    issues = normalized_runtime_issues(
+        raw_issues,
+        lane=lane,
+        conflict_class=conflict_class,
+        gate=gate,
+        effective_grade=effective_grade,
+    )
+    source_flags = normalized_runtime_flags(
+        raw_source_flags,
+        source_response=source_response,
+        conflict_class=conflict_class,
+        gate=gate,
+        effective_grade=effective_grade,
+    )
     city = (
         (city_passport or {}).get("city")
         or (source_response or {}).get("city")

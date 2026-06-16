@@ -42,6 +42,7 @@ from scripts.source_response_integrity_classification import (  # noqa: E402,F40
     late_context_pws_metar_support_advisory,
     late_context_wu_metar_support_advisory,
     late_context_wu_primary_support_advisory,
+    metar_primary_wu_taf_missing_support_advisory,
     metar_wu_support_divergence_advisory,
     soft_wu_metar_divergence_advisory,
     stale_metar_wu_support_divergence_advisory,

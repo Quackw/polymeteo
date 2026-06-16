@@ -125,6 +125,51 @@ def test_runtime_worklist_marks_advisory_conflict_validation(tmp_path: Path) -> 
     assert "advisory remains non-hard for repeated cycles" in row["exit_criteria"]
 
 
+def test_runtime_worklist_downgrades_grade_d_obs_support_advisory_to_advisory_lane(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "candidate_for_advisory_downgrade",
+                    "issues": "weak_source_grade_D_obs_support_advisory|nowcast_conflict_advisory|preview_blocked",
+                    "fastest_obs_age_min": 4,
+                    "city_qc_age_min": 5,
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "KATL", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=e,
+        weather_brain_source_reliability_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KATL"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert row["priority"] == "P2"
+    assert row["effective_brain_grade"] == "C"
+    assert row["brain_gate_recommendation"] == "advisory_watch"
+
+
 def test_runtime_worklist_uses_normalized_conflict_resolution_board(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"
@@ -402,3 +447,76 @@ def test_runtime_worklist_prefers_fresh_source_audit_over_stale_resolution(tmp_p
     assert row["source_conflict_class"] == "late_context_conflict_watch"
     assert row["brain_gate_recommendation"] == "advisory_watch"
     assert row["repair_lane"] == "monitor_ok"
+
+
+def test_runtime_worklist_drops_stale_hard_issue_artifacts_after_monitor_downgrade(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "status": "warning",
+                    "source_grade": "B",
+                    "effective_brain_grade": "B",
+                    "source_conflict_class": "late_context_conflict_watch",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "late_context_conflict_watch",
+                    "issues": "late_context_conflict_advisory|preview_blocked",
+                    "source_flags": "consensus_sparse_support|nowcast_conflict|taf_missing",
+                    "fastest_obs_age_min": 6,
+                    "city_qc_age_min": 8,
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "KATL", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "effective_brain_grade": "B",
+                    "conflict_class": "late_context_conflict_watch",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "late_context_conflict_watch",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "source_issues": "source_conflict|weak_source_grade_D_live_block|preview_blocked",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|nowcast_conflict|stale_metar|taf_missing",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KATL"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "monitor_ok"
+    assert row["issues"] == ["late_context_conflict_advisory", "preview_blocked"]
+    assert row["source_flags"] == ["consensus_sparse_support", "nowcast_conflict", "taf_missing"]

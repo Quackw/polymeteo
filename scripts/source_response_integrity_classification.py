@@ -23,6 +23,7 @@ from scripts.source_response_integrity_advisories import (
     late_context_wu_metar_support_advisory,
     late_context_wu_primary_support_advisory,
     metar_wu_support_divergence_advisory,
+    metar_primary_wu_taf_missing_support_advisory,
     soft_wu_metar_divergence_advisory,
     stale_metar_wu_support_divergence_advisory,
     support_only_nowcast_conflict,
@@ -63,6 +64,8 @@ def grade_d_obs_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> 
     if wu_primary_taf_support_advisory(row, flag_set):
         return True
     if wu_primary_taf_missing_support_advisory(row, flag_set):
+        return True
+    if metar_primary_wu_taf_missing_support_advisory(row, flag_set):
         return True
     if late_context_local_hotspot_advisory(row, flag_set):
         return True
@@ -140,6 +143,8 @@ def classify_source_conflict(row: Mapping[str, Any], flag_set: set[str]) -> str:
         return "taf_advisory"
     if wu_primary_taf_missing_support_advisory(row, flag_set):
         return "advisory"
+    if metar_primary_wu_taf_missing_support_advisory(row, flag_set):
+        return "advisory"
     if late_context_local_hotspot_advisory(row, flag_set):
         return "late_advisory"
     if late_context_pws_metar_support_advisory(row, flag_set):
@@ -209,6 +214,8 @@ def classify_forecast_above_daymax(row: Mapping[str, Any], flag_set: set[str]) -
         return "post_peak_edge"
     if wu_primary_taf_missing_support_advisory(row, flag_set) and "forecast_above_daymax_after_peak" in flag_set:
         return "post_peak_edge"
+    if metar_primary_wu_taf_missing_support_advisory(row, flag_set) and "forecast_above_daymax_after_peak" in flag_set:
+        return "post_peak_edge"
     grade_d_obs_advisory = grade_d_obs_support_advisory(row, flag_set)
     late_context = (
         "closeout_mode" in flag_set
@@ -264,6 +271,8 @@ def classify_grade_pressure(row: Mapping[str, Any], flag_set: set[str]) -> str:
     if wu_primary_taf_support_advisory(row, flag_set):
         return "advisory"
     if wu_primary_taf_missing_support_advisory(row, flag_set):
+        return "advisory"
+    if metar_primary_wu_taf_missing_support_advisory(row, flag_set):
         return "advisory"
     if supported_pws_nowcast_conflict_advisory(row, flag_set):
         return "advisory"

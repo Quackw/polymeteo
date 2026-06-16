@@ -916,6 +916,8 @@ def test_quality_repair_board_hides_clear_to_watch_execution_handoff_from_next_f
     assert ("source_reliability_drilldown", "KBKF") not in next_focus_pairs
     assert ("brain_gap_repair", "KBKF") not in next_focus_pairs
     assert ("source_quality_execution", "KATL") in next_focus_pairs
+    assert payload["summary"]["source_quality_execution_rows"] == 1
+    assert payload["summary"]["source_quality_execution_icaos"] == ["KATL"]
 
 
 def test_quality_repair_board_downgrades_timing_wait_hard_source_gap(tmp_path: Path) -> None:

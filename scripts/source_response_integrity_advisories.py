@@ -409,6 +409,44 @@ def wu_primary_taf_missing_support_advisory(row: Mapping[str, Any], flag_set: se
     return flag_set <= WU_PRIMARY_TAF_MISSING_SUPPORT_FLAGS
 
 
+def metar_primary_wu_taf_missing_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
+    source_grade = str(row.get("source_grade") or "").upper()
+    if source_grade not in {"C", "D"}:
+        return False
+    if str(row.get("primary_observed_source") or "").lower() != "metar":
+        return False
+    if str(row.get("fastest_obs_source") or "").lower() != "wu":
+        return False
+    if "taf_missing" not in flag_set or "nowcast_conflict" not in flag_set:
+        return False
+    if "stale_metar" not in flag_set:
+        return False
+    if {"taf_conflict", "wu_metar_divergence", "pws_metar_divergence"} & flag_set:
+        return False
+    if not fact_and_market_scan_clean(row):
+        return False
+    if row.get("actual_bucket") in (None, "") or row.get("actual_bucket_scanned") is False:
+        return False
+    if not str(row.get("scanned_strikes") or "").strip():
+        return False
+    metar_age = safe_float(row.get("metar_age_min"))
+    if metar_age is None or metar_age <= OBS_STALE_WARNING_MIN:
+        return False
+    wu_delta = safe_float(row.get("wu_metar_delta_c"))
+    if wu_delta is None or abs(wu_delta) > 1.0:
+        return False
+    nearby_support = safe_float(row.get("nearby_support_rate"))
+    if nearby_support is not None and nearby_support < 0.8:
+        return False
+    consistency = safe_float(row.get("source_consistency_score"))
+    if consistency is not None and consistency < 0.8:
+        return False
+    trust = safe_float(row.get("observation_trust_score"))
+    if trust is not None and trust < 0.4:
+        return False
+    return flag_set <= WU_PRIMARY_TAF_MISSING_SUPPORT_FLAGS
+
+
 def late_context_metar_wu_support_advisory(row: Mapping[str, Any], flag_set: set[str]) -> bool:
     source_grade = str(row.get("source_grade") or "").upper()
     if source_grade not in {"C", "D"}:

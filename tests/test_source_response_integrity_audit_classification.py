@@ -18,6 +18,7 @@ from scripts.source_response_integrity_audit import (
     late_context_pws_metar_support_advisory,
     late_context_metar_wu_support_advisory,
     metar_wu_support_divergence_advisory,
+    metar_primary_wu_taf_missing_support_advisory,
     late_context_wu_primary_support_advisory,
     observation_and_market_fresh,
     soft_wu_metar_divergence_advisory,
@@ -407,6 +408,42 @@ def test_classify_row_downgrades_support_only_nowcast_grade_d_to_advisory() -> N
 
     assert status == "warning"
     assert support_only_nowcast_conflict(row, flags) is True
+    assert grade_d_obs_support_advisory(row, flags) is True
+    assert classify_source_conflict(row, flags) == "advisory"
+    assert "weak_source_grade_D_obs_support_advisory" in issues
+    assert "nowcast_conflict_advisory" in issues
+    assert "weak_source_grade_D_live_block" not in issues
+    assert "source_conflict" not in issues
+
+
+def test_classify_row_downgrades_metar_primary_fresh_wu_taf_missing_nowcast_grade_d_to_advisory() -> None:
+    row = {
+        "canonical_present": True,
+        "runtime_age_min": 1.0,
+        "city_qc_age_min": 5.0,
+        "fastest_obs_age_min": 4.0,
+        "fastest_obs_source": "wu",
+        "primary_observed_source": "metar",
+        "metar_age_min": 46.0,
+        "source_grade": "D",
+        "source_flags": "consensus_sparse_support|metar_duplicate|nearby_partly_stale|nowcast_conflict|stale_metar|taf_missing",
+        "scanned_strikes": "65|66|67|68|69|70|71|72|73|74|75",
+        "actual_bucket": "73",
+        "actual_bucket_scanned": True,
+        "topology_status": "child_market_open",
+        "open_child_market_count": 11,
+        "wu_metar_delta_c": -0.7,
+        "nearby_support_rate": 1.0,
+        "source_consistency_score": 0.92,
+        "observation_trust_score": 0.42,
+        "preview_verdict": "block_preview",
+    }
+
+    status, issues = classify_row(row)
+    flags = set(row["source_flags"].split("|"))
+
+    assert status == "warning"
+    assert metar_primary_wu_taf_missing_support_advisory(row, flags) is True
     assert grade_d_obs_support_advisory(row, flags) is True
     assert classify_source_conflict(row, flags) == "advisory"
     assert "weak_source_grade_D_obs_support_advisory" in issues
