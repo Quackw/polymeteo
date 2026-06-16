@@ -450,12 +450,12 @@ while true; do
     # chain so downstream boards do not read an older market snapshot mid-cycle.
     run_py scripts/core_vs_market_board.py
     run_py scripts/weather_brain_pre_flip_alert_board.py
+    run_py scripts/weather_brain_city_entry_timing_board.py
+    # Refresh source/timing joins before the paper -> soft -> strict chain so
+    # those boards do not read a prior-cycle source or timing snapshot.
+    run_py scripts/weather_brain_source_reliability_drilldown_board.py
     run_py scripts/weather_brain_paper_trade_simulator.py
     run_py scripts/weather_brain_missed_opportunity_closeout_board.py
-    run_py scripts/weather_brain_city_entry_timing_board.py
-    # Refresh source drilldown before soft/TG/strict joins so those boards
-    # read the current-cycle source context rather than the prior-cycle view.
-    run_py scripts/weather_brain_source_reliability_drilldown_board.py
     run_py scripts/weather_brain_supported_closeout_diagnostic_board.py
     run_py scripts/weather_brain_soft_support_control_board.py
     # Gate audit/blocker boards must refresh before strict/go-no-go joins them.

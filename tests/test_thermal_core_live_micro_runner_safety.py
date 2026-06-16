@@ -74,7 +74,9 @@ def test_live_micro_runner_builds_market_bridge_before_brain_ladder() -> None:
     brain = text.index("run_py scripts/weather_brain_decision_board.py")
     gap = text.index("run_py scripts/weather_brain_gap_repair_board.py")
     preflip = text.index("run_py scripts/weather_brain_pre_flip_alert_board.py")
+    city_timing = text.index("run_py scripts/weather_brain_city_entry_timing_board.py")
     source_reliability = text.index("run_py scripts/weather_brain_source_reliability_drilldown_board.py")
+    paper_simulator = text.index("run_py scripts/weather_brain_paper_trade_simulator.py")
     soft_support = text.index("run_py scripts/weather_brain_soft_support_control_board.py")
     telegram_gate_audit = text.index("run_py scripts/weather_brain_telegram_gate_audit.py")
     telegram_blocker = text.index("run_py scripts/weather_brain_telegram_blocker_board.py")
@@ -84,7 +86,7 @@ def test_live_micro_runner_builds_market_bridge_before_brain_ladder() -> None:
 
     assert herbie_tmax < herbie_probs < probability < ladder
     assert core_vs_market < ladder < brain < gap
-    assert core_vs_market_refresh < preflip < source_reliability < soft_support
+    assert core_vs_market_refresh < preflip < city_timing < source_reliability < paper_simulator < soft_support
     assert source_reliability < telegram_gate_audit < telegram_blocker < strict_signal
     assert strict_signal < strict_watcher < go_no_go
 
