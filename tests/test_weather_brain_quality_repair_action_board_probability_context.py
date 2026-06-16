@@ -116,7 +116,11 @@ def test_quality_repair_board_links_current_probability_blocker_to_repair_bin(tm
     assert action["live_flags_changed"] is False
     assert action["risk_limits_changed"] is False
     assert payload["summary"]["current_probability_context_actions"] == 1
+    assert payload["summary"]["active_current_probability_context_actions"] == 1
+    assert payload["summary"]["downgraded_current_probability_context_actions"] == 0
     assert payload["summary"]["current_probability_context_icaos"] == ["UUWW"]
+    assert payload["summary"]["active_current_probability_context_icaos"] == ["UUWW"]
+    assert payload["summary"]["downgraded_current_probability_context_icaos"] == []
     focus_domains = [row["domain"] for row in payload["summary"]["next_focus"]]
     assert focus_domains.index("current_probability_context") < focus_domains.index("calibration_hardening")
 
@@ -427,6 +431,12 @@ def test_quality_repair_board_downgrades_timing_only_probability_context(tmp_pat
     assert "timing_only_probability_context" in action["issue"]
     assert action["recommended_action"].startswith("wait for a real entry window")
     assert "timing_label=too_early_preheat" in action["evidence"]
+    assert payload["summary"]["current_probability_context_actions"] == 1
+    assert payload["summary"]["active_current_probability_context_actions"] == 0
+    assert payload["summary"]["downgraded_current_probability_context_actions"] == 1
+    assert payload["summary"]["current_probability_context_icaos"] == ["RJTT"]
+    assert payload["summary"]["active_current_probability_context_icaos"] == []
+    assert payload["summary"]["downgraded_current_probability_context_icaos"] == ["RJTT"]
 
 
 def test_quality_repair_board_downgrades_blocked_preflip_probability_context_with_timing_wait_source(tmp_path: Path) -> None:
@@ -519,3 +529,7 @@ def test_quality_repair_board_downgrades_blocked_preflip_probability_context_wit
     assert action["source_drilldown_timing_wait"] is True
     assert "source_drilldown_timing_wait" in action["issue"]
     assert action["recommended_action"] == "rerun_inside_local_entry_window_with_fresh_observed_support"
+    assert payload["summary"]["active_current_probability_context_actions"] == 0
+    assert payload["summary"]["downgraded_current_probability_context_actions"] == 1
+    assert payload["summary"]["active_current_probability_context_icaos"] == []
+    assert payload["summary"]["downgraded_current_probability_context_icaos"] == ["RPLL"]

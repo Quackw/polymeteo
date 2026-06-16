@@ -750,6 +750,22 @@ def rows_fn(payload: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
     return rows(payload)
 
 
+def active_current_probability_context_rows(actions: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [
+        row
+        for row in actions
+        if str(row.get("domain") or "") == "current_probability_context"
+        and not any(
+            (
+                row.get("timing_only_probability_context"),
+                row.get("source_drilldown_timing_wait"),
+                row.get("source_drilldown_review_ready"),
+                row.get("late_context_review_only"),
+            )
+        )
+    ]
+
+
 def build_payload(
     *,
     calibration_json: Path = CALIBRATION_JSON,
@@ -839,6 +855,7 @@ def build_payload(
     source_downgraded_gap_actions = [
         row for row in source_downgraded_actions if str(row.get("domain") or "") == "brain_gap_repair"
     ]
+    active_probability_context = active_current_probability_context_rows(actions)
     ex = executive_summary(calibration_payload)
     return {
         "schema_version": 1,
@@ -860,11 +877,29 @@ def build_payload(
             "probability_scored_observations": summary(probability_payload).get("scored_observations"),
             "probability_repair_rows": len(rows(probability_repair_payload)),
             "current_probability_context_actions": by_domain.get("current_probability_context", 0),
+            "active_current_probability_context_actions": len(active_probability_context),
+            "downgraded_current_probability_context_actions": by_domain.get("current_probability_context", 0) - len(active_probability_context),
             "current_probability_context_icaos": sorted(
                 {
                     str(row.get("icao") or "")
                     for row in actions
                     if str(row.get("domain") or "") == "current_probability_context" and row.get("icao")
+                }
+            ),
+            "active_current_probability_context_icaos": sorted(
+                {
+                    str(row.get("icao") or "")
+                    for row in active_probability_context
+                    if row.get("icao")
+                }
+            ),
+            "downgraded_current_probability_context_icaos": sorted(
+                {
+                    str(row.get("icao") or "")
+                    for row in actions
+                    if str(row.get("domain") or "") == "current_probability_context"
+                    and row.get("icao")
+                    and row not in active_probability_context
                 }
             ),
             "current_live_repair_focus_actions": sum(1 for row in actions if row.get("current_live_repair_focus")),
