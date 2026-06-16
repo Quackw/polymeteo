@@ -673,16 +673,32 @@ def compact_operator_focus(
         action = dict(row)
         icao = str(action.get("icao") or "").strip().upper()
         domain = str(action.get("domain") or "")
+        tail_row = tail_by_icao.get(icao, {})
+        issue = str(action.get("issue") or "")
+        monitor_clear_handoff = (
+            str(tail_row.get("root_cause") or "") == "monitor"
+            and (
+                str(tail_row.get("repair_status") or "") == "repair_ready_to_clear_to_watch"
+                or str(tail_row.get("clearance_verdict") or "") == "clear_to_watch"
+                or "remove from repair queue" in str(tail_row.get("next_action") or "").lower()
+            )
+        )
         if domain == "source_quality_execution" and icao:
+            if monitor_clear_handoff and "action=clear_to_watch_review" in issue:
+                continue
             source_quality_covered_icaos.add(icao)
             out.append(action)
             continue
-        tail_row = tail_by_icao.get(icao, {})
         if (
             icao
             and domain in duplicate_source_domains
-            and str(tail_row.get("root_cause") or "") == "monitor"
-            and not str(tail_row.get("repair_lane") or "").strip()
+            and (
+                monitor_clear_handoff
+                or (
+                    str(tail_row.get("root_cause") or "") == "monitor"
+                    and not str(tail_row.get("repair_lane") or "").strip()
+                )
+            )
         ):
             continue
         if icao and icao in source_quality_covered_icaos and domain in duplicate_source_domains:
