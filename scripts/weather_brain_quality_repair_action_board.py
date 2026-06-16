@@ -534,6 +534,68 @@ def dedupe_actions(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
     return out
 
 
+def operator_focus_sort_key(row: Mapping[str, Any]) -> tuple[int, int, int, str, str]:
+    priority_order = {"P0": 0, "P1": 1, "P2": 2}
+    domain = str(row.get("domain") or "")
+    issue = str(row.get("issue") or "")
+    next_action = str(row.get("next_action") or row.get("recommended_action") or "")
+    source_runtime_focus = any(
+        (
+            row.get("source_drilldown_hard_context"),
+            row.get("source_drilldown_review_ready"),
+            row.get("source_drilldown_timing_wait"),
+            row.get("current_live_repair_focus"),
+            "weak_runtime_source_repair" in next_action,
+            "advisory_conflict_validation" in next_action,
+        )
+    )
+    current_probability_source_focus = (
+        domain == "current_probability_context"
+        and (
+            row.get("source_drilldown_review_ready")
+            or row.get("source_drilldown_timing_wait")
+            or "source_drilldown_" in issue
+        )
+    )
+    if source_runtime_focus and domain in {"source_reliability_drilldown", "brain_gap_repair", "source_reliability"}:
+        focus_rank = 0
+    elif current_probability_source_focus:
+        focus_rank = 1
+    elif domain == "current_probability_context" and row.get("current_live_repair_focus"):
+        focus_rank = 2
+    elif domain == "probability_overconfidence":
+        focus_rank = 3
+    elif domain == "forecast_calibration":
+        focus_rank = 4
+    elif domain == "calibration_hardening":
+        focus_rank = 5
+    else:
+        focus_rank = 6
+    domain_order = {
+        "source_reliability_drilldown": 0,
+        "brain_gap_repair": 1,
+        "source_reliability": 2,
+        "current_probability_context": 3,
+        "probability_overconfidence": 4,
+        "forecast_calibration": 5,
+        "calibration_hardening": 6,
+        "probability_calibration": 7,
+        "settlement_verification": 8,
+        "consensus_shadow": 9,
+    }
+    return (
+        focus_rank,
+        priority_order.get(str(row.get("priority")), 9),
+        domain_order.get(domain, 99),
+        str(row.get("icao") or ""),
+        issue,
+    )
+
+
+def operator_focus_rows(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [dict(row) for row in sorted(actions, key=operator_focus_sort_key)]
+
+
 def build_payload(
     *,
     calibration_json: Path = CALIBRATION_JSON,
@@ -606,6 +668,7 @@ def build_payload(
     )
     actions = dedupe_actions(actions)
     actions = normalize_action_aliases(actions)
+    operator_focus = operator_focus_rows(actions)
     by_priority = Counter(str(row.get("priority")) for row in actions)
     by_domain = Counter(str(row.get("domain")) for row in actions)
     probability_surface_actions = [row for row in actions if row.get("probability_surface_runtime_context")]
@@ -699,11 +762,11 @@ def build_payload(
             "shadow_cap_rows": len(rows(calibration_hardening_payload)),
             "consensus_shadow_verdict": summary(consensus_payload).get("verdict"),
             "next_action": (
-                str(actions[0].get("next_action") or actions[0].get("recommended_action"))
-                if actions
+                str(operator_focus[0].get("next_action") or operator_focus[0].get("recommended_action"))
+                if operator_focus
                 else "no quality repair action needed"
             ),
-            "next_focus": [row for row in actions[:8]],
+            "next_focus": [row for row in operator_focus[:8]],
         },
         "rows": actions,
         "source_paths": {

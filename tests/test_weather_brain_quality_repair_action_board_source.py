@@ -345,6 +345,120 @@ def test_quality_repair_board_downgrades_review_ready_hard_source_gap(tmp_path: 
     assert payload["summary"]["source_downgraded_gap_action_icaos"] == ["KBKF"]
 
 
+def test_quality_repair_board_next_focus_prefers_runtime_source_frontier_over_calibration(tmp_path: Path) -> None:
+    calibration = tmp_path / "calibration.json"
+    gap = tmp_path / "gap.json"
+    probability = tmp_path / "probability.json"
+    hardening = tmp_path / "hardening.json"
+    source_drilldown = tmp_path / "source_drilldown.json"
+    probability_repair = tmp_path / "probability_repair.json"
+    telegram_blocker = tmp_path / "telegram_blocker.json"
+    strict_signal = tmp_path / "strict_signal.json"
+    paper_simulator = tmp_path / "paper_simulator.json"
+    soft_support = tmp_path / "soft_support.json"
+    core_error = tmp_path / "core_error.json"
+    bucket_probability = tmp_path / "bucket_probability.json"
+    tooling_readiness = tmp_path / "tooling_readiness.json"
+    settlement = tmp_path / "settlement.json"
+    consensus = tmp_path / "consensus.json"
+    write_json(
+        calibration,
+        {
+            "executive_summary": {},
+            "source_scoring_table": [{"icao": "KATL", "operational_status": "blocked", "effective_brain_grade": "D"}],
+            "city_trust_matrix": [{"icao": "KATL", "telegram_candidate_risk": "high"}],
+            "forecast_calibration_report": {
+                "by_city": [
+                    {
+                        "icao": "KATL",
+                        "quality": "needs_penalty_or_review",
+                        "bias": -3.2,
+                        "mae": 4.0,
+                        "rows": 100,
+                        "usable_hit_rate": 0.46,
+                    }
+                ]
+            },
+        },
+    )
+    write_json(
+        gap,
+        {
+            "rows": [
+                {
+                    "priority": "P1",
+                    "icao": "KATL",
+                    "brain_gaps": ["pending_truth", "taf_context_missing_blocks_brain"],
+                    "primary_repair": "repair_or_clear_source_before_model_judgment",
+                    "brain_verdict": "brain_blocked_source",
+                    "runner_gap": 0.4,
+                    "surface_concentration": "surface_concentrated",
+                    "weather_trust_verdict": "weather_context_watch",
+                }
+            ]
+        },
+    )
+    write_json(probability, {"summary": {"scored_observations": 10}})
+    write_json(hardening, {"rows": []})
+    write_json(
+        source_drilldown,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "operational_status": "blocked",
+                    "telegram_candidate_risk": "high",
+                    "root_cause": "taf_missing",
+                    "resolution_class": "source_context_missing",
+                    "source_hard_repair_required": True,
+                    "source_alert_scope": "quality_repair_no_current_signal_exposure",
+                    "source_replay_queue": "hard_source_repair",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "runtime_repair_next_action": (
+                        "weak_runtime_source_repair: restore or confirm missing TAF context before strong candidate promotion"
+                    ),
+                    "next_evidence_gate": "restore_taf_or_record_explicit_multisource_bypass",
+                }
+            ]
+        },
+    )
+    write_json(probability_repair, {"rows": []})
+    write_json(telegram_blocker, {"rows": []})
+    write_json(strict_signal, {"rows": []})
+    write_json(paper_simulator, {"rows": []})
+    write_json(soft_support, {"summary": {}})
+    write_json(core_error, {"rows": []})
+    write_json(bucket_probability, {"rows": []})
+    write_json(tooling_readiness, {"summary": {}})
+    write_json(settlement, {"rows": []})
+    write_json(consensus, {"summary": {}})
+
+    payload = board.build_payload(
+        calibration_json=calibration,
+        gap_repair_json=gap,
+        probability_json=probability,
+        calibration_hardening_json=hardening,
+        source_drilldown_json=source_drilldown,
+        probability_repair_json=probability_repair,
+        telegram_blocker_json=telegram_blocker,
+        strict_signal_json=strict_signal,
+        paper_simulator_json=paper_simulator,
+        soft_support_json=soft_support,
+        core_error_json=core_error,
+        bucket_probability_core_json=bucket_probability,
+        tooling_readiness_json=tooling_readiness,
+        settlement_verification_json=settlement,
+        consensus_shadow_json=consensus,
+        generated_at_utc="2026-06-16T09:00:00+00:00",
+    )
+
+    next_focus = payload["summary"]["next_focus"]
+    assert next_focus[0]["domain"] == "source_reliability_drilldown"
+    assert next_focus[0]["icao"] == "KATL"
+    assert next_focus[0]["next_action"].startswith("weak_runtime_source_repair:")
+    assert payload["summary"]["next_action"].startswith("weak_runtime_source_repair:")
+
+
 def test_quality_repair_board_downgrades_timing_wait_hard_source_gap(tmp_path: Path) -> None:
     calibration = tmp_path / "calibration.json"
     gap = tmp_path / "gap.json"
