@@ -138,6 +138,7 @@ def refine_wait_supported_rows_next_action(
     default_next_action: str,
     soft_summary: Mapping[str, Any],
     source_runtime_tail_summary: Mapping[str, Any] | None = None,
+    strict_effective_flow: Mapping[str, Any] | None = None,
 ) -> str:
     soft_next_action = str(soft_summary.get("next_action") or "").strip()
     live_repair_focus_rows = safe_int(soft_summary.get("upstream_money_lane_current_live_repair_focus_rows"))
@@ -186,6 +187,41 @@ def refine_wait_supported_rows_next_action(
             "money-lane supported rows are still at 0; repair source-runtime tail first "
             f"({actionable_source_tail_rows} rows: {'; '.join(cause_parts)}"
             + (f"; focus {focus_text}" if focus_text else "")
+            + ")"
+        )
+    strict_flow = strict_effective_flow if isinstance(strict_effective_flow, Mapping) else {}
+    strict_flow_status = str(strict_flow.get("strict_effective_flow_status") or "").strip()
+    strict_active_icaos = [
+        str(item).strip().upper()
+        for item in (strict_flow.get("strict_active_effective_flow_icaos") or [])
+        if str(item).strip()
+    ]
+    strict_active_repair_classes_raw = (
+        strict_flow.get("strict_active_effective_flow_repair_classes")
+        if isinstance(strict_flow.get("strict_active_effective_flow_repair_classes"), Mapping)
+        else {}
+    )
+    strict_active_repair_classes = sorted(
+        (
+            (str(name).strip(), safe_int(count))
+            for name, count in strict_active_repair_classes_raw.items()
+            if str(name).strip()
+        ),
+        key=lambda item: (-item[1], item[0]),
+    )
+    if (
+        strict_flow_status == "active_flow_repair_needed"
+        and strict_active_icaos
+        and hard_actionable_source_tail_rows <= 0
+        and live_repair_focus_rows <= 0
+        and repair_focus_rows <= 0
+    ):
+        focus_text = ", ".join(strict_active_icaos[:5])
+        repair_text = ", ".join(name for name, _count in strict_active_repair_classes[:3])
+        return (
+            "money-lane supported rows are still at 0; repair current strict effective-flow frontier first "
+            f"({len(strict_active_icaos)} ICAO(s): {focus_text}"
+            + (f"; repair classes: {repair_text}" if repair_text else "")
             + ")"
         )
     if not soft_next_action:
@@ -630,6 +666,7 @@ def build_payload(
             next_action,
             soft_s,
             summary(source_runtime_tail_payload),
+            strict_effective_flow,
         )
     counter_reconciliation = counter_reconciliation_detail(
         money_supported_rows=len(supported),

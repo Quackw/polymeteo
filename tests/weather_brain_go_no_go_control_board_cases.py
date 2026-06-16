@@ -345,6 +345,114 @@ def test_go_no_go_does_not_overprioritize_advisory_shadow_only_tail(tmp_path: Pa
     )
 
 
+def test_go_no_go_prefers_current_strict_effective_flow_frontier_over_post_window_queue(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            paper_row(
+                icao="KBKF",
+                strategy="pre_peak_stall_upper_NO",
+                permission="paper_sim_weather_supported_soft",
+                outcome="paper_pending_truth",
+            )
+        ],
+        strict_signal_summary={
+            "strict_paper_signal_candidates": 0,
+            "candidate_icaos": [],
+            "by_effective_flow_blocker_class": {"bucket_alignment": 2, "timing": 8},
+        },
+        strict_signal_rows=[
+            {
+                "icao": "KSEA",
+                "city": "Seattle",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 68,
+                "paper_permission": "paper_blocked_by_signal_state",
+                "city_timing_status": "entry_window",
+                "city_timing_local_date": "2026-06-16",
+                "diagnostic_blocker_class": "bucket_alignment",
+                "effective_flow_blocker_class": "bucket_alignment",
+                "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                "weather_brain_gate": "strategy_contradicts_weather_brain",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "price_context_diagnostic_class": "strategy_above_candidate_quote_missing",
+                "price_context_repair_class": "strategy_above_candidate_quote_missing_current",
+                "price_context_market_status": "candidate_not_quoted",
+                "preflip_candidate_next_bucket": 62,
+                "preflip_primary_bucket": 61,
+                "price_context_bucket_delta": -6,
+                "price_context_primary_bucket_delta": -7,
+                "timing_allowed_failure_class": "strategy_above_candidate_quote_missing",
+                "timing_allowed_core_repair_class": "repair_strategy_bucket_quote_before_core_confirmation",
+                "timing_allowed_next_repair": "restore quote coverage for selected strategy-above-runner bucket before strict review",
+                "entry_price_source": "default_entry_price",
+                "entry_price_raw": None,
+                "entry_price_defaulted": True,
+            },
+            {
+                "icao": "KSFO",
+                "city": "San Francisco",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 66,
+                "paper_permission": "paper_blocked_by_signal_state",
+                "city_timing_status": "entry_window",
+                "city_timing_local_date": "2026-06-16",
+                "diagnostic_blocker_class": "bucket_alignment",
+                "effective_flow_blocker_class": "bucket_alignment",
+                "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                "weather_brain_gate": "strategy_contradicts_weather_brain",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "price_context_diagnostic_class": "strategy_not_selected_by_preflip_alignment",
+                "price_context_repair_class": "strategy_not_selected_by_preflip_alignment",
+                "price_context_market_status": "market_watching_candidate",
+                "preflip_candidate_next_bucket": 62,
+                "preflip_primary_bucket": 61,
+                "price_context_bucket_delta": -4,
+                "price_context_primary_bucket_delta": -5,
+                "timing_allowed_failure_class": "strategy_not_selected_by_preflip_alignment",
+                "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+                "timing_allowed_next_repair": "do not repair this paper row first; preflip selected a different strategy bucket",
+                "entry_price_source": "strategy_price",
+                "entry_price_raw": 0.175,
+                "entry_price_defaulted": False,
+            },
+        ],
+        soft_support_summary={
+            "soft_support_verdict": "wait_more_soft_support_closes",
+            "next_action": "keep watch-only cancelled rows out of soft support; queue the post-window repair subset (18 rows: HKO, KAUS, KBKF, KDAL, KLAX) before widening soft support",
+            "upstream_money_lane_current_live_repair_focus_rows": 0,
+            "upstream_money_lane_current_repair_focus_rows": 0,
+            "upstream_money_lane_post_window_repair_focus_rows": 18,
+            "upstream_money_lane_source_shadowed_quality_focus_rows": 0,
+        },
+        source_runtime_tail_summary={
+            "rows": 2,
+            "by_root_cause": {"advisory_shadow_wait": 2},
+            "advisory_shadow_icaos": ["KBKF", "SAEZ"],
+            "advisory_validation_icaos": [],
+            "runtime_source_conflict_icaos": [],
+            "weak_runtime_grade_icaos": [],
+            "actual_stream_repair_icaos": [],
+        },
+    )
+
+    summary = payload["summary"]
+    assert summary["go_no_go_verdict"] == "wait_supported_rows"
+    assert summary["strict_effective_flow_status"] == "active_flow_repair_needed"
+    assert summary["strict_active_effective_flow_icaos"] == ["KSEA", "KSFO"]
+    assert summary["next_action"] == (
+        "money-lane supported rows are still at 0; repair current strict effective-flow frontier first "
+        "(2 ICAO(s): KSEA, KSFO; repair classes: strategy_above_candidate_quote_missing_current, "
+        "strategy_not_selected_by_preflip_alignment)"
+    )
+
+
 def test_go_no_go_watchlist_keeps_source_shadow_and_replay_context(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
