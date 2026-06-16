@@ -654,6 +654,119 @@ def test_quality_repair_board_hides_duplicate_source_rows_when_execution_queue_e
     assert ("source_reliability", "EGLC") not in next_focus_pairs
 
 
+def test_quality_repair_board_hides_monitor_only_source_tail_from_next_focus(tmp_path: Path) -> None:
+    calibration = tmp_path / "calibration.json"
+    gap = tmp_path / "gap.json"
+    probability = tmp_path / "probability.json"
+    hardening = tmp_path / "hardening.json"
+    source_drilldown = tmp_path / "source_drilldown.json"
+    probability_repair = tmp_path / "probability_repair.json"
+    telegram_blocker = tmp_path / "telegram_blocker.json"
+    strict_signal = tmp_path / "strict_signal.json"
+    paper_simulator = tmp_path / "paper_simulator.json"
+    soft_support = tmp_path / "soft_support.json"
+    core_error = tmp_path / "core_error.json"
+    bucket_probability = tmp_path / "bucket_probability.json"
+    tooling_readiness = tmp_path / "tooling_readiness.json"
+    settlement = tmp_path / "settlement.json"
+    consensus = tmp_path / "consensus.json"
+    source_quality_execution = tmp_path / "source_quality_execution.json"
+    source_runtime_tail = tmp_path / "source_runtime_tail.json"
+
+    write_json(calibration, {"executive_summary": {}, "source_scoring_table": [], "city_trust_matrix": []})
+    write_json(gap, {"rows": []})
+    write_json(probability, {"summary": {"scored_observations": 4}})
+    write_json(hardening, {"rows": []})
+    write_json(
+        source_drilldown,
+        {
+            "rows": [
+                {
+                    "icao": "EGLC",
+                    "source_name": "metar",
+                    "operational_status": "conditional",
+                    "telegram_candidate_risk": "high",
+                    "root_cause": "observed_source_preference_conflict",
+                    "resolution_class": "source_preference_review_ready",
+                    "source_hard_repair_required": False,
+                    "source_alert_scope": "watch_or_advisory_no_hard_source",
+                    "source_replay_queue": "timing_wait",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "next_evidence_gate": "operator_review_source_preference_keep_tg_suppressed",
+                    "next_action": "operator_review_source_preference_keep_tg_suppressed",
+                    "recommended_action": "operator_review_source_preference_keep_tg_suppressed",
+                    "minimum_evidence_target": "metar has durable observed-source support; review/deweight source policy without TG/live promotion",
+                },
+                {
+                    "icao": "CYYZ",
+                    "source_name": "metar",
+                    "operational_status": "conditional",
+                    "telegram_candidate_risk": "high",
+                    "root_cause": "late_context_conflict",
+                    "resolution_class": "timing_wait",
+                    "source_hard_repair_required": False,
+                    "source_alert_scope": "watch_or_advisory_no_hard_source",
+                    "source_replay_queue": "timing_wait",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "next_evidence_gate": "rerun_inside_local_entry_window_with_fresh_observed_support",
+                    "next_action": "rerun_inside_local_entry_window_with_fresh_observed_support",
+                    "recommended_action": "rerun_inside_local_entry_window_with_fresh_observed_support",
+                    "minimum_evidence_target": "fresh in-window source row and non-defaulted price",
+                },
+            ]
+        },
+    )
+    write_json(probability_repair, {"rows": []})
+    write_json(telegram_blocker, {"rows": []})
+    write_json(strict_signal, {"rows": []})
+    write_json(paper_simulator, {"rows": []})
+    write_json(soft_support, {"summary": {}})
+    write_json(core_error, {"rows": []})
+    write_json(bucket_probability, {"rows": []})
+    write_json(tooling_readiness, {"summary": {}})
+    write_json(settlement, {"rows": []})
+    write_json(consensus, {"summary": {}})
+    write_json(source_quality_execution, {"rows": []})
+    write_json(
+        source_runtime_tail,
+        {
+            "rows": [
+                {
+                    "icao": "EGLC",
+                    "root_cause": "monitor",
+                    "repair_lane": None,
+                    "next_action": "normal monitoring",
+                }
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        calibration_json=calibration,
+        gap_repair_json=gap,
+        probability_json=probability,
+        calibration_hardening_json=hardening,
+        source_drilldown_json=source_drilldown,
+        probability_repair_json=probability_repair,
+        telegram_blocker_json=telegram_blocker,
+        strict_signal_json=strict_signal,
+        paper_simulator_json=paper_simulator,
+        soft_support_json=soft_support,
+        core_error_json=core_error,
+        bucket_probability_core_json=bucket_probability,
+        tooling_readiness_json=tooling_readiness,
+        settlement_verification_json=settlement,
+        consensus_shadow_json=consensus,
+        source_quality_execution_json=source_quality_execution,
+        source_runtime_tail_json=source_runtime_tail,
+        generated_at_utc="2026-06-16T10:00:00+00:00",
+    )
+
+    next_focus_pairs = [(row["domain"], row["icao"]) for row in payload["summary"]["next_focus"]]
+    assert ("source_reliability_drilldown", "EGLC") not in next_focus_pairs
+    assert ("source_reliability_drilldown", "CYYZ") in next_focus_pairs
+
+
 def test_quality_repair_board_downgrades_timing_wait_hard_source_gap(tmp_path: Path) -> None:
     calibration = tmp_path / "calibration.json"
     gap = tmp_path / "gap.json"

@@ -72,6 +72,7 @@ TOOLING_READINESS_JSON = ANALYSIS_DIR / "polymeteo_2_0_tooling_readiness.json"
 SETTLEMENT_VERIFICATION_JSON = ANALYSIS_DIR / "weather_brain_settlement_city_verification_board.json"
 CONSENSUS_SHADOW_JSON = ANALYSIS_DIR / "weather_brain_consensus_vs_primary_shadow_board.json"
 SOURCE_QUALITY_EXECUTION_JSON = ANALYSIS_DIR / "source_quality_execution_board.json"
+SOURCE_RUNTIME_TAIL_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.md"
@@ -651,8 +652,17 @@ def operator_focus_rows(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, 
     return [dict(row) for row in sorted(actions, key=operator_focus_sort_key)]
 
 
-def compact_operator_focus(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def compact_operator_focus(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    source_runtime_tail_payload: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     source_quality_covered_icaos: set[str] = set()
+    tail_by_icao = {
+        str(row.get("icao") or "").strip().upper(): row
+        for row in rows_fn(source_runtime_tail_payload)
+        if str(row.get("icao") or "").strip()
+    }
     out: list[dict[str, Any]] = []
     duplicate_source_domains = {
         "brain_gap_repair",
@@ -667,10 +677,24 @@ def compact_operator_focus(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, 
             source_quality_covered_icaos.add(icao)
             out.append(action)
             continue
+        tail_row = tail_by_icao.get(icao, {})
+        if (
+            icao
+            and domain in duplicate_source_domains
+            and str(tail_row.get("root_cause") or "") == "monitor"
+            and not str(tail_row.get("repair_lane") or "").strip()
+        ):
+            continue
         if icao and icao in source_quality_covered_icaos and domain in duplicate_source_domains:
             continue
         out.append(action)
     return out
+
+
+def rows_fn(payload: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
+    if not isinstance(payload, Mapping):
+        return []
+    return rows(payload)
 
 
 def build_payload(
@@ -691,6 +715,7 @@ def build_payload(
     settlement_verification_json: Path = SETTLEMENT_VERIFICATION_JSON,
     consensus_shadow_json: Path = CONSENSUS_SHADOW_JSON,
     source_quality_execution_json: Path = SOURCE_QUALITY_EXECUTION_JSON,
+    source_runtime_tail_json: Path = SOURCE_RUNTIME_TAIL_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     calibration_payload = read_json(calibration_json)
@@ -709,6 +734,7 @@ def build_payload(
     settlement_payload = read_json(settlement_verification_json)
     consensus_payload = read_json(consensus_shadow_json)
     source_quality_execution_payload = read_json(source_quality_execution_json)
+    source_runtime_tail_payload = read_json(source_runtime_tail_json)
     actions: list[dict[str, Any]] = []
     build_source_quality_execution_actions(source_quality_execution_payload, actions)
     build_source_actions(calibration_payload, actions)
@@ -749,7 +775,10 @@ def build_payload(
     actions = dedupe_actions(actions)
     actions = normalize_action_aliases(actions)
     operator_focus = operator_focus_rows(actions)
-    compact_focus = compact_operator_focus(operator_focus)
+    compact_focus = compact_operator_focus(
+        operator_focus,
+        source_runtime_tail_payload=source_runtime_tail_payload,
+    )
     by_priority = Counter(str(row.get("priority")) for row in actions)
     by_domain = Counter(str(row.get("domain")) for row in actions)
     probability_surface_actions = [row for row in actions if row.get("probability_surface_runtime_context")]
@@ -875,6 +904,7 @@ def build_payload(
             "settlement_verification_json": str(settlement_verification_json),
             "consensus_shadow_json": str(consensus_shadow_json),
             "source_quality_execution_json": str(source_quality_execution_json),
+            "source_runtime_tail_json": str(source_runtime_tail_json),
         },
     }
 

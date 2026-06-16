@@ -376,6 +376,97 @@ def test_build_payload_exposes_source_split_evidence(monkeypatch, tmp_path) -> N
     assert payload["summary"]["brain_gate_counts"]["source_repair_required"] == 1
 
 
+def test_build_payload_prefers_non_hard_source_conflict_resolution_override(monkeypatch, tmp_path) -> None:
+    import scripts.source_response_integrity_audit as audit
+
+    canonical = tmp_path / "day_state.json"
+    legacy = tmp_path / "legacy.json"
+    runtime = tmp_path / "runtime.json"
+    thermal = tmp_path / "thermal.csv"
+    topology = tmp_path / "topology.csv"
+    preview = tmp_path / "preview.csv"
+    maturity = tmp_path / "maturity.csv"
+    source_resolution = tmp_path / "source_conflict_resolution.json"
+    monkeypatch.setattr(audit, "CANONICAL_DAY_STATE", canonical)
+    monkeypatch.setattr(audit, "LEGACY_DAY_STATE", legacy)
+    monkeypatch.setattr(audit, "RUNTIME_STATE", runtime)
+    monkeypatch.setattr(audit, "SOURCE_THERMAL_CSV", thermal)
+    monkeypatch.setattr(audit, "TOPOLOGY_CSV", topology)
+    monkeypatch.setattr(audit, "PREVIEW_CSV", preview)
+    monkeypatch.setattr(audit, "MATURITY_CSV", maturity)
+    monkeypatch.setattr(audit, "read_station_assignments", lambda: {"STATIONS": {"EGLC": {"polymarket_city": "london"}}})
+    canonical.write_text(
+        json.dumps(
+            {
+                "EGLC": {
+                    "date": "2026-06-16",
+                    "day_max": 21.0,
+                    "last_source_qc_info": {
+                        "cycle_utc": "2026-06-16T10:18:39+00:00",
+                        "source_quality_grade": "D",
+                        "source_conflict_flags": ["consensus_mixed_support", "pws_metar_divergence", "wu_metar_divergence"],
+                        "stale_flags": ["metar_duplicate"],
+                        "metar_age_min": 28,
+                        "wu_present": True,
+                        "wu_age_min": 6,
+                        "pws_present": True,
+                        "pws_age_min": 8,
+                    },
+                    "last_day_state_info": {"state": "STALLING", "temperature_phase": "late_morning_build"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    legacy.write_text("{}", encoding="utf-8")
+    runtime.write_text(
+        '{"generated_at":"2026-06-16T10:24:03+00:00","cycle":{"cycle_status":"running","updated_cities":["EGLC"]}}',
+        encoding="utf-8",
+    )
+    thermal.write_text(
+        "icao,city,source_grade,source_flags,scanned_strikes,actual_bucket,actual_bucket_scanned,movement_status\n"
+        "EGLC,London,D,consensus_mixed|consensus_mixed_support|metar_duplicate|pws_metar_divergence|wu_metar_divergence,22|23|24|25|26|27|28|29|30|31|32,21,true,normal\n",
+        encoding="utf-8",
+    )
+    topology.write_text(
+        "icao,local_date,topology_status,open_child_market_count,city\n"
+        "EGLC,2026-06-16,child_market_open,11,London\n",
+        encoding="utf-8",
+    )
+    preview.write_text("icao,preview_verdict\nEGLC,block_preview\n", encoding="utf-8")
+    maturity.write_text("icao,city\n", encoding="utf-8")
+    source_resolution.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "EGLC",
+                        "conflict_class": "candidate_for_advisory_downgrade",
+                        "effective_brain_grade": "C",
+                        "brain_gate_recommendation": "advisory_watch",
+                        "brain_gate_confidence_cap": 58,
+                        "brain_gate_reason": "source_preference_review_ready",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        now=datetime(2026, 6, 16, 10, 25, tzinfo=timezone.utc),
+        source_conflict_resolution_json=source_resolution,
+    )
+
+    row = payload["rows"][0]
+    assert row["source_conflict_class"] == "candidate_for_advisory_downgrade"
+    assert row["effective_brain_grade"] == "C"
+    assert row["brain_gate_recommendation"] == "advisory_watch"
+    assert row["brain_gate_reason"] == "source_preference_review_ready"
+    assert row["brain_gate_confidence_cap"] == 58
+    assert payload["summary"]["brain_gate_counts"]["advisory_watch"] == 1
+
+
 def test_build_payload_applies_wu_primary_late_context_rule_before_classification(monkeypatch, tmp_path) -> None:
     import scripts.source_response_integrity_audit as audit
 

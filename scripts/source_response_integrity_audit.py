@@ -75,6 +75,7 @@ SOURCE_THERMAL_CSV = REPORT_DIR / "source_thermal_movement_audit.csv"
 TOPOLOGY_CSV = REPORT_DIR / "polymarket_weather_topology_watchdog.csv"
 PREVIEW_CSV = REPORT_DIR / "preview_gate_log.csv"
 MATURITY_CSV = REPORT_DIR / "city_maturity_report.csv"
+SOURCE_CONFLICT_RESOLUTION_JSON = REPORT_DIR / "source_conflict_resolution_board.json"
 
 OUT_JSON = REPORT_DIR / "source_response_integrity_audit.json"
 OUT_CSV = REPORT_DIR / "source_response_integrity_audit.csv"
@@ -83,6 +84,7 @@ OUT_MD = REPORT_DIR / "source_response_integrity_audit.md"
 CITY_QC_STALE_WARNING_MIN = 45
 CITY_QC_STALE_CRITICAL_MIN = 90
 OBS_STALE_CRITICAL_MIN = 45
+NON_HARD_GATES = {"advisory_watch", "source_clear"}
 
 
 def active_polymarket_icaos() -> set[str]:
@@ -187,12 +189,28 @@ def classify_row(row: dict[str, Any]) -> tuple[str, list[str]]:
     return row_status(severity), [name for _, name in issues]
 
 
+def resolution_rows_by_icao(path: Path) -> dict[str, Mapping[str, Any]]:
+    payload = read_json(path, {})
+    value = payload.get("rows")
+    if not isinstance(value, list):
+        return {}
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in value:
+        if not isinstance(row, Mapping):
+            continue
+        icao = str(row.get("icao") or "").upper()
+        if icao:
+            out[icao] = row
+    return out
+
+
 def build_payload(
     now: datetime | None = None,
     *,
     source_registry_json: Path = SOURCE_REGISTRY_JSON,
     source_policy_json: Path = SOURCE_CONFLICT_POLICY_JSON,
     settlement_adapter_json: Path = SETTLEMENT_ADAPTER_REGISTRY_JSON,
+    source_conflict_resolution_json: Path | None = None,
 ) -> dict[str, Any]:
     now = now or utc_now()
     canonical = read_json(CANONICAL_DAY_STATE, {})
@@ -201,6 +219,7 @@ def build_payload(
     thermal_rows = {str(row.get("icao") or "").upper(): row for row in read_csv(SOURCE_THERMAL_CSV)}
     preview_rows = {str(row.get("icao") or "").upper(): row for row in read_csv(PREVIEW_CSV)}
     maturity_rows = {str(row.get("icao") or "").upper(): row for row in read_csv(MATURITY_CSV)}
+    source_resolution_rows = resolution_rows_by_icao(source_conflict_resolution_json) if source_conflict_resolution_json else {}
     local_date = None
     for station in canonical.values():
         if isinstance(station, Mapping) and station.get("date"):
@@ -375,6 +394,21 @@ def build_payload(
             issues=issues,
             policy_json=source_policy_json,
         )
+        resolution_row = source_resolution_rows.get(icao, {})
+        resolution_gate = str(resolution_row.get("brain_gate_recommendation") or "")
+        resolution_grade = str(resolution_row.get("effective_brain_grade") or "").upper()
+        resolution_conflict = str(resolution_row.get("conflict_class") or "")
+        resolution_reason = str(resolution_row.get("brain_gate_reason") or "")
+        resolution_cap = resolution_row.get("brain_gate_confidence_cap")
+        resolution_confidence_cap = int(resolution_cap) if isinstance(resolution_cap, (int, float)) else None
+        if gate == "source_repair_required" and resolution_gate in NON_HARD_GATES:
+            if resolution_conflict:
+                conflict_class = resolution_conflict
+            if resolution_grade in {"A", "B", "C", "D", "F"}:
+                gate_grade = resolution_grade
+            gate = resolution_gate
+            confidence_cap = resolution_confidence_cap if resolution_confidence_cap is not None else confidence_cap
+            gate_reason = resolution_reason or gate_reason
         row["status"] = status
         row["issues"] = "|".join(issues)
         row["source_conflict_class"] = conflict_class
@@ -452,7 +486,7 @@ def run_source_response_integrity_audit(
     output_csv: Path = OUT_CSV,
     output_md: Path = OUT_MD,
 ) -> dict[str, Any]:
-    payload = build_payload()
+    payload = build_payload(source_conflict_resolution_json=SOURCE_CONFLICT_RESOLUTION_JSON)
     write_json(output_json, payload)
     write_csv(output_csv, payload["rows"])
     output_md.parent.mkdir(parents=True, exist_ok=True)
