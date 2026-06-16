@@ -28,6 +28,7 @@ from scripts import package_cleanup_review_plan
 from scripts import repo_hygiene_audit
 from scripts import reports_analysis_inventory
 from scripts import root_module_wrapper_lifecycle_plan
+from scripts import script_bloat_review_plan
 from scripts import script_catalog_inventory
 from scripts import tests_inventory
 
@@ -85,14 +86,20 @@ def row_for_repo_hygiene(payload: Mapping[str, object]) -> HygieneStatusRow:
     )
 
 
-def row_for_scripts(payload: Mapping[str, object]) -> HygieneStatusRow:
+def row_for_scripts(
+    payload: Mapping[str, object],
+    bloat_payload: Mapping[str, object],
+) -> HygieneStatusRow:
     summary = _summary(payload)
+    bloat_summary = _summary(bloat_payload)
     blockers = (
         _int(summary.get("uncataloged"))
         + _int(summary.get("stale_direct_catalog_entries"))
         + _int(summary.get("pattern_direct_review_rows"))
     )
-    reviews = _int(summary.get("large_script_review_rows")) + _int(summary.get("huge_script_review_rows"))
+    reviews = _int(bloat_summary.get("review_rows"))
+    large_reviews = _int(bloat_summary.get("large_review_rows"))
+    huge_reviews = _int(bloat_summary.get("huge_review_rows"))
     return HygieneStatusRow(
         surface="scripts",
         status=status_for(blocker_count=blockers, review_count=reviews),
@@ -100,9 +107,13 @@ def row_for_scripts(payload: Mapping[str, object]) -> HygieneStatusRow:
         review_count=reviews,
         headline_metric=(
             f"tracked={summary.get('tracked_scripts')} loc={summary.get('total_script_loc')} "
-            f"large={summary.get('large_script_review_rows')} huge={summary.get('huge_script_review_rows')}"
+            f"large={large_reviews} huge={huge_reviews}"
         ),
-        next_action=str(summary.get("next_action") or "review largest scripts in small batches"),
+        next_action=str(
+            bloat_summary.get("next_action")
+            or summary.get("next_action")
+            or "review largest scripts in small batches"
+        ),
     )
 
 
@@ -227,9 +238,11 @@ def review_queue(rows: Sequence[HygieneStatusRow]) -> list[dict[str, object]]:
 
 
 def build_status_board(root: Path = ROOT) -> dict[str, object]:
+    script_inventory_payload = script_catalog_inventory.build_inventory(root)
+    script_bloat_payload = script_bloat_review_plan.build_review_plan(root)
     rows = [
         row_for_repo_hygiene(repo_hygiene_audit.build_audit(root=root)),
-        row_for_scripts(script_catalog_inventory.build_inventory(root)),
+        row_for_scripts(script_inventory_payload, script_bloat_payload),
         row_for_docs(docs_inventory.build_inventory(root)),
         row_for_tests(tests_inventory.build_inventory(root)),
         row_for_reports(reports_analysis_inventory.build_inventory(root)),

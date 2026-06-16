@@ -153,6 +153,7 @@ split, relocation, or deletion.
 | `scripts/thermal_core_historical_backtest.py` | simulation_backtest | thermal-core/research | yes | no | Read-only historical physics replay for thermal-core signal classes. |
 | `scripts/weather_brain_backtest_v0.py` | simulation_backtest | weather-brain/research | yes | no | Model-only weather-brain backtest against settled truth rows. |
 | `scripts/weather_core_paper_first_simulator.py` | simulation_paper | weather-core/research | yes | no | Paper-first helicopter watch simulator; no live/risk/order changes. |
+| `scripts/weather_core_pre_signal_evidence_journal.py` | active_board | weather-core/ops | yes | yes | Read-only proof journal for first pre-helicopter signals versus later quote path; runner-refreshed evidence layer, no live/risk/order changes. |
 | `scripts/live_trade_autopsy.py` | account_learning_report | ops/review | yes | no | Read-only autopsy of live/micro outcomes into no-go lessons. |
 | `scripts/market_scanner.py` | market_data_scanner | research | no, operator only | no | Shadow-only Polymarket anomaly scanner; fetches market data, never orders. |
 | `scripts/micro_live_closeout_resolver.py` | closeout_diagnostic | ops/review | yes | no | Read-only resolver for micro-live pending/missing closeouts from local weather facts. |

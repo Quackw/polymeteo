@@ -22,6 +22,14 @@ def test_surface_rows_map_inventory_summaries() -> None:
                 "stale_direct_catalog_entries": 0,
                 "pattern_direct_review_rows": 0,
             }
+        },
+        {
+            "summary": {
+                "review_rows": 3,
+                "large_review_rows": 2,
+                "huge_review_rows": 1,
+                "next_action": "review scripts",
+            }
         }
     )
     docs = board.row_for_docs(
@@ -39,6 +47,7 @@ def test_surface_rows_map_inventory_summaries() -> None:
     assert repo.status == "clean"
     assert scripts.status == "review"
     assert scripts.review_count == 3
+    assert scripts.next_action == "review scripts"
     assert docs.status == "blocker"
     assert docs.blocker_count == 1
 
@@ -84,6 +93,18 @@ def test_build_status_board_summary_includes_review_queue(monkeypatch) -> None:
                 "uncataloged": 0,
                 "stale_direct_catalog_entries": 0,
                 "pattern_direct_review_rows": 0,
+            }
+        },
+    )
+    monkeypatch.setattr(
+        board.script_bloat_review_plan,
+        "build_review_plan",
+        lambda root: {
+            "summary": {
+                "review_rows": 3,
+                "large_review_rows": 2,
+                "huge_review_rows": 1,
+                "next_action": "review scripts",
             }
         },
     )
