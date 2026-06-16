@@ -501,7 +501,13 @@ def build_row(
         "icao": icao,
         "city": city,
         "repair_lane": lane,
-        "priority": "P0" if lane == "integrity_critical_repair" else "P1" if lane in {"stale_actual_repair", "weak_runtime_source_repair", "advisory_conflict_validation"} else "P2",
+        "priority": (
+            "P0"
+            if lane == "integrity_critical_repair"
+            else "P1"
+            if lane in {"stale_actual_repair", "weak_runtime_source_repair"}
+            else "P2"
+        ),
         "source_response_status": (source_response or {}).get("status"),
         "runtime_source_grade": (source_response or {}).get("source_grade") or (p0_row or {}).get("runtime_source_grade"),
         "effective_brain_grade": effective_grade,

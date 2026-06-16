@@ -121,7 +121,7 @@ def test_runtime_worklist_marks_advisory_conflict_validation(tmp_path: Path) -> 
 
     row = payload["rows"][0]
     assert row["repair_lane"] == "advisory_conflict_validation"
-    assert row["priority"] == "P1"
+    assert row["priority"] == "P2"
     assert "advisory remains non-hard for repeated cycles" in row["exit_criteria"]
 
 
