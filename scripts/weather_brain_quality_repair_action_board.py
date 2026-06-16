@@ -651,6 +651,28 @@ def operator_focus_rows(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, 
     return [dict(row) for row in sorted(actions, key=operator_focus_sort_key)]
 
 
+def compact_operator_focus(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    source_quality_covered_icaos: set[str] = set()
+    out: list[dict[str, Any]] = []
+    duplicate_source_domains = {
+        "brain_gap_repair",
+        "source_reliability_drilldown",
+        "source_reliability",
+    }
+    for row in rows:
+        action = dict(row)
+        icao = str(action.get("icao") or "").strip().upper()
+        domain = str(action.get("domain") or "")
+        if domain == "source_quality_execution" and icao:
+            source_quality_covered_icaos.add(icao)
+            out.append(action)
+            continue
+        if icao and icao in source_quality_covered_icaos and domain in duplicate_source_domains:
+            continue
+        out.append(action)
+    return out
+
+
 def build_payload(
     *,
     calibration_json: Path = CALIBRATION_JSON,
@@ -727,6 +749,7 @@ def build_payload(
     actions = dedupe_actions(actions)
     actions = normalize_action_aliases(actions)
     operator_focus = operator_focus_rows(actions)
+    compact_focus = compact_operator_focus(operator_focus)
     by_priority = Counter(str(row.get("priority")) for row in actions)
     by_domain = Counter(str(row.get("domain")) for row in actions)
     probability_surface_actions = [row for row in actions if row.get("probability_surface_runtime_context")]
@@ -828,11 +851,11 @@ def build_payload(
                 }
             ),
             "next_action": (
-                str(operator_focus[0].get("next_action") or operator_focus[0].get("recommended_action"))
-                if operator_focus
+                str(compact_focus[0].get("next_action") or compact_focus[0].get("recommended_action"))
+                if compact_focus
                 else "no quality repair action needed"
             ),
-            "next_focus": [row for row in operator_focus[:8]],
+            "next_focus": [row for row in compact_focus[:8]],
         },
         "rows": actions,
         "source_paths": {
