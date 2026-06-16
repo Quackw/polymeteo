@@ -99,6 +99,50 @@ def test_source_quality_execution_board_surfaces_runtime_grade_repair(tmp_path: 
     assert payload["rows"][0]["action"] == "repair_runtime_grade"
 
 
+def test_source_quality_execution_board_prefers_weather_brain_source_context_action(tmp_path: Path, monkeypatch) -> None:
+    progress_json = tmp_path / "progress.json"
+    worklist_json = tmp_path / "worklist.json"
+    tail_json = tmp_path / "tail.json"
+    write_json(
+        progress_json,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "city": "Atlanta",
+                    "repair_status": "still_blocked",
+                    "repair_lane": "weak_runtime_source_repair",
+                    "priority": "P1",
+                    "runtime_source_grade": "D",
+                    "sample_blockers": ["runtime_grade_not_AB", "stale_or_weak_issue_still_present"],
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist_json,
+        {
+            "rows": [
+                {
+                    "icao": "KATL",
+                    "issues": ["preview_blocked", "source_conflict", "weak_source_grade_D_live_block"],
+                    "weather_brain_next_action": "restore or confirm missing TAF context before strong candidate promotion",
+                }
+            ]
+        },
+    )
+    write_json(tail_json, {"rows": []})
+    monkeypatch.setattr(source_board, "PROGRESS_JSON", progress_json)
+    monkeypatch.setattr(source_board, "WORKLIST_JSON", worklist_json)
+    monkeypatch.setattr(source_board, "TAIL_JSON", tail_json)
+
+    payload = source_board.build_payload(generated_at_utc="2026-06-16T00:00:00+00:00")
+
+    assert payload["rows"][0]["action"] == "repair_source_context_then_grade"
+    assert payload["rows"][0]["action_detail"] == "restore or confirm missing TAF context before strong candidate promotion"
+    assert payload["summary"]["top_repairs"][0]["icao"] == "KATL"
+
+
 def test_source_quality_execution_board_keeps_source_c_evidence_upgrade_consistent(tmp_path: Path, monkeypatch) -> None:
     progress_json = tmp_path / "progress.json"
     worklist_json = tmp_path / "worklist.json"

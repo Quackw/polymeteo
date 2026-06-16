@@ -68,17 +68,35 @@ def issue_list(row: Mapping[str, Any] | None) -> list[str]:
     return [item for item in str(issues or "").replace(";", "|").split("|") if item]
 
 
+def preferred_weather_brain_action(worklist: Mapping[str, Any] | None) -> str:
+    if not worklist:
+        return ""
+    return str(
+        worklist.get("weather_brain_next_action")
+        or worklist.get("weather_brain_recommended_action")
+        or worklist.get("next_action")
+        or ""
+    ).strip()
+
+
 def action_for(progress: Mapping[str, Any], worklist: Mapping[str, Any] | None, tail: Mapping[str, Any] | None) -> tuple[str, str]:
     blockers = [str(item) for item in progress.get("sample_blockers") or []]
     issues = set(issue_list(worklist) + issue_list(tail))
     repair_lane = str(progress.get("repair_lane") or "")
+    weather_brain_action = preferred_weather_brain_action(worklist)
     if progress.get("repair_status") == "repair_ready_to_clear_to_watch":
         return "clear_to_watch_review", "remove from repair queue after one more board refresh; keep watch/shadow only"
     if repair_lane == "source_c_evidence_upgrade":
         return (
             "source_c_evidence_upgrade",
-            str((worklist or {}).get("weather_brain_next_action") or (worklist or {}).get("weather_brain_recommended_action") or (worklist or {}).get("next_action") or "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean"),
+            str(weather_brain_action or "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean"),
         )
+    if (
+        repair_lane == "weak_runtime_source_repair"
+        and weather_brain_action
+        and ("source_conflict" in issues or "taf" in weather_brain_action.lower() or "observed-source" in weather_brain_action.lower())
+    ):
+        return "repair_source_context_then_grade", weather_brain_action
     if "runtime_grade_not_AB" in blockers and "stale_or_weak_issue_still_present" in blockers:
         if "source_conflict" in issues:
             return "resolve_source_conflict_then_grade", "compare settlement actual vs runtime actual and pin preferred source before grade lift"
@@ -126,13 +144,14 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             }
         )
     order = {
-        "resolve_source_conflict_then_grade": 0,
-        "source_c_evidence_upgrade": 1,
-        "repair_runtime_grade": 2,
-        "remove_stale_weak_flag": 3,
-        "clear_sample_blockers": 4,
-        "monitor_clean_samples": 5,
-        "clear_to_watch_review": 6,
+        "repair_source_context_then_grade": 0,
+        "resolve_source_conflict_then_grade": 1,
+        "source_c_evidence_upgrade": 2,
+        "repair_runtime_grade": 3,
+        "remove_stale_weak_flag": 4,
+        "clear_sample_blockers": 5,
+        "monitor_clean_samples": 6,
+        "clear_to_watch_review": 7,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("action")), 9), str(row.get("priority") or "P9"), str(row.get("icao"))))
     by_action = Counter(str(row.get("action")) for row in out_rows)
