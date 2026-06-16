@@ -140,6 +140,10 @@ def test_go_no_go_uses_soft_post_window_next_action_when_live_focus_is_empty(tmp
         "keep watch-only cancelled rows out of soft support; "
         "queue the post-window repair subset (1 rows: KSEA) before widening soft support"
     )
+    assert summary["soft_upstream_money_lane_post_window_repair_focus_rows"] == 1
+    assert summary["soft_upstream_money_lane_post_window_repair_focus_icaos"] == ["KSEA"]
+    assert summary["soft_post_window_repair_focus_rows"] == 1
+    assert summary["soft_post_window_repair_focus_icaos"] == ["KSEA"]
     assert summary["next_action"] == (
         "money-lane supported rows are still at 0; keep watch-only cancelled rows out of soft support; "
         "queue the post-window repair subset (1 rows: KSEA) before widening soft support"

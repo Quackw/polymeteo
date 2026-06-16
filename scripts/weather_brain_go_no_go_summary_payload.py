@@ -307,6 +307,19 @@ def build_summary_map(
         )
         if isinstance(soft_summary.get("upstream_money_lane_current_live_repair_focus_details"), list)
         else [],
+        "soft_upstream_money_lane_post_window_repair_focus_rows": int(
+            soft_summary.get("upstream_money_lane_post_window_repair_focus_rows") or 0
+        ),
+        "soft_upstream_money_lane_post_window_repair_focus_icaos": soft_summary.get(
+            "upstream_money_lane_post_window_repair_focus_icaos"
+        )
+        if isinstance(soft_summary.get("upstream_money_lane_post_window_repair_focus_icaos"), list)
+        else [],
+        "soft_upstream_money_lane_post_window_repair_focus_details": soft_summary.get(
+            "upstream_money_lane_post_window_repair_focus_details"
+        )
+        if isinstance(soft_summary.get("upstream_money_lane_post_window_repair_focus_details"), list)
+        else [],
         "soft_upstream_money_lane_zero_reason": soft_summary.get("upstream_money_lane_zero_reason"),
         "soft_upstream_money_lane_actionable_blocker_class_counts": soft_summary.get(
             "upstream_money_lane_actionable_blocker_class_counts"
@@ -368,6 +381,21 @@ def build_summary_map(
         )
         if isinstance(soft_summary.get("upstream_money_lane_current_live_repair_focus_timing_counts"), Mapping)
         else {},
+        "soft_upstream_money_lane_post_window_repair_focus_class_counts": soft_summary.get(
+            "upstream_money_lane_post_window_repair_focus_class_counts"
+        )
+        if isinstance(soft_summary.get("upstream_money_lane_post_window_repair_focus_class_counts"), Mapping)
+        else {},
+        "soft_upstream_money_lane_post_window_repair_focus_reason_group_counts": soft_summary.get(
+            "upstream_money_lane_post_window_repair_focus_reason_group_counts"
+        )
+        if isinstance(soft_summary.get("upstream_money_lane_post_window_repair_focus_reason_group_counts"), Mapping)
+        else {},
+        "soft_upstream_money_lane_post_window_repair_focus_timing_counts": soft_summary.get(
+            "upstream_money_lane_post_window_repair_focus_timing_counts"
+        )
+        if isinstance(soft_summary.get("upstream_money_lane_post_window_repair_focus_timing_counts"), Mapping)
+        else {},
         "soft_upstream_money_lane_top_blocker_class": soft_summary.get("upstream_money_lane_top_blocker_class"),
         "soft_upstream_money_lane_top_reason_group": soft_summary.get("upstream_money_lane_top_reason_group"),
         "soft_upstream_money_lane_top_timing_label": soft_summary.get("upstream_money_lane_top_timing_label"),
@@ -398,6 +426,30 @@ def build_summary_map(
         "soft_upstream_money_lane_current_live_repair_focus_top_timing_label": soft_summary.get(
             "upstream_money_lane_current_live_repair_focus_top_timing_label"
         ),
+        "soft_upstream_money_lane_post_window_repair_focus_top_class": soft_summary.get(
+            "upstream_money_lane_post_window_repair_focus_top_class"
+        ),
+        "soft_upstream_money_lane_post_window_repair_focus_top_reason_group": soft_summary.get(
+            "upstream_money_lane_post_window_repair_focus_top_reason_group"
+        ),
+        "soft_upstream_money_lane_post_window_repair_focus_top_timing_label": soft_summary.get(
+            "upstream_money_lane_post_window_repair_focus_top_timing_label"
+        ),
+        "soft_post_window_repair_focus_rows": int(
+            soft_summary.get("post_window_repair_focus_rows")
+            or soft_summary.get("upstream_money_lane_post_window_repair_focus_rows")
+            or 0
+        ),
+        "soft_post_window_repair_focus_icaos": soft_summary.get("post_window_repair_focus_icaos")
+        if isinstance(soft_summary.get("post_window_repair_focus_icaos"), list)
+        else soft_summary.get("upstream_money_lane_post_window_repair_focus_icaos")
+        if isinstance(soft_summary.get("upstream_money_lane_post_window_repair_focus_icaos"), list)
+        else [],
+        "soft_post_window_repair_focus_details": soft_summary.get("post_window_repair_focus_details")
+        if isinstance(soft_summary.get("post_window_repair_focus_details"), list)
+        else soft_summary.get("upstream_money_lane_post_window_repair_focus_details")
+        if isinstance(soft_summary.get("upstream_money_lane_post_window_repair_focus_details"), list)
+        else [],
         "soft_upstream_money_lane_interpretation": soft_summary.get("upstream_money_lane_interpretation"),
         "missed_opportunity_counter_scope": "diagnostic-only; does not affect money-lane, strict promotion, or TG/live eligibility",
         "missed_opportunity_rows": int(missed_summary.get("rows") or 0),
@@ -474,6 +526,9 @@ def build_compatibility_aliases(summary_map: Mapping[str, Any]) -> dict[str, Any
         "current_money_lane_watch_icaos": summary_map["current_money_lane_watch_icaos"],
         "strict_paper_signal_candidates": summary_map["strict_paper_signal_candidates"],
         "strict_candidate_icaos": summary_map["strict_candidate_icaos"],
+        "soft_post_window_repair_focus_rows": summary_map["soft_post_window_repair_focus_rows"],
+        "soft_post_window_repair_focus_icaos": summary_map["soft_post_window_repair_focus_icaos"],
+        "soft_post_window_repair_focus_details": summary_map["soft_post_window_repair_focus_details"],
         "filter_diagnostic_classes": summary_map["filter_diagnostic_classes"],
         "source_repair_classes": summary_map["source_repair_classes"],
         "price_repair_classes": summary_map["price_repair_classes"],
