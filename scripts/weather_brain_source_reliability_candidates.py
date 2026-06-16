@@ -14,6 +14,47 @@ GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS = {
 }
 
 
+def _candidate_with_current_response(
+    row: Mapping[str, Any],
+    response: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    merged = dict(row)
+    if not response:
+        return merged
+
+    response_source = response.get("primary_observed_source") or response.get("fastest_obs_source")
+    response_grade = response.get("effective_brain_grade") or response.get("source_grade")
+    merged.update(
+        {
+            "source_name": response_source or merged.get("source_name") or "unknown",
+            "brain_gate_recommendation": response.get("brain_gate_recommendation")
+            or merged.get("brain_gate_recommendation"),
+            "source_conflict_class": response.get("source_conflict_class")
+            or merged.get("source_conflict_class"),
+            "reliability_score": response.get("source_reliability_score")
+            if response.get("source_reliability_score") not in (None, "")
+            else merged.get("reliability_score"),
+            "effective_grade": response_grade or merged.get("effective_grade"),
+            "source_flags": response.get("source_flags") or merged.get("source_flags"),
+            "issues": response.get("issues") or merged.get("issues"),
+            "freshest_source": response.get("fastest_obs_source") or merged.get("freshest_source"),
+            "freshest_age_min": response.get("fastest_obs_age_min")
+            if response.get("fastest_obs_age_min") not in (None, "")
+            else merged.get("freshest_age_min"),
+            "metar_age_min": response.get("metar_age_min")
+            if response.get("metar_age_min") not in (None, "")
+            else merged.get("metar_age_min"),
+            "wu_age_min": response.get("wu_age_min")
+            if response.get("wu_age_min") not in (None, "")
+            else merged.get("wu_age_min"),
+            "pws_age_min": response.get("pws_age_min")
+            if response.get("pws_age_min") not in (None, "")
+            else merged.get("pws_age_min"),
+        }
+    )
+    return merged
+
+
 def runtime_repair_next_action_detail(
     *,
     clearance_row: Mapping[str, Any],
@@ -37,9 +78,12 @@ def collect_source_candidates(
     source_repair_clearance_by_icao: Mapping[str, Mapping[str, Any]],
     city_trust: Mapping[str, Mapping[str, Any]],
 ) -> tuple[list[Mapping[str, Any]], set[str]]:
-    source_candidates: list[Mapping[str, Any]] = [
-        row for row in calibration_payload.get("source_scoring_table", []) if isinstance(row, Mapping)
-    ]
+    source_candidates: list[Mapping[str, Any]] = []
+    for row in calibration_payload.get("source_scoring_table", []):
+        if not isinstance(row, Mapping):
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        source_candidates.append(_candidate_with_current_response(row, response_by_icao.get(icao)))
     candidate_icaos = {
         str(row.get("icao") or "").strip().upper()
         for row in source_candidates

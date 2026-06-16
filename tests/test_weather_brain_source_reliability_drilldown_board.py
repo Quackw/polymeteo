@@ -113,6 +113,97 @@ def test_build_payload_prefers_runtime_advisory_signal_over_stale_snapshot_hard_
     assert row["current_flow_block_type"] == "timing_or_truth_wait"
 
 
+def test_build_payload_refreshes_candidate_snapshot_from_current_response(tmp_path: Path) -> None:
+    calibration = write_json(
+        tmp_path / "calibration.json",
+        {
+            "source_scoring_table": [
+                {
+                    "icao": "KMIA",
+                    "city": "Miami",
+                    "source_name": "metar",
+                    "operational_status": "blocked",
+                    "source_conflict_class": "hard_source_conflict",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "effective_grade": "D",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|nowcast_conflict|stale_metar|taf_missing",
+                    "issues": "weak_source_grade_D_live_block|obs_signal_stale_over_25m",
+                    "freshest_source": "metar",
+                    "freshest_age_min": 5.0,
+                    "metar_age_min": 5.0,
+                    "wu_age_min": 7.0,
+                    "reliability_score": 55,
+                }
+            ],
+            "city_trust_matrix": [{"icao": "KMIA", "telegram_candidate_risk": "high"}],
+        },
+    )
+    response = write_json(
+        tmp_path / "response.json",
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "city": "Miami",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "source_conflict_class": "late_context_conflict_watch",
+                    "effective_brain_grade": "C",
+                    "source_grade": "C",
+                    "source_reliability_score": 74,
+                    "issues": "medium_source_grade_C_advisory|late_context_conflict_advisory|preview_blocked",
+                    "source_flags": "consensus_sparse_support|nowcast_conflict|taf_missing",
+                    "fastest_obs_source": "wu",
+                    "fastest_obs_age_min": 0.0,
+                    "metar_age_min": 22.0,
+                    "wu_age_min": 0.0,
+                    "actual_bucket": "83",
+                    "actual_bucket_scanned": True,
+                    "scanned_strikes": "81|82|83",
+                    "day_state": "PRE_SUNRISE",
+                    "temperature_phase": "morning_build",
+                    "thermal_movement": "post_peak_or_stalling",
+                }
+            ]
+        },
+    )
+    conflict = write_json(
+        tmp_path / "conflict.json",
+        {"rows": [{"icao": "KMIA", "conflict_class": "late_context_conflict_watch", "status": "warning"}]},
+    )
+    truth = write_json(tmp_path / "truth.json", {"rows": [{"source_name": "metar", "scored_rows": 10, "usable_hit_rate": 0.6}]})
+    settle = write_json(tmp_path / "settle.json", {"rows": []})
+    tg = write_json(tmp_path / "tg.json", {"rows": [{"icao": "KMIA", "row_state": "observe_blocked"}]})
+    paper = write_json(tmp_path / "paper.json", {"rows": []})
+    strict = write_json(tmp_path / "strict.json", {"rows": []})
+    city_timing = write_json(tmp_path / "timing.json", {"rows": []})
+
+    payload = board.build_payload(
+        calibration_json=calibration,
+        source_response_json=response,
+        source_conflict_json=conflict,
+        source_truth_json=truth,
+        settlement_json=settle,
+        tg_blocker_json=tg,
+        paper_sim_json=paper,
+        strict_signal_json=strict,
+        city_timing_json=city_timing,
+        source_registry_json=tmp_path / "registry.json",
+        positioning_csv=tmp_path / "positioning.csv",
+        city_status_csv=tmp_path / "city_status.csv",
+        readiness_csv=tmp_path / "readiness.csv",
+        promotion_review_csv=tmp_path / "promotion.csv",
+        maturity_report_csv=tmp_path / "maturity.csv",
+        source_split_journal_json=tmp_path / "journal.json",
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "taf_missing"
+    assert row["source_flags"] == ["consensus_sparse_support", "nowcast_conflict", "taf_missing"]
+    assert row["fastest_source"] == "wu"
+    assert row["metar_age_min"] == 22.0
+    assert row["wu_age_min"] == 0.0
+
+
 def test_current_flow_block_detail_marks_hard_source_as_active_repair() -> None:
     detail = board.current_flow_block_detail(
         root_cause_name="nowcast_conflict",
