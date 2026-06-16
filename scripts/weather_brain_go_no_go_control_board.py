@@ -92,6 +92,7 @@ SOFT_SUPPORT_JSON = ANALYSIS_DIR / "weather_brain_soft_support_control_board.jso
 CLOSEOUT_DIAGNOSTIC_JSON = ANALYSIS_DIR / "weather_brain_supported_closeout_diagnostic_board.json"
 MISSED_OPPORTUNITY_JSON = ANALYSIS_DIR / "weather_brain_missed_opportunity_closeout_board.json"
 TELEGRAM_BLOCKER_JSON = ANALYSIS_DIR / "weather_brain_telegram_blocker_board.json"
+SOURCE_RUNTIME_TAIL_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_go_no_go_control_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_go_no_go_control_board.md"
@@ -136,14 +137,54 @@ NON_ACTIONABLE_TIMING_SUPPRESSED_STATUSES = TIMING_SUPPRESSED_QUALITY_REPAIR_STA
 def refine_wait_supported_rows_next_action(
     default_next_action: str,
     soft_summary: Mapping[str, Any],
+    source_runtime_tail_summary: Mapping[str, Any] | None = None,
 ) -> str:
     soft_next_action = str(soft_summary.get("next_action") or "").strip()
-    if not soft_next_action:
-        return default_next_action
     live_repair_focus_rows = safe_int(soft_summary.get("upstream_money_lane_current_live_repair_focus_rows"))
     repair_focus_rows = safe_int(soft_summary.get("upstream_money_lane_current_repair_focus_rows"))
     post_window_rows = safe_int(soft_summary.get("upstream_money_lane_post_window_repair_focus_rows"))
     source_shadow_rows = safe_int(soft_summary.get("upstream_money_lane_source_shadowed_quality_focus_rows"))
+    source_tail_summary = source_runtime_tail_summary if isinstance(source_runtime_tail_summary, Mapping) else {}
+    source_tail_counts = (
+        source_tail_summary.get("by_root_cause")
+        if isinstance(source_tail_summary.get("by_root_cause"), Mapping)
+        else {}
+    )
+    advisory_rows = safe_int(source_tail_counts.get("advisory_validation"))
+    conflict_rows = safe_int(source_tail_counts.get("runtime_source_conflict"))
+    weak_grade_rows = safe_int(source_tail_counts.get("weak_runtime_grade"))
+    actual_stream_rows = safe_int(source_tail_counts.get("actual_stream_stale"))
+    actionable_source_tail_rows = advisory_rows + conflict_rows + weak_grade_rows + actual_stream_rows
+    if actionable_source_tail_rows > 0 and live_repair_focus_rows <= 0 and post_window_rows > 0:
+        focus_icaos: list[str] = []
+        for key in (
+            "advisory_validation_icaos",
+            "runtime_source_conflict_icaos",
+            "weak_runtime_grade_icaos",
+            "actual_stream_repair_icaos",
+        ):
+            for item in source_tail_summary.get(key) or []:
+                icao = str(item).strip().upper()
+                if icao and icao not in focus_icaos:
+                    focus_icaos.append(icao)
+        cause_parts: list[str] = []
+        if advisory_rows > 0:
+            cause_parts.append(f"advisory_validation={advisory_rows}")
+        if conflict_rows > 0:
+            cause_parts.append(f"runtime_source_conflict={conflict_rows}")
+        if weak_grade_rows > 0:
+            cause_parts.append(f"weak_runtime_grade={weak_grade_rows}")
+        if actual_stream_rows > 0:
+            cause_parts.append(f"actual_stream_stale={actual_stream_rows}")
+        focus_text = ", ".join(focus_icaos[:5])
+        return (
+            "money-lane supported rows are still at 0; repair source-runtime tail first "
+            f"({actionable_source_tail_rows} rows: {'; '.join(cause_parts)}"
+            + (f"; focus {focus_text}" if focus_text else "")
+            + ")"
+        )
+    if not soft_next_action:
+        return default_next_action
     if (
         live_repair_focus_rows > 0
         or repair_focus_rows > 0
@@ -195,6 +236,7 @@ def build_payload(
     closeout_diagnostic_json: Path = CLOSEOUT_DIAGNOSTIC_JSON,
     missed_opportunity_json: Path = MISSED_OPPORTUNITY_JSON,
     telegram_blocker_json: Path = TELEGRAM_BLOCKER_JSON,
+    source_runtime_tail_json: Path = SOURCE_RUNTIME_TAIL_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     paper_payload = read_json(paper_json)
@@ -213,6 +255,7 @@ def build_payload(
     closeout_diagnostic_payload = read_json(closeout_diagnostic_json)
     missed_opportunity_payload = read_json(missed_opportunity_json)
     telegram_blocker_payload = read_json(telegram_blocker_json)
+    source_runtime_tail_payload = read_json(source_runtime_tail_json)
     telegram_blocker_by_icao = rows_grouped_by_icao(telegram_blocker_payload)
 
     supported_all, closed_all = supported_rows(
@@ -578,7 +621,11 @@ def build_payload(
     strict_unlocks = strict_review_next_unlocks(strict_s)
     strict_empty_reason = strict_lane_empty_reason(supported_count=len(supported), strict_summary=strict_s)
     if verdict == "wait_supported_rows" and not supported:
-        next_action = refine_wait_supported_rows_next_action(next_action, soft_s)
+        next_action = refine_wait_supported_rows_next_action(
+            next_action,
+            soft_s,
+            summary(source_runtime_tail_payload),
+        )
     counter_reconciliation = counter_reconciliation_detail(
         money_supported_rows=len(supported),
         money_closed_rows=len(closed),

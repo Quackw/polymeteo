@@ -264,6 +264,47 @@ def test_go_no_go_explains_empty_strict_lane_waiting_review_thresholds(tmp_path:
     )
 
 
+def test_go_no_go_prefers_source_runtime_tail_next_action_over_post_window_queue(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            paper_row(
+                icao="EFHK",
+                strategy="pre_peak_stall_upper_NO",
+                permission="paper_sim_weather_supported_soft",
+                outcome="paper_pending_truth",
+            )
+        ],
+        soft_support_summary={
+            "soft_support_verdict": "wait_more_soft_support_closes",
+            "next_action": "keep watch-only cancelled rows out of soft support; queue the post-window repair subset (25 rows: EFHK, EGLC, EPWA, FACT, KATL) before widening soft support",
+            "upstream_money_lane_current_live_repair_focus_rows": 0,
+            "upstream_money_lane_current_repair_focus_rows": 2,
+            "upstream_money_lane_post_window_repair_focus_rows": 25,
+            "upstream_money_lane_source_shadowed_quality_focus_rows": 0,
+        },
+        source_runtime_tail_summary={
+            "rows": 13,
+            "by_root_cause": {
+                "advisory_validation": 2,
+                "runtime_source_conflict": 3,
+                "weak_runtime_grade": 8,
+            },
+            "advisory_validation_icaos": ["KMIA", "SBGR"],
+            "runtime_source_conflict_icaos": ["WMKK", "WSSS", "ZGSZ"],
+            "weak_runtime_grade_icaos": ["CYYZ", "KATL", "KLAX", "KORD", "KSFO", "LEMD", "ZUUU"],
+        },
+    )
+
+    summary = payload["summary"]
+    assert summary["go_no_go_verdict"] == "wait_supported_rows"
+    assert summary["next_action"] == (
+        "money-lane supported rows are still at 0; repair source-runtime tail first "
+        "(13 rows: advisory_validation=2; runtime_source_conflict=3; weak_runtime_grade=8; "
+        "focus KMIA, SBGR, WMKK, WSSS, ZGSZ)"
+    )
+
+
 def test_go_no_go_watchlist_keeps_source_shadow_and_replay_context(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

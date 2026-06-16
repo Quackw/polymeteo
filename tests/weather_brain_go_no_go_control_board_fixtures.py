@@ -46,6 +46,8 @@ def build(
     closeout_summary: dict | None = None,
     source_summary: dict | None = None,
     source_rows: list[dict] | None = None,
+    source_runtime_tail_summary: dict | None = None,
+    source_runtime_tail_rows: list[dict] | None = None,
     active_p0_drilldown_summary: dict | None = None,
     active_p0_drilldown_rows: list[dict] | None = None,
     city_timing_rows: list[dict] | None = None,
@@ -66,6 +68,7 @@ def build(
     soft_support = tmp_path / "soft_support.json"
     closeout = tmp_path / "closeout.json"
     telegram_blocker = tmp_path / "telegram_blocker.json"
+    source_runtime_tail = tmp_path / "source_runtime_tail.json"
 
     write_json(paper, {"summary": {}, "rows": paper_rows})
     write_json(gap, {"summary": gap_summary or {"p0_icaos": [], "p1_icaos": []}, "rows": gap_rows or []})
@@ -92,6 +95,7 @@ def build(
     write_json(soft_support, {"summary": soft_support_summary or {}, "rows": []})
     write_json(closeout, {"summary": closeout_summary or {}, "rows": []})
     write_json(telegram_blocker, {"summary": {}, "rows": telegram_blocker_rows or []})
+    write_json(source_runtime_tail, {"summary": source_runtime_tail_summary or {}, "rows": source_runtime_tail_rows or []})
 
     return board.build_payload(
         paper_json=paper,
@@ -109,5 +113,6 @@ def build(
         soft_support_json=soft_support,
         closeout_diagnostic_json=closeout,
         telegram_blocker_json=telegram_blocker,
+        source_runtime_tail_json=source_runtime_tail,
         generated_at_utc="2026-06-07T08:30:00+00:00",
     )
