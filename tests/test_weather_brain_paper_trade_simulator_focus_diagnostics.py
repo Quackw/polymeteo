@@ -240,7 +240,7 @@ def test_summary_falls_back_to_explicit_post_timing_focus_when_heuristic_bucket_
     assert summary["paper_money_lane_post_window_repair_focus_rows"] == 1
     assert summary["paper_money_lane_post_window_repair_focus_icaos"] == ["KSEA"]
     assert summary["by_money_lane_post_window_repair_focus_class"] == {
-        "strategy_above_candidate_quote_missing_current": 1
+        "strategy_above_candidate_quote_missing_after_window": 1
     }
     assert summary["paper_money_lane_post_window_repair_focus_details"] == [
         {
@@ -249,7 +249,50 @@ def test_summary_falls_back_to_explicit_post_timing_focus_when_heuristic_bucket_
             "diagnostic_blocker_class": "timing",
             "diagnostic_blocker_reason_group": "timing_too_early_preheat:cancelled",
             "paper_timing_label": "too_early_preheat",
-            "post_window_repair_class": "strategy_above_candidate_quote_missing_current",
+            "post_window_repair_class": "strategy_above_candidate_quote_missing_after_window",
+        }
+    ]
+
+
+def test_summary_normalizes_explicit_source_context_replay_focus(
+    tmp_path: Path,
+) -> None:
+    summary = summarize_paper_rows(
+        [
+            {
+                "icao": "KBKF",
+                "city": "Buckley",
+                "local_date": "2026-06-15",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "source_context_replay",
+            }
+        ],
+        strict_supported_permission=sim.STRICT_SUPPORTED_PERMISSION,
+        soft_supported_permission=sim.SOFT_SUPPORTED_PERMISSION,
+        trial_supported_permission=sim.TRIAL_SUPPORTED_PERMISSION,
+        tradable_paper_permissions=sim.TRADABLE_PAPER_PERMISSIONS,
+        simulated_paper_permissions=sim.SIMULATED_PAPER_PERMISSIONS,
+        money_lane_strategies=sim.MONEY_LANE_STRATEGIES,
+    )
+
+    assert summary["paper_money_lane_post_window_repair_focus_rows"] == 1
+    assert summary["paper_money_lane_post_window_repair_focus_icaos"] == ["KBKF"]
+    assert summary["by_money_lane_post_window_repair_focus_class"] == {
+        "source_context_replay_after_window": 1
+    }
+    assert summary["paper_money_lane_post_window_repair_focus_details"] == [
+        {
+            "icao": "KBKF",
+            "local_date": "2026-06-15",
+            "diagnostic_blocker_class": "timing",
+            "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+            "paper_timing_label": "watch_only",
+            "post_window_repair_class": "source_context_replay_after_window",
         }
     ]
 
@@ -433,6 +476,56 @@ def test_summary_excludes_watch_only_review_only_quality_rows_from_post_window_r
                 "post_timing_repair_candidate": True,
                 "post_timing_primary_blocker_class": "core_or_strategy_repair_after_window",
                 "telegram_blockers": ["strategy_core_not_ready", "core_probability_too_low"],
+            },
+        ],
+        strict_supported_permission=sim.STRICT_SUPPORTED_PERMISSION,
+        soft_supported_permission=sim.SOFT_SUPPORTED_PERMISSION,
+        trial_supported_permission=sim.TRIAL_SUPPORTED_PERMISSION,
+        tradable_paper_permissions=sim.TRADABLE_PAPER_PERMISSIONS,
+        simulated_paper_permissions=sim.SIMULATED_PAPER_PERMISSIONS,
+        money_lane_strategies=sim.MONEY_LANE_STRATEGIES,
+    )
+
+    assert summary["paper_money_lane_post_window_repair_focus_rows"] == 0
+    assert summary["paper_money_lane_post_window_repair_focus_icaos"] == []
+    assert summary["paper_money_lane_post_window_repair_focus_details"] == []
+    assert summary["by_money_lane_post_window_repair_focus_class"] == {}
+
+
+def test_summary_excludes_normalized_watch_only_review_rows_from_post_window_repair_focus(
+    tmp_path: Path,
+) -> None:
+    summary = summarize_paper_rows(
+        [
+            {
+                "icao": "SBGR",
+                "city": "Sao Paulo",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "core_probability_fragile_review",
+                "telegram_blockers": [
+                    "strategy_core_not_ready",
+                    "core_probability_too_low",
+                    "fragile_weather_context",
+                ],
+            },
+            {
+                "icao": "KLGA",
+                "city": "New York",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "fragile_weather_review",
+                "telegram_blockers": ["fragile_weather_context"],
             },
         ],
         strict_supported_permission=sim.STRICT_SUPPORTED_PERMISSION,

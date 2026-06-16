@@ -25,6 +25,14 @@ WATCH_ONLY_NON_ACTIONABLE_POST_WINDOW_CLASSES = {
     "model_quality_probability_surface_after_window",
     "model_quality_probability_surface_fragile_after_window",
 }
+EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS = {
+    "candidate_bucket_mismatch_current": "candidate_bucket_mismatch_late_or_historical",
+    "core_or_strategy_repair": "core_or_strategy_repair_after_window",
+    "core_probability_fragile_review": "core_probability_fragile_review_after_window",
+    "fragile_weather_review": "fragile_weather_review_after_window",
+    "source_context_replay": "source_context_replay_after_window",
+    "strategy_above_candidate_quote_missing_current": "strategy_above_candidate_quote_missing_after_window",
+}
 
 
 def _is_source_repair_shadow(row: Mapping[str, Any]) -> bool:
@@ -381,6 +389,13 @@ def _post_window_repair_focus_details(rows: list[Mapping[str, Any]]) -> list[dic
     return details
 
 
+def _normalized_explicit_post_window_class(row: Mapping[str, Any]) -> str:
+    repair_class = str(row.get("post_timing_primary_blocker_class") or "").strip()
+    if not repair_class:
+        return "unknown"
+    return EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS.get(repair_class, repair_class)
+
+
 def _is_non_actionable_watch_only_post_window_focus(
     row: Mapping[str, Any],
     post_window_class: str,
@@ -430,7 +445,7 @@ def _explicit_post_window_focus_rows(rows: list[Mapping[str, Any]]) -> list[Mapp
         }
         and not _is_non_actionable_watch_only_post_window_focus(
             row,
-            str(row.get("post_timing_primary_blocker_class") or "").strip(),
+            _normalized_explicit_post_window_class(row),
         )
     ]
 
@@ -455,9 +470,7 @@ def _explicit_post_window_focus_details(rows: list[Mapping[str, Any]]) -> list[d
                     row.get("diagnostic_blocker_reason_group") or "unknown"
                 ),
                 "paper_timing_label": str(row.get("paper_timing_label") or "unknown"),
-                "post_window_repair_class": str(
-                    row.get("post_timing_primary_blocker_class") or "unknown"
-                ),
+                "post_window_repair_class": _normalized_explicit_post_window_class(row),
             }
         )
     return details
@@ -708,7 +721,7 @@ def summarize(
                 }
             )
             by_money_lane_post_window_repair_focus_class = Counter(
-                str(row.get("post_timing_primary_blocker_class") or "unknown")
+                _normalized_explicit_post_window_class(row)
                 for row in explicit_post_window_rows
             )
             by_money_lane_post_window_repair_focus_reason_group = Counter(
