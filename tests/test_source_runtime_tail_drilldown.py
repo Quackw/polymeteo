@@ -61,6 +61,69 @@ def test_tail_drilldown_identifies_advisory_qc_lag_with_fresh_obs(tmp_path: Path
     assert payload["summary"]["advisory_validation_icaos"] == ["RPLL"]
 
 
+def test_tail_drilldown_promotes_advisory_lane_to_actual_stream_stale_when_freshness_is_blocker(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|stale_metar",
+                    "issues": "preview_blocked",
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "D",
+                    "fastest_obs_age_min": 37,
+                    "city_qc_age_min": 12,
+                    "issues": ["obs_signal_stale_over_25m", "preview_blocked", "weak_source_grade_D_live_block"],
+                }
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "still_blocked",
+                    "sample_blockers": ["runtime_not_fresh_enough"],
+                    "consecutive_pass": 0,
+                    "required_clean_samples": 6,
+                    "sample_runtime_grade": "C",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "actual_stream_stale"
+    assert "restore freshness" in row["explanation"]
+    assert payload["summary"]["actual_stream_repair_icaos"] == ["KMIA"]
+
+
 def test_tail_drilldown_carries_normalized_sample_grade_from_progress(tmp_path: Path) -> None:
     source = tmp_path / "source.json"
     worklist = tmp_path / "worklist.json"

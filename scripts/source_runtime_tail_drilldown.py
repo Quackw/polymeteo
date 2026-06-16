@@ -91,6 +91,13 @@ def split_flags(value: Any) -> set[str]:
     return {item for item in str(value or "").replace(";", "|").split("|") if item}
 
 
+def merged_flags(*values: Any) -> set[str]:
+    out: set[str] = set()
+    for value in values:
+        out |= split_flags(value)
+    return out
+
+
 def safe_int(value: Any, default: int = 0) -> int:
     try:
         return int(float(str(value)))
@@ -100,8 +107,8 @@ def safe_int(value: Any, default: int = 0) -> int:
 
 def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | None, progress: Mapping[str, Any] | None) -> tuple[str, str]:
     lane = str((worklist or progress or {}).get("repair_lane") or "")
-    issues = split_flags((source or {}).get("issues") or (worklist or {}).get("issues"))
-    flags = split_flags((source or {}).get("source_flags"))
+    issues = merged_flags((source or {}).get("issues"), (worklist or {}).get("issues"))
+    flags = merged_flags((source or {}).get("source_flags"), (worklist or {}).get("source_flags"))
     sample_blockers = split_flags((progress or {}).get("sample_blockers"))
     if "hard_conflict_not_advisory" in sample_blockers:
         return "hard_advisory_conflict", "source conflict is still hard, not advisory; clean samples cannot start"
@@ -118,6 +125,16 @@ def root_cause(source: Mapping[str, Any] | None, worklist: Mapping[str, Any] | N
             return "actual_stream_stale", "runtime actual stream is fresh enough by age, but METAR/duplicate quality flags keep grade weak"
         return "weak_runtime_source", "runtime source is still weak; require grade A/B before watch clearance"
     if lane == "advisory_conflict_validation":
+        if (
+            "runtime_not_fresh_enough" in sample_blockers
+            or "obs_signal_stale_over_25m" in issues
+            or "obs_signal_stale_over_45m" in issues
+            or "stale_metar" in flags
+        ):
+            return (
+                "actual_stream_stale",
+                "advisory validation is currently blocked by stale runtime observations; restore freshness before judging whether the conflict stays advisory",
+            )
         if "city_qc_stale_advisory_obs_fresh" in issues:
             return "advisory_qc_lag_obs_fresh", "obs is fresh; QC/advisory layer is lagging, so collect advisory-clean samples"
         if "nowcast_conflict_advisory" in issues:
