@@ -80,6 +80,78 @@ def test_runtime_worklist_uses_weather_brain_specific_next_action_when_available
     assert row["next_action"] == "weak_runtime_source_repair: restore or confirm missing TAF context before strong candidate promotion"
 
 
+def test_runtime_worklist_carries_source_flags_for_progress_alignment(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "city": "Miami",
+                    "status": "warning",
+                    "source_grade": "B",
+                    "source_flags": "consensus_sparse_support|metar_duplicate|stale_metar",
+                    "issues": "preview_blocked",
+                    "fastest_obs_age_min": 5,
+                    "city_qc_age_min": 6,
+                }
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "source_preference_review_ready",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "root_cause": "stale_observation",
+                    "recommended_action": "restore freshness or keep city suppressed",
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "KMIA", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "KMIA", "fastest_obs_age_min": 5}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"KMIA"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert row["source_flags"] == ["consensus_sparse_support", "metar_duplicate", "stale_metar"]
+
+
 def test_runtime_worklist_monitor_ok_still_carries_source_replay_next_action_when_present(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"

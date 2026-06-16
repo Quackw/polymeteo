@@ -457,6 +457,7 @@ def build_row(
         "fastest_obs_age_min": (source_response or {}).get("fastest_obs_age_min") or (city_passport or {}).get("fastest_obs_age_min"),
         "city_qc_age_min": (source_response or {}).get("city_qc_age_min"),
         "hard_source_live_blocked": icao in hard_set,
+        "source_flags": sorted(split_flags((source_response or {}).get("source_flags"))),
         "issues": sorted(issues),
         "repair_checks": checks,
         "exit_criteria": exit_criteria(lane),

@@ -79,6 +79,13 @@ def issue_set(row: Mapping[str, Any]) -> set[str]:
     return {item for item in str(issues or "").replace(";", "|").split("|") if item}
 
 
+def flag_set(row: Mapping[str, Any]) -> set[str]:
+    flags = row.get("source_flags")
+    if isinstance(flags, list):
+        return {str(item) for item in flags if str(item)}
+    return {item for item in str(flags or "").replace(";", "|").split("|") if item}
+
+
 def conflict_classification_by_icao(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     for row in rows(read_json(path)):
@@ -126,7 +133,9 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
     lane = str(row.get("repair_lane") or "")
     icao = str(row.get("icao") or "").upper()
     issues = issue_set(row)
+    flags = flag_set(row)
     conflict_classification = str(row.get("source_conflict_class") or (conflict_map or {}).get(icao) or "")
+    root_cause = str(row.get("weather_brain_root_cause") or "")
     blockers: list[str] = []
     if not passport_ok(row):
         blockers.append("passport_or_settlement_not_clean")
@@ -142,6 +151,17 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
     elif lane == "advisory_conflict_validation":
         if runtime_grade(row) not in {"A", "B", "C"}:
             blockers.append("runtime_grade_not_ABC")
+        if (
+            "runtime_not_fresh_enough" not in blockers
+            and (
+                root_cause == "stale_observation"
+                or "stale_metar" in flags
+                or "obs_signal_stale_over_25m" in issues
+                or "obs_signal_stale_over_45m" in issues
+                or "shadow_source_repair_obs_signal_stale_over_45m" in issues
+            )
+        ):
+            blockers.append("runtime_not_fresh_enough")
         hard_conflicts = {"source_conflict", "settlement_mismatch", "bucket_settlement_disagreement"}
         advisory_conflict_classes = {
             "advisory_taf_mapping_conflict",
@@ -153,6 +173,17 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
     elif lane == "source_c_evidence_upgrade":
         if runtime_grade(row) != "C":
             blockers.append("runtime_not_source_C_sample")
+        if (
+            "runtime_not_fresh_enough" not in blockers
+            and (
+                root_cause == "stale_observation"
+                or "stale_metar" in flags
+                or "obs_signal_stale_over_25m" in issues
+                or "obs_signal_stale_over_45m" in issues
+                or "shadow_source_repair_obs_signal_stale_over_45m" in issues
+            )
+        ):
+            blockers.append("runtime_not_fresh_enough")
         if (
             "closeout_mode_active" not in issues
             and conflict_classification != "late_context_conflict_watch"

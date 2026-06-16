@@ -430,3 +430,41 @@ def test_progress_keeps_stale_actual_blocked(tmp_path: Path) -> None:
     assert row["consecutive_fail"] == 2
     assert "runtime_not_fresh_enough" in row["sample_blockers"]
     assert row["repair_status"] == "still_blocked"
+
+
+def test_progress_blocks_advisory_sample_when_stale_metar_support_remains(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "city": "Miami",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "B",
+                    "effective_brain_grade": "C",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 5,
+                    "city_qc_age_min": 6,
+                    "hard_source_live_blocked": False,
+                    "issues": ["preview_blocked"],
+                    "source_flags": ["stale_metar"],
+                    "weather_brain_root_cause": "stale_observation",
+                    "next_action": "restore freshness or keep city suppressed",
+                }
+            ]
+        },
+    )
+    write_json(state, {"by_icao": {"KMIA": {"repair_lane": "advisory_conflict_validation", "consecutive_pass": 2, "consecutive_fail": 0}}})
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is False
+    assert "runtime_not_fresh_enough" in row["sample_blockers"]
+    assert row["consecutive_pass"] == 0
+    assert row["repair_status"] == "still_blocked"
