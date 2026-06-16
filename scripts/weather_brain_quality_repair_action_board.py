@@ -602,30 +602,32 @@ def operator_focus_sort_key(row: Mapping[str, Any]) -> tuple[int, int, int, str,
             or "source_drilldown_" in issue
         )
     )
-    if source_runtime_focus and domain in {
+    if domain == "source_quality_execution":
+        focus_rank = 0
+    elif source_runtime_focus and domain in {
         "source_quality_execution",
         "source_reliability_drilldown",
         "brain_gap_repair",
         "source_reliability",
     }:
-        focus_rank = 0
-    elif current_probability_source_focus:
         focus_rank = 1
-    elif domain == "current_probability_context" and row.get("current_live_repair_focus"):
+    elif current_probability_source_focus:
         focus_rank = 2
-    elif domain == "current_probability_context":
+    elif domain == "current_probability_context" and row.get("current_live_repair_focus"):
         focus_rank = 3
-    elif domain == "probability_overconfidence":
+    elif domain == "current_probability_context":
         focus_rank = 4
-    elif domain == "forecast_calibration":
+    elif domain == "probability_overconfidence":
         focus_rank = 5
-    elif domain == "calibration_hardening":
+    elif domain == "forecast_calibration":
         focus_rank = 6
-    else:
+    elif domain == "calibration_hardening":
         focus_rank = 7
+    else:
+        focus_rank = 8
     domain_order = {
         "source_quality_execution": 0,
-        "source_reliability_drilldown": 0,
+        "source_reliability_drilldown": 1,
         "brain_gap_repair": 1,
         "source_reliability": 2,
         "current_probability_context": 3,

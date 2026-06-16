@@ -482,6 +482,46 @@ def test_quality_repair_board_next_focus_prefers_runtime_source_frontier_over_ca
     assert payload["summary"]["source_quality_execution_icaos"] == ["KATL"]
 
 
+def test_quality_repair_board_prefers_concrete_source_execution_over_generic_timing_watch(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        source_quality_execution_rows=[
+            {
+                "icao": "EGLC",
+                "city": "London",
+                "repair_status": "collecting_clean_samples",
+                "repair_lane": "advisory_conflict_validation",
+                "priority": "P2",
+                "action": "monitor_clean_samples",
+                "action_detail": "collect required clean samples before money review",
+                "runtime_source_grade": "D",
+                "passport_source_grade": "B",
+                "sample_blockers": [],
+            }
+        ],
+        source_drilldown_rows=[
+            {
+                "icao": "CYYZ",
+                "source_name": "metar",
+                "operational_status": "conditional",
+                "telegram_candidate_risk": "high",
+                "root_cause": "late_context_conflict",
+                "resolution_class": "timing_wait",
+                "source_hard_repair_required": False,
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_queue": "timing_wait",
+                "current_lane_exposure_state": "strict_blocked_by_timing",
+                "next_evidence_gate": "rerun_inside_local_entry_window_with_fresh_observed_support",
+            }
+        ],
+    )
+
+    next_focus = payload["summary"]["next_focus"]
+    assert next_focus[0]["domain"] == "source_quality_execution"
+    assert next_focus[0]["icao"] == "EGLC"
+    assert next_focus[0]["next_action"] == "collect required clean samples before money review"
+
+
 def test_quality_repair_board_downgrades_timing_wait_hard_source_gap(tmp_path: Path) -> None:
     calibration = tmp_path / "calibration.json"
     gap = tmp_path / "gap.json"
