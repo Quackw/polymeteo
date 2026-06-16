@@ -310,6 +310,101 @@ def test_summary_excludes_watch_only_rows_from_source_shadowed_quality_focus(tmp
     assert summary["paper_money_lane_source_shadowed_quality_focus_details"] == []
 
 
+def test_summary_prefers_quote_gap_over_shadow_source_repair_without_runtime_evidence(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KLAX",
+                city="Los Angeles",
+                local_date="2026-06-16",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=72,
+                strategy_price=None,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+                alignment_reason="bucket is runner-up but brain is uncertain/context-only",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="KLAX",
+                local_date="2026-06-16",
+                primary_bucket=78,
+                candidate_next_bucket=79,
+                strategy_alignment_bucket=72,
+                candidate_bucket_link_status="strategy_above_candidate",
+                alert_status="observe_only",
+                entry_timing_state="too_early_preheat",
+                telegram_alert_candidate=False,
+                model_quality_only=True,
+                signal_state={"status": "cancelled", "reasons": ["source_repair_required"]},
+                strategy_core_blockers=["strategy_core_not_ready", "core_probability_too_low"],
+                market_comparison={
+                    "market_compare_status": "market_not_pricing_candidate_yet",
+                    "candidate_market_yes_price": 0.28,
+                    "candidate_market_no_price": 0.72,
+                },
+                strategy_alignment_market_comparison={
+                    "market_compare_status": "market_not_pricing_candidate_yet",
+                    "candidate_market_yes_price": None,
+                    "candidate_market_no_price": None,
+                },
+            )
+        ],
+        decision_rows=[
+            decision_row(
+                icao="KLAX",
+                city="Los Angeles",
+                local_date="2026-06-16",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+            )
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "KLAX",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "observe_blocked",
+                "primary_next_action": "repair price/quote context first; do not promote until the selected strategy bucket is quoted",
+                "blockers": [
+                    {"blocker": "source_repair_required"},
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["post_timing_primary_blocker_class"] == "strategy_above_candidate_quote_missing_current"
+    assert row["post_timing_primary_next_action"] == (
+        "restore quote coverage for selected strategy-above-runner bucket before strict review"
+    )
+    assert summary["paper_money_lane_post_window_repair_focus_details"] == [
+        {
+            "icao": "KLAX",
+            "local_date": "2026-06-16",
+            "diagnostic_blocker_class": "timing",
+            "diagnostic_blocker_reason_group": "timing_too_early_preheat:cancelled",
+            "paper_timing_label": "too_early_preheat",
+            "post_window_repair_class": "strategy_above_candidate_quote_missing_after_window",
+        }
+    ]
+    assert summary["by_money_lane_post_window_repair_focus_class"] == {
+        "strategy_above_candidate_quote_missing_after_window": 1
+    }
+
+
 def test_summary_excludes_late_hold_and_watch_only_rows_from_source_shadowed_quality_focus(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

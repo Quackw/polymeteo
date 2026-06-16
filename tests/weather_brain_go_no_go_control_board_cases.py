@@ -1739,6 +1739,64 @@ def test_go_no_go_post_timing_source_repair_required_beats_generic_fragile_clust
     ]
 
 
+def test_go_no_go_post_timing_quote_gap_beats_shadow_source_repair_without_runtime_evidence(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "KLAX",
+                "city": "Los Angeles",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_too_early_preheat:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "too_early_preheat",
+                "city_timing_status": "preheat_wait",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "price_context_diagnostic_class": "strategy_above_candidate_quote_missing",
+                "price_context_repair_class": "strategy_above_candidate_quote_missing_late_or_historical",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "KLAX",
+                "row_state": "observe_blocked",
+                "primary_next_action": "repair price/quote context first; do not promote until the selected strategy bucket is quoted",
+                "blockers": [
+                    {"blocker": "source_repair_required"},
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["post_timing_primary_blocker_class"] == "strategy_above_candidate_quote_missing_current"
+    assert row["post_timing_primary_next_action"] == (
+        "restore quote coverage for selected strategy-above-runner bucket before strict review"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "source_repair_required",
+        "strategy_core_not_ready",
+        "core_probability_too_low",
+    ]
+
+
 def test_go_no_go_watch_only_timing_wait_with_no_active_exposure_becomes_shadow_wait(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

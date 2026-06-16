@@ -254,7 +254,22 @@ def post_timing_detail(
             or "repair source replay before treating the row as promotion-ready after the window opens",
             "post_timing_secondary_blockers": secondary,
         }
-    if "source_repair_required" in secondary:
+    shadow_source_repair_quote_gap_override = (
+        "source_repair_required" in secondary
+        and source_shadow_only
+        and source_runtime_flow_block_type in {None, "", "bootstrap_or_watch"}
+        and source_runtime_resolution_class
+        in {None, "", "source_preference_review_ready", "policy_or_shadow_wait", "source_context_bypass_recorded"}
+        and (
+            price_context_diagnostic_class == "strategy_above_candidate_quote_missing"
+            or price_context_repair_class
+            in {
+                "strategy_above_candidate_quote_missing_current",
+                "strategy_above_candidate_quote_missing_late_or_historical",
+            }
+        )
+    )
+    if "source_repair_required" in secondary and not shadow_source_repair_quote_gap_override:
         return {
             "post_timing_primary_blocker_class": "source_runtime_repair_after_window",
             "post_timing_primary_next_action": source_runtime_recommended_action
