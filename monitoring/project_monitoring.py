@@ -155,7 +155,7 @@ def _build_live_reasons(
     stale_sources = list(issues.get("stale_sources") or [])
     if stale_sources:
         reasons.append("stale_sources=" + ", ".join(str(item) for item in stale_sources[:3]))
-    if bool(issues.get("listener_stale")):
+    if bool(issues.get("listener_stale")) and not warming_up:
         reasons.append("telegram listener stale")
     if _safe_int(log_metrics.get("traceback_count_60m")) > 0:
         reasons.append(f"tracebacks_60m={log_metrics.get('traceback_count_60m')}")
@@ -232,12 +232,26 @@ def _build_live_status_payload(
     cycle = runtime_snapshot.get("cycle") or {}
     odds_source_from_feed = _derive_odds_source_from_trade_feed(trade_feed_payload)
     current_odds_source = sources.get("odds") or {}
+    current_odds_status = str(current_odds_source.get("status") or "")
     if odds_source_from_feed and (
         not current_odds_source
-        or str(current_odds_source.get("status") or "") in {"", "unknown", "blocked"}
+        or current_odds_status in {"", "unknown", "blocked", "stale", "failed"}
+        or (
+            str(odds_source_from_feed.get("status") or "") == "fresh"
+            and current_odds_status != "fresh"
+        )
     ):
         sources = dict(sources)
         sources["odds"] = odds_source_from_feed
+    if str((sources.get("odds") or {}).get("status") or "") == "fresh":
+        non_critical_source_issues = [
+            str(item).strip()
+            for item in (issues.get("non_critical_source_issues") or [])
+            if str(item).strip() and str(item).strip() != "odds"
+        ]
+        if len(non_critical_source_issues) != len(list(issues.get("non_critical_source_issues") or [])):
+            issues = dict(issues)
+            issues["non_critical_source_issues"] = non_critical_source_issues
     metar_pipeline = sources.get("metar_pipeline") or {}
     log_metrics = _scan_runtime_log(repo_root)
 
@@ -250,7 +264,7 @@ def _build_live_status_payload(
         or cycle.get("cycle_status") in {"failed", "error"}
         or metar_pipeline.get("health_state") == "down"
         or metar_pipeline.get("status") == "failed"
-        or bool(issues.get("listener_stale"))
+        or (bool(issues.get("listener_stale")) and not warming_up)
     ):
         status = "failed"
     elif (
@@ -264,10 +278,16 @@ def _build_live_status_payload(
     ):
         status = "degraded"
 
-    reasons = _build_live_reasons(runtime_snapshot=runtime_snapshot, log_metrics=log_metrics)
+    normalized_runtime_snapshot = dict(runtime_snapshot)
+    normalized_runtime_snapshot["sources"] = sources
+    normalized_runtime_snapshot["issues"] = issues
+    normalized_runtime_snapshot["cycle"] = cycle
+    reasons = _build_live_reasons(runtime_snapshot=normalized_runtime_snapshot, log_metrics=log_metrics)
     non_critical_source_issues = list(issues.get("non_critical_source_issues") or [])
     payload = {
         "generated_at_utc": _iso_now_utc(),
+        "generated_at": None,
+        "updated_at": None,
         "status": status,
         "overall_status": runtime_snapshot.get("overall_status") or "",
         "cycle_status": cycle.get("cycle_status") or "",
@@ -298,6 +318,15 @@ def _build_live_status_payload(
         "last_error_line": log_metrics.get("last_error_line") or "",
         "reasons": reasons,
         "non_critical_source_issues": non_critical_source_issues,
+        "odds_source": {
+            "status": (sources.get("odds") or {}).get("status"),
+            "health_state": (sources.get("odds") or {}).get("health_state"),
+            "current_mode": (sources.get("odds") or {}).get("current_mode"),
+            "last_success_at": (sources.get("odds") or {}).get("last_success_at"),
+            "last_error": (sources.get("odds") or {}).get("last_error"),
+        }
+        if sources.get("odds")
+        else None,
         "sources": {
             key: {
                 "status": value.get("status"),
@@ -309,6 +338,8 @@ def _build_live_status_payload(
             for key, value in sources.items()
         },
     }
+    payload["generated_at"] = payload["generated_at_utc"]
+    payload["updated_at"] = payload["generated_at_utc"]
     return payload
 
 

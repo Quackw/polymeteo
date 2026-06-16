@@ -130,11 +130,11 @@ def derive_odds_source_from_city_state(
     return None
 
 
-def sync_odds_source_from_trade_feed(
-    bot_state: Dict,
+def derive_odds_source_from_trade_feed(
     trade_feed_payload: Optional[Dict],
+    now_ts: float,
     *,
-    ensure_source_fn,
+    age_seconds_fn,
     trim_list_fn,
     latest_iso_fn,
     source_stale_after_sec: int,
@@ -161,82 +161,138 @@ def sync_odds_source_from_trade_feed(
         row.get("odds_updated_at") or row.get("odds_last_checked_at") or row.get("updated_at_utc")
         for row in live_rows
     )
-    source = ensure_source_fn(bot_state, "odds", stale_after_sec=source_stale_after_sec)
 
     def _city_codes(rows: Sequence[Dict]) -> List[str]:
         return trim_list_fn(row.get("icao") for row in rows)
 
     if live_rows:
-        source.update(
-            {
-                "last_attempt_at": latest_checked_at,
-                "last_success_at": latest_live_at or latest_checked_at,
-                "status": "fresh",
-                "last_error": None,
-                "last_detail": (
-                    f"city_live_quotes={len(live_rows)} "
-                    f"context_only={len(context_rows)} inactive_market={len(inactive_rows)}"
-                ),
-                "consecutive_failures": 0,
-                "successful_cities": _city_codes(live_rows),
-                "failed_cities": _city_codes(failed_rows),
-                "current_mode": "live_quotes",
-                "mode_detail": "derived_from_trade_feed",
-            }
-        )
-        return source
+        last_success_at = latest_live_at or latest_checked_at
+        age_seconds = age_seconds_fn(last_success_at, now_ts)
+        status = "fresh" if age_seconds is not None and age_seconds <= source_stale_after_sec else "stale"
+        return {
+            "name": "odds",
+            "last_attempt_at": latest_checked_at,
+            "last_success_at": last_success_at,
+            "age_seconds": age_seconds,
+            "status": status,
+            "health_state": "healthy" if status == "fresh" else "degraded",
+            "publish_eligible": status == "fresh",
+            "last_error": None,
+            "last_detail": (
+                f"city_live_quotes={len(live_rows)} "
+                f"context_only={len(context_rows)} inactive_market={len(inactive_rows)}"
+            ),
+            "current_mode": "live_quotes",
+            "mode_detail": "derived_from_trade_feed",
+            "consecutive_failures": 0,
+            "successful_cities": _city_codes(live_rows),
+            "failed_cities": _city_codes(failed_rows),
+            "stale_after_sec": source_stale_after_sec,
+            "transient_failure_graced": False,
+        }
 
     if context_rows:
-        source.update(
-            {
-                "last_attempt_at": latest_checked_at,
-                "last_success_at": latest_checked_at,
-                "status": "partial",
-                "last_error": None,
-                "last_detail": f"context_only={len(context_rows)} inactive_market={len(inactive_rows)}",
-                "consecutive_failures": 0,
-                "successful_cities": _city_codes(context_rows),
-                "failed_cities": _city_codes(failed_rows),
-                "current_mode": "cached_context_only",
-                "mode_detail": "derived_from_trade_feed",
-            }
-        )
-        return source
+        age_seconds = age_seconds_fn(latest_checked_at, now_ts)
+        status = "partial" if age_seconds is not None and age_seconds <= source_stale_after_sec else "stale"
+        return {
+            "name": "odds",
+            "last_attempt_at": latest_checked_at,
+            "last_success_at": latest_checked_at,
+            "age_seconds": age_seconds,
+            "status": status,
+            "health_state": "degraded",
+            "publish_eligible": False,
+            "last_error": None,
+            "last_detail": f"context_only={len(context_rows)} inactive_market={len(inactive_rows)}",
+            "current_mode": "cached_context_only",
+            "mode_detail": "derived_from_trade_feed",
+            "consecutive_failures": 0,
+            "successful_cities": _city_codes(context_rows),
+            "failed_cities": _city_codes(failed_rows),
+            "stale_after_sec": source_stale_after_sec,
+            "transient_failure_graced": False,
+        }
 
     if inactive_rows and not failed_rows:
-        source.update(
-            {
-                "last_attempt_at": latest_checked_at,
-                "last_success_at": latest_checked_at,
-                "status": "standby",
-                "last_error": None,
-                "last_detail": f"inactive_market={len(inactive_rows)}",
-                "consecutive_failures": 0,
-                "successful_cities": [],
-                "failed_cities": [],
-                "current_mode": "inactive_market",
-                "mode_detail": "derived_from_trade_feed",
-            }
-        )
-        return source
+        age_seconds = age_seconds_fn(latest_checked_at, now_ts)
+        return {
+            "name": "odds",
+            "last_attempt_at": latest_checked_at,
+            "last_success_at": latest_checked_at,
+            "age_seconds": age_seconds,
+            "status": "standby",
+            "health_state": "healthy",
+            "publish_eligible": False,
+            "last_error": None,
+            "last_detail": f"inactive_market={len(inactive_rows)}",
+            "current_mode": "inactive_market",
+            "mode_detail": "derived_from_trade_feed",
+            "consecutive_failures": 0,
+            "successful_cities": [],
+            "failed_cities": [],
+            "stale_after_sec": source_stale_after_sec,
+            "transient_failure_graced": False,
+        }
 
     if failed_rows:
-        source.update(
-            {
-                "last_attempt_at": latest_checked_at,
-                "status": "failed",
-                "last_error": "trade_feed_odds_unavailable",
-                "last_detail": f"failed_or_unknown={len(failed_rows)}",
-                "consecutive_failures": int(source.get("consecutive_failures") or 0) + 1,
-                "successful_cities": [],
-                "failed_cities": _city_codes(failed_rows),
-                "current_mode": "unavailable",
-                "mode_detail": "derived_from_trade_feed",
-            }
-        )
-        return source
+        age_seconds = age_seconds_fn(latest_checked_at, now_ts)
+        return {
+            "name": "odds",
+            "last_attempt_at": latest_checked_at,
+            "last_success_at": latest_checked_at,
+            "age_seconds": age_seconds,
+            "status": "failed",
+            "health_state": "down",
+            "publish_eligible": False,
+            "last_error": "trade_feed_odds_unavailable",
+            "last_detail": f"failed_or_unknown={len(failed_rows)}",
+            "current_mode": "unavailable",
+            "mode_detail": "derived_from_trade_feed",
+            "consecutive_failures": 1,
+            "successful_cities": [],
+            "failed_cities": _city_codes(failed_rows),
+            "stale_after_sec": source_stale_after_sec,
+            "transient_failure_graced": False,
+        }
 
     return None
+
+
+def sync_odds_source_from_trade_feed(
+    bot_state: Dict,
+    trade_feed_payload: Optional[Dict],
+    *,
+    ensure_source_fn,
+    trim_list_fn,
+    latest_iso_fn,
+    source_stale_after_sec: int,
+) -> Optional[Dict]:
+    derived = derive_odds_source_from_trade_feed(
+        trade_feed_payload,
+        now_ts=0.0,
+        age_seconds_fn=lambda _value, _now_ts: 0,
+        trim_list_fn=trim_list_fn,
+        latest_iso_fn=latest_iso_fn,
+        source_stale_after_sec=source_stale_after_sec,
+    )
+    if not derived:
+        return None
+    source = ensure_source_fn(bot_state, "odds", stale_after_sec=source_stale_after_sec)
+    source.update(
+        {
+            "last_attempt_at": derived.get("last_attempt_at"),
+            "last_success_at": derived.get("last_success_at"),
+            "status": derived.get("status"),
+            "last_error": derived.get("last_error"),
+            "last_detail": derived.get("last_detail"),
+            "consecutive_failures": 0 if derived.get("status") != "failed" else int(source.get("consecutive_failures") or 0) + 1,
+            "successful_cities": list(derived.get("successful_cities") or []),
+            "failed_cities": list(derived.get("failed_cities") or []),
+            "current_mode": derived.get("current_mode"),
+            "mode_detail": derived.get("mode_detail"),
+        }
+    )
+    return source
 
 
 def build_ltac_runtime_source(

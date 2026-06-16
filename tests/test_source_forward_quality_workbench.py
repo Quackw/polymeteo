@@ -123,3 +123,57 @@ def test_workbench_marks_forward_clean_without_money_permission(tmp_path: Path, 
     assert row["work_action"] == "forward_clean"
     assert row["urgency"] == "high"
     assert row["money_allowed_by_this_report"] is False
+
+
+def test_workbench_keeps_source_c_evidence_upgrade_explicit(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.json"
+    drill = tmp_path / "drill.json"
+    pre = tmp_path / "pre.json"
+    signal = tmp_path / "signal.json"
+    forward = tmp_path / "forward.json"
+
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "HKO",
+                    "city": "Hong Kong",
+                    "evidence_lane": "collect_closeout_evidence",
+                    "evidence_needed": "need closeout/source-C proof before money review",
+                    "repair_lane": "source_c_evidence_upgrade",
+                    "repair_status": "still_blocked",
+                    "runtime_source_grade": "C",
+                    "sample_blockers": ["runtime_not_fresh_enough"],
+                }
+            ]
+        },
+    )
+    write_json(
+        drill,
+        {
+            "rows": [
+                {
+                    "icao": "HKO",
+                    "next_action": "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean",
+                    "root_cause": "taf_context_bypass_recorded",
+                }
+            ]
+        },
+    )
+    write_json(pre, {"rows": []})
+    write_json(signal, {"rows": []})
+    write_json(forward, {"rows": []})
+
+    monkeypatch.setattr(sfqw, "SOURCE_TAIL_JSON", source)
+    monkeypatch.setattr(sfqw, "SOURCE_DRILLDOWN_JSON", drill)
+    monkeypatch.setattr(sfqw, "PRE_JSON", pre)
+    monkeypatch.setattr(sfqw, "SIGNAL_JSON", signal)
+    monkeypatch.setattr(sfqw, "FORWARD_JSON", forward)
+
+    payload = sfqw.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+    row = next(row for row in payload["rows"] if row["icao"] == "HKO" and row["layer"] == "source")
+
+    assert row["work_action"] == "source_c_evidence_upgrade"
+    assert row["urgency"] == "high"
+    assert row["detail"] == "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean"

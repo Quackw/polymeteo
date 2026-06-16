@@ -99,6 +99,10 @@ def test_diagnostic_marks_current_day_as_open_day(tmp_path: Path) -> None:
     assert payload["summary"]["supported_pending_rows"] == 1
     assert payload["summary"]["all_supported_pending_rows"] == 1
     assert payload["summary"]["strict_pending_reasons"]["open_day"] == 1
+    assert payload["strict_supported_rows"] == 1
+    assert payload["supported_closed_rows"] == 0
+    assert payload["all_supported_closed_rows"] == 0
+    assert payload["pending_reason_counts"]["open_day"] == 1
 
 
 def test_diagnostic_finds_ready_to_score_join_break(tmp_path: Path) -> None:

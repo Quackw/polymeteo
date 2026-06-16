@@ -51,6 +51,10 @@ def test_queue_appends_watch_candidate_and_scores_helicopter(tmp_path: Path) -> 
 
     payload = build_payload(super_model_json=super_model, queue_jsonl=queue, quote_history_dir=history, generated_at_utc="2026-05-31T09:00:00+00:00")
 
+    assert payload["generated_at"] == payload["generated_at_utc"]
+    assert payload["queue_rows"] == payload["summary"]["queue_rows"] == 1
+    assert payload["helicopter_rows"] == payload["summary"]["helicopters"] == 1
+    assert payload["pending_or_developing_rows"] == payload["summary"]["pending_or_developing"] == 0
     assert payload["summary"]["new_rows_appended"] == 1
     assert payload["summary"]["helicopters"] == 1
     row = payload["rows"][0]

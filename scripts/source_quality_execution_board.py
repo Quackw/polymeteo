@@ -71,8 +71,14 @@ def issue_list(row: Mapping[str, Any] | None) -> list[str]:
 def action_for(progress: Mapping[str, Any], worklist: Mapping[str, Any] | None, tail: Mapping[str, Any] | None) -> tuple[str, str]:
     blockers = [str(item) for item in progress.get("sample_blockers") or []]
     issues = set(issue_list(worklist) + issue_list(tail))
+    repair_lane = str(progress.get("repair_lane") or "")
     if progress.get("repair_status") == "repair_ready_to_clear_to_watch":
         return "clear_to_watch_review", "remove from repair queue after one more board refresh; keep watch/shadow only"
+    if repair_lane == "source_c_evidence_upgrade":
+        return (
+            "source_c_evidence_upgrade",
+            str((worklist or {}).get("weather_brain_next_action") or (worklist or {}).get("weather_brain_recommended_action") or (worklist or {}).get("next_action") or "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean"),
+        )
     if "runtime_grade_not_AB" in blockers and "stale_or_weak_issue_still_present" in blockers:
         if "source_conflict" in issues:
             return "resolve_source_conflict_then_grade", "compare settlement actual vs runtime actual and pin preferred source before grade lift"
@@ -121,11 +127,12 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
         )
     order = {
         "resolve_source_conflict_then_grade": 0,
-        "repair_runtime_grade": 1,
-        "remove_stale_weak_flag": 2,
-        "clear_sample_blockers": 3,
-        "monitor_clean_samples": 4,
-        "clear_to_watch_review": 5,
+        "source_c_evidence_upgrade": 1,
+        "repair_runtime_grade": 2,
+        "remove_stale_weak_flag": 3,
+        "clear_sample_blockers": 4,
+        "monitor_clean_samples": 5,
+        "clear_to_watch_review": 6,
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("action")), 9), str(row.get("priority") or "P9"), str(row.get("icao"))))
     by_action = Counter(str(row.get("action")) for row in out_rows)

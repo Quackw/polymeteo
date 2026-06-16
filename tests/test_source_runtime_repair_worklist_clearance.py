@@ -100,6 +100,63 @@ def test_runtime_worklist_reactivates_cleared_city_when_current_gate_is_hard_rep
     assert payload["thresholds"]["active_repair_icaos"] == ["OPKC"]
 
 
+def test_runtime_worklist_drops_cleared_city_when_only_stale_hard_gate_remains(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    clearance = tmp_path / "clearance.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "RKPK",
+                    "status": "warning",
+                    "source_grade": "B",
+                    "effective_brain_grade": "B",
+                    "fastest_obs_age_min": 7,
+                    "city_qc_age_min": 8,
+                    "issues": "closeout_mode|consensus_sparse_support|forecast_above_daymax_after_peak|stale_metar",
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "RKPK", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "RKPK",
+                    "effective_brain_grade": "B",
+                    "conflict_class": "hard_source_conflict",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "brain_gate_reason": "post_peak_closeout_repair",
+                }
+            ]
+        },
+    )
+    write_json(clearance, {"rows": [{"icao": "RKPK", "clearance_verdict": "clear_to_watch"}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        clearance_json=clearance,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"RKPK"},
+    )
+
+    assert payload["rows"] == []
+    assert payload["thresholds"]["cleared_to_watch_icaos"] == ["RKPK"]
+    assert payload["thresholds"]["active_repair_icaos"] == []
+
+
 def test_runtime_worklist_includes_hard_source_city_outside_static_watchlist(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"
@@ -154,3 +211,76 @@ def test_runtime_worklist_includes_hard_source_city_outside_static_watchlist(tmp
     row = next(row for row in payload["rows"] if row["icao"] == "KLAX")
     assert row["repair_lane"] == "weak_runtime_source_repair"
     assert "KLAX" in payload["thresholds"]["active_repair_icaos"]
+
+
+def test_runtime_worklist_summary_separates_advisory_validation_from_true_runtime_repair(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "LLBG",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "issues": "weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                },
+                {
+                    "icao": "KBKF",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "issues": "weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                },
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "LLBG",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "source_preference_review_ready",
+                },
+                {
+                    "icao": "KBKF",
+                    "effective_brain_grade": "D",
+                    "conflict_class": "hard_source_conflict",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "brain_gate_reason": "effective_grade_hard_block",
+                },
+            ]
+        },
+    )
+    write_json(
+        source,
+        {
+            "rows": [
+                {"icao": "LLBG", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"},
+                {"icao": "KBKF", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"},
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=e,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"LLBG", "KBKF"},
+    )
+
+    assert payload["summary"]["true_runtime_repair_icaos"] == ["KBKF"]
+    assert payload["summary"]["advisory_validation_icaos"] == ["LLBG"]
+    assert payload["thresholds"]["true_runtime_repair_icaos"] == ["KBKF"]
+    assert payload["thresholds"]["advisory_validation_icaos"] == ["LLBG"]

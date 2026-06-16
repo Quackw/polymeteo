@@ -38,6 +38,8 @@ def test_defaulted_price_with_missing_market_quote_explains_quote_gap(tmp_path: 
     assert row["price_context_diagnostic_class"] == "candidate_quote_missing_price"
     assert row["price_context_market_status"] == "candidate_quote_missing_price"
     assert payload["summary"]["by_required_price_context_diagnostic_class"] == {"candidate_quote_missing_price": 1}
+    assert payload["current_filter_diagnostic_class_counts"] == payload["summary"]["by_diagnostic_blocker_class"]
+    assert payload["current_filter_repair_class_counts"] == payload["summary"]["by_underlying_repair_class"]
 
 
 def test_strategy_without_bucket_no_bucket_row_does_not_raise_unlinked_market_price_repair(tmp_path: Path) -> None:

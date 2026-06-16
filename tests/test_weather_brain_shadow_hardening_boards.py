@@ -523,6 +523,264 @@ def test_source_drilldown_splits_pws_metar_local_hotspot_conflict(tmp_path: Path
     assert waiting_detail["observed_source_split_class"] == "observed_sources_split"
 
 
+def test_source_drilldown_refines_taf_plus_pws_conflict_into_local_hotspot_when_metar_is_durable(tmp_path: Path) -> None:
+    cal = tmp_path / "calibration.json"
+    response = tmp_path / "response.json"
+    conflict = tmp_path / "conflict.json"
+    truth = tmp_path / "source_truth.json"
+    settle = tmp_path / "settlement.json"
+    tg = tmp_path / "tg.json"
+    paper = tmp_path / "paper.json"
+    strict = tmp_path / "strict.json"
+    journal = tmp_path / "source_split_journal.json"
+    flags = "consensus_local_bias_detected|consensus_local_hotspot|consensus_sparse_support|pws_metar_divergence|taf_conflict"
+    write_json(
+        cal,
+        {
+            "source_scoring_table": [
+                {
+                    "icao": "LLBG",
+                    "city": "Tel Aviv",
+                    "source_name": "metar",
+                    "operational_status": "blocked",
+                    "source_conflict_class": "hard_source_conflict",
+                    "reliability_score": 68,
+                    "source_flags": flags,
+                    "freshest_source": "pws",
+                    "freshest_age_min": 1,
+                    "metar_age_min": 12,
+                    "pws_age_min": 1,
+                }
+            ],
+            "city_trust_matrix": [{"icao": "LLBG", "telegram_candidate_risk": "high"}],
+        },
+    )
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "LLBG",
+                    "source_flags": flags,
+                    "issues": "preview_blocked|source_conflict|weak_source_grade_D_live_block",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "source_conflict_class": "hard_source_conflict",
+                    "source_grade": "D",
+                    "effective_brain_grade": "D",
+                    "actual_bucket": "25",
+                    "actual_bucket_scanned": True,
+                    "day_max_c": 25.0,
+                    "metar_observation_key": "05:50Z|25.0",
+                    "pws_observation_key": "2026-06-16T05:55:39Z|22.0",
+                    "pws_metar_delta_c": -3.0,
+                    "source_consistency_score": 0.35,
+                    "observation_trust_score": 0.58,
+                }
+            ]
+        },
+    )
+    write_json(conflict, {"rows": [{"icao": "LLBG", "conflict_class": "hard_source_conflict", "source_flags": flags}]})
+    write_json(truth, {"rows": [{"source_name": "metar", "scored_rows": 12, "usable_hit_rate": 0.7}]})
+    write_json(settle, {"rows": [{"icao": "LLBG", "source_match_status": "match"}]})
+    write_json(tg, {"rows": [{"icao": "LLBG", "row_state": "observe_blocked"}]})
+    write_json(paper, {"rows": []})
+    write_json(strict, {"rows": []})
+    write_json(
+        journal,
+        {
+            "samples": [
+                {
+                    "icao": "LLBG",
+                    "generated_at_utc": "2026-06-10T09:00:00+00:00",
+                    "local_date": "2026-06-10",
+                    "actual_bucket_c": 25.0,
+                    "observed_source_split_decision": "single_observed_source_matches_truth",
+                    "observed_source_preferred_source": "metar",
+                    "observed_source_exact_match_sources": ["metar"],
+                    "observed_source_closest_sources": ["metar"],
+                    "observed_source_deweight_candidates": ["pws"],
+                    "observed_source_errors_c": {"metar": 0.0, "pws": 3.0},
+                },
+                {
+                    "icao": "LLBG",
+                    "generated_at_utc": "2026-06-11T09:00:00+00:00",
+                    "local_date": "2026-06-11",
+                    "actual_bucket_c": 25.0,
+                    "observed_source_split_decision": "single_observed_source_matches_truth",
+                    "observed_source_preferred_source": "metar",
+                    "observed_source_exact_match_sources": ["metar"],
+                    "observed_source_closest_sources": ["metar"],
+                    "observed_source_deweight_candidates": ["pws"],
+                    "observed_source_errors_c": {"metar": 0.0, "pws": 2.0},
+                },
+                {
+                    "icao": "LLBG",
+                    "generated_at_utc": "2026-06-12T09:00:00+00:00",
+                    "local_date": "2026-06-12",
+                    "actual_bucket_c": 25.0,
+                    "observed_source_split_decision": "single_observed_source_matches_truth",
+                    "observed_source_preferred_source": "metar",
+                    "observed_source_exact_match_sources": ["metar"],
+                    "observed_source_closest_sources": ["metar"],
+                    "observed_source_deweight_candidates": ["pws"],
+                    "observed_source_errors_c": {"metar": 0.0, "pws": 4.0},
+                },
+            ]
+        },
+    )
+
+    payload = source.build_payload(
+        calibration_json=cal,
+        source_response_json=response,
+        source_conflict_json=conflict,
+        source_truth_json=truth,
+        settlement_json=settle,
+        tg_blocker_json=tg,
+        paper_sim_json=paper,
+        strict_signal_json=strict,
+        source_split_journal_json=journal,
+        generated_at_utc="2026-06-16T09:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "pws_metar_local_hotspot_conflict"
+    assert row["recommended_action"] == "resolve PWS/METAR local-hotspot divergence against observed heating path before promotion"
+    assert row["resolution_class"] == "source_preference_review_ready"
+    assert row["next_evidence_gate"] == "operator_review_source_preference_keep_tg_suppressed"
+    assert row["safe_policy_effect"] == "keep_review_only_until_operator_accepts_source_preference_and_full_strict_gate"
+    assert row["hard_source_diagnostic_class"] == "pws_metar_local_hotspot_conflict"
+    assert row["observed_source_durable_preferred_source"] == "metar"
+    assert row["observed_source_durable_deweight_candidates"] == ["pws"]
+
+
+def test_source_drilldown_downgrades_taf_observed_divergence_when_wu_is_durable(tmp_path: Path) -> None:
+    cal = tmp_path / "calibration.json"
+    response = tmp_path / "response.json"
+    conflict = tmp_path / "conflict.json"
+    truth = tmp_path / "source_truth.json"
+    settle = tmp_path / "settlement.json"
+    tg = tmp_path / "tg.json"
+    paper = tmp_path / "paper.json"
+    strict = tmp_path / "strict.json"
+    journal = tmp_path / "source_split_journal.json"
+    flags = "consensus_sparse_support|taf_conflict|wu_metar_divergence"
+    write_json(
+        cal,
+        {
+            "source_scoring_table": [
+                {
+                    "icao": "LEMD",
+                    "city": "Madrid",
+                    "source_name": "metar",
+                    "operational_status": "blocked",
+                    "source_conflict_class": "hard_source_conflict",
+                    "reliability_score": 77,
+                    "source_flags": flags,
+                    "freshest_source": "wu",
+                    "freshest_age_min": 9,
+                    "metar_age_min": 19,
+                    "wu_age_min": 9,
+                }
+            ],
+            "city_trust_matrix": [{"icao": "LEMD", "telegram_candidate_risk": "high"}],
+        },
+    )
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "LEMD",
+                    "source_flags": flags,
+                    "issues": "preview_blocked|source_conflict|weak_source_grade_D_live_block",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "source_conflict_class": "hard_source_conflict",
+                    "source_grade": "D",
+                    "effective_brain_grade": "D",
+                    "actual_bucket": "23",
+                    "actual_bucket_scanned": True,
+                    "day_max_c": 23.0,
+                    "metar_observed_temp_c": 19.0,
+                    "wu_observed_temp_c": 21.0,
+                    "wu_metar_delta_c": 2.0,
+                    "source_consistency_score": 0.6,
+                    "observation_trust_score": 0.7,
+                }
+            ]
+        },
+    )
+    write_json(conflict, {"rows": [{"icao": "LEMD", "conflict_class": "hard_source_conflict", "source_flags": flags}]})
+    write_json(truth, {"rows": [{"source_name": "metar", "scored_rows": 4233, "usable_hit_rate": 0.5535}]})
+    write_json(settle, {"rows": [{"icao": "LEMD", "source_match_status": "match"}]})
+    write_json(tg, {"rows": [{"icao": "LEMD", "row_state": "blocked_pre_flip"}]})
+    write_json(paper, {"rows": []})
+    write_json(strict, {"rows": []})
+    write_json(
+        journal,
+        {
+            "samples": [
+                {
+                    "icao": "LEMD",
+                    "generated_at_utc": "2026-06-10T09:00:00+00:00",
+                    "local_date": "2026-06-10",
+                    "actual_bucket_c": 23.0,
+                    "observed_source_split_decision": "closest_observed_source_candidate",
+                    "observed_source_preferred_source": "wu",
+                    "observed_source_exact_match_sources": [],
+                    "observed_source_closest_sources": ["wu"],
+                    "observed_source_deweight_candidates": ["metar"],
+                    "observed_source_errors_c": {"metar": 4.0, "wu": 2.0},
+                },
+                {
+                    "icao": "LEMD",
+                    "generated_at_utc": "2026-06-11T09:00:00+00:00",
+                    "local_date": "2026-06-11",
+                    "actual_bucket_c": 23.0,
+                    "observed_source_split_decision": "closest_observed_source_candidate",
+                    "observed_source_preferred_source": "wu",
+                    "observed_source_exact_match_sources": [],
+                    "observed_source_closest_sources": ["wu"],
+                    "observed_source_deweight_candidates": ["metar"],
+                    "observed_source_errors_c": {"metar": 5.0, "wu": 3.0},
+                },
+                {
+                    "icao": "LEMD",
+                    "generated_at_utc": "2026-06-12T09:00:00+00:00",
+                    "local_date": "2026-06-12",
+                    "actual_bucket_c": 23.0,
+                    "observed_source_split_decision": "closest_observed_source_candidate",
+                    "observed_source_preferred_source": "wu",
+                    "observed_source_exact_match_sources": [],
+                    "observed_source_closest_sources": ["wu"],
+                    "observed_source_deweight_candidates": ["metar"],
+                    "observed_source_errors_c": {"metar": 6.0, "wu": 4.0},
+                },
+            ]
+        },
+    )
+
+    payload = source.build_payload(
+        calibration_json=cal,
+        source_response_json=response,
+        source_conflict_json=conflict,
+        source_truth_json=truth,
+        settlement_json=settle,
+        tg_blocker_json=tg,
+        paper_sim_json=paper,
+        strict_signal_json=strict,
+        source_split_journal_json=journal,
+        generated_at_utc="2026-06-16T09:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["root_cause"] == "taf_observed_source_divergence"
+    assert row["resolution_class"] == "source_preference_review_ready"
+    assert row["next_evidence_gate"] == "operator_review_source_preference_keep_tg_suppressed"
+    assert row["safe_policy_effect"] == "keep_review_only_until_operator_accepts_source_preference_and_full_strict_gate"
+    assert row["observed_source_durable_preferred_source"] == "wu"
+    assert row["observed_source_durable_deweight_candidates"] == ["metar"]
+
+
 def test_source_drilldown_uses_city_timing_to_suppress_active_lane_source_blocker(tmp_path: Path) -> None:
     cal = tmp_path / "calibration.json"
     response = tmp_path / "response.json"

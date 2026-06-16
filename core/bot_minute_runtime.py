@@ -1,7 +1,7 @@
 import json
 import time
 from datetime import datetime, timezone
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from core.ltac_provider import read_ltac_model_snapshot
 from core.minute_runtime_watchdog import (
@@ -16,6 +16,7 @@ from core.minute_runtime_source_health import (
     _latest_iso as _source_latest_iso,
     build_ltac_runtime_source,
     derive_odds_source_from_city_state,
+    derive_odds_source_from_trade_feed,
     sync_odds_source_from_trade_feed as _sync_odds_source_from_trade_feed,
 )
 from project_config import TELEGRAM_LISTENER_ENABLED
@@ -24,6 +25,7 @@ from project_runtime import log_event
 
 
 MINUTE_RUNTIME_STATE_FILE = runtime_file("polymeteo_minute_state.json")
+TRADE_FEED_RUNTIME_FILE = runtime_file("polytrade_signals.json")
 MINUTE_RUNTIME_CYCLE_LOG_FILE = runtime_file("polymeteo_minute_cycles.jsonl")
 MINUTE_RUNTIME_ALERTS_FILE = runtime_file("polymeteo_minute_alerts.jsonl")
 
@@ -49,6 +51,8 @@ SOURCE_STALE_AFTER_SEC = {
 }
 ALERT_COOLDOWN_SEC = 1800
 STARTUP_CYCLE_GRACE_SEC = 180
+
+
 def _now_ts() -> float:
     return time.time()
 
@@ -92,6 +96,55 @@ def _runtime_stale_after_sec(poll_interval: int, station_count: int = 1) -> int:
     )
 
 
+def _startup_warmup_in_progress(
+    *,
+    cycle_age_seconds: Optional[int],
+    startup_age_seconds: Optional[int],
+    cycle: Dict,
+    source_rows: Dict[str, Dict],
+    station_count: int,
+) -> bool:
+    startup_candidate = (
+        cycle_age_seconds is None
+        and startup_age_seconds is not None
+        and startup_age_seconds <= STARTUP_CYCLE_GRACE_SEC
+    )
+    if not startup_candidate:
+        return False
+
+    progressed_cities = len(list(cycle.get("updated_cities") or [])) + len(list(cycle.get("partial_cities") or []))
+    minimum_ready_cities = min(5, max(1, station_count // 10))
+    core_source_names = ("metar_pipeline", "models", "forecast")
+    core_sources_ready = all(
+        not source_rows.get(name)
+        or str((source_rows.get(name) or {}).get("status") or "") in {"fresh", "partial", "standby"}
+        for name in core_source_names
+    )
+    listener_ready = True
+    if TELEGRAM_LISTENER_ENABLED:
+        listener_ready = str((source_rows.get("telegram_listener") or {}).get("status") or "") == "fresh"
+
+    if progressed_cities >= minimum_ready_cities and core_sources_ready and listener_ready:
+        return False
+    return True
+
+
+def _is_benign_non_critical_source_issue(name: str, row: Dict[str, Any]) -> bool:
+    source_name = str(name or "").strip()
+    if source_name != "satellite":
+        return False
+    if str((row or {}).get("status") or "") != "partial":
+        return False
+    if row.get("last_error") not in {None, ""}:
+        return False
+    detail = str((row or {}).get("last_detail") or "")
+    if "no_hourly_coverage=" not in detail:
+        return False
+    if "invalid_payloads=0" not in detail:
+        return False
+    return bool((row or {}).get("successful_cities")) and bool((row or {}).get("failed_cities"))
+
+
 def _ensure_runtime_structures(bot_state: Dict) -> None:
     bot_state.setdefault("runtime_sources", {})
     bot_state.setdefault("runtime_cycle", {})
@@ -114,6 +167,25 @@ def mark_cycle_start(bot_state: Dict, cycle_name: str = "station_poll") -> None:
         "partial_cities": [],
         "failed_cities": [],
     }
+
+
+def update_cycle_progress(
+    bot_state: Dict,
+    *,
+    updated_cities: Iterable[str],
+    partial_cities: Iterable[str],
+    failed_cities: Iterable[str],
+) -> Dict:
+    """Expose in-flight station progress before the full cycle finishes."""
+    _ensure_runtime_structures(bot_state)
+    cycle = bot_state.setdefault("runtime_cycle", {})
+    cycle.setdefault("cycle_name", "station_poll")
+    cycle.setdefault("started_at", _now_iso())
+    cycle["status"] = cycle.get("status") or "running"
+    cycle["updated_cities"] = _trim_list(updated_cities)
+    cycle["partial_cities"] = _trim_list(partial_cities)
+    cycle["failed_cities"] = _trim_list(failed_cities)
+    return cycle
 
 
 def finish_cycle(
@@ -171,6 +243,29 @@ def finish_cycle(
     except Exception:
         pass
     return event
+
+
+def should_emit_partial_trade_feed_export(
+    *,
+    poll_index: int,
+    cycle_started_at: float,
+    last_export_poll_index: Optional[int],
+    last_export_elapsed_sec: Optional[float],
+    refresh_every_cities: int,
+    refresh_every_sec: int,
+    now_ts: Optional[float] = None,
+) -> bool:
+    refresh_every_cities = max(1, int(refresh_every_cities or 1))
+    refresh_every_sec = max(1, int(refresh_every_sec or 1))
+    if poll_index <= 0:
+        return False
+
+    now_ts = _now_ts() if now_ts is None else float(now_ts)
+    elapsed_sec = max(0.0, now_ts - float(cycle_started_at or now_ts))
+    cities_since_export = poll_index if last_export_poll_index is None else max(0, poll_index - int(last_export_poll_index))
+    secs_since_export = elapsed_sec if last_export_elapsed_sec is None else max(0.0, elapsed_sec - float(last_export_elapsed_sec))
+
+    return cities_since_export >= refresh_every_cities or secs_since_export >= refresh_every_sec
 
 
 def _ensure_source(bot_state: Dict, source_name: str, stale_after_sec: Optional[int] = None) -> Dict:
@@ -473,6 +568,30 @@ def _derive_odds_source_from_city_state(state: Dict, now_ts: float) -> Optional[
     )
 
 
+def _load_runtime_trade_feed_payload() -> Optional[Dict]:
+    if not TRADE_FEED_RUNTIME_FILE.exists():
+        return None
+    try:
+        payload = json.loads(TRADE_FEED_RUNTIME_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _derive_odds_source_from_trade_feed(now_ts: float) -> Optional[Dict]:
+    payload = _load_runtime_trade_feed_payload()
+    if not payload:
+        return None
+    return derive_odds_source_from_trade_feed(
+        payload,
+        now_ts,
+        age_seconds_fn=_age_seconds,
+        trim_list_fn=_trim_list,
+        latest_iso_fn=lambda values: _source_latest_iso(values, parse_iso_fn=_parse_iso),
+        source_stale_after_sec=SOURCE_STALE_AFTER_SEC["odds"],
+    )
+
+
 def sync_odds_source_from_trade_feed(bot_state: Dict, trade_feed_payload: Optional[Dict]) -> Optional[Dict]:
     """Keep aggregate odds health aligned with the exported city-level trade feed.
 
@@ -555,10 +674,34 @@ def build_minute_runtime_snapshot(
         )
     ):
         source_rows["odds"] = odds_source_from_city_state
+        current_odds_source = source_rows["odds"]
+
+    odds_source_from_trade_feed = _derive_odds_source_from_trade_feed(now_ts)
+    if odds_source_from_trade_feed and (
+        not current_odds_source
+        or current_odds_source.get("status") in {"stale", "blocked", "unknown", "failed", "partial"}
+        or (
+            odds_source_from_trade_feed.get("status") == "fresh"
+            and (
+                current_odds_source.get("age_seconds") is None
+                or odds_source_from_trade_feed.get("age_seconds", 10**9)
+                < current_odds_source.get("age_seconds", 10**9)
+            )
+        )
+    ):
+        source_rows["odds"] = odds_source_from_trade_feed
     source_rows["ltac_published_surface"] = _ltac_runtime_source()
 
     if not TELEGRAM_LISTENER_ENABLED:
         source_rows.pop("telegram_listener", None)
+
+    startup_warming_up = _startup_warmup_in_progress(
+        cycle_age_seconds=cycle_age_seconds,
+        startup_age_seconds=startup_age_seconds,
+        cycle=cycle,
+        source_rows=source_rows,
+        station_count=station_count,
+    )
 
     listener = source_rows.get("telegram_listener")
     listener_age = listener.get("age_seconds") if listener else None
@@ -591,6 +734,7 @@ def build_minute_runtime_snapshot(
         name
         for name in set(failed_sources_all + blocked_sources_all + partial_sources_all + stale_sources_all)
         if name in NON_CRITICAL_SOURCES
+        and not _is_benign_non_critical_source_issue(name, source_rows.get(name) or {})
     ]
 
     if cycle_is_running and cycle_started_age_seconds is not None:

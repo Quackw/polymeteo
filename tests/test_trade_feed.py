@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
+import project_trade_feed as trade_feed
 from project_trade_feed import _safe_float, _write_json_atomically, build_trade_feed_entry, top_trade_candidates
 
 
@@ -144,6 +146,29 @@ class TradeFeedTests(unittest.TestCase):
         self.assertEqual(payload["checked_at"], "2026-04-23T14:22:56+00:00")
         self.assertIsNone(payload["edge_pct"])
         self.assertIsNone(payload["nested"]["score"])
+
+    def test_export_trade_feed_writes_monitoring_from_repo_root(self):
+        captured = {}
+
+        def fake_monitoring(*, repo_root, preview_rows=None, trade_feed_payload=None):
+            captured["repo_root"] = repo_root
+            captured["preview_rows"] = list(preview_rows or [])
+            captured["city_count"] = (trade_feed_payload or {}).get("city_count")
+
+        with (
+            patch.object(trade_feed, "refresh_wu_history_confirm_cache"),
+            patch.object(trade_feed, "write_runtime_preview_gate_outputs", return_value={"rows_by_icao": {}}),
+            patch.object(trade_feed, "_write_json_atomically"),
+            patch.object(trade_feed, "write_runtime_settlement_alignment_outputs"),
+            patch.object(trade_feed, "write_runtime_temperature_safety_outputs"),
+            patch.object(trade_feed, "write_live_monitoring_outputs", side_effect=fake_monitoring),
+        ):
+            payload = trade_feed.export_trade_feed({}, {}, refresh_settlement=False)
+
+        self.assertEqual(payload["city_count"], 0)
+        self.assertEqual(captured["city_count"], 0)
+        self.assertEqual(captured["preview_rows"], [])
+        self.assertEqual(captured["repo_root"], Path(trade_feed.__file__).resolve().parents[1])
 
 
 if __name__ == "__main__":

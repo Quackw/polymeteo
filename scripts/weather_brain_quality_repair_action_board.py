@@ -8,6 +8,7 @@ limits. It only turns existing diagnostic boards into a prioritized repair list.
 from __future__ import annotations
 
 import csv
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -345,7 +346,7 @@ def apply_current_probability_source_drilldown_context(
         source_row = source_by_icao.get(icao)
         if not source_row or not source_drilldown_is_timing_wait(source_row):
             continue
-        if str(action.get("current_probability_row_state") or "") not in {"observe_blocked", "review_only"}:
+        if str(action.get("current_probability_row_state") or "") not in {"blocked_pre_flip", "observe_blocked", "review_only"}:
             continue
         if str(source_row.get("source_alert_scope") or "") != "watch_or_advisory_no_hard_source":
             continue
@@ -414,6 +415,69 @@ def apply_current_probability_source_drilldown_context(
         action["safety"] = (
             f"{action.get('safety')}; source review-ready downgrade; "
             "keep as operator-review/watch row only; Telegram/live/risk/trading unchanged"
+        )
+
+
+def apply_current_probability_timing_only_context(
+    actions: list[dict[str, Any]],
+    *,
+    strict_signal_payload: Mapping[str, Any],
+    paper_simulator_payload: Mapping[str, Any],
+    source_payload: Mapping[str, Any],
+) -> None:
+    strict_by_icao = first_row_by_icao(strict_signal_payload)
+    simulator_by_icao = first_row_by_icao(paper_simulator_payload)
+    source_by_icao = source_drilldown_context_by_icao(source_payload)
+    timing_labels = {"too_early_preheat", "watch_only"}
+
+    for action in actions:
+        if str(action.get("domain") or "") != "current_probability_context":
+            continue
+        if str(action.get("priority") or "") not in {"P0", "P1"}:
+            continue
+
+        icao = str(action.get("icao") or "").strip().upper()
+        row_state = str(action.get("current_probability_row_state") or "")
+        if row_state not in {"blocked_pre_flip", "observe_blocked", "review_only"}:
+            continue
+
+        source_row = source_by_icao.get(icao, {})
+        if source_row and not source_drilldown_is_timing_wait(source_row):
+            continue
+
+        timing_row = simulator_by_icao.get(icao) or strict_by_icao.get(icao)
+        if not timing_row:
+            continue
+
+        timing_label = str(timing_row.get("paper_timing_label") or "")
+        blocker_class = str(timing_row.get("diagnostic_blocker_class") or "")
+        if timing_label not in timing_labels and blocker_class != "timing":
+            continue
+
+        timing_blockers = list(timing_row.get("telegram_blockers") or timing_row.get("blockers") or [])
+        timing_blockers = [str(item) for item in timing_blockers if item]
+        if "not_in_entry_window" not in timing_blockers:
+            continue
+
+        if str(action.get("current_probability_market_verdict") or "") not in {"core_context_only", "core_probability_too_low"}:
+            continue
+
+        action["priority"] = "P2"
+        action["timing_only_probability_context"] = True
+        action["issue"] = f"{action.get('issue')};timing_only_probability_context"
+        set_action_text(
+            action,
+            "wait for a real entry window and active pre-flip core before treating this probability context as a current repair"
+        )
+        action["evidence"] = (
+            f"{action.get('evidence')}; timing_label={timing_label}; "
+            f"timing_blocker_class={blocker_class}; timing_blockers={','.join(timing_blockers[:6])}; "
+            f"source_resolution={source_row.get('resolution_class')}; "
+            f"source_current_lane_exposure={source_row.get('current_lane_exposure_state')}"
+        )
+        action["safety"] = (
+            f"{action.get('safety')}; timing-only probability-context downgrade; "
+            "no forecast/gate/TG/live/risk/trading change"
         )
 
 
@@ -534,6 +598,12 @@ def build_payload(
         tooling_readiness_payload=tooling_readiness_payload,
     )
     apply_current_probability_source_drilldown_context(actions, source_drilldown_payload)
+    apply_current_probability_timing_only_context(
+        actions,
+        strict_signal_payload=strict_signal_payload,
+        paper_simulator_payload=paper_simulator_payload,
+        source_payload=source_drilldown_payload,
+    )
     actions = dedupe_actions(actions)
     actions = normalize_action_aliases(actions)
     by_priority = Counter(str(row.get("priority")) for row in actions)

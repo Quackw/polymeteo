@@ -276,6 +276,9 @@ def build_payload(
         telegram_payload=telegram_payload,
         source_reliability_by_icao=source_reliability_by_icao,
     )
+    current_filter_rows = [
+        row for row in out_rows if str(row.get("effective_flow_blocker_class") or "") != "historical_local_date"
+    ]
     candidates = [row for row in out_rows if row.get("strict_paper_signal_candidate")]
     by_blocker = Counter(blocker for row in out_rows for blocker in row.get("blockers") or [])
     by_price_diagnostic_class = Counter(str(row.get("price_diagnostic_class") or "unknown") for row in out_rows)
@@ -300,6 +303,16 @@ def build_payload(
     )
     by_effective_flow_blocker_class = Counter(
         str(row.get("effective_flow_blocker_class") or "unknown") for row in out_rows
+    )
+    current_filter_diagnostic_class_counts = Counter(
+        str(row.get("diagnostic_blocker_class") or "unknown") for row in current_filter_rows
+    )
+    current_filter_repair_class_counts = Counter(
+        str(row.get("underlying_repair_class") or "unknown") for row in current_filter_rows
+        if str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
+    )
+    current_filter_effective_flow_blocker_class_counts = Counter(
+        str(row.get("effective_flow_blocker_class") or "unknown") for row in current_filter_rows
     )
     by_city_timing_status = Counter(str(row.get("city_timing_status") or "missing") for row in out_rows)
     by_paper_permission = Counter(str(row.get("paper_permission") or "unknown") for row in out_rows)
@@ -607,6 +620,13 @@ def build_payload(
         "strict_paper_signal_candidates": len(candidates),
         "candidate_icaos": candidate_icaos,
         "next_action": next_action,
+        "current_filter_diagnostic_class_counts": dict(current_filter_diagnostic_class_counts),
+        "current_filter_repair_class_counts": dict(current_filter_repair_class_counts),
+        "current_filter_effective_flow_blocker_class_counts": dict(
+            current_filter_effective_flow_blocker_class_counts
+        ),
+        "current_filter_rows": len(current_filter_rows),
+        "historical_local_date_rows": int(by_effective_flow_blocker_class.get("historical_local_date") or 0),
         "summary": {
             "rows": len(out_rows),
             "strict_paper_signal_candidates": len(candidates),

@@ -95,6 +95,31 @@ class RuntimeHealthTests(RuntimeHealthTestBase, unittest.TestCase):
         self.assertEqual(pm.WATCHDOG_SOURCE_LABELS["satellite"], "спутниковый слой")
         self.assertEqual(pm.WATCHDOG_SOURCE_LABELS["pws"], "частные станции (PWS)")
 
+    def test_parse_satellite_radiation_payload_treats_nan_metadata_only_as_no_coverage(self):
+        payload = pm._parse_satellite_radiation_payload(
+            '{"latitude": nan, "longitude": nan, "generationtime_ms": 0.01, '
+            '"utc_offset_seconds": -25200, "timezone": "America/Los_Angeles"}'
+        )
+
+        self.assertEqual(payload["status"], "missing")
+        self.assertEqual(payload["reason"], "no_hourly_coverage")
+
+    def test_parse_satellite_radiation_payload_keeps_real_json_damage_as_invalid(self):
+        payload = pm._parse_satellite_radiation_payload('{"latitude": ')
+
+        self.assertEqual(payload["status"], "invalid_payload")
+        self.assertIn("json_decode_error", payload["reason"])
+
+    def test_looks_like_satellite_no_hourly_coverage_reclassifies_invalid_metadata_preview(self):
+        self.assertTrue(
+            pm._looks_like_satellite_no_hourly_coverage(
+                {
+                    "status": "invalid_payload",
+                    "raw_preview": '{"latitude":nan,"longitude":nan,"timezone":"America/Los_Angeles"}',
+                }
+            )
+        )
+
     def test_telegram_offset_roundtrip(self):
         self.assertTrue(pm.save_telegram_offset(123456))
         self.assertEqual(pm.load_telegram_offset(), 123456)
@@ -388,4 +413,3 @@ class RuntimeHealthTests(RuntimeHealthTestBase, unittest.TestCase):
                 pm.HEALTHCHECK_FILE = orig_healthcheck
                 pm.PROCESS_PID_FILE = orig_pid_file
                 pm.os.kill = orig_kill
-

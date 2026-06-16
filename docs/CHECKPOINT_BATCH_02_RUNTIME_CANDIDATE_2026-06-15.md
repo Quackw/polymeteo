@@ -26,7 +26,10 @@ tests and green smoke coverage during the current checkpoint pass.
 
 Related tests:
 
-- `tests/test_weather_brain_go_no_go_control_board.py`
+- `tests/test_weather_brain_go_no_go_control_board_post_timing.py`
+- `tests/test_weather_brain_go_no_go_control_board_quality_repairs.py`
+- `tests/test_weather_brain_go_no_go_control_board_strict_flow.py`
+- `tests/test_weather_brain_go_no_go_control_board_watchlist.py`
 
 ### Paper simulator lane
 
@@ -40,7 +43,10 @@ Related tests:
 Related tests:
 
 - `tests/test_weather_brain_paper_trade_simulator.py`
-- `tests/test_weather_brain_paper_trade_simulator_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_bucket_context_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_focus_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_soft_lane_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_summary_diagnostics.py`
 - `tests/weather_brain_paper_trade_simulator_fixtures.py`
 
 ### Strict signal / timing lane
@@ -53,7 +59,10 @@ Related tests:
 
 - `tests/test_weather_brain_strict_timing_diagnostics.py`
 - `tests/test_weather_brain_strict_paper_signal_board.py`
-- `tests/test_weather_brain_strict_paper_signal_board_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_gate_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_source_review_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_timing_allowed_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_timing_masked_diagnostics.py`
 - `tests/test_weather_brain_strict_paper_signal_board_bucket_diagnostics.py`
 - `tests/test_weather_brain_strict_paper_signal_board_source_diagnostics.py`
 - `tests/weather_brain_strict_paper_signal_board_fixtures.py`
@@ -95,12 +104,14 @@ Related tests:
 
 Focused validation already observed during the current checkpoint pass:
 
-- `/Users/mac/miniforge3/bin/python3 -m pytest tests/test_weather_brain_strict_timing_diagnostics.py tests/test_weather_brain_go_no_go_control_board.py tests/test_weather_brain_paper_trade_simulator.py tests/test_weather_brain_paper_trade_simulator_diagnostics.py`
-  - result: `154 passed`
+- `/Users/mac/miniforge3/bin/python3 -m pytest tests/test_weather_brain_go_no_go_control_board_post_timing.py tests/test_weather_brain_go_no_go_control_board_quality_repairs.py tests/test_weather_brain_go_no_go_control_board_strict_flow.py tests/test_weather_brain_go_no_go_control_board_watchlist.py tests/test_weather_brain_paper_trade_simulator_bucket_context_diagnostics.py tests/test_weather_brain_paper_trade_simulator_focus_diagnostics.py tests/test_weather_brain_paper_trade_simulator_soft_lane_diagnostics.py tests/test_weather_brain_paper_trade_simulator_summary_diagnostics.py tests/test_weather_brain_strict_paper_signal_board_gate_diagnostics.py tests/test_weather_brain_strict_paper_signal_board_source_review_diagnostics.py tests/test_weather_brain_strict_paper_signal_board_timing_allowed_diagnostics.py tests/test_weather_brain_strict_paper_signal_board_timing_masked_diagnostics.py tests/test_weather_brain_supported_closeout_diagnostic_board.py`
+  - result: `152 passed`
+- `/Users/mac/miniforge3/bin/python3 -m pytest tests/test_weather_brain_strict_paper_telegram_watcher.py`
+  - result: `4 passed`
 - `bash scripts/money_weather_brain_smoke.sh`
-  - result: `180 passed`
+  - result: `230 passed`
 - `bash scripts/runner_safety_smoke.sh`
-  - result: `36 passed`
+  - result: `38 passed`
 
 Additional current evidence:
 
@@ -170,19 +181,29 @@ The exact runtime-side Batch 02 file set is:
 
 Matching test-side file set:
 
-- `tests/test_weather_brain_go_no_go_control_board.py`
+- `tests/test_weather_brain_go_no_go_control_board_post_timing.py`
+- `tests/test_weather_brain_go_no_go_control_board_quality_repairs.py`
+- `tests/test_weather_brain_go_no_go_control_board_strict_flow.py`
+- `tests/test_weather_brain_go_no_go_control_board_watchlist.py`
 - `tests/test_weather_brain_paper_trade_simulator.py`
-- `tests/test_weather_brain_paper_trade_simulator_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_bucket_context_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_focus_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_soft_lane_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_summary_diagnostics.py`
 - `tests/weather_brain_paper_trade_simulator_fixtures.py`
 - `tests/test_weather_brain_pre_flip_alert_board.py`
 - `tests/test_weather_brain_soft_support_control_board.py`
 - `tests/test_weather_brain_source_reliability_drilldown_board.py`
 - `tests/test_weather_brain_strict_paper_signal_board.py`
 - `tests/test_weather_brain_strict_paper_signal_board_bucket_diagnostics.py`
-- `tests/test_weather_brain_strict_paper_signal_board_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_gate_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_source_review_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_timing_allowed_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_timing_masked_diagnostics.py`
 - `tests/test_weather_brain_strict_paper_signal_board_source_diagnostics.py`
 - `tests/test_weather_brain_strict_timing_diagnostics.py`
 - `tests/test_weather_brain_telegram_blocker_board.py`
+- `tests/test_weather_brain_strict_paper_telegram_watcher.py`
 - `tests/weather_brain_strict_paper_signal_board_fixtures.py`
 
 ## Packaging rule

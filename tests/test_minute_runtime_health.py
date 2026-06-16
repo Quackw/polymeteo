@@ -526,6 +526,60 @@ class MinuteRuntimeHealthTests(unittest.TestCase):
         self.assertNotIn("ltac_published_surface", snapshot["issues"]["publish_blocked_sources"])
         self.assertIn("ltac_published_surface", snapshot["issues"]["non_critical_source_issues"])
 
+    def test_satellite_no_hourly_coverage_stays_out_of_non_critical_issue_noise(self):
+        bot_state = {
+            "runtime_sources": {
+                "satellite": {
+                    "status": "partial",
+                    "last_attempt_at": "2026-04-17T09:10:00+00:00",
+                    "last_success_at": "2026-04-17T09:10:00+00:00",
+                    "last_error": None,
+                    "last_detail": "loaded=34 retained=0 failed=13 invalid_payloads=0 no_hourly_coverage=13",
+                    "successful_cities": ["LLBG"],
+                    "failed_cities": ["KLAX"],
+                    "stale_after_sec": 1800,
+                },
+            },
+            "runtime_cycle": {
+                "cycle_name": "station_poll",
+                "started_at": "2026-04-17T09:10:00+00:00",
+                "finished_at": "2026-04-17T09:10:18+00:00",
+                "duration_sec": 18.0,
+                "status": "fresh",
+                "updated_cities": ["LTAC", "LFPG"],
+                "partial_cities": [],
+                "failed_cities": [],
+            },
+            "last_successful_cycle_at": "2026-04-17T09:10:18+00:00",
+        }
+        network_health = {"status": "ok", "degraded_lines": []}
+        state = self._state()
+
+        with patch.object(
+            mr,
+            "read_ltac_model_snapshot",
+            return_value={
+                "status": "success",
+                "publish_status": "published",
+                "prediction_timestamp": "2026-04-17T09:10:00+00:00",
+                "fallback_used": False,
+                "source_kind": "canonical_published_surface",
+            },
+        ), patch.object(mr, "_now_ts", return_value=1_776_417_040.0), patch.object(
+            mr,
+            "_now_iso",
+            return_value="2026-04-17T09:10:40+00:00",
+        ):
+            snapshot = mr.build_minute_runtime_snapshot(
+                stations=self._stations(),
+                state=state,
+                bot_state=bot_state,
+                network_health=network_health,
+                poll_interval=60,
+            )
+
+        self.assertEqual(snapshot["issues"]["non_critical_source_issues"], [])
+
     def test_runtime_turns_healthy_after_first_successful_cycle(self):
         startup_ts = datetime(2026, 4, 17, 9, 9, 20, tzinfo=timezone.utc).timestamp()
         now_ts = datetime(2026, 4, 17, 9, 10, 20, tzinfo=timezone.utc).timestamp()
@@ -615,6 +669,101 @@ class MinuteRuntimeHealthTests(unittest.TestCase):
         self.assertFalse(snapshot["issues"]["cycle_missing"])
         self.assertFalse(snapshot["issues"]["startup_warming_up"])
         self.assertEqual(snapshot["cycle"]["cycle_status"], "fresh")
+
+    def test_running_startup_cycle_clears_warmup_after_real_progress_and_fresh_core_sources(self):
+        stations = {f"T{i:02d}": {"name": f"Test {i:02d}"} for i in range(47)}
+        state = self._fresh_state_for(stations)
+        bot_state = {
+            "startup_ts": datetime(2026, 4, 17, 9, 8, 0, tzinfo=timezone.utc).timestamp(),
+            "runtime_sources": {
+                "telegram_listener": {
+                    "status": "fresh",
+                    "last_attempt_at": "2026-04-17T09:10:00+00:00",
+                    "last_success_at": "2026-04-17T09:10:00+00:00",
+                    "last_error": None,
+                    "last_detail": "updates=0",
+                    "consecutive_failures": 0,
+                    "stale_after_sec": 90,
+                    "successful_cities": [],
+                    "failed_cities": [],
+                },
+                "metar_pipeline": {
+                    "status": "fresh",
+                    "last_attempt_at": "2026-04-17T09:10:00+00:00",
+                    "last_success_at": "2026-04-17T09:10:00+00:00",
+                    "last_error": None,
+                    "last_detail": "T06:metar_noaa_primary",
+                    "consecutive_failures": 0,
+                    "stale_after_sec": 300,
+                    "successful_cities": [f"T{i:02d}" for i in range(7)],
+                    "failed_cities": [],
+                },
+                "models": {
+                    "status": "fresh",
+                    "last_attempt_at": "2026-04-17T09:09:50+00:00",
+                    "last_success_at": "2026-04-17T09:09:55+00:00",
+                    "last_error": None,
+                    "last_detail": "loaded=47",
+                    "consecutive_failures": 0,
+                    "stale_after_sec": 3600,
+                    "successful_cities": [f"T{i:02d}" for i in range(12)],
+                    "failed_cities": [],
+                },
+                "forecast": {
+                    "status": "fresh",
+                    "last_attempt_at": "2026-04-17T09:09:55+00:00",
+                    "last_success_at": "2026-04-17T09:09:58+00:00",
+                    "last_error": None,
+                    "last_detail": "loaded=47",
+                    "consecutive_failures": 0,
+                    "stale_after_sec": 7200,
+                    "successful_cities": [f"T{i:02d}" for i in range(12)],
+                    "failed_cities": [],
+                },
+            },
+            "runtime_cycle": {
+                "cycle_name": "station_poll",
+                "started_at": "2026-04-17T09:10:00+00:00",
+                "finished_at": None,
+                "duration_sec": None,
+                "status": "running",
+                "updated_cities": [f"T{i:02d}" for i in range(7)],
+                "partial_cities": [],
+                "failed_cities": [],
+            },
+            "last_successful_cycle_at": None,
+        }
+
+        with patch.object(
+            mr,
+            "read_ltac_model_snapshot",
+            return_value={
+                "status": "success",
+                "publish_status": "published",
+                "prediction_timestamp": "2026-04-17T09:10:00+00:00",
+                "fallback_used": False,
+                "source_kind": "canonical_published_surface",
+            },
+        ), patch.object(
+            mr,
+            "_now_ts",
+            return_value=datetime(2026, 4, 17, 9, 10, 20, tzinfo=timezone.utc).timestamp(),
+        ), patch.object(
+            mr,
+            "_now_iso",
+            return_value="2026-04-17T09:10:20+00:00",
+        ):
+            snapshot = mr.build_minute_runtime_snapshot(
+                stations=stations,
+                state=state,
+                bot_state=bot_state,
+                network_health={"status": "ok", "degraded_lines": []},
+                poll_interval=60,
+            )
+
+        self.assertEqual(snapshot["overall_status"], "healthy")
+        self.assertEqual(snapshot["cycle"]["cycle_status"], "running")
+        self.assertFalse(snapshot["issues"]["startup_warming_up"])
 
 if __name__ == "__main__":
     unittest.main()

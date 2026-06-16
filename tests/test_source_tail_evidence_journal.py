@@ -160,6 +160,143 @@ def test_source_tail_evidence_journal_exposes_focus_target_groups(tmp_path: Path
     assert followup_targets["SBGR"]["present_in_repair_board"] is True
     assert followup_targets["VILK"]["status"] == "repair_ready_to_clear_to_watch"
     assert followup_targets["VILK"]["clean_samples"] == "6/6"
+    assert {row["icao"] for row in payload["rows"]} == {"SBGR", "KBKF", "VILK"}
+    assert payload["summary"]["source_tail_rows"] == 3
+    assert payload["summary"]["tracked_followup_rows"] == 3
+
+
+def test_source_tail_evidence_journal_counts_active_followup_tail_in_remaining_summary(
+    tmp_path: Path, monkeypatch
+) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    tail = tmp_path / "tail.json"
+    source = tmp_path / "source.json"
+    plan = tmp_path / "plan.json"
+
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "VILK",
+                    "city": "Lucknow",
+                    "repair_status": "collecting_clean_samples",
+                    "repair_lane": "advisory_conflict_validation",
+                    "sample_ok": True,
+                    "sample_blockers": [],
+                    "consecutive_pass": 2,
+                    "required_clean_samples": 6,
+                }
+            ]
+        },
+    )
+    write_json(worklist, {"rows": []})
+    write_json(tail, {"rows": []})
+    write_json(source, {"rows": []})
+    write_json(plan, {"rows": []})
+
+    monkeypatch.setattr(stej, "PROGRESS_JSON", progress)
+    monkeypatch.setattr(stej, "WORKLIST_JSON", worklist)
+    monkeypatch.setattr(stej, "TAIL_JSON", tail)
+    monkeypatch.setattr(stej, "SOURCE_BOARD_JSON", source)
+    monkeypatch.setattr(stej, "QUALITY_PLAN_JSON", plan)
+
+    payload = stej.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+
+    assert payload["summary"]["source_tail_rows"] == 1
+    assert payload["summary"]["tracked_followup_rows"] == 1
+    assert payload["summary"]["remaining_source_tails"] == ["VILK"]
+    assert {row["icao"] for row in payload["rows"]} == {"VILK"}
+
+
+def test_source_tail_evidence_journal_counts_active_non_static_runtime_tail_in_remaining_summary(
+    tmp_path: Path, monkeypatch
+) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    tail = tmp_path / "tail.json"
+    source = tmp_path / "source.json"
+    plan = tmp_path / "plan.json"
+
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "HKO",
+                    "city": "Hong Kong",
+                    "repair_status": "still_blocked",
+                    "repair_lane": "source_c_evidence_upgrade",
+                    "sample_blockers": ["runtime_not_fresh_enough"],
+                    "consecutive_pass": 0,
+                    "required_clean_samples": 8,
+                    "runtime_source_grade": "C",
+                }
+            ]
+        },
+    )
+    write_json(worklist, {"rows": []})
+    write_json(tail, {"rows": []})
+    write_json(source, {"rows": []})
+    write_json(plan, {"rows": []})
+
+    monkeypatch.setattr(stej, "PROGRESS_JSON", progress)
+    monkeypatch.setattr(stej, "WORKLIST_JSON", worklist)
+    monkeypatch.setattr(stej, "TAIL_JSON", tail)
+    monkeypatch.setattr(stej, "SOURCE_BOARD_JSON", source)
+    monkeypatch.setattr(stej, "QUALITY_PLAN_JSON", plan)
+
+    payload = stej.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+
+    assert payload["summary"]["source_tail_rows"] == 1
+    assert payload["summary"]["tracked_followup_rows"] == 0
+    assert payload["summary"]["remaining_source_tails"] == ["HKO"]
+    assert {row["icao"] for row in payload["rows"]} == {"HKO"}
+
+
+def test_source_tail_evidence_journal_marks_unknown_followup_as_watch_backlog_only(
+    tmp_path: Path, monkeypatch
+) -> None:
+    progress = tmp_path / "progress.json"
+    worklist = tmp_path / "worklist.json"
+    tail = tmp_path / "tail.json"
+    source = tmp_path / "source.json"
+    plan = tmp_path / "plan.json"
+
+    write_json(progress, {"rows": []})
+    write_json(worklist, {"rows": []})
+    write_json(tail, {"rows": []})
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "KMIA",
+                    "city": "Miami",
+                    "repair_status": "unknown",
+                    "repair_lane": "advisory_conflict_validation",
+                    "required_clean_samples": 3,
+                    "consecutive_pass": 0,
+                    "sample_blockers": [],
+                }
+            ]
+        },
+    )
+    write_json(plan, {"rows": []})
+
+    monkeypatch.setattr(stej, "PROGRESS_JSON", progress)
+    monkeypatch.setattr(stej, "WORKLIST_JSON", worklist)
+    monkeypatch.setattr(stej, "TAIL_JSON", tail)
+    monkeypatch.setattr(stej, "SOURCE_BOARD_JSON", source)
+    monkeypatch.setattr(stej, "QUALITY_PLAN_JSON", plan)
+
+    payload = stej.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+    followup_targets = {row["icao"]: row for row in payload["summary"]["followup_targets"]}
+
+    assert followup_targets["KMIA"]["present_in_repair_board"] is False
+    assert followup_targets["KMIA"]["status"] == "watch_only_followup"
+    assert "watch backlog only" in followup_targets["KMIA"]["reason"]
 
 
 def test_source_tail_evidence_journal_prefers_fresh_progress_blockers(tmp_path: Path, monkeypatch) -> None:

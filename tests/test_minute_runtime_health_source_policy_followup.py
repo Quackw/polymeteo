@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 import bot_minute_runtime as mr
@@ -254,6 +255,93 @@ class MinuteRuntimeHealthSourcePolicyFollowupTests(MinuteRuntimeHealthSourcePoli
 
         self.assertEqual(snapshot["sources"]["odds"]["status"], "fresh")
         self.assertEqual(snapshot["sources"]["odds"]["mode_detail"], "derived_from_trade_feed")
+        self.assertNotIn("odds", snapshot["issues"]["non_critical_source_issues"])
+
+    def test_build_snapshot_uses_runtime_trade_feed_when_city_state_lags(self):
+        bot_state = {
+            "runtime_sources": {
+                "odds": {
+                    "status": "stale",
+                    "last_attempt_at": "2026-04-17T09:10:00+00:00",
+                    "last_success_at": "2026-04-17T09:10:00+00:00",
+                    "last_error": None,
+                    "last_detail": "updated=13",
+                    "consecutive_failures": 0,
+                    "stale_after_sec": 1800,
+                    "successful_cities": [],
+                    "failed_cities": [],
+                    "current_mode": "live_quotes",
+                },
+            },
+            "runtime_cycle": {
+                "cycle_name": "station_poll",
+                "started_at": "2026-04-17T09:49:00+00:00",
+                "finished_at": "2026-04-17T09:49:18+00:00",
+                "duration_sec": 18.0,
+                "status": "success",
+                "updated_cities": ["LTAC", "LFPG"],
+                "partial_cities": [],
+                "failed_cities": [],
+            },
+            "last_successful_cycle_at": "2026-04-17T09:49:18+00:00",
+        }
+        state = self._fresh_state_for(self._stations(), last_success_at="2026-04-17T09:49:00+00:00")
+        trade_feed_path = Path(self.id()).with_suffix(".json")
+        trade_feed_path.write_text(
+            """{
+  "cities": [
+    {
+      "icao": "LTAC",
+      "odds_status": "live_quotes",
+      "odds_last_checked_at": "2026-04-17T09:49:35+00:00",
+      "odds_updated_at": "2026-04-17T09:49:35+00:00"
+    },
+    {
+      "icao": "LFPG",
+      "odds_status": "live_quotes",
+      "odds_last_checked_at": "2026-04-17T09:49:40+00:00",
+      "odds_updated_at": "2026-04-17T09:49:40+00:00"
+    }
+  ]
+}""",
+            encoding="utf-8",
+        )
+        self.addCleanup(lambda: trade_feed_path.unlink(missing_ok=True))
+
+        with patch.object(
+            mr,
+            "TRADE_FEED_RUNTIME_FILE",
+            trade_feed_path,
+        ), patch.object(
+            mr,
+            "read_ltac_model_snapshot",
+            return_value={
+                "status": "success",
+                "publish_status": "published",
+                "prediction_timestamp": "2026-04-17T09:10:00+00:00",
+                "fallback_used": False,
+                "source_kind": "canonical_published_surface",
+            },
+        ), patch.object(
+            mr,
+            "_now_ts",
+            return_value=datetime(2026, 4, 17, 9, 50, 20, tzinfo=timezone.utc).timestamp(),
+        ), patch.object(
+            mr,
+            "_now_iso",
+            return_value="2026-04-17T09:50:20+00:00",
+        ):
+            snapshot = mr.build_minute_runtime_snapshot(
+                stations=self._stations(),
+                state=state,
+                bot_state=bot_state,
+                network_health={"status": "ok", "degraded_lines": []},
+                poll_interval=60,
+            )
+
+        self.assertEqual(snapshot["sources"]["odds"]["status"], "fresh")
+        self.assertEqual(snapshot["sources"]["odds"]["mode_detail"], "derived_from_trade_feed")
+        self.assertEqual(snapshot["sources"]["odds"]["last_success_at"], "2026-04-17T09:49:40+00:00")
         self.assertNotIn("odds", snapshot["issues"]["non_critical_source_issues"])
 
     def test_critical_source_failure_stays_error(self):

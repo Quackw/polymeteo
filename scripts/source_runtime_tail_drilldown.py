@@ -160,6 +160,12 @@ def build_payload(
     city_map = by_icao(read_json(city_board_json))
     icaos = sorted(set(worklist_map) | set(progress_map) | set(clearance_map))
     out_rows: list[dict[str, Any]] = []
+    active_statuses = {
+        "still_blocked",
+        "collecting_clean_samples",
+        "repair_ready_to_clear_to_watch",
+        "evidence_ready_for_review",
+    }
     for icao in icaos:
         source = source_map.get(icao)
         worklist = worklist_map.get(icao)
@@ -168,6 +174,9 @@ def build_payload(
         city = city_map.get(icao)
         cause, explanation = root_cause(source, worklist, progress)
         verdict = str((clearance or {}).get("clearance_verdict") or "")
+        repair_status = str((progress or {}).get("repair_status") or "")
+        if cause == "monitor" and verdict in {"", "clear_to_watch"} and repair_status not in active_statuses:
+            continue
         out_rows.append(
             {
                 "icao": icao,
@@ -176,11 +185,13 @@ def build_payload(
                 "root_cause": cause,
                 "explanation": explanation,
                 "clearance_verdict": verdict,
-                "repair_status": (progress or {}).get("repair_status"),
+                "repair_status": repair_status or None,
                 "consecutive_pass": (progress or {}).get("consecutive_pass"),
                 "required_clean_samples": (progress or {}).get("required_clean_samples"),
                 "remaining_clean_samples": progress_gap(progress),
                 "runtime_source_grade": (worklist or source or {}).get("runtime_source_grade") or (source or {}).get("source_grade"),
+                "sample_runtime_grade": (progress or {}).get("sample_runtime_grade"),
+                "runtime_grade_policy_note": (progress or {}).get("runtime_grade_policy_note"),
                 "fastest_obs_age_min": (worklist or source or {}).get("fastest_obs_age_min"),
                 "city_qc_age_min": (worklist or source or {}).get("city_qc_age_min"),
                 "source_flags": (source or {}).get("source_flags"),
@@ -237,7 +248,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Source-C evidence: `{s.get('source_c_evidence_icaos')}`",
         "",
         "| ICAO | City | Cause | Verdict | Samples left | Runtime | Obs age | QC age | Next action |",
-        "|---:|---|---|---|---:|---:|---:|---:|---|",
+        "|---:|---|---|---|---:|---|---:|---:|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
@@ -249,7 +260,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
                 cause=row.get("root_cause"),
                 verdict=row.get("clearance_verdict"),
                 left=row.get("remaining_clean_samples"),
-                grade=row.get("runtime_source_grade"),
+                grade=(
+                    f"{row.get('sample_runtime_grade')}"
+                    if row.get("sample_runtime_grade") == row.get("runtime_source_grade") or not row.get("runtime_source_grade")
+                    else f"{row.get('sample_runtime_grade')} (raw {row.get('runtime_source_grade')})"
+                ),
                 obs=row.get("fastest_obs_age_min"),
                 qc=row.get("city_qc_age_min"),
                 action=row.get("next_action"),
@@ -270,6 +285,8 @@ def write_csv(payload: Mapping[str, Any], path: Path) -> None:
         "required_clean_samples",
         "remaining_clean_samples",
         "runtime_source_grade",
+        "sample_runtime_grade",
+        "runtime_grade_policy_note",
         "fastest_obs_age_min",
         "city_qc_age_min",
         "source_flags",

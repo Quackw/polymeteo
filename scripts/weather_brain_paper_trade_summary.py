@@ -150,6 +150,8 @@ def _source_context_replay_focus_class(row: Mapping[str, Any]) -> str | None:
     resolution_class = _source_runtime_resolution_class(row)
     if flow_block_type == "source_context_replay" and resolution_class == "source_preference_review_ready":
         return "source_preference_review_ready_current"
+    if flow_block_type == "source_context_replay" and resolution_class == "observed_support_refresh_required":
+        return "observed_support_refresh_current"
     if flow_block_type in {"", "source_context_replay"}:
         return "source_context_replay"
     return None
@@ -207,6 +209,28 @@ def _current_core_market_quality_repair_class(row: Mapping[str, Any]) -> str | N
 
 
 def _post_window_repair_class(row: Mapping[str, Any]) -> str | None:
+    if str(row.get("post_timing_primary_blocker_class") or "").strip() == "source_policy_shadow_wait_after_window":
+        return None
+    if (
+        str(row.get("source_runtime_flow_block_type") or "").strip() == "source_context_replay"
+        and str(row.get("source_runtime_resolution_class") or "").strip() == "source_preference_review_ready"
+        and str(row.get("source_runtime_alert_scope") or "").strip() == "watch_or_advisory_no_hard_source"
+        and str(row.get("source_runtime_replay_priority") or "").strip() == "watch"
+        and str(row.get("current_lane_exposure_state") or "").strip()
+        in {"no_current_lane_exposure", "strict_blocked_by_timing", "strict_blocked_by_gate_or_policy"}
+        and str(row.get("paper_timing_label") or "").strip() == "watch_only"
+    ):
+        return None
+    if (
+        str(row.get("source_runtime_flow_block_type") or "").strip() == "timing_or_truth_wait"
+        and str(row.get("source_runtime_resolution_class") or "").strip() == "timing_wait"
+        and str(row.get("source_runtime_alert_scope") or "").strip() == "watch_or_advisory_no_hard_source"
+        and str(row.get("source_runtime_replay_priority") or "").strip() == "watch"
+        and str(row.get("current_lane_exposure_state") or "").strip()
+        in {"no_current_lane_exposure", "strict_blocked_by_timing", "strict_blocked_by_gate_or_policy"}
+        and str(row.get("paper_timing_label") or "").strip() == "watch_only"
+    ):
+        return None
     if _is_non_actionable_repair_focus_decision(row):
         return None
     if _is_non_actionable_preflip_not_selected_focus(row):
@@ -323,6 +347,49 @@ def _source_shadowed_quality_focus_details(rows: list[Mapping[str, Any]]) -> lis
                 "diagnostic_blocker_reason_group": str(row.get("diagnostic_blocker_reason_group") or "unknown"),
                 "paper_timing_label": str(row.get("paper_timing_label") or "unknown"),
                 "source_shadowed_quality_repair_class": _source_shadowed_quality_repair_class(row) or "unknown",
+            }
+        )
+    return details
+
+
+def _explicit_post_window_focus_rows(rows: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [
+        row
+        for row in rows
+        if row.get("post_timing_repair_candidate") is True
+        and str(row.get("post_timing_primary_blocker_class") or "").strip()
+        not in {
+            "",
+            "pure_timing_wait",
+            "timing_after_fact_or_late_context",
+            "source_policy_shadow_wait_after_window",
+        }
+    ]
+
+
+def _explicit_post_window_focus_details(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    details: list[dict[str, Any]] = []
+    for row in sorted(
+        rows,
+        key=lambda item: (
+            str(item.get("icao") or "").strip().upper(),
+            str(item.get("local_date") or ""),
+            str(item.get("paper_timing_label") or ""),
+            str(item.get("diagnostic_blocker_reason_group") or ""),
+        ),
+    ):
+        details.append(
+            {
+                "icao": str(row.get("icao") or "").strip().upper(),
+                "local_date": row.get("local_date"),
+                "diagnostic_blocker_class": str(row.get("diagnostic_blocker_class") or "unknown"),
+                "diagnostic_blocker_reason_group": str(
+                    row.get("diagnostic_blocker_reason_group") or "unknown"
+                ),
+                "paper_timing_label": str(row.get("paper_timing_label") or "unknown"),
+                "post_window_repair_class": str(
+                    row.get("post_timing_primary_blocker_class") or "unknown"
+                ),
             }
         )
     return details
@@ -553,6 +620,34 @@ def summarize(
         str(row.get("paper_timing_label") or "unknown")
         for row in money_lane_source_shadowed_quality_focus_rows
     )
+    if not money_lane_post_window_repair_focus_rows:
+        explicit_post_window_rows = _explicit_post_window_focus_rows(
+            money_lane_actionable_blocked_rows
+        )
+        if explicit_post_window_rows:
+            money_lane_post_window_repair_focus_rows = explicit_post_window_rows
+            money_lane_post_window_repair_focus_details = _explicit_post_window_focus_details(
+                explicit_post_window_rows
+            )
+            money_lane_post_window_repair_focus_icaos = sorted(
+                {
+                    str(row.get("icao") or "").strip().upper()
+                    for row in explicit_post_window_rows
+                    if str(row.get("icao") or "").strip()
+                }
+            )
+            by_money_lane_post_window_repair_focus_class = Counter(
+                str(row.get("post_timing_primary_blocker_class") or "unknown")
+                for row in explicit_post_window_rows
+            )
+            by_money_lane_post_window_repair_focus_reason_group = Counter(
+                str(row.get("diagnostic_blocker_reason_group") or "unknown")
+                for row in explicit_post_window_rows
+            )
+            by_money_lane_post_window_repair_focus_timing = Counter(
+                str(row.get("paper_timing_label") or "unknown")
+                for row in explicit_post_window_rows
+            )
     lineage = lineage_summary(rows_to_score, run_today=datetime.now(timezone.utc).date())
     if money_lane and not money_lane_rows and rows_to_score:
         money_lane_zero_reason = "no_money_lane_strategy_rows_in_alignment_output"

@@ -52,6 +52,14 @@ def test_strict_paper_watcher_sends_operator_watch_with_city_and_no_orders(tmp_p
 
     assert payload["summary"]["alert_candidates"] == 1
     assert payload["summary"]["alerts_sent"] == 1
+    assert payload["generated_at"] == payload["generated_at_utc"]
+    assert payload["selected"] == payload["summary"]["alerts_selected"] == 1
+    assert payload["sent"] == payload["summary"]["alerts_sent"] == 1
+    assert payload["failed"] == payload["summary"]["alerts_failed"] == 0
+    assert payload["notified_signatures"] == payload["summary"]["notified_signatures"] == 1
+    assert payload["route_mode"] == payload["summary"]["telegram_route"]
+    assert payload["outbound_enabled"] is True
+    assert payload["summary"]["telegram_outbound_enabled"] is True
     assert "Strict paper watch signal" in calls[0]
     assert "Город: <b>Wellington 🇳🇿</b>" in calls[0]
     assert "ICAO: <code>NZWN</code>" in calls[0]

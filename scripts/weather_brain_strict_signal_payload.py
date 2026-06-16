@@ -234,6 +234,9 @@ def candidate_row(
     current_source_trust = current_decision.get("source_trust") if isinstance(current_decision, Mapping) else None
     decision_snapshot_mismatch = bool(current_brain_verdict and current_brain_verdict != row.get("brain_verdict"))
     backlog = strict_review_backlog_detail(row, blockers)
+    city_timing_status = city_timing.get("timing_status") if isinstance(city_timing, Mapping) else None
+    city_timing_recommended_action = city_timing.get("recommended_action") if isinstance(city_timing, Mapping) else None
+    city_timing_tg_allowed = city_timing.get("tg_timing_allowed") if isinstance(city_timing, Mapping) else None
     candidate_payload = {
         "strict_paper_signal_candidate": candidate,
         "telegram_policy": "operator_watch_only",
@@ -313,16 +316,28 @@ def candidate_row(
         "base_paper_permission": row.get("base_paper_permission"),
         "paper_soft_reason": row.get("paper_soft_reason"),
         "paper_timing_label": row.get("paper_timing_label"),
-        "city_timing_status": city_timing.get("timing_status") if isinstance(city_timing, Mapping) else None,
+        "city_timing_status": city_timing_status,
         "city_timing_local_date": (
             str(city_timing.get("local_time") or "").split("T", 1)[0]
             if isinstance(city_timing, Mapping) and city_timing.get("local_time")
             else None
         ),
-        "city_timing_recommended_action": (
-            city_timing.get("recommended_action") if isinstance(city_timing, Mapping) else None
+        "city_timing_recommended_action": city_timing_recommended_action,
+        "city_timing_tg_allowed": city_timing_tg_allowed,
+        "city_timing_paper_watch_allowed": (
+            city_timing.get("paper_watch_allowed") if isinstance(city_timing, Mapping) else None
         ),
-        "city_timing_tg_allowed": city_timing.get("tg_timing_allowed") if isinstance(city_timing, Mapping) else None,
+        "timing_allowed_now": city_timing_tg_allowed,
+        "entry_window_open_now": city_timing_status == "entry_window",
+        "post_close_block": city_timing_status == "post_close_block",
+        "preheat_wait": city_timing_status == "preheat_wait",
+        "local_hour": city_timing.get("local_hour") if isinstance(city_timing, Mapping) else None,
+        "minutes_until_entry_open": (
+            city_timing.get("minutes_until_entry_open") if isinstance(city_timing, Mapping) else None
+        ),
+        "minutes_until_entry_close": (
+            city_timing.get("minutes_until_entry_close") if isinstance(city_timing, Mapping) else None
+        ),
         "local_hour_at_signal": hour,
         "max_tg_watch_local_hour": max_tg_watch_local_hour,
         "diagnostic_blocker_class": row.get("diagnostic_blocker_class"),

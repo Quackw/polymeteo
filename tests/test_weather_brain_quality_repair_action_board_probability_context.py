@@ -352,3 +352,170 @@ def test_quality_repair_board_uses_strict_signal_rows_for_probability_context(tm
     assert "market_verdict=after_fact_price" in action["evidence"]
     assert action["recommended_action"].startswith("keep TG/live suppressed")
     assert payload["summary"]["current_probability_context_icaos"] == ["SBGR"]
+
+
+def test_quality_repair_board_downgrades_timing_only_probability_context(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        probability_repair_rows=[
+            {
+                "segment": "probability_bin",
+                "segment_value": "20-29",
+                "repair_action": "medium_overconfidence_repair",
+                "n": 5942,
+                "expected_hit_rate": 0.232595,
+                "observed_hit_rate": 0.080613,
+                "calibration_gap": -0.151982,
+                "shadow_probability_cap": 55,
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "RJTT",
+                "row_state": "blocked_pre_flip",
+                "candidate_core_probability": 0.244281,
+                "candidate_market_yes_price": 0.415,
+                "candidate_probability_method": "herbie_probability_surface",
+                "candidate_market_verdict": "core_probability_too_low",
+                "weather_trust_verdict": "weather_context_watch",
+                "blockers": [
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+        strict_signal_rows=[
+            {
+                "icao": "RJTT",
+                "paper_timing_label": "too_early_preheat",
+                "diagnostic_blocker_class": "timing",
+                "telegram_blockers": [
+                    "not_in_entry_window",
+                    "strategy_core_not_ready",
+                    "core_market_not_confirming_strategy",
+                    "core_probability_too_low",
+                ],
+            }
+        ],
+        bucket_probability_rows=[
+            {
+                "icao": "RJTT",
+                "probability_method": "herbie_probability_surface",
+                "herbie_surface_status": "matched_current_local_date",
+                "herbie_surface_local_date": "2026-06-16",
+                "core_confidence": "core_confidence_low",
+                "core_confidence_score": 34,
+                "surface_width": 5,
+                "surface_entropy": 0.803119,
+            }
+        ],
+        core_error_rows=[
+            {"icao": "RJTT", "error_type": "forward_core_false_positive"},
+            {"icao": "RJTT", "error_type": "low_core_confidence"},
+            {"icao": "RJTT", "error_type": "market_seen_but_core_probability_too_low"},
+        ],
+        tooling_readiness_summary={"verdict": "usable_with_gaps", "critical_missing": []},
+    )
+
+    action = next(
+        row for row in payload["rows"] if row["domain"] == "current_probability_context" and row["icao"] == "RJTT"
+    )
+    assert action["priority"] == "P2"
+    assert action["timing_only_probability_context"] is True
+    assert "timing_only_probability_context" in action["issue"]
+    assert action["recommended_action"].startswith("wait for a real entry window")
+    assert "timing_label=too_early_preheat" in action["evidence"]
+
+
+def test_quality_repair_board_downgrades_blocked_preflip_probability_context_with_timing_wait_source(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        probability_repair_rows=[
+            {
+                "segment": "probability_bin",
+                "segment_value": "20-29",
+                "repair_action": "medium_overconfidence_repair",
+                "n": 5942,
+                "expected_hit_rate": 0.232595,
+                "observed_hit_rate": 0.080613,
+                "calibration_gap": -0.151982,
+                "shadow_probability_cap": 55,
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "RPLL",
+                "row_state": "blocked_pre_flip",
+                "candidate_core_probability": 0.231162,
+                "candidate_market_yes_price": 0.465,
+                "candidate_probability_method": "herbie_probability_surface",
+                "candidate_market_verdict": "core_probability_too_low",
+                "weather_trust_verdict": "weather_context_watch",
+                "blockers": [
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+        source_drilldown_rows=[
+            {
+                "icao": "RPLL",
+                "source_name": "metar",
+                "operational_status": "conditional",
+                "telegram_candidate_risk": "high",
+                "root_cause": "timing_context",
+                "source_hard_repair_required": False,
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "current_lane_exposure_state": "strict_blocked_by_timing",
+                "current_flow_interpretation": "source context must be replayed or restored before strict/TG promotion",
+                "next_evidence_gate": "rerun_inside_local_entry_window_with_fresh_observed_support",
+                "resolution_class": "observed_source_split_replay_required",
+            }
+        ],
+        paper_simulator_rows=[
+            {
+                "icao": "RPLL",
+                "paper_timing_label": "too_early_preheat",
+                "diagnostic_blocker_class": "timing",
+                "telegram_blockers": [
+                    "not_active_pre_flip_shape",
+                    "signal_state_not_active",
+                    "not_in_entry_window",
+                    "strategy_core_not_ready",
+                    "core_market_not_confirming_strategy",
+                    "core_probability_too_low",
+                ],
+            }
+        ],
+        bucket_probability_rows=[
+            {
+                "icao": "RPLL",
+                "probability_method": "herbie_probability_surface",
+                "herbie_surface_status": "matched_current_local_date",
+                "herbie_surface_local_date": "2026-06-16",
+                "core_confidence": "core_confidence_medium",
+                "core_confidence_score": 59,
+                "surface_width": 5,
+                "surface_entropy": 0.831961,
+            }
+        ],
+        core_error_rows=[
+            {"icao": "RPLL", "error_type": "forward_core_false_positive"},
+            {"icao": "RPLL", "error_type": "market_seen_but_core_probability_too_low"},
+        ],
+        tooling_readiness_summary={"verdict": "usable_with_gaps", "critical_missing": []},
+    )
+
+    action = next(
+        row for row in payload["rows"] if row["domain"] == "current_probability_context" and row["icao"] == "RPLL"
+    )
+    assert action["priority"] == "P2"
+    assert action["source_drilldown_downgrade"] is True
+    assert action["source_drilldown_timing_wait"] is True
+    assert "source_drilldown_timing_wait" in action["issue"]
+    assert action["recommended_action"] == "rerun_inside_local_entry_window_with_fresh_observed_support"

@@ -87,9 +87,14 @@ def verdict_for(progress: Mapping[str, Any], worklist: Mapping[str, Any] | None)
     lane = str(progress.get("repair_lane") or "")
     blockers = list(progress.get("sample_blockers") or [])
     obs_age = safe_float(progress.get("fastest_obs_age_min"))
-    runtime_grade = str(progress.get("runtime_source_grade") or "").upper()
+    runtime_grade = str(progress.get("sample_runtime_grade") or progress.get("runtime_source_grade") or "").upper()
+    specific_next_action = str(progress.get("next_action") or (worklist or {}).get("next_action") or "").strip()
     if status == "still_blocked":
-        return "hold_repair", blockers or ["repair_sample_not_clean"], "repair source/runtime before clearing"
+        return (
+            "hold_repair",
+            blockers or ["repair_sample_not_clean"],
+            specific_next_action or "repair source/runtime before clearing",
+        )
     if status == "collecting_clean_samples":
         return "continue_sampling", [], "keep collecting clean samples until required threshold"
     if status == "evidence_ready_for_review":
@@ -119,6 +124,8 @@ def build_payload(
     city_map = by_icao(city_board)
     previous_cleared = clearance_state_by_icao(read_json(clearance_state_json))
     out_rows: list[dict[str, Any]] = []
+    active_rows: list[dict[str, Any]] = []
+    persisted_rows: list[dict[str, Any]] = []
     seen_icaos: set[str] = set()
     for row in rows(progress):
         icao = norm_icao(row)
@@ -128,7 +135,7 @@ def build_payload(
         worklist_row = worklist_map.get(icao)
         verdict, blockers, action = verdict_for(row, worklist_row)
         city_row = city_map.get(icao, {})
-        out_rows.append(
+        active_rows.append(
             {
                 "icao": icao,
                 "city": row.get("city") or (worklist_row or {}).get("city") or city_row.get("city"),
@@ -139,16 +146,19 @@ def build_payload(
                 "consecutive_pass": row.get("consecutive_pass"),
                 "required_clean_samples": row.get("required_clean_samples"),
                 "runtime_source_grade": row.get("runtime_source_grade"),
+                "sample_runtime_grade": row.get("sample_runtime_grade") or row.get("runtime_source_grade"),
+                "runtime_grade_policy_note": row.get("runtime_grade_policy_note"),
                 "fastest_obs_age_min": row.get("fastest_obs_age_min"),
                 "city_phase": city_row.get("phase"),
                 "next_action": action,
                 "money_allowed_by_this_report": False,
+                "row_scope": "active_repair_review",
             }
         )
     for icao, row in sorted(previous_cleared.items()):
         if icao in seen_icaos:
             continue
-        out_rows.append(
+        persisted_rows.append(
             {
                 "icao": icao,
                 "city": row.get("city"),
@@ -159,15 +169,45 @@ def build_payload(
                 "consecutive_pass": row.get("consecutive_pass"),
                 "required_clean_samples": row.get("required_clean_samples"),
                 "runtime_source_grade": row.get("runtime_source_grade"),
+                "sample_runtime_grade": row.get("sample_runtime_grade") or row.get("runtime_source_grade"),
+                "runtime_grade_policy_note": row.get("runtime_grade_policy_note"),
                 "fastest_obs_age_min": row.get("fastest_obs_age_min"),
                 "city_phase": row.get("city_phase"),
                 "next_action": "already cleared from source repair; keep normal watch/shadow only",
                 "money_allowed_by_this_report": False,
+                "row_scope": "persisted_cleared_watch_history",
             }
         )
+    out_rows.extend(active_rows)
+    out_rows.extend(persisted_rows)
     order = {"clear_to_watch": 0, "clear_to_watch_with_evidence_note": 1, "hold_repair": 2, "continue_sampling": 3}
-    out_rows.sort(key=lambda item: (order.get(str(item.get("clearance_verdict")), 9), str(item.get("icao"))))
+    scope_order = {"active_repair_review": 0, "persisted_cleared_watch_history": 1}
+    out_rows.sort(
+        key=lambda item: (
+            scope_order.get(str(item.get("row_scope")), 9),
+            order.get(str(item.get("clearance_verdict")), 9),
+            str(item.get("icao")),
+        )
+    )
     by_verdict = Counter(str(row.get("clearance_verdict")) for row in out_rows)
+    active_by_verdict = Counter(str(row.get("clearance_verdict")) for row in active_rows)
+    continue_sampling_near_clear = [
+        row.get("icao")
+        for row in active_rows
+        if row.get("clearance_verdict") == "continue_sampling"
+        and int(row.get("required_clean_samples") or 0) > 0
+        and int(row.get("consecutive_pass") or 0) >= max(1, int(row.get("required_clean_samples") or 0) - 1)
+    ]
+    hold_repair_focus = [
+        {
+            "icao": row.get("icao"),
+            "repair_lane": row.get("repair_lane"),
+            "clearance_blockers": row.get("clearance_blockers") or [],
+            "next_action": row.get("next_action"),
+        }
+        for row in out_rows
+        if row.get("clearance_verdict") == "hold_repair"
+    ][:3]
     cleared_state = {
         str(row.get("icao")).upper(): {
             "icao": str(row.get("icao")).upper(),
@@ -195,11 +235,23 @@ def build_payload(
         "live_flags_changed": False,
         "summary": {
             "rows": len(out_rows),
+            "active_rows": len(active_rows),
+            "persisted_cleared_rows": len(persisted_rows),
             "by_clearance_verdict": dict(by_verdict),
+            "active_by_clearance_verdict": dict(active_by_verdict),
             "clear_to_watch_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "clear_to_watch"],
             "clear_to_watch_with_evidence_note_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "clear_to_watch_with_evidence_note"],
             "hold_repair_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "hold_repair"],
             "continue_sampling_icaos": [row.get("icao") for row in out_rows if row.get("clearance_verdict") == "continue_sampling"],
+            "active_clear_to_watch_icaos": [row.get("icao") for row in active_rows if row.get("clearance_verdict") == "clear_to_watch"],
+            "active_clear_to_watch_with_evidence_note_icaos": [
+                row.get("icao") for row in active_rows if row.get("clearance_verdict") == "clear_to_watch_with_evidence_note"
+            ],
+            "active_hold_repair_icaos": [row.get("icao") for row in active_rows if row.get("clearance_verdict") == "hold_repair"],
+            "active_continue_sampling_icaos": [row.get("icao") for row in active_rows if row.get("clearance_verdict") == "continue_sampling"],
+            "persisted_cleared_icaos": [row.get("icao") for row in persisted_rows],
+            "continue_sampling_near_clear_icaos": continue_sampling_near_clear,
+            "hold_repair_focus": hold_repair_focus,
         },
         "rows": out_rows,
         "state": {"cleared_by_icao": cleared_state},
@@ -224,26 +276,35 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "## Summary",
         "",
         f"- Rows: **{s.get('rows')}**",
+        f"- Active repair review rows: **{s.get('active_rows')}**",
+        f"- Persisted cleared watch rows: **{s.get('persisted_cleared_rows')}**",
         f"- By verdict: `{s.get('by_clearance_verdict')}`",
+        f"- Active by verdict: `{s.get('active_by_clearance_verdict')}`",
         f"- Clear to watch: `{s.get('clear_to_watch_icaos')}`",
-        f"- Hold repair: `{s.get('hold_repair_icaos')}`",
+        f"- Active hold repair: `{s.get('active_hold_repair_icaos')}`",
+        f"- Continue sampling near clear: `{s.get('continue_sampling_near_clear_icaos')}`",
         "",
-        "| ICAO | City | Lane | Status | Verdict | Clean samples | Runtime | Obs age | Next action |",
-        "|---:|---|---|---|---|---:|---:|---:|---|",
+        "| ICAO | Scope | City | Lane | Status | Verdict | Clean samples | Runtime | Obs age | Next action |",
+        "|---:|---|---|---|---|---|---:|---:|---:|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| `{icao}` | {city} | {lane} | {status} | {verdict} | {passed}/{required} | {runtime} | {obs} | {action} |".format(
+            "| `{icao}` | {scope} | {city} | {lane} | {status} | {verdict} | {passed}/{required} | {runtime} | {obs} | {action} |".format(
                 icao=row.get("icao"),
+                scope=row.get("row_scope"),
                 city=row.get("city"),
                 lane=row.get("repair_lane"),
                 status=row.get("repair_status"),
                 verdict=row.get("clearance_verdict"),
                 passed=row.get("consecutive_pass"),
                 required=row.get("required_clean_samples"),
-                runtime=row.get("runtime_source_grade"),
+                runtime=(
+                    f"{row.get('sample_runtime_grade')}"
+                    if row.get("sample_runtime_grade") == row.get("runtime_source_grade") or not row.get("runtime_source_grade")
+                    else f"{row.get('sample_runtime_grade')} (raw {row.get('runtime_source_grade')})"
+                ),
                 obs=row.get("fastest_obs_age_min"),
                 action=row.get("next_action"),
             )
@@ -254,6 +315,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
 def write_csv(payload: Mapping[str, Any], path: Path) -> None:
     fields = [
         "icao",
+        "row_scope",
         "city",
         "repair_lane",
         "repair_status",
@@ -262,6 +324,8 @@ def write_csv(payload: Mapping[str, Any], path: Path) -> None:
         "consecutive_pass",
         "required_clean_samples",
         "runtime_source_grade",
+        "sample_runtime_grade",
+        "runtime_grade_policy_note",
         "fastest_obs_age_min",
         "city_phase",
         "next_action",
@@ -297,7 +361,8 @@ def main() -> int:
     s = payload["summary"]
     print(
         "source_runtime_repair_clearance_review "
-        f"rows={s['rows']} verdicts={s['by_clearance_verdict']} clear={s['clear_to_watch_icaos']}"
+        f"rows={s['rows']} active_rows={s.get('active_rows')} persisted_rows={s.get('persisted_cleared_rows')} "
+        f"verdicts={s['by_clearance_verdict']} active_hold={s.get('active_hold_repair_icaos')}"
     )
     return 0
 

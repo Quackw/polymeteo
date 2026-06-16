@@ -433,10 +433,14 @@ def build_payload(
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at,
+        "generated_at": generated_at,
         "mode": "weather_core_watch_evidence_queue",
         "read_only": True,
         "real_orders_sent": 0,
         "live_flags_changed": False,
+        "queue_rows": len(scored),
+        "helicopter_rows": by_outcome.get("helicopter", 0),
+        "pending_or_developing_rows": by_outcome.get("pending_quote_path", 0) + by_outcome.get("developing_or_partial", 0),
         "summary": {
             "queue_rows": len(scored),
             "raw_queue_rows": len(raw_queue_rows),

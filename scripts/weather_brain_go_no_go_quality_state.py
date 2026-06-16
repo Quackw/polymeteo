@@ -210,6 +210,30 @@ def build_quality_state(
         - set(model_quality_only_suppressed_p0)
         - set(preflip_not_selected_timing_suppressed_p0)
     )
+    no_current_exposure_source_suppressed_p1 = sorted(
+        {
+            icao
+            for icao in active_p1
+            if (
+                row := source_rows_by_icao.get(icao)
+            )
+            and not bool(row.get("active_lane_exposure"))
+            and str(row.get("current_lane_exposure_state") or "").strip()
+            in {"no_current_lane_exposure", "strict_blocked_by_gate_or_policy"}
+            and str(row.get("source_alert_scope") or "").strip()
+            in {"quality_repair_no_current_signal_exposure", "watch_or_advisory_no_hard_source"}
+            and str(row.get("current_flow_block_type") or "").strip()
+            in {
+                "hard_source_background_repair",
+                "runtime_source_background_repair",
+                "source_context_replay",
+                "regime_replay_with_timing_context",
+                "bootstrap_or_watch",
+                "timing_or_truth_wait",
+            }
+        }
+    )
+    active_p1 = sorted(set(active_p1) - set(no_current_exposure_source_suppressed_p1))
     active_quality_repair_icaos = sorted(set(active_p0) | set(active_p1) | set(source_blocked))
     background_quality_repair_icaos = sorted(
         set(background_source_repair)
@@ -219,6 +243,7 @@ def build_quality_state(
         | set(historical_timing_suppressed_p0)
         | set(model_quality_only_suppressed_p0)
         | set(preflip_not_selected_timing_suppressed_p0)
+        | set(no_current_exposure_source_suppressed_p1)
     )
 
     active_p0_drilldown_live_rows = [
@@ -248,6 +273,7 @@ def build_quality_state(
         "preflip_not_selected_timing_suppressed_p0": preflip_not_selected_timing_suppressed_p0,
         "active_p0": active_p0,
         "active_p1": active_p1,
+        "no_current_exposure_source_suppressed_p1": no_current_exposure_source_suppressed_p1,
         "active_quality_repair_icaos": active_quality_repair_icaos,
         "background_quality_repair_icaos": background_quality_repair_icaos,
         "active_repairs": len(active_quality_repair_icaos),

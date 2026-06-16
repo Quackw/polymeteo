@@ -61,6 +61,58 @@ def test_tail_drilldown_identifies_advisory_qc_lag_with_fresh_obs(tmp_path: Path
     assert payload["summary"]["advisory_validation_icaos"] == ["RPLL"]
 
 
+def test_tail_drilldown_carries_normalized_sample_grade_from_progress(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    worklist = tmp_path / "worklist.json"
+    progress = tmp_path / "progress.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(source, {"rows": []})
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "D",
+                    "fastest_obs_age_min": 3,
+                    "city_qc_age_min": 10,
+                }
+            ]
+        },
+    )
+    write_json(
+        progress,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "consecutive_pass": 1,
+                    "required_clean_samples": 6,
+                    "sample_runtime_grade": "C",
+                    "runtime_grade_policy_note": "advisory_runtime_grade_normalized_for_sample_gate",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        worklist_json=worklist,
+        progress_json=progress,
+        clearance_json=e,
+        city_board_json=e,
+    )
+
+    row = payload["rows"][0]
+    assert row["runtime_source_grade"] == "D"
+    assert row["sample_runtime_grade"] == "C"
+    assert row["runtime_grade_policy_note"] == "advisory_runtime_grade_normalized_for_sample_gate"
+
+
 def test_tail_drilldown_identifies_weak_runtime_grade_repair(tmp_path: Path) -> None:
     source = tmp_path / "source.json"
     worklist = tmp_path / "worklist.json"
@@ -119,6 +171,23 @@ def test_tail_drilldown_keeps_clear_to_watch_city_visible(tmp_path: Path) -> Non
     payload = build_payload(source_response_json=e, worklist_json=e, progress_json=progress, clearance_json=clearance, city_board_json=e)
 
     assert payload["summary"]["clear_to_watch_icaos"] == ["KBKF"]
+
+
+def test_tail_drilldown_skips_persisted_monitor_only_clear_rows(tmp_path: Path) -> None:
+    clearance = tmp_path / "clearance.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(clearance, {"rows": [{"icao": "OLD1", "clearance_verdict": "clear_to_watch"}]})
+
+    payload = build_payload(
+        source_response_json=e,
+        worklist_json=e,
+        progress_json=e,
+        clearance_json=clearance,
+        city_board_json=e,
+    )
+
+    assert payload["rows"] == []
+    assert payload["summary"]["clear_to_watch_icaos"] == []
 
 
 def test_tail_drilldown_surfaces_hard_advisory_conflict(tmp_path: Path) -> None:

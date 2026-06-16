@@ -454,6 +454,116 @@ def test_quality_repair_board_downgrades_timing_wait_hard_source_gap(tmp_path: P
     assert payload["summary"]["source_downgraded_gap_action_icaos"] == ["KSEA"]
 
 
+def test_quality_repair_board_downgrades_gate_policy_suppressed_hard_source_gap(
+    tmp_path: Path,
+) -> None:
+    calibration = tmp_path / "calibration.json"
+    gap = tmp_path / "gap.json"
+    probability = tmp_path / "probability.json"
+    hardening = tmp_path / "hardening.json"
+    source_drilldown = tmp_path / "source_drilldown.json"
+    probability_repair = tmp_path / "probability_repair.json"
+    telegram_blocker = tmp_path / "telegram_blocker.json"
+    strict_signal = tmp_path / "strict_signal.json"
+    paper_simulator = tmp_path / "paper_simulator.json"
+    soft_support = tmp_path / "soft_support.json"
+    core_error = tmp_path / "core_error.json"
+    bucket_probability = tmp_path / "bucket_probability.json"
+    tooling_readiness = tmp_path / "tooling_readiness.json"
+    settlement = tmp_path / "settlement.json"
+    consensus = tmp_path / "consensus.json"
+    write_json(calibration, {"executive_summary": {}, "source_scoring_table": [], "city_trust_matrix": []})
+    write_json(
+        gap,
+        {
+            "rows": [
+                {
+                    "priority": "P0",
+                    "icao": "NZWN",
+                    "brain_gaps": ["nowcast_or_source_conflict_blocks_brain", "pending_truth"],
+                    "primary_repair": "resolve_nowcast_or_source_conflict_before_bucket_judgment",
+                    "brain_verdict": "brain_blocked_source",
+                    "runner_gap": 0.387064,
+                    "surface_concentration": "surface_concentrated",
+                    "weather_trust_verdict": "weather_warns_against_bucket_chase",
+                }
+            ]
+        },
+    )
+    write_json(probability, {"summary": {"scored_observations": 9}})
+    write_json(hardening, {"rows": []})
+    write_json(
+        source_drilldown,
+        {
+            "rows": [
+                {
+                    "icao": "NZWN",
+                    "source_name": "metar",
+                    "operational_status": "blocked",
+                    "telegram_candidate_risk": "high",
+                    "root_cause": "nowcast_conflict",
+                    "source_hard_repair_required": True,
+                    "source_alert_scope": "quality_repair_no_current_signal_exposure",
+                    "source_replay_queue": "hard_source_repair",
+                    "source_replay_priority": "P1",
+                    "current_lane_exposure_state": "strict_blocked_by_gate_or_policy",
+                    "city_timing_blocks_active_exposure": False,
+                    "city_timing_status": "sniper_window_watch",
+                    "runtime_repair_next_action": (
+                        "weak_runtime_source_repair: wait for fresh in-window context or repair stale observed support before promotion"
+                    ),
+                    "next_evidence_gate": "replay_observed_source_split_against_bucket_truth",
+                    "resolution_class": "observed_source_split_replay_required",
+                    "minimum_evidence_target": "METAR/WU/PWS split replay chooses or deweights the noisy source before strict/TG review",
+                    "reliability_score": 77,
+                    "source_truth_usable_hit_rate": 0.5623,
+                    "settlement_status": "settlement_match",
+                }
+            ]
+        },
+    )
+    write_json(probability_repair, {"rows": []})
+    write_json(telegram_blocker, {"rows": []})
+    write_json(strict_signal, {"rows": []})
+    write_json(paper_simulator, {"rows": []})
+    write_json(soft_support, {"summary": {}})
+    write_json(core_error, {"rows": []})
+    write_json(bucket_probability, {"rows": []})
+    write_json(tooling_readiness, {"summary": {}})
+    write_json(settlement, {"rows": []})
+    write_json(consensus, {"summary": {}})
+
+    payload = board.build_payload(
+        calibration_json=calibration,
+        gap_repair_json=gap,
+        probability_json=probability,
+        calibration_hardening_json=hardening,
+        source_drilldown_json=source_drilldown,
+        probability_repair_json=probability_repair,
+        telegram_blocker_json=telegram_blocker,
+        strict_signal_json=strict_signal,
+        paper_simulator_json=paper_simulator,
+        soft_support_json=soft_support,
+        core_error_json=core_error,
+        bucket_probability_core_json=bucket_probability,
+        tooling_readiness_json=tooling_readiness,
+        settlement_verification_json=settlement,
+        consensus_shadow_json=consensus,
+        generated_at_utc="2026-06-16T09:00:00+00:00",
+    )
+
+    action = next(row for row in payload["rows"] if row["domain"] == "brain_gap_repair" and row["icao"] == "NZWN")
+    assert action["priority"] == "P2"
+    assert action["source_drilldown_downgrade"] is True
+    assert action["source_drilldown_timing_wait"] is True
+    assert "source_drilldown_timing_wait" in action["issue"]
+    assert action["recommended_action"] == "replay_observed_source_split_against_bucket_truth"
+    drilldown_action = next(
+        row for row in payload["rows"] if row["domain"] == "source_reliability_drilldown" and row["icao"] == "NZWN"
+    )
+    assert drilldown_action["priority"] == "P2"
+
+
 def test_quality_repair_board_downgrades_temperature_trace_gap_when_source_drilldown_is_timing_wait(
     tmp_path: Path,
 ) -> None:

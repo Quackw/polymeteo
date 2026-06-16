@@ -38,6 +38,7 @@ SOURCE_TAILS = {"KBKF", "KMIA", "RPLL", "SBGR", "FACT", "OEJN", "SAEZ"}
 SAMPLE_BUILD_TARGETS = {"KMIA", "SBGR", "VILK"}
 REPAIR_HOLD_TARGETS = {"OPKC", "FACT", "KBKF", "OEJN", "RPLL", "SAEZ"}
 FOLLOWUP_TARGETS = SAMPLE_BUILD_TARGETS | REPAIR_HOLD_TARGETS
+TRACKED_RUNTIME_TAILS = SOURCE_TAILS | FOLLOWUP_TARGETS
 
 
 def now_utc() -> str:
@@ -154,12 +155,27 @@ def followup_target_rows(out_rows: list[Mapping[str, Any]]) -> list[dict[str, An
             reason = sample_build_reason(row)
         else:
             reason = repair_hold_reason(row)
+        status = str(row.get("repair_status") or "unknown")
+        if status == "unknown":
+            targets.append(
+                {
+                    "icao": icao,
+                    "city": row.get("city"),
+                    "present_in_repair_board": False,
+                    "status": "watch_only_followup",
+                    "lane": row.get("evidence_lane"),
+                    "clean_samples": f"{row.get('consecutive_pass')}/{row.get('required_clean_samples')}",
+                    "remaining_clean_samples": row.get("remaining_clean_samples"),
+                    "reason": f"{reason}; watch backlog only, not active runtime repair this cycle",
+                }
+            )
+            continue
         targets.append(
             {
                 "icao": icao,
                 "city": row.get("city"),
                 "present_in_repair_board": True,
-                "status": row.get("repair_status"),
+                "status": status,
                 "lane": row.get("evidence_lane"),
                 "clean_samples": f"{row.get('consecutive_pass')}/{row.get('required_clean_samples')}",
                 "remaining_clean_samples": row.get("remaining_clean_samples"),
@@ -176,12 +192,11 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     source_map = by_icao(read_json(SOURCE_BOARD_JSON))
     plan_rows = rows(read_json(QUALITY_PLAN_JSON))
 
-    icaos = set(SOURCE_TAILS)
-    icaos.update(
+    icaos = {
         icao
-        for icao in FOLLOWUP_TARGETS
+        for icao in TRACKED_RUNTIME_TAILS
         if icao in progress_map or icao in work_map or icao in tail_map or icao in source_map
-    )
+    }
     icaos.update(icao for icao, row in progress_map.items() if row.get("repair_status") != "repair_ready_to_clear_to_watch")
     icaos.update(icao for icao, row in source_map.items() if row.get("repair_status") in {"still_blocked", "collecting_clean_samples"})
 
@@ -240,7 +255,12 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     }
     out_rows.sort(key=lambda row: (order.get(str(row.get("evidence_lane")), 9), str(row.get("priority") or "P9"), str(row.get("icao"))))
     by_lane = Counter(str(row.get("evidence_lane")) for row in out_rows)
-    source_tail_rows = [row for row in out_rows if str(row.get("icao")) in SOURCE_TAILS]
+    tracked_followup_rows = [
+        row
+        for row in out_rows
+        if str(row.get("icao")) in TRACKED_RUNTIME_TAILS and str(row.get("repair_status") or "") != "unknown"
+    ]
+    active_runtime_rows = [row for row in out_rows if str(row.get("repair_status") or "") != "unknown"]
     sample_build_rows = [row for row in out_rows if str(row.get("icao")) in SAMPLE_BUILD_TARGETS]
     repair_hold_rows = [row for row in out_rows if str(row.get("icao")) in REPAIR_HOLD_TARGETS]
     return {
@@ -252,11 +272,16 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
         "live_flags_changed": False,
         "summary": {
             "rows": len(out_rows),
-            "source_tail_rows": len(source_tail_rows),
+            "source_tail_rows": len(active_runtime_rows),
+            "tracked_followup_rows": len(tracked_followup_rows),
             "by_evidence_lane": dict(by_lane),
             "still_blocked": sum(1 for row in out_rows if row.get("repair_status") == "still_blocked"),
             "ready_for_clear_review": sum(1 for row in out_rows if row.get("evidence_lane") == "ready_for_clear_review"),
-            "remaining_source_tails": [row.get("icao") for row in source_tail_rows if row.get("evidence_lane") != "ready_for_clear_review"],
+            "remaining_source_tails": [
+                row.get("icao")
+                for row in active_runtime_rows
+                if row.get("evidence_lane") != "ready_for_clear_review"
+            ],
             "sample_build_targets": [
                 {
                     "icao": row.get("icao"),

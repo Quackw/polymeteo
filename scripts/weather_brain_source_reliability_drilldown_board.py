@@ -104,6 +104,51 @@ OUTPUT_MD = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.csv"
 SOURCE_SPLIT_JOURNAL_JSON = ANALYSIS_DIR / "weather_brain_source_split_evidence_journal.json"
 
+
+def _refine_root_cause_with_durable_observed_split(
+    *,
+    root_cause_name: str,
+    detail: Mapping[str, Any],
+) -> tuple[str, str | None]:
+    if root_cause_name != "taf_observed_source_divergence":
+        return root_cause_name, None
+
+    flags = {str(item).lower() for item in detail.get("source_flags") or []}
+    durable_decision = str(detail.get("observed_source_durable_decision") or "")
+    preferred_source = str(
+        detail.get("observed_source_durable_preferred_source")
+        or detail.get("observed_source_preferred_source")
+        or ""
+    ).lower()
+    deweight_candidates = {
+        str(item).lower()
+        for item in (
+            detail.get("observed_source_durable_deweight_candidates")
+            or detail.get("observed_source_deweight_candidates")
+            or []
+        )
+    }
+
+    durable_review_ready = durable_decision in {
+        "preferred_source_candidate_review_only",
+        "closest_source_candidate_review_only",
+    }
+    pws_only_split = (
+        "pws_metar_divergence" in flags
+        and "wu_metar_divergence" not in flags
+        and "nowcast_conflict" not in flags
+        and preferred_source == "metar"
+        and "pws" in deweight_candidates
+        and durable_review_ready
+    )
+    if not pws_only_split:
+        return root_cause_name, None
+
+    return (
+        "pws_metar_local_hotspot_conflict",
+        "resolve PWS/METAR local-hotspot divergence against observed heating path before promotion",
+    )
+
 def build_payload(
     *,
     calibration_json: Path = CALIBRATION_JSON,
@@ -218,6 +263,28 @@ def build_payload(
                 journal_path=source_split_journal_json,
             )
         )
+        refined_cause, refined_action = _refine_root_cause_with_durable_observed_split(
+            root_cause_name=cause,
+            detail=detail,
+        )
+        if refined_cause != cause:
+            cause = refined_cause
+            action = refined_action or action
+            detail = source_detail(
+                source_row=source_row,
+                response_row=response,
+                conflict_row=conflict,
+                root_cause_name=cause,
+                tg_row=tg_row,
+                source_registry_row=registry,
+            )
+            detail.update(
+                observed_source_split_durable_detail(
+                    icao=icao,
+                    journal_payload=source_split_journal,
+                    journal_path=source_split_journal_json,
+                )
+            )
         resolution = resolution_detail(root_cause_name=cause, detail=detail)
         output_status = status
         output_tg_risk = tg_risk
@@ -241,9 +308,19 @@ def build_payload(
             and conflict_gate in {"", "advisory_watch", "source_clear"}
             and conflict_conflict != "hard_source_conflict"
         )
+        runtime_sampling_soft_override = (
+            clearance_verdict == "continue_sampling"
+            and runtime_repair_rows_active
+            and conflict_gate in {"", "advisory_watch", "source_clear"}
+            and worklist_gate in {"", "advisory_watch", "source_clear"}
+            and progress_gate in {"", "advisory_watch", "source_clear"}
+            and conflict_conflict != "hard_source_conflict"
+            and worklist_conflict != "hard_source_conflict"
+            and progress_conflict != "hard_source_conflict"
+        )
         runtime_source_gate_recommendation = str(
             conflict_gate
-            if clearance_soft_override
+            if clearance_soft_override or runtime_sampling_soft_override
             else response_gate
             or worklist_gate
             or progress_gate
@@ -257,7 +334,7 @@ def build_payload(
         runtime_conflict_candidates = [
             *(
                 [conflict_conflict]
-                if clearance_soft_override
+                if clearance_soft_override or runtime_sampling_soft_override
                 else [response_conflict, conflict_conflict]
             ),
             worklist_conflict,
@@ -288,6 +365,27 @@ def build_payload(
             and runtime_source_gate_recommendation in {"", "advisory_watch", "source_clear"}
             and current_conflict_class != "hard_source_conflict"
         )
+        runtime_repair_lane = str(progress_row.get("repair_lane") or worklist_row.get("repair_lane") or "")
+        runtime_repair_status = str(progress_row.get("repair_status") or "")
+        runtime_repair_priority = str(progress_row.get("priority") or worklist_row.get("priority") or "")
+        runtime_repair_clearance_verdict = clearance_verdict or None
+        runtime_repair_blockers = [
+            str(item)
+            for item in (
+                clearance.get("clearance_blockers")
+                or progress_row.get("sample_blockers")
+                or []
+            )
+            if str(item).strip()
+        ]
+        advisory_runtime_sampling_clearance = (
+            runtime_repair_lane == "advisory_conflict_validation"
+            and runtime_repair_status == "collecting_clean_samples"
+            and clearance_verdict == "continue_sampling"
+            and not runtime_repair_blockers
+            and runtime_source_gate_recommendation in {"", "advisory_watch", "source_clear"}
+            and current_conflict_class != "hard_source_conflict"
+        )
         source_hard_repair_required = (
             runtime_source_gate_recommendation == "source_repair_required"
             or current_conflict_class == "hard_source_conflict"
@@ -295,9 +393,9 @@ def build_payload(
             else source_gate_recommendation == "source_repair_required"
             or current_conflict_class == "hard_source_conflict"
         )
-        if runtime_soft_clearance:
+        if runtime_soft_clearance or advisory_runtime_sampling_clearance:
             source_hard_repair_required = False
-            if output_status == "blocked":
+            if output_status in {"blocked", "noisy"}:
                 output_status = "conditional"
         if source_hard_repair_required:
             promotion_block_type = "hard_source_repair"
@@ -341,19 +439,6 @@ def build_payload(
             else {}
         )
         replay_priority = source_replay_priority(queue=queue, hard_source=source_hard_repair_required)
-        runtime_repair_lane = str(progress_row.get("repair_lane") or worklist_row.get("repair_lane") or "")
-        runtime_repair_status = str(progress_row.get("repair_status") or "")
-        runtime_repair_priority = str(progress_row.get("priority") or worklist_row.get("priority") or "")
-        runtime_repair_clearance_verdict = clearance_verdict or None
-        runtime_repair_blockers = [
-            str(item)
-            for item in (
-                clearance.get("clearance_blockers")
-                or progress_row.get("sample_blockers")
-                or []
-            )
-            if str(item).strip()
-        ]
         runtime_repair_next_action = runtime_repair_next_action_detail(
             clearance_row=clearance,
             progress_row=progress_row,

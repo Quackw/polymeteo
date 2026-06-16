@@ -37,6 +37,11 @@ def test_soft_support_waits_for_more_closes(tmp_path: Path) -> None:
         "brain_blocked_source": 1,
         "brain_late_context": 1,
     }
+    assert payload["stage"] == "collecting_soft_support_closes"
+    assert payload["soft_support_verdict"] == "wait_more_soft_support_closes"
+    assert payload["soft_supported_rows"] == 2
+    assert payload["soft_supported_closed_rows"] == 0
+    assert payload["current_soft_open_rows"] == 2
     assert summary["current_soft_open_by_link_status"] == {
         "candidate_aligned": 1,
         "primary_fallback_aligned": 1,
@@ -526,6 +531,67 @@ def test_soft_support_refines_source_context_replay_when_source_preference_revie
     )
 
 
+def test_soft_support_refines_source_context_replay_when_observed_support_refresh_is_required(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        paper_summary={
+            "paper_money_lane_rows": 1,
+            "paper_money_lane_blocked_rows": 1,
+            "paper_money_lane_actionable_blocked_rows": 1,
+            "paper_money_lane_current_actionable_blocked_rows": 1,
+            "paper_money_lane_current_repair_focus_rows": 1,
+            "paper_money_lane_current_repair_focus_icaos": ["EHAM"],
+            "paper_money_lane_current_repair_focus_details": [
+                {
+                    "icao": "EHAM",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "core_market",
+                    "diagnostic_blocker_reason_group": "core_market_not_confirming_strategy",
+                    "paper_timing_label": "entry_window",
+                    "current_repair_focus_class": "source_context_replay",
+                }
+            ],
+            "paper_money_lane_current_live_repair_focus_rows": 1,
+            "paper_money_lane_current_live_repair_focus_icaos": ["EHAM"],
+            "paper_money_lane_current_live_repair_focus_details": [
+                {
+                    "icao": "EHAM",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "core_market",
+                    "diagnostic_blocker_reason_group": "core_market_not_confirming_strategy",
+                    "paper_timing_label": "entry_window",
+                    "current_repair_focus_class": "source_context_replay",
+                }
+            ],
+        },
+        source_rows=[
+            {
+                "icao": "EHAM",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "source_context_replay",
+                "resolution_class": "observed_support_refresh_required",
+            }
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["upstream_money_lane_current_live_repair_focus_details"] == [
+        {
+            "icao": "EHAM",
+            "local_date": "2026-06-16",
+            "diagnostic_blocker_class": "core_market",
+            "diagnostic_blocker_reason_group": "core_market_not_confirming_strategy",
+            "paper_timing_label": "entry_window",
+            "current_repair_focus_class": "observed_support_refresh_current",
+        }
+    ]
+    assert summary["next_action"] == (
+        "keep watch-only cancelled rows out of soft support; focus active non-timing repairs on 1 live row(s): "
+        "EHAM (EHAM observed_support_refresh_current)"
+    )
+
+
 def test_soft_support_keeps_preflip_not_selected_rows_out_of_live_repair_focus_copy(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -768,4 +834,220 @@ def test_soft_support_falls_back_to_explicit_paper_row_repair_flags_when_summary
     assert summary["upstream_money_lane_post_window_repair_focus_class_counts"] == {
         "source_context_replay": 1,
         "source_preference_review_ready_after_window": 1,
+    }
+
+
+def test_soft_support_prefers_explicit_post_window_focus_over_partial_summary_snapshot(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            {
+                "icao": "WMKK",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "local_date": "2026-06-16",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "current_repair_allowed": False,
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "candidate_quote_missing_price_after_window",
+            },
+            {
+                "icao": "RJTT",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "local_date": "2026-06-16",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "current_repair_allowed": False,
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "core_probability_market_confirmation_after_window",
+            },
+        ],
+        paper_summary={
+            "paper_money_lane_rows": 2,
+            "paper_money_lane_blocked_rows": 2,
+            "paper_money_lane_actionable_blocked_rows": 2,
+            "paper_money_lane_current_actionable_blocked_rows": 1,
+            "paper_money_lane_current_repair_focus_rows": 0,
+            "paper_money_lane_current_repair_focus_icaos": [],
+            "paper_money_lane_current_repair_focus_details": [],
+            "paper_money_lane_current_live_repair_focus_rows": 0,
+            "paper_money_lane_current_live_repair_focus_icaos": [],
+            "paper_money_lane_current_live_repair_focus_details": [],
+            "paper_money_lane_post_window_repair_focus_rows": 1,
+            "paper_money_lane_post_window_repair_focus_icaos": ["RJTT"],
+            "paper_money_lane_post_window_repair_focus_details": [
+                {
+                    "icao": "RJTT",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "timing",
+                    "diagnostic_blocker_reason_group": "after_fact_market_already_moved",
+                    "paper_timing_label": "too_early_preheat",
+                    "post_window_repair_class": "core_probability_market_confirmation_after_window",
+                }
+            ],
+            "by_money_lane_current_repair_focus_blocker_class": {},
+            "by_money_lane_current_repair_focus_reason_group": {},
+            "by_money_lane_current_repair_focus_timing": {},
+            "by_money_lane_current_live_repair_focus_blocker_class": {},
+            "by_money_lane_current_live_repair_focus_reason_group": {},
+            "by_money_lane_current_live_repair_focus_timing": {},
+            "by_money_lane_post_window_repair_focus_class": {
+                "core_probability_market_confirmation_after_window": 1,
+            },
+            "by_money_lane_post_window_repair_focus_reason_group": {
+                "after_fact_market_already_moved": 1,
+            },
+            "by_money_lane_post_window_repair_focus_timing": {"too_early_preheat": 1},
+        },
+    )
+
+    summary = payload["summary"]
+    assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 2
+    assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == ["RJTT", "WMKK"]
+    assert summary["upstream_money_lane_post_window_repair_focus_class_counts"] == {
+        "candidate_quote_missing_price_after_window": 1,
+        "core_probability_market_confirmation_after_window": 1,
+    }
+
+
+def test_soft_support_excludes_source_policy_shadow_wait_from_explicit_post_window_focus(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            {
+                "icao": "HKO",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "local_date": "2026-06-16",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "after_fact_market_already_moved",
+                "paper_timing_label": "watch_only",
+                "current_repair_allowed": False,
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "source_policy_shadow_wait_after_window",
+                "source_runtime_flow_block_type": "bootstrap_or_watch",
+                "source_runtime_resolution_class": "source_context_bypass_recorded",
+            }
+        ],
+        paper_summary={
+            "paper_money_lane_rows": 1,
+            "paper_money_lane_blocked_rows": 1,
+            "paper_money_lane_actionable_blocked_rows": 1,
+            "paper_money_lane_current_actionable_blocked_rows": 0,
+            "paper_money_lane_current_repair_focus_rows": 0,
+            "paper_money_lane_current_repair_focus_icaos": [],
+            "paper_money_lane_current_repair_focus_details": [],
+            "paper_money_lane_current_live_repair_focus_rows": 0,
+            "paper_money_lane_current_live_repair_focus_icaos": [],
+            "paper_money_lane_current_live_repair_focus_details": [],
+            "paper_money_lane_post_window_repair_focus_rows": 0,
+            "paper_money_lane_post_window_repair_focus_icaos": [],
+            "paper_money_lane_post_window_repair_focus_details": [],
+            "by_money_lane_current_repair_focus_blocker_class": {},
+            "by_money_lane_current_repair_focus_reason_group": {},
+            "by_money_lane_current_repair_focus_timing": {},
+            "by_money_lane_current_live_repair_focus_blocker_class": {},
+            "by_money_lane_current_live_repair_focus_reason_group": {},
+            "by_money_lane_current_live_repair_focus_timing": {},
+            "by_money_lane_post_window_repair_focus_class": {},
+            "by_money_lane_post_window_repair_focus_reason_group": {},
+            "by_money_lane_post_window_repair_focus_timing": {},
+        },
+    )
+
+    summary = payload["summary"]
+    assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 0
+    assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == []
+    assert summary["upstream_money_lane_post_window_repair_focus_details"] == []
+    assert summary["upstream_money_lane_post_window_repair_focus_class_counts"] == {}
+    assert summary["upstream_money_lane_post_window_repair_focus_reason_group_counts"] == {}
+    assert summary["upstream_money_lane_post_window_repair_focus_timing_counts"] == {}
+
+
+def test_soft_support_current_focus_uses_explicit_row_flags_over_stale_summary_snapshot(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            {
+                "icao": "NZWN",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "local_date": "2026-06-16",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "current_repair_allowed": False,
+                "post_timing_repair_candidate": True,
+                "control_primary_blocker_class": "timing_watch_only_wait",
+                "post_timing_primary_blocker_class": "strategy_above_candidate_quote_missing_current",
+            }
+        ],
+        paper_summary={
+            "paper_money_lane_rows": 1,
+            "paper_money_lane_blocked_rows": 1,
+            "paper_money_lane_actionable_blocked_rows": 1,
+            "paper_money_lane_current_actionable_blocked_rows": 0,
+            "paper_money_lane_current_repair_focus_rows": 1,
+            "paper_money_lane_current_repair_focus_icaos": ["NZWN"],
+            "paper_money_lane_current_repair_focus_details": [
+                {
+                    "icao": "NZWN",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "source",
+                    "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                    "paper_timing_label": "watch_only",
+                    "current_repair_focus_class": "hard_source_background_repair",
+                }
+            ],
+            "paper_money_lane_current_live_repair_focus_rows": 1,
+            "paper_money_lane_current_live_repair_focus_icaos": ["NZWN"],
+            "paper_money_lane_current_live_repair_focus_details": [
+                {
+                    "icao": "NZWN",
+                    "local_date": "2026-06-16",
+                    "diagnostic_blocker_class": "source",
+                    "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                    "paper_timing_label": "entry_window",
+                    "current_repair_focus_class": "hard_source_background_repair",
+                }
+            ],
+            "paper_money_lane_post_window_repair_focus_rows": 0,
+            "paper_money_lane_post_window_repair_focus_icaos": [],
+            "paper_money_lane_post_window_repair_focus_details": [],
+            "by_money_lane_current_repair_focus_blocker_class": {"source": 1},
+            "by_money_lane_current_repair_focus_reason_group": {"timing_watch_only:cancelled": 1},
+            "by_money_lane_current_repair_focus_timing": {"watch_only": 1},
+            "by_money_lane_current_live_repair_focus_blocker_class": {"source": 1},
+            "by_money_lane_current_live_repair_focus_reason_group": {"timing_watch_only:cancelled": 1},
+            "by_money_lane_current_live_repair_focus_timing": {"entry_window": 1},
+            "by_money_lane_post_window_repair_focus_class": {},
+            "by_money_lane_post_window_repair_focus_reason_group": {},
+            "by_money_lane_post_window_repair_focus_timing": {},
+        },
+    )
+
+    summary = payload["summary"]
+    assert summary["upstream_money_lane_current_repair_focus_rows"] == 0
+    assert summary["upstream_money_lane_current_repair_focus_icaos"] == []
+    assert summary["upstream_money_lane_current_repair_focus_details"] == []
+    assert summary["upstream_money_lane_current_repair_focus_blocker_class_counts"] == {}
+    assert summary["upstream_money_lane_current_repair_focus_reason_group_counts"] == {}
+    assert summary["upstream_money_lane_current_repair_focus_timing_counts"] == {}
+    assert summary["upstream_money_lane_current_live_repair_focus_rows"] == 0
+    assert summary["upstream_money_lane_current_live_repair_focus_icaos"] == []
+    assert summary["upstream_money_lane_current_live_repair_focus_details"] == []
+    assert summary["upstream_money_lane_post_window_repair_focus_rows"] == 1
+    assert summary["upstream_money_lane_post_window_repair_focus_icaos"] == ["NZWN"]
+    assert summary["upstream_money_lane_post_window_repair_focus_class_counts"] == {
+        "strategy_above_candidate_quote_missing_current": 1
     }

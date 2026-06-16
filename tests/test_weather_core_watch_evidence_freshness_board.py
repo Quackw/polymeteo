@@ -50,6 +50,7 @@ def test_fresh_queue_with_recovered_runner_is_ok(tmp_path: Path) -> None:
 
     summary = payload["summary"]
     assert payload["status"] == summary["status"] == "fresh"
+    assert payload["overall_status"] == payload["status"] == "fresh"
     assert payload["severity"] == summary["severity"] == "OK"
     assert payload["queue_age_sec"] == summary["queue_age_sec"] == 300
     assert payload["queue_rows"] == summary["queue_rows"] == 3
@@ -92,6 +93,26 @@ def test_stale_queue_is_p1(tmp_path: Path) -> None:
     assert summary["status"] == "stale"
     assert summary["severity"] == "P1"
     assert summary["queue_age_sec"] == 1200
+
+
+def test_recent_runner_cycle_length_prevents_false_stale_alarm(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        queue=queue_payload("2026-06-08T04:33:00+00:00"),
+        log_lines=[
+            "2026-06-08T03:40:00Z step_done scripts/weather_core_watch_evidence_queue.py",
+            "2026-06-08T04:05:00Z step_done scripts/weather_core_watch_evidence_queue.py",
+            "2026-06-08T04:33:00Z step_done scripts/weather_core_watch_evidence_queue.py",
+        ],
+        generated_at="2026-06-08T04:50:58+00:00",
+    )
+
+    summary = payload["summary"]
+    assert summary["recent_cycle_interval_sec"] == 1680
+    assert summary["effective_fresh_max_age_sec"] == 1920
+    assert summary["queue_age_sec"] == 1078
+    assert summary["status"] == "fresh"
+    assert summary["severity"] == "OK"
 
 
 def test_missing_queue_report_is_p0(tmp_path: Path) -> None:

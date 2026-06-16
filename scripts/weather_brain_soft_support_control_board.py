@@ -210,15 +210,14 @@ def build_payload_from_inputs(
             if str(item).strip()
         },
     )
-    if upstream_money_lane_current_repair_focus_rows == 0 and explicit_focus["current_rows"]:
+    if explicit_focus["has_explicit_focus_flags"]:
         upstream_money_lane_current_repair_focus_rows = len(explicit_focus["current_rows"])
         upstream_money_lane_current_repair_focus_icaos = explicit_focus["current_icaos"]
         upstream_money_lane_current_repair_focus_details = explicit_focus["current_details"]
-    if upstream_money_lane_current_live_repair_focus_rows == 0 and explicit_focus["current_live_rows"]:
         upstream_money_lane_current_live_repair_focus_rows = len(explicit_focus["current_live_rows"])
         upstream_money_lane_current_live_repair_focus_icaos = explicit_focus["current_live_icaos"]
         upstream_money_lane_current_live_repair_focus_details = explicit_focus["current_live_details"]
-    if upstream_money_lane_post_window_repair_focus_rows == 0 and explicit_focus["post_window_rows"]:
+    if explicit_focus["post_window_rows"]:
         upstream_money_lane_post_window_repair_focus_rows = len(explicit_focus["post_window_rows"])
         upstream_money_lane_post_window_repair_focus_icaos = explicit_focus["post_window_icaos"]
         upstream_money_lane_post_window_repair_focus_details = explicit_focus["post_window_details"]
@@ -277,29 +276,18 @@ def build_payload_from_inputs(
     upstream_money_lane_source_shadowed_quality_focus_timing_counts = mapping_counts(
         paper_summary.get("by_money_lane_source_shadowed_quality_focus_timing")
     )
-    if not upstream_money_lane_current_repair_focus_blocker_class_counts and explicit_focus["current_rows"]:
+    if explicit_focus["has_explicit_focus_flags"]:
         upstream_money_lane_current_repair_focus_blocker_class_counts = explicit_focus["current_class_counts"]
-    if not upstream_money_lane_current_repair_focus_reason_group_counts and explicit_focus["current_rows"]:
         upstream_money_lane_current_repair_focus_reason_group_counts = explicit_focus["current_reason_counts"]
-    if not upstream_money_lane_current_repair_focus_timing_counts and explicit_focus["current_rows"]:
         upstream_money_lane_current_repair_focus_timing_counts = explicit_focus["current_timing_counts"]
-    if (
-        not upstream_money_lane_current_live_repair_focus_blocker_class_counts
-        and explicit_focus["current_live_rows"]
-    ):
         upstream_money_lane_current_live_repair_focus_blocker_class_counts = explicit_focus["current_live_class_counts"]
-    if (
-        not upstream_money_lane_current_live_repair_focus_reason_group_counts
-        and explicit_focus["current_live_rows"]
-    ):
         upstream_money_lane_current_live_repair_focus_reason_group_counts = explicit_focus["current_live_reason_counts"]
-    if not upstream_money_lane_current_live_repair_focus_timing_counts and explicit_focus["current_live_rows"]:
         upstream_money_lane_current_live_repair_focus_timing_counts = explicit_focus["current_live_timing_counts"]
-    if not upstream_money_lane_post_window_repair_focus_class_counts and explicit_focus["post_window_rows"]:
+    if explicit_focus["post_window_rows"]:
         upstream_money_lane_post_window_repair_focus_class_counts = explicit_focus["post_window_class_counts"]
-    if not upstream_money_lane_post_window_repair_focus_reason_group_counts and explicit_focus["post_window_rows"]:
+    if explicit_focus["post_window_rows"]:
         upstream_money_lane_post_window_repair_focus_reason_group_counts = explicit_focus["post_window_reason_counts"]
-    if not upstream_money_lane_post_window_repair_focus_timing_counts and explicit_focus["post_window_rows"]:
+    if explicit_focus["post_window_rows"]:
         upstream_money_lane_post_window_repair_focus_timing_counts = explicit_focus["post_window_timing_counts"]
     top_upstream_blocker_class = top_count_key(upstream_money_lane_actionable_blocker_class_counts)
     top_upstream_reason_group = top_count_key(upstream_money_lane_actionable_reason_group_counts)
@@ -575,142 +563,140 @@ def build_payload_from_inputs(
     class_rows = soft_class_rows(soft_rows)
     by_soft_class_decision = Counter(str(row.get("decision") or "") for row in class_rows if row.get("decision"))
 
+    summary = {
+        "stage": stage,
+        "soft_support_verdict": verdict,
+        "next_action": next_action,
+        "soft_supported_rows_raw": len(raw_soft_rows),
+        "soft_supported_rows": len(soft_rows),
+        "source_quarantined_soft_rows": len(quarantined_source_rows),
+        "source_quarantined_soft_icaos": sorted(
+            {
+                str(row.get("icao") or "").strip().upper()
+                for row in quarantined_source_rows
+                if str(row.get("icao") or "").strip()
+            }
+        ),
+        "soft_supported_closed_rows": len(closed),
+        "soft_supported_pending_truth_rows": len(pending),
+        "current_soft_open_rows": len(pending),
+        "current_soft_open_icaos": current_soft_open_icaos,
+        "current_soft_open_details": current_soft_open,
+        "soft_supported_pending_truth_details": current_soft_open,
+        "current_soft_open_by_class": dict(current_soft_open_by_class),
+        "current_soft_open_by_timing": dict(current_soft_open_by_timing),
+        "current_soft_open_by_source_trust": dict(current_soft_open_by_source_trust),
+        "current_soft_open_by_brain_verdict": dict(current_soft_open_by_brain_verdict),
+        "current_soft_open_by_link_status": dict(current_soft_open_by_link_status),
+        "soft_supported_wins": wins,
+        "soft_supported_losses": losses,
+        "soft_supported_win_rate": win_rate,
+        "soft_supported_pnl_usd": pnl,
+        "soft_closed_rows": len(closed),
+        "soft_pending_truth_rows": len(pending),
+        "soft_wins": wins,
+        "soft_losses": losses,
+        "soft_win_rate": win_rate,
+        "soft_pnl_usd": pnl,
+        "soft_supported_by_strategy": dict(by_strategy_all),
+        "soft_closed_by_strategy": dict(by_strategy_closed),
+        "soft_supported_by_class": dict(by_soft_class_all),
+        "soft_closed_by_class": dict(by_soft_class_closed),
+        "by_soft_class_decision": dict(by_soft_class_decision),
+        "soft_zero_reason": soft_zero_reason,
+        "upstream_money_lane_rows": upstream_money_lane_rows,
+        "upstream_money_lane_blocked_rows": upstream_money_lane_blocked_rows,
+        "upstream_money_lane_actionable_blocked_rows": upstream_money_lane_actionable_blocked_rows,
+        "upstream_money_lane_current_actionable_blocked_rows": upstream_money_lane_current_actionable_blocked_rows,
+        "upstream_money_lane_current_repair_focus_rows": upstream_money_lane_current_repair_focus_rows,
+        "upstream_money_lane_current_repair_focus_icaos": upstream_money_lane_current_repair_focus_icaos,
+        "upstream_money_lane_current_repair_focus_details": upstream_money_lane_current_repair_focus_details,
+        "upstream_money_lane_current_live_repair_focus_rows": upstream_money_lane_current_live_repair_focus_rows,
+        "upstream_money_lane_current_live_repair_focus_icaos": upstream_money_lane_current_live_repair_focus_icaos,
+        "upstream_money_lane_current_live_repair_focus_details": upstream_money_lane_current_live_repair_focus_details,
+        "upstream_money_lane_post_window_repair_focus_rows": upstream_money_lane_post_window_repair_focus_rows,
+        "upstream_money_lane_post_window_repair_focus_icaos": upstream_money_lane_post_window_repair_focus_icaos,
+        "upstream_money_lane_post_window_repair_focus_details": upstream_money_lane_post_window_repair_focus_details,
+        "upstream_money_lane_source_shadowed_quality_focus_rows": upstream_money_lane_source_shadowed_quality_focus_rows,
+        "upstream_money_lane_source_shadowed_quality_focus_icaos": upstream_money_lane_source_shadowed_quality_focus_icaos,
+        "upstream_money_lane_source_shadowed_quality_focus_details": upstream_money_lane_source_shadowed_quality_focus_details,
+        "upstream_money_lane_zero_reason": upstream_money_lane_zero_reason,
+        "upstream_money_lane_actionable_blocker_class_counts": upstream_money_lane_actionable_blocker_class_counts,
+        "upstream_money_lane_actionable_reason_group_counts": upstream_money_lane_actionable_reason_group_counts,
+        "upstream_money_lane_actionable_timing_counts": upstream_money_lane_actionable_timing_counts,
+        "upstream_money_lane_current_actionable_blocker_class_counts": upstream_money_lane_current_actionable_blocker_class_counts,
+        "upstream_money_lane_current_actionable_reason_group_counts": upstream_money_lane_current_actionable_reason_group_counts,
+        "upstream_money_lane_current_actionable_timing_counts": upstream_money_lane_current_actionable_timing_counts,
+        "upstream_money_lane_current_repair_focus_blocker_class_counts": upstream_money_lane_current_repair_focus_blocker_class_counts,
+        "upstream_money_lane_current_repair_focus_reason_group_counts": upstream_money_lane_current_repair_focus_reason_group_counts,
+        "upstream_money_lane_current_repair_focus_timing_counts": upstream_money_lane_current_repair_focus_timing_counts,
+        "upstream_money_lane_current_live_repair_focus_blocker_class_counts": upstream_money_lane_current_live_repair_focus_blocker_class_counts,
+        "upstream_money_lane_current_live_repair_focus_reason_group_counts": upstream_money_lane_current_live_repair_focus_reason_group_counts,
+        "upstream_money_lane_current_live_repair_focus_timing_counts": upstream_money_lane_current_live_repair_focus_timing_counts,
+        "upstream_money_lane_post_window_repair_focus_class_counts": upstream_money_lane_post_window_repair_focus_class_counts,
+        "upstream_money_lane_post_window_repair_focus_reason_group_counts": upstream_money_lane_post_window_repair_focus_reason_group_counts,
+        "upstream_money_lane_post_window_repair_focus_timing_counts": upstream_money_lane_post_window_repair_focus_timing_counts,
+        "upstream_money_lane_source_shadowed_quality_focus_class_counts": upstream_money_lane_source_shadowed_quality_focus_class_counts,
+        "upstream_money_lane_source_shadowed_quality_focus_reason_group_counts": upstream_money_lane_source_shadowed_quality_focus_reason_group_counts,
+        "upstream_money_lane_source_shadowed_quality_focus_timing_counts": upstream_money_lane_source_shadowed_quality_focus_timing_counts,
+        "upstream_money_lane_top_blocker_class": top_upstream_blocker_class,
+        "upstream_money_lane_top_reason_group": top_upstream_reason_group,
+        "upstream_money_lane_top_timing_label": top_upstream_timing_label,
+        "upstream_money_lane_current_top_blocker_class": top_upstream_current_blocker_class,
+        "upstream_money_lane_current_top_reason_group": top_upstream_current_reason_group,
+        "upstream_money_lane_current_top_timing_label": top_upstream_current_timing_label,
+        "upstream_money_lane_current_repair_focus_top_blocker_class": top_upstream_current_repair_focus_blocker_class,
+        "upstream_money_lane_current_repair_focus_top_reason_group": top_upstream_current_repair_focus_reason_group,
+        "upstream_money_lane_current_repair_focus_top_timing_label": top_upstream_current_repair_focus_timing_label,
+        "upstream_money_lane_current_live_repair_focus_top_blocker_class": top_upstream_current_live_repair_focus_blocker_class,
+        "upstream_money_lane_current_live_repair_focus_top_reason_group": top_upstream_current_live_repair_focus_reason_group,
+        "upstream_money_lane_current_live_repair_focus_top_timing_label": top_upstream_current_live_repair_focus_timing_label,
+        "upstream_money_lane_post_window_repair_focus_top_class": top_upstream_post_window_repair_focus_class,
+        "upstream_money_lane_post_window_repair_focus_top_reason_group": top_upstream_post_window_repair_focus_reason_group,
+        "upstream_money_lane_post_window_repair_focus_top_timing_label": top_upstream_post_window_repair_focus_timing_label,
+        "upstream_money_lane_source_shadowed_quality_focus_top_class": top_upstream_source_shadowed_quality_focus_class,
+        "upstream_money_lane_source_shadowed_quality_focus_top_reason_group": top_upstream_source_shadowed_quality_focus_reason_group,
+        "upstream_money_lane_source_shadowed_quality_focus_top_timing_label": top_upstream_source_shadowed_quality_focus_timing_label,
+        "upstream_money_lane_interpretation": upstream_interpretation,
+        "decision_snapshot_mismatch_rows": len(decision_snapshot_mismatch_rows),
+        "decision_snapshot_mismatch_icaos": decision_snapshot_mismatch_icaos,
+        "soft_closed_icaos": sorted(by_icao),
+        "distinct_closed_icaos": distinct_closed_icaos,
+        "top_icao": top_icao,
+        "top_icao_share": top_icao_share,
+        **threshold_unlocks(len(closed)),
+        "promotion_target": "strict_review_only",
+        "promotion_not_tg_live": True,
+        "soft_class_next_unlocks": [
+            {
+                "soft_class": str(row.get("soft_class") or ""),
+                "closed_rows": row.get("closed_rows"),
+                "rows_to_10": row.get("rows_to_10"),
+                "rows_to_25": row.get("rows_to_25"),
+                "rows_to_40": row.get("rows_to_40"),
+                "decision": row.get("decision"),
+                "promotion_target": row.get("promotion_target"),
+                "promotion_not_tg_live": row.get("promotion_not_tg_live"),
+            }
+            for row in class_rows
+        ],
+    }
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
         "mode": "weather_brain_soft_support_control_board",
         "read_only": True,
         "money_allowed_by_this_report": False,
-        "summary": {
-            "stage": stage,
-            "soft_support_verdict": verdict,
-            "next_action": next_action,
-            "soft_supported_rows_raw": len(raw_soft_rows),
-            "soft_supported_rows": len(soft_rows),
-            "source_quarantined_soft_rows": len(quarantined_source_rows),
-            "source_quarantined_soft_icaos": sorted(
-                {
-                    str(row.get("icao") or "").strip().upper()
-                    for row in quarantined_source_rows
-                    if str(row.get("icao") or "").strip()
-                }
-            ),
-            "soft_supported_closed_rows": len(closed),
-            "soft_supported_pending_truth_rows": len(pending),
-            "current_soft_open_rows": len(pending),
-            "current_soft_open_icaos": current_soft_open_icaos,
-            "current_soft_open_details": current_soft_open,
-            "soft_supported_pending_truth_details": current_soft_open,
-            "current_soft_open_by_class": dict(current_soft_open_by_class),
-            "current_soft_open_by_timing": dict(current_soft_open_by_timing),
-            "current_soft_open_by_source_trust": dict(current_soft_open_by_source_trust),
-            "current_soft_open_by_brain_verdict": dict(current_soft_open_by_brain_verdict),
-            "current_soft_open_by_link_status": dict(current_soft_open_by_link_status),
-            "soft_supported_wins": wins,
-            "soft_supported_losses": losses,
-            "soft_supported_win_rate": win_rate,
-            "soft_supported_pnl_usd": pnl,
-            "soft_closed_rows": len(closed),
-            "soft_pending_truth_rows": len(pending),
-            "soft_wins": wins,
-            "soft_losses": losses,
-            "soft_win_rate": win_rate,
-            "soft_pnl_usd": pnl,
-            "soft_supported_by_strategy": dict(by_strategy_all),
-            "soft_closed_by_strategy": dict(by_strategy_closed),
-            "soft_supported_by_class": dict(by_soft_class_all),
-            "soft_closed_by_class": dict(by_soft_class_closed),
-            "by_soft_class_decision": dict(by_soft_class_decision),
-            "soft_zero_reason": soft_zero_reason,
-            "upstream_money_lane_rows": upstream_money_lane_rows,
-            "upstream_money_lane_blocked_rows": upstream_money_lane_blocked_rows,
-            "upstream_money_lane_actionable_blocked_rows": upstream_money_lane_actionable_blocked_rows,
-            "upstream_money_lane_current_actionable_blocked_rows": upstream_money_lane_current_actionable_blocked_rows,
-            "upstream_money_lane_current_repair_focus_rows": upstream_money_lane_current_repair_focus_rows,
-            "upstream_money_lane_current_repair_focus_icaos": upstream_money_lane_current_repair_focus_icaos,
-            "upstream_money_lane_current_repair_focus_details": upstream_money_lane_current_repair_focus_details,
-            "upstream_money_lane_current_live_repair_focus_rows": upstream_money_lane_current_live_repair_focus_rows,
-            "upstream_money_lane_current_live_repair_focus_icaos": upstream_money_lane_current_live_repair_focus_icaos,
-            "upstream_money_lane_current_live_repair_focus_details": upstream_money_lane_current_live_repair_focus_details,
-            "upstream_money_lane_post_window_repair_focus_rows": upstream_money_lane_post_window_repair_focus_rows,
-            "upstream_money_lane_post_window_repair_focus_icaos": upstream_money_lane_post_window_repair_focus_icaos,
-            "upstream_money_lane_post_window_repair_focus_details": upstream_money_lane_post_window_repair_focus_details,
-            "upstream_money_lane_source_shadowed_quality_focus_rows": (
-                upstream_money_lane_source_shadowed_quality_focus_rows
-            ),
-            "upstream_money_lane_source_shadowed_quality_focus_icaos": (
-                upstream_money_lane_source_shadowed_quality_focus_icaos
-            ),
-            "upstream_money_lane_source_shadowed_quality_focus_details": (
-                upstream_money_lane_source_shadowed_quality_focus_details
-            ),
-            "upstream_money_lane_zero_reason": upstream_money_lane_zero_reason,
-            "upstream_money_lane_actionable_blocker_class_counts": upstream_money_lane_actionable_blocker_class_counts,
-            "upstream_money_lane_actionable_reason_group_counts": upstream_money_lane_actionable_reason_group_counts,
-            "upstream_money_lane_actionable_timing_counts": upstream_money_lane_actionable_timing_counts,
-            "upstream_money_lane_current_actionable_blocker_class_counts": upstream_money_lane_current_actionable_blocker_class_counts,
-            "upstream_money_lane_current_actionable_reason_group_counts": upstream_money_lane_current_actionable_reason_group_counts,
-            "upstream_money_lane_current_actionable_timing_counts": upstream_money_lane_current_actionable_timing_counts,
-            "upstream_money_lane_current_repair_focus_blocker_class_counts": upstream_money_lane_current_repair_focus_blocker_class_counts,
-            "upstream_money_lane_current_repair_focus_reason_group_counts": upstream_money_lane_current_repair_focus_reason_group_counts,
-            "upstream_money_lane_current_repair_focus_timing_counts": upstream_money_lane_current_repair_focus_timing_counts,
-            "upstream_money_lane_current_live_repair_focus_blocker_class_counts": upstream_money_lane_current_live_repair_focus_blocker_class_counts,
-            "upstream_money_lane_current_live_repair_focus_reason_group_counts": upstream_money_lane_current_live_repair_focus_reason_group_counts,
-            "upstream_money_lane_current_live_repair_focus_timing_counts": upstream_money_lane_current_live_repair_focus_timing_counts,
-            "upstream_money_lane_post_window_repair_focus_class_counts": upstream_money_lane_post_window_repair_focus_class_counts,
-            "upstream_money_lane_post_window_repair_focus_reason_group_counts": upstream_money_lane_post_window_repair_focus_reason_group_counts,
-            "upstream_money_lane_post_window_repair_focus_timing_counts": upstream_money_lane_post_window_repair_focus_timing_counts,
-            "upstream_money_lane_source_shadowed_quality_focus_class_counts": (
-                upstream_money_lane_source_shadowed_quality_focus_class_counts
-            ),
-            "upstream_money_lane_source_shadowed_quality_focus_reason_group_counts": (
-                upstream_money_lane_source_shadowed_quality_focus_reason_group_counts
-            ),
-            "upstream_money_lane_source_shadowed_quality_focus_timing_counts": (
-                upstream_money_lane_source_shadowed_quality_focus_timing_counts
-            ),
-            "upstream_money_lane_top_blocker_class": top_upstream_blocker_class,
-            "upstream_money_lane_top_reason_group": top_upstream_reason_group,
-            "upstream_money_lane_top_timing_label": top_upstream_timing_label,
-            "upstream_money_lane_current_top_blocker_class": top_upstream_current_blocker_class,
-            "upstream_money_lane_current_top_reason_group": top_upstream_current_reason_group,
-            "upstream_money_lane_current_top_timing_label": top_upstream_current_timing_label,
-            "upstream_money_lane_current_repair_focus_top_blocker_class": top_upstream_current_repair_focus_blocker_class,
-            "upstream_money_lane_current_repair_focus_top_reason_group": top_upstream_current_repair_focus_reason_group,
-            "upstream_money_lane_current_repair_focus_top_timing_label": top_upstream_current_repair_focus_timing_label,
-            "upstream_money_lane_current_live_repair_focus_top_blocker_class": top_upstream_current_live_repair_focus_blocker_class,
-            "upstream_money_lane_current_live_repair_focus_top_reason_group": top_upstream_current_live_repair_focus_reason_group,
-            "upstream_money_lane_current_live_repair_focus_top_timing_label": top_upstream_current_live_repair_focus_timing_label,
-            "upstream_money_lane_post_window_repair_focus_top_class": top_upstream_post_window_repair_focus_class,
-            "upstream_money_lane_post_window_repair_focus_top_reason_group": top_upstream_post_window_repair_focus_reason_group,
-            "upstream_money_lane_post_window_repair_focus_top_timing_label": top_upstream_post_window_repair_focus_timing_label,
-            "upstream_money_lane_source_shadowed_quality_focus_top_class": top_upstream_source_shadowed_quality_focus_class,
-            "upstream_money_lane_source_shadowed_quality_focus_top_reason_group": top_upstream_source_shadowed_quality_focus_reason_group,
-            "upstream_money_lane_source_shadowed_quality_focus_top_timing_label": top_upstream_source_shadowed_quality_focus_timing_label,
-            "upstream_money_lane_interpretation": upstream_interpretation,
-            "decision_snapshot_mismatch_rows": len(decision_snapshot_mismatch_rows),
-            "decision_snapshot_mismatch_icaos": decision_snapshot_mismatch_icaos,
-            "soft_closed_icaos": sorted(by_icao),
-            "distinct_closed_icaos": distinct_closed_icaos,
-            "top_icao": top_icao,
-            "top_icao_share": top_icao_share,
-            **threshold_unlocks(len(closed)),
-            "promotion_target": "strict_review_only",
-            "promotion_not_tg_live": True,
-            "soft_class_next_unlocks": [
-                {
-                    "soft_class": str(row.get("soft_class") or ""),
-                    "closed_rows": row.get("closed_rows"),
-                    "rows_to_10": row.get("rows_to_10"),
-                    "rows_to_25": row.get("rows_to_25"),
-                    "rows_to_40": row.get("rows_to_40"),
-                    "decision": row.get("decision"),
-                    "promotion_target": row.get("promotion_target"),
-                    "promotion_not_tg_live": row.get("promotion_not_tg_live"),
-                }
-                for row in class_rows
-            ],
-        },
+        "stage": summary.get("stage"),
+        "soft_support_verdict": summary.get("soft_support_verdict"),
+        "soft_supported_rows": summary.get("soft_supported_rows"),
+        "soft_supported_closed_rows": summary.get("soft_supported_closed_rows"),
+        "soft_supported_pnl_usd": summary.get("soft_supported_pnl_usd"),
+        "soft_supported_win_rate": summary.get("soft_supported_win_rate"),
+        "current_soft_open_rows": summary.get("current_soft_open_rows"),
+        "current_soft_open_details": summary.get("current_soft_open_details"),
+        "upstream_money_lane_post_window_repair_focus_class_counts": summary.get("upstream_money_lane_post_window_repair_focus_class_counts"),
+        "summary": summary,
         "rows": control_rows,
         "soft_classes": class_rows,
         "current_soft_open_details": current_soft_open,

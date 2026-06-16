@@ -347,7 +347,7 @@ def export_trade_feed(stations: Dict, state: Dict, *, refresh_settlement: bool =
         pass
     try:
         write_live_monitoring_outputs(
-            repo_root=Path(__file__).resolve().parent,
+            repo_root=Path(__file__).resolve().parents[1],
             preview_rows=list(preview_rows.values()),
             trade_feed_payload=payload,
         )

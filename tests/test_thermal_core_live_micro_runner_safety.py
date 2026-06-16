@@ -45,9 +45,18 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
 
     assert 'step_timeout_sec="${POLYMETEO_THERMAL_CORE_STEP_TIMEOUT_SEC:-180}"' in text
     assert 'herbie_step_timeout_sec="${POLYMETEO_THERMAL_CORE_HERBIE_STEP_TIMEOUT_SEC:-900}"' in text
-    assert 'herbie_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_HERBIE_REFRESH_INTERVAL_SEC:-3600}"' in text
+    assert 'herbie_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_HERBIE_REFRESH_INTERVAL_SEC:-7200}"' in text
+    assert 'printed_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRINTED_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"' in text
+    assert 'upper_no_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_UPPER_NO_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"' in text
+    assert 'bucket_flip_quote_capture_repair_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_BUCKET_FLIP_QUOTE_CAPTURE_REPAIR_REFRESH_INTERVAL_SEC:-3600}"' in text
+    assert 'forward_core_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_FORWARD_CORE_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"' in text
+    assert 'pre_signal_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRE_SIGNAL_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"' in text
+    assert 'herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"' in text
     assert "run_py()" in text
+    assert "step_refresh_due()" in text
+    assert "run_py_if_due()" in text
     assert "run_herbie_py()" in text
+    assert "herbie_shadow_load_ok()" in text
     assert 'timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@" 9>&-' in text
     assert 'sleep "$interval" 9>&-' in text
     assert "run_py scripts/thermal_core_candidate_generator.py" in text
@@ -105,7 +114,38 @@ def test_live_micro_runner_skips_near_deal_telegram_digest_by_default() -> None:
 def test_live_micro_runner_uses_fast_pre_signal_evidence_journal() -> None:
     text = runner_text()
 
-    assert "run_py scripts/weather_core_pre_signal_evidence_journal.py --fast" in text
+    assert "scripts/weather_core_pre_signal_evidence_journal.py --fast" in text
+
+
+def test_live_micro_runner_throttles_heavy_exit_monitors() -> None:
+    text = runner_text()
+
+    assert (
+        'run_py_if_due reports/analysis/thermal_core_printed_bucket_early_exit_monitor.json "$printed_exit_monitor_refresh_interval_sec" printed_exit_monitor scripts/thermal_core_printed_bucket_early_exit_monitor.py'
+        in text
+    )
+    assert (
+        'run_py_if_due reports/analysis/thermal_core_upper_no_early_exit_monitor.json "$upper_no_exit_monitor_refresh_interval_sec" upper_no_exit_monitor scripts/thermal_core_upper_no_early_exit_monitor.py'
+        in text
+    )
+    assert '${throttle_label}_throttled interval_sec=${interval_sec}' in text
+
+
+def test_live_micro_runner_throttles_heavy_repair_and_evidence_boards() -> None:
+    text = runner_text()
+
+    assert (
+        'run_py_if_due reports/analysis/bucket_flip_quote_capture_repair_board.json "$bucket_flip_quote_capture_repair_refresh_interval_sec" bucket_flip_quote_capture_repair scripts/bucket_flip_quote_capture_repair_board.py'
+        in text
+    )
+    assert (
+        'run_py_if_due reports/analysis/forward_core_evidence_board.json "$forward_core_evidence_refresh_interval_sec" forward_core_evidence scripts/forward_core_evidence_board.py'
+        in text
+    )
+    assert (
+        'run_py_if_due reports/analysis/weather_core_pre_signal_evidence_journal.json "$pre_signal_evidence_refresh_interval_sec" pre_signal_evidence scripts/weather_core_pre_signal_evidence_journal.py --fast'
+        in text
+    )
 
 
 def test_live_micro_runner_attempts_herbie_shadow_refresh_by_default() -> None:
@@ -115,6 +155,8 @@ def test_live_micro_runner_attempts_herbie_shadow_refresh_by_default() -> None:
     assert 'if [[ "$POLYMETEO_THERMAL_CORE_RUN_HERBIE_SHADOW" == "1" ]]; then' in text
     assert "herbie_shadow_refresh_due()" in text
     assert "if herbie_shadow_refresh_due; then" in text
+    assert "if herbie_shadow_load_ok; then" in text
+    assert "herbie_shadow_load_deferred" in text
     assert "herbie_shadow_runtime_unavailable" in text
     assert "herbie_shadow_refresh_throttled" in text
     assert "herbie_shadow_refresh_skipped" in text

@@ -85,6 +85,7 @@ def safe_float(value: Any, default: float | None = None) -> float | None:
 def source_action(row: Mapping[str, Any], drill: Mapping[str, Any] | None) -> tuple[str, str, str]:
     icao = str(row.get("icao") or "").upper()
     lane = str(row.get("evidence_lane") or "")
+    repair_lane = str(row.get("repair_lane") or "")
     blockers = set(as_list(row.get("sample_blockers")))
     grade = str(row.get("runtime_source_grade") or "")
     if lane == "ready_for_clear_review":
@@ -100,6 +101,12 @@ def source_action(row: Mapping[str, Any], drill: Mapping[str, Any] | None) -> tu
             "repair_runtime_grade",
             "high" if icao in TARGET_SOURCE_TAILS else "medium",
             "fresh actual plus runtime grade A/B for clean cycles; keep money blocked",
+        )
+    if repair_lane == "source_c_evidence_upgrade" or lane == "collect_closeout_evidence":
+        return (
+            "source_c_evidence_upgrade",
+            "high" if icao not in TARGET_SOURCE_TAILS else "medium",
+            str((drill or {}).get("next_action") or row.get("evidence_needed") or "collect closeout/source-C proof before money review"),
         )
     if lane == "collect_clean_samples":
         left = row.get("remaining_clean_samples")

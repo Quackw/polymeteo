@@ -48,6 +48,13 @@ WATCH_FILES = {
 WATCH_LOGS = {
     "thermal_core_live_micro_runner": BASE_DIR / "logs" / "thermal_core_live_micro_runner.log",
 }
+CYCLE_GRACE_ARTIFACTS = {
+    "evidence_freshness",
+    "paper_trade_simulator",
+    "city_entry_timing",
+    "strict_paper_signal",
+    "telegram_blocker",
+}
 
 WARN_DISK_USED_PCT = 80.0
 CRITICAL_DISK_USED_PCT = 90.0
@@ -57,25 +64,50 @@ WARN_SWAP_USED_MIB = 1024.0
 CRITICAL_SWAP_USED_MIB = 1536.0
 WARN_LOAD_PER_CPU = 2.0
 CRITICAL_LOAD_PER_CPU = 3.0
+ACTIVE_CYCLE_EXPECTED_LOAD_WARNING_PER_CPU = 2.5
 WARN_FILE_AGE_SEC = 1800
 CRITICAL_FILE_AGE_SEC = 3600
+ACTIVE_CYCLE_LATE_ARTIFACT_GRACE_SEC = 30 * 60
 WATCH_FILE_AGE_THRESHOLDS = {
     # Tooling readiness is an environment/runtime inventory snapshot, not a
     # per-cycle operational board. It should not turn VPS health critical on
     # the same freshness window as live/paper/telegram artifacts.
     "tooling_readiness": {"warn": 12 * 3600, "critical": 48 * 3600},
+    # These boards refresh inside the long thermal-core micro-cycle rather than
+    # on every minute tick. Let them age through one in-progress cycle without
+    # raising false VPS warnings, but still turn warning/critical if they stop
+    # moving for materially longer than a normal pass.
+    # Evidence freshness itself is refreshed later in the long autobot cycle
+    # than live_status and can legitimately lag through a service restart or
+    # an in-progress pass. Give it one full hour before warning.
+    "evidence_freshness": {"warn": 60 * 60, "critical": 120 * 60},
+    # These boards are generated later than evidence_freshness inside the same
+    # long micro-cycle, so they can legitimately trail by nearly an hour during
+    # restarts or while a fresh pass is still in progress.
+    "paper_trade_simulator": {"warn": 60 * 60, "critical": 120 * 60},
+    "city_entry_timing": {"warn": 60 * 60, "critical": 120 * 60},
+    "source_reliability": {"warn": 45 * 60, "critical": 90 * 60},
+    "strict_paper_signal": {"warn": 60 * 60, "critical": 120 * 60},
+    "telegram_blocker": {"warn": 60 * 60, "critical": 120 * 60},
+    "go_no_go": {"warn": 45 * 60, "critical": 90 * 60},
 }
 WARN_DEPENDENCY_LAG_SEC = 300
 CRITICAL_DEPENDENCY_LAG_SEC = 1800
 
 ARTIFACT_DEPENDENCIES = {
-    "source_reliability": (
-        "source_runtime_repair_worklist",
-        "source_runtime_repair_progress",
-        "source_runtime_repair_clearance",
-    ),
+    # `source_reliability` and the runtime-repair trilogy partially feed each
+    # other across the same micro-cycle. Treating that relationship as a strict
+    # freshness dependency creates false VPS warnings mid-cycle even when the
+    # pipeline is healthy. Keep VPS dependency checks for true downstream joins.
     "go_no_go": ("paper_trade_simulator", "source_reliability", "strict_paper_signal"),
 }
+
+EXPECTED_ACTIVE_CYCLE_LOAD_MARKERS = (
+    "polymeteo_unified.py",
+    "thermal_core_live_micro_runner.sh",
+    "/opt/polymeteo_executor/scripts/",
+    " scripts/",
+)
 
 
 def now_utc() -> str:
@@ -164,6 +196,39 @@ def classify_threshold(value: float | None, *, warn: float, critical: float, hig
     return "ok"
 
 
+def _is_expected_active_cycle_process(command: str) -> bool:
+    normalized = str(command or "").strip()
+    if not normalized:
+        return False
+    return any(marker in normalized for marker in EXPECTED_ACTIVE_CYCLE_LOAD_MARKERS)
+
+
+def active_cycle_load_is_expected(
+    *,
+    load_per_cpu: float,
+    cycle_state: Mapping[str, Any],
+    top_process_rows: Sequence[Mapping[str, Any]],
+) -> bool:
+    if not bool(cycle_state.get("in_progress")):
+        return False
+    if load_per_cpu <= WARN_LOAD_PER_CPU or load_per_cpu > ACTIVE_CYCLE_EXPECTED_LOAD_WARNING_PER_CPU:
+        return False
+
+    significant_rows = [
+        row
+        for row in top_process_rows
+        if safe_float((row or {}).get("pcpu"), 0.0) >= 5.0
+    ]
+    if not significant_rows:
+        return False
+
+    expected_rows = [row for row in significant_rows if _is_expected_active_cycle_process(str((row or {}).get("command") or ""))]
+    if len(expected_rows) != len(significant_rows):
+        return False
+
+    return any("polymeteo_unified.py" in str((row or {}).get("command") or "") for row in expected_rows)
+
+
 def service_status(service: str) -> dict[str, Any]:
     active_rc, active, active_err = run_cmd(["systemctl", "is-active", service])
     props_rc, props, props_err = run_cmd(
@@ -248,6 +313,79 @@ def file_health(path: Path, *, now_ts: float, watch_name: str | None = None) -> 
     }
 
 
+def _parse_cycle_log_dt(text: str) -> datetime | None:
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def active_runner_cycle_state(log_path: Path) -> dict[str, Any]:
+    if not log_path.exists():
+        return {"in_progress": False, "last_start_ts": None, "last_done_ts": None}
+    try:
+        lines = log_path.read_text(encoding="utf-8", errors="ignore").splitlines()[-400:]
+    except OSError:
+        return {"in_progress": False, "last_start_ts": None, "last_done_ts": None}
+
+    last_start: datetime | None = None
+    last_done: datetime | None = None
+    for line in lines:
+        if "thermal_core_live_micro_cycle_start" in line:
+            stamp = _parse_cycle_log_dt(line.split(" ", 1)[0].strip())
+            if stamp is not None:
+                last_start = stamp
+        elif "thermal_core_live_micro_cycle_done" in line:
+            stamp = _parse_cycle_log_dt(line.split(" ", 1)[0].strip())
+            if stamp is not None:
+                last_done = stamp
+
+    in_progress = bool(last_start and (last_done is None or last_start > last_done))
+    return {"in_progress": in_progress, "last_start_ts": last_start, "last_done_ts": last_done}
+
+
+def serialize_cycle_state(cycle_state: Mapping[str, Any]) -> dict[str, Any]:
+    serialized: dict[str, Any] = {}
+    for key, value in cycle_state.items():
+        if isinstance(value, datetime):
+            serialized[key] = value.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+        else:
+            serialized[key] = value
+    return serialized
+
+
+def apply_active_cycle_artifact_grace(
+    *,
+    files: dict[str, dict[str, Any]],
+    cycle_state: Mapping[str, Any],
+    now_ts: float,
+) -> None:
+    if not bool(cycle_state.get("in_progress")):
+        return
+    last_start = cycle_state.get("last_start_ts")
+    if not isinstance(last_start, datetime):
+        return
+    cycle_age_sec = max(0, int(now_ts - last_start.timestamp()))
+    if cycle_age_sec > ACTIVE_CYCLE_LATE_ARTIFACT_GRACE_SEC:
+        return
+
+    for name in CYCLE_GRACE_ARTIFACTS:
+        row = files.get(name)
+        if not isinstance(row, dict):
+            continue
+        if row.get("status") != "warning":
+            continue
+        try:
+            file_mtime = Path(str(row.get("path") or "")).stat().st_mtime
+        except OSError:
+            continue
+        if file_mtime >= last_start.timestamp():
+            continue
+        row["status"] = "ok"
+        row["active_cycle_grace_applied"] = True
+        row["active_cycle_age_sec"] = cycle_age_sec
+
+
 def journal_summary() -> dict[str, Any]:
     rc, out, err = run_cmd(["journalctl", "-p", "warning..alert", "--since", "30 minutes ago", "--no-pager"], timeout=8)
     lines = [
@@ -262,8 +400,15 @@ def journal_summary() -> dict[str, Any]:
             buckets["exception"] += 1
         elif "timeout" in lower or "timed out" in lower:
             buckets["timeout"] += 1
-        elif "maximum authentication attempts" in lower or "preauth" in lower:
+        elif (
+            "maximum authentication attempts" in lower
+            or "preauth" in lower
+            or "kex_exchange_identification" in lower
+            or "connection reset by peer" in lower
+        ):
             buckets["ssh_noise"] += 1
+        elif "using degraded feature set udp instead of udp+edns0" in lower:
+            buckets["dns_noise"] += 1
         elif "expecting value" in lower:
             buckets["json_parse"] += 1
         else:
@@ -282,7 +427,8 @@ def journal_actionable_warning_lines(journal: Mapping[str, Any]) -> int:
     by_class = journal.get("by_class") if isinstance(journal.get("by_class"), Mapping) else {}
     total = int(safe_float(journal.get("warning_lines_30m"), 0) or 0)
     ssh_noise = int(safe_float(by_class.get("ssh_noise"), 0) or 0)
-    return max(0, total - ssh_noise)
+    dns_noise = int(safe_float(by_class.get("dns_noise"), 0) or 0)
+    return max(0, total - ssh_noise - dns_noise)
 
 
 def artifact_dependency_health(
@@ -377,6 +523,9 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
     top_process_rows = top_processes()
     files = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_FILES.items()}
     logs = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_LOGS.items()}
+    cycle_state = active_runner_cycle_state(WATCH_LOGS["thermal_core_live_micro_runner"])
+    apply_active_cycle_artifact_grace(files=files, cycle_state=cycle_state, now_ts=now_ts)
+    serialized_cycle_state = serialize_cycle_state(cycle_state)
     journal = journal_summary()
     journal_actionable_warnings = journal_actionable_warning_lines(journal)
     boards = board_statuses()
@@ -396,6 +545,16 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
         and bool(herbie_runtime_blockers & tooling_critical_missing)
         else "ok"
     )
+    load_per_cpu = load1 / max(1, cpu_count)
+    load_status = classify_threshold(load_per_cpu, warn=WARN_LOAD_PER_CPU, critical=CRITICAL_LOAD_PER_CPU)
+    load_warning_suppressed = False
+    if load_status == "warning" and active_cycle_load_is_expected(
+        load_per_cpu=load_per_cpu,
+        cycle_state=cycle_state,
+        top_process_rows=top_process_rows,
+    ):
+        load_status = "ok"
+        load_warning_suppressed = True
 
     checks = {
         "root_disk": classify_threshold(root_disk.get("used_pct"), warn=WARN_DISK_USED_PCT, critical=CRITICAL_DISK_USED_PCT),
@@ -407,7 +566,7 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             higher_bad=False,
         ),
         "swap": classify_threshold(mem.get("swap_used_mib"), warn=WARN_SWAP_USED_MIB, critical=CRITICAL_SWAP_USED_MIB),
-        "load": classify_threshold(load1 / max(1, cpu_count), warn=WARN_LOAD_PER_CPU, critical=CRITICAL_LOAD_PER_CPU),
+        "load": load_status,
         "services": "critical" if any(not row.get("active") for row in service_rows) else "ok",
         "watched_files": "critical"
         if any(row.get("status") == "critical" for row in files.values())
@@ -449,6 +608,8 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             "mem_available_mib": mem.get("mem_available_mib"),
             "swap_used_mib": mem.get("swap_used_mib"),
             "load1": round(load1, 2),
+            "load_per_cpu": round(load_per_cpu, 2),
+            "load_warning_suppressed_by_active_cycle": load_warning_suppressed,
             "cpu_count": cpu_count,
             "top_cpu_processes": top_process_rows[:5],
             "services_active": [row["service"] for row in service_rows if row.get("active")],
@@ -472,6 +633,7 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
         "watched_files": files,
         "artifact_dependencies": artifact_dependencies,
         "watched_logs": logs,
+        "active_runner_cycle": serialized_cycle_state,
         "journal": journal,
         "polymeteo_boards": boards,
     }

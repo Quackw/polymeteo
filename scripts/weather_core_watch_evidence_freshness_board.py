@@ -93,7 +93,7 @@ def age_seconds(generated_at: datetime | None, now_dt: datetime) -> int | None:
     return max(0, int(seconds))
 
 
-def read_runner_events(log_path: Path, *, script_name: str = SCRIPT_NAME, max_bytes: int = 400_000) -> dict[str, Any]:
+def read_runner_events(log_path: Path, *, script_name: str = SCRIPT_NAME, max_bytes: int = 2_000_000) -> dict[str, Any]:
     if not log_path.exists():
         return {
             "log_exists": False,
@@ -102,6 +102,7 @@ def read_runner_events(log_path: Path, *, script_name: str = SCRIPT_NAME, max_by
             "last_timeout_at_utc": None,
             "timeout_after_last_done": False,
             "start_after_last_completion": False,
+            "recent_cycle_interval_sec": None,
         }
     try:
         with log_path.open("rb") as handle:
@@ -117,11 +118,13 @@ def read_runner_events(log_path: Path, *, script_name: str = SCRIPT_NAME, max_by
             "last_timeout_at_utc": None,
             "timeout_after_last_done": False,
             "start_after_last_completion": False,
+            "recent_cycle_interval_sec": None,
         }
 
     last_start: datetime | None = None
     last_done: datetime | None = None
     last_timeout: datetime | None = None
+    done_events: list[datetime] = []
     for line in text.splitlines():
         match = LOG_RE.match(line.strip())
         if not match or match.group("script") != script_name:
@@ -133,11 +136,22 @@ def read_runner_events(log_path: Path, *, script_name: str = SCRIPT_NAME, max_by
             last_start = ts
         elif match.group("event") == "step_done":
             last_done = ts
+            done_events.append(ts)
         elif match.group("event") == "step_timeout_or_failed":
             last_timeout = ts
 
     completions = [ts for ts in (last_done, last_timeout) if ts is not None]
     last_completion = max(completions) if completions else None
+    recent_cycle_interval_sec: int | None = None
+    if len(done_events) >= 2:
+        recent_done_events = done_events[-4:]
+        intervals = [
+            int((current - previous).total_seconds())
+            for previous, current in zip(recent_done_events, recent_done_events[1:])
+            if current > previous
+        ]
+        if intervals:
+            recent_cycle_interval_sec = max(intervals)
     return {
         "log_exists": True,
         "last_start_at_utc": last_start.isoformat() if last_start else None,
@@ -145,6 +159,7 @@ def read_runner_events(log_path: Path, *, script_name: str = SCRIPT_NAME, max_by
         "last_timeout_at_utc": last_timeout.isoformat() if last_timeout else None,
         "timeout_after_last_done": bool(last_timeout and (last_done is None or last_timeout > last_done)),
         "start_after_last_completion": bool(last_start and (last_completion is None or last_start > last_completion)),
+        "recent_cycle_interval_sec": recent_cycle_interval_sec,
     }
 
 
@@ -166,6 +181,11 @@ def build_payload(
     runner = read_runner_events(runner_log)
     last_start_dt = parse_dt(runner.get("last_start_at_utc"))
     start_age_sec = age_seconds(last_start_dt, now_dt)
+    recent_cycle_interval_sec = safe_int(runner.get("recent_cycle_interval_sec"), default=0) or None
+    effective_fresh_max_age_sec = max(
+        fresh_max_age_sec,
+        (recent_cycle_interval_sec + incomplete_start_grace_sec) if recent_cycle_interval_sec is not None else fresh_max_age_sec,
+    )
 
     queue_exists = queue_json.exists() and bool(queue_payload)
     timeout_after_last_done = bool(runner.get("timeout_after_last_done"))
@@ -193,7 +213,7 @@ def build_payload(
         status = "incomplete_step_after_start"
         severity = "P1"
         next_action = "check whether weather_core_watch_evidence_queue is still running or was interrupted mid-step"
-    elif age_sec > fresh_max_age_sec:
+    elif age_sec > effective_fresh_max_age_sec:
         status = "stale"
         severity = "P1"
         next_action = "confirm runner is still cycling and queue report refreshes"
@@ -216,7 +236,9 @@ def build_payload(
         "queue_generated_at_utc": queue_generated_at.isoformat() if queue_generated_at else None,
         "queue_age_sec": age_sec,
         "fresh_max_age_sec": fresh_max_age_sec,
+        "effective_fresh_max_age_sec": effective_fresh_max_age_sec,
         "critical_max_age_sec": critical_max_age_sec,
+        "recent_cycle_interval_sec": recent_cycle_interval_sec,
         "incomplete_start_grace_sec": incomplete_start_grace_sec,
         "queue_rows": queue_rows,
         "new_rows_appended": new_rows,
@@ -243,7 +265,7 @@ def build_payload(
             "check": "queue_freshness",
             "status": "fail" if severity in {"P0", "P1"} and status in {"stale", "critically_stale", "invalid_generated_at"} else "pass",
             "current": age_sec,
-            "threshold": f"<= {fresh_max_age_sec} sec for fresh",
+            "threshold": f"<= {effective_fresh_max_age_sec} sec for fresh",
         },
         {
             "check": "runner_timeout_recovered",
@@ -286,6 +308,7 @@ def build_payload(
         "real_orders_sent": False,
         "live_flags_changed": False,
         "status": status,
+        "overall_status": status,
         "severity": severity,
         "queue_age_sec": age_sec,
         "queue_rows": queue_rows,

@@ -136,6 +136,55 @@ def test_source_conflict_resolution_board_downgrades_review_ready_drilldown_with
     assert row["brain_gate_reason"] == "source_preference_review_ready"
 
 
+def test_source_conflict_resolution_board_downgrades_local_hotspot_review_ready_without_lane_exposure(tmp_path: Path) -> None:
+    source = tmp_path / "source.json"
+    drilldown = tmp_path / "drilldown.json"
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "LLBG",
+                    "city": "Tel Aviv",
+                    "source_grade": "D",
+                    "issues": "weak_source_grade_D_live_block|source_conflict|preview_blocked",
+                    "source_conflict_class": "hard_source_conflict",
+                    "effective_brain_grade": "D",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "brain_gate_confidence_cap": 20,
+                    "brain_gate_reason": "effective_grade_hard_block",
+                }
+            ]
+        },
+    )
+    write_json(
+        drilldown,
+        {
+            "rows": [
+                {
+                    "icao": "LLBG",
+                    "active_lane_exposure": False,
+                    "resolution_class": "source_preference_review_ready",
+                    "root_cause": "pws_metar_local_hotspot_conflict",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=source,
+        source_reliability_json=drilldown,
+        generated_at_utc="2026-06-16T14:00:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["conflict_class"] == "candidate_for_advisory_downgrade"
+    assert row["effective_brain_grade"] == "C"
+    assert row["brain_gate_recommendation"] == "advisory_watch"
+    assert row["brain_gate_confidence_cap"] == 58
+    assert row["brain_gate_reason"] == "source_preference_review_ready"
+
+
 def test_source_conflict_resolution_board_preserves_drilldown_bucket_context(tmp_path: Path) -> None:
     source = tmp_path / "source.json"
     drilldown = tmp_path / "drilldown.json"

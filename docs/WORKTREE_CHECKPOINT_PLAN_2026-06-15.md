@@ -24,34 +24,45 @@ What is true right now:
 
 ## Current Measured Shape
 
-- `git diff --stat`: `89 files changed`
-- rough churn: `21005 insertions`, `1105 deletions`
-- this is too large for an honest "just commit it" checkpoint
+- `git diff --stat`: `65 files changed`
+- rough churn: `4775 insertions`, `8550 deletions`
+- this is still a real batch and should be packaged intentionally, not waved
+  through as a casual checkpoint
 
 ## Validation Snapshot
 
 Fresh validation run during checkpoint packaging work:
 
-- `/Users/mac/miniforge3/bin/python3 -m pytest tests/test_weather_brain_strict_timing_diagnostics.py tests/test_weather_brain_go_no_go_control_board.py tests/test_weather_brain_paper_trade_simulator.py`
-  - result: `114 passed`
-- `/Users/mac/miniforge3/bin/python3 scripts/docs_inventory.py`
-  - result: `docs=87`, `large_doc_review_rows=0`,
-    `stale_doc_review_rows=0`, `governance_missing=[]`
-- `/Users/mac/miniforge3/bin/python3 scripts/script_catalog_inventory.py`
-  - result: `uncataloged=0`
-  - current caveat: `stale_direct_catalog_entries=4`
-- `/Users/mac/miniforge3/bin/python3 scripts/script_bloat_review_plan.py`
-  - result: `review_rows=8`, all
-    `active_runner_script_split_review`
+- `/Users/mac/miniforge3/bin/python3 -m pytest tests/test_source_forward_quality_workbench.py tests/test_source_runtime_repair_progress.py tests/test_source_runtime_repair_clearance_review.py tests/test_source_runtime_repair_worklist_clearance.py tests/test_source_runtime_repair_worklist_weather_brain.py tests/test_source_runtime_tail_drilldown.py tests/test_source_tail_evidence_journal.py`
+  - result: `51 passed`
+- `/Users/mac/miniforge3/bin/python3 -m pytest tests/test_weather_brain_go_no_go_control_board_post_timing.py tests/test_weather_brain_go_no_go_control_board_quality_repairs.py tests/test_weather_brain_go_no_go_control_board_strict_flow.py tests/test_weather_brain_go_no_go_control_board_watchlist.py tests/test_weather_brain_paper_trade_simulator_bucket_context_diagnostics.py tests/test_weather_brain_paper_trade_simulator_focus_diagnostics.py tests/test_weather_brain_paper_trade_simulator_soft_lane_diagnostics.py tests/test_weather_brain_paper_trade_simulator_summary_diagnostics.py tests/test_weather_brain_strict_paper_signal_board_gate_diagnostics.py tests/test_weather_brain_strict_paper_signal_board_source_review_diagnostics.py tests/test_weather_brain_strict_paper_signal_board_timing_allowed_diagnostics.py tests/test_weather_brain_strict_paper_signal_board_timing_masked_diagnostics.py tests/test_weather_brain_strict_paper_telegram_watcher.py tests/test_weather_brain_supported_closeout_diagnostic_board.py`
+  - result: `156 passed`
+- `bash scripts/runner_safety_smoke.sh`
+  - result: `38 passed`
+- `bash scripts/money_weather_brain_smoke.sh`
+  - result: `230 passed`
 
 Interpretation:
 
-- the checkpoint work is standing on green targeted tests, not guesswork;
-- documentation governance is clean;
-- script catalog coverage is complete;
-- the remaining catalog mismatch is packaging debt, not missing governance;
-- the remaining script-bloat queue is a controlled review queue, not proof of
-  breakage.
+- the checkpoint work is standing on green targeted tests and green smoke
+  coverage, not guesswork;
+- source-runtime repair boards are green as a batch;
+- the weather-brain go/no-go / paper / strict-signal batch is green as a
+  batch;
+- the remaining work is checkpoint packaging discipline, not evidence of
+  current breakage.
+
+## Current Packaging Boundary
+
+The active packaging boundary is now documented explicitly in:
+
+- `docs/CHECKPOINT_BATCH_03_OPERATIONAL_STABILIZATION_2026-06-16.md`
+
+That document is now the authoritative answer to:
+
+- what belongs to the current verified checkpoint;
+- which deleted aggregate tests are intentionally replaced by split suites;
+- what remains outside the checkpoint as the next runtime-quality queue.
 
 ## Change Streams
 
@@ -88,7 +99,10 @@ Files:
 
 Related tests:
 
-- `tests/test_weather_brain_go_no_go_control_board.py`
+- `tests/test_weather_brain_go_no_go_control_board_post_timing.py`
+- `tests/test_weather_brain_go_no_go_control_board_quality_repairs.py`
+- `tests/test_weather_brain_go_no_go_control_board_strict_flow.py`
+- `tests/test_weather_brain_go_no_go_control_board_watchlist.py`
 - `tests/test_execution_money_readiness_board.py`
 - `tests/test_weather_brain_p2_money_repair_worklist.py`
 - `tests/test_weather_brain_pre_flip_alert_board.py`
@@ -123,7 +137,10 @@ Files:
 Related tests:
 
 - `tests/test_weather_brain_paper_trade_simulator.py`
-- `tests/test_weather_brain_paper_trade_simulator_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_bucket_context_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_focus_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_soft_lane_diagnostics.py`
+- `tests/test_weather_brain_paper_trade_simulator_summary_diagnostics.py`
 - `tests/weather_brain_paper_trade_simulator_fixtures.py`
 - `tests/test_weather_brain_soft_support_control_board.py`
 
@@ -170,7 +187,10 @@ Related tests:
 
 - `tests/test_weather_brain_strict_paper_signal_board.py`
 - `tests/test_weather_brain_strict_paper_signal_board_bucket_diagnostics.py`
-- `tests/test_weather_brain_strict_paper_signal_board_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_gate_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_source_review_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_timing_allowed_diagnostics.py`
+- `tests/test_weather_brain_strict_paper_signal_board_timing_masked_diagnostics.py`
 - `tests/test_weather_brain_strict_paper_signal_board_source_diagnostics.py`
 - `tests/test_weather_brain_strict_timing_diagnostics.py`
 - `tests/weather_brain_strict_paper_signal_board_fixtures.py`

@@ -332,6 +332,76 @@ def build_payload(
         for row in out_rows
         if row.get("pending_reason") in {"missing_local_date", "date_mismatch", "missing_closeout", "missing_truth_bucket"}
     ]
+    summary = {
+        "rows": len(out_rows),
+        "strict_supported_rows": len(strict),
+        "soft_supported_rows": len(soft),
+        "strict_closed_rows": strict_closed_rows,
+        "soft_closed_rows": soft_closed_rows,
+        "supported_closed_rows": strict_closed_rows,
+        "all_supported_closed_rows": strict_closed_rows + soft_closed_rows,
+        "strict_wins": strict_performance["wins"],
+        "strict_losses": strict_performance["losses"],
+        "strict_win_rate": strict_performance["win_rate"],
+        "strict_pnl_usd": strict_performance["pnl_usd"],
+        "soft_wins": soft_performance["wins"],
+        "soft_losses": soft_performance["losses"],
+        "soft_win_rate": soft_performance["win_rate"],
+        "soft_pnl_usd": soft_performance["pnl_usd"],
+        "all_supported_wins": all_supported_performance["wins"],
+        "all_supported_losses": all_supported_performance["losses"],
+        "all_supported_win_rate": all_supported_performance["win_rate"],
+        "all_supported_pnl_usd": all_supported_performance["pnl_usd"],
+        "strict_pending_rows": strict_pending_rows,
+        "soft_pending_rows": soft_pending_rows,
+        "supported_pending_rows": strict_pending_rows,
+        "all_supported_pending_rows": strict_pending_rows + soft_pending_rows,
+        "ready_to_score_rows": len(ready),
+        "join_repair_rows": len(missing_join),
+        "by_lane": dict(by_lane),
+        "by_pending_reason": dict(by_reason),
+        "by_lane_pending_reason": dict(by_lane_reason),
+        "strict_pending_reasons": dict(Counter(str(row.get("pending_reason")) for row in strict if row.get("pending_reason") != "closed_scored")),
+        "soft_pending_reasons": dict(Counter(str(row.get("pending_reason")) for row in soft if row.get("pending_reason") != "closed_scored")),
+        "closed_performance_by_lane": {
+            "strict_supported": strict_performance,
+            "soft_supported": soft_performance,
+            "all_supported": all_supported_performance,
+        },
+        "soft_closed_performance_by_gate": closed_performance_by(soft, "weather_brain_gate"),
+        "soft_closed_performance_by_strategy": closed_performance_by(soft, "strategy"),
+        "soft_closed_details": [
+            {
+                key: row.get(key)
+                for key in [
+                    "icao",
+                    "city",
+                    "local_date",
+                    "strategy",
+                    "side",
+                    "strategy_bucket",
+                    "paper_outcome",
+                    "paper_win",
+                    "paper_pnl_usd",
+                    "truth_bucket",
+                    "closeout_bucket",
+                    "weather_brain_gate",
+                    "preflip_signal_status",
+                ]
+            }
+            for row in soft
+            if row.get("pending_reason") == "closed_scored"
+        ],
+        "top_ready_to_score": [
+            {key: row.get(key) for key in ["lane", "icao", "local_date", "strategy", "side", "strategy_bucket", "pending_detail"]}
+            for row in ready[:10]
+        ],
+        "top_join_repairs": [
+            {key: row.get(key) for key in ["lane", "icao", "local_date", "strategy", "pending_reason", "pending_detail"]}
+            for row in missing_join[:12]
+        ],
+        "next_action": next_action(ready=ready, missing_join=missing_join, strict=strict, soft=soft),
+    }
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -341,76 +411,18 @@ def build_payload(
         "orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": {
-            "rows": len(out_rows),
-            "strict_supported_rows": len(strict),
-            "soft_supported_rows": len(soft),
-            "strict_closed_rows": strict_closed_rows,
-            "soft_closed_rows": soft_closed_rows,
-            "supported_closed_rows": strict_closed_rows,
-            "all_supported_closed_rows": strict_closed_rows + soft_closed_rows,
-            "strict_wins": strict_performance["wins"],
-            "strict_losses": strict_performance["losses"],
-            "strict_win_rate": strict_performance["win_rate"],
-            "strict_pnl_usd": strict_performance["pnl_usd"],
-            "soft_wins": soft_performance["wins"],
-            "soft_losses": soft_performance["losses"],
-            "soft_win_rate": soft_performance["win_rate"],
-            "soft_pnl_usd": soft_performance["pnl_usd"],
-            "all_supported_wins": all_supported_performance["wins"],
-            "all_supported_losses": all_supported_performance["losses"],
-            "all_supported_win_rate": all_supported_performance["win_rate"],
-            "all_supported_pnl_usd": all_supported_performance["pnl_usd"],
-            "strict_pending_rows": strict_pending_rows,
-            "soft_pending_rows": soft_pending_rows,
-            "supported_pending_rows": strict_pending_rows,
-            "all_supported_pending_rows": strict_pending_rows + soft_pending_rows,
-            "ready_to_score_rows": len(ready),
-            "join_repair_rows": len(missing_join),
-            "by_lane": dict(by_lane),
-            "by_pending_reason": dict(by_reason),
-            "by_lane_pending_reason": dict(by_lane_reason),
-            "strict_pending_reasons": dict(Counter(str(row.get("pending_reason")) for row in strict if row.get("pending_reason") != "closed_scored")),
-            "soft_pending_reasons": dict(Counter(str(row.get("pending_reason")) for row in soft if row.get("pending_reason") != "closed_scored")),
-            "closed_performance_by_lane": {
-                "strict_supported": strict_performance,
-                "soft_supported": soft_performance,
-                "all_supported": all_supported_performance,
-            },
-            "soft_closed_performance_by_gate": closed_performance_by(soft, "weather_brain_gate"),
-            "soft_closed_performance_by_strategy": closed_performance_by(soft, "strategy"),
-            "soft_closed_details": [
-                {
-                    key: row.get(key)
-                    for key in [
-                        "icao",
-                        "city",
-                        "local_date",
-                        "strategy",
-                        "side",
-                        "strategy_bucket",
-                        "paper_outcome",
-                        "paper_win",
-                        "paper_pnl_usd",
-                        "truth_bucket",
-                        "closeout_bucket",
-                        "weather_brain_gate",
-                        "preflip_signal_status",
-                    ]
-                }
-                for row in soft
-                if row.get("pending_reason") == "closed_scored"
-            ],
-            "top_ready_to_score": [
-                {key: row.get(key) for key in ["lane", "icao", "local_date", "strategy", "side", "strategy_bucket", "pending_detail"]}
-                for row in ready[:10]
-            ],
-            "top_join_repairs": [
-                {key: row.get(key) for key in ["lane", "icao", "local_date", "strategy", "pending_reason", "pending_detail"]}
-                for row in missing_join[:12]
-            ],
-            "next_action": next_action(ready=ready, missing_join=missing_join, strict=strict, soft=soft),
-        },
+        "strict_supported_rows": summary.get("strict_supported_rows"),
+        "soft_supported_rows": summary.get("soft_supported_rows"),
+        "strict_closed_rows": summary.get("strict_closed_rows"),
+        "soft_closed_rows": summary.get("soft_closed_rows"),
+        "supported_closed_rows": summary.get("supported_closed_rows"),
+        "all_supported_closed_rows": summary.get("all_supported_closed_rows"),
+        "strict_pnl_usd": summary.get("strict_pnl_usd"),
+        "strict_win_rate": summary.get("strict_win_rate"),
+        "all_supported_pnl_usd": summary.get("all_supported_pnl_usd"),
+        "all_supported_win_rate": summary.get("all_supported_win_rate"),
+        "pending_reason_counts": summary.get("by_pending_reason"),
+        "summary": summary,
         "rows": out_rows,
         "source_paths": {
             "paper_json": str(paper_json),

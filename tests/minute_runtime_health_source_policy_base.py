@@ -1,5 +1,7 @@
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
+import tempfile
 from unittest.mock import patch
 
 import bot_minute_runtime as mr
@@ -8,6 +10,9 @@ import bot_minute_runtime as mr
 class MinuteRuntimeHealthSourcePolicyTestBase:
     def setUp(self):
         self._original_telegram_listener_enabled = mr.TELEGRAM_LISTENER_ENABLED
+        self._original_trade_feed_runtime_file = mr.TRADE_FEED_RUNTIME_FILE
+        self._tmpdir = tempfile.TemporaryDirectory()
+        mr.TRADE_FEED_RUNTIME_FILE = Path(self._tmpdir.name) / "polytrade_signals.json"
         # Runtime health tests describe the listener contract itself. Keep them
         # independent from the developer's local .env, where the listener may be
         # disabled while comparing local/server deployments.
@@ -15,6 +20,8 @@ class MinuteRuntimeHealthSourcePolicyTestBase:
 
     def tearDown(self):
         mr.TELEGRAM_LISTENER_ENABLED = self._original_telegram_listener_enabled
+        mr.TRADE_FEED_RUNTIME_FILE = self._original_trade_feed_runtime_file
+        self._tmpdir.cleanup()
 
     def _stations(self):
         return {

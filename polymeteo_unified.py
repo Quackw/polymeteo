@@ -211,7 +211,7 @@ from evidence.project_source_qc import (
 from project_backtest_verification import append_source_verification_row
 from project_evidence_reports import append_closeout_audit_row
 from project_source_verification import build_closeout_truth_path_guard, build_runtime_source_verification_row
-from legacy.project_moscow_live_archive import append_moscow_live_archive_row
+from project_moscow_live_archive import append_moscow_live_archive_row
 from project_post_analysis import (
     explain_boundary_day,
     explain_forecast_day,
@@ -234,10 +234,11 @@ if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     def build_paris_tmin_telegram_card(*_args, **_kwargs):
         return "Server-safe collector: market cards disabled."
 else:
-    from legacy.project_paris_tmin_telegram import build_paris_tmin_telegram_card
+    from project_paris_tmin_telegram import build_paris_tmin_telegram_card
 from project_station_consensus import compute_station_consensus
 from project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history
 from monitoring.alignment_metrics import AlignmentMonitor
+from project_monitoring import write_live_monitoring_outputs
 if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     class _ServerSafeTradingDecision:
         def to_snapshot(self):
@@ -299,6 +300,7 @@ from bot_minute_runtime import (
     seed_startup_runtime_snapshot,
     should_emit_runtime_alert,
     sync_odds_source_from_trade_feed,
+    update_cycle_progress,
     write_minute_runtime_snapshot,
 )
 from card_renderers import (
@@ -3865,6 +3867,52 @@ def _ordered_station_poll_icaos():
     return [icao for _, _, icao in ranked]
 
 
+def _hot_market_max_extra_passes():
+    """Keep hot-market fast-pass lighter on constrained hosts by default."""
+    raw = get_env("POLYMETEO_HOT_MARKET_MAX_EXTRA_PASSES", "")
+    if str(raw).strip():
+        try:
+            return max(0, int(raw))
+        except Exception:
+            pass
+    cpu_count = os.cpu_count() or 1
+    return 1 if cpu_count <= 1 else 2
+
+
+def _trade_feed_heartbeat_interval_sec():
+    """Use gentler monitoring refresh defaults on single-CPU hosts."""
+    raw = get_env("POLYMETEO_TRADE_FEED_HEARTBEAT_SEC", "")
+    if str(raw).strip():
+        try:
+            return max(30, int(raw))
+        except Exception:
+            pass
+    cpu_count = os.cpu_count() or 1
+    return 180 if cpu_count <= 1 else 120
+
+
+def _trade_feed_refresh_every_cities_default():
+    raw = get_env("POLYMETEO_SAFE_PREVIEW_REFRESH_EVERY_CITIES", "")
+    if str(raw).strip():
+        try:
+            return max(1, int(raw))
+        except Exception:
+            pass
+    cpu_count = os.cpu_count() or 1
+    return 8 if cpu_count <= 1 else 6
+
+
+def _trade_feed_refresh_every_sec_default():
+    raw = get_env("POLYMETEO_TRADE_FEED_REFRESH_EVERY_SEC", "")
+    if str(raw).strip():
+        try:
+            return max(30, int(raw))
+        except Exception:
+            pass
+    cpu_count = os.cpu_count() or 1
+    return 180 if cpu_count <= 1 else 120
+
+
 def _run_hot_market_fast_pass(last_trade_feed_payload, cycle_started_at):
     hot_rows = sorted(
         [
@@ -3885,7 +3933,9 @@ def _run_hot_market_fast_pass(last_trade_feed_payload, cycle_started_at):
     if not hot_rows:
         return False
 
-    max_extra_passes = 2
+    max_extra_passes = _hot_market_max_extra_passes()
+    if max_extra_passes <= 0:
+        return False
     pass_count = 0
     updated = False
     hottest_interval = min(int(row.get("hot_market_poll_interval_sec") or POLL_INTERVAL) for row in hot_rows)
@@ -8843,48 +8893,172 @@ def load_satellite_radiation(icao):
     )
     raw = fetch(url, timeout=8, retries=1, retry_delay=1)
     if not raw:
-        return
+        return {"status": "missing", "reason": "empty_response"}
+    parsed_payload = _parse_satellite_radiation_payload(raw)
+    if parsed_payload.get("status") == "loaded":
+        state[icao]["satellite_radiation"] = parsed_payload["payload"]
+        state[icao]["satellite_loaded_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return {"status": "loaded"}
+    return parsed_payload
+
+
+def _parse_satellite_radiation_payload(raw):
+    normalized_raw = re.sub(r'(?<=[:\[,])\s*nan(?=\s*[,}\]])', ' NaN', str(raw), flags=re.IGNORECASE)
     try:
-        parsed = json.loads(raw)
-        if parsed.get("hourly"):
-            state[icao]["satellite_radiation"] = parsed
-            state[icao]["satellite_loaded_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            print(f"  🛰 {icao} спутниковая радиация загружена")
-    except Exception as e:
-        print(f"  [satellite {icao}] {e}")
+        parsed = json.loads(normalized_raw)
+    except json.JSONDecodeError as exc:
+        raw_preview = str(raw).strip().replace("\n", " ")[:120]
+        return {
+            "status": "invalid_payload",
+            "reason": f"json_decode_error:{exc.msg}",
+            "raw_preview": raw_preview,
+        }
+    except Exception as exc:
+        return {"status": "error", "reason": f"{type(exc).__name__}: {exc}"}
+
+    if parsed.get("hourly"):
+        return {"status": "loaded", "payload": parsed}
+
+    latitude = parsed.get("latitude")
+    longitude = parsed.get("longitude")
+    metadata_only = isinstance(parsed, dict) and "hourly" not in parsed
+    nan_coordinates = (
+        isinstance(latitude, float)
+        and isinstance(longitude, float)
+        and math.isnan(latitude)
+        and math.isnan(longitude)
+    )
+    if metadata_only and nan_coordinates:
+        return {
+            "status": "missing",
+            "reason": "no_hourly_coverage",
+            "raw_preview": str(raw).strip().replace("\n", " ")[:120],
+        }
+
+    if metadata_only:
+        return {
+            "status": "missing",
+            "reason": "hourly_missing",
+            "raw_preview": str(raw).strip().replace("\n", " ")[:120],
+        }
+    return {"status": "missing", "reason": "hourly_missing"}
+
+
+def _looks_like_satellite_no_hourly_coverage(result):
+    preview = str((result or {}).get("raw_preview") or "").lower()
+    return (
+        str((result or {}).get("status") or "") == "invalid_payload"
+        and '"latitude":nan' in preview
+        and '"longitude":nan' in preview
+        and '"timezone"' in preview
+    )
 
 
 def load_all_satellite_radiation():
     mark_source_attempt(bot_state, "satellite", detail="load_all_satellite_radiation")
     success_cities = []
     failed_cities = []
+    retained_cities = []
+    invalid_payload_rows = []
+    no_coverage_rows = []
+    failure_reasons = []
     for icao in STATIONS:
-        load_satellite_radiation(icao)
-        if state[icao].get("satellite_radiation") is not None:
+        had_cached_payload = state[icao].get("satellite_radiation") is not None
+        result = load_satellite_radiation(icao) or {}
+        if _looks_like_satellite_no_hourly_coverage(result):
+            result = {
+                **result,
+                "status": "missing",
+                "reason": "no_hourly_coverage",
+            }
+        status = result.get("status")
+        has_payload = state[icao].get("satellite_radiation") is not None
+        if status == "loaded":
             success_cities.append(icao)
+        elif has_payload and had_cached_payload:
+            retained_cities.append(icao)
         else:
             failed_cities.append(icao)
+        if status == "invalid_payload":
+            invalid_payload_rows.append(
+                {
+                    "icao": icao,
+                    "reason": result.get("reason"),
+                    "raw_preview": result.get("raw_preview"),
+                }
+            )
+        elif status == "missing" and result.get("reason") == "no_hourly_coverage":
+            no_coverage_rows.append(
+                {
+                    "icao": icao,
+                    "reason": result.get("reason"),
+                    "raw_preview": result.get("raw_preview"),
+                }
+            )
+        elif status not in {None, "loaded"}:
+            failure_reasons.append(f"{icao}:{result.get('reason') or status}")
+    if success_cities:
+        print(f"  🛰 Satellite loaded: {len(success_cities)} fresh stations")
+    if retained_cities:
+        print(f"  🛰 Satellite retained cached payloads: {len(retained_cities)} stations")
+    if invalid_payload_rows:
+        sample = ", ".join(
+            f"{row['icao']}={row['reason']}" for row in invalid_payload_rows[:5]
+        )
+        log_event_throttled(
+            "SatelliteRuntime",
+            f"invalid satellite payloads: count={len(invalid_payload_rows)} sample={sample}",
+            throttle_key="SatelliteRuntime:invalid_payloads",
+            window_sec=600,
+        )
+    if no_coverage_rows:
+        sample = ", ".join(
+            f"{row['icao']}={row['reason']}" for row in no_coverage_rows[:5]
+        )
+        log_event_throttled(
+            "SatelliteRuntime",
+            f"satellite no-hourly coverage: count={len(no_coverage_rows)} sample={sample}",
+            throttle_key="SatelliteRuntime:no_hourly_coverage",
+            window_sec=21600,
+        )
+    if failure_reasons:
+        log_event_throttled(
+            "SatelliteRuntime",
+            f"satellite refresh gaps: {', '.join(failure_reasons[:8])}",
+            throttle_key="SatelliteRuntime:refresh_gaps",
+            window_sec=600,
+        )
     if success_cities and failed_cities:
         mark_source_partial(
             bot_state,
             "satellite",
-            success_cities=success_cities,
+            success_cities=success_cities + retained_cities,
             failed_cities=failed_cities,
-            detail=f"loaded={len(success_cities)} failed={len(failed_cities)}",
+            detail=(
+                f"loaded={len(success_cities)} retained={len(retained_cities)} "
+                f"failed={len(failed_cities)} invalid_payloads={len(invalid_payload_rows)} "
+                f"no_hourly_coverage={len(no_coverage_rows)}"
+            ),
         )
-    elif success_cities:
+    elif success_cities or retained_cities:
         mark_source_success(
             bot_state,
             "satellite",
-            cities=success_cities,
-            detail=f"loaded={len(success_cities)}",
+            cities=success_cities + retained_cities,
+            detail=(
+                f"loaded={len(success_cities)} retained={len(retained_cities)} "
+                f"invalid_payloads={len(invalid_payload_rows)} no_hourly_coverage={len(no_coverage_rows)}"
+            ),
         )
     else:
         mark_source_failure(
             bot_state,
             "satellite",
             "satellite radiation missing for all stations",
-            detail=f"failed={len(failed_cities)}",
+            detail=(
+                f"failed={len(failed_cities)} invalid_payloads={len(invalid_payload_rows)} "
+                f"no_hourly_coverage={len(no_coverage_rows)}"
+            ),
         )
 
 
@@ -14426,7 +14600,7 @@ def healthcheck_monitor():
                 network_health=network_health,
                 poll_interval=POLL_INTERVAL,
             )
-            write_minute_runtime_snapshot(minute_snapshot)
+            publish_runtime_monitoring_snapshot(minute_snapshot)
             issues = minute_snapshot["issues"]
             if minute_snapshot["overall_status"] == "alert":
                 healthcheck_status = "alert"
@@ -14492,6 +14666,16 @@ def healthcheck_monitor():
         except Exception as e:
             print(f"  ⚠️  Ошибка в healthcheck_monitor: {e}")
             time.sleep(300)
+
+
+def publish_runtime_monitoring_snapshot(minute_snapshot, trade_feed_payload=None):
+    """Keep minute runtime and live monitoring outputs in lockstep."""
+    write_minute_runtime_snapshot(minute_snapshot)
+    write_live_monitoring_outputs(
+        repo_root=BASE_DIR,
+        runtime_snapshot=minute_snapshot,
+        trade_feed_payload=trade_feed_payload,
+    )
 
 def check_bot_health():
     """
@@ -15595,14 +15779,27 @@ def scan_cheap_no_markets():
 
 def init_heavy_data():
     """Загрузка тяжелых данных в отдельном потоке"""
+    try:
+        step_delay_sec = max(0.0, float(get_env("POLYMETEO_HEAVY_INIT_STEP_DELAY_SEC", "3")))
+    except Exception:
+        step_delay_sec = 3.0
+
+    def pause_between_steps():
+        if step_delay_sec > 0:
+            time.sleep(step_delay_sec)
+
     print("  📊 Загружаю мульти-модельный прогноз (GFS + ECMWF + ICON)...")
     load_all_models()
+    pause_between_steps()
     print("  🌤 Загружаю полный прогноз (влажность, UV, осадки)...")
     load_all_forecasts()
+    pause_between_steps()
     print("  🛰 Загружаю спутниковую радиацию...")
     load_all_satellite_radiation()
+    pause_between_steps()
     print("  💰 Загружаю котировки Polymarket...")
     fetch_all_live_odds()
+    pause_between_steps()
     print("  📡 Загружаю данные PWS станций...")
     fetch_all_pws()
 
@@ -15618,9 +15815,69 @@ def init_startup_warmup():
     try:
         print("  📡 Первичная загрузка METAR...")
         for icao in STATIONS:
+            runtime_cycle = bot_state.get("runtime_cycle") or {}
+            if str(runtime_cycle.get("status") or "").lower() == "running":
+                print("  ℹ️ Startup warmup METAR stop: main station cycle already running")
+                break
             poll_station(icao)
     except Exception as e:
         print(f"  [startup warmup metar] {e}")
+
+
+def should_emit_partial_trade_feed_export(
+    *,
+    poll_index: int,
+    cycle_started_at: float,
+    last_export_poll_index,
+    last_export_elapsed_sec,
+    refresh_every_cities: int,
+    refresh_every_sec: int,
+) -> bool:
+    refresh_every_cities = max(1, int(refresh_every_cities or 1))
+    refresh_every_sec = max(1, int(refresh_every_sec or 1))
+    if poll_index <= 0:
+        return False
+
+    elapsed_sec = max(0.0, time.time() - float(cycle_started_at or time.time()))
+    cities_since_export = poll_index if last_export_poll_index is None else max(0, poll_index - int(last_export_poll_index))
+    secs_since_export = elapsed_sec if last_export_elapsed_sec is None else max(0.0, elapsed_sec - float(last_export_elapsed_sec))
+    return cities_since_export >= refresh_every_cities or secs_since_export >= refresh_every_sec
+
+
+def trade_feed_heartbeat_publisher():
+    """Continuously refresh runtime trade-feed artifacts during long station cycles.
+
+    The main station poll can take several minutes on the 1-CPU VPS, especially
+    during startup or transient source/network degradation. This heartbeat keeps
+    `runtime/polytrade_signals.json` and `monitoring/live_status.json` fresh
+    without waiting for the full cycle to finish. It does not refresh settlement
+    state, change gates, or emit trading actions.
+    """
+    interval_sec = _trade_feed_heartbeat_interval_sec()
+
+    while True:
+        try:
+            trade_feed_payload = export_trade_feed(STATIONS, state, refresh_settlement=False) or {}
+            sync_odds_source_from_trade_feed(bot_state, trade_feed_payload)
+            minute_snapshot = build_minute_runtime_snapshot(
+                stations=STATIONS,
+                state=state,
+                bot_state=bot_state,
+                network_health=summarize_runtime_network_health(),
+                poll_interval=POLL_INTERVAL,
+            )
+            publish_runtime_monitoring_snapshot(
+                minute_snapshot,
+                trade_feed_payload=trade_feed_payload,
+            )
+        except Exception as exc:
+            log_event_throttled(
+                "TradeFeedHeartbeat",
+                f"heartbeat export skipped: {type(exc).__name__}: {exc}",
+                throttle_key="TradeFeedHeartbeat:export_skipped",
+                window_sec=300,
+            )
+        time.sleep(interval_sec)
 
 def main():
     ensure_single_instance()
@@ -15686,6 +15943,7 @@ def main():
     threading.Thread(target=forecast_refresher, daemon=True).start()
     threading.Thread(target=satellite_refresher, daemon=True).start()
     threading.Thread(target=pws_refresher,      daemon=True).start()
+    threading.Thread(target=trade_feed_heartbeat_publisher, daemon=True).start()
     threading.Thread(target=hourly_history_backup, daemon=True).start()  # HOURLY BACKUP
     threading.Thread(target=data_watchdog,        daemon=True).start()  # DATA WATCHDOG
     threading.Thread(target=startup_verification, daemon=True).start()  # STARTUP CHECK
@@ -15712,10 +15970,22 @@ def main():
         updated_cities = []
         partial_cities = []
         failed_cities = []
+        safe_preview_refresh_every = _trade_feed_refresh_every_cities_default()
         try:
-            safe_preview_refresh_every = max(1, int(get_env("POLYMETEO_SAFE_PREVIEW_REFRESH_EVERY_CITIES", "6")))
+            trade_feed_refresh_every_cities = max(
+                1,
+                int(
+                    get_env(
+                        "POLYMETEO_TRADE_FEED_REFRESH_EVERY_CITIES",
+                        str(safe_preview_refresh_every),
+                    )
+                ),
+            )
         except Exception:
-            safe_preview_refresh_every = 6
+            trade_feed_refresh_every_cities = safe_preview_refresh_every
+        trade_feed_refresh_every_sec = _trade_feed_refresh_every_sec_default()
+        last_partial_trade_feed_export_poll_index = None
+        last_partial_trade_feed_export_elapsed_sec = None
         for poll_index, icao in enumerate(_ordered_station_poll_icaos(), start=1):
             result = poll_station(icao) or {}
             status = result.get("status")
@@ -15725,15 +15995,42 @@ def main():
                 partial_cities.append(icao)
             else:
                 failed_cities.append(icao)
-            if SERVER_SAFE_COLLECTOR_ONLY and poll_index % safe_preview_refresh_every == 0:
+            update_cycle_progress(
+                bot_state,
+                updated_cities=updated_cities,
+                partial_cities=partial_cities,
+                failed_cities=failed_cities,
+            )
+            if should_emit_partial_trade_feed_export(
+                poll_index=poll_index,
+                cycle_started_at=cycle_started_at,
+                last_export_poll_index=last_partial_trade_feed_export_poll_index,
+                last_export_elapsed_sec=last_partial_trade_feed_export_elapsed_sec,
+                refresh_every_cities=trade_feed_refresh_every_cities,
+                refresh_every_sec=trade_feed_refresh_every_sec,
+            ):
                 try:
-                    export_trade_feed(STATIONS, state, refresh_settlement=False)
+                    trade_feed_payload = export_trade_feed(STATIONS, state, refresh_settlement=False) or {}
+                    sync_odds_source_from_trade_feed(bot_state, trade_feed_payload)
+                    minute_snapshot = build_minute_runtime_snapshot(
+                        stations=STATIONS,
+                        state=state,
+                        bot_state=bot_state,
+                        network_health=summarize_runtime_network_health(),
+                        poll_interval=POLL_INTERVAL,
+                    )
+                    publish_runtime_monitoring_snapshot(
+                        minute_snapshot,
+                        trade_feed_payload=trade_feed_payload,
+                    )
+                    last_partial_trade_feed_export_poll_index = poll_index
+                    last_partial_trade_feed_export_elapsed_sec = max(0.0, time.time() - cycle_started_at)
                 except Exception as exc:
                     log_event_throttled(
                         "TradeFeedPreview",
-                        "safe collector partial refresh skipped",
-                        detail=f"{type(exc).__name__}: {exc}",
-                        min_interval_sec=300,
+                        f"partial trade feed refresh skipped: {type(exc).__name__}: {exc}",
+                        throttle_key="TradeFeedPreview:refresh_skipped",
+                        window_sec=300,
                     )
             time.sleep(0.5)
 
@@ -15750,7 +16047,7 @@ def main():
             network_health=summarize_runtime_network_health(),
             poll_interval=POLL_INTERVAL,
         )
-        write_minute_runtime_snapshot(minute_snapshot)
+        publish_runtime_monitoring_snapshot(minute_snapshot)
         trade_feed_payload = {}
         try:
             trade_feed_payload = export_trade_feed(STATIONS, state) or {}
@@ -15763,9 +16060,12 @@ def main():
                     network_health=summarize_runtime_network_health(),
                     poll_interval=POLL_INTERVAL,
                 )
-                write_minute_runtime_snapshot(minute_snapshot)
-        except Exception:
-            pass
+                publish_runtime_monitoring_snapshot(
+                    minute_snapshot,
+                    trade_feed_payload=trade_feed_payload,
+                )
+        except Exception as exc:
+            print(f"  [TRADE FEED EXPORT] {exc}")
         try:
             _process_wu_market_reference_updates()
         except Exception:
@@ -15779,7 +16079,10 @@ def main():
                     network_health=summarize_runtime_network_health(),
                     poll_interval=POLL_INTERVAL,
                 )
-                write_minute_runtime_snapshot(minute_snapshot)
+                publish_runtime_monitoring_snapshot(
+                    minute_snapshot,
+                    trade_feed_payload=trade_feed_payload,
+                )
                 trade_feed_payload = export_trade_feed(STATIONS, state) or trade_feed_payload
                 _record_dry_run_from_trade_feed(trade_feed_payload)
                 if sync_odds_source_from_trade_feed(bot_state, trade_feed_payload):
@@ -15790,7 +16093,10 @@ def main():
                         network_health=summarize_runtime_network_health(),
                         poll_interval=POLL_INTERVAL,
                     )
-                    write_minute_runtime_snapshot(minute_snapshot)
+                    publish_runtime_monitoring_snapshot(
+                        minute_snapshot,
+                        trade_feed_payload=trade_feed_payload,
+                    )
         except Exception as exc:
             print(f"  [HOT MARKET FAST PASS] {exc}")
         print_console()

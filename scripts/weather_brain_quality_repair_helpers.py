@@ -476,10 +476,17 @@ def source_drilldown_is_review_ready(row: Mapping[str, Any]) -> bool:
 
 
 def source_drilldown_is_timing_wait(row: Mapping[str, Any]) -> bool:
+    # Treat gate/policy-suppressed rows with no current signal exposure the same
+    # as timing-wait from an operator-priority standpoint: they are real repair
+    # work, but not an active current-lane fire.
     return (
         str(row.get("resolution_class") or "") == "timing_wait"
         or bool(row.get("city_timing_blocks_active_exposure"))
         or str(row.get("current_lane_exposure_state") or "") == "strict_blocked_by_timing"
+        or (
+            str(row.get("current_lane_exposure_state") or "") == "strict_blocked_by_gate_or_policy"
+            and str(row.get("source_alert_scope") or "") == "quality_repair_no_current_signal_exposure"
+        )
     )
 
 

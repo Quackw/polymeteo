@@ -17,6 +17,40 @@ def ratio(num: int, den: int) -> float | None:
     return round(num / den, 4)
 
 
+def _refine_generic_post_timing_focus(focus: Mapping[str, Any]) -> dict[str, Any]:
+    refined = dict(focus)
+    post_timing_primary = str(refined.get("post_timing_primary_blocker_class") or "").strip()
+    if post_timing_primary != "core_or_strategy_repair_after_window":
+        return refined
+
+    secondary = [
+        str(item).strip()
+        for item in (refined.get("post_timing_secondary_blockers") or [])
+        if str(item).strip()
+    ]
+    secondary_set = set(secondary)
+    if (
+        "strategy_core_not_ready" in secondary_set
+        and "missing_candidate_bucket" in secondary_set
+        and "fallback_probability_surface" not in secondary_set
+    ):
+        refined["post_timing_primary_blocker_class"] = "candidate_bucket_not_formed_after_window"
+        refined["post_timing_primary_next_action"] = (
+            "wait for the selected candidate bucket to form clearly before treating the row as promotion-ready"
+        )
+        return refined
+    if (
+        "missing_candidate_price" in secondary_set
+        and "fallback_probability_surface" not in secondary_set
+    ):
+        refined["post_timing_primary_blocker_class"] = "candidate_quote_missing_price_after_window"
+        refined["post_timing_primary_next_action"] = (
+            "restore fresh candidate quote coverage before treating the row as promotion-ready"
+        )
+        return refined
+    return refined
+
+
 def current_money_lane_watchlist(
     strict_rows: Sequence[Mapping[str, Any]],
     money_strategies: set[str],
@@ -221,6 +255,7 @@ def current_money_lane_watchlist(
             source_runtime_resolution_class=source_runtime_resolution_class,
             source_runtime_recommended_action=source_runtime_recommended_action,
         )
+        focus = _refine_generic_post_timing_focus(focus)
         control_primary = str(focus.get("control_primary_blocker_class") or "")
         post_timing_primary = str(focus.get("post_timing_primary_blocker_class") or "")
         current_repair_allowed = control_primary not in {
@@ -235,6 +270,7 @@ def current_money_lane_watchlist(
             "pure_timing_wait",
             "timing_after_fact_or_late_context",
             "source_policy_shadow_wait",
+            "source_policy_shadow_wait_after_window",
             "strategy_not_selected_by_preflip_alignment",
         }
         item = {
@@ -270,6 +306,8 @@ def current_money_lane_watchlist(
             "source_runtime_resolution_class": source_runtime_resolution_class,
             "source_runtime_alert_scope": source.get("source_alert_scope") if source else None,
             "source_runtime_replay_priority": source.get("source_replay_priority") if source else None,
+            "active_lane_exposure": source.get("active_lane_exposure") if source else None,
+            "current_lane_exposure_state": source.get("current_lane_exposure_state") if source else None,
             "source_runtime_recommended_action": source_runtime_recommended_action,
             "timing_allowed_failure_class": row.get("timing_allowed_failure_class"),
             "timing_allowed_core_repair_class": row.get("timing_allowed_core_repair_class"),

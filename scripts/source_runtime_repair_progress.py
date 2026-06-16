@@ -203,6 +203,15 @@ def build_payload(
         consecutive_fail = prev_fail + 1 if (not ok and prev_lane == lane) else 1 if not ok else 0
         required = REQUIRED_SAMPLES_BY_LANE.get(lane, 3)
         status = repair_status(lane, consecutive_pass, ok)
+        sample_grade = runtime_grade(row)
+        grade_note = ""
+        raw_grade = str(row.get("runtime_source_grade") or "").upper()
+        effective_grade = str(row.get("effective_brain_grade") or "").upper()
+        if sample_grade and sample_grade != raw_grade:
+            if effective_grade and effective_grade == sample_grade:
+                grade_note = "effective_brain_grade_used_for_sample_gate"
+            else:
+                grade_note = "advisory_runtime_grade_normalized_for_sample_gate"
         out = {
             "icao": icao,
             "city": row.get("city"),
@@ -215,6 +224,8 @@ def build_payload(
             "required_clean_samples": required,
             "repair_status": status,
             "runtime_source_grade": row.get("runtime_source_grade"),
+            "sample_runtime_grade": sample_grade,
+            "runtime_grade_policy_note": grade_note or None,
             "effective_brain_grade": row.get("effective_brain_grade"),
             "source_conflict_class": row.get("source_conflict_class"),
             "brain_gate_recommendation": row.get("brain_gate_recommendation"),
@@ -236,6 +247,23 @@ def build_payload(
     by_status = Counter(str(row.get("repair_status")) for row in output_rows)
     by_lane = Counter(str(row.get("repair_lane")) for row in output_rows)
     ready = [row.get("icao") for row in output_rows if str(row.get("repair_status")) in {"repair_ready_to_clear_to_watch", "evidence_ready_for_review"}]
+    nearly_clear = [
+        row.get("icao")
+        for row in output_rows
+        if row.get("repair_status") == "collecting_clean_samples"
+        and int(row.get("required_clean_samples") or 0) > 0
+        and int(row.get("consecutive_pass") or 0) >= max(1, int(row.get("required_clean_samples") or 0) - 1)
+    ]
+    blocked_focus = [
+        {
+            "icao": row.get("icao"),
+            "repair_lane": row.get("repair_lane"),
+            "sample_blockers": row.get("sample_blockers") or [],
+            "next_action": row.get("next_action"),
+        }
+        for row in output_rows
+        if row.get("repair_status") == "still_blocked"
+    ][:3]
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -248,8 +276,10 @@ def build_payload(
             "by_repair_status": dict(by_status),
             "by_repair_lane": dict(by_lane),
             "ready_for_review_icaos": ready,
+            "nearly_clear_icaos": nearly_clear,
             "still_blocked_icaos": [row.get("icao") for row in output_rows if row.get("repair_status") == "still_blocked"],
             "collecting_clean_samples_icaos": [row.get("icao") for row in output_rows if row.get("repair_status") == "collecting_clean_samples"],
+            "blocked_focus": blocked_focus,
         },
         "rows": output_rows,
         "state": {"by_icao": state_rows},
@@ -275,9 +305,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Rows: **{s.get('rows')}**",
         f"- By status: `{s.get('by_repair_status')}`",
         f"- Ready for review: `{s.get('ready_for_review_icaos')}`",
+        f"- Nearly clear: `{s.get('nearly_clear_icaos')}`",
         "",
         "| ICAO | City | Lane | Status | Clean samples | Runtime | Obs age | Blockers | Next action |",
-        "|---:|---|---|---|---:|---:|---:|---|---|",
+        "|---:|---|---|---|---:|---|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
@@ -290,7 +321,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
                 status=row.get("repair_status"),
                 passed=row.get("consecutive_pass"),
                 required=row.get("required_clean_samples"),
-                runtime=row.get("runtime_source_grade"),
+                runtime=(
+                    f"{row.get('sample_runtime_grade')}"
+                    if row.get("sample_runtime_grade") == row.get("runtime_source_grade") or not row.get("runtime_source_grade")
+                    else f"{row.get('sample_runtime_grade')} (raw {row.get('runtime_source_grade')})"
+                ),
                 obs=row.get("fastest_obs_age_min"),
                 blockers=";".join(row.get("sample_blockers") or []),
                 action=row.get("next_action"),
@@ -311,6 +346,8 @@ def write_csv(payload: Mapping[str, Any], path: Path) -> None:
         "consecutive_fail",
         "required_clean_samples",
         "runtime_source_grade",
+        "sample_runtime_grade",
+        "runtime_grade_policy_note",
         "passport_source_grade",
         "fastest_obs_age_min",
         "city_qc_age_min",

@@ -28,6 +28,13 @@ def test_supported_yes_bucket_scores_paper_win(tmp_path: Path) -> None:
     assert payload["summary"]["supported_closed_rows"] == 1
     assert payload["summary"]["supported_win_rate"] == 1.0
     assert payload["summary"]["supported_pnl_usd"] == 3.0
+    assert payload["generated_at"] == payload["generated_at_utc"]
+    assert payload["current_rows"] == payload["summary"]["rows"] == 1
+    assert payload["strict_supported_rows"] == 1
+    assert payload["strict_closed_rows"] == 1
+    assert payload["supported_closed_rows"] == 1
+    assert payload["supported_win_rate"] == 1.0
+    assert payload["supported_pnl_usd"] == 3.0
 
 
 def test_strategy_decision_lineage_is_preserved_from_alignment(tmp_path: Path) -> None:

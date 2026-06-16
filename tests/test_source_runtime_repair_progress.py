@@ -174,6 +174,62 @@ def test_progress_marks_advisory_ready_after_required_samples(tmp_path: Path) ->
     assert payload["summary"]["ready_for_review_icaos"] == ["SAEZ"]
 
 
+def test_progress_summary_marks_nearly_clear_and_blocked_focus(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 3,
+                    "city_qc_age_min": 5,
+                    "hard_source_live_blocked": False,
+                    "issues": ["preview_blocked"],
+                    "next_action": "keep collecting",
+                },
+                {
+                    "icao": "LLBG",
+                    "city": "Tel Aviv",
+                    "repair_lane": "weak_runtime_source_repair",
+                    "priority": "P1",
+                    "runtime_source_grade": "D",
+                    "effective_brain_grade": "D",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 1,
+                    "city_qc_age_min": 10,
+                    "hard_source_live_blocked": False,
+                    "issues": ["weak_source_grade_D_live_block"],
+                    "next_action": "repair source/runtime before clearing",
+                },
+            ]
+        },
+    )
+    write_json(
+        state,
+        {
+            "by_icao": {
+                "KBKF": {"repair_lane": "advisory_conflict_validation", "consecutive_pass": 4, "consecutive_fail": 0},
+                "LLBG": {"repair_lane": "weak_runtime_source_repair", "consecutive_pass": 0, "consecutive_fail": 1},
+            }
+        },
+    )
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    assert payload["summary"]["nearly_clear_icaos"] == ["KBKF"]
+    assert payload["summary"]["blocked_focus"][0]["icao"] == "LLBG"
+
+
 def test_progress_treats_obs_supported_grade_d_as_advisory_sample(tmp_path: Path) -> None:
     worklist = tmp_path / "worklist.json"
     state = tmp_path / "state.json"
@@ -234,8 +290,43 @@ def test_progress_prefers_effective_brain_grade_and_worklist_conflict_class(tmp_
     row = payload["rows"][0]
     assert row["sample_ok"] is True
     assert row["effective_brain_grade"] == "B"
+    assert row["sample_runtime_grade"] == "B"
+    assert row["runtime_grade_policy_note"] == "effective_brain_grade_used_for_sample_gate"
     assert row["source_conflict_class"] == "advisory_nowcast_conflict"
     assert row["repair_status"] == "collecting_clean_samples"
+
+
+def test_progress_exposes_normalized_advisory_grade_when_raw_grade_is_d(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "D",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 3,
+                    "city_qc_age_min": 10,
+                    "hard_source_live_blocked": False,
+                    "issues": ["weak_source_grade_D_obs_support_advisory"],
+                    "next_action": "collect advisory-clean samples",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["runtime_source_grade"] == "D"
+    assert row["sample_runtime_grade"] == "C"
+    assert row["runtime_grade_policy_note"] == "advisory_runtime_grade_normalized_for_sample_gate"
 
 
 def test_progress_uses_sensitivity_audit_for_advisory_source_conflict(tmp_path: Path) -> None:

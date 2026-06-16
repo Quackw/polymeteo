@@ -384,6 +384,25 @@ def build_payload(
         background_quality_repair_icaos=background_quality_repair_icaos,
         strict_active_effective_flow_icaos=strict_effective_flow["strict_active_effective_flow_icaos"],
     )
+    watch_summary = {
+        **watch_summary,
+        "post_timing_repair_icaos": sorted(
+            {
+                str(item.get("icao") or "").strip().upper()
+                for item in current_money_lane_watch_focus
+                if str(item.get("control_primary_blocker_class") or "") in {
+                    "timing_preheat_wait",
+                    "timing_waiting_near_peak_confirmation",
+                }
+                if str(item.get("post_timing_primary_blocker_class") or "") not in {
+                    "",
+                    "pure_timing_wait",
+                    "source_policy_shadow_wait_after_window",
+                }
+                and str(item.get("icao") or "").strip()
+            }
+        ),
+    }
     current_primary_counts = watch_summary["current_primary_counts"]
     current_detail_counts = watch_summary["current_detail_counts"]
     model_quality_only_current_icaos = watch_summary["model_quality_only_current_icaos"]

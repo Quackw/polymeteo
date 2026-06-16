@@ -136,6 +136,13 @@ def repair_focus_details(
             and str(source_row.get("resolution_class") or "").strip() == "source_preference_review_ready"
         ):
             current_repair_focus_class = "source_preference_review_ready_current"
+        if (
+            current_repair_focus_class == "source_context_replay"
+            and isinstance(source_row, Mapping)
+            and str(source_row.get("current_flow_block_type") or "").strip() == "source_context_replay"
+            and str(source_row.get("resolution_class") or "").strip() == "observed_support_refresh_required"
+        ):
+            current_repair_focus_class = "observed_support_refresh_current"
         out.append(
             {
                 "icao": icao,
@@ -184,6 +191,10 @@ def explicit_money_lane_focus_from_rows(
         if str(row.get("strategy") or "").strip() in money_lane
         and str(row.get("paper_permission") or "").strip() not in SUPPORTED_PERMISSIONS
     ]
+    has_explicit_focus_flags = any(
+        "current_repair_allowed" in row or "post_timing_repair_candidate" in row
+        for row in blocked_money_lane_rows
+    )
     current_rows = [
         row
         for row in blocked_money_lane_rows
@@ -199,7 +210,12 @@ def explicit_money_lane_focus_from_rows(
         for row in blocked_money_lane_rows
         if row.get("post_timing_repair_candidate") is True
         and str(row.get("post_timing_primary_blocker_class") or "").strip()
-        not in {"", "pure_timing_wait", "timing_after_fact_or_late_context"}
+        not in {
+            "",
+            "pure_timing_wait",
+            "timing_after_fact_or_late_context",
+            "source_policy_shadow_wait_after_window",
+        }
     ]
 
     def detail_rows(rows_: list[Mapping[str, Any]], class_field: str) -> list[dict[str, Any]]:
@@ -223,6 +239,7 @@ def explicit_money_lane_focus_from_rows(
         return repair_focus_details(detail_input, source_rows_by_icao=source_rows_by_icao)
 
     return {
+        "has_explicit_focus_flags": has_explicit_focus_flags,
         "current_rows": current_rows,
         "current_icaos": sorted(
             {str(row.get("icao") or "").strip().upper() for row in current_rows if str(row.get("icao") or "").strip()}

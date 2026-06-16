@@ -331,7 +331,7 @@ def test_go_no_go_post_timing_focus_keeps_source_shadow_from_masking_bucket_alig
                 "city": "Chengdu",
                 "local_date": "2026-06-14",
                 "strategy": "pre_peak_stall_upper_NO",
-                "paper_permission": "paper_blocked_by_signal_state",
+                "paper_permission": "paper_watch_only_brain_uncertain",
                 "strict_paper_signal_candidate": False,
                 "effective_flow_blocker_class": "timing",
                 "diagnostic_blocker_class": "timing",
@@ -1072,6 +1072,138 @@ def test_go_no_go_current_focus_breaks_out_source_preference_review_ready(tmp_pa
     }
 
 
+def test_go_no_go_advisory_source_preference_shadow_does_not_mask_core_market_current_focus(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "EHAM",
+                "city": "Amsterdam",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_weather_brain",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "core_market",
+                "diagnostic_blocker_class": "core_market",
+                "diagnostic_blocker_reason_group": "core_market_not_confirming_strategy",
+                "diagnostic_blocker_subclass": "core_market_not_confirming_strategy",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "medium_weather_trust",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "entry_window",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "timing_allowed_failure_class": "core_probability_too_low",
+                "timing_allowed_core_repair_class": "core_probability_repair_needed",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed", "gate_not_allowed_for_strict_signal"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "EHAM",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "source_context_replay",
+                "resolution_class": "source_preference_review_ready",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_priority": "watch",
+                "active_lane_exposure": False,
+                "current_lane_exposure_state": "strict_blocked_by_gate_or_policy",
+                "recommended_action": "resolve nowcast vs observed heating path before Telegram readiness",
+                "next_evidence_gate": "operator_review_source_preference_keep_tg_suppressed",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "EHAM",
+                "row_state": "review_only",
+                "primary_next_action": "operator_review_source_preference_keep_tg_suppressed",
+                "blockers": [
+                    {"blocker": "source_preference_review_ready"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "core_market_confirmation_gap_current"
+    assert row["control_primary_next_action"] == "operator_review_source_preference_keep_tg_suppressed"
+    assert row["post_timing_primary_blocker_class"] == "core_market_confirmation_gap_current"
+    assert payload["summary"]["current_money_lane_watch_current_primary_counts"] == {
+        "core_market_confirmation_gap_current": 1
+    }
+
+
+def test_go_no_go_refines_observed_support_refresh_from_generic_source_context_replay(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "EHAM",
+                "city": "Amsterdam",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_weather_brain",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "core_market",
+                "diagnostic_blocker_class": "core_market",
+                "diagnostic_blocker_reason_group": "core_market_not_confirming_strategy",
+                "diagnostic_blocker_subclass": "core_market_not_confirming_strategy",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "medium_weather_trust",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "entry_window",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed", "gate_not_allowed_for_strict_signal"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "EHAM",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "source_context_replay",
+                "resolution_class": "observed_support_refresh_required",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_priority": "P2",
+                "active_lane_exposure": False,
+                "current_lane_exposure_state": "strict_blocked_by_gate_or_policy",
+                "recommended_action": "resolve nowcast vs observed heating path before Telegram readiness",
+                "next_evidence_gate": "refresh_observed_trace_then_rescore_nowcast",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "EHAM",
+                "row_state": "review_only",
+                "primary_next_action": "resolve nowcast vs observed heating path before Telegram readiness",
+                "blockers": [
+                    {"blocker": "source_context_replay"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "observed_support_refresh_current"
+    assert row["control_primary_next_action"] == "resolve nowcast vs observed heating path before Telegram readiness"
+    assert row["post_timing_primary_blocker_class"] == "observed_support_refresh_current"
+    assert payload["summary"]["current_money_lane_watch_current_primary_counts"] == {
+        "observed_support_refresh_current": 1
+    }
+
+
 def test_go_no_go_post_timing_source_preference_review_ready_normalizes_stale_source_repair_blocker(
     tmp_path: Path,
 ) -> None:
@@ -1141,6 +1273,82 @@ def test_go_no_go_post_timing_source_preference_review_ready_normalizes_stale_so
         "taf_conflict",
         "taf_vs_observed_conflict",
     ]
+
+
+def test_go_no_go_watch_only_source_preference_review_ready_with_no_active_exposure_becomes_shadow_wait(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "LLBG",
+                "city": "Tel Aviv",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "preheat_wait",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "price_context_repair_class": "strategy_above_candidate_quote_missing_late_or_historical",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "LLBG",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "source_context_replay",
+                "resolution_class": "source_preference_review_ready",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_priority": "watch",
+                "current_lane_exposure_state": "strict_blocked_by_timing",
+                "active_lane_exposure": False,
+                "recommended_action": "operator_review_source_preference_keep_tg_suppressed",
+                "root_cause": "taf_conflict",
+                "data_gap_type": "taf_vs_observed_conflict",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "LLBG",
+                "row_state": "observe_blocked",
+                "primary_next_action": "operator_review_source_preference_keep_tg_suppressed",
+                "blockers": [
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "missing_candidate_bucket"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "timing_watch_only_wait"
+    assert row["post_timing_primary_blocker_class"] == "source_policy_shadow_wait_after_window"
+    assert row["post_timing_primary_next_action"] == "operator_review_source_preference_keep_tg_suppressed"
+    assert row["post_timing_secondary_blockers"] == [
+        "strategy_core_not_ready",
+        "missing_candidate_bucket",
+        "taf_conflict",
+        "taf_vs_observed_conflict",
+    ]
+    assert payload["summary"]["current_money_lane_watch_post_timing_primary_counts"] == {
+        "source_policy_shadow_wait_after_window": 1
+    }
+    assert payload["summary"]["current_money_lane_watch_post_timing_repair_icaos"] == []
 
 
 def test_go_no_go_post_timing_source_context_replay_beats_generic_fragile_cluster(tmp_path: Path) -> None:
@@ -1275,6 +1483,77 @@ def test_go_no_go_post_timing_source_repair_required_beats_generic_fragile_clust
         "core_probability_too_low",
         "fragile_weather_context",
     ]
+
+
+def test_go_no_go_watch_only_timing_wait_with_no_active_exposure_becomes_shadow_wait(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "OPKC",
+                "city": "Karachi",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "preheat_wait",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "OPKC",
+                "source_hard_repair_required": False,
+                "current_flow_block_type": "timing_or_truth_wait",
+                "resolution_class": "timing_wait",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_priority": "watch",
+                "current_lane_exposure_state": "strict_blocked_by_timing",
+                "active_lane_exposure": False,
+                "recommended_action": "wait for fresh in-window context or repair stale observed support before promotion",
+                "root_cause": "late_context_conflict",
+                "data_gap_type": "late_context_or_stale_observed_support",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "OPKC",
+                "row_state": "observe_blocked",
+                "primary_next_action": "wait for fresh in-window context or repair stale observed support before promotion",
+                "blockers": [
+                    {"blocker": "source_repair_required"},
+                    {"blocker": "late_context_conflict"},
+                    {"blocker": "late_context_or_stale_observed_support"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "timing_watch_only_wait"
+    assert row["post_timing_primary_blocker_class"] == "source_policy_shadow_wait_after_window"
+    assert row["post_timing_primary_next_action"] == (
+        "wait for fresh in-window context or repair stale observed support before promotion"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "source_repair_required",
+        "late_context_conflict",
+        "late_context_or_stale_observed_support",
+    ]
+    assert payload["summary"]["current_money_lane_watch_post_timing_primary_counts"] == {
+        "source_policy_shadow_wait_after_window": 1
+    }
+    assert payload["summary"]["current_money_lane_watch_post_timing_repair_icaos"] == []
 
 
 def test_go_no_go_current_focus_breaks_out_watch_only_timing_before_generic_telegram_gate_blockers(tmp_path: Path) -> None:
@@ -1661,6 +1940,551 @@ def test_go_no_go_post_timing_focus_breaks_out_core_probability_fragile_review(t
     assert payload["summary"]["current_money_lane_watch_post_timing_repair_icaos"] == ["ZGSZ"]
 
 
+def test_go_no_go_post_timing_focus_keeps_candidate_bucket_missing_ahead_of_low_probability(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "ZBAA",
+                "city": "Beijing",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_permission": "paper_watch_only_brain_uncertain",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "preheat_wait",
+                "source_diagnostic_class": "clean_source",
+                "source_repair_class": "clean_source",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "ZBAA",
+                "row_state": "observe_blocked",
+                "primary_next_action": "keep as observe/bucket-hold learning; TG money lane only wants fresh pre-flip rows",
+                "blockers": [
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "missing_candidate_bucket"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["post_timing_primary_blocker_class"] == "candidate_bucket_not_formed_after_window"
+    assert row["post_timing_primary_next_action"] == (
+        "wait for the selected candidate bucket to form clearly before treating the row as promotion-ready"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "strategy_core_not_ready",
+        "missing_candidate_bucket",
+        "core_probability_too_low",
+    ]
+
+
+def test_go_no_go_post_timing_focus_breaks_out_candidate_quote_missing_price(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "WMKK",
+                "city": "Kuala Lumpur",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "medium_weather_trust",
+                "paper_timing_label": "watch_only",
+                "city_timing_status": "preheat_watch_only",
+                "source_diagnostic_class": "clean_source",
+                "source_repair_class": "clean_source",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "WMKK",
+                "row_state": "observe_blocked",
+                "primary_next_action": "raise core probability quality before TG; do not bridge thin probability blindly",
+                "blockers": [
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                    {"blocker": "missing_candidate_price"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["post_timing_primary_blocker_class"] == "candidate_quote_missing_price_after_window"
+    assert row["post_timing_primary_next_action"] == (
+        "restore fresh candidate quote coverage before treating the row as promotion-ready"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "strategy_core_not_ready",
+        "core_probability_too_low",
+        "missing_candidate_price",
+    ]
+
+
+def test_go_no_go_post_timing_focus_breaks_out_intraday_pending_bucket(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "OPKC",
+                "city": "Karachi",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "watch_only",
+                "city_timing_status": "preheat_watch_only",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "source_runtime_flow_block_type": "timing_or_truth_wait",
+                "source_runtime_resolution_class": "truth_bucket_wait",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "OPKC",
+                "row_state": "observe_blocked",
+                "primary_next_action": "raise core probability quality before TG; do not bridge thin probability blindly",
+                "blockers": [
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                    {"blocker": "intraday_pending_bucket"},
+                    {"blocker": "actual_bucket_pending_intraday"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["post_timing_primary_blocker_class"] == "intraday_bucket_pending_after_window"
+    assert row["post_timing_primary_next_action"] == (
+        "wait for the first usable intraday bucket and stronger core probability before treating the row as promotion-ready"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "strategy_core_not_ready",
+        "core_probability_too_low",
+        "intraday_pending_bucket",
+        "actual_bucket_pending_intraday",
+    ]
+
+
+def test_go_no_go_post_timing_focus_breaks_out_core_probability_market_confirmation(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "RJTT",
+                "city": "Tokyo",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "watch_only",
+                "city_timing_status": "preheat_watch_only",
+                "source_diagnostic_class": "clean_source",
+                "source_repair_class": "clean_source",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "RJTT",
+                "row_state": "observe_blocked",
+                "primary_next_action": "raise core probability quality before TG; do not bridge thin probability blindly",
+                "blockers": [
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["post_timing_primary_blocker_class"] == "core_probability_market_confirmation_after_window"
+    assert row["post_timing_primary_next_action"] == (
+        "raise core probability quality and recover core-vs-market confirmation before treating the row as promotion-ready"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "strategy_core_not_ready",
+        "core_market_not_confirming_strategy",
+        "core_probability_too_low",
+    ]
+
+
+def test_go_no_go_post_timing_focus_marks_model_quality_core_market_confirmation_gap(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "RJTT",
+                "city": "Tokyo",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_permission": "paper_watch_only_brain_uncertain",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "preheat_wait",
+                "source_diagnostic_class": "clean_source",
+                "source_repair_class": "clean_source",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "RJTT",
+                "row_state": "observe_blocked",
+                "primary_next_action": "raise core probability quality before TG; do not bridge thin probability blindly",
+                "model_quality_only": True,
+                "preflip_model_quality_only": False,
+                "blockers": [
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["telegram_model_quality_only"] is True
+    assert row["control_primary_blocker_class"] == "timing_preheat_wait"
+    assert row["post_timing_primary_blocker_class"] == (
+        "model_quality_core_probability_market_confirmation_after_window"
+    )
+    assert row["post_timing_primary_next_action"] == (
+        "refresh model/core probability quality first and recover core-vs-market confirmation before treating the row as promotion-ready"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "strategy_core_not_ready",
+        "core_market_not_confirming_strategy",
+        "core_probability_too_low",
+    ]
+    assert payload["summary"]["current_money_lane_watch_post_timing_primary_counts"] == {
+        "model_quality_core_probability_market_confirmation_after_window": 1
+    }
+    assert payload["summary"]["current_money_lane_watch_model_quality_only_post_timing_primary_counts"] == {
+        "model_quality_core_probability_market_confirmation_after_window": 1
+    }
+    assert payload["summary"]["current_money_lane_watch_post_timing_repair_icaos"] == ["RJTT"]
+
+
+def test_go_no_go_post_timing_focus_preserves_late_bucket_mismatch_before_generic_core_market_confirmation(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "ZUCK",
+                "city": "Chongqing",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_too_early_preheat:cancelled",
+                "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "too_early_preheat",
+                "city_timing_status": "preheat_wait",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "source_runtime_flow_block_type": "bootstrap_or_watch",
+                "source_runtime_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_runtime_replay_priority": "watch",
+                "source_runtime_resolution_class": "source_preference_review_ready",
+                "price_context_diagnostic_class": "candidate_bucket_mismatch",
+                "price_context_repair_class": "candidate_bucket_mismatch_late_or_historical",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "ZUCK",
+                "row_state": "observe_blocked",
+                "primary_next_action": "raise core probability quality before TG; do not bridge thin probability blindly",
+                "model_quality_only": True,
+                "preflip_model_quality_only": False,
+                "blockers": [
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "timing_preheat_wait"
+    assert row["post_timing_primary_blocker_class"] == "candidate_bucket_mismatch_late_or_historical"
+    assert row["post_timing_primary_next_action"] == (
+        "align paper strategy bucket with the selected candidate bucket before treating the row as promotion-ready"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "strategy_core_not_ready",
+        "core_market_not_confirming_strategy",
+        "core_probability_too_low",
+    ]
+    assert payload["summary"]["current_money_lane_watch_post_timing_primary_counts"] == {
+        "candidate_bucket_mismatch_late_or_historical": 1
+    }
+    assert payload["summary"]["current_money_lane_watch_post_timing_repair_icaos"] == ["ZUCK"]
+
+
+def test_go_no_go_post_timing_focus_breaks_out_late_context_low_probability_lesson_only(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "NZWN",
+                "city": "Wellington",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "watch_only",
+                "city_timing_status": "sniper_window_watch",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "source_runtime_flow_block_type": "timing_or_truth_wait",
+                "source_runtime_resolution_class": "timing_wait",
+                "strategy_decision": "lesson_only",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "NZWN",
+                "row_state": "observe_blocked",
+                "primary_next_action": "inspect core/strategy blockers after the entry window opens",
+                "blockers": [
+                    {"blocker": "core_probability_too_low"},
+                    {"blocker": "late_context_conflict"},
+                    {"blocker": "late_context_or_stale_observed_support"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["post_timing_primary_blocker_class"] == "timing_after_fact_or_late_context"
+    assert row["post_timing_primary_next_action"] == (
+        "wait for a fresh in-window row; current row is not a repair target"
+    )
+    assert row["post_timing_secondary_blockers"] == [
+        "core_probability_too_low",
+        "late_context_conflict",
+        "late_context_or_stale_observed_support",
+    ]
+
+
+def test_go_no_go_timing_wait_clear_to_watch_suppresses_stale_source_context_secondaries(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "NZWN",
+                "city": "Wellington",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_watch_only:cancelled",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "watch_only",
+                "city_timing_status": "sniper_window_watch",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "source_runtime_flow_block_type": "timing_or_truth_wait",
+                "source_runtime_resolution_class": "timing_wait",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "NZWN",
+                "current_flow_block_type": "timing_or_truth_wait",
+                "resolution_class": "timing_wait",
+                "runtime_repair_clearance_verdict": "clear_to_watch",
+                "runtime_repair_status": "repair_ready_to_clear_to_watch",
+                "recommended_action": "move from repair queue to normal watch/shadow review",
+                "runtime_repair_next_action": "move from repair queue to normal watch/shadow review",
+                "root_cause": "late_context_conflict",
+                "data_gap_type": "late_context_or_stale_observed_support",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "NZWN",
+                "row_state": "observe_blocked",
+                "primary_next_action": "inspect core/strategy blockers after the entry window opens",
+                "blockers": [
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "timing_watch_only_wait"
+    assert row["control_secondary_blockers"] == ["core_probability_too_low"]
+    assert row["post_timing_secondary_blockers"] == ["core_probability_too_low"]
+
+
+def test_go_no_go_timing_wait_clear_to_watch_demotes_source_replay_and_surfaces_core_strategy_after_window(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_rows=[
+            {
+                "icao": "RPLL",
+                "city": "Manila",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_subclass": "timing_too_early_preheat:cancelled",
+                "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+                "strict_review_backlog_class": "not_passed_diagnostic",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "too_early_preheat",
+                "city_timing_status": "preheat_wait",
+                "source_diagnostic_class": "source_advisory_conflict",
+                "source_repair_class": "source_advisory_shadow",
+                "source_runtime_flow_block_type": "timing_or_truth_wait",
+                "source_runtime_resolution_class": "timing_wait",
+                "blockers": ["not_strict_paper", "diagnostic_not_passed"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "RPLL",
+                "current_flow_block_type": "timing_or_truth_wait",
+                "resolution_class": "timing_wait",
+                "runtime_repair_clearance_verdict": "clear_to_watch",
+                "runtime_repair_status": "cleared_persisted",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_priority": "watch",
+                "current_lane_exposure_state": "strict_blocked_by_timing",
+                "active_lane_exposure": False,
+                "recommended_action": "rerun_inside_local_entry_window_with_fresh_observed_support",
+                "root_cause": "late_context_conflict",
+                "data_gap_type": "late_context_or_stale_observed_support",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "RPLL",
+                "row_state": "observe_blocked",
+                "primary_next_action": "inspect core/strategy blockers after the entry window opens",
+                "blockers": [
+                    {"blocker": "source_context_replay"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    row = payload["summary"]["current_money_lane_watchlist"][0]
+    assert row["control_primary_blocker_class"] == "timing_preheat_wait"
+    assert row["post_timing_primary_blocker_class"] == "core_or_strategy_repair_after_window"
+    assert row["post_timing_primary_next_action"] == "rerun_inside_local_entry_window_with_fresh_observed_support"
+    assert row["post_timing_secondary_blockers"] == [
+        "strategy_core_not_ready",
+        "core_probability_too_low",
+    ]
+
+
 def test_go_no_go_post_timing_focus_breaks_out_model_quality_core_probability_fragile_review(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -1961,14 +2785,23 @@ def test_go_no_go_post_timing_focus_breaks_out_core_probability_low_from_fallbac
                 ],
             }
         ],
+        source_rows=[
+            {
+                "icao": "HKO",
+                "current_flow_block_type": "bootstrap_or_watch",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "current_lane_exposure_state": "strict_blocked_by_timing",
+                "recommended_action": "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean",
+            }
+        ],
     )
 
     row = payload["summary"]["current_money_lane_watchlist"][0]
     assert row["telegram_model_quality_only"] is True
     assert row["control_primary_blocker_class"] == "timing_preheat_wait"
-    assert row["post_timing_primary_blocker_class"] == "model_quality_probability_surface_after_window"
+    assert row["post_timing_primary_blocker_class"] == "source_policy_shadow_wait_after_window"
     assert row["post_timing_primary_next_action"] == (
-        "refresh model/Herbie probability surface before treating the row as promotion-ready"
+        "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean"
     )
     assert row["post_timing_secondary_blockers"] == [
         "fallback_probability_surface",
@@ -1976,9 +2809,9 @@ def test_go_no_go_post_timing_focus_breaks_out_core_probability_low_from_fallbac
         "core_probability_too_low",
     ]
     assert payload["summary"]["current_money_lane_watch_post_timing_primary_counts"] == {
-        "model_quality_probability_surface_after_window": 1
+        "source_policy_shadow_wait_after_window": 1
     }
-    assert payload["summary"]["current_money_lane_watch_post_timing_repair_icaos"] == ["HKO"]
+    assert payload["summary"]["current_money_lane_watch_post_timing_repair_icaos"] == []
     assert payload["summary"]["current_money_lane_watch_current_detail_counts"] == {
         "timing_preheat_wait": 1
     }
@@ -1991,7 +2824,7 @@ def test_go_no_go_post_timing_focus_breaks_out_core_probability_low_from_fallbac
     }
     assert payload["summary"]["current_money_lane_watch_model_quality_only_icaos"] == ["HKO"]
     assert payload["summary"]["current_money_lane_watch_model_quality_only_post_timing_primary_counts"] == {
-        "model_quality_probability_surface_after_window": 1
+        "source_policy_shadow_wait_after_window": 1
     }
     assert payload["summary"]["current_money_lane_watch_pure_timing_wait_icaos"] == []
 
@@ -2547,6 +3380,77 @@ def test_go_no_go_model_quality_only_icaos_exclude_strict_review_gate_rows(tmp_p
     }
     assert payload["summary"]["current_money_lane_watch_model_quality_only_icaos"] == []
     assert payload["summary"]["current_money_lane_watch_model_quality_only_post_timing_primary_counts"] == {}
+
+
+def test_go_no_go_downgrades_p1_when_source_drilldown_marks_no_current_lane_exposure(tmp_path: Path) -> None:
+    rows = []
+    rows += [paper_row(icao="KMIA", outcome="paper_win", pnl=1.0) for _ in range(4)]
+    rows += [paper_row(icao="RKPK", outcome="paper_win", pnl=1.0) for _ in range(4)]
+    rows += [paper_row(icao="RKSI", outcome="paper_loss", pnl=-1.0) for _ in range(4)]
+
+    payload = build(
+        tmp_path,
+        paper_rows=rows,
+        gap_summary={"p0_icaos": [], "p1_icaos": []},
+        active_p0_drilldown_summary={"active_p0_icaos": [], "p1_icaos": ["NZWN"]},
+        strict_signal_rows=[
+            {
+                "icao": "NZWN",
+                "city": "Wellington",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_sim_weather_supported_soft",
+                "strict_paper_signal_candidate": False,
+                "effective_flow_blocker_class": "passed",
+                "diagnostic_blocker_class": "passed",
+                "diagnostic_blocker_subclass": "passed",
+                "strict_review_backlog_class": "soft_money_lane_evidence_wait_10_25_40",
+                "current_brain_verdict": "brain_uncertain",
+                "current_source_trust": "low_or_watch_weather_trust",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "entry_window",
+                "source_diagnostic_class": "clean_source",
+                "source_repair_class": "clean_source",
+                "timing_allowed_failure_class": "soft_money_lane_wait_closeout",
+                "timing_allowed_core_repair_class": "core_probability_repair_needed",
+                "timing_allowed_next_repair": "keep paper-only until 10/25/40 closed rows; inspect listed factors before strict-review promotion",
+                "blockers": ["not_strict_paper", "gate_not_allowed_for_strict_signal"],
+            }
+        ],
+        source_rows=[
+            {
+                "icao": "NZWN",
+                "source_hard_repair_required": True,
+                "active_lane_exposure": False,
+                "current_lane_exposure_state": "strict_blocked_by_gate_or_policy",
+                "current_flow_block_type": "hard_source_background_repair",
+                "source_alert_scope": "quality_repair_no_current_signal_exposure",
+                "source_replay_priority": "P1",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "NZWN",
+                "row_state": "blocked_pre_flip",
+                "primary_next_action": "wait for model/core/market state to become active again",
+                "model_quality_only": True,
+                "blockers": [
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                    {"blocker": "fragile_weather_context"},
+                ],
+            }
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["raw_active_p1_icaos"] == ["NZWN"]
+    assert summary["active_p1_icaos"] == []
+    assert summary["background_quality_repair_icaos"] == ["NZWN"]
+    assert summary["active_quality_repair_count"] == 0
+    assert summary["current_money_lane_watch_model_quality_only_current_icaos"] == ["NZWN"]
 
 
 def test_go_no_go_markdown_surfaces_watchlist_and_source_runtime_context(tmp_path: Path) -> None:

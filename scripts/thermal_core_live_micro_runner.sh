@@ -60,7 +60,16 @@ if [[ ! -x "$python_bin" ]]; then
 fi
 step_timeout_sec="${POLYMETEO_THERMAL_CORE_STEP_TIMEOUT_SEC:-180}"
 herbie_step_timeout_sec="${POLYMETEO_THERMAL_CORE_HERBIE_STEP_TIMEOUT_SEC:-900}"
-herbie_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_HERBIE_REFRESH_INTERVAL_SEC:-3600}"
+# Herbie shadow is report-only and expensive on the 1-vCPU VPS.
+# Refresh it no more than every 2 hours by default so it remains available
+# without competing with the main paper/brain/control cycle every hour.
+herbie_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_HERBIE_REFRESH_INTERVAL_SEC:-7200}"
+printed_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRINTED_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"
+upper_no_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_UPPER_NO_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"
+bucket_flip_quote_capture_repair_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_BUCKET_FLIP_QUOTE_CAPTURE_REPAIR_REFRESH_INTERVAL_SEC:-3600}"
+forward_core_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_FORWARD_CORE_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"
+pre_signal_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRE_SIGNAL_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"
+herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"
 
 run_py() {
   local script_path="$1"
@@ -94,6 +103,44 @@ run_herbie_py() {
   return 1
 }
 
+step_refresh_due() {
+  local output_path="$1"
+  local interval_sec="$2"
+  "$python_bin" -c '
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+
+path = Path(sys.argv[1])
+try:
+    interval = int(float(sys.argv[2]))
+except (TypeError, ValueError):
+    interval = 0
+
+if interval <= 0 or not path.exists():
+    raise SystemExit(0)
+
+age_sec = time.time() - path.stat().st_mtime
+raise SystemExit(0 if age_sec >= interval else 1)
+' "$output_path" "$interval_sec"
+}
+
+run_py_if_due() {
+  local output_path="$1"
+  local interval_sec="$2"
+  local throttle_label="$3"
+  shift 3
+  local script_path="$1"
+  shift
+  if step_refresh_due "$output_path" "$interval_sec"; then
+    run_py "$script_path" "$@"
+  else
+    echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') ${throttle_label}_throttled interval_sec=${interval_sec}"
+  fi
+}
+
 herbie_shadow_runtime_ready() {
   local runner_path="scripts/run_polymeteo2_conda_herbie.sh"
   [[ -x "$runner_path" ]] || return 1
@@ -121,6 +168,28 @@ if interval_sec <= 0 or not path.exists():
 age_sec = time.time() - path.stat().st_mtime
 raise SystemExit(0 if age_sec >= interval_sec else 1)
 ' "$latest_path" "$herbie_refresh_interval_sec"
+}
+
+herbie_shadow_load_ok() {
+  "$python_bin" -c '
+from __future__ import annotations
+
+import os
+import sys
+
+try:
+    max_load_per_cpu = float(sys.argv[1])
+except (TypeError, ValueError):
+    max_load_per_cpu = 0.0
+
+if max_load_per_cpu <= 0:
+    raise SystemExit(0)
+
+load1, _load5, _load15 = os.getloadavg()
+cpu_count = max(1, os.cpu_count() or 1)
+load_per_cpu = load1 / cpu_count
+raise SystemExit(0 if load_per_cpu <= max_load_per_cpu else 1)
+' "$herbie_max_load_per_cpu"
 }
 
 append_auto_bot_loop_log() {
@@ -249,14 +318,14 @@ while true; do
     run_py scripts/thermal_core_bucket_flip_v2_quote_path_audit.py
     run_py scripts/thermal_core_bucket_flip_strategy_simulator.py
     run_py scripts/thermal_core_bucket_flip_exit_monitor.py
-    run_py scripts/bucket_flip_quote_capture_repair_board.py
+    run_py_if_due reports/analysis/bucket_flip_quote_capture_repair_board.json "$bucket_flip_quote_capture_repair_refresh_interval_sec" bucket_flip_quote_capture_repair scripts/bucket_flip_quote_capture_repair_board.py
     run_py scripts/thermal_core_bucket_flip_strategy_scoreboard.py
     run_py scripts/thermal_core_yes_lp_repricing_simulator.py
     run_py scripts/thermal_core_yes_lp_exit_monitor.py
     run_py scripts/thermal_core_quote_exit_bridge_audit.py
     run_py scripts/thermal_core_strategy_evolution_lab.py
-    run_py scripts/thermal_core_printed_bucket_early_exit_monitor.py
-    run_py scripts/thermal_core_upper_no_early_exit_monitor.py
+    run_py_if_due reports/analysis/thermal_core_printed_bucket_early_exit_monitor.json "$printed_exit_monitor_refresh_interval_sec" printed_exit_monitor scripts/thermal_core_printed_bucket_early_exit_monitor.py
+    run_py_if_due reports/analysis/thermal_core_upper_no_early_exit_monitor.json "$upper_no_exit_monitor_refresh_interval_sec" upper_no_exit_monitor scripts/thermal_core_upper_no_early_exit_monitor.py
     run_py scripts/thermal_core_paper_order_simulator.py
     run_py scripts/thermal_core_paper_order_closeout.py
     run_py scripts/thermal_core_pre_peak_stall_promotion_audit.py
@@ -288,11 +357,15 @@ while true; do
     run_py scripts/source_weak_grade_evidence_board.py
     if [[ "$POLYMETEO_THERMAL_CORE_RUN_HERBIE_SHADOW" == "1" ]]; then
       if herbie_shadow_refresh_due; then
-        if herbie_shadow_runtime_ready; then
-          run_herbie_py scripts/polymeteo_2_0_herbie_tmax_shadow.py
-          run_herbie_py scripts/polymeteo_2_0_herbie_bucket_probabilities.py
+        if herbie_shadow_load_ok; then
+          if herbie_shadow_runtime_ready; then
+            run_herbie_py scripts/polymeteo_2_0_herbie_tmax_shadow.py
+            run_herbie_py scripts/polymeteo_2_0_herbie_bucket_probabilities.py
+          else
+            echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_runtime_unavailable"
+          fi
         else
-          echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_runtime_unavailable"
+          echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_load_deferred max_load_per_cpu=${herbie_max_load_per_cpu}"
         fi
       else
         echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_refresh_throttled interval_sec=${herbie_refresh_interval_sec}"
@@ -319,7 +392,7 @@ while true; do
     run_py scripts/weather_brain_lesson_engine.py
     run_py scripts/weather_brain_rulebook_application_audit.py
     run_py scripts/probability_calibration_board.py
-    run_py scripts/forward_core_evidence_board.py
+    run_py_if_due reports/analysis/forward_core_evidence_board.json "$forward_core_evidence_refresh_interval_sec" forward_core_evidence scripts/forward_core_evidence_board.py
     run_py scripts/core_error_board.py
     run_py scripts/thermal_core_remaining_blockers_audit.py
     run_py scripts/forecast_above_daymax_edge_audit.py
@@ -341,7 +414,7 @@ while true; do
     run_py scripts/weather_core_helicopter_entry_simulator.py
     run_py scripts/weather_core_helicopter_promotion_gate.py
     run_py scripts/weather_core_pre_helicopter_detector.py
-    run_py scripts/weather_core_pre_signal_evidence_journal.py --fast
+    run_py_if_due reports/analysis/weather_core_pre_signal_evidence_journal.json "$pre_signal_evidence_refresh_interval_sec" pre_signal_evidence scripts/weather_core_pre_signal_evidence_journal.py --fast
     run_py scripts/weather_core_signal_survival_board.py
     run_py scripts/weather_core_money_promotion_ladder.py
     run_py scripts/weather_core_forward_closeout_v2.py

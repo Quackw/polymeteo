@@ -99,6 +99,50 @@ def test_source_quality_execution_board_surfaces_runtime_grade_repair(tmp_path: 
     assert payload["rows"][0]["action"] == "repair_runtime_grade"
 
 
+def test_source_quality_execution_board_keeps_source_c_evidence_upgrade_consistent(tmp_path: Path, monkeypatch) -> None:
+    progress_json = tmp_path / "progress.json"
+    worklist_json = tmp_path / "worklist.json"
+    tail_json = tmp_path / "tail.json"
+    write_json(
+        progress_json,
+        {
+            "rows": [
+                {
+                    "icao": "HKO",
+                    "city": "Hong Kong",
+                    "repair_status": "still_blocked",
+                    "repair_lane": "source_c_evidence_upgrade",
+                    "priority": "P2",
+                    "runtime_source_grade": "C",
+                    "sample_blockers": ["runtime_not_fresh_enough"],
+                }
+            ]
+        },
+    )
+    write_json(
+        worklist_json,
+        {
+            "rows": [
+                {
+                    "icao": "HKO",
+                    "next_action": "source_c_evidence_upgrade: use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean",
+                    "weather_brain_next_action": "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean",
+                }
+            ]
+        },
+    )
+    write_json(tail_json, {"rows": []})
+    monkeypatch.setattr(source_board, "PROGRESS_JSON", progress_json)
+    monkeypatch.setattr(source_board, "WORKLIST_JSON", worklist_json)
+    monkeypatch.setattr(source_board, "TAIL_JSON", tail_json)
+
+    payload = source_board.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+
+    row = payload["rows"][0]
+    assert row["action"] == "source_c_evidence_upgrade"
+    assert row["action_detail"] == "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean"
+
+
 def test_strategy_quality_execution_board_surfaces_quote_capture_repair(tmp_path: Path, monkeypatch) -> None:
     bridge_json = tmp_path / "bridge.json"
     registry_json = tmp_path / "registry.json"

@@ -177,6 +177,42 @@ def cleared_to_watch_icaos(payload: Mapping[str, Any]) -> set[str]:
     return cleared
 
 
+def should_keep_cleared_city_active(
+    icao: str,
+    *,
+    cleared: set[str],
+    source_response: Mapping[str, Any] | None,
+    city_passport: Mapping[str, Any] | None,
+    source_resolution: Mapping[str, Any] | None,
+    hard_set: set[str],
+) -> bool:
+    if icao not in cleared:
+        return True
+    if icao in hard_set:
+        return True
+    issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
+    status = str((source_response or {}).get("status") or "")
+    obs_age = safe_float((source_response or {}).get("fastest_obs_age_min") or (city_passport or {}).get("fastest_obs_age_min"))
+    grade = effective_runtime_grade(source_response, city_passport, source_resolution)
+    if status == "critical":
+        return True
+    if obs_age is not None and obs_age >= 45:
+        return True
+    if grade in {"D", "F"}:
+        return True
+    if any(
+        item in issues
+        for item in {
+            "city_qc_stale_over_90m",
+            "shadow_source_repair_obs_signal_stale_over_45m",
+            "shadow_source_repair_weak_source_grade_D",
+            "weak_source_grade_D_live_block",
+        }
+    ):
+        return True
+    return False
+
+
 def weather_brain_source_block_rows(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     out: dict[str, Mapping[str, Any]] = {}
     for row in rows(payload):
@@ -218,6 +254,7 @@ def repair_lane(
     p0_row: Mapping[str, Any] | None,
     source_resolution: Mapping[str, Any] | None = None,
     brain_source_block: Mapping[str, Any] | None = None,
+    source_reliability: Mapping[str, Any] | None = None,
 ) -> str:
     preferred = choose_normalized_source(source_response, source_resolution)
     has_runtime_response = bool(source_response)
@@ -230,12 +267,20 @@ def repair_lane(
     gate = normalized_gate(source_response, source_resolution)
     p0_runtime_grade = str((p0_row or {}).get("runtime_source_grade") or "").upper()
     obs_age = safe_float((source_response or {}).get("fastest_obs_age_min") or (city_passport or {}).get("fastest_obs_age_min"))
+    reliability_root_cause = str((source_reliability or {}).get("root_cause") or "")
     if status == "critical" or "city_qc_stale_over_90m" in issues:
         return "integrity_critical_repair"
     if obs_age is not None and obs_age >= 45:
         return "stale_actual_repair"
     if "weak_source_grade_D_obs_support_advisory" in issues and "weak_source_grade_D_live_block" not in issues:
         return "advisory_conflict_validation"
+    if (
+        reliability_root_cause == "taf_context_bypass_recorded"
+        and source_grade == "C"
+        and "weak_source_grade_D_live_block" not in issues
+        and conflict_class == "hard_source_conflict"
+    ):
+        return "source_c_evidence_upgrade"
     if conflict_class in ADVISORY_CONFLICT_CLASSES:
         return "advisory_conflict_validation"
     if conflict_class == "late_context_conflict_watch":
@@ -350,7 +395,7 @@ def effective_repair_checks(lane: str, source_reliability: Mapping[str, Any] | N
     preferred = preferred_runtime_repair_step(source_reliability)
     flow_block_type = str((source_reliability or {}).get("current_flow_block_type") or "")
     if preferred and preferred not in checks and (
-        lane in {"weak_runtime_source_repair", "advisory_conflict_validation"}
+        lane in {"weak_runtime_source_repair", "advisory_conflict_validation", "source_c_evidence_upgrade"}
         or (
             lane == "monitor_ok"
             and flow_block_type in {"source_context_replay", "regime_replay_with_timing_context", "closeout_replay", "bootstrap_or_watch"}
@@ -371,8 +416,16 @@ def build_row(
     brain_source_block: Mapping[str, Any] | None = None,
     source_reliability: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    lane = repair_lane(source_response, city_passport, p0_row, source_resolution, brain_source_block)
+    lane = repair_lane(
+        source_response,
+        city_passport,
+        p0_row,
+        source_resolution,
+        brain_source_block,
+        source_reliability,
+    )
     checks = effective_repair_checks(lane, source_reliability)
+    preferred_brain_next_action = preferred_runtime_repair_step(source_reliability)
     issues = split_flags((source_response or {}).get("issues") or (city_passport or {}).get("source_issues"))
     effective_grade = effective_runtime_grade(source_response, city_passport, source_resolution)
     conflict_class = normalized_conflict_class(source_response, source_resolution)
@@ -412,22 +465,45 @@ def build_row(
         "weather_brain_root_cause": (source_reliability or {}).get("root_cause"),
         "weather_brain_diagnostic_class": (source_reliability or {}).get("hard_source_diagnostic_class"),
         "weather_brain_recommended_action": (source_reliability or {}).get("recommended_action"),
-        "weather_brain_next_action": (source_reliability or {}).get("next_action"),
+        "weather_brain_next_action": preferred_brain_next_action or (source_reliability or {}).get("next_action"),
     }
 
 
 def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     by_lane = Counter(str(row.get("repair_lane")) for row in out_rows)
     by_priority = Counter(str(row.get("priority")) for row in out_rows)
+    by_root_cause = Counter(
+        str(row.get("weather_brain_root_cause"))
+        for row in out_rows
+        if str(row.get("weather_brain_root_cause") or "")
+    )
     good = [row for row in out_rows if row.get("repair_lane") == "monitor_ok"]
     money_blocked = [row for row in out_rows if str(row.get("money_policy") or "").startswith("money blocked")]
+    repair_rows = [row for row in out_rows if row.get("repair_lane") != "monitor_ok"]
+    advisory_rows = [row for row in repair_rows if row.get("repair_lane") == "advisory_conflict_validation"]
+    true_runtime_rows = [row for row in repair_rows if row.get("repair_lane") != "advisory_conflict_validation"]
+    current_priority_focus = [
+        {
+            "icao": row.get("icao"),
+            "repair_lane": row.get("repair_lane"),
+            "root_cause": row.get("weather_brain_root_cause"),
+            "next_action": row.get("next_action"),
+        }
+        for row in repair_rows[:3]
+    ]
     return {
         "rows": len(out_rows),
         "by_repair_lane": dict(by_lane),
         "by_priority": dict(by_priority),
+        "by_weather_brain_root_cause": dict(by_root_cause),
         "monitor_ok": len(good),
         "money_blocked_until_repaired": len(money_blocked),
         "repair_icaos": [row.get("icao") for row in out_rows if row.get("repair_lane") != "monitor_ok"],
+        "true_runtime_repair_rows": len(true_runtime_rows),
+        "true_runtime_repair_icaos": [row.get("icao") for row in true_runtime_rows],
+        "advisory_validation_rows": len(advisory_rows),
+        "advisory_validation_icaos": [row.get("icao") for row in advisory_rows],
+        "current_priority_focus": current_priority_focus,
     }
 
 
@@ -470,8 +546,14 @@ def build_payload(
     )
     icaos: list[str] = []
     for icao in requested_icaos:
-        gate = normalized_gate(source_response.get(icao), source_resolution.get(icao))
-        if icao in cleared and gate != "source_repair_required":
+        if not should_keep_cleared_city_active(
+            icao,
+            cleared=cleared,
+            source_response=source_response.get(icao),
+            city_passport=city_passport.get(icao),
+            source_resolution=source_resolution.get(icao),
+            hard_set=hard_set,
+        ):
             continue
         icaos.append(icao)
     out_rows = [
@@ -503,6 +585,16 @@ def build_payload(
             "good_qc_max_min": GOOD_QC_MAX_MIN,
             "watch_icaos": sorted(requested_icaos),
             "active_repair_icaos": sorted(icaos),
+            "true_runtime_repair_icaos": sorted(
+                str(row.get("icao") or "")
+                for row in out_rows
+                if row.get("repair_lane") not in {"monitor_ok", "advisory_conflict_validation"}
+            ),
+            "advisory_validation_icaos": sorted(
+                str(row.get("icao") or "")
+                for row in out_rows
+                if row.get("repair_lane") == "advisory_conflict_validation"
+            ),
             "cleared_to_watch_icaos": sorted(cleared & set(requested_icaos)),
             "brain_source_block_icaos": sorted(set(brain_source_blocks) | set(brain_gap_source_blocks)),
         },

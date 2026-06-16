@@ -89,6 +89,56 @@ def test_journal_actionable_warning_lines_ignores_ssh_noise() -> None:
     ) == 1
 
 
+def test_journal_actionable_warning_lines_ignores_dns_noise() -> None:
+    assert board.journal_actionable_warning_lines(
+        {"warning_lines_30m": 5, "by_class": {"dns_noise": 5}}
+    ) == 0
+    assert board.journal_actionable_warning_lines(
+        {"warning_lines_30m": 4, "by_class": {"dns_noise": 2, "timeout": 2}}
+    ) == 2
+
+
+def test_journal_summary_classifies_connection_reset_as_ssh_noise(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args=args[0],
+            returncode=0,
+            stdout=(
+                "Jun 16 06:49:03 host sshd[1]: error: kex_exchange_identification: read: Connection reset by peer\n"
+            ),
+            stderr="",
+        ),
+    )
+
+    result = board.journal_summary()
+
+    assert result["by_class"] == {"ssh_noise": 1}
+    assert board.journal_actionable_warning_lines(result) == 0
+
+
+def test_journal_summary_classifies_degraded_udp_as_dns_noise(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args=args[0],
+            returncode=0,
+            stdout=(
+                "Jun 16 07:31:00 host systemd-resolved[203567]: "
+                "Using degraded feature set UDP instead of UDP+EDNS0 for DNS server 67.207.67.3.\n"
+            ),
+            stderr="",
+        ),
+    )
+
+    result = board.journal_summary()
+
+    assert result["by_class"] == {"dns_noise": 1}
+    assert board.journal_actionable_warning_lines(result) == 0
+
+
 def test_tooling_readiness_uses_relaxed_file_age_thresholds(tmp_path) -> None:
     tooling = tmp_path / "polymeteo_2_0_tooling_readiness.json"
     tooling.write_text("{}", encoding="utf-8")
@@ -111,6 +161,102 @@ def test_default_watch_file_age_thresholds_still_apply(tmp_path) -> None:
     result = board.file_health(paper, now_ts=15 * 3600, watch_name="paper_trade_simulator")
 
     assert result["status"] == "critical"
+
+
+def test_long_cycle_boards_use_relaxed_file_age_thresholds(tmp_path) -> None:
+    paper = tmp_path / "weather_brain_paper_trade_simulator.json"
+    paper.write_text("{}", encoding="utf-8")
+    paper.touch()
+    import os
+    os.utime(paper, (0, 0))
+
+    result = board.file_health(paper, now_ts=55 * 60, watch_name="paper_trade_simulator")
+
+    assert result["status"] == "ok"
+
+
+def test_evidence_freshness_uses_extra_relaxed_long_cycle_thresholds(tmp_path) -> None:
+    evidence = tmp_path / "weather_core_watch_evidence_freshness_board.json"
+    evidence.write_text("{}", encoding="utf-8")
+    evidence.touch()
+    import os
+    os.utime(evidence, (0, 0))
+
+    result = board.file_health(evidence, now_ts=55 * 60, watch_name="evidence_freshness")
+
+    assert result["status"] == "ok"
+
+
+def test_active_cycle_grace_clears_late_cycle_warning(tmp_path) -> None:
+    late = tmp_path / "weather_brain_paper_trade_simulator.json"
+    late.write_text("{}", encoding="utf-8")
+    late.touch()
+    import os
+    os.utime(late, (0, 0))
+
+    files = {
+        "paper_trade_simulator": {
+            "path": str(late),
+            "exists": True,
+            "age_sec": 2000,
+            "size_mb": 0.0,
+            "status": "warning",
+        }
+    }
+    cycle_state = {
+        "in_progress": True,
+        "last_start_ts": board.datetime.fromtimestamp(600, tz=board.timezone.utc),
+        "last_done_ts": board.datetime.fromtimestamp(300, tz=board.timezone.utc),
+    }
+
+    board.apply_active_cycle_artifact_grace(files=files, cycle_state=cycle_state, now_ts=1200.0)
+
+    assert files["paper_trade_simulator"]["status"] == "ok"
+    assert files["paper_trade_simulator"]["active_cycle_grace_applied"] is True
+
+
+def test_active_cycle_grace_clears_evidence_freshness_warning(tmp_path) -> None:
+    evidence = tmp_path / "weather_core_watch_evidence_freshness_board.json"
+    evidence.write_text("{}", encoding="utf-8")
+    evidence.touch()
+    import os
+    os.utime(evidence, (0, 0))
+
+    files = {
+        "evidence_freshness": {
+            "path": str(evidence),
+            "exists": True,
+            "age_sec": 2000,
+            "size_mb": 0.0,
+            "status": "warning",
+        }
+    }
+    cycle_state = {
+        "in_progress": True,
+        "last_start_ts": board.datetime.fromtimestamp(600, tz=board.timezone.utc),
+        "last_done_ts": board.datetime.fromtimestamp(300, tz=board.timezone.utc),
+    }
+
+    board.apply_active_cycle_artifact_grace(files=files, cycle_state=cycle_state, now_ts=1200.0)
+
+    assert files["evidence_freshness"]["status"] == "ok"
+    assert files["evidence_freshness"]["active_cycle_grace_applied"] is True
+
+
+def test_serialize_cycle_state_converts_datetimes_to_iso_strings() -> None:
+    cycle_state = {
+        "in_progress": True,
+        "last_start_ts": board.datetime(2026, 6, 15, 5, 0, tzinfo=board.timezone.utc),
+        "last_done_ts": board.datetime(2026, 6, 15, 4, 30, tzinfo=board.timezone.utc),
+    }
+
+    result = board.serialize_cycle_state(cycle_state)
+
+    assert result == {
+        "in_progress": True,
+        "last_start_ts": "2026-06-15T05:00:00+00:00",
+        "last_done_ts": "2026-06-15T04:30:00+00:00",
+    }
 
 
 def test_build_payload_promotes_summary_aliases(monkeypatch) -> None:
@@ -138,6 +284,16 @@ def test_build_payload_promotes_summary_aliases(monkeypatch) -> None:
     monkeypatch.setattr(board, "file_health", lambda path, now_ts, watch_name=None: {"status": "ok"})
     monkeypatch.setattr(
         board,
+        "active_runner_cycle_state",
+        lambda path: {
+            "in_progress": True,
+            "last_start_ts": board.datetime(2026, 6, 12, 19, 0, tzinfo=board.timezone.utc),
+            "last_done_ts": board.datetime(2026, 6, 12, 18, 30, tzinfo=board.timezone.utc),
+        },
+    )
+    monkeypatch.setattr(board, "apply_active_cycle_artifact_grace", lambda files, cycle_state, now_ts: None)
+    monkeypatch.setattr(
+        board,
         "journal_summary",
         lambda: {"warning_lines_30m": 1, "status": "ok", "by_class": {"other_warning": 1}},
     )
@@ -159,6 +315,11 @@ def test_build_payload_promotes_summary_aliases(monkeypatch) -> None:
     assert payload["summary"]["journal_actionable_warning_lines_30m"] == 1
     assert payload["summary"]["top_cpu_processes"][0]["command"] == "polymeteo_unified.py"
     assert payload["system"]["top_processes"][0]["pcpu"] == 55.5
+    assert payload["active_runner_cycle"] == {
+        "in_progress": True,
+        "last_start_ts": "2026-06-12T19:00:00+00:00",
+        "last_done_ts": "2026-06-12T18:30:00+00:00",
+    }
 
 
 def test_build_payload_keeps_pure_ssh_journal_noise_non_actionable(monkeypatch) -> None:
@@ -275,50 +436,8 @@ def test_artifact_dependency_health_warns_when_target_is_older_than_upstream(tmp
     ]
 
 
-def test_artifact_dependency_health_warns_when_source_reliability_is_older_than_runtime_repair_inputs(tmp_path) -> None:
-    target = tmp_path / "source_reliability.json"
-    worklist = tmp_path / "worklist.json"
-    progress = tmp_path / "progress.json"
-    clearance = tmp_path / "clearance.json"
-    for path in (target, worklist, progress, clearance):
-        path.write_text("{}", encoding="utf-8")
-
-    old_watch_files = board.WATCH_FILES
-    old_dependencies = board.ARTIFACT_DEPENDENCIES
-    try:
-        board.WATCH_FILES = {
-            "source_reliability": target,
-            "source_runtime_repair_worklist": worklist,
-            "source_runtime_repair_progress": progress,
-            "source_runtime_repair_clearance": clearance,
-        }
-        board.ARTIFACT_DEPENDENCIES = {
-            "source_reliability": (
-                "source_runtime_repair_worklist",
-                "source_runtime_repair_progress",
-                "source_runtime_repair_clearance",
-            )
-        }
-        result = board.artifact_dependency_health(
-            files={
-                "source_reliability": {"age_sec": 600},
-                "source_runtime_repair_worklist": {"age_sec": 100},
-                "source_runtime_repair_progress": {"age_sec": 100},
-                "source_runtime_repair_clearance": {"age_sec": 100},
-            },
-            now_ts=1000.0,
-        )
-    finally:
-        board.WATCH_FILES = old_watch_files
-        board.ARTIFACT_DEPENDENCIES = old_dependencies
-
-    assert result["status"] == "warning"
-    assert result["rows"][0]["target"] == "source_reliability"
-    assert result["rows"][0]["newer_upstreams"] == [
-        "source_runtime_repair_worklist",
-        "source_runtime_repair_progress",
-        "source_runtime_repair_clearance",
-    ]
+def test_default_artifact_dependencies_skip_cyclic_source_reliability_warning() -> None:
+    assert "source_reliability" not in board.ARTIFACT_DEPENDENCIES
 
 
 def test_build_payload_marks_herbie_runtime_warning_from_tooling_block(monkeypatch) -> None:
@@ -360,3 +479,77 @@ def test_build_payload_marks_herbie_runtime_warning_from_tooling_block(monkeypat
     assert payload["summary"]["checks"]["herbie_shadow_runtime"] == "warning"
     assert payload["summary"]["herbie_shadow_runtime_status"] == "warning"
     assert payload["overall_status"] == "warning"
+
+
+def test_active_cycle_load_is_expected_for_known_runner_processes() -> None:
+    assert board.active_cycle_load_is_expected(
+        load_per_cpu=2.14,
+        cycle_state={"in_progress": True},
+        top_process_rows=[
+            {"pcpu": 58.1, "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py"},
+            {"pcpu": 29.0, "command": "/opt/polymeteo_executor/.venv/bin/python scripts/thermal_core_quote_enricher.py"},
+        ],
+    )
+
+
+def test_active_cycle_load_is_not_suppressed_for_unexpected_process_mix() -> None:
+    assert not board.active_cycle_load_is_expected(
+        load_per_cpu=2.14,
+        cycle_state={"in_progress": True},
+        top_process_rows=[
+            {"pcpu": 58.1, "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py"},
+            {"pcpu": 29.0, "command": "/usr/bin/ffmpeg unexpected-heavy-job"},
+        ],
+    )
+
+
+def test_build_payload_suppresses_expected_active_cycle_load_warning(monkeypatch) -> None:
+    monkeypatch.setattr(board, "now_utc", lambda: "2026-06-16T09:00:00+00:00")
+    monkeypatch.setattr(board.time, "time", lambda: 0.0)
+    monkeypatch.setattr(
+        board,
+        "system_memory",
+        lambda: {
+            "mem_total_mib": 2000.0,
+            "mem_available_mib": 1000.0,
+            "mem_used_mib": 1000.0,
+            "swap_total_mib": 500.0,
+            "swap_used_mib": 250.0,
+        },
+    )
+    monkeypatch.setattr(board.os, "getloadavg", lambda: (2.14, 1.8, 1.6))
+    monkeypatch.setattr(board.os, "cpu_count", lambda: 1)
+    monkeypatch.setattr(board, "disk_usage", lambda path: {"used_pct": 45.0, "free_gib": 25.0})
+    monkeypatch.setattr(board, "service_status", lambda service: {"service": service, "active": True, "status": "active"})
+    monkeypatch.setattr(board, "file_health", lambda path, now_ts, watch_name=None: {"status": "ok"})
+    monkeypatch.setattr(
+        board,
+        "active_runner_cycle_state",
+        lambda path: {
+            "in_progress": True,
+            "last_start_ts": board.datetime(2026, 6, 16, 8, 35, tzinfo=board.timezone.utc),
+            "last_done_ts": board.datetime(2026, 6, 16, 8, 30, tzinfo=board.timezone.utc),
+        },
+    )
+    monkeypatch.setattr(board, "apply_active_cycle_artifact_grace", lambda files, cycle_state, now_ts: None)
+    monkeypatch.setattr(board, "journal_summary", lambda: {"warning_lines_30m": 0, "status": "ok", "by_class": {}})
+    monkeypatch.setattr(board, "artifact_dependency_health", lambda files, now_ts: {"status": "ok", "rows": []})
+    monkeypatch.setattr(
+        board,
+        "top_processes",
+        lambda: [
+            {"pid": 1, "pcpu": 58.1, "pmem": 20.0, "etime": "02:38", "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py"},
+            {"pid": 2, "pcpu": 29.0, "pmem": 7.9, "etime": "01:45", "command": "/opt/polymeteo_executor/.venv/bin/python scripts/thermal_core_quote_enricher.py"},
+        ],
+    )
+    monkeypatch.setattr(
+        board,
+        "board_statuses",
+        lambda: {"live_status": {}, "evidence_freshness": {}, "go_no_go": {}, "strict_paper_signal": {}, "tooling_readiness": {}},
+    )
+
+    payload = board.build_payload(services=("svc-ok",))
+
+    assert payload["summary"]["checks"]["load"] == "ok"
+    assert payload["summary"]["load_warning_suppressed_by_active_cycle"] is True
+    assert payload["overall_status"] == "ok"

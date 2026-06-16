@@ -37,6 +37,12 @@ def resolution_detail(*, root_cause_name: str, detail: Mapping[str, Any]) -> dic
     observed_split_tags = {str(item) for item in detail.get("observed_source_split_tags") or []}
     durable_decision = str(detail.get("observed_source_durable_decision") or "")
     durable_preferred_source = str(detail.get("observed_source_durable_preferred_source") or "")
+    observed_preferred_source = str(detail.get("observed_source_preferred_source") or "")
+    durable_deweight_candidates = {
+        str(item).lower()
+        for item in detail.get("observed_source_durable_deweight_candidates") or []
+    }
+    durable_rows_to_resolution = _safe_float(detail.get("observed_source_split_durable_rows_to_resolution"), 1.0)
     durable_review_ready = durable_decision in {
         "preferred_source_candidate_review_only",
         "closest_source_candidate_review_only",
@@ -148,6 +154,25 @@ def resolution_detail(*, root_cause_name: str, detail: Mapping[str, Any]) -> dic
             "minimum_evidence_target": "METAR/WU/PWS split replay chooses or deweights the noisy source before strict/TG review",
         }
     if root_cause_name == "taf_observed_source_divergence":
+        durable_source_matches_current = (
+            bool(durable_preferred_source)
+            and bool(observed_preferred_source)
+            and durable_preferred_source == observed_preferred_source
+            and bool(durable_deweight_candidates)
+            and (durable_rows_to_resolution or 0.0) <= 0
+        )
+        if durable_review_ready and durable_source_matches_current:
+            source_label = durable_preferred_source or "closest observed source"
+            return {
+                "resolution_class": "source_preference_review_ready",
+                "next_evidence_gate": "operator_review_source_preference_keep_tg_suppressed",
+                "auto_unblock_allowed": False,
+                "safe_policy_effect": "keep_review_only_until_operator_accepts_source_preference_and_full_strict_gate",
+                "minimum_evidence_target": (
+                    f"{source_label} has durable observed-source support and matches the current TAF-vs-observed split; "
+                    "review source preference without TG/live promotion"
+                ),
+            }
         return {
             "resolution_class": "multi_source_replay_required",
             "next_evidence_gate": "reconcile_taf_metar_wu_pws_against_active_bucket_truth",
@@ -164,6 +189,24 @@ def resolution_detail(*, root_cause_name: str, detail: Mapping[str, Any]) -> dic
             "minimum_evidence_target": "daytime heating path, TAF/nowcast, and active bucket agree after overnight daymax replay",
         }
     if root_cause_name == "pws_metar_local_hotspot_conflict":
+        durable_metar_hotspot_review_ready = (
+            durable_review_ready
+            and durable_preferred_source == "metar"
+            and observed_preferred_source == "metar"
+            and "pws" in durable_deweight_candidates
+            and (durable_rows_to_resolution or 0.0) <= 0
+        )
+        if durable_metar_hotspot_review_ready:
+            return {
+                "resolution_class": "source_preference_review_ready",
+                "next_evidence_gate": "operator_review_source_preference_keep_tg_suppressed",
+                "auto_unblock_allowed": False,
+                "safe_policy_effect": "keep_review_only_until_operator_accepts_source_preference_and_full_strict_gate",
+                "minimum_evidence_target": (
+                    "metar has durable observed-source support and PWS is a durable deweight candidate; "
+                    "review source preference without TG/live promotion"
+                ),
+            }
         severe_divergence = (
             (pws_delta is not None and abs(pws_delta) >= 2.0)
             or (pws_divergence is not None and pws_divergence >= 0.5)

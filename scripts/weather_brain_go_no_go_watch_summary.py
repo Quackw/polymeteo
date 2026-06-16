@@ -161,7 +161,11 @@ def summarize_money_lane_watch(
         {
             str(item.get("icao") or "").strip().upper()
             for item in post_timing_watch_focus
-            if str(item.get("post_timing_primary_blocker_class") or "") not in {"", "pure_timing_wait"}
+            if str(item.get("post_timing_primary_blocker_class") or "") not in {
+                "",
+                "pure_timing_wait",
+                "source_policy_shadow_wait_after_window",
+            }
             and str(item.get("icao") or "").strip()
         }
     )

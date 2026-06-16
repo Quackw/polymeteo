@@ -197,6 +197,10 @@ def merge_current_watch_focus(
             "post_timing_secondary_blockers",
             "post_timing_deferred_repair_class",
             "post_timing_deferred_repair_next_action",
+            "source_runtime_alert_scope",
+            "source_runtime_replay_priority",
+            "active_lane_exposure",
+            "current_lane_exposure_state",
             "source_first_strategy_without_bucket",
             "source_first_strategy_without_bucket_next_action",
             "current_repair_allowed",
@@ -580,6 +584,7 @@ def build_payload(
     city_timing_json: Path = CITY_TIMING_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
+    generated = generated_at_utc or now_utc()
     alignment = read_json(alignment_json)
     truth_payload = read_json(truth_json)
     truth_by_icao_date = latest_truth_by_icao_date(truth_payload)
@@ -632,24 +637,36 @@ def build_payload(
             str(row.get("icao")),
         )
     )
+    summary = summarize_paper_rows(
+        out_rows,
+        strict_supported_permission=STRICT_SUPPORTED_PERMISSION,
+        soft_supported_permission=SOFT_SUPPORTED_PERMISSION,
+        trial_supported_permission=TRIAL_SUPPORTED_PERMISSION,
+        tradable_paper_permissions=TRADABLE_PAPER_PERMISSIONS,
+        simulated_paper_permissions=SIMULATED_PAPER_PERMISSIONS,
+        money_lane_strategies=MONEY_LANE_STRATEGIES,
+    )
     return {
         "schema_version": 1,
-        "generated_at_utc": generated_at_utc or now_utc(),
+        "generated_at_utc": generated,
+        "generated_at": generated,
         "mode": "weather_brain_paper_trade_simulator",
         "read_only": True,
         "paper_only": True,
         "real_orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": summarize_paper_rows(
-            out_rows,
-            strict_supported_permission=STRICT_SUPPORTED_PERMISSION,
-            soft_supported_permission=SOFT_SUPPORTED_PERMISSION,
-            trial_supported_permission=TRIAL_SUPPORTED_PERMISSION,
-            tradable_paper_permissions=TRADABLE_PAPER_PERMISSIONS,
-            simulated_paper_permissions=SIMULATED_PAPER_PERMISSIONS,
-            money_lane_strategies=MONEY_LANE_STRATEGIES,
-        ),
+        "current_rows": summary.get("rows"),
+        "strict_supported_rows": summary.get("strict_supported_rows"),
+        "soft_supported_rows": summary.get("soft_supported_rows"),
+        "trial_supported_rows": summary.get("trial_supported_rows"),
+        "strict_closed_rows": summary.get("strict_closed_rows"),
+        "soft_closed_rows": summary.get("soft_closed_rows"),
+        "trial_closed_rows": summary.get("trial_closed_rows"),
+        "supported_closed_rows": summary.get("supported_closed_rows"),
+        "supported_pnl_usd": summary.get("supported_pnl_usd"),
+        "supported_win_rate": summary.get("supported_win_rate"),
+        "summary": summary,
         "rows": out_rows,
         "thresholds": {"stake_usd": STAKE_USD, "default_entry_price": DEFAULT_ENTRY_PRICE},
         "policy": {

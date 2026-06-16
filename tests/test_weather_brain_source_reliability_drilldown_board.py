@@ -559,6 +559,114 @@ def test_build_payload_marks_runtime_hold_without_active_lane_as_background_runt
     assert payload["summary"]["background_runtime_source_repair_icaos"] == ["SBGR"]
 
 
+def test_build_payload_downgrades_advisory_sampling_from_hard_source_background_repair(tmp_path: Path) -> None:
+    calibration = write_json(tmp_path / "calibration.json", {"source_scoring_table": [], "city_trust_matrix": []})
+    response = write_json(
+        tmp_path / "response.json",
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver 🇺🇸",
+                    "operational_status": "noisy",
+                    "brain_gate_recommendation": "source_repair_required",
+                    "source_conflict_class": "hard_source_conflict",
+                    "effective_brain_grade": "C",
+                    "issues": "preview_blocked",
+                    "fastest_obs_age_min": 3.0,
+                }
+            ]
+        },
+    )
+    conflict = write_json(
+        tmp_path / "conflict.json",
+        {"rows": [{"icao": "KBKF", "conflict_class": "observed_source_preference_conflict", "brain_gate_recommendation": "advisory_watch"}]},
+    )
+    empty_rows = write_json(tmp_path / "empty_rows.json", {"rows": []})
+    progress = write_json(
+        tmp_path / "progress.json",
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver 🇺🇸",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "priority": "P1",
+                    "runtime_source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "sample_blockers": [],
+                }
+            ]
+        },
+    )
+    worklist = write_json(
+        tmp_path / "worklist.json",
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver 🇺🇸",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "source_conflict_class": "observed_source_preference_conflict",
+                    "next_action": "collect advisory-clean samples",
+                }
+            ]
+        },
+    )
+    clearance = write_json(
+        tmp_path / "clearance.json",
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver 🇺🇸",
+                    "clearance_verdict": "continue_sampling",
+                    "clearance_blockers": [],
+                    "next_action": "keep collecting clean samples until required threshold",
+                }
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        calibration_json=calibration,
+        source_response_json=response,
+        source_conflict_json=conflict,
+        source_truth_json=empty_rows,
+        settlement_json=empty_rows,
+        tg_blocker_json=empty_rows,
+        intraday_replay_json=empty_rows,
+        paper_sim_json=empty_rows,
+        strict_signal_json=empty_rows,
+        city_timing_json=empty_rows,
+        source_repair_progress_json=progress,
+        source_repair_worklist_json=worklist,
+        source_repair_clearance_json=clearance,
+        source_registry_json=empty_rows,
+        positioning_csv=tmp_path / "positioning.csv",
+        city_status_csv=tmp_path / "city_status.csv",
+        readiness_csv=tmp_path / "readiness.csv",
+        promotion_review_csv=tmp_path / "promotion.csv",
+        maturity_report_csv=tmp_path / "maturity.csv",
+        source_split_journal_json=tmp_path / "journal.json",
+    )
+
+    row = next(row for row in payload["rows"] if row["icao"] == "KBKF")
+    assert row["operational_status"] == "conditional"
+    assert row["source_hard_repair_required"] is False
+    assert row["source_alert_scope"] == "quality_repair_no_current_signal_exposure"
+    assert row["current_flow_block_type"] == "runtime_source_background_repair"
+    assert row["runtime_repair_lane"] == "advisory_conflict_validation"
+    assert row["runtime_repair_status"] == "collecting_clean_samples"
+    assert row["runtime_repair_clearance_verdict"] == "continue_sampling"
+    assert row["runtime_repair_blockers"] == []
+
+
 def test_build_payload_downgrades_stale_snapshot_hard_source_after_runtime_clearance(tmp_path: Path) -> None:
     calibration = write_json(
         tmp_path / "calibration.json",
