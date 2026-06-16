@@ -110,6 +110,17 @@ def action_for(progress: Mapping[str, Any], worklist: Mapping[str, Any] | None, 
     return "monitor_clean_samples", "collect required clean samples before money review"
 
 
+def execution_priority(progress: Mapping[str, Any], action: str) -> str:
+    if action == "clear_to_watch_review":
+        return "P2"
+    if action in {"monitor_clean_samples", "source_c_evidence_upgrade"}:
+        return "P2"
+    if str(progress.get("repair_status") or "") == "still_blocked":
+        return "P1"
+    explicit = str(progress.get("priority") or "").strip().upper()
+    return explicit if explicit in {"P0", "P1", "P2"} else "P2"
+
+
 def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     progress_rows = rows(read_json(PROGRESS_JSON))
     work_map = by_icao(read_json(WORKLIST_JSON))
@@ -128,7 +139,7 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
                 "city": progress.get("city"),
                 "repair_status": progress.get("repair_status"),
                 "repair_lane": progress.get("repair_lane"),
-                "priority": progress.get("priority"),
+                "priority": execution_priority(progress, action),
                 "action": action,
                 "action_detail": action_detail,
                 "runtime_source_grade": progress.get("runtime_source_grade"),

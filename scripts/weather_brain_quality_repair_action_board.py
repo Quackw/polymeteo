@@ -79,16 +79,16 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.csv"
 
 
 def source_quality_execution_priority(row: Mapping[str, Any]) -> str:
-    explicit = str(row.get("priority") or "").strip().upper()
-    if explicit in {"P0", "P1", "P2"}:
-        return explicit
     action = str(row.get("action") or "")
     status = str(row.get("repair_status") or "")
     if action == "clear_to_watch_review":
         return "P2"
+    if action in {"monitor_clean_samples", "source_c_evidence_upgrade"}:
+        return "P2"
     if status == "still_blocked":
         return "P1"
-    return "P2"
+    explicit = str(row.get("priority") or "").strip().upper()
+    return explicit if explicit in {"P0", "P1", "P2"} else "P2"
 
 
 def build_source_quality_execution_actions(

@@ -141,6 +141,7 @@ def test_source_quality_execution_board_prefers_weather_brain_source_context_act
     assert payload["rows"][0]["action"] == "repair_source_context_then_grade"
     assert payload["rows"][0]["action_detail"] == "restore or confirm missing TAF context before strong candidate promotion"
     assert payload["summary"]["top_repairs"][0]["icao"] == "KATL"
+    assert payload["rows"][0]["priority"] == "P1"
 
 
 def test_source_quality_execution_board_keeps_source_c_evidence_upgrade_consistent(tmp_path: Path, monkeypatch) -> None:
@@ -185,6 +186,49 @@ def test_source_quality_execution_board_keeps_source_c_evidence_upgrade_consiste
     row = payload["rows"][0]
     assert row["action"] == "source_c_evidence_upgrade"
     assert row["action_detail"] == "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean"
+    assert row["priority"] == "P2"
+
+
+def test_source_quality_execution_board_downgrades_clear_to_watch_and_monitor_rows(tmp_path: Path, monkeypatch) -> None:
+    progress_json = tmp_path / "progress.json"
+    worklist_json = tmp_path / "worklist.json"
+    tail_json = tmp_path / "tail.json"
+    write_json(
+        progress_json,
+        {
+            "rows": [
+                {
+                    "icao": "KBKF",
+                    "city": "Denver",
+                    "repair_status": "repair_ready_to_clear_to_watch",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "D",
+                    "sample_blockers": [],
+                },
+                {
+                    "icao": "SBGR",
+                    "city": "Sao Paulo",
+                    "repair_status": "collecting_clean_samples",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P1",
+                    "runtime_source_grade": "D",
+                    "sample_blockers": [],
+                },
+            ]
+        },
+    )
+    write_json(worklist_json, {"rows": []})
+    write_json(tail_json, {"rows": []})
+    monkeypatch.setattr(source_board, "PROGRESS_JSON", progress_json)
+    monkeypatch.setattr(source_board, "WORKLIST_JSON", worklist_json)
+    monkeypatch.setattr(source_board, "TAIL_JSON", tail_json)
+
+    payload = source_board.build_payload(generated_at_utc="2026-06-16T00:00:00+00:00")
+
+    priorities = {row["icao"]: row["priority"] for row in payload["rows"]}
+    assert priorities["KBKF"] == "P2"
+    assert priorities["SBGR"] == "P2"
 
 
 def test_strategy_quality_execution_board_surfaces_quote_capture_repair(tmp_path: Path, monkeypatch) -> None:
