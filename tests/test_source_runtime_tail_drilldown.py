@@ -501,6 +501,9 @@ def test_tail_drilldown_classifies_timing_or_truth_wait_without_active_lane_as_a
     assert payload["summary"]["advisory_shadow_icaos"] == ["SBGR"]
     assert payload["summary"]["active_repair_icaos"] == []
     assert payload["summary"]["priority_frontier_icaos"] == []
+    assert payload["summary"]["next_action"] == (
+        "no active runtime repair push; keep advisory replay/watch-only tails collecting clean samples: SBGR"
+    )
 
 
 def test_tail_drilldown_classifies_bootstrap_watch_source_preference_review_as_advisory_shadow_wait(tmp_path: Path) -> None:
@@ -1029,3 +1032,7 @@ def test_tail_drilldown_builds_priority_frontier_in_cause_order(tmp_path: Path) 
         "weak_runtime_grade",
     ]
     assert summary["priority_frontier_icaos"] == ["WMKK", "KMIA", "CYYZ"]
+    assert summary["next_action"] == (
+        "prioritize active runtime repair frontier: WMKK, KMIA, CYYZ "
+        "(runtime_source_conflict, advisory_validation, weak_runtime_grade)"
+    )

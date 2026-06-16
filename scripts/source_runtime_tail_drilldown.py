@@ -302,6 +302,47 @@ def preferred_row_next_action(
     return generic
 
 
+def summary_next_action(
+    *,
+    priority_frontier: list[Mapping[str, Any]],
+    advisory_shadow_icaos: list[str],
+    source_c_evidence_icaos: list[str],
+    clear_to_watch_icaos: list[str],
+) -> str:
+    if priority_frontier:
+        head = priority_frontier[:3]
+        head_icaos = ", ".join(str(row.get("icao") or "").strip().upper() for row in head if str(row.get("icao") or "").strip())
+        head_causes = ", ".join(
+            str(row.get("root_cause") or "").strip()
+            for row in head
+            if str(row.get("root_cause") or "").strip()
+        )
+        return (
+            "prioritize active runtime repair frontier"
+            f"{': ' + head_icaos if head_icaos else ''}"
+            f"{' (' + head_causes + ')' if head_causes else ''}"
+        )
+    if advisory_shadow_icaos:
+        preview = ", ".join(advisory_shadow_icaos[:5])
+        return (
+            "no active runtime repair push; keep advisory replay/watch-only tails collecting clean samples"
+            f"{': ' + preview if preview else ''}"
+        )
+    if source_c_evidence_icaos:
+        preview = ", ".join(source_c_evidence_icaos[:5])
+        return (
+            "no active runtime repair push; finish source-C evidence/closeout review"
+            f"{': ' + preview if preview else ''}"
+        )
+    if clear_to_watch_icaos:
+        preview = ", ".join(clear_to_watch_icaos[:5])
+        return (
+            "runtime tail is effectively cleared; keep one more board refresh before removing watch-only leftovers"
+            f"{': ' + preview if preview else ''}"
+        )
+    return "no runtime tail action needed"
+
+
 def cause_priority(cause: str) -> int:
     return ROOT_CAUSE_PRIORITY.get(str(cause or ""), 99)
 
@@ -408,6 +449,15 @@ def build_payload(
         cause = str(row.get("root_cause") or "")
         if cause and cause not in priority_root_causes:
             priority_root_causes.append(cause)
+    advisory_shadow_icaos = [
+        row.get("icao") for row in out_rows if row.get("root_cause") == "advisory_shadow_wait"
+    ]
+    source_c_evidence_icaos = [
+        row.get("icao") for row in out_rows if row.get("root_cause") == "source_c_needs_evidence"
+    ]
+    clear_to_watch_icaos = [
+        row.get("icao") for row in out_rows if row.get("effective_clearance_verdict") == "clear_to_watch"
+    ]
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -419,16 +469,14 @@ def build_payload(
             "rows": len(out_rows),
             "by_root_cause": dict(by_cause),
             "by_clearance_verdict": dict(by_verdict),
-            "clear_to_watch_icaos": [
-                row.get("icao") for row in out_rows if row.get("effective_clearance_verdict") == "clear_to_watch"
-            ],
+            "clear_to_watch_icaos": clear_to_watch_icaos,
             "actual_stream_repair_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "actual_stream_stale"],
             "weak_runtime_grade_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "weak_runtime_grade"],
             "runtime_source_conflict_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "runtime_source_conflict"],
             "hard_advisory_conflict_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "hard_advisory_conflict"],
-            "advisory_shadow_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "advisory_shadow_wait"],
+            "advisory_shadow_icaos": advisory_shadow_icaos,
             "advisory_validation_icaos": [row.get("icao") for row in out_rows if str(row.get("root_cause")).startswith("advisory") or row.get("root_cause") == "nowcast_advisory_conflict"],
-            "source_c_evidence_icaos": [row.get("icao") for row in out_rows if row.get("root_cause") == "source_c_needs_evidence"],
+            "source_c_evidence_icaos": source_c_evidence_icaos,
             "active_repair_icaos": [row.get("icao") for row in active_repair_rows],
             "priority_root_causes": priority_root_causes,
             "priority_frontier_icaos": [row.get("icao") for row in priority_frontier],
@@ -443,6 +491,12 @@ def build_payload(
                 }
                 for row in priority_frontier
             ],
+            "next_action": summary_next_action(
+                priority_frontier=priority_frontier,
+                advisory_shadow_icaos=advisory_shadow_icaos,
+                source_c_evidence_icaos=source_c_evidence_icaos,
+                clear_to_watch_icaos=clear_to_watch_icaos,
+            ),
         },
         "rows": out_rows,
     }
@@ -470,6 +524,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Source-C evidence: `{s.get('source_c_evidence_icaos')}`",
         f"- Priority root causes: `{s.get('priority_root_causes')}`",
         f"- Priority frontier: `{s.get('priority_frontier_icaos')}`",
+        f"- Next action: **{s.get('next_action')}**",
         "",
         "| ICAO | City | Cause | Verdict | Samples left | Runtime | Obs age | QC age | Next action |",
         "|---:|---|---|---|---:|---|---:|---:|---|",
