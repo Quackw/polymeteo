@@ -146,7 +146,19 @@ def test_tooling_readiness_uses_relaxed_file_age_thresholds(tmp_path) -> None:
     import os
     os.utime(tooling, (0, 0))
 
-    result = board.file_health(tooling, now_ts=15 * 3600, watch_name="tooling_readiness")
+    result = board.file_health(tooling, now_ts=23 * 3600, watch_name="tooling_readiness")
+
+    assert result["status"] == "ok"
+
+
+def test_tooling_readiness_warns_only_after_daily_cadence_window(tmp_path) -> None:
+    tooling = tmp_path / "polymeteo_2_0_tooling_readiness.json"
+    tooling.write_text("{}", encoding="utf-8")
+    tooling.touch()
+    import os
+    os.utime(tooling, (0, 0))
+
+    result = board.file_health(tooling, now_ts=25 * 3600, watch_name="tooling_readiness")
 
     assert result["status"] == "warning"
 

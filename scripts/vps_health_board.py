@@ -70,9 +70,11 @@ CRITICAL_FILE_AGE_SEC = 3600
 ACTIVE_CYCLE_LATE_ARTIFACT_GRACE_SEC = 30 * 60
 WATCH_FILE_AGE_THRESHOLDS = {
     # Tooling readiness is an environment/runtime inventory snapshot, not a
-    # per-cycle operational board. It should not turn VPS health critical on
-    # the same freshness window as live/paper/telegram artifacts.
-    "tooling_readiness": {"warn": 12 * 3600, "critical": 48 * 3600},
+    # per-cycle operational board. It normally refreshes on a much slower
+    # operator/runtime cadence than live/paper/telegram artifacts, so keep the
+    # VPS board quiet for roughly one day and only turn critical after several
+    # missed refresh windows.
+    "tooling_readiness": {"warn": 24 * 3600, "critical": 72 * 3600},
     # These boards refresh inside the long thermal-core micro-cycle rather than
     # on every minute tick. Let them age through one in-progress cycle without
     # raising false VPS warnings, but still turn warning/critical if they stop
