@@ -60,6 +60,36 @@ def test_top_processes_parses_ps_snapshot(monkeypatch) -> None:
     assert rows[1]["ppid"] == 456299
 
 
+def test_top_processes_skips_observer_noise_rows(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board,
+        "run_cmd",
+        lambda args, timeout=5: (
+            0,
+            "\n".join(
+                [
+                    "PID PPID ELAPSED %CPU %MEM COMMAND",
+                    "900001 1 00:00 100.0 0.2 ps -eo pid,ppid,etime,pcpu,pmem,args --sort=-pcpu",
+                    "900002 1 00:00 32.0 0.7 /opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/scripts/vps_health_board.py",
+                    "900003 1 00:01 18.0 0.5 /usr/lib/systemd/systemd --user",
+                    "900004 203570 00:01 7.6 0.4 sshd: [accepted]",
+                    "437921 1 2-02:46:14 53.1 21.2 /opt/polymeteo_executor/.venv/bin/python polymeteo_unified.py",
+                    "695495 456299 00:03 20.1 0.8 /opt/polymeteo_executor/.venv/bin/python scripts/weather_core_pre_signal_evidence_journal.py",
+                ]
+            ),
+            "",
+        ),
+    )
+
+    rows = board.top_processes(limit=3)
+
+    assert [row["pid"] for row in rows] == [437921, 695495]
+    assert all("vps_health_board.py" not in row["command"] for row in rows)
+    assert all("ps -eo pid,ppid,etime,pcpu,pmem,args --sort=-pcpu" not in row["command"] for row in rows)
+    assert all("systemd --user" not in row["command"] for row in rows)
+    assert all("sshd: [accepted]" not in row["command"] for row in rows)
+
+
 def test_journal_summary_ignores_no_entries_placeholder(monkeypatch) -> None:
     monkeypatch.setattr(
         board.subprocess,
@@ -511,6 +541,19 @@ def test_active_cycle_load_is_not_suppressed_for_unexpected_process_mix() -> Non
         top_process_rows=[
             {"pcpu": 58.1, "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py"},
             {"pcpu": 29.0, "command": "/usr/bin/ffmpeg unexpected-heavy-job"},
+        ],
+    )
+
+
+def test_active_cycle_load_ignores_operator_session_noise() -> None:
+    assert board.active_cycle_load_is_expected(
+        load_per_cpu=2.14,
+        cycle_state={"in_progress": True},
+        top_process_rows=[
+            {"pcpu": 58.1, "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py"},
+            {"pcpu": 29.0, "command": "/opt/polymeteo_executor/.venv/bin/python scripts/thermal_core_quote_enricher.py"},
+            {"pcpu": 17.1, "command": "/usr/lib/systemd/systemd --user"},
+            {"pcpu": 7.6, "command": "sshd: [accepted]"},
         ],
     )
 

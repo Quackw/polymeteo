@@ -110,6 +110,13 @@ EXPECTED_ACTIVE_CYCLE_LOAD_MARKERS = (
     "/opt/polymeteo_executor/scripts/",
     " scripts/",
 )
+TOP_PROCESS_OBSERVER_MARKERS = (
+    "ps -eo pid,ppid,etime,pcpu,pmem,args --sort=-pcpu",
+    "scripts/vps_health_board.py",
+    "sshd: [accepted]",
+    "sshd: root@notty",
+    "/usr/lib/systemd/systemd --user",
+)
 
 
 def now_utc() -> str:
@@ -205,6 +212,13 @@ def _is_expected_active_cycle_process(command: str) -> bool:
     return any(marker in normalized for marker in EXPECTED_ACTIVE_CYCLE_LOAD_MARKERS)
 
 
+def _is_observer_process(command: str) -> bool:
+    normalized = str(command or "").strip()
+    if not normalized:
+        return False
+    return any(marker in normalized for marker in TOP_PROCESS_OBSERVER_MARKERS)
+
+
 def active_cycle_load_is_expected(
     *,
     load_per_cpu: float,
@@ -219,6 +233,7 @@ def active_cycle_load_is_expected(
     significant_rows = [
         row
         for row in top_process_rows
+        if not _is_observer_process(str((row or {}).get("command") or ""))
         if safe_float((row or {}).get("pcpu"), 0.0) >= 5.0
     ]
     if not significant_rows:
@@ -282,6 +297,8 @@ def top_processes(*, limit: int = 8) -> list[dict[str, Any]]:
         if len(parts) < 6:
             continue
         pid, ppid, etime, pcpu, pmem, command = parts
+        if _is_observer_process(command):
+            continue
         rows_out.append(
             {
                 "pid": int(safe_float(pid, 0) or 0),
