@@ -250,6 +250,11 @@ candidates.
   `thermal_core_trade_blocker_action_audit`, `quality_closure_action_plan`, and
   `release_31_readiness_audit`; do not copy back, but keep the VPS copy until
   the server's modified upper-NO critical runner is reconciled.
+- Follow-up checkpoint:
+  `docs/VPS_THERMAL_CITY_DATA_COMPLETENESS_STATUS_2026-06-17.md`.
+- Thermal city-data completeness status: server-only script is superseded
+  locally by `city_passport_matrix` and downstream city repair/readiness boards;
+  do not copy back.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

@@ -87,6 +87,10 @@ Initial classification:
   blocker/readiness chain, but the server's modified
   `scripts/thermal_core_upper_no_critical_runner.sh` still references it; see
   `docs/VPS_THERMAL_REQUIRED_FIX_AUDIT_STATUS_2026-06-17.md`.
+- `scripts/thermal_core_city_data_completeness_audit.py`: follow-up
+  verification found this server-only script is superseded locally by
+  `city_passport_matrix` and downstream city repair/readiness boards; see
+  `docs/VPS_THERMAL_CITY_DATA_COMPLETENESS_STATUS_2026-06-17.md`.
 
 ## Server-Untracked Paths That Differ From Local Tracked Files
 
