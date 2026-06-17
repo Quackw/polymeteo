@@ -79,6 +79,9 @@ the baseline until disproven by fresh checks:
   - `WSSS`: `timing_masked_watch:review_only_low_core_bridge_after_window`
   - `KBKF`: `timing_masked_watch:source_context_replay_after_window`
   - `NZWN`: `source_diagnostic:source_advisory_shadow`, `P3`
+- `RPLL` was the top P2 money-quality row, but it was also `preheat_wait`
+  with no strict supported rows and no Telegram timing permission. It is
+  documented in `docs/RPLL_RUNNER_GAP_OPERATOR_WAIT_2026-06-17.md`.
 
 ## What Is Not a Bug Right Now
 
@@ -104,6 +107,9 @@ These are important so a new chat does not reopen old cleanup loops:
 - `ZSPD` nocturnal daymax replay is documented in
   `docs/ZSPD_NOCTURNAL_DAYMAX_OPERATOR_WAIT_2026-06-17.md`. It should stay
   wait-only until current truth and a valid local entry window are available.
+- `RPLL` runner separation is not a current strict blocker while Manila is in
+  `preheat_wait`. It should stay review-only until the local entry window and
+  next truth/source update are available.
 
 ## Hard Safety Rules
 
