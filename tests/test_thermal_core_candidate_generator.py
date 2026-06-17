@@ -160,6 +160,78 @@ def test_generator_accepts_corrected_denver_settlement_source(tmp_path: Path) ->
     assert "settlement_source_blockers" not in candidate
 
 
+def test_generator_blocks_settlement_source_mismatch(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    settlement = tmp_path / "settlement.json"
+    write_day_state(day_state, icao="KBKF")
+    settlement.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KBKF",
+                        "local_date": "2026-05-21",
+                        "source_match_status": "mismatch",
+                        "configured_station_hint": "KDEN",
+                        "polymarket_station_hint": "KBKF",
+                        "polymarket_resolution_family": "WU",
+                        "event_url": "https://example.test/market",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    feature_log = tmp_path / "features.jsonl"
+    rows = [
+        base_row(
+            city="Denver",
+            icao="KBKF",
+            timestamp_utc="2026-05-21T05:00:00Z",
+            current_temp_c=27.8,
+            day_max_c=27.8,
+            strike_c=82,
+            market_prob=0.22,
+            contract_label="82-83°F",
+        ),
+        base_row(
+            city="Denver",
+            icao="KBKF",
+            timestamp_utc="2026-05-21T06:00:00Z",
+            current_temp_c=28.33,
+            day_max_c=28.33,
+            strike_c=82,
+            market_prob=0.22,
+            contract_label="82-83°F",
+        ),
+        base_row(
+            city="Denver",
+            icao="KBKF",
+            timestamp_utc="2026-05-21T07:30:00Z",
+            current_temp_c=28.33,
+            day_max_c=28.33,
+            strike_c=82,
+            market_prob=0.22,
+            contract_label="82-83°F",
+        ),
+    ]
+    feature_log.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    payload = build_payload(
+        feature_log_jsonl=feature_log,
+        day_state_json=day_state,
+        settlement_source_audit_json=settlement,
+        current=CURRENT,
+    )
+
+    candidate = next(row for row in payload["rows"] if row["icao"] == "KBKF")
+    assert candidate["settlement_source_audit_status"] == "mismatch"
+    assert candidate["settlement_source_blockers"] == ["settlement_source_mismatch:KDEN!=KBKF"]
+    assert candidate["scanner_live_eligible"] is False
+    assert candidate["scanner_block_reason"] == "blocked_source_mismatch"
+    assert "settlement_source_mismatch:KDEN!=KBKF" in candidate["thermal_core_source_risk"]
+
+
 def test_generator_creates_yes_ladder_hot_for_touched_bucket_lag(tmp_path: Path) -> None:
     day_state = tmp_path / "day_state.json"
     write_day_state(day_state)

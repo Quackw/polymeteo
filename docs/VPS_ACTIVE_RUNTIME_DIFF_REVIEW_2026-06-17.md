@@ -158,7 +158,9 @@ Needs local copy-back consideration:
 - `runtime_preview_gate.py` hardening. Follow-up verification found this is
   already present locally in `gates/project_runtime_preview_gate.py`; see
   `docs/VPS_PREVIEW_GATE_COPYBACK_STATUS_2026-06-17.md`.
-- `project_thermal_core.py` settlement-source blockers.
+- `project_thermal_core.py` settlement-source blockers. Follow-up verification
+  found this is already present locally in `core/project_thermal_core.py`; see
+  `docs/VPS_THERMAL_CORE_COPYBACK_STATUS_2026-06-17.md`.
 - `project_auto_trading_bot.py` live-pool and settlement-source blockers.
 - `polymeteo_unified.py` runtime heartbeat and monitoring freshness changes.
 
@@ -180,10 +182,9 @@ Do not clean/reset:
 Start a focused copy-back branch or patch review for the smallest protective
 unit first:
 
-1. `project_thermal_core.py` settlement-source blockers with tests.
-2. Then `project_auto_trading_bot.py` live-pool and settlement-source blockers
+1. `project_auto_trading_bot.py` live-pool and settlement-source blockers
    with tests.
-3. Leave `polymeteo_unified.py` station/source topology and runner rotation for
+2. Leave `polymeteo_unified.py` station/source topology and runner rotation for
    separate decisions.
 
 No server cleanup should happen before those protective diffs are either copied

@@ -194,6 +194,38 @@ def test_thermal_core_blocks_hko_degraded_passport_for_live() -> None:
     assert "thermal_core:city_passport_degraded_actual_bucket_required" in blockers
 
 
+def test_thermal_core_uses_day_state_metar_when_feature_rows_absent(tmp_path: Path) -> None:
+    feature_log = tmp_path / "features.jsonl"
+    day_state = tmp_path / "day_state.json"
+    feature_log.write_text("", encoding="utf-8")
+    day_state.write_text(
+        json.dumps(
+            {
+                "LLBG": {
+                    "date": "2026-05-21",
+                    "day_max": 27.0,
+                    "forecast_max_c": 28.0,
+                    "last_good_metar_at": "2026-05-21T08:00:00Z",
+                    "last_good_metar": {"temp_c": 26.5},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    snapshot = build_thermal_core_snapshot(
+        icao="LLBG",
+        local_date="2026-05-21",
+        feature_log_jsonl=feature_log,
+        day_state_json=day_state,
+    )
+
+    assert snapshot["thermal_core_available"] is True
+    assert snapshot["thermal_core_trace_source"] == "day_state_metar"
+    assert snapshot["thermal_core_current_c"] == 26.5
+    assert snapshot["thermal_core_day_max_c"] == 27.0
+
+
 def test_thermal_core_reads_runtime_source_qc_field_names(tmp_path: Path) -> None:
     feature_log = tmp_path / "features.jsonl"
     day_state = tmp_path / "day_state.json"

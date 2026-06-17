@@ -215,6 +215,10 @@ candidates.
   `docs/VPS_PREVIEW_GATE_COPYBACK_STATUS_2026-06-17.md`.
 - Preview-gate copyback status: already present locally in
   `gates/project_runtime_preview_gate.py`; focused test passed.
+- Follow-up checkpoint:
+  `docs/VPS_THERMAL_CORE_COPYBACK_STATUS_2026-06-17.md`.
+- Thermal-core copyback status: already present locally in
+  `core/project_thermal_core.py`; focused tests passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.
