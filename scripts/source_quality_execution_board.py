@@ -365,12 +365,19 @@ def drilldown_action_detail(row: Mapping[str, Any], action: str) -> str:
     return str(row.get("next_action") or row.get("suggested_source_repair_step") or action)
 
 
-def build_fallback_rows_from_drilldown(source_drilldown_payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+def build_fallback_rows_from_drilldown(
+    source_drilldown_payload: Mapping[str, Any],
+    *,
+    exclude_icaos: set[str] | None = None,
+) -> list[dict[str, Any]]:
     out_rows: list[dict[str, Any]] = []
+    excluded = exclude_icaos or set()
     detail_by_icao = drilldown_detail_by_icao(source_drilldown_payload)
     for row in drilldown_queue_rows(source_drilldown_payload):
         icao = str(row.get("icao") or "").upper()
         if not icao:
+            continue
+        if icao in excluded:
             continue
         detail = detail_by_icao.get(icao, {})
         merged_row = {**dict(detail), **dict(row)}
@@ -518,7 +525,10 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             }
         )
     if not out_rows:
-        out_rows = build_fallback_rows_from_drilldown(source_drilldown_payload)
+        out_rows = build_fallback_rows_from_drilldown(
+            source_drilldown_payload,
+            exclude_icaos=active_cleared,
+        )
     order = {
         "repair_source_context_then_grade": 0,
         "resolve_source_conflict_then_grade": 1,

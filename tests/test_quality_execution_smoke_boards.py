@@ -308,6 +308,83 @@ def test_source_quality_execution_board_skips_active_rows_already_cleared_by_cle
     assert payload["summary"]["ready_to_clear"] == 0
 
 
+def test_source_quality_execution_board_does_not_fallback_to_cleared_drilldown_row(tmp_path: Path, monkeypatch) -> None:
+    progress_json = tmp_path / "progress.json"
+    worklist_json = tmp_path / "worklist.json"
+    tail_json = tmp_path / "tail.json"
+    clearance_json = tmp_path / "clearance.json"
+    drilldown_json = tmp_path / "drilldown.json"
+    write_json(
+        progress_json,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "repair_status": "repair_ready_to_clear_to_watch",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P2",
+                    "sample_blockers": [],
+                    "consecutive_pass": 6,
+                    "required_clean_samples": 6,
+                }
+            ]
+        },
+    )
+    write_json(worklist_json, {"rows": []})
+    write_json(tail_json, {"rows": []})
+    write_json(
+        clearance_json,
+        {
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "repair_status": "repair_ready_to_clear_to_watch",
+                    "clearance_verdict": "clear_to_watch",
+                    "row_scope": "active_repair_review",
+                }
+            ]
+        },
+    )
+    write_json(
+        drilldown_json,
+        {
+            "summary": {
+                "source_repair_priority_queue": [
+                    {
+                        "icao": "FACT",
+                        "city": "Cape Town",
+                        "repair_queue": "source_preference_review",
+                        "root_cause": "stale_observation",
+                        "next_action": "keep collecting clean samples until required threshold",
+                    }
+                ]
+            },
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "repair_queue": "source_preference_review",
+                    "root_cause": "stale_observation",
+                    "next_action": "keep collecting clean samples until required threshold",
+                }
+            ],
+        },
+    )
+    monkeypatch.setattr(source_board, "PROGRESS_JSON", progress_json)
+    monkeypatch.setattr(source_board, "WORKLIST_JSON", worklist_json)
+    monkeypatch.setattr(source_board, "TAIL_JSON", tail_json)
+    monkeypatch.setattr(source_board, "CLEARANCE_JSON", clearance_json)
+    monkeypatch.setattr(source_board, "SOURCE_DRILLDOWN_JSON", drilldown_json)
+
+    payload = source_board.build_payload(generated_at_utc="2026-06-17T10:14:34+00:00")
+
+    assert payload["rows"] == []
+    assert payload["summary"]["rows"] == 0
+    assert payload["summary"]["cleared_from_execution_queue_icaos"] == ["FACT"]
+    assert payload["summary"]["by_action"] == {}
+
+
 def test_source_quality_execution_board_refreshes_canonical_runtime_repair_chain(tmp_path: Path, monkeypatch) -> None:
     progress_json = tmp_path / "progress.json"
     worklist_json = tmp_path / "worklist.json"
