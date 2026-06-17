@@ -45,15 +45,9 @@ the baseline until disproven by fresh checks:
 - `journal_actionable_warning_lines_30m=0`.
 - `artifact_dependency_warnings=[]`.
 - Latest VPS checkpoint:
-  - `docs/VPS_RUNTIME_TRUTH_CHECK_2026-06-17_1933Z.md`
-- `source_quality_execution_board` had `rows=2`.
-- The current source row was `KBKF`, `repair_status=watch_only_followup`,
-  `repair_lane=source_drilldown_watch_queue`, with next action
-  `operator_review_source_preference_keep_tg_suppressed`.
-- The current source row was also `ZSPD`, `repair_status=watch_only_followup`,
-  `repair_lane=source_drilldown_watch_queue`, with next action
-  `wait for current truth and next valid local entry window`.
-- `source_watch_followup_rows=2`.
+  - `docs/VPS_RUNTIME_TRUTH_CHECK_2026-06-17_1946Z.md`
+- `source_quality_execution_board` had `rows=0`.
+- `source_watch_followup_rows=0`.
 - `source_runtime_blocking_rows=0`.
 - `source_runtime_sampling_rows=0`.
 - `strict_paper_signal_candidates=0`.
@@ -73,12 +67,13 @@ the baseline until disproven by fresh checks:
   - `strict_active_effective_flow_blocker_classes={}`
 - `LFPG` no longer appeared as an active strict effective-flow repair after
   commit `95fa3f03`.
+- Current operational phase was `wait_strict_effective_flow_window`.
 - Current strict frontier rows were timing/watch-only or shadow-advisory:
   - `FACT`: `timing_masked_watch:strategy_above_candidate_quote_missing_after_window`
-  - `ZSPD`: `timing_masked_watch:core_probability_fragile_after_window`
+  - `KBKF`: `timing_masked_watch:core_probability_fragile_after_window`
   - `WSSS`: `timing_masked_watch:review_only_low_core_bridge_after_window`
-  - `KBKF`: `timing_masked_watch:source_context_replay_after_window`
-  - `NZWN`: `source_diagnostic:source_advisory_shadow`, `P3`
+  - `LTFM`: `source_diagnostic:source_advisory_shadow`, `P3`
+  - `EFHK`: `timing_masked_watch:post_window_repair_needed`, `P3`
 - `RPLL` was the top P2 money-quality row, but it was also `preheat_wait`
   with no strict supported rows and no Telegram timing permission. It is
   documented in `docs/RPLL_RUNNER_GAP_OPERATOR_WAIT_2026-06-17.md`.
@@ -100,13 +95,10 @@ These are important so a new chat does not reopen old cleanup loops:
 - Timing-only or historical effective-flow rows are not active underlying
   strict-flow repairs, even when their diagnostic class contains a bucket or
   source hint. INFO-only price context can still appear for operator clarity.
-- `KBKF` source preference review is documented in
-  `docs/KBKF_SOURCE_PREFERENCE_OPERATOR_REVIEW_2026-06-17.md`. It should stay
-  watch-only with TG suppressed until a fresh row removes the source preference
-  and late/context-only blockers.
-- `ZSPD` nocturnal daymax replay is documented in
-  `docs/ZSPD_NOCTURNAL_DAYMAX_OPERATOR_WAIT_2026-06-17.md`. It should stay
-  wait-only until current truth and a valid local entry window are available.
+- Prior `KBKF` source preference review and `ZSPD` nocturnal daymax replay are
+  documented in `docs/KBKF_SOURCE_PREFERENCE_OPERATOR_REVIEW_2026-06-17.md`
+  and `docs/ZSPD_NOCTURNAL_DAYMAX_OPERATOR_WAIT_2026-06-17.md`. They are not
+  current source execution rows after the 19:46Z VPS refresh.
 - `RPLL` runner separation is not a current strict blocker while Manila is in
   `preheat_wait`. It should stay review-only until the local entry window and
   next truth/source update are available.
