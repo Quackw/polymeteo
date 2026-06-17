@@ -716,6 +716,23 @@ def strict_flow_frontier_rows(payload: Mapping[str, Any], *, limit: int = 5) -> 
             decision = "wait_for_entry_window_before_strict_repair"
         else:
             decision = "repair_strict_effective_flow_before_promotion"
+        bucket_contexts = [
+            context
+            for context in (item.get("bucket_contexts") or [])
+            if isinstance(context, Mapping)
+        ]
+        first_bucket = bucket_contexts[0] if bucket_contexts else {}
+        bucket_summary = None
+        bucket_delta = first_bucket.get("bucket_delta")
+        show_bucket_summary = bool(first_bucket.get("bucket_path")) and not (
+            closeout_wait and bucket_delta in (0, 0.0, "0", "0.0")
+        )
+        if show_bucket_summary:
+            bucket_summary = (
+                f"bucket {first_bucket.get('bucket_path')}, delta {bucket_delta}"
+                if bucket_delta not in (None, "")
+                else f"bucket {first_bucket.get('bucket_path')}"
+            )
         out.append(
             {
                 "workstream": "strict_effective_flow_frontier",
@@ -728,6 +745,8 @@ def strict_flow_frontier_rows(payload: Mapping[str, Any], *, limit: int = 5) -> 
                 "next_action": item.get("next_action"),
                 "what_it_means_for_head": item.get("meaning"),
                 "rows_count": item.get("rows"),
+                "bucket_contexts": bucket_contexts,
+                "bucket_summary": bucket_summary,
                 "timing_masked": timing_masked,
                 "read_only": True,
             }
@@ -877,9 +896,10 @@ def build_payload(
             strict_prefix = "wait on strict effective-flow frontier"
         else:
             strict_prefix = "repair strict effective-flow frontier"
+        bucket_suffix = f" ({top_strict.get('bucket_summary')})" if top_strict.get("bucket_summary") else ""
         immediate_actions.append(
             f"{strict_prefix}: {top_strict.get('repair_class')} "
-            f"@ {top_strict.get('icao')} - {top_strict.get('next_action')}"
+            f"@ {top_strict.get('icao')}{bucket_suffix} - {top_strict.get('next_action')}"
         )
     if passive_source_action:
         immediate_actions.append(passive_source_action)

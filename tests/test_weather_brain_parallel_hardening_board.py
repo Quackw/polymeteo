@@ -743,6 +743,15 @@ def test_passive_source_sampling_does_not_block_strict_frontier_phase(tmp_path: 
         strict_flow_repairs=[
             {
                 "affected_icaos": ["LTFM"],
+                "bucket_contexts": [
+                    {
+                        "icao": "LTFM",
+                        "strategy_bucket": 22,
+                        "candidate_bucket": 29,
+                        "bucket_path": "22->29",
+                        "bucket_delta": 7,
+                    }
+                ],
                 "gap": "bucket_alignment",
                 "meaning": "strategy bucket and current candidate bucket diverge",
                 "next_action": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
@@ -759,8 +768,10 @@ def test_passive_source_sampling_does_not_block_strict_frontier_phase(tmp_path: 
     assert payload["summary"]["operator_checkpoint"] == (
         "current strict effective-flow blocker must be repaired before strict paper candidates can appear"
     )
+    strict_rows = [row for row in payload["rows"] if row["workstream"] == "strict_effective_flow_frontier"]
+    assert strict_rows[0]["bucket_summary"] == "bucket 22->29, delta 7"
     assert payload["summary"]["immediate_next_actions"][0].startswith(
-        "repair strict effective-flow frontier: active_effective_flow:bucket_alignment @ LTFM"
+        "repair strict effective-flow frontier: active_effective_flow:bucket_alignment @ LTFM (bucket 22->29, delta 7)"
     )
     assert payload["summary"]["immediate_next_actions"][1].startswith(
         "continue source runtime sampling: EDDM (4/6 clean)"
@@ -774,6 +785,15 @@ def test_soft_money_lane_closeout_frontier_is_wait_phase(tmp_path: Path) -> None
         strict_flow_repairs=[
             {
                 "affected_icaos": ["LEMD"],
+                "bucket_contexts": [
+                    {
+                        "icao": "LEMD",
+                        "strategy_bucket": 35,
+                        "candidate_bucket": 35,
+                        "bucket_path": "35->35",
+                        "bucket_delta": 0,
+                    }
+                ],
                 "gap": "soft_money_lane_wait_closeout",
                 "meaning": "soft supported row is pending closeout before strict-review promotion",
                 "next_action": "keep paper-only until 10/25/40 closed rows; inspect listed factors before strict-review promotion",
@@ -790,9 +810,11 @@ def test_soft_money_lane_closeout_frontier_is_wait_phase(tmp_path: Path) -> None
     )
     strict_rows = [row for row in payload["rows"] if row["workstream"] == "strict_effective_flow_frontier"]
     assert strict_rows[0]["decision"] == "wait_for_soft_money_lane_closeout"
+    assert strict_rows[0]["bucket_summary"] is None
     assert payload["summary"]["immediate_next_actions"][0].startswith(
         "wait on strict/soft closeout frontier: timing_window_no_strict_candidate:soft_money_lane_wait_closeout @ LEMD"
     )
+    assert "bucket 35->35" not in payload["summary"]["immediate_next_actions"][0]
 
 
 def test_replay_prior_is_context_only(tmp_path: Path) -> None:
