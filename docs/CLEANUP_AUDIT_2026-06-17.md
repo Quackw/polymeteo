@@ -219,6 +219,10 @@ candidates.
   `docs/VPS_THERMAL_CORE_COPYBACK_STATUS_2026-06-17.md`.
 - Thermal-core copyback status: already present locally in
   `core/project_thermal_core.py`; focused tests passed.
+- Follow-up checkpoint:
+  `docs/VPS_AUTO_BOT_COPYBACK_STATUS_2026-06-17.md`.
+- Auto-bot copyback status: already present locally in
+  `trading/project_auto_trading_bot.py`; focused tests passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

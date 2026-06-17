@@ -13,6 +13,7 @@ from project_auto_trading_bot import (
     live_execution_info,
     live_block_allows_next_candidate,
     live_order_blockers,
+    load_auto_bot_config,
     run_auto_trading_bot,
     run_live_order_fill_alert_watcher,
     source_truth_live_blockers,
@@ -25,6 +26,12 @@ from auto_trading_bot_test_support import (
     write_two_live_ready_shortlist,
     write_upper_no_ready_corridor,
 )
+
+
+def test_auto_bot_config_defaults_total_live_budget_to_disabled() -> None:
+    assert load_auto_bot_config({}).live_total_budget_usd == 0.0
+    assert load_auto_bot_config({"POLYMETEO_LIVE_TOTAL_BUDGET_USD": "0"}).live_total_budget_usd == 0.0
+    assert load_auto_bot_config({"POLYMETEO_LIVE_TOTAL_BUDGET_USD": "12.5"}).live_total_budget_usd == 12.5
 
 
 def test_auto_trading_bot_live_uses_strong_two_dollar_tier(tmp_path: Path) -> None:

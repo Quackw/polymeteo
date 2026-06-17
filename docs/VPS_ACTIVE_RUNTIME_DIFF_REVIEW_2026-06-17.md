@@ -162,6 +162,9 @@ Needs local copy-back consideration:
   found this is already present locally in `core/project_thermal_core.py`; see
   `docs/VPS_THERMAL_CORE_COPYBACK_STATUS_2026-06-17.md`.
 - `project_auto_trading_bot.py` live-pool and settlement-source blockers.
+  Follow-up verification found this is already present locally in
+  `trading/project_auto_trading_bot.py`; see
+  `docs/VPS_AUTO_BOT_COPYBACK_STATUS_2026-06-17.md`.
 - `polymeteo_unified.py` runtime heartbeat and monitoring freshness changes.
 
 Needs separate review before adoption:
@@ -182,9 +185,9 @@ Do not clean/reset:
 Start a focused copy-back branch or patch review for the smallest protective
 unit first:
 
-1. `project_auto_trading_bot.py` live-pool and settlement-source blockers
-   with tests.
-2. Leave `polymeteo_unified.py` station/source topology and runner rotation for
+1. Split `polymeteo_unified.py` into runtime freshness fixes versus
+   station/source topology changes.
+2. Leave station/source topology and runner rotation for
    separate decisions.
 
 No server cleanup should happen before those protective diffs are either copied
