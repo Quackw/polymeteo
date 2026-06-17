@@ -77,6 +77,11 @@ Initial classification:
   byte-identical to canonical server paths.
 - server-only tests and repair scripts: possible active diagnostic work. Copy
   back or retire only after diff review.
+- `docs/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION.md`: follow-up verification
+  found the content is already preserved locally as
+  `docs/archive/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION_2026-06-09.md` with a
+  historical-snapshot warning; see
+  `docs/VPS_WEATHER_BRAIN_7_PHASE_DOC_STATUS_2026-06-17.md`.
 
 ## Server-Untracked Paths That Differ From Local Tracked Files
 

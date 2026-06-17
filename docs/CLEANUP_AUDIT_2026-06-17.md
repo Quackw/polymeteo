@@ -239,6 +239,11 @@ candidates.
   runtime and must be kept for now; five misplaced root/script copies are
   byte-identical to canonical server paths and are future cleanup candidates
   after reference checks.
+- Follow-up checkpoint:
+  `docs/VPS_WEATHER_BRAIN_7_PHASE_DOC_STATUS_2026-06-17.md`.
+- Weather-brain 7-phase server doc status: already preserved locally as
+  `docs/archive/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION_2026-06-09.md` with a
+  historical-snapshot warning; no active-doc copyback needed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.
