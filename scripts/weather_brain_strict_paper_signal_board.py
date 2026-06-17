@@ -362,6 +362,7 @@ def build_payload(
             "timing_allowed_core_repair_class": row.get("timing_allowed_core_repair_class"),
             "price_context_repair_class": row.get("price_context_repair_class"),
             "price_context_market_status": row.get("price_context_market_status"),
+            "bucket_context": detail.get("bucket_context") or {},
         }
         for row in active_effective_flow_rows
         for detail in [active_effective_flow_repair_detail(row)]
@@ -672,6 +673,7 @@ def build_payload(
             "affected_icaos": item.get("affected_icaos") or [],
             "priority": item.get("priority"),
             "next_action": item.get("next_action"),
+            "bucket_contexts": item.get("bucket_contexts") or [],
         }
         for item in flow_repair_worklist
         if str(item.get("priority") or "") == "P1"

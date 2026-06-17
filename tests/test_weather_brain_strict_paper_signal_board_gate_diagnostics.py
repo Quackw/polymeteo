@@ -19,6 +19,18 @@ def test_active_effective_flow_worklist_refines_current_core_market_bucket_misma
                 "timing_allowed_failure_class": "candidate_bucket_mismatch",
                 "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
                 "timing_allowed_next_repair": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 27,
+                "preflip_candidate_next_bucket": 34,
+                "preflip_primary_bucket": 33,
+                "price_context_strategy_alignment_bucket": 27,
+                "price_context_candidate_bucket": 34,
+                "price_context_primary_bucket": 33,
+                "price_context_bucket_delta": 7,
+                "price_context_primary_bucket_delta": 6,
+                "price_context_candidate_bucket_link_status": "primary_fallback_mismatch",
+                "price_context_market_status": "market_not_pricing_candidate_yet",
             }
         ],
         timing_allowed_non_candidate_rows=[],
@@ -35,6 +47,28 @@ def test_active_effective_flow_worklist_refines_current_core_market_bucket_misma
         and item["next_action"] == "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review"
         for item in worklist
     )
+    row = next(
+        item
+        for item in worklist
+        if item["repair_class"] == "active_effective_flow:candidate_bucket_mismatch_current"
+    )
+    assert row["bucket_contexts"] == [
+        {
+            "icao": "OPKC",
+            "strategy": "pre_peak_stall_upper_NO",
+            "side": "NO",
+            "strategy_bucket": 27,
+            "candidate_bucket": 34,
+            "primary_bucket": 33,
+            "bucket_delta": 7,
+            "primary_bucket_delta": 6,
+            "candidate_bucket_link_status": "primary_fallback_mismatch",
+            "market_status": "market_not_pricing_candidate_yet",
+            "timing_allowed_failure_class": "candidate_bucket_mismatch",
+            "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+            "bucket_path": "27->34",
+        }
+    ]
     assert not any(item["repair_class"] == "active_effective_flow:core_market" for item in worklist)
 
 

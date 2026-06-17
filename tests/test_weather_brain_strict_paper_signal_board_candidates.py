@@ -131,6 +131,21 @@ def test_strict_summary_refines_core_market_bucket_mismatch_for_operator_frontie
     assert summary["active_effective_flow_refined_details"][0]["refined_repair_class"] == (
         "candidate_bucket_mismatch_current"
     )
+    assert summary["active_effective_flow_refined_details"][0]["bucket_context"] == {
+        "icao": "EPWA",
+        "strategy": "pre_peak_stall_upper_NO",
+        "side": "NO",
+        "strategy_bucket": 25,
+        "candidate_bucket": 22,
+        "primary_bucket": 21,
+        "bucket_delta": -3,
+        "primary_bucket_delta": -4,
+        "candidate_bucket_link_status": "strategy_above_candidate",
+        "market_status": "candidate_not_quoted",
+        "timing_allowed_failure_class": "candidate_bucket_mismatch",
+        "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+        "bucket_path": "25->22",
+    }
 
 
 def test_strict_summary_refines_core_market_probability_gap_for_operator_frontier(tmp_path: Path) -> None:
@@ -311,6 +326,17 @@ def test_strict_summary_reports_combined_frontier_refined_classes(tmp_path: Path
         for repair_class in repair_classes
     )
     assert "active_effective_flow:candidate_bucket_mismatch_current" in repair_classes
+    active_detail = next(
+        item
+        for item in summary["strict_frontier_refined_details"]
+        if item["repair_class"] == "active_effective_flow:candidate_bucket_mismatch_current"
+    )
+    epwa_context = next(
+        context for context in active_detail["bucket_contexts"] if context["icao"] == "EPWA"
+    )
+    assert epwa_context["strategy_bucket"] == 25
+    assert epwa_context["candidate_bucket"] == 22
+    assert epwa_context["bucket_delta"] == -3
 
 
 def test_paper_rehearsal_bucket_mismatch_is_non_actionable_flow_context(tmp_path: Path) -> None:

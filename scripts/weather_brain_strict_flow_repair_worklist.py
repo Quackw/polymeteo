@@ -48,6 +48,42 @@ def sample_icaos(
     return out
 
 
+def bucket_repair_context(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Return operator-only bucket alignment context for repair boards."""
+
+    strategy_bucket = row.get("price_context_strategy_alignment_bucket")
+    if strategy_bucket in (None, ""):
+        strategy_bucket = row.get("strategy_bucket")
+    candidate_bucket = row.get("price_context_candidate_bucket")
+    if candidate_bucket in (None, ""):
+        candidate_bucket = row.get("preflip_candidate_next_bucket")
+    primary_bucket = row.get("price_context_primary_bucket")
+    if primary_bucket in (None, ""):
+        primary_bucket = row.get("preflip_primary_bucket")
+
+    context: dict[str, Any] = {}
+    for key, value in {
+        "icao": str(row.get("icao") or "").strip().upper(),
+        "strategy": row.get("strategy"),
+        "side": row.get("side"),
+        "strategy_bucket": strategy_bucket,
+        "candidate_bucket": candidate_bucket,
+        "primary_bucket": primary_bucket,
+        "bucket_delta": row.get("price_context_bucket_delta"),
+        "primary_bucket_delta": row.get("price_context_primary_bucket_delta"),
+        "candidate_bucket_link_status": row.get("price_context_candidate_bucket_link_status"),
+        "market_status": row.get("price_context_market_status"),
+        "timing_allowed_failure_class": row.get("timing_allowed_failure_class"),
+        "timing_allowed_core_repair_class": row.get("timing_allowed_core_repair_class"),
+    }.items():
+        if value not in (None, "", [], {}):
+            context[key] = value
+
+    if strategy_bucket not in (None, "") and candidate_bucket not in (None, ""):
+        context["bucket_path"] = f"{strategy_bucket}->{candidate_bucket}"
+    return context
+
+
 def repair_worklist_item(
     *,
     priority: str,
@@ -57,8 +93,9 @@ def repair_worklist_item(
     gap: str,
     meaning: str,
     next_action: str,
+    bucket_contexts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return {
+    item = {
         "priority": priority,
         "repair_class": repair_class,
         "rows": rows_count,
@@ -68,13 +105,17 @@ def repair_worklist_item(
         "next_action": next_action,
         "tg_policy": "keep_suppressed_until_clean_strict_candidate",
     }
+    if bucket_contexts:
+        item["bucket_contexts"] = bucket_contexts
+    return item
 
 
-def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str]:
+def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     effective = str(row.get("effective_flow_blocker_class") or "unknown").strip() or "unknown"
     timing_failure_class = str(row.get("timing_allowed_failure_class") or "").strip()
     timing_core_repair_class = str(row.get("timing_allowed_core_repair_class") or "").strip()
     timing_next_repair = str(row.get("timing_allowed_next_repair") or "").strip()
+    bucket_context = bucket_repair_context(row)
 
     if effective in {"brain", "bucket_alignment", "core_market"} and (
         timing_failure_class == "candidate_bucket_mismatch"
@@ -89,6 +130,7 @@ def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str
                 "gap": "candidate_bucket_mismatch_current",
                 "meaning": "This current strict row already matches the primary bucket, but the runner/current candidate differs; resolve primary-vs-runner candidate selection before core-market confirmation can matter.",
                 "next_action": "resolve primary-vs-runner candidate selection before strict review; strategy already matches primary bucket, but current runner candidate differs",
+                "bucket_context": bucket_context,
             }
         return {
             "priority": "P1",
@@ -97,6 +139,7 @@ def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str
             "meaning": "This current strict row is still blocked by bucket alignment before core-market confirmation becomes actionable.",
             "next_action": timing_next_repair
             or "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+            "bucket_context": bucket_context,
         }
 
     price_context_repair_class = str(row.get("price_context_repair_class") or "").strip()
@@ -121,6 +164,7 @@ def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str
                 "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
                 "before strict review"
             ),
+            "bucket_context": bucket_context,
         }
 
     if effective == "core_market" and (
@@ -134,6 +178,7 @@ def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str
             "meaning": "This current strict row is blocked by weak core/market probability confirmation, not by timing or source runtime.",
             "next_action": timing_next_repair
             or "improve core/market confirmation before strict review; do not weaken TG gate",
+            "bucket_context": bucket_context,
         }
 
     if effective == NON_ACTIONABLE_CITY_QUARANTINE:
@@ -143,6 +188,7 @@ def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str
             "gap": NON_ACTIONABLE_CITY_QUARANTINE,
             "meaning": "This row reached the current strict frontier only as a quarantined/non-actionable city shadow row; it must not be treated as a repair-to-strict candidate.",
             "next_action": "keep the city quarantined and remove it from active strict repair focus until the city quarantine/shadow reason clears in upstream policy boards",
+            "bucket_context": bucket_context,
         }
 
     return {
@@ -151,6 +197,7 @@ def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str
         "gap": effective,
         "meaning": "This is a current non-timing blocker after the board removes late/preheat/history noise.",
         "next_action": "repair this class before treating timing or price as the main bottleneck",
+        "bucket_context": bucket_context,
     }
 
 
@@ -431,6 +478,13 @@ def strict_flow_repair_worklist(
             if detail["repair_class"] == klass
         ]
         detail = next(detail for _, detail in active_effective_details if detail["repair_class"] == klass)
+        bucket_contexts = [
+            context
+            for _, detail in active_effective_details
+            if detail["repair_class"] == klass
+            for context in [detail.get("bucket_context")]
+            if context
+        ]
         worklist.append(
             repair_worklist_item(
                 priority=detail["priority"],
@@ -440,6 +494,7 @@ def strict_flow_repair_worklist(
                 gap=detail["gap"],
                 meaning=detail["meaning"],
                 next_action=detail["next_action"],
+                bucket_contexts=bucket_contexts[:8],
             )
         )
 
