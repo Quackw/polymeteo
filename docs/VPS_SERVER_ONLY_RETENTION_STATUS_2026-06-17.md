@@ -75,7 +75,8 @@ retired.
 
 ## Duplicate Misplaced Copies
 
-These server-only paths are byte-identical to canonical server paths:
+These server-only paths were previously suspected to be byte-identical to
+canonical server paths:
 
 ```text
 weather_brain_strict_paper_signal_board.py
@@ -94,12 +95,19 @@ scripts/test_weather_brain_paper_trade_simulator.py
   == tests/test_weather_brain_paper_trade_simulator.py
 ```
 
-Classification: future cleanup candidates, because they are duplicate
-misplaced copies and not unique logic.
+Fresh follow-up reference scan changed this classification. The paths are not
+currently referenced by tracked repo files, systemd, or cron, but they are also
+not byte-identical to their canonical counterparts anymore. See:
 
-Cleanup rule: still do not delete them automatically. Before removal, confirm no
-server runner, cron, service, or manual operator command references the
-misplaced path.
+```text
+docs/VPS_MISPLACED_COPY_REFERENCE_SCAN_2026-06-17.md
+```
+
+Current classification: misplaced divergent copies, not immediate cleanup
+candidates.
+
+Cleanup rule: do not delete them automatically. Pairwise diff review is needed
+before any retirement decision, even though no active reference was found.
 
 ## Server-Only Work Items
 
@@ -162,10 +170,10 @@ none remaining unclassified
 
 The server-only test queue is closed. The next safe cleanup step is:
 
-1. perform a fresh VPS reference scan for the already identified misplaced
-   duplicate copies;
-2. only then, with explicit approval, remove duplicate server paths if nothing
-   references them.
+1. pairwise diff-review the misplaced divergent copies identified in
+   `docs/VPS_MISPLACED_COPY_REFERENCE_SCAN_2026-06-17.md`;
+2. only then, with explicit approval, remove or archive server paths if no
+   unique logic needs preservation.
 
-Only after that should misplaced duplicate paths be removed from the VPS, and
-only with an explicit cleanup command and a fresh reference scan.
+Only after that should misplaced paths be removed from the VPS, and only with
+an explicit cleanup command.

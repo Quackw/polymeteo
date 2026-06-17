@@ -75,6 +75,10 @@ Initial classification:
   delete until compared with the canonical `scripts/` and `tests/` files.
   Follow-up verification found five duplicate misplaced copies are
   byte-identical to canonical server paths.
+- Fresh follow-up verification superseded the byte-identical conclusion: the
+  same five misplaced paths are currently unreferenced by tracked repo files,
+  systemd, and cron, but they differ from their canonical counterparts; see
+  `docs/VPS_MISPLACED_COPY_REFERENCE_SCAN_2026-06-17.md`.
 - server-only tests and repair scripts: possible active diagnostic work. Copy
   back or retire only after diff review.
 - `docs/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION.md`: follow-up verification

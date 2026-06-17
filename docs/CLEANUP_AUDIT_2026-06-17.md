@@ -237,8 +237,7 @@ candidates.
 - Server-only retention status: server `archive/` is evidence/retention storage;
   `polymeteo_unified.py.bak_20260616_startup_delay` differs from current
   runtime and must be kept for now; five misplaced root/script copies are
-  byte-identical to canonical server paths and are future cleanup candidates
-  after reference checks.
+  now reclassified as misplaced divergent copies after a fresh reference scan.
 - Follow-up checkpoint:
   `docs/VPS_WEATHER_BRAIN_7_PHASE_DOC_STATUS_2026-06-17.md`.
 - Weather-brain 7-phase server doc status: already preserved locally as
@@ -273,6 +272,12 @@ candidates.
   Telegram blocker-board test suite; focused tests passed. The server-only test
   queue from `docs/VPS_SERVER_ONLY_RETENTION_STATUS_2026-06-17.md` is now fully
   classified.
+- Follow-up checkpoint:
+  `docs/VPS_MISPLACED_COPY_REFERENCE_SCAN_2026-06-17.md`.
+- Misplaced copy reference scan status: no active tracked repo, systemd, or cron
+  references were found for the five misplaced paths, but fresh hashes show
+  they are divergent from canonical counterparts, so they are not immediate
+  delete candidates.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

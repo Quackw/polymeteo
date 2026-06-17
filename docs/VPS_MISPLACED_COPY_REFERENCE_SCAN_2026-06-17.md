@@ -1,0 +1,121 @@
+# VPS Misplaced Copy Reference Scan 2026-06-17
+
+Status: read-only VPS reference scan. No VPS files were deleted, moved,
+renamed, copied, overwritten, staged, or committed.
+
+This checkpoint does not enable live trading, change risk, place orders, or
+weaken Telegram/live gates.
+
+## Scope
+
+Reviewed the five previously identified misplaced server paths:
+
+```text
+weather_brain_strict_paper_signal_board.py
+test_weather_brain_strict_paper_signal_board.py
+temperature_core_audit_board.py
+scripts/test_weather_brain_go_no_go_control_board.py
+scripts/test_weather_brain_paper_trade_simulator.py
+```
+
+Expected canonical paths:
+
+```text
+scripts/weather_brain_strict_paper_signal_board.py
+tests/test_weather_brain_strict_paper_signal_board.py
+scripts/temperature_core_audit_board.py
+tests/test_weather_brain_go_no_go_control_board.py
+tests/test_weather_brain_paper_trade_simulator.py
+```
+
+## Reference Scan Result
+
+Fresh VPS reference scan found no active references to the misplaced paths in
+tracked repo files, systemd unit files, systemd timer files, or cron paths.
+
+Observed references point at canonical paths:
+
+```text
+scripts/thermal_core_live_micro_runner.sh
+  run_py scripts/temperature_core_audit_board.py
+  run_py scripts/weather_brain_strict_paper_signal_board.py
+```
+
+No systemd or cron reference was found for:
+
+```text
+weather_brain_strict_paper_signal_board.py
+test_weather_brain_strict_paper_signal_board.py
+temperature_core_audit_board.py
+scripts/test_weather_brain_go_no_go_control_board.py
+scripts/test_weather_brain_paper_trade_simulator.py
+```
+
+## Hash Recheck Result
+
+The fresh hash recheck did **not** confirm the earlier byte-identical
+classification. All five misplaced paths currently differ from their canonical
+counterparts on the VPS:
+
+```text
+weather_brain_strict_paper_signal_board.py
+  != scripts/weather_brain_strict_paper_signal_board.py
+
+test_weather_brain_strict_paper_signal_board.py
+  != tests/test_weather_brain_strict_paper_signal_board.py
+
+temperature_core_audit_board.py
+  != scripts/temperature_core_audit_board.py
+
+scripts/test_weather_brain_go_no_go_control_board.py
+  != tests/test_weather_brain_go_no_go_control_board.py
+
+scripts/test_weather_brain_paper_trade_simulator.py
+  != tests/test_weather_brain_paper_trade_simulator.py
+```
+
+Fresh comparison summary:
+
+```text
+weather_brain_strict_paper_signal_board.py
+  lines 479 vs 915; similarity 0.1994
+
+test_weather_brain_strict_paper_signal_board.py
+  lines 209 vs 863; similarity 0.3862
+
+temperature_core_audit_board.py
+  lines 488 vs 618; similarity 0.8644
+
+scripts/test_weather_brain_go_no_go_control_board.py
+  lines 161 vs 2726; similarity 0.1108
+
+scripts/test_weather_brain_paper_trade_simulator.py
+  lines 469 vs 1050; similarity 0.6122
+```
+
+## Decision
+
+Previous classification as byte-identical cleanup candidates is no longer
+accepted as current truth.
+
+Current classification: misplaced divergent copies.
+
+Cleanup decision: do not delete. These files are not active reference targets
+based on the scan, but the content drift means they require pairwise diff
+review before any retirement decision.
+
+## Next Safe Step
+
+Review each pair in this order:
+
+1. `temperature_core_audit_board.py` vs
+   `scripts/temperature_core_audit_board.py`, because similarity is high and it
+   may be a stale copy of active runtime logic.
+2. `weather_brain_strict_paper_signal_board.py` vs
+   `scripts/weather_brain_strict_paper_signal_board.py`, because the canonical
+   script is runner-referenced.
+3. misplaced test copies under root or `scripts/`, because they are not active
+   runner targets but may preserve old test intent.
+
+Only after pairwise review should any VPS cleanup command be considered, and
+only with explicit approval.
