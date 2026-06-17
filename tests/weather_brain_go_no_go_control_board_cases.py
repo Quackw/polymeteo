@@ -4691,6 +4691,42 @@ def test_go_no_go_ignores_non_actionable_research_strategy_effective_flow(tmp_pa
     assert summary["strict_active_effective_flow_details"] == []
 
 
+def test_go_no_go_ignores_non_actionable_repair_focus_effective_flow(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_summary={
+            "strict_paper_signal_candidates": 0,
+            "by_effective_flow_blocker_class": {"non_actionable_repair_focus_decision": 1},
+        },
+        strict_signal_rows=[
+            {
+                "icao": "KHOU",
+                "city": "Houston",
+                "local_date": "2026-06-17",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 82,
+                "paper_permission": "paper_blocked_by_weather_brain",
+                "city_timing_status": "entry_window",
+                "city_timing_local_date": "2026-06-17",
+                "diagnostic_blocker_class": "brain",
+                "effective_flow_blocker_class": "non_actionable_repair_focus_decision",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "weather_brain_gate": "strategy_without_current_core",
+                "source_diagnostic_class": "source_clear_to_watch",
+                "strategy_decision": "paper_rehearsal",
+            }
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["strict_effective_flow_status"] == "timing_or_historical_only"
+    assert summary["strict_active_effective_flow_blocker_classes"] == {}
+    assert summary["strict_active_effective_flow_icaos"] == []
+    assert summary["strict_active_effective_flow_details"] == []
+
+
 def test_go_no_go_ignores_non_actionable_preflip_not_selected_effective_flow(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
