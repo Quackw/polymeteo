@@ -344,9 +344,9 @@ def test_quality_focus_keeps_global_rows_behind_concrete_icao_rows(tmp_path: Pat
         ],
     )
 
-    assert payload["summary"]["quality_focus_icaos"] == ["RPLL", "CYYZ", "ALL"]
+    assert payload["summary"]["quality_focus_icaos"] == ["CYYZ", "RPLL", "ALL"]
     quality_rows = [row for row in payload["rows"] if row["workstream"] == "quality_operator_focus"]
-    assert [row["icao"] for row in quality_rows] == ["RPLL", "CYYZ", "ALL"]
+    assert [row["icao"] for row in quality_rows] == ["CYYZ", "RPLL", "ALL"]
 
 
 def test_quality_focus_waiting_for_truth_is_worded_as_wait_not_repair(tmp_path: Path) -> None:
@@ -647,6 +647,77 @@ def test_operational_phase_moves_to_quality_when_source_and_frontier_are_clean(t
     )
     assert payload["summary"]["immediate_next_actions"][0].startswith(
         "repair top quality focus: P0 brain_gap_repair KMIA"
+    )
+
+
+def test_repair_ready_quality_focus_sorts_before_wait_only_p0(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[],
+        quality_rows=[
+            {
+                "icao": "KHOU",
+                "priority": "P0",
+                "domain": "brain_gap_repair",
+                "issue": "truth_miss:wrong_bucket",
+                "next_action": "wait for closed truth row, then validate_source_advisory_against_next_truth",
+                "operator_decision_basis": "truth_wait=True",
+                "truth_wait": True,
+            },
+            {
+                "icao": "LIMC",
+                "priority": "P1",
+                "domain": "go_no_go_watch",
+                "issue": "current:candidate_bucket_mismatch_current",
+                "next_action": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+                "operator_decision_basis": "strategy_not_selected_by_current_candidate",
+            },
+        ],
+    )
+
+    quality_rows = [row for row in payload["rows"] if row["workstream"] == "quality_operator_focus"]
+    assert quality_rows[0]["icao"] == "LIMC"
+    assert quality_rows[0]["decision"] == "repair_quality_focus_before_promotion"
+    assert quality_rows[1]["icao"] == "KHOU"
+    assert quality_rows[1]["decision"] == "wait_for_quality_evidence_before_repair"
+    assert payload["summary"]["operational_phase"] == "repair_top_quality_focus"
+    assert payload["summary"]["immediate_next_actions"][0].startswith(
+        "repair top quality focus: P1 go_no_go_watch LIMC"
+    )
+
+
+def test_current_go_no_go_quality_focus_sorts_before_shadow_calibration(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[],
+        quality_rows=[
+            {
+                "icao": "CYYZ",
+                "priority": "P1",
+                "domain": "forecast_calibration",
+                "issue": "systematic_underforecast; quality=needs_penalty_or_review",
+                "next_action": "apply as shadow confidence-cap candidate; validate by city/regime before any decision influence",
+                "operator_decision_basis": "shadow confidence-cap evidence",
+            },
+            {
+                "icao": "LIMC",
+                "priority": "P1",
+                "domain": "go_no_go_watch",
+                "issue": "current:candidate_bucket_mismatch_current",
+                "go_no_go_blocker_scope": "current",
+                "candidate_selection_repair_class": "candidate_bucket_mismatch_current",
+                "next_action": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+                "operator_decision_basis": "strategy_not_selected_by_current_candidate",
+            },
+        ],
+    )
+
+    quality_rows = [row for row in payload["rows"] if row["workstream"] == "quality_operator_focus"]
+    assert quality_rows[0]["icao"] == "LIMC"
+    assert quality_rows[0]["candidate_selection_repair_class"] == "candidate_bucket_mismatch_current"
+    assert quality_rows[1]["icao"] == "CYYZ"
+    assert payload["summary"]["immediate_next_actions"][0].startswith(
+        "repair top quality focus: P1 go_no_go_watch LIMC"
     )
 
 

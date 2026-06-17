@@ -544,6 +544,15 @@ def freshness_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
 def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[dict[str, Any]]:
     concrete_rows: list[dict[str, Any]] = []
     global_rows: list[dict[str, Any]] = []
+    priority_rank = {"P0": 0, "P1": 1}
+    domain_rank = {
+        "go_no_go_watch": 0,
+        "brain_gap_repair": 1,
+        "current_probability_context": 2,
+        "source_quality_execution": 3,
+        "forecast_calibration": 4,
+        "calibration_hardening": 5,
+    }
     for row in rows(payload):
         priority = str(row.get("priority") or "").strip().upper()
         if priority not in {"P0", "P1"}:
@@ -551,6 +560,13 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
         next_action = str(row.get("next_action") or "")
         operator_basis = str(row.get("operator_decision_basis") or "")
         quality_wait = bool(row.get("truth_wait")) or next_action.startswith("wait ") or "truth_wait=" in operator_basis
+        domain = str(row.get("domain") or "")
+        issue = str(row.get("issue") or "")
+        candidate_selection_class = str(row.get("candidate_selection_repair_class") or "").strip()
+        current_go_no_go = domain == "go_no_go_watch" and (
+            issue.startswith("current:") or str(row.get("go_no_go_blocker_scope") or "") == "current"
+        )
+        actionability_rank = 0 if candidate_selection_class or current_go_no_go else domain_rank.get(domain, 9)
         focus_row = {
             "workstream": "quality_operator_focus",
             "icao": row.get("icao"),
@@ -561,6 +577,8 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             "next_action": next_action,
             "closure_criterion": row.get("closure_criterion"),
             "operator_decision_basis": operator_basis or None,
+            "candidate_selection_repair_class": candidate_selection_class or None,
+            "actionability_rank": actionability_rank,
             "quality_wait": quality_wait,
             "read_only": True,
         }
@@ -569,6 +587,18 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             global_rows.append(focus_row)
         else:
             concrete_rows.append(focus_row)
+
+    def focus_sort_key(row: Mapping[str, Any]) -> tuple[bool, int, int, str]:
+        actionability = row.get("actionability_rank")
+        return (
+            bool(row.get("quality_wait")),
+            int(actionability) if actionability is not None else 9,
+            priority_rank.get(str(row.get("priority") or ""), 9),
+            str(row.get("icao") or ""),
+        )
+
+    concrete_rows.sort(key=focus_sort_key)
+    global_rows.sort(key=focus_sort_key)
     return (concrete_rows + global_rows)[:limit]
 
 
