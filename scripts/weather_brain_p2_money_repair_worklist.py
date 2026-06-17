@@ -472,11 +472,23 @@ def closure_criterion(
     if neighbor_rate is not None:
         metric_parts.append(f"station_neighbor_bucket_rate={neighbor_rate:.3f}")
     if metric_parts and ("runner_up_too_close" in gaps or "surface_too_broad" in gaps):
-        text += (
-            f"; {'; '.join(metric_parts)}; close when runner_gap >= 0.10 "
-            "or surface_width <= 3/concentrated, otherwise keep review-only"
-        )
+        text += f"; {'; '.join(metric_parts)}; {surface_closure_rule(gaps)}"
     return text
+
+
+def surface_closure_rule(gaps: list[str]) -> str:
+    has_runner_gap = "runner_up_too_close" in gaps
+    has_surface_gap = "surface_too_broad" in gaps
+    if has_runner_gap and has_surface_gap:
+        return (
+            "close runner gap when runner_gap >= 0.10 and close surface gap when "
+            "surface_width <= 3/concentrated; otherwise keep review-only"
+        )
+    if has_runner_gap:
+        return "close runner gap when runner_gap >= 0.10, otherwise keep review-only"
+    if has_surface_gap:
+        return "close surface gap when surface_width <= 3/concentrated; runner_gap is context only"
+    return "keep review-only until listed gap criteria are met"
 
 
 def candidate_selection_closure_criterion(
@@ -502,10 +514,7 @@ def candidate_selection_closure_criterion(
     if neighbor_rate is not None:
         metric_parts.append(f"station_neighbor_bucket_rate={neighbor_rate:.3f}")
     if metric_parts:
-        text += (
-            f"; {'; '.join(metric_parts)}; close when runner_gap >= 0.10 or surface_width <= 3/concentrated, "
-            "otherwise keep review-only"
-        )
+        text += f"; {'; '.join(metric_parts)}; {surface_closure_rule(actionable_gaps(gap_row))}"
     return text
 
 

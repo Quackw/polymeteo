@@ -220,8 +220,8 @@ def test_worklist_carries_surface_repair_context_from_gap_board(tmp_path: Path) 
     assert "surface=surface_neighbor_blur" in row["closure_criterion"]
     assert "station_primary_bucket_rate=0.046" in row["closure_criterion"]
     assert "station_neighbor_bucket_rate=0.217" in row["closure_criterion"]
-    assert "runner_gap >= 0.10" in row["closure_criterion"]
-    assert "surface_width <= 3/concentrated" in row["closure_criterion"]
+    assert "close runner gap when runner_gap >= 0.10" in row["closure_criterion"]
+    assert "close surface gap when surface_width <= 3/concentrated" in row["closure_criterion"]
 
 
 def test_worklist_carries_candidate_selection_repair_context_from_quality_board(tmp_path: Path) -> None:
@@ -282,7 +282,8 @@ def test_worklist_carries_candidate_selection_repair_context_from_quality_board(
     assert "current runner_gap=0.064" in row["candidate_selection_closure_criterion"]
     assert "surface_width=5" in row["candidate_selection_closure_criterion"]
     assert "station_neighbor_bucket_rate=0.241" in row["candidate_selection_closure_criterion"]
-    assert "runner_gap >= 0.10" in row["candidate_selection_closure_criterion"]
+    assert "close runner gap when runner_gap >= 0.10" in row["candidate_selection_closure_criterion"]
+    assert "close surface gap when surface_width <= 3/concentrated" in row["candidate_selection_closure_criterion"]
     assert "primary-vs-runner candidate selection" in row["candidate_selection_decision_basis"]
     assert row["station_prior_verdict"] == "station_directional_context"
     assert row["station_neighbor_bucket_rate"] == 0.2409
@@ -407,6 +408,9 @@ def test_source_validation_is_not_hidden_by_surface_gap_action(tmp_path: Path) -
     )
     assert row["source_quality_grade"] == "C"
     assert row["source_conflict_flags"] == ["consensus_sparse_support"]
+    assert "current runner_gap=0.109" in row["closure_criterion"]
+    assert "close surface gap when surface_width <= 3/concentrated" in row["closure_criterion"]
+    assert "runner_gap is context only" in row["closure_criterion"]
     assert payload["summary"]["top_next_action"] == (
         "validate_source_advisory_against_next_truth; then separate_or_concentrate_probability_surface"
     )
