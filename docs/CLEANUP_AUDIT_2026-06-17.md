@@ -297,6 +297,12 @@ candidates.
   `test_weather_brain_strict_paper_signal_board.py` is a stale monolithic
   misplaced test copy; current local strict-paper coverage is split and broader.
   Focused tests passed.
+- Follow-up checkpoint:
+  `docs/VPS_GO_NO_GO_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+- Go/no-go misplaced test review:
+  `scripts/test_weather_brain_go_no_go_control_board.py` is a stale misplaced
+  test copy; current local go/no-go coverage is split and broader. Focused
+  tests passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

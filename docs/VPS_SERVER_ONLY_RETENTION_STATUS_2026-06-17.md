@@ -124,6 +124,10 @@ Pairwise review closed one item:
   misplaced root test copy; it has no test function absent from the canonical
   server test, and local strict-paper coverage is split and broader. See
   `docs/VPS_STRICT_PAPER_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+- `scripts/test_weather_brain_go_no_go_control_board.py` is a stale misplaced
+  `scripts/` test copy; it has no test function absent from the canonical
+  server test, and local go/no-go coverage is split and broader. See
+  `docs/VPS_GO_NO_GO_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md`.
 
 ## Server-Only Work Items
 
