@@ -113,6 +113,7 @@ temperature_core_audit_board.py
 weather_brain_strict_paper_signal_board.py
 test_weather_brain_strict_paper_signal_board.py
 scripts/test_weather_brain_go_no_go_control_board.py
+scripts/test_weather_brain_paper_trade_simulator.py
 ```
 
 Decision: stale misplaced root copy. The canonical
@@ -149,12 +150,24 @@ focused test files. See:
 docs/VPS_GO_NO_GO_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md
 ```
 
+Decision: stale misplaced `scripts/` test copy. It has no test function absent
+from the canonical server test, and local paper simulator coverage is split
+across focused test files. A local diagnostic-label mismatch was also repaired
+while verifying this lane. See:
+
+```text
+docs/VPS_PAPER_TRADE_SIMULATOR_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md
+```
+
 ## Next Safe Step
 
-Review each pair in this order:
+All five misplaced divergent pairs in this checkpoint have been reviewed.
 
-1. `scripts/test_weather_brain_paper_trade_simulator.py` vs
-   `tests/test_weather_brain_paper_trade_simulator.py`.
+Next safe step:
+
+1. re-check current VPS/runtime truth;
+2. only with explicit approval, archive or remove the reviewed stale misplaced
+   paths from the VPS after one final reference scan.
 
 Only after pairwise review should any VPS cleanup command be considered, and
 only with explicit approval.

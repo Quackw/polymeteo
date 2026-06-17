@@ -128,6 +128,10 @@ Pairwise review closed one item:
   `scripts/` test copy; it has no test function absent from the canonical
   server test, and local go/no-go coverage is split and broader. See
   `docs/VPS_GO_NO_GO_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+- `scripts/test_weather_brain_paper_trade_simulator.py` is a stale misplaced
+  `scripts/` test copy; it has no test function absent from the canonical
+  server test, and local paper simulator coverage is split and broader. See
+  `docs/VPS_PAPER_TRADE_SIMULATOR_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md`.
 
 ## Server-Only Work Items
 

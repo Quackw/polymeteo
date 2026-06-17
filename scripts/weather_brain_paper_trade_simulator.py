@@ -293,10 +293,12 @@ def merge_summary_repair_focus(rows_: list[dict[str, Any]], summary: Mapping[str
                 "source_policy_shadow_wait_after_window",
                 "review_only_low_core_bridge_after_window",
             }:
-                row["post_window_repair_class"] = EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS.get(
+                normalized_post_window_class = EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS.get(
                     explicit_post_window_class,
                     explicit_post_window_class,
                 )
+                row["post_window_repair_class"] = normalized_post_window_class
+                row["post_timing_primary_blocker_class"] = normalized_post_window_class
 
 
 def preflip_signal_status(

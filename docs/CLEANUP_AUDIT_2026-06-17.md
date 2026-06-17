@@ -303,6 +303,13 @@ candidates.
   `scripts/test_weather_brain_go_no_go_control_board.py` is a stale misplaced
   test copy; current local go/no-go coverage is split and broader. Focused
   tests passed.
+- Follow-up checkpoint:
+  `docs/VPS_PAPER_TRADE_SIMULATOR_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+- Paper trade simulator misplaced test review:
+  `scripts/test_weather_brain_paper_trade_simulator.py` is a stale misplaced
+  test copy; current local paper simulator coverage is split and broader. A
+  local post-window diagnostic-label mismatch was repaired. Focused tests
+  passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.
