@@ -159,6 +159,15 @@ def operational_phase(
             "source watch tail has review-ready replay evidence and should be resolved before paper quality repair",
         )
     if strict_frontier:
+        strict_gap = str(strict_frontier[0].get("gap") or "")
+        strict_repair_class = str(strict_frontier[0].get("repair_class") or "")
+        if strict_gap == "soft_money_lane_wait_closeout" or strict_repair_class.endswith(
+            ":soft_money_lane_wait_closeout"
+        ):
+            return (
+                "wait_soft_money_lane_closeout",
+                "soft-supported money-lane row is pending closeout; keep paper-only until closed evidence reaches promotion thresholds",
+            )
         if strict_frontier[0].get("timing_masked"):
             return (
                 "wait_strict_effective_flow_window",
@@ -667,6 +676,16 @@ def strict_flow_frontier_rows(payload: Mapping[str, Any], *, limit: int = 5) -> 
             continue
         affected = [str(icao) for icao in (item.get("affected_icaos") or []) if str(icao)]
         timing_masked = repair_class.startswith("timing_masked_watch:")
+        gap = str(item.get("gap") or "")
+        closeout_wait = gap == "soft_money_lane_wait_closeout" or repair_class.endswith(
+            ":soft_money_lane_wait_closeout"
+        )
+        if closeout_wait:
+            decision = "wait_for_soft_money_lane_closeout"
+        elif timing_masked:
+            decision = "wait_for_entry_window_before_strict_repair"
+        else:
+            decision = "repair_strict_effective_flow_before_promotion"
         out.append(
             {
                 "workstream": "strict_effective_flow_frontier",
@@ -675,11 +694,7 @@ def strict_flow_frontier_rows(payload: Mapping[str, Any], *, limit: int = 5) -> 
                 "priority": item.get("priority"),
                 "repair_class": repair_class,
                 "gap": item.get("gap"),
-                "decision": (
-                    "wait_for_entry_window_before_strict_repair"
-                    if timing_masked
-                    else "repair_strict_effective_flow_before_promotion"
-                ),
+                "decision": decision,
                 "next_action": item.get("next_action"),
                 "what_it_means_for_head": item.get("meaning"),
                 "rows_count": item.get("rows"),
@@ -822,11 +837,16 @@ def build_payload(
             passive_source_action = followup_action
     if strict_frontier:
         top_strict = strict_frontier[0]
-        strict_prefix = (
-            "wait on strict effective-flow frontier"
-            if top_strict.get("timing_masked")
-            else "repair strict effective-flow frontier"
-        )
+        strict_gap = str(top_strict.get("gap") or "")
+        strict_repair_class = str(top_strict.get("repair_class") or "")
+        if strict_gap == "soft_money_lane_wait_closeout" or strict_repair_class.endswith(
+            ":soft_money_lane_wait_closeout"
+        ):
+            strict_prefix = "wait on strict/soft closeout frontier"
+        elif top_strict.get("timing_masked"):
+            strict_prefix = "wait on strict effective-flow frontier"
+        else:
+            strict_prefix = "repair strict effective-flow frontier"
         immediate_actions.append(
             f"{strict_prefix}: {top_strict.get('repair_class')} "
             f"@ {top_strict.get('icao')} - {top_strict.get('next_action')}"

@@ -696,6 +696,34 @@ def test_passive_source_sampling_does_not_block_strict_frontier_phase(tmp_path: 
     )
 
 
+def test_soft_money_lane_closeout_frontier_is_wait_phase(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[diagnostic_row()],
+        strict_flow_repairs=[
+            {
+                "affected_icaos": ["LEMD"],
+                "gap": "soft_money_lane_wait_closeout",
+                "meaning": "soft supported row is pending closeout before strict-review promotion",
+                "next_action": "keep paper-only until 10/25/40 closed rows; inspect listed factors before strict-review promotion",
+                "priority": "P1",
+                "repair_class": "timing_window_no_strict_candidate:soft_money_lane_wait_closeout",
+                "rows": 1,
+            }
+        ],
+    )
+
+    assert payload["summary"]["operational_phase"] == "wait_soft_money_lane_closeout"
+    assert payload["summary"]["operator_checkpoint"] == (
+        "soft-supported money-lane row is pending closeout; keep paper-only until closed evidence reaches promotion thresholds"
+    )
+    strict_rows = [row for row in payload["rows"] if row["workstream"] == "strict_effective_flow_frontier"]
+    assert strict_rows[0]["decision"] == "wait_for_soft_money_lane_closeout"
+    assert payload["summary"]["immediate_next_actions"][0].startswith(
+        "wait on strict/soft closeout frontier: timing_window_no_strict_candidate:soft_money_lane_wait_closeout @ LEMD"
+    )
+
+
 def test_replay_prior_is_context_only(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
