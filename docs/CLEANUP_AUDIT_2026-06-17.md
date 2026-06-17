@@ -310,6 +310,13 @@ candidates.
   test copy; current local paper simulator coverage is split and broader. A
   local post-window diagnostic-label mismatch was repaired. Focused tests
   passed.
+- Follow-up checkpoint:
+  `docs/VPS_RUNTIME_TRUTH_CHECK_2026-06-17_1426Z.md`.
+- VPS runtime truth after misplaced-copy review: VPS health is ok, strict paper
+  candidates remain 0, strict Telegram selected/sent/failed remains 0/0/0, and
+  go/no-go remains `wait_supported_rows`. Source-quality now has one controlled
+  P2 SBGR clean-sample lane at 5/6, so the next action is wait for the next
+  source refresh rather than code repair.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.
