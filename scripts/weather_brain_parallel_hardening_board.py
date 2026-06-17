@@ -183,6 +183,11 @@ def operational_phase(
                 "wait_quality_evidence",
                 "top quality focus is waiting for truth/evidence before active repair",
             )
+        if quality_focus[0].get("quality_shadow"):
+            return (
+                "review_shadow_quality_calibration",
+                "top quality focus is shadow calibration evidence; keep it review-only and do not treat it as active repair",
+            )
         return (
             "repair_top_quality_focus",
             "top quality focus is the next paper/brain repair item before promotion review",
@@ -563,6 +568,7 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
         domain = str(row.get("domain") or "")
         issue = str(row.get("issue") or "")
         candidate_selection_class = str(row.get("candidate_selection_repair_class") or "").strip()
+        quality_shadow = domain in {"forecast_calibration", "calibration_hardening"} or "shadow" in next_action.lower()
         current_go_no_go = domain == "go_no_go_watch" and (
             issue.startswith("current:") or str(row.get("go_no_go_blocker_scope") or "") == "current"
         )
@@ -586,6 +592,7 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             "candidate_selection_repair_action": candidate_selection_action,
             "actionability_rank": actionability_rank,
             "quality_wait": quality_wait,
+            "quality_shadow": quality_shadow,
             "read_only": True,
         }
         icao = str(row.get("icao") or "").strip().upper()
@@ -989,7 +996,12 @@ def build_payload(
         immediate_actions.append(passive_source_action)
     if quality_focus:
         top_quality = quality_focus[0]
-        quality_prefix = "wait on quality focus" if top_quality.get("quality_wait") else "repair top quality focus"
+        if top_quality.get("quality_wait"):
+            quality_prefix = "wait on quality focus"
+        elif top_quality.get("quality_shadow"):
+            quality_prefix = "review shadow quality focus"
+        else:
+            quality_prefix = "repair top quality focus"
         immediate_actions.append(
             f"{quality_prefix}: {top_quality.get('priority')} {top_quality.get('domain')} "
             f"{top_quality.get('icao')} - {top_quality.get('next_action')}"

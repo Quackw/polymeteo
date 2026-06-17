@@ -776,6 +776,32 @@ def test_current_go_no_go_quality_focus_sorts_before_shadow_calibration(tmp_path
     )
 
 
+def test_shadow_calibration_quality_focus_is_not_worded_as_active_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[],
+        quality_rows=[
+            {
+                "icao": "CYYZ",
+                "priority": "P1",
+                "domain": "forecast_calibration",
+                "issue": "systematic_underforecast; quality=needs_penalty_or_review",
+                "next_action": "apply as shadow confidence-cap candidate; validate by city/regime before any decision influence",
+                "operator_decision_basis": "shadow confidence-cap evidence",
+            }
+        ],
+    )
+
+    quality_row = next(row for row in payload["rows"] if row["workstream"] == "quality_operator_focus")
+    assert quality_row["quality_shadow"] is True
+    assert quality_row["decision"] == "repair_quality_focus_before_promotion"
+    assert payload["summary"]["operational_phase"] == "review_shadow_quality_calibration"
+    assert "shadow calibration evidence" in payload["summary"]["operator_checkpoint"]
+    assert payload["summary"]["immediate_next_actions"][0].startswith(
+        "review shadow quality focus: P1 forecast_calibration CYYZ"
+    )
+
+
 def test_passive_source_sampling_does_not_block_strict_frontier_phase(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
