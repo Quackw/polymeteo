@@ -232,6 +232,13 @@ candidates.
 - Thermal runner/rotation status: local and VPS runner files are byte-identical;
   latest VPS rotation report was apply-mode but rotated `0` files with `0`
   errors.
+- Follow-up checkpoint:
+  `docs/VPS_SERVER_ONLY_RETENTION_STATUS_2026-06-17.md`.
+- Server-only retention status: server `archive/` is evidence/retention storage;
+  `polymeteo_unified.py.bak_20260616_startup_delay` differs from current
+  runtime and must be kept for now; five misplaced root/script copies are
+  byte-identical to canonical server paths and are future cleanup candidates
+  after reference checks.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

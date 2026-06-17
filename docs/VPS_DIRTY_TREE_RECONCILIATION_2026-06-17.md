@@ -66,11 +66,15 @@ weather_brain_strict_paper_signal_board.py
 Initial classification:
 
 - `archive/`: runtime/evidence archive. Do not delete until retention rules are
-  applied.
+  applied. Follow-up retention classification:
+  `docs/VPS_SERVER_ONLY_RETENTION_STATUS_2026-06-17.md`.
 - `polymeteo_unified.py.bak_20260616_startup_delay`: backup of active entrypoint.
-  Keep until startup-delay history is reviewed.
+  Keep until startup-delay history is reviewed. Follow-up verification found it
+  differs from the current runtime file.
 - root-level duplicate board/test files: likely misplaced copies, but do not
   delete until compared with the canonical `scripts/` and `tests/` files.
+  Follow-up verification found five duplicate misplaced copies are
+  byte-identical to canonical server paths.
 - server-only tests and repair scripts: possible active diagnostic work. Copy
   back or retire only after diff review.
 

@@ -1,0 +1,154 @@
+# VPS Server-Only Retention Status 2026-06-17
+
+Status: read-only classification checkpoint. No server files were deleted,
+moved, renamed, staged, committed, copied, or overwritten.
+
+This checkpoint does not enable live trading, change risk, place orders, or
+weaken Telegram/live gates.
+
+## Scope
+
+Reviewed the server-only / locally-untracked queue from:
+
+```text
+docs/VPS_DIRTY_TREE_RECONCILIATION_2026-06-17.md
+```
+
+VPS path:
+
+```text
+root@174.138.0.113:/opt/polymeteo_executor
+```
+
+## Archive Classification
+
+Server `archive/` is active retention/evidence storage, not cleanup debris.
+
+Fresh server evidence:
+
+```text
+archive size: 2.0G
+archive/runtime_artifacts files: 18
+archive/server_backups files: 31
+```
+
+Observed families:
+
+- `archive/runtime_artifacts/*.gz`: rotated runtime evidence from large
+  journals and reports.
+- `archive/server_backups/.../.env.bak*`: server environment backups, likely
+  sensitive.
+- `archive/server_backups/.../project_auto_trading_bot.py.bak*`: historical
+  safety/order-path backups.
+- `archive/server_backups/.../manifest.json`: backup manifests.
+
+Cleanup rule: do not delete server archive files until a retention inventory
+maps each archive to a source path and proves it is no longer needed for replay,
+audit, paper closeout, source truth, or live/risk investigation.
+
+## Active Entrypoint Backup
+
+Server-only backup:
+
+```text
+polymeteo_unified.py.bak_20260616_startup_delay
+```
+
+Evidence:
+
+```text
+current polymeteo_unified.py sha256:
+28a0d9e59fc180aa0f8f90f962d2503464dff88f5f9499740b2349bdc8ab89e1
+
+backup polymeteo_unified.py.bak_20260616_startup_delay sha256:
+3a7b675f2893da9c250ab0b4d98e30d99025005bcf5ddf840f064b6286830da2
+
+backup size: 708K
+```
+
+Classification: keep as active-entrypoint backup evidence. It is not a
+byte-identical duplicate of the current runtime file.
+
+Cleanup rule: do not delete until the startup-delay change history is reviewed
+and the backup is either copied into a deliberate archive note or explicitly
+retired.
+
+## Duplicate Misplaced Copies
+
+These server-only paths are byte-identical to canonical server paths:
+
+```text
+weather_brain_strict_paper_signal_board.py
+  == scripts/weather_brain_strict_paper_signal_board.py
+
+test_weather_brain_strict_paper_signal_board.py
+  == tests/test_weather_brain_strict_paper_signal_board.py
+
+temperature_core_audit_board.py
+  == scripts/temperature_core_audit_board.py
+
+scripts/test_weather_brain_go_no_go_control_board.py
+  == tests/test_weather_brain_go_no_go_control_board.py
+
+scripts/test_weather_brain_paper_trade_simulator.py
+  == tests/test_weather_brain_paper_trade_simulator.py
+```
+
+Classification: future cleanup candidates, because they are duplicate
+misplaced copies and not unique logic.
+
+Cleanup rule: still do not delete them automatically. Before removal, confirm no
+server runner, cron, service, or manual operator command references the
+misplaced path.
+
+## Server-Only Work Items
+
+These paths exist on the VPS and are still missing locally:
+
+```text
+docs/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION.md
+scripts/thermal_core_city_data_completeness_audit.py
+scripts/thermal_core_required_fix_audit.py
+tests/test_source_runtime_repair_worklist.py
+tests/test_weather_brain_quality_repair_action_board.py
+tests/test_weather_brain_strict_paper_signal_board_diagnostics.py
+tests/test_weather_brain_telegram_blocker_board.py
+```
+
+Classification: not cleanup candidates yet.
+
+Why:
+
+- the document is a large repair/execution plan and may contain operational
+  decisions not captured locally;
+- the two scripts look like diagnostic or repair boards;
+- the tests may cover active weather-brain and Telegram blocker behavior.
+
+Cleanup rule: copy back, compare, or explicitly retire these one by one. Do not
+delete them from the VPS before the local branch either contains the needed
+logic or records why it is obsolete.
+
+## Server-Only Hashes Captured
+
+```text
+c1e217fd59eb2c551d8aa5ce5edcb20fc601cfdf59e11bc7e583adeb31b7b03a  docs/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION.md
+03f4b0259cd9aa2ad00941a0b637ce8d420033fb6f1df966bcbab7aab1513d2e  scripts/thermal_core_city_data_completeness_audit.py
+09a163e866e4c467e6567e34e77a9761869a41827977c03552af921f49c12871  scripts/thermal_core_required_fix_audit.py
+4b98ef55d9aafca67eb7c70560542dae1ad22dba61bcab66ec2ebd72a5e0f652  tests/test_source_runtime_repair_worklist.py
+b29047d33d6ba1ef72cd9528b85bea7ec0ec863fc191a4f8a5699e09eaf49b2b  tests/test_weather_brain_quality_repair_action_board.py
+ae9e23564f57fb8b26bd4b0ef05d6c3475718d4c7509319b086f0516b79dd9f7  tests/test_weather_brain_strict_paper_signal_board_diagnostics.py
+b608fda7e3178f6c4104013f3c3e49c5c6f6274141b24ddb274584d3256a1056  tests/test_weather_brain_telegram_blocker_board.py
+```
+
+## Next Safe Step
+
+Review the remaining server-only work items in this order:
+
+1. `docs/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION.md`
+2. `scripts/thermal_core_required_fix_audit.py`
+3. `scripts/thermal_core_city_data_completeness_audit.py`
+4. server-only tests that cover weather-brain, strict paper, and Telegram
+   blocker behavior
+
+Only after that should misplaced duplicate paths be removed from the VPS, and
+only with an explicit cleanup command and a fresh reference scan.
