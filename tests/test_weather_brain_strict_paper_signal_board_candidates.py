@@ -325,6 +325,19 @@ def test_strict_summary_reports_combined_frontier_refined_classes(tmp_path: Path
         repair_class.startswith("timing_window_no_strict_candidate:")
         for repair_class in repair_classes
     )
+    timing_detail = next(
+        item
+        for item in summary["strict_frontier_refined_details"]
+        if str(item.get("repair_class") or "").startswith("timing_window_no_strict_candidate:")
+    )
+    eddm_context = next(
+        context for context in timing_detail["bucket_contexts"] if context["icao"] == "EDDM"
+    )
+    assert eddm_context["strategy_bucket"] == 22
+    assert eddm_context["candidate_bucket"] == 29
+    assert eddm_context["primary_bucket"] == 28
+    assert eddm_context["bucket_delta"] == 7
+    assert eddm_context["bucket_path"] == "22->29"
     assert "active_effective_flow:candidate_bucket_mismatch_current" in repair_classes
     active_detail = next(
         item

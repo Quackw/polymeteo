@@ -440,6 +440,11 @@ def strict_flow_repair_worklist(
                 priority = "P2"
             elif klass == "strategy_not_selected_by_preflip_alignment":
                 priority = "P3"
+            bucket_contexts = [
+                context
+                for context in (bucket_repair_context(row) for row in class_rows)
+                if context
+            ]
             worklist.append(
                 repair_worklist_item(
                     priority=priority,
@@ -449,6 +454,7 @@ def strict_flow_repair_worklist(
                     gap=klass,
                     meaning="Local timing is usable, but the row still cannot become a strict paper signal.",
                     next_action=action,
+                    bucket_contexts=bucket_contexts[:8],
                 )
             )
 
