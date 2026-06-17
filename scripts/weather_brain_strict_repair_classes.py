@@ -22,6 +22,13 @@ NON_ACTIONABLE_RESEARCH_STRATEGY = "non_actionable_research_strategy"
 NON_ACTIONABLE_PREFLIP_NOT_SELECTED = "non_actionable_preflip_not_selected"
 NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH = "non_actionable_paper_rehearsal_bucket_mismatch"
 NON_ACTIONABLE_CITY_QUARANTINE = "non_actionable_city_quarantine"
+NON_ACTIONABLE_REPAIR_FOCUS_DECISION = "non_actionable_repair_focus_decision"
+NON_ACTIONABLE_REPAIR_FOCUS_DECISIONS = {
+    "lesson_only",
+    "paper_rehearsal",
+    "review_only_city_quarantine",
+    "watch_only",
+}
 BUCKET_ALIGNMENT_BRAIN_GATES = {
     "strategy_contradicts_weather_brain",
     "runner_visible_but_brain_uncertain",
@@ -71,8 +78,6 @@ def effective_flow_blocker_class(row: Mapping[str, Any]) -> str:
         == "strategy_not_selected_by_preflip_alignment"
     ):
         return NON_ACTIONABLE_PREFLIP_NOT_SELECTED
-    if str(row.get("strategy_decision") or "") == "review_only_city_quarantine":
-        return NON_ACTIONABLE_CITY_QUARANTINE
     if (
         str(row.get("strategy_decision") or "") == "paper_rehearsal"
         and str(row.get("paper_permission") or "") == "paper_blocked_by_signal_state"
@@ -81,6 +86,11 @@ def effective_flow_blocker_class(row: Mapping[str, Any]) -> str:
         in {"candidate_bucket_mismatch", "primary_fallback_mismatch"}
     ):
         return NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH
+    strategy_decision = str(row.get("strategy_decision") or "").strip()
+    if strategy_decision == "review_only_city_quarantine":
+        return NON_ACTIONABLE_CITY_QUARANTINE
+    if strategy_decision in NON_ACTIONABLE_REPAIR_FOCUS_DECISIONS:
+        return NON_ACTIONABLE_REPAIR_FOCUS_DECISION
     if (
         str(row.get("diagnostic_blocker_class") or "") == "core_market"
         and str(row.get("price_context_diagnostic_class") or "") == "candidate_bucket_mismatch"

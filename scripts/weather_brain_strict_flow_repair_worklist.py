@@ -15,6 +15,7 @@ from scripts.weather_brain_strict_repair_classes import (
     NON_ACTIONABLE_CITY_QUARANTINE,
     NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
     NON_ACTIONABLE_PREFLIP_NOT_SELECTED,
+    NON_ACTIONABLE_REPAIR_FOCUS_DECISION,
     NON_ACTIONABLE_RESEARCH_STRATEGY,
     NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
 )
@@ -419,6 +420,7 @@ def strict_flow_repair_worklist(
                 not in {
                     "historical_local_date",
                     NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
+                    NON_ACTIONABLE_REPAIR_FOCUS_DECISION,
                     NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
                     NON_ACTIONABLE_RESEARCH_STRATEGY,
                 }
@@ -467,6 +469,7 @@ def strict_flow_repair_worklist(
             "timing",
             "historical_local_date",
             NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
+            NON_ACTIONABLE_REPAIR_FOCUS_DECISION,
             NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
             NON_ACTIONABLE_RESEARCH_STRATEGY,
             NON_ACTIONABLE_PREFLIP_NOT_SELECTED,

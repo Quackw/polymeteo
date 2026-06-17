@@ -505,3 +505,126 @@ def test_non_money_lane_brain_row_is_not_active_strict_flow_repair(tmp_path: Pat
     assert summary["by_effective_flow_blocker_class"] == {"non_actionable_research_strategy": 1}
     assert "active_effective_flow:brain" not in summary["by_strict_flow_repair_class"]
     assert "underlying_diagnostic:brain_active_current_confirmation" not in summary["by_strict_flow_repair_class"]
+
+
+def test_lesson_only_quote_gap_is_not_active_strict_flow_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="SAEZ",
+                city="Buenos Aires",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=16,
+                strategy_decision="lesson_only",
+                strategy_decision_reason="record closeout/graph lesson only",
+                diagnostic_blocker_class="core_market",
+                diagnostic_blocker_subclass="core_market_not_confirming_strategy",
+                diagnostic_blocker_reason_group="core_market_not_confirming_strategy",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+                paper_timing_label="entry_window",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="SAEZ",
+                candidate_next_bucket=15,
+                primary_bucket=14,
+                candidate_bucket_source="runner_next",
+                candidate_bucket_link_status="strategy_above_candidate",
+                strategy_alignment_bucket=16,
+                market_comparison={
+                    "market_compare_status": "market_watching_candidate",
+                    "candidate_market_yes_price": 0.465,
+                    "candidate_market_no_price": 0.535,
+                },
+                strategy_alignment_market_comparison={
+                    "market_compare_status": "candidate_not_quoted",
+                    "candidate_market_yes_price": None,
+                    "candidate_market_no_price": None,
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "SAEZ",
+                "timing_status": "entry_window",
+                "tg_timing_allowed": True,
+                "recommended_action": "entry_window_open_if_core_ready",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["price_context_repair_class"] == "strategy_above_candidate_quote_missing_current"
+    assert row["effective_flow_blocker_class"] == "non_actionable_repair_focus_decision"
+    assert summary["by_effective_flow_blocker_class"] == {"non_actionable_repair_focus_decision": 1}
+    assert "active_effective_flow:strategy_above_candidate_quote_missing_current" not in summary[
+        "by_strict_flow_repair_class"
+    ]
+
+
+def test_lesson_only_brain_bucket_alignment_is_not_active_strict_flow_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="SAEZ",
+                city="Buenos Aires",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=16,
+                strategy_decision="lesson_only",
+                strategy_decision_reason="local timing/heating path is late or spent",
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                diagnostic_blocker_class="brain",
+                diagnostic_blocker_subclass="watch_only_brain_uncertain:runner_visible_but_brain_uncertain",
+                diagnostic_blocker_reason_group="watch_only_brain_uncertain",
+                entry_price=0.5,
+                entry_price_raw=None,
+                entry_price_defaulted=True,
+                entry_price_source="default_entry_price",
+                paper_timing_label="entry_window",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="SAEZ",
+                candidate_next_bucket=15,
+                primary_bucket=14,
+                candidate_bucket_source="runner_next",
+                candidate_bucket_link_status="strategy_above_candidate",
+                strategy_alignment_bucket=16,
+                market_comparison={
+                    "market_compare_status": "market_watching_candidate",
+                    "candidate_market_yes_price": 0.465,
+                    "candidate_market_no_price": 0.535,
+                },
+                strategy_alignment_market_comparison={
+                    "market_compare_status": "candidate_not_quoted",
+                    "candidate_market_yes_price": None,
+                    "candidate_market_no_price": None,
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "SAEZ",
+                "timing_status": "entry_window",
+                "tg_timing_allowed": True,
+                "recommended_action": "entry_window_open_if_core_ready",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    summary = payload["summary"]
+    assert row["price_context_repair_class"] == "strategy_above_candidate_quote_missing_current"
+    assert row["effective_flow_blocker_class"] == "non_actionable_repair_focus_decision"
+    assert summary["by_effective_flow_blocker_class"] == {"non_actionable_repair_focus_decision": 1}
+    assert "active_effective_flow:bucket_alignment" not in summary["by_strict_flow_repair_class"]
