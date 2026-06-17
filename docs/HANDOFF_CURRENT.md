@@ -80,6 +80,10 @@ These are important so a new chat does not reopen old cleanup loops:
 - `non_actionable_repair_focus_decision` is not an active strict-flow repair.
   It is filtered out of the go/no-go active repair view and secondary strict
   repair worklist items.
+- `KBKF` source preference review is documented in
+  `docs/KBKF_SOURCE_PREFERENCE_OPERATOR_REVIEW_2026-06-17.md`. It should stay
+  watch-only with TG suppressed until a fresh row removes the source preference
+  and late/context-only blockers.
 
 ## Hard Safety Rules
 
