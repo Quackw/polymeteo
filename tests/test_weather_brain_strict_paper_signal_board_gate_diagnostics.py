@@ -96,6 +96,33 @@ def test_active_effective_flow_worklist_refines_current_brain_bucket_mismatch() 
     assert not any(item["repair_class"] == "active_effective_flow:brain" for item in worklist)
 
 
+def test_timing_effective_flow_does_not_emit_underlying_bucket_repair() -> None:
+    worklist = strict_flow_repair_worklist(
+        out_rows=[
+            {
+                "icao": "LFPG",
+                "effective_flow_blocker_class": "timing",
+                "diagnostic_blocker_class": "bucket_alignment",
+                "underlying_repair_class": "bucket_alignment",
+                "strategy": "thermal_missing_identity",
+                "side": "WAIT",
+                "strategy_bucket": None,
+                "price_context_repair_class": "missing_preflip_snapshot_non_actionable",
+            }
+        ],
+        timing_allowed_non_candidate_rows=[],
+        candidates=[],
+        city_timing_summary={},
+        price_default_operator={},
+        defaulted_price_rows=[],
+    )
+
+    assert not any(
+        item["repair_class"] == "underlying_diagnostic:bucket_alignment"
+        for item in worklist
+    )
+
+
 def test_active_effective_flow_worklist_refines_primary_vs_runner_candidate_mismatch() -> None:
     worklist = strict_flow_repair_worklist(
         out_rows=[

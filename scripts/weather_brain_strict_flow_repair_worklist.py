@@ -27,6 +27,12 @@ NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES = {
     NON_ACTIONABLE_RESEARCH_STRATEGY,
     NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
 }
+BENIGN_EFFECTIVE_FLOW_CLASSES = {
+    "passed",
+    "timing",
+    "historical_local_date",
+    *NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES,
+}
 
 
 def _safe_float(value: Any, default: float | None = None) -> float | None:
@@ -466,7 +472,7 @@ def strict_flow_repair_worklist(
         row
         for row in out_rows
         if str(row.get("effective_flow_blocker_class") or "")
-        not in {"passed", "timing", "historical_local_date", *NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES}
+        not in BENIGN_EFFECTIVE_FLOW_CLASSES
     ]
     active_effective_details = [
         (row, active_effective_flow_repair_detail(row))
@@ -537,7 +543,7 @@ def strict_flow_repair_worklist(
         if (
             str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
             and str(row.get("effective_flow_blocker_class") or "")
-            not in NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES
+            not in BENIGN_EFFECTIVE_FLOW_CLASSES
             and not (
                 str(row.get("diagnostic_blocker_class") or "") == "source"
                 and str(row.get("source_repair_class") or "").endswith("_shadow")
@@ -619,19 +625,23 @@ def strict_flow_repair_worklist(
         if not isinstance(action, Mapping):
             continue
         context = str(action.get("context") or "unknown")
+        severity = str(action.get("severity") or "P2")
         rows_count = int(_safe_float(action.get("rows"), 0.0) or 0)
         class_rows = [
             row
             for row in defaulted_price_rows
             if str(row.get("price_context_repair_class") or "unknown") == context
-            and str(row.get("effective_flow_blocker_class") or "")
-            not in NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES
+            and (
+                severity == "INFO"
+                or str(row.get("effective_flow_blocker_class") or "")
+                not in NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES
+            )
         ]
         if not class_rows:
             continue
         worklist.append(
             repair_worklist_item(
-                priority=str(action.get("severity") or "P2"),
+                priority=severity,
                 repair_class=f"price_context:{context}",
                 rows_count=len(class_rows),
                 affected_icaos=sample_icaos(class_rows),
