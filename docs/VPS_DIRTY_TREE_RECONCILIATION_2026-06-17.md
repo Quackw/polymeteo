@@ -99,6 +99,10 @@ Initial classification:
   verification found this server-only test is superseded locally by the split
   quality-repair action-board test suite; see
   `docs/VPS_WEATHER_BRAIN_QUALITY_REPAIR_TEST_STATUS_2026-06-17.md`.
+- `tests/test_weather_brain_strict_paper_signal_board_diagnostics.py`:
+  follow-up verification found this server-only test is superseded locally by
+  the split strict-paper diagnostic test suite; see
+  `docs/VPS_STRICT_PAPER_DIAGNOSTICS_TEST_STATUS_2026-06-17.md`.
 
 ## Server-Untracked Paths That Differ From Local Tracked Files
 

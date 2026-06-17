@@ -263,6 +263,10 @@ candidates.
   `docs/VPS_WEATHER_BRAIN_QUALITY_REPAIR_TEST_STATUS_2026-06-17.md`.
 - Weather-brain quality repair server-only test status: superseded locally by
   the split quality-repair action-board test suite; focused tests passed.
+- Follow-up checkpoint:
+  `docs/VPS_STRICT_PAPER_DIAGNOSTICS_TEST_STATUS_2026-06-17.md`.
+- Strict paper diagnostics server-only test status: superseded locally by the
+  split strict-paper diagnostic test suite; focused tests passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

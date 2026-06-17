@@ -106,7 +106,6 @@ misplaced path.
 These paths exist on the VPS and still require one-by-one review:
 
 ```text
-tests/test_weather_brain_strict_paper_signal_board_diagnostics.py
 tests/test_weather_brain_telegram_blocker_board.py
 ```
 
@@ -146,11 +145,13 @@ Follow-up classification closed one script as local copy-back:
 - `tests/test_weather_brain_quality_repair_action_board.py` is superseded
   locally by the split quality-repair action-board test suite; see
   `docs/VPS_WEATHER_BRAIN_QUALITY_REPAIR_TEST_STATUS_2026-06-17.md`.
+- `tests/test_weather_brain_strict_paper_signal_board_diagnostics.py` is
+  superseded locally by the split strict-paper diagnostic test suite; see
+  `docs/VPS_STRICT_PAPER_DIAGNOSTICS_TEST_STATUS_2026-06-17.md`.
 
 ## Server-Only Hashes Captured
 
 ```text
-ae9e23564f57fb8b26bd4b0ef05d6c3475718d4c7509319b086f0516b79dd9f7  tests/test_weather_brain_strict_paper_signal_board_diagnostics.py
 b608fda7e3178f6c4104013f3c3e49c5c6f6274141b24ddb274584d3256a1056  tests/test_weather_brain_telegram_blocker_board.py
 ```
 
