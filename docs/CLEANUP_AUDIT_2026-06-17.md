@@ -193,13 +193,16 @@ candidates.
 
 ### Batch 4: VPS Dirty Tree Reconciliation
 
-- Export grouped `git status --short` from VPS.
+- Reconciliation checkpoint:
+  `docs/VPS_DIRTY_TREE_RECONCILIATION_2026-06-17.md`.
+- Exported grouped `git status --short` from VPS.
+- Current VPS dirty rows: `360`.
 - Split into:
-  - already-merged/generated;
-  - server-only active runtime code;
-  - server-only generated reports;
-  - obsolete backups;
-  - unknown.
+  - `236` server-untracked paths that already match local tracked files;
+  - `39` server-untracked paths that differ from local tracked files;
+  - `66` modified server-tracked paths;
+  - `17` server-only or locally untracked paths;
+  - `2` deleted backup paths.
 - Copy back or document any server-only active code before any cleanup.
 
 ### Batch 5: Final Verification
