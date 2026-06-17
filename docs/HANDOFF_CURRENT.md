@@ -48,6 +48,8 @@ the baseline until disproven by fresh checks:
   - `docs/VPS_RUNTIME_TRUTH_CHECK_2026-06-17_1946Z.md`
 - Latest paper-chain wait audit:
   - `docs/PAPER_CHAIN_WAIT_AUDIT_2026-06-17_1951Z.md`
+- Latest entry-window core block note:
+  - `docs/NZWN_ENTRY_WINDOW_CORE_BLOCK_OPERATOR_WAIT_2026-06-17.md`
 - `source_quality_execution_board` had `rows=0`.
 - `source_watch_followup_rows=0`.
 - `source_runtime_blocking_rows=0`.
@@ -82,6 +84,10 @@ the baseline until disproven by fresh checks:
 - Paper chain wait was audited at 19:51Z: no stale source runtime, no dirty VPS
   health, no strict candidates, and no supported rows. The system is waiting
   because no current supported strict paper row exists.
+- `NZWN` later reached an entry-window case, but remained correctly blocked:
+  `blocked_pre_flip`, core probability too low, core/market not confirming,
+  fragile weather context, `strict_supported_rows=0`, and Telegram watcher
+  `selected=0 sent=0 failed=0`.
 
 ## What Is Not a Bug Right Now
 
@@ -107,6 +113,9 @@ These are important so a new chat does not reopen old cleanup loops:
 - `RPLL` runner separation is not a current strict blocker while Manila is in
   `preheat_wait`. It should stay review-only until the local entry window and
   next truth/source update are available.
+- `NZWN` entry-window presence is not enough for paper/TG. It should stay
+  review-only until core probability, core/market confirmation, and weather
+  trust improve in a fresh board refresh.
 
 ## Hard Safety Rules
 
