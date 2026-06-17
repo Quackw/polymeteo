@@ -91,6 +91,10 @@ Initial classification:
   verification found this server-only script is superseded locally by
   `city_passport_matrix` and downstream city repair/readiness boards; see
   `docs/VPS_THERMAL_CITY_DATA_COMPLETENESS_STATUS_2026-06-17.md`.
+- `tests/test_source_runtime_repair_worklist.py`: follow-up verification found
+  this server-only test is superseded locally by the split source-runtime repair
+  test suite; see
+  `docs/VPS_SOURCE_RUNTIME_REPAIR_WORKLIST_TEST_STATUS_2026-06-17.md`.
 
 ## Server-Untracked Paths That Differ From Local Tracked Files
 

@@ -106,7 +106,6 @@ misplaced path.
 These paths exist on the VPS and still require one-by-one review:
 
 ```text
-tests/test_source_runtime_repair_worklist.py
 tests/test_weather_brain_quality_repair_action_board.py
 tests/test_weather_brain_strict_paper_signal_board_diagnostics.py
 tests/test_weather_brain_telegram_blocker_board.py
@@ -142,11 +141,13 @@ Follow-up classification closed one script as local copy-back:
   `docs/VPS_THERMAL_CITY_DATA_COMPLETENESS_STATUS_2026-06-17.md`. Do not copy
   back. It can become a VPS cleanup candidate after explicit approval and a
   fresh reference scan.
+- `tests/test_source_runtime_repair_worklist.py` is superseded locally by the
+  split source-runtime repair test suite; see
+  `docs/VPS_SOURCE_RUNTIME_REPAIR_WORKLIST_TEST_STATUS_2026-06-17.md`.
 
 ## Server-Only Hashes Captured
 
 ```text
-4b98ef55d9aafca67eb7c70560542dae1ad22dba61bcab66ec2ebd72a5e0f652  tests/test_source_runtime_repair_worklist.py
 b29047d33d6ba1ef72cd9528b85bea7ec0ec863fc191a4f8a5699e09eaf49b2b  tests/test_weather_brain_quality_repair_action_board.py
 ae9e23564f57fb8b26bd4b0ef05d6c3475718d4c7509319b086f0516b79dd9f7  tests/test_weather_brain_strict_paper_signal_board_diagnostics.py
 b608fda7e3178f6c4104013f3c3e49c5c6f6274141b24ddb274584d3256a1056  tests/test_weather_brain_telegram_blocker_board.py

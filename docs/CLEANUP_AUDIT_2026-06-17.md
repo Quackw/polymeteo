@@ -255,6 +255,10 @@ candidates.
 - Thermal city-data completeness status: server-only script is superseded
   locally by `city_passport_matrix` and downstream city repair/readiness boards;
   do not copy back.
+- Follow-up checkpoint:
+  `docs/VPS_SOURCE_RUNTIME_REPAIR_WORKLIST_TEST_STATUS_2026-06-17.md`.
+- Source runtime repair worklist server-only test status: superseded locally by
+  the split source-runtime repair test suite; focused tests passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.
