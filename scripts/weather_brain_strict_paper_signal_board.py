@@ -66,6 +66,7 @@ from scripts.weather_brain_strict_signal_outputs import (  # noqa: E402,F401
     write_outputs as write_strict_signal_outputs,
 )
 from scripts.weather_brain_strict_flow_repair_worklist import (  # noqa: E402,F401
+    active_effective_flow_repair_detail,
     repair_worklist_item,
     sample_icaos,
     strict_flow_repair_worklist,
@@ -218,6 +219,37 @@ def timing_allowed_core_repair_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
+def timing_masked_repair_summary(rows_: list[Mapping[str, Any]], *, limit: int = 20) -> list[dict[str, Any]]:
+    grouped: dict[str, dict[str, Any]] = {}
+    for row in rows_:
+        repair_class = str(row.get("timing_masked_repair_class") or "").strip()
+        if not repair_class:
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        item = grouped.setdefault(
+            repair_class,
+            {
+                "repair_class": repair_class,
+                "rows": 0,
+                "affected_icaos": [],
+                "gap": row.get("timing_masked_repair_gap"),
+                "meaning": row.get("timing_masked_repair_detail"),
+                "next_action": row.get("timing_masked_repair_next_action"),
+            },
+        )
+        item["rows"] += 1
+        if icao and icao not in item["affected_icaos"]:
+            item["affected_icaos"].append(icao)
+
+    return sorted(
+        grouped.values(),
+        key=lambda item: (
+            -int(item.get("rows") or 0),
+            str(item.get("repair_class") or ""),
+        ),
+    )[:limit]
+
+
 def build_payload(
     *,
     paper_json: Path = PAPER_JSON,
@@ -303,6 +335,47 @@ def build_payload(
     )
     by_effective_flow_blocker_class = Counter(
         str(row.get("effective_flow_blocker_class") or "unknown") for row in out_rows
+    )
+    active_effective_flow_rows = [
+        row
+        for row in current_filter_rows
+        if str(row.get("effective_flow_blocker_class") or "")
+        not in {
+            "passed",
+            "historical_local_date",
+            "timing",
+            "non_actionable_city_quarantine",
+            "non_actionable_paper_rehearsal_bucket_mismatch",
+            "non_actionable_preflip_not_selected",
+            "non_actionable_research_strategy",
+            "non_actionable_strategy_without_bucket",
+        }
+    ]
+    active_effective_flow_refined_details = [
+        {
+            "icao": row.get("icao"),
+            "effective_flow_blocker_class": row.get("effective_flow_blocker_class"),
+            "refined_repair_class": detail.get("repair_class"),
+            "gap": detail.get("gap"),
+            "next_action": detail.get("next_action"),
+            "timing_allowed_failure_class": row.get("timing_allowed_failure_class"),
+            "timing_allowed_core_repair_class": row.get("timing_allowed_core_repair_class"),
+            "price_context_repair_class": row.get("price_context_repair_class"),
+            "price_context_market_status": row.get("price_context_market_status"),
+        }
+        for row in active_effective_flow_rows
+        for detail in [active_effective_flow_repair_detail(row)]
+    ]
+    active_effective_flow_refined_repair_classes = Counter(
+        str(row.get("refined_repair_class") or "unknown")
+        for row in active_effective_flow_refined_details
+    )
+    active_effective_flow_refined_icaos = sorted(
+        {
+            str(row.get("icao") or "").strip().upper()
+            for row in active_effective_flow_refined_details
+            if str(row.get("icao") or "").strip()
+        }
     )
     current_filter_diagnostic_class_counts = Counter(
         str(row.get("diagnostic_blocker_class") or "unknown") for row in current_filter_rows
@@ -418,6 +491,21 @@ def build_payload(
         for row in timing_masked_rows
         if row.get("timing_masked_post_window_blockers")
     )
+    timing_masked_repair_class_counts = Counter(
+        str(row.get("timing_masked_repair_class") or "unknown")
+        for row in timing_masked_rows
+        if str(row.get("timing_masked_repair_class") or "").strip()
+    )
+    timing_masked_repair_icaos_by_class: dict[str, list[str]] = {}
+    for row in timing_masked_rows:
+        repair_class = str(row.get("timing_masked_repair_class") or "").strip()
+        icao = str(row.get("icao") or "").strip().upper()
+        if not repair_class or not icao:
+            continue
+        timing_masked_repair_icaos_by_class.setdefault(repair_class, [])
+        if icao not in timing_masked_repair_icaos_by_class[repair_class]:
+            timing_masked_repair_icaos_by_class[repair_class].append(icao)
+    timing_masked_repair_details = timing_masked_repair_summary(timing_masked_rows)
     telegram_model_quality_only_upstream_rows = [
         row for row in out_rows if row.get("telegram_model_quality_only_upstream") is True
     ]
@@ -577,6 +665,32 @@ def build_payload(
         defaulted_price_rows=defaulted_price_rows,
     )
     by_flow_repair_class = Counter(str(item.get("repair_class") or "unknown") for item in flow_repair_worklist)
+    strict_frontier_refined_details = [
+        {
+            "repair_class": item.get("repair_class"),
+            "gap": item.get("gap"),
+            "affected_icaos": item.get("affected_icaos") or [],
+            "priority": item.get("priority"),
+            "next_action": item.get("next_action"),
+        }
+        for item in flow_repair_worklist
+        if str(item.get("priority") or "") == "P1"
+        if str(item.get("repair_class") or "").startswith(
+            ("timing_window_no_strict_candidate:", "active_effective_flow:")
+        )
+    ]
+    strict_frontier_refined_repair_classes = Counter(
+        str(item.get("gap") or item.get("repair_class") or "unknown")
+        for item in strict_frontier_refined_details
+    )
+    strict_frontier_refined_icaos = sorted(
+        {
+            str(icao).strip().upper()
+            for item in strict_frontier_refined_details
+            for icao in (item.get("affected_icaos") or [])
+            if str(icao).strip()
+        }
+    )
     if candidates:
         timing_operator_status = "strict_candidate_available"
         timing_operator_next_action = "operator may review strict paper candidates; TG/live still require separate strict watcher"
@@ -631,6 +745,12 @@ def build_payload(
         "current_filter_effective_flow_blocker_class_counts": dict(
             current_filter_effective_flow_blocker_class_counts
         ),
+        "active_effective_flow_refined_repair_classes": dict(active_effective_flow_refined_repair_classes),
+        "active_effective_flow_refined_icaos": active_effective_flow_refined_icaos,
+        "active_effective_flow_refined_details": active_effective_flow_refined_details,
+        "strict_frontier_refined_repair_classes": dict(strict_frontier_refined_repair_classes),
+        "strict_frontier_refined_icaos": strict_frontier_refined_icaos,
+        "strict_frontier_refined_details": strict_frontier_refined_details,
         "current_filter_rows": len(current_filter_rows),
         "historical_local_date_rows": int(by_effective_flow_blocker_class.get("historical_local_date") or 0),
         "summary": {
@@ -655,6 +775,12 @@ def build_payload(
             "by_diagnostic_blocker_subclass": dict(by_diagnostic_blocker_subclass),
             "by_diagnostic_blocker_reason_group": dict(by_diagnostic_blocker_reason_group),
             "by_effective_flow_blocker_class": dict(by_effective_flow_blocker_class),
+            "active_effective_flow_refined_repair_classes": dict(active_effective_flow_refined_repair_classes),
+            "active_effective_flow_refined_icaos": active_effective_flow_refined_icaos,
+            "active_effective_flow_refined_details": active_effective_flow_refined_details,
+            "strict_frontier_refined_repair_classes": dict(strict_frontier_refined_repair_classes),
+            "strict_frontier_refined_icaos": strict_frontier_refined_icaos,
+            "strict_frontier_refined_details": strict_frontier_refined_details,
             "by_city_timing_status": dict(by_city_timing_status),
             "city_entry_timing_by_status": city_timing_summary.get("by_timing_status"),
             "currently_tg_timing_allowed_icaos": currently_tg_timing_allowed_icaos,
@@ -680,6 +806,9 @@ def build_payload(
             "timing_masked_post_window_by_blocker_set": dict(
                 timing_masked_post_window_by_blocker_set
             ),
+            "timing_masked_repair_class_counts": dict(timing_masked_repair_class_counts),
+            "timing_masked_repair_icaos_by_class": timing_masked_repair_icaos_by_class,
+            "timing_masked_repair_details": timing_masked_repair_details,
             "telegram_model_quality_only_upstream_rows": len(
                 telegram_model_quality_only_upstream_rows
             ),

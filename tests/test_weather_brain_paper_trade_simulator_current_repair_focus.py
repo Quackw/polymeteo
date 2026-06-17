@@ -145,6 +145,153 @@ def test_simulator_row_falls_back_to_control_primary_blocker_for_current_repair_
     assert rows[0]["current_repair_focus_class"] == "strategy_above_candidate_quote_missing_current"
 
 
+def test_simulator_row_prefers_explicit_current_price_context_focus_over_generic_control_primary(
+    tmp_path: Path,
+) -> None:
+    rows = [
+        {
+            "icao": "KSEA",
+            "local_date": "2026-06-16",
+            "diagnostic_blocker_class": "bucket_alignment",
+            "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment_and_core_market_not_confirming",
+            "paper_timing_label": "entry_window",
+            "current_repair_allowed": True,
+            "price_context_repair_class": "candidate_bucket_mismatch_current",
+            "control_primary_blocker_class": "core_probability_low",
+        }
+    ]
+
+    sim.merge_summary_repair_focus(
+        rows,
+        {"paper_money_lane_current_repair_focus_details": []},
+    )
+
+    assert rows[0]["current_repair_focus_class"] == "candidate_bucket_mismatch_current"
+
+
+def test_simulator_row_falls_back_to_explicit_post_timing_repair_class_for_post_window_focus(
+    tmp_path: Path,
+) -> None:
+    rows = [
+        {
+            "icao": "HKO",
+            "local_date": "2026-06-17",
+            "diagnostic_blocker_class": "timing",
+            "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+            "paper_timing_label": "watch_only",
+            "post_timing_repair_candidate": True,
+            "post_timing_primary_blocker_class": "strategy_above_candidate_quote_missing_current",
+        }
+    ]
+
+    sim.merge_summary_repair_focus(
+        rows,
+        {
+            "paper_money_lane_current_repair_focus_details": [],
+            "paper_money_lane_post_window_repair_focus_details": [],
+        },
+    )
+
+    assert rows[0]["post_window_repair_class"] == "strategy_above_candidate_quote_missing_after_window"
+
+
+def test_simulator_row_preserves_quote_gap_post_window_focus_for_watch_only_missing_candidate_context(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="NZWN",
+                city="Wellington",
+                local_date="2026-06-17",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=17,
+                strategy_price=None,
+                weather_brain_gate="blocked_by_weather_brain_repair",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+                strategy_decision="lesson_only",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="NZWN",
+                local_date="2026-06-17",
+                primary_bucket=14,
+                candidate_next_bucket=None,
+                candidate_bucket_source="missing_candidate",
+                candidate_bucket_link_status="missing_strategy_bucket",
+                strategy_alignment_bucket=17,
+                entry_timing_state="watch_only",
+                alert_status="observe_only",
+                telegram_alert_candidate=False,
+                signal_state={"status": "cancelled", "reasons": ["not_in_entry_window"]},
+                strategy_alignment_market_comparison={
+                    "market_compare_status": "no_candidate_bucket",
+                    "candidate_market_yes_price": None,
+                    "candidate_market_no_price": None,
+                },
+            )
+        ],
+        decision_rows=[
+            decision_row(
+                icao="NZWN",
+                city="Wellington",
+                local_date="2026-06-17",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+            )
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "NZWN",
+                "local_date": "2026-06-17",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "observe_blocked",
+                "primary_next_action": "repair source/runtime context before Telegram candidate selection",
+                "blockers": [
+                    {"blocker": "source_repair_required"},
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "signal_state_not_active"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "strategy_core_not_ready"},
+                ],
+            }
+        ],
+        source_drilldown_rows=[
+            {
+                "icao": "NZWN",
+                "current_flow_block_type": "bootstrap_or_watch",
+                "resolution_class": "source_preference_review_ready",
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "source_replay_priority": "watch",
+                "active_lane_exposure": False,
+                "current_lane_exposure_state": "strict_blocked_by_timing",
+                "recommended_action": "operator_review_source_preference_keep_tg_suppressed",
+                "next_action": "operator_review_source_preference_keep_tg_suppressed",
+            }
+        ],
+        city_timing_rows=[
+            {
+                "icao": "NZWN",
+                "local_time": "2026-06-17T07:00:00",
+                "timing_status": "preheat_wait",
+            }
+        ],
+    )
+
+    row = next(item for item in payload["rows"] if item["icao"] == "NZWN")
+    assert row["price_context_diagnostic_class"] == "strategy_above_candidate_quote_missing"
+    assert row["price_context_candidate_bucket_source"] == "missing_candidate"
+    assert row["price_context_market_status"] == "no_candidate_bucket"
+    assert row["post_timing_primary_blocker_class"] == "strategy_above_candidate_quote_missing_after_window"
+    assert row["post_timing_repair_candidate"] is True
+    assert row["post_window_repair_class"] == "strategy_above_candidate_quote_missing_after_window"
+
+
 def test_summary_keeps_non_actionable_defaulted_quote_gap_in_review_only_bridge_current(
     tmp_path: Path,
 ) -> None:

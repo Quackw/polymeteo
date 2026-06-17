@@ -41,9 +41,71 @@ def test_progress_tracks_clean_advisory_samples(tmp_path: Path) -> None:
 
     row = payload["rows"][0]
     assert row["sample_ok"] is True
+    assert row["sample_counted"] is True
+    assert row["duplicate_sample_suppressed"] is False
+    assert row["sample_window_state"] == "counted_current_sample"
+    assert row["last_counted_at_utc"] == payload["generated_at_utc"]
+    assert row["next_sample_eligible_at_utc"] == "2026-06-01T00:15:00+00:00"
     assert row["consecutive_pass"] == 3
     assert row["repair_status"] == "collecting_clean_samples"
     assert payload["summary"]["collecting_clean_samples_icaos"] == ["KMIA"]
+
+
+def test_progress_does_not_count_duplicate_manual_refresh_as_clean_sample(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "UUWW",
+                    "city": "Moscow",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P2",
+                    "runtime_source_grade": "B",
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "fastest_obs_age_min": 6,
+                    "city_qc_age_min": 10,
+                    "hard_source_live_blocked": False,
+                    "issues": ["taf_conflict_advisory"],
+                    "next_action": "validate advisory",
+                }
+            ]
+        },
+    )
+    write_json(
+        state,
+        {
+            "by_icao": {
+                "UUWW": {
+                    "repair_lane": "advisory_conflict_validation",
+                    "consecutive_pass": 3,
+                    "consecutive_fail": 0,
+                    "last_sample_ok": True,
+                    "last_counted_at_utc": "2026-06-01T00:00:00+00:00",
+                    "last_seen_at_utc": "2026-06-01T00:00:00+00:00",
+                }
+            }
+        },
+    )
+
+    payload = build_payload(
+        worklist_json=worklist,
+        state_json=state,
+        generated_at_utc="2026-06-01T00:05:00+00:00",
+    )
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["sample_counted"] is False
+    assert row["duplicate_sample_suppressed"] is True
+    assert row["sample_window_state"] == "waiting_next_sample_window"
+    assert row["last_counted_at_utc"] == "2026-06-01T00:00:00+00:00"
+    assert row["next_sample_eligible_at_utc"] == "2026-06-01T00:15:00+00:00"
+    assert row["consecutive_pass"] == 3
+    assert row["repair_status"] == "collecting_clean_samples"
 
 
 def test_progress_allows_advisory_stale_qc_when_obs_is_fresh(tmp_path: Path) -> None:
@@ -247,6 +309,40 @@ def test_progress_treats_obs_supported_grade_d_as_advisory_sample(tmp_path: Path
                     "city_qc_age_min": 8,
                     "hard_source_live_blocked": False,
                     "issues": ["weak_source_grade_D_obs_support_advisory", "preview_blocked"],
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(worklist_json=worklist, state_json=state)
+
+    row = payload["rows"][0]
+    assert row["sample_ok"] is True
+    assert row["sample_blockers"] == []
+    assert row["repair_status"] == "collecting_clean_samples"
+
+
+def test_progress_allows_shadow_watch_stale_primary_advisory_sample_when_obs_is_fresh(tmp_path: Path) -> None:
+    worklist = tmp_path / "worklist.json"
+    state = tmp_path / "state.json"
+    write_json(
+        worklist,
+        {
+            "rows": [
+                {
+                    "icao": "LTAC",
+                    "repair_lane": "advisory_conflict_validation",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "weather_brain_root_cause": "stale_observation",
+                    "shadow_watch_only": True,
+                    "passport_source_status": "contract_ok",
+                    "settlement_match_status": "match",
+                    "hard_source_live_blocked": False,
+                    "fastest_obs_age_min": 2,
+                    "city_qc_age_min": 4,
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "issues": ["medium_source_grade_C", "preview_blocked"],
                 }
             ]
         },

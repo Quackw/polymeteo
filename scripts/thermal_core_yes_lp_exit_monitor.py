@@ -26,6 +26,7 @@ from project_paths import BASE_DIR, data_file  # noqa: E402
 from scripts.thermal_core_yes_lp_exit_outputs import (  # noqa: E402
     persist_payload,
     summarize_exit_monitor,
+    write_json,
 )
 
 

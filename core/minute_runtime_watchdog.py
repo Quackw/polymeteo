@@ -36,6 +36,40 @@ def is_watchdog_warmup_reason(reason: Optional[str], cycle_status: Optional[str]
     )
 
 
+def _listener_stale_is_brief(listener: Dict) -> bool:
+    age_seconds = listener.get("age_seconds")
+    stale_after_sec = int(listener.get("stale_after_sec") or 90)
+    try:
+        if age_seconds is None:
+            return False
+        return int(age_seconds) <= stale_after_sec + 60
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_hko_passport_only_publish_block(
+    *,
+    icao: str,
+    city_row: Dict,
+    issues: Dict,
+) -> bool:
+    publish_blocked = {str(item).upper() for item in (issues.get("publish_blocked_cities") or [])}
+    failed_cities = {str(item).upper() for item in (issues.get("failed_cities") or [])}
+    stale_cities = {str(item).upper() for item in (issues.get("stale_cities") or [])}
+    failed_sources = {str(item) for item in (issues.get("failed_sources") or [])}
+    stale_sources = {str(item) for item in (issues.get("stale_sources") or [])}
+    reason = str(city_row.get("last_error") or city_row.get("publish_status") or "").strip()
+    return (
+        str(icao or "").upper() == "HKO"
+        and reason == "metar_unavailable"
+        and publish_blocked == {"HKO"}
+        and not failed_cities
+        and not stale_cities
+        and not failed_sources
+        and not stale_sources
+    )
+
+
 def _format_runtime_age_short(age_seconds: Optional[int]) -> str:
     if age_seconds is None:
         return "unknown"
@@ -111,13 +145,18 @@ def build_watchdog_incidents(minute_snapshot: Dict, network_health: Optional[Dic
 
     if issues.get("listener_stale"):
         listener = sources.get("telegram_listener") or {}
+        brief_listener_stale = _listener_stale_is_brief(listener)
         incidents.append(
             {
                 "key": "source:telegram_listener",
-                "severity": "warning",
+                "severity": "info" if brief_listener_stale else "warning",
                 "summary": "telegram listener stale",
-                "message": f"WATCHDOG WARNING: telegram listener stale for {_format_runtime_age_short(listener.get('age_seconds'))}, bot loop alive",
+                "message": (
+                    f"WATCHDOG {'INFO' if brief_listener_stale else 'WARNING'}: "
+                    f"telegram listener stale for {_format_runtime_age_short(listener.get('age_seconds'))}, bot loop alive"
+                ),
                 "payload": {"source": listener},
+                "repeat_sec": 3600 if brief_listener_stale else None,
             }
         )
 
@@ -156,7 +195,12 @@ def build_watchdog_incidents(minute_snapshot: Dict, network_health: Optional[Dic
         city_row = dict(cities.get(icao) or {})
         reason = str(city_row.get("last_error") or city_row.get("publish_status") or "blocked")
         warmup_reason = is_watchdog_warmup_reason(reason, cycle.get("cycle_status"))
-        severity = "info" if warmup_reason else "warning"
+        hko_passport_only = _is_hko_passport_only_publish_block(
+            icao=icao,
+            city_row=city_row,
+            issues=issues,
+        )
+        severity = "info" if (warmup_reason or hko_passport_only) else "warning"
         incidents.append(
             {
                 "key": f"city_publish:{icao}",

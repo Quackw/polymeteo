@@ -189,7 +189,19 @@ def test_go_no_go_explains_research_supported_closed_rows_outside_money_lane(tmp
         "closeout_diagnostic_supported_closed_rows": None,
         "closeout_diagnostic_strict_closed_rows": None,
         "closeout_diagnostic_soft_closed_rows": None,
+        "outside_money_lane_closed_sources": {
+            "research_supported_closed": 2,
+            "strict_review_backlog_closed": 0,
+            "soft_supported_closed": 0,
+            "closeout_diagnostic_supported_closed": 0,
+            "closeout_diagnostic_strict_closed": 0,
+            "closeout_diagnostic_soft_closed": 0,
+        },
+        "primary_outside_money_lane_reason": "research_supported_closed",
+        "primary_outside_money_lane_count": 2,
     }
+    assert summary["counter_reconciliation_primary_reason"] == "research_supported_closed"
+    assert summary["counter_reconciliation_primary_count"] == 2
 
 
 def test_go_no_go_explains_empty_strict_lane_waiting_review_thresholds(tmp_path: Path) -> None:
@@ -200,6 +212,30 @@ def test_go_no_go_explains_empty_strict_lane_waiting_review_thresholds(tmp_path:
             "strict_review_backlog_rows": 2,
             "strict_review_backlog_closed_rows": 1,
             "strict_review_backlog_pending_rows": 1,
+            "strict_review_backlog_closed_by_class": {"trial_money_lane_review_after_closeout": 1},
+            "strict_review_backlog_class_decisions": {
+                "trial_money_lane_review_after_closeout": {
+                    "rows": 1,
+                    "closed_rows": 1,
+                    "pending_rows": 0,
+                    "wins": 0,
+                    "losses": 1,
+                    "pnl_usd": -1.0,
+                    "win_rate": 0.0,
+                    "decision": "negative_bootstrap_do_not_promote",
+                    "next_action": "keep out of TG/live and strict promotion; inspect loss rows before adding more flow",
+                    "icaos": ["CYYZ"],
+                }
+            },
+            "strict_review_backlog_loss_details": [
+                {
+                    "icao": "CYYZ",
+                    "local_date": "2026-06-14",
+                    "strategy": "confirmed_bucket_lag",
+                    "paper_pnl_usd": -1.0,
+                    "strict_review_backlog_class": "trial_money_lane_review_after_closeout",
+                }
+            ],
             "strict_review_backlog_details": [
                 {"icao": "CYYZ", "outcome": "paper_win", "pnl_usd": 2.4},
                 {"icao": "EFHK", "outcome": "paper_pending_truth", "pnl_usd": None},
@@ -311,4 +347,36 @@ def test_go_no_go_explains_empty_strict_lane_waiting_review_thresholds(tmp_path:
     assert summary["strict_review_backlog_rows"] == 2
     assert summary["strict_review_backlog_closed_rows"] == 1
     assert summary["strict_review_backlog_pending_rows"] == 1
-    assert summary["strict_review_next_unlocks"] == []
+    assert summary["strict_review_backlog_closed_by_class"] == {"trial_money_lane_review_after_closeout": 1}
+    assert summary["strict_review_backlog_class_decisions"]["trial_money_lane_review_after_closeout"]["decision"] == (
+        "negative_bootstrap_do_not_promote"
+    )
+    assert summary["strict_review_backlog_loss_details"] == [
+        {
+            "icao": "CYYZ",
+            "local_date": "2026-06-14",
+            "strategy": "confirmed_bucket_lag",
+            "paper_pnl_usd": -1.0,
+            "strict_review_backlog_class": "trial_money_lane_review_after_closeout",
+        }
+    ]
+    assert summary["counter_reconciliation_primary_reason"] == "strict_review_backlog_closed"
+    assert summary["counter_reconciliation_primary_count"] == 1
+    assert summary["counter_reconciliation_outside_sources"]["strict_review_backlog_closed"] == 1
+    assert summary["strict_review_next_unlocks"] == [
+        {
+            "class": "trial_money_lane_review_after_closeout",
+            "closed_rows": 1,
+            "pending_rows": 0,
+            "wins": 0,
+            "losses": 1,
+            "pnl_usd": -1.0,
+            "win_rate": 0.0,
+            "decision": "negative_bootstrap_do_not_promote",
+            "next_action": "keep out of TG/live and strict promotion; inspect loss rows before adding more flow",
+            "rows_to_10": 9,
+            "rows_to_25": 24,
+            "rows_to_40": 39,
+            "icaos": ["CYYZ"],
+        }
+    ]

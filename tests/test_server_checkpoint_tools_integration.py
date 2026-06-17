@@ -89,9 +89,10 @@ def test_combined_upper_no_alert_defaults_to_report_only(tmp_path: Path) -> None
         telegram_notifier=lambda message: calls.append(message) or {"ok": True},
     )
 
-    assert payload["summary"]["actionable_candidates"] == 1
+    assert payload["summary"]["actionable_candidates"] == 0
     assert payload["summary"]["alerts_enabled"] is False
-    assert payload["selected_rows"][0]["telegram_notification"]["status"] == "disabled"
+    assert payload["selected_rows"] == []
+    assert "missing_fresh_quote_enrichment" in payload["candidate_rows"][0]["blockers"]
     assert calls == []
     assert payload["real_money_order_sent"] is False
     assert payload["micro_live_enabled"] is False

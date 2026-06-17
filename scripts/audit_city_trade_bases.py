@@ -115,6 +115,17 @@ def count_csv_rows(path: Path) -> Optional[int]:
         return max(0, sum(1 for _ in handle) - 1)
 
 
+def count_forecast_error_rows(path: Path) -> Optional[int]:
+    if not path.exists():
+        return None
+    rows = read_csv(path)
+    return sum(
+        1
+        for row in rows
+        if str(row.get("forecast_error_c") or row.get("forecast_error") or row.get("error") or "").strip()
+    )
+
+
 def read_csv(path: Path) -> List[Dict[str, str]]:
     if not path.exists():
         return []
@@ -314,7 +325,7 @@ def build_audit_rows(*, fast_artifact_refresh: bool = False) -> List[Dict[str, A
         daily_artifact_id = str(cfg.get("settlement_daily_id") or icao).upper()
         hourly_rows = count_csv_rows(ANALYSIS_DIR / f"{hourly_artifact_id}_hourly_archive.csv")
         daily_rows = count_csv_rows(ANALYSIS_DIR / f"{daily_artifact_id}_daily_max_series.csv")
-        forecast_error_rows = count_csv_rows(ANALYSIS_DIR / f"{icao}_forecast_error_memory.csv")
+        forecast_error_rows = count_forecast_error_rows(ANALYSIS_DIR / f"{icao}_forecast_error_memory.csv")
         runtime_aliases = (icao, "HKA", "VHHH") if icao == "HKO" else (icao,)
         if fast_artifact_refresh:
             existing_row = existing_audit.get(icao, {})

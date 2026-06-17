@@ -20,4 +20,5 @@ from tests.weather_brain_go_no_go_control_board_cases import (
     test_go_no_go_post_timing_focus_preserves_quote_missing_bucket_repairs,
     test_go_no_go_late_lesson_quote_gap_is_not_active_repair_without_missing_candidate_bucket,
     test_go_no_go_post_timing_focus_keeps_quote_missing_ahead_of_fragile_review,
+    test_go_no_go_watchlist_includes_price_context_bucket_fields,
 )

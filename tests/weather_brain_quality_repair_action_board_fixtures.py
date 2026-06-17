@@ -25,6 +25,11 @@ def build(
     bucket_probability_rows: list[dict] | None = None,
     tooling_readiness_summary: dict | None = None,
     source_quality_execution_rows: list[dict] | None = None,
+    source_quality_execution_summary: dict | None = None,
+    go_no_go_summary: dict | None = None,
+    hardening_rows: list[dict] | None = None,
+    forecast_calibration_rows: list[dict] | None = None,
+    gap_rows: list[dict] | None = None,
 ) -> dict:
     calibration = tmp_path / "calibration.json"
     gap = tmp_path / "gap.json"
@@ -42,6 +47,7 @@ def build(
     settlement = tmp_path / "settlement.json"
     consensus = tmp_path / "consensus.json"
     source_quality_execution = tmp_path / "source_quality_execution.json"
+    go_no_go = tmp_path / "go_no_go.json"
     write_json(
         calibration,
         {
@@ -50,7 +56,9 @@ def build(
                 "overall_calibration_quality": "needs_penalty_or_review",
             },
             "forecast_calibration_report": {
-                "by_city": [
+                "by_city": forecast_calibration_rows
+                if forecast_calibration_rows is not None
+                else [
                     {
                         "icao": "KAUS",
                         "rows": 4,
@@ -81,7 +89,9 @@ def build(
     write_json(
         gap,
         {
-            "rows": [
+            "rows": gap_rows
+            if gap_rows is not None
+            else [
                 {
                     "priority": "P1",
                     "icao": "OEJN",
@@ -99,7 +109,9 @@ def build(
     write_json(
         hardening,
         {
-            "rows": [
+            "rows": hardening_rows
+            if hardening_rows is not None
+            else [
                 {
                     "segment": "city",
                     "icao": "KAUS",
@@ -178,7 +190,14 @@ def build(
             "rows": [],
         },
     )
-    write_json(source_quality_execution, {"rows": source_quality_execution_rows or []})
+    write_json(
+        source_quality_execution,
+        {
+            "summary": source_quality_execution_summary or {},
+            "rows": source_quality_execution_rows or [],
+        },
+    )
+    write_json(go_no_go, {"summary": go_no_go_summary or {}})
     return board.build_payload(
         calibration_json=calibration,
         gap_repair_json=gap,
@@ -196,5 +215,6 @@ def build(
         settlement_verification_json=settlement,
         consensus_shadow_json=consensus,
         source_quality_execution_json=source_quality_execution,
+        go_no_go_json=go_no_go,
         generated_at_utc="2026-06-08T09:00:00+00:00",
     )

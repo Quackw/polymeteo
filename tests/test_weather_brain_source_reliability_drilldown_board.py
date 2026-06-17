@@ -257,7 +257,7 @@ def test_runtime_repair_next_action_detail_prefers_specific_progress_action_over
         worklist_row={"next_action": "brain_source_block_registration: register weather brain source block in runtime repair worklist"},
     )
 
-    assert action == "weak_runtime_source_repair: wait for fresh in-window context or repair stale observed support before promotion"
+    assert action == "wait for fresh in-window context or repair stale observed support before promotion"
 
 
 def test_runtime_repair_next_action_detail_prefers_specific_worklist_action_over_generic_progress() -> None:
@@ -267,7 +267,7 @@ def test_runtime_repair_next_action_detail_prefers_specific_worklist_action_over
         worklist_row={"next_action": "stale_actual_repair: resolve nowcast vs observed heating path before Telegram readiness"},
     )
 
-    assert action == "stale_actual_repair: resolve nowcast vs observed heating path before Telegram readiness"
+    assert action == "resolve nowcast vs observed heating path before Telegram readiness"
 
 
 def test_source_reliability_summary_exposes_current_evidence_gate_when_backfill_is_done() -> None:
@@ -341,6 +341,83 @@ def test_source_reliability_summary_exposes_current_evidence_gate_when_backfill_
             "suggested_source_repair_step": "refresh observed trace before nowcast promotion",
         }
     ]
+
+
+def test_source_reliability_summary_next_action_tracks_sampling_and_ready_to_clear_runtime_tails() -> None:
+    payload = board.build_source_reliability_summary(
+        out_rows=[
+            {
+                "icao": "LTAC",
+                "source_hard_repair_required": False,
+                "source_alert_scope": "quality_repair_no_current_signal_exposure",
+                "runtime_repair_status": "collecting_clean_samples",
+                "runtime_repair_clearance_verdict": "continue_sampling",
+            },
+            {
+                "icao": "ZHHH",
+                "source_hard_repair_required": False,
+                "source_alert_scope": "quality_repair_no_current_signal_exposure",
+                "runtime_repair_status": "collecting_clean_samples",
+                "runtime_repair_clearance_verdict": "continue_sampling",
+            },
+            {
+                "icao": "ZGSZ",
+                "source_hard_repair_required": False,
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "runtime_repair_status": "repair_ready_to_clear_to_watch",
+                "next_action": "move from repair queue to normal watch/shadow review",
+            },
+            {
+                "icao": "KSFO",
+                "source_hard_repair_required": False,
+                "source_alert_scope": "watch_or_advisory_no_hard_source",
+                "runtime_repair_status": "evidence_ready_for_review",
+            },
+        ],
+        source_split_journal={"samples": []},
+        source_split_journal_json=board.SOURCE_SPLIT_JOURNAL_JSON,
+        source_split_backfill_enabled=False,
+        source_split_backfill_added=0,
+        backtest_snapshot_dir=None,
+        source_split_backfill_max_files=14,
+        source_split_backfill_icaos=None,
+    )
+
+    assert payload["next_action"] == (
+        "collect required clean runtime/source samples for LTAC, ZHHH; "
+        "separately clear ZGSZ, KSFO from repair queue to normal watch/shadow review"
+    )
+
+
+def test_source_reliability_summary_next_action_keeps_active_hard_source_priority() -> None:
+    payload = board.build_source_reliability_summary(
+        out_rows=[
+            {
+                "icao": "KBKF",
+                "source_hard_repair_required": True,
+                "source_alert_scope": "active_lane_source_blocker",
+            },
+            {
+                "icao": "LTAC",
+                "source_hard_repair_required": False,
+                "source_alert_scope": "quality_repair_no_current_signal_exposure",
+                "runtime_repair_status": "collecting_clean_samples",
+                "runtime_repair_clearance_verdict": "continue_sampling",
+            },
+        ],
+        source_split_journal={"samples": []},
+        source_split_journal_json=board.SOURCE_SPLIT_JOURNAL_JSON,
+        source_split_backfill_enabled=False,
+        source_split_backfill_added=0,
+        backtest_snapshot_dir=None,
+        source_split_backfill_max_files=14,
+        source_split_backfill_icaos=None,
+    )
+
+    assert payload["next_action"] == (
+        "repair active hard source blockers first: KBKF; "
+        "keep Telegram and strict-review promotion suppressed until source paths are clean"
+    )
 
 
 def test_source_repair_priority_item_preserves_operator_priority_and_policy() -> None:

@@ -273,6 +273,106 @@ def build_gap_actions(gap_payload: Mapping[str, Any], out: list[dict[str, Any]])
             ),
             safety="model-quality repair list only",
         )
+        if brain_gap_waits_for_truth(row):
+            set_action_text(out[-1], brain_gap_wait_for_truth_action(row))
+            out[-1]["truth_wait"] = True
+        out[-1]["closure_criterion"] = brain_gap_closure_criterion(row)
+        out[-1]["operator_decision_basis"] = brain_gap_operator_decision_basis(row)
+
+
+def brain_gap_waits_for_truth(row: Mapping[str, Any]) -> bool:
+    gaps = {str(item) for item in (row.get("brain_gaps") or []) if str(item)}
+    return "pending_truth" in gaps
+
+
+def brain_gap_wait_for_truth_action(row: Mapping[str, Any]) -> str:
+    repair = str(row.get("primary_repair") or "review_gap_repair")
+    return f"wait for closed truth row, then {repair}"
+
+
+def brain_gap_closure_criterion(row: Mapping[str, Any]) -> str:
+    gaps = [str(item) for item in (row.get("brain_gaps") or []) if str(item)]
+    checks: list[str] = []
+    if "pending_truth" in gaps:
+        checks.append("closed truth row is available before calling the brain repair actionable")
+    if any("source" in gap or "taf" in gap or "nowcast" in gap for gap in gaps):
+        checks.append("source advisory/TAF/nowcast conflict no longer appears in the gap board")
+    if any("truth_miss" in gap or "wrong_bucket" in gap for gap in gaps):
+        checks.append("next closed truth row no longer repeats the wrong-bucket miss")
+    if any("surface" in gap or "runner" in gap for gap in gaps):
+        checks.append("runner gap is wide enough and the probability surface is no longer broad/blurred")
+    if any("weather_variables" in gap or "heating" in gap for gap in gaps):
+        checks.append("weather variables agree with the heating/bucket direction before review")
+        weather_metrics = brain_gap_weather_metric_text(row)
+        if weather_metrics:
+            checks.append(f"current weather metrics: {weather_metrics}")
+    surface_metrics = brain_gap_surface_metric_text(row)
+    if surface_metrics and any("surface" in gap or "runner" in gap for gap in gaps):
+        checks.append(f"current surface metrics: {surface_metrics}")
+    if not checks:
+        checks.append("brain gap no longer appears in weather_brain_gap_repair_board")
+    checks.append("keep as repair evidence only; no TG/live/risk promotion from this closure alone")
+    return "; ".join(dict.fromkeys(checks))
+
+
+def brain_gap_surface_metric_text(row: Mapping[str, Any]) -> str:
+    parts: list[str] = []
+    runner_gap = safe_float(row.get("runner_gap") or row.get("surface_runner_gap"))
+    surface_width = safe_float(row.get("surface_width"))
+    surface = str(row.get("surface_concentration") or "").strip()
+    if runner_gap is not None:
+        parts.append(f"runner_gap={runner_gap:.3f}")
+    if surface_width is not None:
+        parts.append(f"surface_width={int(surface_width) if surface_width.is_integer() else surface_width:g}")
+    if surface:
+        parts.append(f"surface={surface}")
+    if runner_gap is not None or surface_width is not None:
+        parts.append("close when runner_gap >= 0.10 or surface_width <= 3/concentrated")
+    return "; ".join(parts)
+
+
+def brain_gap_weather_metric_text(row: Mapping[str, Any]) -> str:
+    parts: list[str] = []
+    for field in (
+        "weather_trust_verdict",
+        "weather_impact",
+        "weather_impact_score",
+        "cloud_signal",
+        "moisture_signal",
+        "wind_signal",
+        "precip_signal",
+        "weather_source",
+        "source_quality_grade",
+        "observation_trust_score",
+    ):
+        value = row.get(field)
+        if value not in (None, "", [], {}):
+            parts.append(f"{field}={value}")
+    return "; ".join(parts)
+
+
+def brain_gap_operator_decision_basis(row: Mapping[str, Any]) -> str:
+    gaps = ",".join(str(item) for item in (row.get("brain_gaps") or []) if str(item)) or "brain_gap"
+    runner_gap = row.get("runner_gap")
+    surface = row.get("surface_concentration")
+    weather = row.get("weather_trust_verdict")
+    verdict = row.get("brain_verdict")
+    repair = row.get("primary_repair")
+    wait_note = "; truth_wait=closed truth required before active repair" if brain_gap_waits_for_truth(row) else ""
+    metric_parts = []
+    surface_metrics = brain_gap_surface_metric_text(row)
+    weather_metrics = brain_gap_weather_metric_text(row)
+    if surface_metrics:
+        metric_parts.append(surface_metrics)
+    if weather_metrics:
+        metric_parts.append(weather_metrics)
+    metric_note = f"; metrics={' | '.join(metric_parts)}" if metric_parts else ""
+    return (
+        f"brain_gap_repair; brain_verdict={verdict or 'unknown'}; "
+        f"gaps={gaps}; runner_gap={runner_gap}; surface={surface}; weather={weather}; "
+        f"repair={repair or 'review_gap_repair'}{wait_note}{metric_note}; "
+        "read-only quality queue, not a promotion gate"
+    )
 
 
 def apply_source_drilldown_context(actions: list[dict[str, Any]], source_payload: Mapping[str, Any]) -> None:
@@ -573,6 +673,11 @@ def build_source_drilldown_actions(
         if timing_wait:
             out[-1]["source_drilldown_downgrade"] = True
             out[-1]["source_drilldown_timing_wait"] = True
+            out[-1]["operator_decision_basis"] = (
+                f"source_drilldown_timing_wait; city_timing_status={row.get('city_timing_status')}; "
+                f"current_lane_exposure_state={row.get('current_lane_exposure_state')}; "
+                "keep as watch/timing evidence until a fresh local entry window makes source replay actionable"
+            )
         if watch_or_timing:
             out[-1]["source_drilldown_downgrade"] = True
         if strict_core_probability is not None:

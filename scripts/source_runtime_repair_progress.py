@@ -14,7 +14,7 @@ import csv
 import json
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -42,10 +42,26 @@ REQUIRED_SAMPLES_BY_LANE = {
     "closeout_evidence_only": 1,
     "monitor_ok": 1,
 }
+MIN_SAMPLE_INTERVAL_SEC = 15 * 60
 
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def parse_dt(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def read_json(path: Path) -> Mapping[str, Any]:
@@ -154,6 +170,7 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
     flags = flag_set(row)
     conflict_classification = str(row.get("source_conflict_class") or (conflict_map or {}).get(icao) or "")
     root_cause = str(row.get("weather_brain_root_cause") or "")
+    shadow_watch_only = bool(row.get("shadow_watch_only"))
     obs_age = safe_float(row.get("fastest_obs_age_min"))
     source_preference_advisory = fresh_observed_source_preference_advisory(
         root_cause=root_cause,
@@ -179,7 +196,7 @@ def sample_pass(row: Mapping[str, Any], conflict_map: Mapping[str, str] | None =
         if (
             "runtime_not_fresh_enough" not in blockers
             and (
-                (root_cause == "stale_observation" and not source_preference_advisory)
+                (root_cause == "stale_observation" and not source_preference_advisory and not shadow_watch_only)
                 or "obs_signal_stale_over_25m" in issues
                 or "obs_signal_stale_over_45m" in issues
                 or "shadow_source_repair_obs_signal_stale_over_45m" in issues
@@ -229,6 +246,47 @@ def repair_status(lane: str, consecutive_pass: int, sample_ok: bool) -> str:
     return "still_blocked"
 
 
+def should_count_new_sample(
+    *,
+    generated_at_utc: str,
+    previous_row: Mapping[str, Any],
+    lane: str,
+    sample_ok: bool,
+) -> bool:
+    if str(previous_row.get("repair_lane") or "") != lane:
+        return True
+    if previous_row.get("last_sample_ok") is not sample_ok:
+        return True
+    last_counted = parse_dt(previous_row.get("last_counted_at_utc") or previous_row.get("last_seen_at_utc"))
+    current = parse_dt(generated_at_utc)
+    if last_counted is None or current is None:
+        return True
+    return (current - last_counted).total_seconds() >= MIN_SAMPLE_INTERVAL_SEC
+
+
+def next_sample_eligible_at(value: Any) -> str | None:
+    counted_at = parse_dt(value)
+    if counted_at is None:
+        return None
+    return (counted_at + timedelta(seconds=MIN_SAMPLE_INTERVAL_SEC)).replace(microsecond=0).isoformat()
+
+
+def sample_window_state(
+    *,
+    generated_at_utc: str,
+    sample_counted: bool,
+    sample_ok: bool,
+    last_counted_at_utc: str,
+) -> str:
+    if sample_counted:
+        return "counted_current_sample" if sample_ok else "counted_current_blocked_sample"
+    current = parse_dt(generated_at_utc)
+    next_eligible = parse_dt(next_sample_eligible_at(last_counted_at_utc))
+    if current is not None and next_eligible is not None and current < next_eligible:
+        return "waiting_next_sample_window"
+    return "duplicate_or_unchanged_sample"
+
+
 def build_payload(
     *,
     worklist_json: Path = WORKLIST_JSON,
@@ -253,8 +311,20 @@ def build_payload(
         prev_lane = str(prev.get("repair_lane") or "")
         prev_pass = int(prev.get("consecutive_pass") or 0)
         prev_fail = int(prev.get("consecutive_fail") or 0)
-        consecutive_pass = prev_pass + 1 if ok and prev_lane == lane else 1 if ok else 0
-        consecutive_fail = prev_fail + 1 if (not ok and prev_lane == lane) else 1 if not ok else 0
+        count_new_sample = should_count_new_sample(
+            generated_at_utc=generated,
+            previous_row=prev,
+            lane=lane,
+            sample_ok=ok,
+        )
+        if count_new_sample:
+            consecutive_pass = prev_pass + 1 if ok and prev_lane == lane else 1 if ok else 0
+            consecutive_fail = prev_fail + 1 if (not ok and prev_lane == lane) else 1 if not ok else 0
+            last_counted_at = generated
+        else:
+            consecutive_pass = prev_pass
+            consecutive_fail = prev_fail
+            last_counted_at = str(prev.get("last_counted_at_utc") or prev.get("last_seen_at_utc") or generated)
         required = REQUIRED_SAMPLES_BY_LANE.get(lane, 3)
         status = repair_status(lane, consecutive_pass, ok)
         sample_grade = runtime_grade(row)
@@ -272,6 +342,16 @@ def build_payload(
             "repair_lane": lane,
             "priority": row.get("priority"),
             "sample_ok": ok,
+            "sample_counted": count_new_sample,
+            "duplicate_sample_suppressed": not count_new_sample,
+            "last_counted_at_utc": last_counted_at,
+            "next_sample_eligible_at_utc": next_sample_eligible_at(last_counted_at),
+            "sample_window_state": sample_window_state(
+                generated_at_utc=generated,
+                sample_counted=count_new_sample,
+                sample_ok=ok,
+                last_counted_at_utc=last_counted_at,
+            ),
             "sample_blockers": blockers,
             "consecutive_pass": consecutive_pass,
             "consecutive_fail": consecutive_fail,
@@ -295,6 +375,7 @@ def build_payload(
             "consecutive_pass": consecutive_pass,
             "consecutive_fail": consecutive_fail,
             "last_sample_ok": ok,
+            "last_counted_at_utc": last_counted_at,
             "last_seen_at_utc": generated,
         }
     output_rows.sort(key=lambda item: (str(item.get("repair_status")), str(item.get("priority")), str(item.get("icao"))))
@@ -396,6 +477,10 @@ def write_csv(payload: Mapping[str, Any], path: Path) -> None:
         "priority",
         "repair_status",
         "sample_ok",
+        "sample_counted",
+        "duplicate_sample_suppressed",
+        "last_counted_at_utc",
+        "next_sample_eligible_at_utc",
         "consecutive_pass",
         "consecutive_fail",
         "required_clean_samples",

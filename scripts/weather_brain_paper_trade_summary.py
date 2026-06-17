@@ -34,6 +34,11 @@ EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS = {
     "source_context_replay": "source_context_replay_after_window",
     "strategy_above_candidate_quote_missing_current": "strategy_above_candidate_quote_missing_after_window",
 }
+SOURCE_RUNTIME_POST_WINDOW_FOCUS_CLASSES = {
+    "observed_source_split_replay_after_window",
+    "post_peak_closeout_replay_after_window",
+    "nocturnal_daymax_replay_after_window",
+}
 
 
 def _is_source_repair_shadow(row: Mapping[str, Any]) -> bool:
@@ -432,27 +437,40 @@ def _source_shadowed_quality_focus_details(rows: list[Mapping[str, Any]]) -> lis
 
 
 def _explicit_post_window_focus_rows(rows: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    return [
-        row
-        for row in rows
-        if row.get("post_timing_repair_candidate") is True
-        and str(row.get("paper_timing_label") or "").strip() not in LIVE_REPAIR_TIMING_LABELS
-        and not _is_non_actionable_repair_focus_decision(row)
-        and not _is_non_actionable_preflip_not_selected_focus(row)
-        and not _is_historical_repair_snapshot_cleared(row)
-        and str(row.get("post_timing_primary_blocker_class") or "").strip()
-        not in {
+    out: list[Mapping[str, Any]] = []
+    for row in rows:
+        if row.get("post_timing_repair_candidate") is not True:
+            continue
+        if str(row.get("paper_timing_label") or "").strip() in LIVE_REPAIR_TIMING_LABELS:
+            continue
+        explicit_post_window_class = _normalized_explicit_post_window_class(row)
+        preserve_runtime_source_tail_focus = (
+            explicit_post_window_class in SOURCE_RUNTIME_POST_WINDOW_FOCUS_CLASSES
+        )
+        if (
+            _is_non_actionable_repair_focus_decision(row)
+            and not preserve_runtime_source_tail_focus
+        ):
+            continue
+        if _is_non_actionable_preflip_not_selected_focus(row):
+            continue
+        if _is_historical_repair_snapshot_cleared(row):
+            continue
+        if str(row.get("post_timing_primary_blocker_class") or "").strip() in {
             "",
             "pure_timing_wait",
             "timing_after_fact_or_late_context",
             "source_policy_shadow_wait_after_window",
             "review_only_low_core_bridge_after_window",
-        }
-        and not _is_non_actionable_watch_only_post_window_focus(
+        }:
+            continue
+        if _is_non_actionable_watch_only_post_window_focus(
             row,
-            _normalized_explicit_post_window_class(row),
-        )
-    ]
+            explicit_post_window_class,
+        ):
+            continue
+        out.append(row)
+    return out
 
 
 def _explicit_post_window_focus_details(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:

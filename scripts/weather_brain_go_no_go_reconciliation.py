@@ -120,6 +120,11 @@ def strict_effective_flow_detail(
         effective = str(row.get("effective_flow_blocker_class") or "").strip() or "unknown"
         timing_failure_class = str(row.get("timing_allowed_failure_class") or "").strip()
         timing_core_repair_class = str(row.get("timing_allowed_core_repair_class") or "").strip()
+        if (
+            timing_failure_class == "candidate_bucket_mismatch"
+            and timing_core_repair_class == "repair_bucket_alignment_before_core_confirmation"
+        ):
+            return "candidate_bucket_mismatch_current"
         candidates: list[str] = []
         if effective == "bucket_alignment":
             candidates = [
@@ -162,6 +167,8 @@ def strict_effective_flow_detail(
             ]
         for candidate in candidates:
             if candidate and candidate != effective and candidate != "unknown":
+                if candidate == "strategy_above_candidate_quote_missing_current":
+                    return "strategy_above_candidate_quote_missing_current"
                 if candidate == "candidate_bucket_mismatch":
                     return "candidate_bucket_mismatch_current"
                 if (
@@ -297,6 +304,20 @@ def counter_reconciliation_detail(
     strict_review_closed = _safe_int(strict_summary.get("strict_review_backlog_closed_rows"))
     strict_review_pending = _safe_int(strict_summary.get("strict_review_backlog_pending_rows"))
     soft_closed = _safe_int(soft_summary.get("soft_supported_closed_rows"))
+    outside_lane_sources = {
+        "research_supported_closed": research_closed_rows,
+        "strict_review_backlog_closed": strict_review_closed,
+        "soft_supported_closed": soft_closed,
+        "closeout_diagnostic_supported_closed": closeout_supported_closed or 0,
+        "closeout_diagnostic_strict_closed": closeout_strict_closed or 0,
+        "closeout_diagnostic_soft_closed": closeout_soft_closed or 0,
+    }
+    primary_reason = "none"
+    primary_count = 0
+    for reason, count in outside_lane_sources.items():
+        if count > primary_count:
+            primary_reason = reason
+            primary_count = count
 
     if money_closed_rows > 0:
         status = "money_lane_closed_rows_present"
@@ -334,4 +355,7 @@ def counter_reconciliation_detail(
         "closeout_diagnostic_supported_closed_rows": closeout_supported_closed,
         "closeout_diagnostic_strict_closed_rows": closeout_strict_closed,
         "closeout_diagnostic_soft_closed_rows": closeout_soft_closed,
+        "outside_money_lane_closed_sources": outside_lane_sources,
+        "primary_outside_money_lane_reason": primary_reason,
+        "primary_outside_money_lane_count": primary_count,
     }

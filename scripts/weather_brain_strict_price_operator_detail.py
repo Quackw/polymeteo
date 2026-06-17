@@ -88,7 +88,10 @@ def price_default_operator_detail(
             action = "treat strategy-above-runner mismatch as stale/late unless it recurs in current entry window"
             severity = "P3"
         elif context == "strategy_above_candidate_quote_missing_current":
-            action = "restore quote coverage for selected strategy-above-runner bucket before strict review"
+            action = (
+                "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+                "before strict review"
+            )
             severity = "P2"
         elif context == "strategy_above_candidate_quote_missing_late_or_historical":
             action = "keep as stale/late strategy-bucket quote gap; inspect only if it recurs in current entry window"
@@ -118,7 +121,7 @@ def price_default_operator_detail(
             action = "do not repair as entry snapshot; row has no concrete strategy bucket and is diagnostic-only"
             severity = "INFO"
         elif context == "candidate_bucket_mismatch_current":
-            action = "repair current preflip-to-paper strategy bucket linkage"
+            action = "keep review-only until current preflip candidate bucket matches the paper strategy bucket"
             severity = "P2"
         elif context == "candidate_bucket_mismatch_late_or_historical":
             action = "treat as stale/late linkage context; inspect only if it recurs in current entry window"

@@ -19,6 +19,29 @@ STALE_OBSERVATION_ISSUES = {
     "obs_signal_stale_over_45m",
     "shadow_source_repair_obs_signal_stale_over_45m",
 }
+SOURCE_RELIABILITY_WORKLIST_FOLLOWUP_QUEUES = {
+    "observed_source_split_replay",
+    "post_peak_closeout_replay",
+    "nocturnal_daymax_replay",
+    "source_preference_review",
+}
+REPAIR_LANE_PREFIXES = (
+    "integrity_critical_repair:",
+    "stale_actual_repair:",
+    "weak_runtime_source_repair:",
+    "brain_source_block_registration:",
+    "advisory_conflict_validation:",
+    "source_c_evidence_upgrade:",
+    "closeout_evidence_only:",
+    "monitor_ok:",
+)
+REPAIR_LANE_PREFIX_VARIANTS = tuple(
+    dict.fromkeys(
+        prefix
+        for raw_prefix in REPAIR_LANE_PREFIXES
+        for prefix in (raw_prefix, raw_prefix.replace("_", " "))
+    )
+)
 
 
 def read_json(path: Path) -> Mapping[str, Any]:
@@ -259,6 +282,36 @@ def weather_brain_gap_source_block_rows(payload: Mapping[str, Any]) -> dict[str,
     return out
 
 
+def source_reliability_followup_icaos(payload: Mapping[str, Any]) -> set[str]:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    queue = summary.get("source_repair_priority_queue")
+    if not isinstance(queue, list):
+        return set()
+    out: set[str] = set()
+    for row in queue:
+        if not isinstance(row, Mapping):
+            continue
+        icao = str(row.get("icao") or "").upper()
+        repair_queue = str(row.get("repair_queue") or "")
+        if icao and repair_queue in SOURCE_RELIABILITY_WORKLIST_FOLLOWUP_QUEUES:
+            out.add(icao)
+    return out
+
+
+def strip_repair_lane_prefix(text: str) -> str:
+    normalized = str(text or "").strip()
+    changed = True
+    while normalized and changed:
+        changed = False
+        lowered = normalized.lower()
+        for prefix in REPAIR_LANE_PREFIX_VARIANTS:
+            if lowered.startswith(prefix):
+                normalized = normalized[len(prefix):].strip()
+                changed = True
+                break
+    return normalized
+
+
 def fresh_observed_source_preference_advisory(
     *,
     reliability_root_cause: str,
@@ -274,6 +327,41 @@ def fresh_observed_source_preference_advisory(
         and "obs_signal_stale_over_25m" not in issues
         and "obs_signal_stale_over_45m" not in issues
         and "shadow_source_repair_obs_signal_stale_over_45m" not in issues
+    )
+
+
+def fresh_stale_primary_advisory_watch(
+    *,
+    reliability_root_cause: str,
+    conflict_class: str,
+    gate: str,
+    effective_grade: str,
+    obs_age: float | None,
+    issues: set[str],
+    flags: set[str],
+    source_reliability: Mapping[str, Any] | None,
+) -> bool:
+    lane_exposure_state = str((source_reliability or {}).get("current_lane_exposure_state") or "").strip()
+    flow_block_type = str((source_reliability or {}).get("current_flow_block_type") or "").strip()
+    alert_scope = str((source_reliability or {}).get("source_alert_scope") or "").strip()
+    resolution_class = str((source_reliability or {}).get("resolution_class") or "").strip()
+    replay_priority = str((source_reliability or {}).get("source_replay_priority") or "").strip()
+    return (
+        reliability_root_cause == "stale_observation"
+        and conflict_class in ADVISORY_CONFLICT_CLASSES
+        and gate in NON_HARD_GATES
+        and effective_grade == "C"
+        and obs_age is not None
+        and obs_age < 20.0
+        and "stale_metar" in flags
+        and not (issues & STALE_OBSERVATION_ISSUES)
+        and "weak_source_grade_D_live_block" not in issues
+        and "shadow_source_repair_weak_source_grade_D" not in issues
+        and flow_block_type in {"bootstrap_or_watch", "source_context_replay", "timing_or_truth_wait"}
+        and lane_exposure_state in {"strict_blocked_by_timing", "strict_blocked_by_gate_or_policy", "no_current_lane_exposure"}
+        and alert_scope == "watch_or_advisory_no_hard_source"
+        and resolution_class == "source_preference_review_ready"
+        and replay_priority == "watch"
     )
 
 
@@ -341,14 +429,25 @@ def repair_lane(
         obs_age=obs_age,
         issues=issues,
     )
+    stale_primary_advisory_watch = fresh_stale_primary_advisory_watch(
+        reliability_root_cause=reliability_root_cause,
+        conflict_class=conflict_class,
+        gate=gate,
+        effective_grade=source_grade,
+        obs_age=obs_age,
+        issues=issues,
+        flags=flags,
+        source_reliability=source_reliability,
+    )
     if status == "critical" or "city_qc_stale_over_90m" in issues:
         return "integrity_critical_repair"
     if obs_age is not None and obs_age >= 45:
         return "stale_actual_repair"
     if (
-        (reliability_root_cause == "stale_observation" and not source_preference_advisory)
+        (reliability_root_cause == "stale_observation" and not source_preference_advisory and not stale_primary_advisory_watch)
         or (
             not source_preference_advisory
+            and not stale_primary_advisory_watch
             and "stale_metar" in flags
             and (
                 "obs_signal_stale_over_25m" in issues
@@ -487,18 +586,18 @@ def preferred_runtime_repair_step(source_reliability: Mapping[str, Any] | None) 
     if not isinstance(source_reliability, Mapping):
         return None
     runtime_repair_status = str(source_reliability.get("runtime_repair_status") or "").strip()
-    next_action = str(
+    next_action = strip_repair_lane_prefix(str(
         source_reliability.get("runtime_repair_next_action")
         or source_reliability.get("next_action")
         or ""
-    ).strip()
+    ))
     if runtime_repair_status in {
         "collecting_clean_samples",
         "repair_ready_to_clear_to_watch",
         "evidence_ready_for_review",
     } and next_action:
         return next_action.replace("_", " ")
-    recommended = str(source_reliability.get("recommended_action") or "").strip()
+    recommended = strip_repair_lane_prefix(str(source_reliability.get("recommended_action") or ""))
     if recommended:
         return recommended
     if next_action:
@@ -780,6 +879,7 @@ def build_payload(
     p0_rows = by_icao(p0_payload)
     source_resolution = by_icao(source_resolution_payload)
     source_reliability = by_icao(source_reliability_payload)
+    source_reliability_followups = source_reliability_followup_icaos(source_reliability_payload)
     hard_set = hard_icaos(hard_source_payload)
     cleared = cleared_to_watch_icaos(clearance_payload)
     brain_source_blocks = weather_brain_source_block_rows(brain_drilldown_payload)
@@ -795,6 +895,7 @@ def build_payload(
         | set(brain_source_blocks)
         | set(brain_gap_source_blocks)
         | active_source_repair_icaos
+        | source_reliability_followups
     )
     icaos: list[str] = []
     for icao in requested_icaos:
@@ -823,6 +924,7 @@ def build_payload(
                 source_response.get(icao) is not None
                 or source_resolution.get(icao) is not None
                 or (brain_source_blocks.get(icao) or brain_gap_source_blocks.get(icao)) is not None
+                or source_reliability.get(icao) is not None
             )
             else None,
         )
@@ -889,6 +991,7 @@ def build_payload(
                 for row in out_rows
                 if row.get("repair_lane") == "advisory_conflict_validation"
             ),
+            "source_reliability_followup_icaos": sorted(source_reliability_followups),
             "artifact_freshness": artifact_freshness,
             "cleared_to_watch_icaos": sorted(cleared & set(requested_icaos)),
             "brain_source_block_icaos": sorted(set(brain_source_blocks) | set(brain_gap_source_blocks)),

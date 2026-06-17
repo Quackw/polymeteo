@@ -119,6 +119,11 @@ TOP_PROCESS_OBSERVER_MARKERS = (
 )
 
 
+def _command_missing_error(rc: int, error: str) -> bool:
+    normalized = str(error or "").lower()
+    return int(rc) == 127 and ("no such file or directory" in normalized or "not found" in normalized)
+
+
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -227,7 +232,7 @@ def active_cycle_load_is_expected(
 ) -> bool:
     if not bool(cycle_state.get("in_progress")):
         return False
-    if load_per_cpu <= WARN_LOAD_PER_CPU or load_per_cpu > ACTIVE_CYCLE_EXPECTED_LOAD_WARNING_PER_CPU:
+    if load_per_cpu < WARN_LOAD_PER_CPU or load_per_cpu > ACTIVE_CYCLE_EXPECTED_LOAD_WARNING_PER_CPU:
         return False
 
     significant_rows = [
@@ -248,6 +253,18 @@ def active_cycle_load_is_expected(
 
 def service_status(service: str) -> dict[str, Any]:
     active_rc, active, active_err = run_cmd(["systemctl", "is-active", service])
+    if _command_missing_error(active_rc, active_err):
+        return {
+            "service": service,
+            "active": None,
+            "status": "unsupported",
+            "is_active_rc": active_rc,
+            "error": active_err,
+            "n_restarts": 0,
+            "active_enter_timestamp": "",
+            "memory_mib": 0.0,
+            "cpu_usage_nsec": 0,
+        }
     props_rc, props, props_err = run_cmd(
         [
             "systemctl",
@@ -339,6 +356,21 @@ def _parse_cycle_log_dt(text: str) -> datetime | None:
         return None
 
 
+def _parse_iso_dt(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def active_runner_cycle_state(log_path: Path) -> dict[str, Any]:
     if not log_path.exists():
         return {"in_progress": False, "last_start_ts": None, "last_done_ts": None}
@@ -373,6 +405,25 @@ def serialize_cycle_state(cycle_state: Mapping[str, Any]) -> dict[str, Any]:
     return serialized
 
 
+def merge_live_status_cycle_state(
+    cycle_state: Mapping[str, Any],
+    live_status: Mapping[str, Any],
+) -> dict[str, Any]:
+    merged = dict(cycle_state)
+    if bool(merged.get("in_progress")):
+        return merged
+    cycle_status = str(live_status.get("cycle_status") or "").strip().lower()
+    overall_status = str(live_status.get("overall_status") or live_status.get("status") or "").strip().lower()
+    if cycle_status in {"running", "in_progress"} and overall_status in {"ok", "healthy", ""}:
+        merged["in_progress"] = True
+        merged["in_progress_source"] = "live_status"
+        merged["cycle_status"] = live_status.get("cycle_status")
+        merged["cycle_last_success_at"] = live_status.get("cycle_last_success_at")
+        if not isinstance(merged.get("last_start_ts"), datetime):
+            merged["last_start_ts"] = _parse_iso_dt(live_status.get("cycle_last_success_at"))
+    return merged
+
+
 def apply_active_cycle_artifact_grace(
     *,
     files: dict[str, dict[str, Any]],
@@ -405,8 +456,88 @@ def apply_active_cycle_artifact_grace(
         row["active_cycle_age_sec"] = cycle_age_sec
 
 
+def apply_active_cycle_dependency_grace(
+    *,
+    dependency_health: dict[str, Any],
+    files: Mapping[str, Mapping[str, Any]],
+    cycle_state: Mapping[str, Any],
+    now_ts: float,
+) -> None:
+    if not bool(cycle_state.get("in_progress")):
+        return
+    last_start = cycle_state.get("last_start_ts")
+    if not isinstance(last_start, datetime):
+        return
+    cycle_age_sec = max(0, int(now_ts - last_start.timestamp()))
+    if cycle_age_sec > ACTIVE_CYCLE_LATE_ARTIFACT_GRACE_SEC:
+        return
+
+    rows = dependency_health.get("rows")
+    if not isinstance(rows, list):
+        return
+
+    def _effective_mtime(name: str) -> float | None:
+        row = files.get(name)
+        age_sec = safe_float((row or {}).get("age_sec"))
+        if age_sec is not None:
+            return float(now_ts - age_sec)
+        path = WATCH_FILES.get(name)
+        if path is None or not path.exists():
+            return None
+        try:
+            return float(path.stat().st_mtime)
+        except OSError:
+            return None
+
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("status") not in {"warning", "critical"}:
+            continue
+        if row.get("missing_inputs"):
+            continue
+        target_name = str(row.get("target") or "")
+        if not target_name:
+            continue
+        newer_upstreams = [str(item) for item in row.get("newer_upstreams") or [] if item]
+        if not newer_upstreams:
+            continue
+
+        target_mtime = _effective_mtime(target_name)
+        if target_mtime is None or target_mtime >= last_start.timestamp():
+            continue
+
+        if any(
+            upstream_mtime is None or upstream_mtime < last_start.timestamp()
+            for upstream_mtime in (_effective_mtime(name) for name in newer_upstreams)
+        ):
+            continue
+
+        row["status"] = "ok"
+        row["active_cycle_grace_applied"] = True
+        row["active_cycle_age_sec"] = cycle_age_sec
+        row["grace_reason"] = "target_not_refreshed_yet_in_current_cycle"
+
+    dependency_health["status"] = (
+        "critical"
+        if any(isinstance(row, dict) and row.get("status") == "critical" for row in rows)
+        else "warning"
+        if any(isinstance(row, dict) and row.get("status") == "warning" for row in rows)
+        else "ok"
+    )
+
+
 def journal_summary() -> dict[str, Any]:
     rc, out, err = run_cmd(["journalctl", "-p", "warning..alert", "--since", "30 minutes ago", "--no-pager"], timeout=8)
+    if _command_missing_error(rc, err):
+        return {
+            "status": "unsupported",
+            "rc": rc,
+            "error": err,
+            "warning_lines_30m": 0,
+            "by_class": {},
+            "tail": [],
+        }
     lines = [
         line
         for line in out.splitlines()
@@ -418,7 +549,12 @@ def journal_summary() -> dict[str, Any]:
         if "traceback" in lower or "exception" in lower:
             buckets["exception"] += 1
         elif "timeout" in lower or "timed out" in lower:
-            buckets["timeout"] += 1
+            if "unifiedhttp" in lower or "taffetch" in lower or "aviationweather.gov" in lower:
+                buckets["source_fetch_timeout"] += 1
+            else:
+                buckets["timeout"] += 1
+        elif "watchdog warning: station data issues active" in lower:
+            buckets["station_data_stale"] += 1
         elif (
             "maximum authentication attempts" in lower
             or "preauth" in lower
@@ -426,8 +562,19 @@ def journal_summary() -> dict[str, Any]:
             or "connection reset by peer" in lower
         ):
             buckets["ssh_noise"] += 1
-        elif "using degraded feature set udp instead of udp+edns0" in lower:
+        elif (
+            "using degraded feature set udp instead of udp+edns0" in lower
+            or "using degraded feature set tcp instead of udp" in lower
+        ):
             buckets["dns_noise"] += 1
+        elif (
+            "[ltacprovider] [warning] event=ltac_read" in lower
+            and "status=stale" in lower
+            and "error_reason=forecast_date_mismatch:" in lower
+        ):
+            buckets["ltac_stale_day_noise"] += 1
+        elif "systemd[" in lower and "failed with result 'exit-code'" in lower:
+            buckets["service_exit_noise"] += 1
         elif "expecting value" in lower:
             buckets["json_parse"] += 1
         else:
@@ -447,7 +594,9 @@ def journal_actionable_warning_lines(journal: Mapping[str, Any]) -> int:
     total = int(safe_float(journal.get("warning_lines_30m"), 0) or 0)
     ssh_noise = int(safe_float(by_class.get("ssh_noise"), 0) or 0)
     dns_noise = int(safe_float(by_class.get("dns_noise"), 0) or 0)
-    return max(0, total - ssh_noise - dns_noise)
+    ltac_stale_day_noise = int(safe_float(by_class.get("ltac_stale_day_noise"), 0) or 0)
+    service_exit_noise = int(safe_float(by_class.get("service_exit_noise"), 0) or 0)
+    return max(0, total - ssh_noise - dns_noise - ltac_stale_day_noise - service_exit_noise)
 
 
 def artifact_dependency_health(
@@ -543,12 +692,20 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
     files = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_FILES.items()}
     logs = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_LOGS.items()}
     cycle_state = active_runner_cycle_state(WATCH_LOGS["thermal_core_live_micro_runner"])
+    live_payload = read_json(WATCH_FILES["live_status"])
+    cycle_state = merge_live_status_cycle_state(cycle_state, live_payload)
     apply_active_cycle_artifact_grace(files=files, cycle_state=cycle_state, now_ts=now_ts)
     serialized_cycle_state = serialize_cycle_state(cycle_state)
     journal = journal_summary()
     journal_actionable_warnings = journal_actionable_warning_lines(journal)
     boards = board_statuses()
     artifact_dependencies = artifact_dependency_health(files=files, now_ts=now_ts)
+    apply_active_cycle_dependency_grace(
+        dependency_health=artifact_dependencies,
+        files=files,
+        cycle_state=cycle_state,
+        now_ts=now_ts,
+    )
     tooling_summary = boards.get("tooling_readiness") if isinstance(boards.get("tooling_readiness"), Mapping) else {}
     tooling_critical_missing = {
         str(item) for item in tooling_summary.get("critical_missing", [])
@@ -586,13 +743,19 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
         ),
         "swap": classify_threshold(mem.get("swap_used_mib"), warn=WARN_SWAP_USED_MIB, critical=CRITICAL_SWAP_USED_MIB),
         "load": load_status,
-        "services": "critical" if any(not row.get("active") for row in service_rows) else "ok",
+        "services": (
+            "unsupported"
+            if service_rows and all(str(row.get("status") or "") == "unsupported" for row in service_rows)
+            else "critical"
+            if any(row.get("active") is False for row in service_rows)
+            else "ok"
+        ),
         "watched_files": "critical"
         if any(row.get("status") == "critical" for row in files.values())
         else "warning"
         if any(row.get("status") == "warning" for row in files.values())
         else "ok",
-        "journal": "warning" if journal_actionable_warnings else "ok",
+        "journal": "unsupported" if str(journal.get("status") or "") == "unsupported" else "warning" if journal_actionable_warnings else "ok",
         "artifact_dependencies": artifact_dependencies.get("status") or "unknown",
         "herbie_shadow_runtime": herbie_runtime_status,
     }
@@ -631,14 +794,18 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             "load_warning_suppressed_by_active_cycle": load_warning_suppressed,
             "cpu_count": cpu_count,
             "top_cpu_processes": top_process_rows[:5],
-            "services_active": [row["service"] for row in service_rows if row.get("active")],
-            "services_down": [row["service"] for row in service_rows if not row.get("active")],
+            "services_active": [row["service"] for row in service_rows if row.get("active") is True],
+            "services_down": [row["service"] for row in service_rows if row.get("active") is False],
+            "services_unsupported": [
+                row["service"] for row in service_rows if str(row.get("status") or "") == "unsupported"
+            ],
             "stale_or_missing_files": [name for name, row in files.items() if row.get("status") != "ok"],
             "herbie_shadow_runtime_status": herbie_runtime_status,
             "artifact_dependency_warnings": [
                 row for row in artifact_dependencies.get("rows", []) if row.get("status") != "ok"
             ],
             "journal_warning_lines_30m": journal.get("warning_lines_30m"),
+            "journal_warning_classes_30m": journal.get("by_class") if isinstance(journal.get("by_class"), Mapping) else {},
             "journal_actionable_warning_lines_30m": journal_actionable_warnings,
             "next_action": "investigate critical/warning checks" if overall != "ok" else "no VPS health action needed",
         },
@@ -678,6 +845,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Stale/missing files: `{summary.get('stale_or_missing_files')}`",
         f"- Artifact dependency warnings: `{summary.get('artifact_dependency_warnings')}`",
         f"- Journal warning lines 30m: `{summary.get('journal_warning_lines_30m')}`",
+        f"- Journal warning classes 30m: `{summary.get('journal_warning_classes_30m')}`",
+        f"- Journal actionable warning lines 30m: `{summary.get('journal_actionable_warning_lines_30m')}`",
         f"- Next action: **{summary.get('next_action')}**",
         "",
         "## Checks",

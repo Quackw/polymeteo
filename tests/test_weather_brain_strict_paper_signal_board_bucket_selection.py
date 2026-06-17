@@ -193,6 +193,11 @@ def test_strategy_above_candidate_quote_missing_is_current_quote_gap(tmp_path: P
     assert row["price_context_market_status"] == "candidate_not_quoted"
     assert row["preflip_candidate_market_yes_price"] == 0.365
     assert row["preflip_candidate_market_no_price"] == 0.635
+    assert row["price_context_quote_gap_type"] == "strategy_bucket_quote_missing_candidate_bucket_quoted"
+    assert row["price_context_missing_quote_bucket"] == 68
+    assert row["price_context_quoted_candidate_bucket"] == 62
+    assert row["price_context_candidate_quote_available"] is True
+    assert row["price_context_strategy_quote_missing"] is True
     assert row["timing_allowed_failure_class"] == "strategy_above_candidate_quote_missing"
     assert row["timing_allowed_core_repair_class"] == "repair_strategy_bucket_quote_before_core_confirmation"
     assert any(

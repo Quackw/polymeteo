@@ -123,6 +123,9 @@ def build_summary_map(
         "counter_reconciliation": counter_reconciliation,
         "counter_reconciliation_status": counter_reconciliation["status"],
         "counter_reconciliation_interpretation": counter_reconciliation["interpretation"],
+        "counter_reconciliation_primary_reason": counter_reconciliation.get("primary_outside_money_lane_reason"),
+        "counter_reconciliation_primary_count": counter_reconciliation.get("primary_outside_money_lane_count"),
+        "counter_reconciliation_outside_sources": counter_reconciliation.get("outside_money_lane_closed_sources"),
         "money_lane_excluded_supported_rows": len(research_supported),
         "money_lane_excluded_supported_closed_rows": research_closed_count,
         "money_lane_excluded_strategies": sorted(
@@ -247,6 +250,15 @@ def build_summary_map(
         "strict_review_backlog_win_rate": strict_summary.get("strict_review_backlog_win_rate"),
         "strict_review_backlog_icaos": strict_summary.get("strict_review_backlog_icaos")
         if isinstance(strict_summary.get("strict_review_backlog_icaos"), list)
+        else [],
+        "strict_review_backlog_closed_by_class": strict_summary.get("strict_review_backlog_closed_by_class")
+        if isinstance(strict_summary.get("strict_review_backlog_closed_by_class"), Mapping)
+        else {},
+        "strict_review_backlog_class_decisions": strict_summary.get("strict_review_backlog_class_decisions")
+        if isinstance(strict_summary.get("strict_review_backlog_class_decisions"), Mapping)
+        else {},
+        "strict_review_backlog_loss_details": strict_summary.get("strict_review_backlog_loss_details")
+        if isinstance(strict_summary.get("strict_review_backlog_loss_details"), list)
         else [],
         "strict_review_next_unlocks": strict_unlocks,
         "active_p0_by_diagnostic_lane": active_p0_by_lane,

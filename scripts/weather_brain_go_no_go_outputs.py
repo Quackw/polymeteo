@@ -21,6 +21,24 @@ def _summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _format_research_supported_closed_details(
+    details: Sequence[Mapping[str, Any]],
+) -> list[str]:
+    lines: list[str] = []
+    for row in details:
+        icao = str(row.get("icao") or "").strip() or "unknown"
+        strategy = str(row.get("strategy") or "").strip() or "unknown"
+        local_date = str(row.get("local_date") or "").strip() or "unknown"
+        side = str(row.get("side") or "").strip() or "unknown"
+        outcome = str(row.get("paper_outcome") or "").strip() or "unknown"
+        pnl = row.get("paper_pnl_usd")
+        lines.append(
+            f"- `{icao}` `{strategy}` `{local_date}` side=`{side}` outcome=`{outcome}` pnl=`{pnl}` "
+            f"scope=`{row.get('scope_reason')}`"
+        )
+    return lines
+
+
 def _watchlist_lines(watchlist: Sequence[Mapping[str, Any]]) -> list[str]:
     lines: list[str] = ["## Current Money-Lane Watchlist", ""]
     for row in watchlist:
@@ -112,6 +130,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         for row in (s.get("strict_active_effective_flow_details") or [])
         if isinstance(row, Mapping)
     ]
+    research_supported_closed_details = [
+        row
+        for row in (s.get("research_supported_closed_details") or [])
+        if isinstance(row, Mapping)
+    ]
     lines = [
         "# Weather Brain Go / No-Go Control Board",
         "",
@@ -125,11 +148,18 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Money lane strategies: `{s.get('money_lane_strategies')}`",
         f"- Supported counter scope: `{s.get('supported_counter_scope')}`",
         f"- Counter reconciliation: **{s.get('counter_reconciliation_status')}** — {s.get('counter_reconciliation_interpretation')}",
+        f"- Counter reconciliation primary outside source: **{s.get('counter_reconciliation_primary_reason')}** "
+        f"`{s.get('counter_reconciliation_primary_count')}`",
+        f"- Counter reconciliation outside sources: `{s.get('counter_reconciliation_outside_sources')}`",
+        f"- Counter reconciliation next action: **{s.get('counter_reconciliation', {}).get('next_action') if isinstance(s.get('counter_reconciliation'), Mapping) else None}**",
         f"- Strict lane empty reason: **{s.get('strict_lane_empty_reason')}**",
         f"- Strict candidates: **{s.get('strict_paper_signal_candidates')}** `{s.get('strict_candidate_icaos')}`",
         f"- Strict effective flow: **{s.get('strict_effective_flow_status')}** `{s.get('strict_effective_flow_blocker_classes')}`",
         f"- Strict active effective blockers: `{s.get('strict_active_effective_flow_icaos')}` `{s.get('strict_active_effective_flow_blocker_classes')}`",
         f"- Strict active repair classes: `{s.get('strict_active_effective_flow_repair_classes')}`",
+        f"- Strict-review backlog closed by class: `{s.get('strict_review_backlog_closed_by_class')}`",
+        f"- Strict-review backlog class decisions: `{s.get('strict_review_backlog_class_decisions')}`",
+        f"- Strict-review backlog loss details: `{s.get('strict_review_backlog_loss_details')}`",
         f"- Current money-lane watch ICAOs: `{s.get('current_money_lane_watch_icaos')}`",
         f"- Current money-lane watch focus: `{s.get('current_money_lane_watch_focus')}`",
         f"- Current money-lane current-detail counts: `{s.get('current_money_lane_watch_current_detail_counts')}`",
@@ -165,6 +195,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Money-lane supported PnL: **{s.get('supported_pnl_usd')}**",
         f"- Money-lane supported win rate: **{s.get('supported_win_rate')}**",
         f"- Research supported rows: **{s.get('research_supported_rows')}**",
+        f"- Money-lane excluded supported closed rows: **{s.get('money_lane_excluded_supported_closed_rows')}**",
+        f"- Money-lane excluded strategies: `{s.get('money_lane_excluded_strategies')}`",
         f"- Research supported closed strategy counts: `{s.get('research_supported_closed_strategy_counts')}`",
         f"- Research supported closed details: `{s.get('research_supported_closed_details')}`",
         f"- Active P0/P1: `{s.get('active_p0_icaos')}` / `{s.get('active_p1_icaos')}`",
@@ -176,6 +208,18 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "| Check | Current | Threshold | Status | Note |",
         "|---|---|---|---|---|",
     ]
+    if research_supported_closed_details and s.get("supported_closed_rows") in (0, 0.0):
+        lines.extend(
+            [
+                "",
+                "## Closeout Outside Money Lane",
+                "",
+                "Closeout evidence exists, but these rows are excluded from the accepted money-lane counter.",
+                "",
+            ]
+        )
+        lines.extend(_format_research_supported_closed_details(research_supported_closed_details))
+        lines.append("")
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue

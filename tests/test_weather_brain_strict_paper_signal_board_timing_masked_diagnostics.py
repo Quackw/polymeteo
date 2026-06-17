@@ -625,6 +625,18 @@ def test_timing_masked_frontier_respects_source_and_price_precedence_before_gene
         and item["affected_icaos"] == ["KHOU"]
         for item in summary["strict_flow_repair_worklist"]
     )
+    assert summary["timing_masked_repair_class_counts"][
+        "timing_masked_watch:strategy_above_candidate_quote_missing_after_window"
+    ] == 1
+    assert summary["timing_masked_repair_icaos_by_class"][
+        "timing_masked_watch:strategy_above_candidate_quote_missing_after_window"
+    ] == ["KAUS"]
+    assert any(
+        item["repair_class"] == "timing_masked_watch:strategy_above_candidate_quote_missing_after_window"
+        and item["affected_icaos"] == ["KAUS"]
+        and item["gap"] == "strategy_above_candidate_quote_missing_after_window"
+        for item in summary["timing_masked_repair_details"]
+    )
 
 
 def test_timing_masked_source_runtime_wait_stays_source_led_before_model_quality_gap(tmp_path: Path) -> None:

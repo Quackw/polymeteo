@@ -37,6 +37,57 @@ def test_quality_repair_board_prioritizes_source_calibration_and_probability(tmp
     assert "minimum_evidence=TAF and observed heating path agree on active bucket" in source_action["evidence"]
 
 
+def test_quality_repair_board_caps_shadow_hardening_operator_queue_noise(tmp_path: Path) -> None:
+    hardening_rows = [
+        {
+            "segment": "city_bucket",
+            "icao": f"K{i:03d}",
+            "segment_value": f"K{i:03d}",
+            "cap_recommendation": "strong_shadow_confidence_cap",
+            "shadow_confidence_cap": 45,
+            "rows": 5,
+            "bias": -4.5,
+            "mae": 4.5,
+            "usable_hit_rate": 0.2,
+        }
+        for i in range(30)
+    ]
+    payload = build(tmp_path, hardening_rows=hardening_rows)
+
+    raw_hardening_rows = [row for row in payload["rows"] if row["domain"] == "calibration_hardening"]
+    queue_hardening_rows = [row for row in payload["operator_queue"] if row["domain"] == "calibration_hardening"]
+
+    assert len(raw_hardening_rows) == 30
+    assert len(queue_hardening_rows) == 24
+    assert payload["summary"]["shadow_cap_rows"] == 30
+    assert payload["summary"]["operator_queue_suppressed_by_domain"] == {"calibration_hardening": 6}
+    assert payload["summary"]["operator_queue_suppressed_rows"] == 6
+
+
+def test_quality_repair_board_caps_forecast_calibration_operator_queue_noise(tmp_path: Path) -> None:
+    forecast_calibration_rows = [
+        {
+            "icao": f"F{i:03d}",
+            "rows": 5,
+            "quality": "needs_penalty_or_review",
+            "bias": -4.5,
+            "mae": 4.5,
+            "usable_hit_rate": 0.2,
+        }
+        for i in range(30)
+    ]
+    payload = build(tmp_path, forecast_calibration_rows=forecast_calibration_rows)
+
+    raw_forecast_rows = [row for row in payload["rows"] if row["domain"] == "forecast_calibration"]
+    queue_forecast_rows = [row for row in payload["operator_queue"] if row["domain"] == "forecast_calibration"]
+
+    assert len(raw_forecast_rows) == 30
+    assert len(queue_forecast_rows) == 24
+    assert payload["summary"]["forecast_scored_rows"] == 66
+    assert payload["summary"]["operator_queue_suppressed_by_domain"] == {"forecast_calibration": 6}
+    assert payload["summary"]["operator_queue_suppressed_rows"] == 6
+
+
 def test_quality_repair_board_exposes_summary_next_action_alias(tmp_path: Path) -> None:
     payload = build(tmp_path)
 
@@ -292,6 +343,13 @@ def test_quality_repair_board_promotes_soft_support_current_live_focus(tmp_path:
     assert "bucket_core_confidence=core_confidence_low" in uuww_action["evidence"]
     assert "tooling_verdict=blocked" in uuww_action["evidence"]
     assert uuww_action["recommended_action"].startswith("refresh current-day Herbie/model probability surface")
+    assert uuww_action["operator_decision_basis"] == (
+        "current_probability_context; market_verdict=core_probability_too_low; "
+        "weather_trust=fragile_heating_path_weather_risk; surface_status=stale_local_date_available; "
+        "core_confidence=core_confidence_low; "
+        "core_errors=stale_herbie_probability_surface,fallback_probability_surface,low_core_confidence; "
+        "keep TG/live strict until core-vs-market and weather trust confirm promotion"
+    )
     assert "probability surface context annotation only" in uuww_action["safety"]
     assert payload["summary"]["current_live_repair_focus_actions"] == 1
     assert payload["summary"]["current_live_repair_focus_icaos"] == ["UUWW"]

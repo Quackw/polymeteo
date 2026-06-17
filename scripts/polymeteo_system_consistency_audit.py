@@ -102,6 +102,21 @@ def parse_float(value: Any) -> float | None:
         return None
 
 
+def parse_datetime(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def normalize_icao(value: Any) -> str:
     code = str(value or "").strip().upper()
     return ICAO_ALIASES.get(code, code)
@@ -135,8 +150,25 @@ def audit_health(findings: list[Finding]) -> list[str]:
     status = health.get("status")
     cycle_status = health.get("cycle_status")
     cycle_age = parse_float(health.get("cycle_age_seconds"))
-    if status == "ok" and cycle_status in {"success", "running"} and cycle_age is not None and cycle_age <= 180:
+    last_success = parse_datetime(health.get("last_successful_cycle_at"))
+    last_success_age = (utc_now() - last_success).total_seconds() if last_success is not None else None
+    if status == "ok" and cycle_status == "success" and cycle_age is not None and cycle_age <= 180:
         add(findings, "info", "runtime", "ok", f"status={status}, cycle={cycle_status}, age={cycle_age:.0f}s, stations={len(stations)}", "keep monitoring")
+    elif (
+        status == "ok"
+        and cycle_status == "running"
+        and last_success_age is not None
+        and last_success_age <= 900
+    ):
+        age_detail = f"age={cycle_age:.0f}s" if cycle_age is not None else "age=unknown"
+        add(
+            findings,
+            "info",
+            "runtime",
+            "active_cycle",
+            f"status={status}, cycle={cycle_status}, {age_detail}, last_success_age={last_success_age:.0f}s, stations={len(stations)}",
+            "keep monitoring active cycle",
+        )
     else:
         add(findings, "critical", "runtime", "degraded", f"status={status}, cycle={cycle_status}, age={cycle_age}", "run ./check_health.sh and inspect logs/bot_manual.log")
 
@@ -302,10 +334,32 @@ def overall_status(findings: list[Finding]) -> str:
 def write_reports(findings: list[Finding]) -> dict[str, Any]:
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     generated = utc_now().isoformat()
+    counts = severity_counts(findings)
+    status = overall_status(findings)
+    critical = [finding for finding in findings if finding.severity == "critical"]
+    warnings = [finding for finding in findings if finding.severity == "warning"]
+    next_action = (
+        critical[0].next_action
+        if critical
+        else warnings[0].next_action
+        if warnings
+        else "no system consistency action needed"
+    )
+    summary = {
+        "overall_status": status,
+        "severity_counts": counts,
+        "critical_findings": len(critical),
+        "warning_findings": len(warnings),
+        "info_findings": int(counts.get("info") or 0),
+        "critical_areas": sorted({finding.area for finding in critical}),
+        "warning_areas": sorted({finding.area for finding in warnings}),
+        "next_action": next_action,
+    }
     payload = {
         "generated_at_utc": generated,
-        "status": overall_status(findings),
-        "severity_counts": severity_counts(findings),
+        "status": status,
+        "severity_counts": counts,
+        "summary": summary,
         "findings": [finding.__dict__ for finding in findings],
     }
     OUT_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")

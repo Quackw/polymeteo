@@ -29,6 +29,28 @@ def _counter_present(rows: Sequence[Mapping[str, Any]], field: str) -> dict[str,
     return dict(Counter(str(row.get(field)) for row in rows if row.get(field)))
 
 
+def _ordered_unique_icaos(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for row in rows:
+        icao = str(row.get("icao") or "").strip().upper()
+        if not icao or icao in seen:
+            continue
+        seen.add(icao)
+        ordered.append(icao)
+    return ordered
+
+
+def _format_icao_list(rows: Sequence[Mapping[str, Any]], *, limit: int = 5) -> str:
+    ordered = _ordered_unique_icaos(rows)
+    if not ordered:
+        return ""
+    if len(ordered) <= limit:
+        return ", ".join(ordered)
+    shown = ", ".join(ordered[:limit])
+    return f"{shown} (+{len(ordered) - limit} more)"
+
+
 def _observed_source_detail(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "icao": row.get("icao"),
@@ -174,6 +196,54 @@ def _current_evidence_gate_detail(row: Mapping[str, Any]) -> dict[str, Any]:
         "observed_source_durable_decision": row.get("observed_source_durable_decision"),
         "suggested_source_repair_step": row.get("suggested_source_repair_step"),
     }
+
+
+def _summary_next_action(
+    *,
+    active_hard_source_repairs: Sequence[Mapping[str, Any]],
+    runtime_repair_sampling_rows: Sequence[Mapping[str, Any]],
+    runtime_repair_ready_to_clear_rows: Sequence[Mapping[str, Any]],
+    nowcast_replay_rows: Sequence[Mapping[str, Any]],
+    source_watch_or_timing_rows: Sequence[Mapping[str, Any]],
+) -> str:
+    if active_hard_source_repairs:
+        focus = _format_icao_list(active_hard_source_repairs)
+        return (
+            f"repair active hard source blockers first: {focus}; "
+            "keep Telegram and strict-review promotion suppressed until source paths are clean"
+        )
+    if runtime_repair_sampling_rows:
+        sampling = _format_icao_list(runtime_repair_sampling_rows)
+        ready = _format_icao_list(runtime_repair_ready_to_clear_rows)
+        if ready:
+            return (
+                f"collect required clean runtime/source samples for {sampling}; "
+                f"separately clear {ready} from repair queue to normal watch/shadow review"
+            )
+        return f"collect required clean runtime/source samples for {sampling} before normal watch/shadow clearance"
+    if runtime_repair_ready_to_clear_rows:
+        ready = _format_icao_list(runtime_repair_ready_to_clear_rows)
+        return (
+            f"clear {ready} from runtime repair queue to normal watch/shadow review; "
+            "no active hard source blocker is currently leading"
+        )
+    if nowcast_replay_rows:
+        focus_row = nowcast_replay_rows[0]
+        focus_icao = str(focus_row.get("icao") or "").strip().upper() or "watch-only replay rows"
+        replay_action = str(
+            focus_row.get("replay_operator_action")
+            or focus_row.get("replay_current_next_action")
+            or focus_row.get("next_action")
+            or "keep replay in watch/shadow mode until fresh truth and timing arrive"
+        ).strip()
+        return f"keep {focus_icao} in watch/shadow replay only: {replay_action}"
+    if source_watch_or_timing_rows:
+        focus = _format_icao_list(source_watch_or_timing_rows)
+        return (
+            f"no active source repair fire; keep {focus} in normal watch/shadow review "
+            "until fresh in-window evidence arrives"
+        )
+    return "no active source repair blocker is currently leading; continue normal watch/shadow monitoring"
 
 
 def build_source_reliability_summary(
@@ -569,5 +639,11 @@ def build_source_reliability_summary(
         ],
         "high_tg_risk_icaos": [row.get("icao") for row in out_rows if row.get("telegram_candidate_risk") == "high"],
         "immediate_next_actions": immediate_next_actions,
-        "next_action": "repair blocked/noisy source root causes before Telegram or strict-review promotion",
+        "next_action": _summary_next_action(
+            active_hard_source_repairs=active_hard_source_repairs,
+            runtime_repair_sampling_rows=runtime_repair_sampling_rows,
+            runtime_repair_ready_to_clear_rows=runtime_repair_ready_to_clear_rows,
+            nowcast_replay_rows=nowcast_replay_rows,
+            source_watch_or_timing_rows=source_watch_or_timing_rows,
+        ),
     }

@@ -395,11 +395,60 @@ def watch_focus_detail(
                 source_first_strategy_without_bucket_next_action=source_first_strategy_without_bucket_next_action,
             ),
         }
-    if timing_label in {"late_hold", "too_late_entry"} or city_timing_status in {
-        "post_close_block",
-        "late_watch_only",
-        "late_local_time_for_tg_watch",
-    } or "market_already_moved" in blockers:
+    if (
+        source_runtime_flow_block_type == "closeout_replay"
+        and source_runtime_resolution_class == "post_peak_closeout_replay_required"
+        and (
+            timing_label in {"late_hold", "too_late_entry"}
+            or city_timing_status in {
+                "post_close_block",
+                "late_watch_only",
+                "late_local_time_for_tg_watch",
+            }
+            or "market_already_moved" in blockers
+        )
+    ):
+        return {
+            "control_primary_blocker_class": "timing_after_fact_or_late_context",
+            "control_primary_next_action": "wait for a fresh in-window row; keep this row as after-fact or late-context learning only",
+            "control_secondary_blockers": blockers,
+            **post_timing_detail(
+                row=row,
+                blockers=blockers,
+                timing_label=timing_label,
+                city_timing_status=city_timing_status,
+                weather_brain_gate=weather_brain_gate,
+                source_runtime_flow_block_type=source_runtime_flow_block_type,
+                source_runtime_resolution_class=source_runtime_resolution_class,
+                source_runtime_recommended_action=source_runtime_recommended_action,
+                source_runtime_clear_to_watch=source_runtime_clear_to_watch,
+                source_alert_scope=source_alert_scope,
+                source_replay_priority=source_replay_priority,
+                active_lane_exposure=active_lane_exposure,
+                current_lane_exposure_state=current_lane_exposure_state,
+                source_shadow_only=source_shadow_only,
+                price_context_diagnostic_class=price_context_diagnostic_class,
+                price_context_repair_class=price_context_repair_class,
+                timing_next_repair=timing_next_repair,
+                strategy_decision=strategy_decision,
+                telegram_primary_next_action=telegram_primary_next_action,
+                telegram_model_quality_only=telegram_model_quality_only,
+                telegram_model_quality_only_upstream=telegram_model_quality_only_upstream,
+                watch_only_fragile_missing_bucket_context=watch_only_fragile_missing_bucket_context,
+                advisory_source_preference_shadow_only=advisory_source_preference_shadow_only,
+                source_first_strategy_without_bucket=source_first_strategy_without_bucket,
+                source_first_strategy_without_bucket_next_action=source_first_strategy_without_bucket_next_action,
+            ),
+        }
+    if (
+        timing_label in {"late_hold", "too_late_entry"}
+        or city_timing_status in {
+            "post_close_block",
+            "late_watch_only",
+            "late_local_time_for_tg_watch",
+        }
+        or "market_already_moved" in blockers
+    ):
         return {
             "control_primary_blocker_class": "timing_after_fact_or_late_context",
             "control_primary_next_action": "wait for a fresh in-window row; keep this row as after-fact or late-context learning only",
@@ -547,11 +596,11 @@ def watch_focus_detail(
         return {
             "control_primary_blocker_class": "candidate_bucket_mismatch_current",
             "control_primary_next_action": timing_next_repair
-            or "align paper strategy bucket with the current candidate bucket before strict review",
+            or "keep review-only until paper strategy bucket matches the current candidate bucket before strict review",
             "control_secondary_blockers": blockers,
             "post_timing_primary_blocker_class": "candidate_bucket_mismatch_current",
             "post_timing_primary_next_action": timing_next_repair
-            or "align paper strategy bucket with the current candidate bucket before strict review",
+            or "keep review-only until paper strategy bucket matches the current candidate bucket before strict review",
             "post_timing_secondary_blockers": blockers,
         }
     if (
@@ -584,10 +633,16 @@ def watch_focus_detail(
     }:
         return {
             "control_primary_blocker_class": "strategy_above_candidate_quote_missing_current",
-            "control_primary_next_action": "restore quote coverage for selected strategy-above-runner bucket before strict review",
+            "control_primary_next_action": (
+                "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+                "before strict review"
+            ),
             "control_secondary_blockers": blockers,
             "post_timing_primary_blocker_class": "strategy_above_candidate_quote_missing_current",
-            "post_timing_primary_next_action": "restore quote coverage for selected strategy-above-runner bucket before strict review",
+            "post_timing_primary_next_action": (
+                "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+                "before strict review"
+            ),
             "post_timing_secondary_blockers": blockers,
         }
     if effective_flow_blocker_class == "non_actionable_preflip_not_selected":

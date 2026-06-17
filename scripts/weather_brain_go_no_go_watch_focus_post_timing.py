@@ -3,6 +3,48 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 
 
+def _specific_source_replay_after_window_detail(
+    *,
+    source_runtime_flow_block_type: str | None,
+    source_runtime_resolution_class: str | None,
+    source_runtime_recommended_action: str | None,
+    secondary: Sequence[str],
+) -> dict[str, Any] | None:
+    flow_block_type = (source_runtime_flow_block_type or "").strip()
+    resolution_class = (source_runtime_resolution_class or "").strip()
+    if (
+        flow_block_type == "source_context_replay"
+        and resolution_class == "observed_source_split_replay_required"
+    ):
+        return {
+            "post_timing_primary_blocker_class": "observed_source_split_replay_after_window",
+            "post_timing_primary_next_action": source_runtime_recommended_action
+            or "replay observed-source split against bucket truth after the window opens",
+            "post_timing_secondary_blockers": secondary,
+        }
+    if (
+        flow_block_type == "closeout_replay"
+        and resolution_class == "post_peak_closeout_replay_required"
+    ):
+        return {
+            "post_timing_primary_blocker_class": "post_peak_closeout_replay_after_window",
+            "post_timing_primary_next_action": source_runtime_recommended_action
+            or "replay post-peak forecast against official observed bucket after the window opens",
+            "post_timing_secondary_blockers": secondary,
+        }
+    if (
+        flow_block_type == "regime_replay_with_timing_context"
+        and resolution_class == "nocturnal_daymax_replay_required"
+    ):
+        return {
+            "post_timing_primary_blocker_class": "nocturnal_daymax_replay_after_window",
+            "post_timing_primary_next_action": source_runtime_recommended_action
+            or "replay daytime heating versus overnight daymax context after the window opens",
+            "post_timing_secondary_blockers": secondary,
+        }
+    return None
+
+
 def strategy_not_selected_deferred_repair(
     secondary: Sequence[str],
     *,
@@ -86,6 +128,12 @@ def post_timing_detail(
     ]
     price_relevance_class = str(row.get("price_relevance_class") or "").strip()
     price_required_for_strict_watch = bool(row.get("price_required_for_strict_watch"))
+    specific_source_replay_after_window = _specific_source_replay_after_window_detail(
+        source_runtime_flow_block_type=source_runtime_flow_block_type,
+        source_runtime_resolution_class=source_runtime_resolution_class,
+        source_runtime_recommended_action=source_runtime_recommended_action,
+        secondary=secondary,
+    )
     if (
         source_runtime_flow_block_type == "bootstrap_or_watch"
         and source_alert_scope == "watch_or_advisory_no_hard_source"
@@ -151,10 +199,7 @@ def post_timing_detail(
         and not source_runtime_clear_to_watch
         and current_lane_exposure_state
         in {"no_current_lane_exposure", "strict_blocked_by_timing", "strict_blocked_by_gate_or_policy"}
-        and (
-            timing_label in {"watch_only", "too_early_preheat"}
-            or city_timing_status in {"preheat_wait", "preheat_watch_only"}
-        )
+        and timing_label == "too_early_preheat"
     ):
         return {
             "post_timing_primary_blocker_class": "source_policy_shadow_wait_after_window",
@@ -247,6 +292,8 @@ def post_timing_detail(
             or "operator-review the observed source preference after the entry window opens; keep TG/live suppressed",
             "post_timing_secondary_blockers": secondary,
         }
+    if specific_source_replay_after_window is not None:
+        return specific_source_replay_after_window
     if "source_context_replay" in secondary:
         return {
             "post_timing_primary_blocker_class": "source_context_replay_after_window",
@@ -321,9 +368,18 @@ def post_timing_detail(
         "strategy_above_candidate_quote_missing_current",
         "strategy_above_candidate_quote_missing_late_or_historical",
     }:
+        quote_missing_class = (
+            "strategy_above_candidate_quote_missing_after_window"
+            if price_context_repair_class == "strategy_above_candidate_quote_missing_late_or_historical"
+            else "strategy_above_candidate_quote_missing_current"
+        )
         return {
-            "post_timing_primary_blocker_class": "strategy_above_candidate_quote_missing_current",
-            "post_timing_primary_next_action": "restore quote coverage for selected strategy-above-runner bucket before strict review",
+            "post_timing_primary_blocker_class": quote_missing_class,
+            "post_timing_primary_next_action": (
+                "wait for a fresh entry window, then restore quote coverage for the selected strategy bucket above the quoted runner candidate before strict review"
+                if quote_missing_class.endswith("_after_window")
+                else "restore quote coverage for the selected strategy bucket above the quoted runner candidate before strict review"
+            ),
             "post_timing_secondary_blockers": secondary,
         }
     if price_context_diagnostic_class == "candidate_bucket_mismatch" or price_context_repair_class in {
@@ -334,7 +390,7 @@ def post_timing_detail(
             "post_timing_primary_blocker_class": price_context_repair_class
             or "candidate_bucket_mismatch_current",
             "post_timing_primary_next_action": timing_next_repair
-            or "align paper strategy bucket with the selected candidate bucket before treating the row as promotion-ready",
+            or "keep review-only until paper strategy bucket matches the selected candidate bucket before treating the row as promotion-ready",
             "post_timing_secondary_blockers": secondary,
         }
     if price_context_repair_class == "strategy_not_selected_by_preflip_alignment" or (

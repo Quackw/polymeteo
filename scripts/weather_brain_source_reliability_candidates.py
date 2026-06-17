@@ -11,12 +11,44 @@ from typing import Any, Mapping
 
 GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS = {
     "repair source/runtime before clearing",
-    "stale_actual_repair: refresh METAR/WU actual fact stream",
+    "refresh METAR/WU actual fact stream",
 }
 
 GENERIC_RUNTIME_PROGRESS_NEXT_ACTIONS = {
-    "stale_actual_repair: refresh METAR/WU actual fact stream",
+    "refresh METAR/WU actual fact stream",
 }
+
+REPAIR_LANE_PREFIXES = (
+    "integrity_critical_repair:",
+    "stale_actual_repair:",
+    "weak_runtime_source_repair:",
+    "brain_source_block_registration:",
+    "advisory_conflict_validation:",
+    "source_c_evidence_upgrade:",
+    "closeout_evidence_only:",
+    "monitor_ok:",
+)
+REPAIR_LANE_PREFIX_VARIANTS = tuple(
+    dict.fromkeys(
+        prefix
+        for raw_prefix in REPAIR_LANE_PREFIXES
+        for prefix in (raw_prefix, raw_prefix.replace("_", " "))
+    )
+)
+
+
+def _strip_repair_lane_prefix(text: str) -> str:
+    normalized = str(text or "").strip()
+    changed = True
+    while normalized and changed:
+        changed = False
+        lowered = normalized.lower()
+        for prefix in REPAIR_LANE_PREFIX_VARIANTS:
+            if lowered.startswith(prefix):
+                normalized = normalized[len(prefix):].strip()
+                changed = True
+                break
+    return normalized
 
 
 def _candidate_with_current_response(
@@ -66,9 +98,9 @@ def runtime_repair_next_action_detail(
     progress_row: Mapping[str, Any],
     worklist_row: Mapping[str, Any],
 ) -> str:
-    clearance_action = str(clearance_row.get("next_action") or "").strip()
-    progress_action = str(progress_row.get("next_action") or "").strip()
-    worklist_action = str(worklist_row.get("next_action") or "").strip()
+    clearance_action = _strip_repair_lane_prefix(str(clearance_row.get("next_action") or ""))
+    progress_action = _strip_repair_lane_prefix(str(progress_row.get("next_action") or ""))
+    worklist_action = _strip_repair_lane_prefix(str(worklist_row.get("next_action") or ""))
     if clearance_action and clearance_action not in GENERIC_RUNTIME_CLEARANCE_NEXT_ACTIONS:
         return clearance_action
     if (

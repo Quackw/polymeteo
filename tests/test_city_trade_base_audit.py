@@ -141,9 +141,12 @@ class CityTradeBaseAuditTests(TestCase):
             for name in [
                 "KBKF_hourly_archive.csv",
                 "KBKF_daily_max_series.csv",
-                "KBKF_forecast_error_memory.csv",
             ]:
                 (analysis / name).write_text("date,value\n2026-06-01,1\n", encoding="utf-8")
+            (analysis / "KBKF_forecast_error_memory.csv").write_text(
+                "local_date,forecast_error_c\n2026-06-01,0.4\n2026-06-02,\n",
+                encoding="utf-8",
+            )
             with audit_csv.open("w", encoding="utf-8", newline="") as handle:
                 writer = csv.DictWriter(handle, fieldnames=audit.CSV_FIELDS)
                 writer.writeheader()
@@ -188,6 +191,20 @@ class CityTradeBaseAuditTests(TestCase):
             self.assertEqual(row["runtime_snapshot_days"], 3)
             self.assertEqual(row["base_status"], "SHADOW_BASE_NEEDS_CLOSEOUT_PROOF")
             self.assertNotIn("missing_hourly_archive", row["issues"])
+
+    def test_forecast_error_rows_count_only_usable_error_values(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = audit.Path(tmpdir) / "memory.csv"
+            path.write_text(
+                "local_date,forecast_error_c,forecast_error,error\n"
+                "2026-06-01,0.4,,\n"
+                "2026-06-02,,,\n"
+                "2026-06-03,,0.1,\n"
+                "2026-06-04,,,0.0\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(audit.count_forecast_error_rows(path), 3)
 
     def test_nyc_wu_web_aligned_shadow_still_requires_forward_collection(self):
         row = classify_station(

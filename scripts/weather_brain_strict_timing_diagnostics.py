@@ -217,17 +217,20 @@ def timing_allowed_failure_detail(
         failure_class = "strategy_above_candidate_quote_missing"
         if quote_gap_with_core_confirmation_gap:
             next_repair = (
-                "restore quote coverage for selected strategy-above-runner bucket, "
+                "restore quote coverage for the selected strategy bucket above the quoted runner candidate, "
                 "then improve core/market confirmation before strict review"
             )
         else:
-            next_repair = "restore quote coverage for selected strategy-above-runner bucket before strict review"
+            next_repair = (
+                "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+                "before strict review"
+            )
     elif price_repair == "strategy_not_selected_by_preflip_alignment":
         failure_class = "strategy_not_selected_by_preflip_alignment"
         next_repair = "do not repair this paper row first; preflip selected a different strategy bucket"
     elif "candidate_bucket_mismatch" in unique_factors or diagnostic_class == "bucket_alignment":
         failure_class = "candidate_bucket_mismatch"
-        next_repair = "align paper strategy bucket with current preflip candidate bucket before strict review"
+        next_repair = "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review"
     elif after_fact_market_moved:
         failure_class = "after_fact_market_moved"
         next_repair = "keep after-fact row blocked; require a fresher/cheaper candidate before strict review"
@@ -343,15 +346,18 @@ def timing_allowed_core_repair_detail(
         gap = "strategy_above_candidate_quote_missing"
         if quote_gap_with_core_confirmation_gap:
             action = (
-                "restore quote coverage for selected strategy-above-runner bucket, "
+                "restore quote coverage for the selected strategy bucket above the quoted runner candidate, "
                 "then refresh core/market confirmation before judging strict promotion"
             )
         else:
-            action = "restore quote coverage for selected strategy-above-runner bucket before judging core/market confirmation"
+            action = (
+                "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+                "before judging core/market confirmation"
+            )
     elif bucket_mismatch or diagnostic_class == "bucket_alignment":
         klass = "repair_bucket_alignment_before_core_confirmation"
         gap = f"bucket_mismatch:paper={strategy_bucket}:preflip={candidate_bucket}"
-        action = "align paper strategy bucket with current preflip candidate before reading core confirmation"
+        action = "keep review-only until the paper strategy bucket matches the current preflip candidate before reading core confirmation"
     elif after_fact_market_moved:
         klass = "after_fact_market_moved_review_only"
         gap = "after_fact_market_moved"

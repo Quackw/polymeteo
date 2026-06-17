@@ -51,6 +51,19 @@ def test_rotation_copy_gzips_and_truncates_jsonl(monkeypatch, tmp_path: Path) ->
         assert handle.read() == "{\"a\":1}\n{\"b\":2}\n"
 
 
+def test_rotation_copy_to_gzip_is_bounded_for_active_writers(tmp_path: Path) -> None:
+    import scripts.rotate_polymeteo_runtime_artifacts as rotation
+
+    source = tmp_path / "active.csv"
+    archive = tmp_path / "active.csv.gz"
+    source.write_text("header\nold\nnew\n", encoding="utf-8")
+
+    rotation.copy_to_gzip(source, archive, max_bytes_to_copy=len("header\nold\n"))
+
+    with gzip.open(archive, "rt", encoding="utf-8") as handle:
+        assert handle.read() == "header\nold\n"
+
+
 def test_rotation_preserves_csv_header(monkeypatch, tmp_path: Path) -> None:
     import scripts.rotate_polymeteo_runtime_artifacts as rotation
 

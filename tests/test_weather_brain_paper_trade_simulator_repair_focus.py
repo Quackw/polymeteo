@@ -1,6 +1,9 @@
 import sys
 from pathlib import Path
 
+from scripts import weather_brain_paper_trade_simulator as sim
+from scripts.weather_brain_paper_trade_summary import summarize as summarize_paper_rows
+
 sys.path.append(str(Path(__file__).resolve().parent))
 
 from weather_brain_paper_trade_simulator_fixtures import alignment_row, build, preflip_row
@@ -342,6 +345,45 @@ def test_lesson_only_after_fact_is_not_counted_as_post_window_repair_focus(tmp_p
     assert payload["summary"]["paper_money_lane_post_window_repair_focus_rows"] == 0
     assert payload["summary"]["paper_money_lane_post_window_repair_focus_icaos"] == []
     assert payload["summary"]["paper_money_lane_post_window_repair_focus_details"] == []
+
+
+def test_lesson_only_source_replay_tail_is_kept_in_post_window_repair_focus() -> None:
+    summary = summarize_paper_rows(
+        [
+            {
+                "icao": "RCSS",
+                "city": "Taipei",
+                "local_date": "2026-06-17",
+                "strategy": "pre_peak_stall_upper_NO",
+                "paper_permission": "paper_blocked_by_signal_state",
+                "strategy_decision": "lesson_only",
+                "diagnostic_blocker_class": "timing",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "paper_timing_label": "watch_only",
+                "post_timing_repair_candidate": True,
+                "post_timing_primary_blocker_class": "observed_source_split_replay_after_window",
+            }
+        ],
+        strict_supported_permission=sim.STRICT_SUPPORTED_PERMISSION,
+        soft_supported_permission=sim.SOFT_SUPPORTED_PERMISSION,
+        trial_supported_permission=sim.TRIAL_SUPPORTED_PERMISSION,
+        tradable_paper_permissions=sim.TRADABLE_PAPER_PERMISSIONS,
+        simulated_paper_permissions=sim.SIMULATED_PAPER_PERMISSIONS,
+        money_lane_strategies=sim.MONEY_LANE_STRATEGIES,
+    )
+
+    assert summary["paper_money_lane_post_window_repair_focus_rows"] == 1
+    assert summary["paper_money_lane_post_window_repair_focus_icaos"] == ["RCSS"]
+    assert summary["paper_money_lane_post_window_repair_focus_details"] == [
+        {
+            "icao": "RCSS",
+            "local_date": "2026-06-17",
+            "diagnostic_blocker_class": "timing",
+            "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+            "paper_timing_label": "watch_only",
+            "post_window_repair_class": "observed_source_split_replay_after_window",
+        }
+    ]
 
 
 def test_watch_only_after_fact_is_not_counted_as_post_window_repair_focus(tmp_path: Path) -> None:

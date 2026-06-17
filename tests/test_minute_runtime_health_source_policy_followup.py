@@ -427,6 +427,63 @@ class MinuteRuntimeHealthSourcePolicyFollowupTests(MinuteRuntimeHealthSourcePoli
         city_incident = next(item for item in incidents if item["key"] == "city_publish:LFPG")
         self.assertEqual(city_incident["severity"], "info")
 
+    def test_hko_metar_unavailable_publish_block_is_info_when_it_is_the_only_runtime_alert(self):
+        snapshot = {
+            "issues": {
+                "startup_warming_up": False,
+                "cycle_missing": False,
+                "listener_stale": False,
+                "failed_sources": [],
+                "stale_sources": [],
+                "partial_sources": [],
+                "publish_blocked_sources": [],
+                "publish_blocked_cities": ["HKO"],
+                "failed_cities": [],
+                "stale_cities": [],
+            },
+            "cycle": {"cycle_status": "fresh"},
+            "sources": {},
+            "cities": {
+                "HKO": {
+                    "publish_status": "failed",
+                    "last_error": "metar_unavailable",
+                }
+            },
+        }
+
+        incidents = mr.build_watchdog_incidents(snapshot, {"status": "ok", "degraded_lines": []})
+        city_incident = next(item for item in incidents if item["key"] == "city_publish:HKO")
+        self.assertEqual(city_incident["severity"], "info")
+        self.assertEqual(city_incident["payload"]["city"]["last_error"], "metar_unavailable")
+
+    def test_brief_telegram_listener_stale_is_info(self):
+        snapshot = {
+            "issues": {
+                "startup_warming_up": False,
+                "cycle_missing": False,
+                "listener_stale": True,
+                "failed_sources": [],
+                "stale_sources": [],
+                "partial_sources": [],
+                "publish_blocked_sources": [],
+                "publish_blocked_cities": [],
+            },
+            "cycle": {"cycle_status": "fresh"},
+            "sources": {
+                "telegram_listener": {
+                    "status": "stale",
+                    "age_seconds": 92,
+                    "stale_after_sec": 90,
+                }
+            },
+            "cities": {},
+        }
+
+        incidents = mr.build_watchdog_incidents(snapshot, {"status": "ok", "degraded_lines": []})
+        listener_incident = next(item for item in incidents if item["key"] == "source:telegram_listener")
+        self.assertEqual(listener_incident["severity"], "info")
+        self.assertEqual(listener_incident["repeat_sec"], 3600)
+
     def test_satellite_partial_is_non_critical(self):
         stations = self._stations()
         bot_state = {

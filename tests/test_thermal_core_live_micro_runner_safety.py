@@ -51,10 +51,15 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
     assert 'bucket_flip_quote_capture_repair_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_BUCKET_FLIP_QUOTE_CAPTURE_REPAIR_REFRESH_INTERVAL_SEC:-3600}"' in text
     assert 'forward_core_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_FORWARD_CORE_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"' in text
     assert 'pre_signal_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRE_SIGNAL_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"' in text
+    assert 'weather_brain_intraday_replay_refresh_interval_sec="${POLYMETEO_WEATHER_BRAIN_INTRADAY_REPLAY_REFRESH_INTERVAL_SEC:-3600}"' in text
+    assert 'weather_brain_consensus_shadow_refresh_interval_sec="${POLYMETEO_WEATHER_BRAIN_CONSENSUS_SHADOW_REFRESH_INTERVAL_SEC:-3600}"' in text
+    assert 'runtime_artifact_rotation_refresh_interval_sec="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_REFRESH_INTERVAL_SEC:-3600}"' in text
+    assert 'runtime_artifact_rotation_apply="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_APPLY:-1}"' in text
     assert 'herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"' in text
     assert "run_py()" in text
     assert "step_refresh_due()" in text
     assert "run_py_if_due()" in text
+    assert "run_runtime_artifact_rotation_if_due()" in text
     assert "run_herbie_py()" in text
     assert "herbie_shadow_load_ok()" in text
     assert 'timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@" 9>&-' in text
@@ -148,6 +153,28 @@ def test_live_micro_runner_throttles_heavy_repair_and_evidence_boards() -> None:
         'run_py_if_due reports/analysis/weather_core_pre_signal_evidence_journal.json "$pre_signal_evidence_refresh_interval_sec" pre_signal_evidence scripts/weather_core_pre_signal_evidence_journal.py --fast'
         in text
     )
+    assert (
+        'run_py_if_due reports/analysis/weather_brain_intraday_replay.json "$weather_brain_intraday_replay_refresh_interval_sec" weather_brain_intraday_replay scripts/weather_brain_intraday_replay.py'
+        in text
+    )
+    assert (
+        'run_py_if_due reports/analysis/weather_brain_consensus_vs_primary_shadow_board.json "$weather_brain_consensus_shadow_refresh_interval_sec" weather_brain_consensus_shadow scripts/weather_brain_consensus_vs_primary_shadow_board.py'
+        in text
+    )
+
+
+def test_live_micro_runner_rotates_runtime_artifacts_after_cycle_boards() -> None:
+    text = runner_text()
+
+    release_readiness = text.index("run_py scripts/release_31_readiness_audit.py")
+    rotation = text.rindex("run_runtime_artifact_rotation_if_due")
+    cycle_done = text.index("thermal_core_live_micro_cycle_done")
+
+    assert release_readiness < rotation < cycle_done
+    assert 'output_path="reports/analysis/runtime_artifact_rotation.json"' in text
+    assert 'runtime_artifact_rotation_throttled interval_sec=${runtime_artifact_rotation_refresh_interval_sec}' in text
+    assert 'run_py scripts/rotate_polymeteo_runtime_artifacts.py --apply' in text
+    assert 'run_py scripts/rotate_polymeteo_runtime_artifacts.py' in text
 
 
 def test_live_micro_runner_attempts_herbie_shadow_refresh_by_default() -> None:

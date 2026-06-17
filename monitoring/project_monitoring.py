@@ -113,13 +113,17 @@ def _scan_runtime_log(repo_root: Path) -> Dict[str, object]:
         "log_path": str(log_path),
         "today_error_lines": len(error_lines),
         "today_warning_lines": len(warning_lines),
+        "warning_lines_today_raw": len(warning_lines),
         "today_traceback_count": traceback_count,
         "today_nameerror_count": nameerror_count,
         "error_lines_15m": error_lines_15m,
         "warning_lines_15m": warning_lines_15m,
+        "warning_lines_15m_raw": warning_lines_15m,
         "traceback_count_60m": traceback_count_60m,
         "nameerror_count_60m": nameerror_count_60m,
         "last_error_line": last_error_line,
+        "warning_lines_today_list": warning_lines,
+        "recent_lines_today": recent_lines,
     }
 
 
@@ -156,6 +160,75 @@ def _is_recovered_watchdog_source_error_reason(
     if _safe_int(log_metrics.get("nameerror_count_60m")) > 0:
         return False
     return True
+
+
+def _warning_line_is_suppressed_runtime_noise(
+    *,
+    line: str,
+    runtime_snapshot: Dict[str, object],
+) -> bool:
+    issues = runtime_snapshot.get("issues") or {}
+    sources = runtime_snapshot.get("sources") or {}
+    metar_pipeline = sources.get("metar_pipeline") or {}
+    failed_sources = list(issues.get("failed_sources") or [])
+    stale_sources = list(issues.get("stale_sources") or [])
+    stale_cities = list(issues.get("stale_cities") or [])
+    has_active_source_degradation = bool(failed_sources or stale_sources or stale_cities)
+
+    if "WATCHDOG WARNING: station data issues active:" in line:
+        return not has_active_source_degradation
+    if "WATCHDOG WARNING: network degraded for " in line:
+        return (
+            not has_active_source_degradation
+            and str(metar_pipeline.get("status") or "") == "fresh"
+            and str(metar_pipeline.get("health_state") or "") == "healthy"
+        )
+    if "WATCHDOG WARNING: metar_pipeline partial" in line:
+        return (
+            not has_active_source_degradation
+            and str(metar_pipeline.get("status") or "") == "fresh"
+            and str(metar_pipeline.get("health_state") or "") == "healthy"
+        )
+    if "WATCHDOG WARNING: HKO publish failed because metar_unavailable" in line:
+        return (
+            not has_active_source_degradation
+            and not bool(issues.get("listener_stale"))
+            and str(metar_pipeline.get("status") or "") == "fresh"
+            and str(metar_pipeline.get("health_state") or "") == "healthy"
+        )
+    if "WATCHDOG WARNING: telegram listener stale for " in line:
+        return not bool(issues.get("listener_stale"))
+    if "[LTACProvider] [WARNING] event=ltac_read" in line:
+        ltac_surface = sources.get("ltac_published_surface") or {}
+        ltac_status = str(ltac_surface.get("status") or "")
+        ltac_mode = str(ltac_surface.get("current_mode") or "")
+        return ltac_status == "standby" and ltac_mode.startswith("inactive_")
+    return False
+
+
+def _normalized_warning_metrics(
+    *,
+    runtime_snapshot: Dict[str, object],
+    log_metrics: Dict[str, object],
+) -> Dict[str, int]:
+    now_utc = datetime.now(timezone.utc)
+    window_15m = now_utc - timedelta(minutes=15)
+    warning_lines = list(log_metrics.get("warning_lines_today_list") or [])
+    filtered_today = 0
+    filtered_15m = 0
+    for line in warning_lines:
+        if _warning_line_is_suppressed_runtime_noise(line=line, runtime_snapshot=runtime_snapshot):
+            continue
+        filtered_today += 1
+        line_dt = _parse_log_timestamp(line)
+        if line_dt is not None and line_dt >= window_15m:
+            filtered_15m += 1
+    return {
+        "warning_lines_today": filtered_today,
+        "warning_lines_15m": filtered_15m,
+        "warning_lines_today_raw": _safe_int(log_metrics.get("warning_lines_today_raw")),
+        "warning_lines_15m_raw": _safe_int(log_metrics.get("warning_lines_15m_raw")),
+    }
 
 
 def _build_live_reasons(
@@ -342,6 +415,10 @@ def _build_live_status_payload(
     normalized_runtime_snapshot["sources"] = sources
     normalized_runtime_snapshot["issues"] = issues
     normalized_runtime_snapshot["cycle"] = cycle
+    warning_metrics = _normalized_warning_metrics(
+        runtime_snapshot=normalized_runtime_snapshot,
+        log_metrics=log_metrics,
+    )
     reasons = _build_live_reasons(runtime_snapshot=normalized_runtime_snapshot, log_metrics=log_metrics)
     non_critical_source_issues = list(issues.get("non_critical_source_issues") or [])
     payload = {
@@ -371,16 +448,18 @@ def _build_live_status_payload(
         "tracebacks_today": log_metrics.get("today_traceback_count") or 0,
         "nameerrors_today": log_metrics.get("today_nameerror_count") or 0,
         "error_lines_today": log_metrics.get("today_error_lines") or 0,
-        "warning_lines_today": log_metrics.get("today_warning_lines") or 0,
+        "warning_lines_today": warning_metrics["warning_lines_today"],
         "tracebacks_60m": log_metrics.get("traceback_count_60m") or 0,
         "nameerrors_60m": log_metrics.get("nameerror_count_60m") or 0,
         "error_lines_15m": log_metrics.get("error_lines_15m") or 0,
-        "warning_lines_15m": log_metrics.get("warning_lines_15m") or 0,
+        "warning_lines_15m": warning_metrics["warning_lines_15m"],
+        "warning_lines_today_raw": warning_metrics["warning_lines_today_raw"],
+        "warning_lines_15m_raw": warning_metrics["warning_lines_15m_raw"],
         # Backward-compatible aliases for older readers and quick one-off probes.
         "today_traceback_count": log_metrics.get("today_traceback_count") or 0,
         "today_nameerror_count": log_metrics.get("today_nameerror_count") or 0,
         "today_error_lines": log_metrics.get("today_error_lines") or 0,
-        "today_warning_lines": log_metrics.get("today_warning_lines") or 0,
+        "today_warning_lines": warning_metrics["warning_lines_today"],
         "traceback_count_60m": log_metrics.get("traceback_count_60m") or 0,
         "nameerror_count_60m": log_metrics.get("nameerror_count_60m") or 0,
         "last_error_line": log_metrics.get("last_error_line") or "",

@@ -43,6 +43,7 @@ PRIORITY_BY_LANE = {
     "evidence_repair": "P1",
     "watch_repair": "P2",
 }
+DEFAULT_D_GROUP_ICAOS = {"RKPK", "OPKC", "SBGR", "SAEZ", "ZHHH", "ZSPD", "KBKF", "MMMX"}
 
 
 def now_utc() -> str:
@@ -276,6 +277,7 @@ def build_payload(
     queue_map = queue_counts(read_json(queue_json))
     pre_map = pre_status(read_json(pre_helicopter_json))
     ladder_map = ladder_status(read_json(money_ladder_json))
+    d_group_icaos = set(D_GROUP_ICAOS) or DEFAULT_D_GROUP_ICAOS
     out_rows = [
         build_row(
             icao,
@@ -286,7 +288,7 @@ def build_payload(
             pre_map.get(icao),
             ladder_map.get(icao),
         )
-        for icao in sorted(D_GROUP_ICAOS)
+        for icao in sorted(d_group_icaos)
     ]
     out_rows.sort(key=lambda row: (row.get("priority"), row.get("repair_lane"), row.get("icao")))
     return {

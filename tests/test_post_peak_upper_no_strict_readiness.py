@@ -77,11 +77,12 @@ def test_strict_readiness_filters_to_post_peak_label(tmp_path: Path) -> None:
         generated_at_utc="2026-05-26T00:00:00+00:00",
     )
 
-    assert payload["readiness_verdict"] == "ready_for_manual_micro_live_review_not_auto_live"
+    assert payload["readiness_verdict"] == "blocked_from_manual_micro_live_review"
     assert payload["allowed_labels"] == ["post_peak_upper_NO"]
     assert payload["neighbor_labels_excluded"] == {"pre_peak_stall_upper_NO": 1}
-    assert payload["summary"]["cap_0_08_strict_fresh_post_peak"]["wins"] == 8
-    assert payload["summary"]["cap_0_08_strict_fresh_post_peak"]["losses_or_flat"] == 0
+    assert payload["summary"]["raw_post_peak"]["wins"] == 8
+    assert payload["summary"]["cap_0_08_strict_fresh_post_peak"]["wins"] == 0
+    assert payload["summary"]["issue_summary"] == {"post_peak_upper_no_entry_too_early_local": 8}
     assert payload["summary"]["allowed_rows"] == 1
     assert {row["label"] for row in payload["current_rows"]} == {"post_peak_upper_NO"}
 
@@ -92,7 +93,7 @@ def test_strict_readiness_waits_when_no_current_candidate(tmp_path: Path) -> Non
 
     payload = build_payload(exit_json=exit_json, executor_json=executor_json, live_gap_json=live_gap_json)
 
-    assert payload["readiness_verdict"] == "class_ready_waiting_for_clean_current_signal"
+    assert payload["readiness_verdict"] == "blocked_from_manual_micro_live_review"
     assert payload["current_signal_status"] == "waiting_for_clean_current_signal"
     assert payload["summary"]["allowed_rows"] == 0
 

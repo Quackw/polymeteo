@@ -144,6 +144,14 @@ TRIAL_STRATEGIES = {
     "printed_bucket_market_lag_v2",
     "yes_ladder_hot",
 }
+EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS = {
+    "candidate_bucket_mismatch_current": "candidate_bucket_mismatch_late_or_historical",
+    "core_or_strategy_repair": "core_or_strategy_repair_after_window",
+    "core_probability_fragile_review": "core_probability_fragile_review_after_window",
+    "fragile_weather_review": "fragile_weather_review_after_window",
+    "source_context_replay": "source_context_replay_after_window",
+    "strategy_above_candidate_quote_missing_current": "strategy_above_candidate_quote_missing_after_window",
+}
 
 
 def city_timing_by_icao_date(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
@@ -233,6 +241,18 @@ def merge_summary_repair_focus(rows_: list[dict[str, Any]], summary: Mapping[str
         for item in focus_details
         if str(item.get("current_repair_focus_class") or "").strip()
     }
+    post_window_details = list(summary.get("paper_money_lane_post_window_repair_focus_details") or [])
+    post_window_by_key = {
+        (
+            str(item.get("icao") or "").strip().upper(),
+            str(item.get("local_date") or "").strip(),
+            str(item.get("diagnostic_blocker_class") or "").strip(),
+            str(item.get("diagnostic_blocker_reason_group") or "").strip(),
+            str(item.get("paper_timing_label") or "").strip(),
+        ): str(item.get("post_window_repair_class") or "").strip()
+        for item in post_window_details
+        if str(item.get("post_window_repair_class") or "").strip()
+    }
     for row in rows_:
         key = (
             str(row.get("icao") or "").strip().upper(),
@@ -244,14 +264,39 @@ def merge_summary_repair_focus(rows_: list[dict[str, Any]], summary: Mapping[str
         current_repair_focus_class = focus_by_key.get(key)
         if current_repair_focus_class:
             row["current_repair_focus_class"] = current_repair_focus_class
+        elif row.get("current_repair_allowed") is True:
+            explicit_focus_class = str(row.get("price_context_repair_class") or "").strip()
+            if explicit_focus_class.endswith("_current") and explicit_focus_class not in {
+                "strategy_not_selected_by_preflip_alignment",
+            }:
+                row["current_repair_focus_class"] = explicit_focus_class
+            else:
+                fallback_focus_class = str(row.get("control_primary_blocker_class") or "").strip()
+                if fallback_focus_class and fallback_focus_class not in {
+                    "pure_timing_wait",
+                    "timing_after_fact_or_late_context",
+                }:
+                    row["current_repair_focus_class"] = fallback_focus_class
+
+        post_window_repair_class = post_window_by_key.get(key)
+        if post_window_repair_class:
+            row["post_window_repair_class"] = post_window_repair_class
             continue
-        if row.get("current_repair_allowed") is True:
-            fallback_focus_class = str(row.get("control_primary_blocker_class") or "").strip()
-            if fallback_focus_class and fallback_focus_class not in {
+        if (
+            row.get("post_timing_repair_candidate") is True
+            and str(row.get("paper_timing_label") or "").strip() not in {"entry_window"}
+        ):
+            explicit_post_window_class = str(row.get("post_timing_primary_blocker_class") or "").strip()
+            if explicit_post_window_class and explicit_post_window_class not in {
                 "pure_timing_wait",
                 "timing_after_fact_or_late_context",
+                "source_policy_shadow_wait_after_window",
+                "review_only_low_core_bridge_after_window",
             }:
-                row["current_repair_focus_class"] = fallback_focus_class
+                row["post_window_repair_class"] = EXPLICIT_POST_WINDOW_CLASS_NORMALIZATIONS.get(
+                    explicit_post_window_class,
+                    explicit_post_window_class,
+                )
 
 
 def preflip_signal_status(
@@ -590,6 +635,10 @@ def simulate_row(
         "preflip_candidate_market_yes_price": preflip_market_snapshot.get("candidate_market_yes_price"),
         "preflip_candidate_market_no_price": preflip_market_snapshot.get("candidate_market_no_price"),
         "preflip_model_quality_only": preflip.get("model_quality_only") if preflip else None,
+        "price_context_candidate_bucket_source": (
+            preflip.get("candidate_bucket_source") if isinstance(preflip, Mapping) else None
+        ),
+        "price_context_market_status": preflip_market_snapshot.get("market_compare_status"),
         "preflip_strategy_core_blockers": list(preflip.get("strategy_core_blockers") or []) if preflip else [],
         "telegram_row_state": telegram_blocker.get("row_state") if isinstance(telegram_blocker, Mapping) else None,
         "telegram_primary_next_action": (

@@ -19,6 +19,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.source_quality_execution_board import (  # noqa: E402
+    build_payload as build_source_quality_execution_payload,
+)
 from scripts.weather_brain_quality_repair_action_support import (  # noqa: E402
     CSV_FIELDS,
     active_current_probability_context_rows,
@@ -29,10 +32,12 @@ from scripts.weather_brain_quality_repair_action_support import (  # noqa: E402
     apply_probability_surface_runtime_context,
     build_consensus_actions,
     build_current_probability_context_actions,
+    build_go_no_go_watch_actions,
     build_settlement_actions,
     build_source_quality_execution_actions,
     compact_operator_focus,
     dedupe_actions,
+    limit_operator_queue_noise,
     normalize_action_aliases,
     operator_focus_rows,
     render_markdown,
@@ -72,10 +77,24 @@ SETTLEMENT_VERIFICATION_JSON = ANALYSIS_DIR / "weather_brain_settlement_city_ver
 CONSENSUS_SHADOW_JSON = ANALYSIS_DIR / "weather_brain_consensus_vs_primary_shadow_board.json"
 SOURCE_QUALITY_EXECUTION_JSON = ANALYSIS_DIR / "source_quality_execution_board.json"
 SOURCE_RUNTIME_TAIL_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
+GO_NO_GO_JSON = ANALYSIS_DIR / "weather_brain_go_no_go_control_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.csv"
+
+
+def load_source_quality_execution_payload(
+    *,
+    source_quality_execution_json: Path,
+    generated_at_utc: str | None,
+) -> Mapping[str, Any]:
+    if source_quality_execution_json != SOURCE_QUALITY_EXECUTION_JSON:
+        return read_json(source_quality_execution_json)
+    try:
+        return build_source_quality_execution_payload(generated_at_utc=generated_at_utc)
+    except Exception:
+        return read_json(source_quality_execution_json)
 
 
 def build_payload(
@@ -97,6 +116,7 @@ def build_payload(
     consensus_shadow_json: Path = CONSENSUS_SHADOW_JSON,
     source_quality_execution_json: Path = SOURCE_QUALITY_EXECUTION_JSON,
     source_runtime_tail_json: Path = SOURCE_RUNTIME_TAIL_JSON,
+    go_no_go_json: Path = GO_NO_GO_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     calibration_payload = read_json(calibration_json)
@@ -114,8 +134,13 @@ def build_payload(
     tooling_readiness_payload = read_json(tooling_readiness_json)
     settlement_payload = read_json(settlement_verification_json)
     consensus_payload = read_json(consensus_shadow_json)
-    source_quality_execution_payload = read_json(source_quality_execution_json)
+    source_quality_execution_payload = load_source_quality_execution_payload(
+        source_quality_execution_json=source_quality_execution_json,
+        generated_at_utc=generated_at_utc,
+    )
     source_runtime_tail_payload = read_json(source_runtime_tail_json)
+    source_quality_execution_summary = summary(source_quality_execution_payload)
+    go_no_go_payload = read_json(go_no_go_json)
     actions: list[dict[str, Any]] = []
     build_source_quality_execution_actions(source_quality_execution_payload, actions)
     build_source_actions(calibration_payload, actions)
@@ -137,6 +162,7 @@ def build_payload(
         actions,
         strict_signal_payload=strict_signal_payload,
     )
+    build_go_no_go_watch_actions(go_no_go_payload, actions)
     build_settlement_actions(settlement_payload, actions)
     build_consensus_actions(consensus_payload, actions)
     apply_current_live_repair_focus(actions, soft_support_payload)
@@ -160,8 +186,136 @@ def build_payload(
         operator_focus,
         source_runtime_tail_payload=source_runtime_tail_payload,
     )
+    compact_focus, suppressed_operator_queue_by_domain = limit_operator_queue_noise(compact_focus)
+    source_quality_rows_all = list(rows(source_quality_execution_payload))
+    source_runtime_repair_execution_rows = [
+        row for row in source_quality_rows_all if str(row.get("row_scope") or "") == "runtime_repair_execution"
+    ]
+    source_drilldown_watch_followup_rows = [
+        row for row in source_quality_rows_all if str(row.get("row_scope") or "") == "source_drilldown_watch_followup"
+    ]
+    source_watch_followup_wait_rows = [
+        row
+        for row in source_drilldown_watch_followup_rows
+        if str(row.get("immediate_operator_state") or "").startswith("wait_")
+    ]
+    source_watch_followup_ready_rows = [
+        row
+        for row in source_drilldown_watch_followup_rows
+        if str(row.get("immediate_operator_state") or "") == "repair_review_ready"
+    ]
+    source_runtime_sampling_icaos = sorted(
+        {
+            str(row.get("icao") or "").strip().upper()
+            for row in source_quality_rows_all
+            if str(row.get("icao") or "").strip()
+            and (
+                str(row.get("action") or "") in {"monitor_clean_samples", "source_c_evidence_upgrade"}
+                or str(row.get("repair_status") or "") == "collecting_clean_samples"
+            )
+        }
+    )
+    source_runtime_ready_to_clear_icaos = sorted(
+        {
+            str(row.get("icao") or "").strip().upper()
+            for row in source_quality_rows_all
+            if str(row.get("icao") or "").strip()
+            and (
+                str(row.get("action") or "") == "clear_to_watch_review"
+                or str(row.get("repair_status") or "") == "repair_ready_to_clear_to_watch"
+            )
+        }
+        | {
+            str(icao).strip().upper()
+            for icao in (source_quality_execution_summary.get("cleared_from_execution_queue_icaos") or [])
+            if str(icao).strip()
+        }
+    )
+    go_no_go_summary = summary(go_no_go_payload)
+    source_replay_watch_icaos = sorted(
+        str(item).strip().upper()
+        for item in (go_no_go_summary.get("source_replay_watch_icaos") or [])
+        if str(item).strip()
+    )
+    background_quality_repair_icaos = sorted(
+        str(item).strip().upper()
+        for item in (go_no_go_summary.get("background_quality_repair_icaos") or [])
+        if str(item).strip()
+    )
+    source_watch_icaos = sorted(
+        set(source_runtime_sampling_icaos)
+        | set(source_runtime_ready_to_clear_icaos)
+        | set(source_replay_watch_icaos)
+        | set(background_quality_repair_icaos)
+    )
+    concrete_focus_rows = [
+        row
+        for row in compact_focus
+        if str(row.get("icao") or "").strip()
+        and str(row.get("icao") or "").strip().upper() != "ALL"
+    ]
+    next_focus_icaos: list[str] = []
+    for row in concrete_focus_rows[:8]:
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao and icao not in next_focus_icaos:
+            next_focus_icaos.append(icao)
+    current_focus = dict(concrete_focus_rows[0]) if concrete_focus_rows else (dict(compact_focus[0]) if compact_focus else None)
+    quality_focus_rows = [
+        dict(row)
+        for row in operator_focus
+        if str(row.get("priority") or "") in {"P0", "P1"}
+        and str(row.get("domain") or "") in {"brain_gap_repair", "current_probability_context", "go_no_go_watch"}
+    ]
+    quality_focus_rows.sort(
+        key=lambda row: (
+            {"P0": 0, "P1": 1}.get(str(row.get("priority") or ""), 9),
+            {"brain_gap_repair": 0, "current_probability_context": 1, "go_no_go_watch": 2}.get(
+                str(row.get("domain") or ""),
+                9,
+            ),
+            str(row.get("icao") or ""),
+        )
+    )
+    top_quality_focus = quality_focus_rows[0] if quality_focus_rows else None
+    compact_next_action = (
+        str(compact_focus[0].get("next_action") or compact_focus[0].get("recommended_action"))
+        if compact_focus
+        else "no quality repair action needed"
+    )
+    quality_next_action = (
+        str(top_quality_focus.get("next_action") or top_quality_focus.get("recommended_action"))
+        if top_quality_focus
+        else ""
+    )
+    if (
+        top_quality_focus
+        and str(top_quality_focus.get("priority") or "") == "P0"
+        and current_focus
+        and top_quality_focus != current_focus
+    ):
+        next_action = (
+            f"current frontier: {compact_next_action}; "
+            f"top quality focus: {top_quality_focus.get('priority')} "
+            f"{top_quality_focus.get('domain')} {top_quality_focus.get('icao')} - {quality_next_action}"
+        )
+    else:
+        next_action = compact_next_action
     by_priority = Counter(str(row.get("priority")) for row in actions)
     by_domain = Counter(str(row.get("domain")) for row in actions)
+    candidate_selection_focus_rows = [
+        row
+        for row in compact_focus
+        if str(row.get("candidate_selection_repair_class") or "").strip()
+    ]
+    candidate_selection_by_class = Counter(
+        str(row.get("candidate_selection_repair_class") or "")
+        for row in candidate_selection_focus_rows
+    )
+    candidate_selection_by_action = Counter(
+        str(row.get("candidate_selection_repair_action") or "")
+        for row in candidate_selection_focus_rows
+        if str(row.get("candidate_selection_repair_action") or "").strip()
+    )
     probability_surface_actions = [row for row in actions if row.get("probability_surface_runtime_context")]
     source_downgraded_actions = [row for row in actions if row.get("source_drilldown_downgrade")]
     source_downgraded_gap_actions = [
@@ -279,13 +433,49 @@ def build_payload(
                     if row.get("icao")
                 }
             ),
-            "next_action": (
-                str(compact_focus[0].get("next_action") or compact_focus[0].get("recommended_action"))
-                if compact_focus
-                else "no quality repair action needed"
+            "source_runtime_repair_execution_rows": len(source_runtime_repair_execution_rows),
+            "source_runtime_repair_execution_icaos": sorted(
+                {str(row.get("icao") or "") for row in source_runtime_repair_execution_rows if row.get("icao")}
             ),
+            "source_drilldown_watch_followup_rows": len(source_drilldown_watch_followup_rows),
+            "source_drilldown_watch_followup_icaos": sorted(
+                {str(row.get("icao") or "") for row in source_drilldown_watch_followup_rows if row.get("icao")}
+            ),
+            "source_watch_followup_wait_rows": len(source_watch_followup_wait_rows),
+            "source_watch_followup_wait_icaos": sorted(
+                {str(row.get("icao") or "") for row in source_watch_followup_wait_rows if row.get("icao")}
+            ),
+            "source_watch_followup_repair_review_ready_rows": len(source_watch_followup_ready_rows),
+            "source_watch_followup_repair_review_ready_icaos": sorted(
+                {str(row.get("icao") or "") for row in source_watch_followup_ready_rows if row.get("icao")}
+            ),
+            "source_runtime_sampling_icaos": source_runtime_sampling_icaos,
+            "source_runtime_ready_to_clear_icaos": source_runtime_ready_to_clear_icaos,
+            "source_watch_icaos": source_watch_icaos,
+            "candidate_selection_repair_rows": len(candidate_selection_focus_rows),
+            "candidate_selection_repair_icaos": sorted(
+                {
+                    str(row.get("icao") or "")
+                    for row in candidate_selection_focus_rows
+                    if row.get("icao")
+                }
+            ),
+            "candidate_selection_repair_classes": dict(candidate_selection_by_class),
+            "candidate_selection_repair_actions": dict(candidate_selection_by_action),
+            "background_focus_icaos": sorted(
+                set(source_replay_watch_icaos) | set(background_quality_repair_icaos)
+            ),
+            "active_focus_icaos": next_focus_icaos,
+            "operator_queue_rows": len(compact_focus),
+            "operator_queue_suppressed_by_domain": suppressed_operator_queue_by_domain,
+            "operator_queue_suppressed_rows": sum(suppressed_operator_queue_by_domain.values()),
+            "current_focus": current_focus,
+            "top_quality_focus": top_quality_focus,
+            "quality_next_action": quality_next_action or None,
+            "next_action": next_action,
             "next_focus": [row for row in compact_focus[:8]],
         },
+        "operator_queue": compact_focus,
         "rows": actions,
         "source_paths": {
             "calibration_json": str(calibration_json),
@@ -304,7 +494,13 @@ def build_payload(
             "settlement_verification_json": str(settlement_verification_json),
             "consensus_shadow_json": str(consensus_shadow_json),
             "source_quality_execution_json": str(source_quality_execution_json),
+            "source_quality_execution_refresh_mode": (
+                "rebuilt_from_live_inputs"
+                if source_quality_execution_json == SOURCE_QUALITY_EXECUTION_JSON
+                else "artifact_file"
+            ),
             "source_runtime_tail_json": str(source_runtime_tail_json),
+            "go_no_go_json": str(go_no_go_json),
         },
     }
 

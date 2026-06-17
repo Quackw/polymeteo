@@ -204,6 +204,39 @@ def candidate_row(
         else (preflip_candidate_market(preflip) if isinstance(preflip, Mapping) else {})
     )
     price_context_class = price_context_diagnostic_class(row, preflip_by_icao_date)
+    candidate_market = preflip_candidate_market(preflip) if isinstance(preflip, Mapping) else {}
+    strategy_market = preflip_strategy_alignment_market(preflip) if isinstance(preflip, Mapping) else {}
+    candidate_yes = candidate_market.get("candidate_market_yes_price")
+    candidate_no = candidate_market.get("candidate_market_no_price")
+    strategy_yes = strategy_market.get("candidate_market_yes_price")
+    strategy_no = strategy_market.get("candidate_market_no_price")
+    candidate_quote_available = candidate_yes not in (None, "", "—", "n/a") or candidate_no not in (
+        None,
+        "",
+        "—",
+        "n/a",
+    )
+    strategy_quote_missing = (
+        price_context_class == "strategy_above_candidate_quote_missing"
+        and strategy_market.get("market_compare_status")
+        in {
+            "",
+            None,
+            "no_candidate_bucket",
+            "candidate_not_quoted",
+            "candidate_quote_missing_price",
+            "market_not_pricing_candidate_yet",
+        }
+    )
+    quote_gap_type = (
+        "strategy_bucket_quote_missing_candidate_bucket_quoted"
+        if strategy_quote_missing and candidate_quote_available
+        else (
+            "strategy_bucket_quote_missing"
+            if price_context_class == "strategy_above_candidate_quote_missing"
+            else None
+        )
+    )
     current_decision = (decision_by_icao or {}).get(icao, {})
     source_reliability = (source_reliability_by_icao or {}).get(icao, {})
     source_runtime_resolution_class = (
@@ -274,6 +307,27 @@ def candidate_row(
         "price_context_primary_bucket_delta": bucket_delta(preflip_primary_bucket, row.get("strategy_bucket")),
         "price_context_entry_timing_state": preflip.get("entry_timing_state") if isinstance(preflip, Mapping) else None,
         "price_context_market_status": preflip_market.get("market_compare_status"),
+        "price_context_candidate_market_status": candidate_market.get("market_compare_status"),
+        "price_context_strategy_market_status": strategy_market.get("market_compare_status"),
+        "price_context_quote_gap_type": quote_gap_type,
+        "price_context_missing_quote_bucket": (
+            strategy_alignment_bucket
+            if price_context_class == "strategy_above_candidate_quote_missing"
+            and strategy_alignment_bucket not in (None, "")
+            else (
+                row_strategy_bucket
+                if price_context_class == "strategy_above_candidate_quote_missing"
+                else None
+            )
+        ),
+        "price_context_quoted_candidate_bucket": (
+            preflip_candidate_bucket
+            if price_context_class == "strategy_above_candidate_quote_missing"
+            and candidate_quote_available
+            else None
+        ),
+        "price_context_candidate_quote_available": candidate_quote_available,
+        "price_context_strategy_quote_missing": strategy_quote_missing,
         "preflip_candidate_next_bucket": preflip_candidate_bucket,
         "preflip_primary_bucket": preflip_primary_bucket,
         "preflip_strategy_core_gate": preflip.get("strategy_core_gate") if isinstance(preflip, Mapping) else None,

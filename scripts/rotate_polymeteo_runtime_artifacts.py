@@ -30,7 +30,7 @@ OUTPUT_JSON = BASE_DIR / "reports" / "analysis" / "runtime_artifact_rotation.jso
 OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "runtime_artifact_rotation.md"
 
 DEFAULT_TARGETS = {
-    "reports/analysis/preview_gate_history.csv": 250 * 1024 * 1024,
+    "reports/analysis/preview_gate_history.csv": 200 * 1024 * 1024,
     "data/dry_run_feature_log.jsonl": 250 * 1024 * 1024,
     "data/thermal_core_bucket_flip_quote_snapshots.jsonl": 250 * 1024 * 1024,
     "data/thermal_core_upper_no_early_quote_snapshots.jsonl": 250 * 1024 * 1024,
@@ -59,10 +59,16 @@ def read_header(path: Path) -> bytes:
         return handle.readline()
 
 
-def copy_to_gzip(source: Path, archive_gz: Path) -> None:
+def copy_to_gzip(source: Path, archive_gz: Path, *, max_bytes_to_copy: int) -> None:
     archive_gz.parent.mkdir(parents=True, exist_ok=True)
+    remaining = max(0, max_bytes_to_copy)
     with source.open("rb") as src, gzip.open(archive_gz, "wb", compresslevel=6) as dst:
-        shutil.copyfileobj(src, dst, length=1024 * 1024)
+        while remaining > 0:
+            chunk = src.read(min(1024 * 1024, remaining))
+            if not chunk:
+                break
+            dst.write(chunk)
+            remaining -= len(chunk)
 
 
 def truncate_in_place(path: Path, *, header: bytes = b"") -> None:
@@ -96,7 +102,7 @@ def rotate_file(path: Path, *, max_bytes: int, apply: bool, generated_at_utc: st
         return row
     try:
         header = read_header(path)
-        copy_to_gzip(path, archive_gz)
+        copy_to_gzip(path, archive_gz, max_bytes_to_copy=size)
         truncate_in_place(path, header=header)
         row["rotated"] = True
         row["post_size_bytes"] = path.stat().st_size

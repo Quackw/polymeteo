@@ -18,7 +18,7 @@ def test_active_effective_flow_worklist_refines_current_core_market_bucket_misma
                 "effective_flow_blocker_class": "core_market",
                 "timing_allowed_failure_class": "candidate_bucket_mismatch",
                 "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
-                "timing_allowed_next_repair": "align paper strategy bucket with current preflip candidate bucket before strict review",
+                "timing_allowed_next_repair": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
             }
         ],
         timing_allowed_non_candidate_rows=[],
@@ -32,10 +32,144 @@ def test_active_effective_flow_worklist_refines_current_core_market_bucket_misma
         item["repair_class"] == "active_effective_flow:candidate_bucket_mismatch_current"
         and item["gap"] == "candidate_bucket_mismatch_current"
         and item["affected_icaos"] == ["OPKC"]
-        and item["next_action"] == "align paper strategy bucket with current preflip candidate bucket before strict review"
+        and item["next_action"] == "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review"
         for item in worklist
     )
     assert not any(item["repair_class"] == "active_effective_flow:core_market" for item in worklist)
+
+
+def test_active_effective_flow_worklist_refines_current_brain_bucket_mismatch() -> None:
+    worklist = strict_flow_repair_worklist(
+        out_rows=[
+            {
+                "icao": "RJTT",
+                "effective_flow_blocker_class": "brain",
+                "timing_allowed_failure_class": "candidate_bucket_mismatch",
+                "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+                "timing_allowed_next_repair": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+            }
+        ],
+        timing_allowed_non_candidate_rows=[],
+        candidates=[],
+        city_timing_summary={},
+        price_default_operator={},
+        defaulted_price_rows=[],
+    )
+
+    assert worklist[0]["repair_class"] == "active_effective_flow:candidate_bucket_mismatch_current"
+    assert worklist[0]["gap"] == "candidate_bucket_mismatch_current"
+    assert worklist[0]["affected_icaos"] == ["RJTT"]
+    assert not any(item["repair_class"] == "active_effective_flow:brain" for item in worklist)
+
+
+def test_active_effective_flow_worklist_refines_primary_vs_runner_candidate_mismatch() -> None:
+    worklist = strict_flow_repair_worklist(
+        out_rows=[
+            {
+                "icao": "RJTT",
+                "effective_flow_blocker_class": "brain",
+                "timing_allowed_failure_class": "candidate_bucket_mismatch",
+                "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+                "timing_allowed_next_repair": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+                "price_context_primary_bucket_delta": 0,
+                "price_context_bucket_delta": 1,
+            }
+        ],
+        timing_allowed_non_candidate_rows=[],
+        candidates=[],
+        city_timing_summary={},
+        price_default_operator={},
+        defaulted_price_rows=[],
+    )
+
+    row = worklist[0]
+    assert row["repair_class"] == "active_effective_flow:candidate_bucket_mismatch_current"
+    assert row["affected_icaos"] == ["RJTT"]
+    assert "already matches the primary bucket" in row["meaning"]
+    assert "runner/current candidate differs" in row["meaning"]
+    assert row["next_action"] == (
+        "resolve primary-vs-runner candidate selection before strict review; "
+        "strategy already matches primary bucket, but current runner candidate differs"
+    )
+
+
+def test_active_effective_flow_worklist_refines_core_market_quote_coverage_gap() -> None:
+    worklist = strict_flow_repair_worklist(
+        out_rows=[
+            {
+                "icao": "ZUCK",
+                "effective_flow_blocker_class": "core_market",
+                "price_context_repair_class": "strategy_above_candidate_quote_missing_current",
+            }
+        ],
+        timing_allowed_non_candidate_rows=[],
+        candidates=[],
+        city_timing_summary={},
+        price_default_operator={},
+        defaulted_price_rows=[],
+    )
+
+    row = worklist[0]
+    assert row["repair_class"] == "active_effective_flow:strategy_above_candidate_quote_missing_current"
+    assert row["gap"] == "strategy_above_candidate_quote_missing_current"
+    assert row["affected_icaos"] == ["ZUCK"]
+    assert "missing quote coverage" in row["meaning"]
+    assert row["next_action"] == (
+        "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+        "before strict review"
+    )
+    assert not any(item["repair_class"] == "active_effective_flow:core_market" for item in worklist)
+
+
+def test_active_effective_flow_worklist_refines_core_probability_gap() -> None:
+    worklist = strict_flow_repair_worklist(
+        out_rows=[
+            {
+                "icao": "LEMD",
+                "effective_flow_blocker_class": "core_market",
+                "timing_allowed_failure_class": "core_probability_too_low",
+                "timing_allowed_core_repair_class": "core_probability_repair_needed",
+                "timing_allowed_next_repair": "improve core/market confirmation before strict review; do not weaken TG gate",
+            }
+        ],
+        timing_allowed_non_candidate_rows=[],
+        candidates=[],
+        city_timing_summary={},
+        price_default_operator={},
+        defaulted_price_rows=[],
+    )
+
+    row = worklist[0]
+    assert row["repair_class"] == "active_effective_flow:core_probability_too_low"
+    assert row["gap"] == "core_probability_too_low"
+    assert row["affected_icaos"] == ["LEMD"]
+    assert "weak core/market probability confirmation" in row["meaning"]
+    assert row["next_action"] == "improve core/market confirmation before strict review; do not weaken TG gate"
+    assert not any(item["repair_class"] == "active_effective_flow:core_market" for item in worklist)
+
+
+def test_active_effective_flow_worklist_explains_non_actionable_city_quarantine() -> None:
+    worklist = strict_flow_repair_worklist(
+        out_rows=[
+            {
+                "icao": "HKO",
+                "effective_flow_blocker_class": "non_actionable_city_quarantine",
+            }
+        ],
+        timing_allowed_non_candidate_rows=[],
+        candidates=[],
+        city_timing_summary={},
+        price_default_operator={},
+        defaulted_price_rows=[],
+    )
+
+    row = worklist[0]
+    assert row["repair_class"] == "active_effective_flow:non_actionable_city_quarantine"
+    assert row["priority"] == "P2"
+    assert row["affected_icaos"] == ["HKO"]
+    assert "quarantined/non-actionable city shadow row" in row["meaning"]
+    assert "must not be treated as a repair-to-strict candidate" in row["meaning"]
+    assert "keep the city quarantined" in row["next_action"]
 
 
 def test_runner_supported_gate_is_not_strict_tg_candidate_even_if_permission_drifted(tmp_path: Path) -> None:

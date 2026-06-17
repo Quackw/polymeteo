@@ -203,7 +203,7 @@ def test_current_candidate_bucket_mismatch_is_bucket_alignment_not_brain(tmp_pat
     assert row["timing_allowed_core_repair_class"] == "repair_bucket_alignment_before_core_confirmation"
     assert summary["by_effective_flow_blocker_class"] == {"bucket_alignment": 1}
     assert any(
-        item["repair_class"] == "active_effective_flow:bucket_alignment"
+        item["repair_class"] == "active_effective_flow:candidate_bucket_mismatch_current"
         for item in summary["strict_flow_repair_worklist"]
     )
 
@@ -263,7 +263,7 @@ def test_runner_visible_uncertain_current_bucket_mismatch_is_bucket_alignment_no
     assert row["timing_allowed_core_repair_class"] == "repair_bucket_alignment_before_core_confirmation"
     assert summary["by_effective_flow_blocker_class"] == {"bucket_alignment": 1}
     assert any(
-        item["repair_class"] == "active_effective_flow:bucket_alignment"
+        item["repair_class"] == "active_effective_flow:candidate_bucket_mismatch_current"
         for item in summary["strict_flow_repair_worklist"]
     )
 
@@ -333,7 +333,7 @@ def test_current_core_market_bucket_mismatch_stays_bucket_alignment_first(tmp_pa
     assert row["timing_allowed_core_repair_class"] == "repair_bucket_alignment_before_core_confirmation"
     assert summary["by_effective_flow_blocker_class"] == {"bucket_alignment": 1}
     assert any(
-        item["repair_class"] == "active_effective_flow:bucket_alignment"
+        item["repair_class"] == "active_effective_flow:candidate_bucket_mismatch_current"
         for item in summary["strict_flow_repair_worklist"]
     )
     assert any(

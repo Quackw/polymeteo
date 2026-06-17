@@ -69,6 +69,10 @@ upper_no_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_UPPER_NO_EX
 bucket_flip_quote_capture_repair_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_BUCKET_FLIP_QUOTE_CAPTURE_REPAIR_REFRESH_INTERVAL_SEC:-3600}"
 forward_core_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_FORWARD_CORE_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"
 pre_signal_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRE_SIGNAL_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"
+weather_brain_intraday_replay_refresh_interval_sec="${POLYMETEO_WEATHER_BRAIN_INTRADAY_REPLAY_REFRESH_INTERVAL_SEC:-3600}"
+weather_brain_consensus_shadow_refresh_interval_sec="${POLYMETEO_WEATHER_BRAIN_CONSENSUS_SHADOW_REFRESH_INTERVAL_SEC:-3600}"
+runtime_artifact_rotation_refresh_interval_sec="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_REFRESH_INTERVAL_SEC:-3600}"
+runtime_artifact_rotation_apply="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_APPLY:-1}"
 herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"
 
 run_py() {
@@ -138,6 +142,19 @@ run_py_if_due() {
     run_py "$script_path" "$@"
   else
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') ${throttle_label}_throttled interval_sec=${interval_sec}"
+  fi
+}
+
+run_runtime_artifact_rotation_if_due() {
+  local output_path="reports/analysis/runtime_artifact_rotation.json"
+  if ! step_refresh_due "$output_path" "$runtime_artifact_rotation_refresh_interval_sec"; then
+    echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') runtime_artifact_rotation_throttled interval_sec=${runtime_artifact_rotation_refresh_interval_sec}"
+    return 0
+  fi
+  if [[ "$runtime_artifact_rotation_apply" == "1" ]]; then
+    run_py scripts/rotate_polymeteo_runtime_artifacts.py --apply
+  else
+    run_py scripts/rotate_polymeteo_runtime_artifacts.py
   fi
 }
 
@@ -469,10 +486,10 @@ while true; do
     run_py scripts/weather_brain_calibration_source_scoring_board.py
     run_py scripts/weather_brain_quality_repair_action_board.py
     run_py scripts/weather_brain_calibration_hardening_board.py
-    run_py scripts/weather_brain_intraday_replay.py
+    run_py_if_due reports/analysis/weather_brain_intraday_replay.json "$weather_brain_intraday_replay_refresh_interval_sec" weather_brain_intraday_replay scripts/weather_brain_intraday_replay.py
     run_py scripts/weather_brain_probability_repair_board.py
     run_py scripts/weather_brain_settlement_city_verification_board.py
-    run_py scripts/weather_brain_consensus_vs_primary_shadow_board.py
+    run_py_if_due reports/analysis/weather_brain_consensus_vs_primary_shadow_board.json "$weather_brain_consensus_shadow_refresh_interval_sec" weather_brain_consensus_shadow scripts/weather_brain_consensus_vs_primary_shadow_board.py
     run_py scripts/telegram_signal_timing_vs_heating_board.py
     run_py scripts/telegram_signal_vs_resolve_board.py
     run_py scripts/weather_brain_tail_risk_board.py
@@ -493,6 +510,7 @@ while true; do
     run_py scripts/city_topic_closure_board.py
     run_py scripts/all_city_simulation_coverage_board.py
     run_py scripts/release_31_readiness_audit.py
+    run_runtime_artifact_rotation_if_due
     echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') thermal_core_live_micro_cycle_done"
   } >> logs/thermal_core_live_micro_runner.log 2>&1
   sleep "$interval" 9>&-

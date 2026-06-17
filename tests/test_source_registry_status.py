@@ -12,6 +12,7 @@ def write_json(path: Path, payload: dict) -> None:
 
 def test_source_registry_splits_primary_support_model_and_market_sources(tmp_path: Path) -> None:
     source_json = tmp_path / "source.json"
+    backfill_json = tmp_path / "backfill.json"
     hub_json = tmp_path / "hub.json"
     write_json(
         source_json,
@@ -55,8 +56,9 @@ def test_source_registry_splits_primary_support_model_and_market_sources(tmp_pat
             }
         },
     )
+    write_json(backfill_json, {"rows": []})
 
-    payload = build_payload(source_json=source_json, hub_json=hub_json)
+    payload = build_payload(source_json=source_json, source_backfill_json=backfill_json, hub_json=hub_json)
     by_source = {row["source"]: row for row in payload["rows"]}
 
     assert by_source["metar_noaa_spine"]["status"] == "ok"

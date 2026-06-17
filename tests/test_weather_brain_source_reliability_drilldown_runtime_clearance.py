@@ -122,6 +122,206 @@ def test_build_payload_keeps_runtime_repair_holdout_visible_without_calibration_
     assert row["next_action"] == "collect fresh runtime sample before reconsidering source trust"
 
 
+def test_build_payload_strips_repair_lane_prefix_from_runtime_repair_next_action(tmp_path: Path) -> None:
+    calibration = write_json(tmp_path / "calibration.json", {"source_scoring_table": [], "city_trust_matrix": []})
+    response = write_json(
+        tmp_path / "response.json",
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen 🇨🇳",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 3.0,
+                    "issues": "preview_blocked",
+                }
+            ]
+        },
+    )
+    empty_rows = write_json(tmp_path / "empty_rows.json", {"rows": []})
+    progress = write_json(
+        tmp_path / "progress.json",
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen 🇨🇳",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "priority": "P2",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 3.0,
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "sample_blockers": [],
+                    "next_action": "advisory_conflict_validation: replay daytime heating against overnight daymax before source promotion",
+                }
+            ]
+        },
+    )
+    worklist = write_json(
+        tmp_path / "worklist.json",
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen 🇨🇳",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P2",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 3.0,
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "next_action": "advisory_conflict_validation: advisory_conflict_validation: replay daytime heating against overnight daymax before source promotion",
+                }
+            ]
+        },
+    )
+    clearance = write_json(
+        tmp_path / "clearance.json",
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen 🇨🇳",
+                    "clearance_verdict": "continue_sampling",
+                    "clearance_blockers": [],
+                    "next_action": "",
+                }
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        calibration_json=calibration,
+        source_response_json=response,
+        source_conflict_json=empty_rows,
+        source_truth_json=empty_rows,
+        settlement_json=empty_rows,
+        tg_blocker_json=empty_rows,
+        intraday_replay_json=empty_rows,
+        paper_sim_json=empty_rows,
+        strict_signal_json=empty_rows,
+        city_timing_json=empty_rows,
+        source_repair_progress_json=progress,
+        source_repair_worklist_json=worklist,
+        source_repair_clearance_json=clearance,
+        source_registry_json=empty_rows,
+        positioning_csv=tmp_path / "positioning.csv",
+        city_status_csv=tmp_path / "city_status.csv",
+        readiness_csv=tmp_path / "readiness.csv",
+        promotion_review_csv=tmp_path / "promotion.csv",
+        maturity_report_csv=tmp_path / "maturity.csv",
+        source_split_journal_json=tmp_path / "journal.json",
+    )
+
+    row = next(row for row in payload["rows"] if row["icao"] == "ZGSZ")
+    assert row["runtime_repair_next_action"] == "replay daytime heating against overnight daymax before source promotion"
+    assert row["next_action"] == "replay daytime heating against overnight daymax before source promotion"
+
+
+def test_build_payload_strips_human_readable_repair_lane_prefix_from_runtime_repair_next_action(tmp_path: Path) -> None:
+    calibration = write_json(tmp_path / "calibration.json", {"source_scoring_table": [], "city_trust_matrix": []})
+    response = write_json(
+        tmp_path / "response.json",
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen 🇨🇳",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 3.0,
+                    "issues": "preview_blocked",
+                }
+            ]
+        },
+    )
+    empty_rows = write_json(tmp_path / "empty_rows.json", {"rows": []})
+    progress = write_json(
+        tmp_path / "progress.json",
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen 🇨🇳",
+                    "repair_lane": "advisory_conflict_validation",
+                    "repair_status": "collecting_clean_samples",
+                    "priority": "P2",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 3.0,
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "sample_blockers": [],
+                    "next_action": "advisory conflict validation: replay daytime heating against overnight daymax before source promotion",
+                }
+            ]
+        },
+    )
+    worklist = write_json(
+        tmp_path / "worklist.json",
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen 🇨🇳",
+                    "repair_lane": "advisory_conflict_validation",
+                    "priority": "P2",
+                    "runtime_source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "fastest_obs_age_min": 3.0,
+                    "source_conflict_class": "candidate_for_advisory_downgrade",
+                    "next_action": "advisory conflict validation: advisory conflict validation: replay daytime heating against overnight daymax before source promotion",
+                }
+            ]
+        },
+    )
+    clearance = write_json(
+        tmp_path / "clearance.json",
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen 🇨🇳",
+                    "clearance_verdict": "continue_sampling",
+                    "clearance_blockers": [],
+                    "next_action": "",
+                }
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        calibration_json=calibration,
+        source_response_json=response,
+        source_conflict_json=empty_rows,
+        source_truth_json=empty_rows,
+        settlement_json=empty_rows,
+        tg_blocker_json=empty_rows,
+        intraday_replay_json=empty_rows,
+        paper_sim_json=empty_rows,
+        strict_signal_json=empty_rows,
+        city_timing_json=empty_rows,
+        source_repair_progress_json=progress,
+        source_repair_worklist_json=worklist,
+        source_repair_clearance_json=clearance,
+        source_registry_json=empty_rows,
+        positioning_csv=tmp_path / "positioning.csv",
+        city_status_csv=tmp_path / "city_status.csv",
+        readiness_csv=tmp_path / "readiness.csv",
+        promotion_review_csv=tmp_path / "promotion.csv",
+        maturity_report_csv=tmp_path / "maturity.csv",
+        source_split_journal_json=tmp_path / "journal.json",
+    )
+
+    row = next(row for row in payload["rows"] if row["icao"] == "ZGSZ")
+    assert row["runtime_repair_next_action"] == "replay daytime heating against overnight daymax before source promotion"
+    assert row["next_action"] == "replay daytime heating against overnight daymax before source promotion"
+
+
 def test_build_payload_marks_runtime_hold_without_active_lane_as_background_runtime_repair(tmp_path: Path) -> None:
     calibration = write_json(tmp_path / "calibration.json", {"source_scoring_table": [], "city_trust_matrix": []})
     response = write_json(
@@ -214,7 +414,7 @@ def test_build_payload_marks_runtime_hold_without_active_lane_as_background_runt
     assert row["source_hard_repair_required"] is False
     assert row["source_alert_scope"] == "quality_repair_no_current_signal_exposure"
     assert row["current_flow_block_type"] == "runtime_source_background_repair"
-    assert row["next_action"] == "brain_source_block_registration: register weather brain source block in runtime repair worklist"
+    assert row["next_action"] == "register weather brain source block in runtime repair worklist"
     assert payload["summary"]["background_runtime_source_repair_icaos"] == ["SBGR"]
     assert payload["summary"]["runtime_repair_active_icaos"] == ["SBGR"]
     assert payload["summary"]["runtime_repair_hold_icaos"] == ["SBGR"]

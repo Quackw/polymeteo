@@ -31,6 +31,8 @@ CITY_TIMING_JSON = ANALYSIS_DIR / "weather_brain_city_entry_timing_board.json"
 CORE_MARKET_JSON = ANALYSIS_DIR / "core_vs_market_board.json"
 HEATING_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 WEATHER_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
+QUALITY_JSON = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.json"
+HISTORICAL_PRIOR_JSON = ANALYSIS_DIR / "weather_brain_historical_station_prior.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_p2_money_repair_worklist.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_p2_money_repair_worklist.md"
@@ -83,6 +85,51 @@ def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
         icao = str(row.get("icao") or "").strip().upper()
         if icao:
             out[icao] = row
+    return out
+
+
+def candidate_selection_quality_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    repair_class = str(row.get("candidate_selection_repair_class") or "").strip()
+    repair_action = str(row.get("candidate_selection_repair_action") or "").strip()
+    if repair_class and repair_action:
+        return dict(row)
+
+    blocker_class = str(row.get("go_no_go_blocker_class") or "").strip()
+    timing_failure = str(row.get("timing_allowed_failure_class") or "").strip()
+    timing_repair = str(row.get("timing_allowed_core_repair_class") or "").strip()
+    next_action = str(
+        row.get("timing_allowed_next_repair")
+        or row.get("recommended_action")
+        or row.get("next_action")
+        or ""
+    ).strip()
+    is_current_bucket_mismatch = (
+        blocker_class == "candidate_bucket_mismatch_current"
+        or (timing_failure == "candidate_bucket_mismatch" and timing_repair == "repair_bucket_alignment_before_core_confirmation")
+    )
+    if not is_current_bucket_mismatch or not next_action:
+        return None
+
+    out = dict(row)
+    out["candidate_selection_repair_class"] = "candidate_bucket_mismatch_current"
+    out["candidate_selection_repair_action"] = next_action
+    out.setdefault(
+        "candidate_selection_closure_criterion",
+        "paper strategy bucket aligns with the current preflip candidate bucket before strict review",
+    )
+    return out
+
+
+def quality_repair_by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        candidate_row = candidate_selection_quality_row(row)
+        if candidate_row is None:
+            continue
+        out[icao] = candidate_row
     return out
 
 
@@ -147,6 +194,20 @@ def repair_score(
     return score
 
 
+def p2_timing_wait_reason(city_timing: Mapping[str, Any], effective_timing: Any) -> str:
+    timing_status = str(city_timing.get("timing_status") or "").strip()
+    recommended = str(city_timing.get("recommended_action") or "").strip()
+    timing_label = str(effective_timing or "").strip()
+    lowered = " ".join([timing_status, recommended, timing_label]).lower()
+    if "preheat" in lowered:
+        return recommended or timing_status or "wait_preheat"
+    if timing_status.startswith("wait_") or recommended.startswith("wait_"):
+        return recommended or timing_status
+    if city_timing.get("tg_timing_allowed") is False and timing_label != "entry_window":
+        return recommended or timing_status or "wait_for_timing_window"
+    return ""
+
+
 def build_payload(
     *,
     gap_json: Path = GAP_JSON,
@@ -155,6 +216,8 @@ def build_payload(
     core_market_json: Path = CORE_MARKET_JSON,
     heating_json: Path = HEATING_JSON,
     weather_json: Path = WEATHER_JSON,
+    quality_json: Path = QUALITY_JSON,
+    historical_prior_json: Path = HISTORICAL_PRIOR_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     preflip_by_icao = by_icao(read_json(preflip_json))
@@ -162,6 +225,8 @@ def build_payload(
     core_market_by_icao = by_icao(read_json(core_market_json))
     heating_by_icao = by_icao(read_json(heating_json))
     weather_by_icao = by_icao(read_json(weather_json))
+    quality_repair = quality_repair_by_icao(read_json(quality_json))
+    historical_prior_by_icao = by_icao(read_json(historical_prior_json))
     out_rows: list[dict[str, Any]] = []
     for gap in rows(read_json(gap_json)):
         icao = str(gap.get("icao") or "").strip().upper()
@@ -175,7 +240,15 @@ def build_payload(
         core_market = core_market_by_icao.get(icao, {})
         heating = heating_by_icao.get(icao, {})
         weather = weather_by_icao.get(icao, {})
+        candidate_selection = quality_repair.get(icao, {})
+        historical_prior = historical_prior_by_icao.get(icao, {})
         lead_gap = main_gap(gaps)
+        current_repair = gap.get("repair") or gap.get("primary_repair")
+        candidate_selection_action = str(candidate_selection.get("candidate_selection_repair_action") or "").strip()
+        candidate_selection_class = str(candidate_selection.get("candidate_selection_repair_class") or "").strip()
+        gap_next_action = NEXT_ACTION_BY_GAP.get(lead_gap, current_repair or "inspect_gap_before_policy_change")
+        operator_repair_track = "candidate_selection" if candidate_selection_action else "gap_board"
+        operator_next_action = candidate_selection_action or gap_next_action
         score = repair_score(
             gap_row=gap,
             preflip=preflip,
@@ -183,8 +256,13 @@ def build_payload(
             core_market=core_market,
             gaps=gaps,
         )
-        current_repair = gap.get("repair") or gap.get("primary_repair")
         effective_timing = city_timing.get("entry_timing_state") or preflip.get("entry_timing_state")
+        timing_wait_reason = p2_timing_wait_reason(city_timing, effective_timing)
+        next_action = (
+            f"{timing_wait_reason}; then {operator_next_action}"
+            if timing_wait_reason
+            else operator_next_action
+        )
         out_rows.append(
             {
                 "icao": icao,
@@ -201,9 +279,25 @@ def build_payload(
                 "surface_concentration": gap.get("surface_concentration"),
                 "surface_width": gap.get("surface_width"),
                 "surface_runner_gap": gap.get("surface_runner_gap"),
-                "next_action": NEXT_ACTION_BY_GAP.get(lead_gap, current_repair or "inspect_gap_before_policy_change"),
+                "operator_repair_track": operator_repair_track,
+                "gap_board_next_action": gap_next_action,
+                "operator_timing_state": "wait_for_timing_window" if timing_wait_reason else "repair_ready",
+                "operator_timing_wait_reason": timing_wait_reason or None,
+                "next_action": next_action,
                 "what_it_means_for_head": head_meaning(gaps),
-                "closure_criterion": closure_criterion(gaps),
+                "closure_criterion": closure_criterion(
+                    gaps,
+                    gap_row=gap,
+                    historical_prior=historical_prior,
+                ),
+                "candidate_selection_repair_class": candidate_selection_class or None,
+                "candidate_selection_repair_action": candidate_selection_action or None,
+                "candidate_selection_closure_criterion": candidate_selection_closure_criterion(
+                    gap_row=gap,
+                    historical_prior=historical_prior,
+                    fallback=candidate_selection.get("candidate_selection_closure_criterion"),
+                ),
+                "candidate_selection_decision_basis": candidate_selection.get("operator_decision_basis"),
                 "alert_status": preflip.get("alert_status"),
                 "review_alert_candidate": bool(preflip.get("review_alert_candidate")),
                 "telegram_alert_candidate": bool(preflip.get("telegram_alert_candidate")),
@@ -239,6 +333,11 @@ def build_payload(
                 "source_conflict_flags": listify(weather.get("source_conflict_flags")),
                 "stale_flags": listify(weather.get("stale_flags")),
                 "observation_trust_score": weather.get("observation_trust_score"),
+                "station_prior_verdict": historical_prior.get("prior_verdict"),
+                "station_source_scope": historical_prior.get("source_scope"),
+                "station_sample_n": historical_prior.get("sample_n"),
+                "station_primary_bucket_rate": historical_prior.get("primary_bucket_rate"),
+                "station_neighbor_bucket_rate": historical_prior.get("neighbor_bucket_rate"),
                 "core_market_verdict": core_market.get("market_verdict"),
                 "read_only": True,
                 "model_quality_only": True,
@@ -247,9 +346,28 @@ def build_payload(
                 "risk_limits_changed": False,
             }
         )
-    out_rows.sort(key=lambda row: (-int(row.get("repair_rank_score") or 0), str(row.get("icao"))))
+    out_rows.sort(
+        key=lambda row: (
+            1 if row.get("operator_timing_wait_reason") else 0,
+            -int(row.get("repair_rank_score") or 0),
+            str(row.get("icao")),
+        )
+    )
     by_gap = Counter(gap for row in out_rows for gap in row.get("gaps") or [])
     by_action = Counter(str(row.get("next_action")) for row in out_rows)
+    by_operator_repair_track = Counter(str(row.get("operator_repair_track") or "") for row in out_rows)
+    by_operator_timing_state = Counter(str(row.get("operator_timing_state") or "unknown") for row in out_rows)
+    candidate_selection_rows = [
+        row for row in out_rows if str(row.get("candidate_selection_repair_class") or "").strip()
+    ]
+    repair_ready_rows = [row for row in out_rows if row.get("operator_timing_state") == "repair_ready"]
+    timing_wait_rows = [row for row in out_rows if row.get("operator_timing_state") == "wait_for_timing_window"]
+    by_candidate_selection_class = Counter(
+        str(row.get("candidate_selection_repair_class") or "") for row in candidate_selection_rows
+    )
+    by_candidate_selection_action = Counter(
+        str(row.get("candidate_selection_repair_action") or "") for row in candidate_selection_rows
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -262,8 +380,18 @@ def build_payload(
         "summary": {
             "rows": len(out_rows),
             "top_icaos": [str(row.get("icao")) for row in out_rows[:8]],
+            "repair_ready_rows": len(repair_ready_rows),
+            "repair_ready_icaos": [str(row.get("icao")) for row in repair_ready_rows[:8]],
+            "timing_wait_rows": len(timing_wait_rows),
+            "timing_wait_icaos": [str(row.get("icao")) for row in timing_wait_rows[:8]],
             "by_gap": dict(by_gap),
             "by_next_action": dict(by_action),
+            "by_operator_repair_track": dict(by_operator_repair_track),
+            "by_operator_timing_state": dict(by_operator_timing_state),
+            "candidate_selection_repair_rows": len(candidate_selection_rows),
+            "candidate_selection_repair_icaos": [str(row.get("icao")) for row in candidate_selection_rows],
+            "candidate_selection_repair_classes": dict(by_candidate_selection_class),
+            "candidate_selection_repair_actions": dict(by_candidate_selection_action),
             "top_next_action": out_rows[0].get("next_action") if out_rows else "no actionable P2 money repairs",
             "top_repair": out_rows[0] if out_rows else None,
         },
@@ -275,6 +403,8 @@ def build_payload(
             "core_market_json": str(core_market_json),
             "heating_json": str(heating_json),
             "weather_json": str(weather_json),
+            "quality_json": str(quality_json),
+            "historical_prior_json": str(historical_prior_json),
         },
     }
 
@@ -293,9 +423,68 @@ def head_meaning(gaps: list[str]) -> str:
     return "actionable P2 quality gap"
 
 
-def closure_criterion(gaps: list[str]) -> str:
+def closure_criterion(
+    gaps: list[str],
+    *,
+    gap_row: Mapping[str, Any] | None = None,
+    historical_prior: Mapping[str, Any] | None = None,
+) -> str:
     criteria = [CLOSURE_CRITERION_BY_GAP[gap] for gap in gaps if gap in CLOSURE_CRITERION_BY_GAP]
-    return "; ".join(criteria) if criteria else "gap no longer appears in weather_brain_gap_repair_board"
+    text = "; ".join(criteria) if criteria else "gap no longer appears in weather_brain_gap_repair_board"
+    gap_row = gap_row or {}
+    historical_prior = historical_prior or {}
+    metric_parts: list[str] = []
+    surface_gap = safe_float(gap_row.get("surface_runner_gap"))
+    surface_width = safe_float(gap_row.get("surface_width"))
+    concentration = str(gap_row.get("surface_concentration") or "").strip()
+    if surface_gap is not None:
+        metric_parts.append(f"current runner_gap={surface_gap:.3f}")
+    if surface_width is not None:
+        metric_parts.append(f"surface_width={int(surface_width) if surface_width.is_integer() else surface_width:g}")
+    if concentration:
+        metric_parts.append(f"surface={concentration}")
+    primary_rate = safe_float(historical_prior.get("primary_bucket_rate"))
+    neighbor_rate = safe_float(historical_prior.get("neighbor_bucket_rate"))
+    if primary_rate is not None:
+        metric_parts.append(f"station_primary_bucket_rate={primary_rate:.3f}")
+    if neighbor_rate is not None:
+        metric_parts.append(f"station_neighbor_bucket_rate={neighbor_rate:.3f}")
+    if metric_parts and ("runner_up_too_close" in gaps or "surface_too_broad" in gaps):
+        text += (
+            f"; {'; '.join(metric_parts)}; close when runner_gap >= 0.10 "
+            "or surface_width <= 3/concentrated, otherwise keep review-only"
+        )
+    return text
+
+
+def candidate_selection_closure_criterion(
+    *,
+    gap_row: Mapping[str, Any],
+    historical_prior: Mapping[str, Any],
+    fallback: Any,
+) -> str | None:
+    text = str(fallback or "").strip()
+    if not text:
+        return None
+    surface_gap = safe_float(gap_row.get("surface_runner_gap"))
+    surface_width = safe_float(gap_row.get("surface_width"))
+    concentration = str(gap_row.get("surface_concentration") or "").strip()
+    metric_parts: list[str] = []
+    if surface_gap is not None:
+        metric_parts.append(f"current runner_gap={surface_gap:.3f}")
+    if surface_width is not None:
+        metric_parts.append(f"surface_width={int(surface_width) if surface_width.is_integer() else surface_width:g}")
+    if concentration:
+        metric_parts.append(f"surface={concentration}")
+    neighbor_rate = safe_float(historical_prior.get("neighbor_bucket_rate"))
+    if neighbor_rate is not None:
+        metric_parts.append(f"station_neighbor_bucket_rate={neighbor_rate:.3f}")
+    if metric_parts:
+        text += (
+            f"; {'; '.join(metric_parts)}; close when runner_gap >= 0.10 or surface_width <= 3/concentrated, "
+            "otherwise keep review-only"
+        )
+    return text
 
 
 def render_markdown(payload: Mapping[str, Any]) -> str:
@@ -309,20 +498,25 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- Rows: **{summary.get('rows')}**",
         f"- Top ICAO: `{summary.get('top_icaos')}`",
+        f"- Repair-ready ICAO: **{summary.get('repair_ready_rows')}** `{summary.get('repair_ready_icaos')}`",
+        f"- Timing-wait ICAO: **{summary.get('timing_wait_rows')}** `{summary.get('timing_wait_icaos')}`",
         f"- By gap: `{summary.get('by_gap')}`",
+        f"- By timing state: `{summary.get('by_operator_timing_state')}`",
+        f"- Candidate selection repairs: **{summary.get('candidate_selection_repair_rows')}** `{summary.get('candidate_selection_repair_icaos')}`",
         f"- Top next action: `{summary.get('top_next_action')}`",
         "",
-        "| Rank | ICAO | Gaps | Alert | Timing | Gate | Core p | Yes | Weather | Meaning | Next action | Closure |",
-        "|---:|---:|---|---|---|---|---:|---:|---|---|---|---|",
+        "| Rank | ICAO | Gaps | Candidate repair | Alert | Timing | Gate | Core p | Yes | Weather | Meaning | Next action | Closure |",
+        "|---:|---:|---|---|---|---|---|---:|---:|---|---|---|---|",
     ]
     for idx, row in enumerate(payload.get("rows") or [], start=1):
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| {rank} | `{icao}` | `{gaps}` | {alert} | {timing} | {gate} | {core} | {yes} | {weather} | {meaning} | {next_action} | {closure} |".format(
+            "| {rank} | `{icao}` | `{gaps}` | `{candidate_repair}` | {alert} | {timing} | {gate} | {core} | {yes} | {weather} | {meaning} | {next_action} | {closure} |".format(
                 rank=idx,
                 icao=row.get("icao"),
                 gaps=",".join(row.get("gaps") or []),
+                candidate_repair=row.get("candidate_selection_repair_class") or "",
                 alert=row.get("alert_status"),
                 timing=row.get("entry_timing_state"),
                 gate=row.get("strategy_core_gate"),
@@ -355,9 +549,17 @@ CSV_FIELDS = [
     "surface_concentration",
     "surface_width",
     "surface_runner_gap",
+    "operator_repair_track",
+    "operator_timing_state",
+    "operator_timing_wait_reason",
+    "gap_board_next_action",
     "next_action",
     "what_it_means_for_head",
     "closure_criterion",
+    "candidate_selection_repair_class",
+    "candidate_selection_repair_action",
+    "candidate_selection_closure_criterion",
+    "candidate_selection_decision_basis",
     "alert_status",
     "review_alert_candidate",
     "entry_timing_state",
@@ -409,6 +611,7 @@ def run_weather_brain_p2_money_repair_worklist(
     core_market_json: Path = CORE_MARKET_JSON,
     heating_json: Path = HEATING_JSON,
     weather_json: Path = WEATHER_JSON,
+    quality_json: Path = QUALITY_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -420,6 +623,7 @@ def run_weather_brain_p2_money_repair_worklist(
         core_market_json=core_market_json,
         heating_json=heating_json,
         weather_json=weather_json,
+        quality_json=quality_json,
     )
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")

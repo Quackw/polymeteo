@@ -29,6 +29,8 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.source_quality_execution_board import build_payload as build_source_quality_execution_payload  # noqa: E402
+from scripts.weather_brain_p2_money_repair_worklist import build_payload as build_p2_money_repair_payload  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -36,9 +38,12 @@ CLOSEOUT_DIAGNOSTIC_JSON = ANALYSIS_DIR / "weather_brain_supported_closeout_diag
 PAPER_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
 P2_JSON = ANALYSIS_DIR / "weather_brain_p2_money_repair_worklist.json"
 TG_BLOCKER_JSON = ANALYSIS_DIR / "weather_brain_telegram_blocker_board.json"
+STRICT_SIGNAL_JSON = ANALYSIS_DIR / "weather_brain_strict_paper_signal_board.json"
 FRESHNESS_JSON = ANALYSIS_DIR / "weather_core_watch_evidence_freshness_board.json"
 SOFT_CONTROL_JSON = ANALYSIS_DIR / "weather_brain_soft_support_control_board.json"
 MONEY_LANE_JSON = ANALYSIS_DIR / "strategy_money_lane_board.json"
+QUALITY_JSON = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.json"
+SOURCE_QUALITY_EXECUTION_JSON = ANALYSIS_DIR / "source_quality_execution_board.json"
 HISTORICAL_PRIOR_JSON = ANALYSIS_DIR / "weather_brain_historical_station_prior.json"
 HISTORICAL_COVERAGE_JSON = ANALYSIS_DIR / "weather_brain_historical_prior_coverage_audit.json"
 
@@ -85,6 +90,146 @@ def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 def summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     value = payload.get("summary")
     return value if isinstance(value, Mapping) else {}
+
+
+def load_source_quality_execution_payload(
+    *,
+    source_quality_execution_json: Path,
+    generated_at_utc: str | None,
+) -> Mapping[str, Any]:
+    if source_quality_execution_json != SOURCE_QUALITY_EXECUTION_JSON:
+        return read_json(source_quality_execution_json)
+    try:
+        return build_source_quality_execution_payload(generated_at_utc=generated_at_utc)
+    except Exception:
+        return read_json(source_quality_execution_json)
+
+
+def load_p2_money_repair_payload(
+    *,
+    p2_json: Path,
+    generated_at_utc: str | None,
+) -> Mapping[str, Any]:
+    if p2_json != P2_JSON:
+        return read_json(p2_json)
+    try:
+        return build_p2_money_repair_payload(generated_at_utc=generated_at_utc)
+    except Exception:
+        return read_json(p2_json)
+
+
+def operational_phase(
+    *,
+    freshness_summary: Mapping[str, Any],
+    source_runtime_sampling: list[Mapping[str, Any]],
+    source_watch_followups: list[Mapping[str, Any]],
+    strict_frontier: list[Mapping[str, Any]],
+    quality_focus: list[Mapping[str, Any]],
+    p2: list[Mapping[str, Any]],
+    tg: list[Mapping[str, Any]],
+    soft_rules: list[Mapping[str, Any]],
+) -> tuple[str, str]:
+    """Return the single highest-priority operator phase for this board."""
+
+    if str(freshness_summary.get("severity") or "") != "OK":
+        return (
+            "repair_evidence_freshness",
+            "evidence queue is not fresh enough; repair runner/freshness before trusting downstream boards",
+        )
+    blocking_source_runtime = [
+        row for row in source_runtime_sampling if source_runtime_row_blocks_phase(row)
+    ]
+    if blocking_source_runtime:
+        return (
+            "collect_source_runtime_samples",
+            "source runtime repair has active blockers or clear-review rows before money/brain promotion review",
+        )
+    blocking_source_watch_followups = [
+        row for row in source_watch_followups if source_watch_followup_row_blocks_phase(row)
+    ]
+    if blocking_source_watch_followups:
+        state = str(blocking_source_watch_followups[0].get("source_quality_immediate_operator_state") or "")
+        if state.startswith("wait_"):
+            return (
+                "wait_source_watch_followup_tail",
+                "source watch tail is waiting for current truth/timing; do not force paper quality repair from it",
+            )
+        return (
+            "resolve_source_watch_followup_tail",
+            "source watch tail has review-ready replay evidence and should be resolved before paper quality repair",
+        )
+    if strict_frontier:
+        if strict_frontier[0].get("timing_masked"):
+            return (
+                "wait_strict_effective_flow_window",
+                "strict effective-flow blocker is timing-masked; wait for a valid entry window",
+            )
+        return (
+            "repair_strict_effective_flow_frontier",
+            "current strict effective-flow blocker must be repaired before strict paper candidates can appear",
+        )
+    if quality_focus:
+        if quality_focus[0].get("quality_wait"):
+            return (
+                "wait_quality_evidence",
+                "top quality focus is waiting for truth/evidence before active repair",
+            )
+        return (
+            "repair_top_quality_focus",
+            "top quality focus is the next paper/brain repair item before promotion review",
+        )
+    if p2:
+        return (
+            "repair_p2_money_gap",
+            "P2 money gap is the next repair queue after source/current strict frontier is clean",
+        )
+    if tg:
+        return (
+            "keep_telegram_strict",
+            "Telegram rows are review-only/blocked; repair upstream blockers before any signal path changes",
+        )
+    if soft_rules:
+        return (
+            "wait_soft_closeout",
+            "soft rows need closed evidence before any strict-review promotion consideration",
+        )
+    return (
+        "steady_collecting_evidence",
+        "no immediate repair queue is active; keep collecting evidence and monitoring go/no-go",
+    )
+
+
+def source_runtime_row_blocks_phase(row: Mapping[str, Any]) -> bool:
+    """Return whether a source runtime row should block downstream quality repair."""
+
+    decision = str(row.get("decision") or "")
+    repair_status = str(row.get("repair_status") or "")
+    action = str(row.get("action") or "")
+    blockers = [item for item in row.get("source_quality_sample_blockers") or [] if str(item)]
+    if blockers:
+        return True
+    if decision == "ready_for_operator_clear_to_watch":
+        return True
+    if repair_status in {"still_blocked", "repair_blocked", "repair_ready_to_clear_to_watch"}:
+        return True
+    return action not in {"monitor_clean_samples"}
+
+
+def source_watch_followup_row_blocks_phase(row: Mapping[str, Any]) -> bool:
+    """Return whether a source watch follow-up should block downstream quality repair."""
+
+    decision = str(row.get("decision") or "")
+    if decision == "review_source_replay_tail_before_paper_quality":
+        return True
+    next_action = str(row.get("next_action") or "").strip().lower()
+    if "no replay action required" in next_action:
+        return False
+    state = str(row.get("source_quality_immediate_operator_state") or "")
+    if state in {"wait_current_truth_and_timing", "wait_current_truth", "wait_timing_window"}:
+        return True
+    if state.startswith("wait_") and next_action:
+        return True
+    return False
 
 
 def safe_float(value: Any, default: float | None = None) -> float | None:
@@ -316,10 +461,21 @@ def p2_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "local_date": row.get("local_date"),
                 "lead_gap": row.get("lead_gap"),
                 "gaps": row.get("gaps"),
+                "operator_repair_track": row.get("operator_repair_track"),
+                "gap_board_next_action": row.get("gap_board_next_action"),
                 "decision": "repair_before_promotion",
                 "next_action": row.get("next_action"),
                 "closure_criterion": row.get("closure_criterion"),
                 "what_it_means_for_head": row.get("what_it_means_for_head"),
+                "candidate_selection_repair_class": row.get("candidate_selection_repair_class"),
+                "candidate_selection_repair_action": row.get("candidate_selection_repair_action"),
+                "candidate_selection_closure_criterion": row.get("candidate_selection_closure_criterion"),
+                "candidate_selection_decision_basis": row.get("candidate_selection_decision_basis"),
+                "station_prior_verdict": row.get("station_prior_verdict"),
+                "station_source_scope": row.get("station_source_scope"),
+                "station_sample_n": row.get("station_sample_n"),
+                "station_primary_bucket_rate": row.get("station_primary_bucket_rate"),
+                "station_neighbor_bucket_rate": row.get("station_neighbor_bucket_rate"),
                 "read_only": True,
             }
         )
@@ -376,15 +532,178 @@ def freshness_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[dict[str, Any]]:
+    concrete_rows: list[dict[str, Any]] = []
+    global_rows: list[dict[str, Any]] = []
+    for row in rows(payload):
+        priority = str(row.get("priority") or "").strip().upper()
+        if priority not in {"P0", "P1"}:
+            continue
+        next_action = str(row.get("next_action") or "")
+        operator_basis = str(row.get("operator_decision_basis") or "")
+        quality_wait = bool(row.get("truth_wait")) or next_action.startswith("wait ") or "truth_wait=" in operator_basis
+        focus_row = {
+            "workstream": "quality_operator_focus",
+            "icao": row.get("icao"),
+            "priority": priority,
+            "domain": row.get("domain"),
+            "issue": row.get("issue"),
+            "decision": "wait_for_quality_evidence_before_repair" if quality_wait else "repair_quality_focus_before_promotion",
+            "next_action": next_action,
+            "closure_criterion": row.get("closure_criterion"),
+            "operator_decision_basis": operator_basis or None,
+            "quality_wait": quality_wait,
+            "read_only": True,
+        }
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao == "ALL":
+            global_rows.append(focus_row)
+        else:
+            concrete_rows.append(focus_row)
+    return (concrete_rows + global_rows)[:limit]
+
+
+def source_runtime_sampling_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in rows(payload):
+        action = str(row.get("action") or "")
+        repair_status = str(row.get("repair_status") or "")
+        row_scope = str(row.get("row_scope") or "")
+        if row_scope != "runtime_repair_execution":
+            continue
+        if action not in {"monitor_clean_samples", "source_c_evidence_upgrade", "clear_to_watch_review"} and repair_status not in {
+            "collecting_clean_samples",
+            "repair_ready_to_clear_to_watch",
+        }:
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        consecutive = row.get("consecutive_pass")
+        required = row.get("required_clean_samples")
+        if action == "clear_to_watch_review" or repair_status == "repair_ready_to_clear_to_watch":
+            decision = "ready_for_operator_clear_to_watch"
+            next_action = str(row.get("next_action") or row.get("action_detail") or "move from repair queue to watch review")
+        else:
+            decision = "collect_source_clean_samples"
+            next_action = str(row.get("next_action") or row.get("action_detail") or "collect required clean samples before money review")
+        out.append(
+            {
+                "workstream": "source_runtime_sampling",
+                "icao": icao,
+                "priority": row.get("priority"),
+                "repair_status": repair_status,
+                "repair_lane": row.get("repair_lane"),
+                "action": action,
+                "decision": decision,
+                "next_action": next_action,
+                "closure_criterion": row.get("closure_criterion"),
+                "operator_decision_basis": row.get("operator_decision_basis"),
+                "source_quality_consecutive_pass": consecutive,
+                "source_quality_required_clean_samples": required,
+                "source_quality_clean_samples_remaining": row.get("clean_samples_remaining"),
+                "source_quality_sample_counted": row.get("sample_counted"),
+                "source_quality_duplicate_sample_suppressed": row.get("duplicate_sample_suppressed"),
+                "source_quality_sample_window_state": row.get("sample_window_state"),
+                "source_quality_sample_blockers": row.get("sample_blockers"),
+                "source_quality_last_counted_at_utc": row.get("last_counted_at_utc"),
+                "source_quality_next_sample_eligible_at_utc": row.get("next_sample_eligible_at_utc"),
+                "read_only": True,
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def source_watch_followup_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in rows(payload):
+        row_scope = str(row.get("row_scope") or "")
+        if row_scope != "source_drilldown_watch_followup":
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        if not icao:
+            continue
+        immediate_state = str(row.get("immediate_operator_state") or "")
+        action = str(row.get("action") or "")
+        if immediate_state == "repair_review_ready":
+            decision = "review_source_replay_tail_before_paper_quality"
+        else:
+            decision = "wait_source_tail_truth_or_timing"
+        out.append(
+            {
+                "workstream": "source_watch_followup_tail",
+                "icao": icao,
+                "priority": row.get("priority"),
+                "repair_status": row.get("repair_status"),
+                "repair_lane": row.get("repair_lane"),
+                "action": action,
+                "decision": decision,
+                "next_action": row.get("next_action") or row.get("action_detail"),
+                "closure_criterion": row.get("closure_criterion"),
+                "operator_decision_basis": row.get("operator_decision_basis"),
+                "source_quality_immediate_operator_state": immediate_state,
+                "source_quality_replay_current_status": row.get("replay_current_status"),
+                "source_quality_replay_operator_state": row.get("replay_operator_state"),
+                "source_quality_replay_evidence_state": row.get("replay_evidence_state"),
+                "source_quality_sample_blockers": row.get("sample_blockers"),
+                "source_quality_source_flags": row.get("source_flags"),
+                "read_only": True,
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def strict_flow_frontier_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for item in summary(payload).get("strict_flow_repair_worklist") or []:
+        if not isinstance(item, Mapping):
+            continue
+        repair_class = str(item.get("repair_class") or "").strip()
+        if not repair_class:
+            continue
+        affected = [str(icao) for icao in (item.get("affected_icaos") or []) if str(icao)]
+        timing_masked = repair_class.startswith("timing_masked_watch:")
+        out.append(
+            {
+                "workstream": "strict_effective_flow_frontier",
+                "icao": affected[0] if affected else None,
+                "affected_icaos": affected,
+                "priority": item.get("priority"),
+                "repair_class": repair_class,
+                "gap": item.get("gap"),
+                "decision": (
+                    "wait_for_entry_window_before_strict_repair"
+                    if timing_masked
+                    else "repair_strict_effective_flow_before_promotion"
+                ),
+                "next_action": item.get("next_action"),
+                "what_it_means_for_head": item.get("meaning"),
+                "rows_count": item.get("rows"),
+                "timing_masked": timing_masked,
+                "read_only": True,
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
 def build_payload(
     *,
     closeout_diagnostic_json: Path = CLOSEOUT_DIAGNOSTIC_JSON,
     paper_json: Path = PAPER_JSON,
     p2_json: Path = P2_JSON,
     tg_blocker_json: Path = TG_BLOCKER_JSON,
+    strict_signal_json: Path = STRICT_SIGNAL_JSON,
     freshness_json: Path = FRESHNESS_JSON,
     soft_control_json: Path = SOFT_CONTROL_JSON,
     money_lane_json: Path = MONEY_LANE_JSON,
+    quality_json: Path = QUALITY_JSON,
+    source_quality_execution_json: Path = SOURCE_QUALITY_EXECUTION_JSON,
     historical_prior_json: Path = HISTORICAL_PRIOR_JSON,
     historical_coverage_json: Path = HISTORICAL_COVERAGE_JSON,
     generated_at_utc: str | None = None,
@@ -403,11 +722,29 @@ def build_payload(
         for row in diagnostic_rows
         if row.get("lane") == SOFT_LANE
     ]
-    p2 = p2_rows(read_json(p2_json))
+    p2 = p2_rows(load_p2_money_repair_payload(p2_json=p2_json, generated_at_utc=generated_at_utc))
     tg = tg_rows(read_json(tg_blocker_json))
+    strict_frontier = strict_flow_frontier_rows(read_json(strict_signal_json))
     freshness = freshness_rows(read_json(freshness_json))
+    source_quality_execution_payload = load_source_quality_execution_payload(
+        source_quality_execution_json=source_quality_execution_json,
+        generated_at_utc=generated_at_utc,
+    )
+    source_runtime_sampling = source_runtime_sampling_rows(source_quality_execution_payload)
+    source_watch_followups = source_watch_followup_rows(source_quality_execution_payload)
+    quality_focus = quality_focus_rows(read_json(quality_json))
 
-    all_rows = freshness + p2 + tg + soft_rules + replay
+    all_rows = (
+        freshness
+        + source_runtime_sampling
+        + source_watch_followups
+        + strict_frontier
+        + quality_focus
+        + p2
+        + tg
+        + soft_rules
+        + replay
+    )
     by_workstream = Counter(str(row.get("workstream")) for row in all_rows)
     by_decision = Counter(str(row.get("decision")) for row in all_rows)
     soft_by_decision = Counter(str(row.get("decision")) for row in soft_rules)
@@ -415,7 +752,29 @@ def build_payload(
     replay_by_station_prior = Counter(str(row.get("station_prior_verdict")) for row in replay)
     replay_by_station_context = Counter(str(row.get("station_prior_context")) for row in replay)
     p2_by_gap = Counter(str(row.get("lead_gap")) for row in p2 if row.get("lead_gap"))
+    p2_by_operator_repair_track = Counter(
+        str(row.get("operator_repair_track") or "unknown") for row in p2
+    )
+    candidate_selection_rows = [
+        row for row in p2 if str(row.get("candidate_selection_repair_class") or "").strip()
+    ]
+    candidate_selection_by_class = Counter(
+        str(row.get("candidate_selection_repair_class") or "") for row in candidate_selection_rows
+    )
+    candidate_selection_by_action = Counter(
+        str(row.get("candidate_selection_repair_action") or "") for row in candidate_selection_rows
+    )
     tg_by_state = Counter(str(row.get("row_state")) for row in tg if row.get("row_state"))
+    quality_focus_by_priority = Counter(str(row.get("priority") or "unknown") for row in quality_focus)
+    quality_focus_by_domain = Counter(str(row.get("domain") or "unknown") for row in quality_focus)
+    blocking_source_runtime = [
+        row for row in source_runtime_sampling if source_runtime_row_blocks_phase(row)
+    ]
+    source_runtime_sampling_by_decision = Counter(str(row.get("decision") or "unknown") for row in source_runtime_sampling)
+    source_watch_followup_by_decision = Counter(
+        str(row.get("decision") or "unknown") for row in source_watch_followups
+    )
+    strict_frontier_by_class = Counter(str(row.get("repair_class") or "unknown") for row in strict_frontier)
     diag_summary = summary(diagnostic_payload)
     soft_summary = summary(read_json(soft_control_json))
     freshness_summary = summary(read_json(freshness_json))
@@ -423,8 +782,78 @@ def build_payload(
     immediate_actions: list[str] = []
     if str(freshness_summary.get("severity") or "") != "OK":
         immediate_actions.append(str(freshness_summary.get("next_action") or "repair evidence freshness"))
+    passive_source_action: str | None = None
+    if source_runtime_sampling:
+        top_source = source_runtime_sampling[0]
+        consecutive = top_source.get("source_quality_consecutive_pass")
+        required = top_source.get("source_quality_required_clean_samples")
+        sample_state = f" ({consecutive}/{required} clean)" if consecutive is not None and required is not None else ""
+        next_eligible = top_source.get("source_quality_next_sample_eligible_at_utc")
+        top_next_action = str(top_source.get("next_action") or "")
+        eligible_suffix = (
+            f"; next eligible {next_eligible}"
+            if next_eligible and str(next_eligible) not in top_next_action
+            else ""
+        )
+        source_action = (
+            f"continue source runtime sampling: {top_source.get('icao')}{sample_state} - "
+            f"{top_next_action}{eligible_suffix}"
+        )
+        if blocking_source_runtime:
+            immediate_actions.append(source_action)
+        else:
+            passive_source_action = source_action
+    if source_watch_followups:
+        top_followup = source_watch_followups[0]
+        followup_state = str(top_followup.get("source_quality_immediate_operator_state") or "")
+        followup_blocks_phase = source_watch_followup_row_blocks_phase(top_followup)
+        followup_prefix = (
+            "wait on source watch follow-up tail"
+            if followup_state.startswith("wait_")
+            else "resolve source watch follow-up tail"
+        )
+        followup_action = (
+            f"{followup_prefix}: {top_followup.get('icao')} "
+            f"({top_followup.get('action')}) - {top_followup.get('next_action')}"
+        )
+        if followup_blocks_phase:
+            immediate_actions.append(followup_action)
+        else:
+            passive_source_action = followup_action
+    if strict_frontier:
+        top_strict = strict_frontier[0]
+        strict_prefix = (
+            "wait on strict effective-flow frontier"
+            if top_strict.get("timing_masked")
+            else "repair strict effective-flow frontier"
+        )
+        immediate_actions.append(
+            f"{strict_prefix}: {top_strict.get('repair_class')} "
+            f"@ {top_strict.get('icao')} - {top_strict.get('next_action')}"
+        )
+    if passive_source_action:
+        immediate_actions.append(passive_source_action)
+    if quality_focus:
+        top_quality = quality_focus[0]
+        quality_prefix = "wait on quality focus" if top_quality.get("quality_wait") else "repair top quality focus"
+        immediate_actions.append(
+            f"{quality_prefix}: {top_quality.get('priority')} {top_quality.get('domain')} "
+            f"{top_quality.get('icao')} - {top_quality.get('next_action')}"
+        )
     if p2:
-        immediate_actions.append(str(p2[0].get("next_action") or "repair top P2 blocker"))
+        top_p2 = p2[0]
+        p2_context = " ".join(
+            str(item)
+            for item in (
+                top_p2.get("icao"),
+                top_p2.get("lead_gap") or top_p2.get("operator_repair_track"),
+            )
+            if item not in (None, "")
+        )
+        suffix = f": {p2_context}" if p2_context else ""
+        immediate_actions.append(
+            f"repair top P2 money gap{suffix} - {top_p2.get('next_action') or 'repair top P2 blocker'}"
+        )
     if tg:
         immediate_actions.append("keep Telegram strict; repair review blockers upstream")
     if soft_rules:
@@ -432,9 +861,20 @@ def build_payload(
     if replay and replay_by_prior.get("no_similar_closed_prior", 0):
         immediate_actions.append("backfill or replay similar historical cases for no-prior rows")
 
+    phase, checkpoint = operational_phase(
+        freshness_summary=freshness_summary,
+        source_runtime_sampling=source_runtime_sampling,
+        source_watch_followups=source_watch_followups,
+        strict_frontier=strict_frontier,
+        quality_focus=quality_focus,
+        p2=p2,
+        tg=tg,
+        soft_rules=soft_rules,
+    )
+    generated = generated_at_utc or now_utc()
     return {
         "schema_version": 1,
-        "generated_at_utc": generated_at_utc or now_utc(),
+        "generated_at_utc": generated,
         "mode": "weather_brain_parallel_hardening_board",
         "read_only": True,
         "money_allowed_by_this_report": False,
@@ -443,6 +883,7 @@ def build_payload(
         "live_flags_changed": False,
         "risk_limits_changed": False,
         "summary": {
+            "generated_at_utc": generated,
             "rows": len(all_rows),
             "by_workstream": dict(by_workstream),
             "by_decision": dict(by_decision),
@@ -452,8 +893,27 @@ def build_payload(
             "soft_closed_rows": diag_summary.get("soft_closed_rows"),
             "soft_control_verdict": soft_summary.get("soft_support_verdict"),
             "soft_rules_by_decision": dict(soft_by_decision),
+            "quality_focus_rows": len(quality_focus),
+            "quality_focus_icaos": [str(row.get("icao")) for row in quality_focus if row.get("icao")],
+            "quality_focus_by_priority": dict(quality_focus_by_priority),
+            "quality_focus_by_domain": dict(quality_focus_by_domain),
+            "source_runtime_sampling_rows": len(source_runtime_sampling),
+            "source_runtime_blocking_rows": len(blocking_source_runtime),
+            "source_runtime_sampling_icaos": [str(row.get("icao")) for row in source_runtime_sampling if row.get("icao")],
+            "source_runtime_sampling_by_decision": dict(source_runtime_sampling_by_decision),
+            "source_watch_followup_rows": len(source_watch_followups),
+            "source_watch_followup_icaos": [str(row.get("icao")) for row in source_watch_followups if row.get("icao")],
+            "source_watch_followup_by_decision": dict(source_watch_followup_by_decision),
+            "strict_frontier_rows": len(strict_frontier),
+            "strict_frontier_icaos": [str(row.get("icao")) for row in strict_frontier if row.get("icao")],
+            "strict_frontier_repair_classes": dict(strict_frontier_by_class),
             "p2_rows": len(p2),
             "p2_by_gap": dict(p2_by_gap),
+            "p2_by_operator_repair_track": dict(p2_by_operator_repair_track),
+            "candidate_selection_repair_rows": len(candidate_selection_rows),
+            "candidate_selection_repair_icaos": [str(row.get("icao")) for row in candidate_selection_rows],
+            "candidate_selection_repair_classes": dict(candidate_selection_by_class),
+            "candidate_selection_repair_actions": dict(candidate_selection_by_action),
             "telegram_rows": len(tg),
             "telegram_by_state": dict(tg_by_state),
             "replay_rows": len(replay),
@@ -463,7 +923,10 @@ def build_payload(
             "freshness_status": freshness_summary.get("status"),
             "freshness_severity": freshness_summary.get("severity"),
             "queue_age_sec": freshness_summary.get("queue_age_sec"),
+            "operational_phase": phase,
+            "operator_checkpoint": checkpoint,
             "immediate_next_actions": immediate_actions,
+            "top_actions": immediate_actions,
         },
         "rows": all_rows,
         "source_paths": {
@@ -471,9 +934,12 @@ def build_payload(
             "paper_json": str(paper_json),
             "p2_json": str(p2_json),
             "tg_blocker_json": str(tg_blocker_json),
+            "strict_signal_json": str(strict_signal_json),
             "freshness_json": str(freshness_json),
             "soft_control_json": str(soft_control_json),
             "money_lane_json": str(money_lane_json),
+            "quality_json": str(quality_json),
+            "source_quality_execution_json": str(source_quality_execution_json),
             "historical_prior_json": str(historical_prior_json),
             "historical_coverage_json": str(historical_coverage_json),
         },
@@ -494,6 +960,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Soft verdict: **{s.get('soft_control_verdict')}**",
         f"- Freshness: **{s.get('freshness_status')} / {s.get('freshness_severity')}**, queue_age_sec `{s.get('queue_age_sec')}`",
         f"- P2 rows: **{s.get('p2_rows')}** `{s.get('p2_by_gap')}`",
+        f"- Candidate selection repairs: **{s.get('candidate_selection_repair_rows')}** `{s.get('candidate_selection_repair_icaos')}`",
         f"- Telegram states: `{s.get('telegram_by_state')}`",
         f"- Replay priors: `{s.get('replay_by_prior')}`",
         f"- Station priors: `{s.get('replay_by_station_prior')}`",
@@ -530,6 +997,33 @@ CSV_FIELDS = [
     "strategy_bucket",
     "decision",
     "next_action",
+    "priority",
+    "repair_class",
+    "gap",
+    "affected_icaos",
+    "rows_count",
+    "what_it_means_for_head",
+    "domain",
+    "issue",
+    "closure_criterion",
+    "operator_decision_basis",
+    "repair_status",
+    "repair_lane",
+    "action",
+    "source_quality_consecutive_pass",
+    "source_quality_required_clean_samples",
+    "source_quality_clean_samples_remaining",
+    "source_quality_sample_counted",
+    "source_quality_duplicate_sample_suppressed",
+    "source_quality_sample_window_state",
+    "source_quality_last_counted_at_utc",
+    "source_quality_next_sample_eligible_at_utc",
+    "source_quality_immediate_operator_state",
+    "source_quality_replay_current_status",
+    "source_quality_replay_operator_state",
+    "source_quality_replay_evidence_state",
+    "source_quality_sample_blockers",
+    "source_quality_source_flags",
     "pending_reason",
     "lead_gap",
     "row_state",
@@ -561,9 +1055,12 @@ def run_weather_brain_parallel_hardening_board(
     paper_json: Path = PAPER_JSON,
     p2_json: Path = P2_JSON,
     tg_blocker_json: Path = TG_BLOCKER_JSON,
+    strict_signal_json: Path = STRICT_SIGNAL_JSON,
     freshness_json: Path = FRESHNESS_JSON,
     soft_control_json: Path = SOFT_CONTROL_JSON,
     money_lane_json: Path = MONEY_LANE_JSON,
+    quality_json: Path = QUALITY_JSON,
+    source_quality_execution_json: Path = SOURCE_QUALITY_EXECUTION_JSON,
     historical_prior_json: Path = HISTORICAL_PRIOR_JSON,
     historical_coverage_json: Path = HISTORICAL_COVERAGE_JSON,
     output_json: Path = OUTPUT_JSON,
@@ -575,9 +1072,12 @@ def run_weather_brain_parallel_hardening_board(
         paper_json=paper_json,
         p2_json=p2_json,
         tg_blocker_json=tg_blocker_json,
+        strict_signal_json=strict_signal_json,
         freshness_json=freshness_json,
         soft_control_json=soft_control_json,
         money_lane_json=money_lane_json,
+        quality_json=quality_json,
+        source_quality_execution_json=source_quality_execution_json,
         historical_prior_json=historical_prior_json,
         historical_coverage_json=historical_coverage_json,
     )

@@ -12,6 +12,7 @@ from collections import Counter
 from typing import Any, Mapping
 
 from scripts.weather_brain_strict_repair_classes import (
+    NON_ACTIONABLE_CITY_QUARANTINE,
     NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
     NON_ACTIONABLE_PREFLIP_NOT_SELECTED,
     NON_ACTIONABLE_RESEARCH_STRATEGY,
@@ -75,17 +76,73 @@ def active_effective_flow_repair_detail(row: Mapping[str, Any]) -> dict[str, str
     timing_core_repair_class = str(row.get("timing_allowed_core_repair_class") or "").strip()
     timing_next_repair = str(row.get("timing_allowed_next_repair") or "").strip()
 
-    if effective == "core_market" and (
+    if effective in {"brain", "bucket_alignment", "core_market"} and (
         timing_failure_class == "candidate_bucket_mismatch"
         or timing_core_repair_class == "repair_bucket_alignment_before_core_confirmation"
     ):
+        primary_delta = _safe_float(row.get("price_context_primary_bucket_delta"))
+        candidate_delta = _safe_float(row.get("price_context_bucket_delta"))
+        if primary_delta == 0 and candidate_delta not in {None, 0}:
+            return {
+                "priority": "P1",
+                "repair_class": "candidate_bucket_mismatch_current",
+                "gap": "candidate_bucket_mismatch_current",
+                "meaning": "This current strict row already matches the primary bucket, but the runner/current candidate differs; resolve primary-vs-runner candidate selection before core-market confirmation can matter.",
+                "next_action": "resolve primary-vs-runner candidate selection before strict review; strategy already matches primary bucket, but current runner candidate differs",
+            }
         return {
             "priority": "P1",
             "repair_class": "candidate_bucket_mismatch_current",
             "gap": "candidate_bucket_mismatch_current",
             "meaning": "This current strict row is still blocked by bucket alignment before core-market confirmation becomes actionable.",
             "next_action": timing_next_repair
-            or "align paper strategy bucket with current preflip candidate bucket before strict review",
+            or "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+        }
+
+    price_context_repair_class = str(row.get("price_context_repair_class") or "").strip()
+    if effective == "core_market" and price_context_repair_class == "strategy_above_candidate_quote_missing_current":
+        missing_bucket = row.get("price_context_missing_quote_bucket")
+        quoted_bucket = row.get("price_context_quoted_candidate_bucket")
+        bucket_detail = (
+            f" Strategy bucket {missing_bucket} is missing quote coverage while runner candidate bucket "
+            f"{quoted_bucket} is quoted."
+            if missing_bucket not in (None, "") and quoted_bucket not in (None, "")
+            else ""
+        )
+        return {
+            "priority": "P1",
+            "repair_class": "strategy_above_candidate_quote_missing_current",
+            "gap": "strategy_above_candidate_quote_missing_current",
+            "meaning": (
+                "This current strict row is reported as a core/market blocker, but the actionable first "
+                f"repair is missing quote coverage for the selected strategy bucket above the runner candidate.{bucket_detail}"
+            ),
+            "next_action": (
+                "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+                "before strict review"
+            ),
+        }
+
+    if effective == "core_market" and (
+        timing_failure_class == "core_probability_too_low"
+        or timing_core_repair_class == "core_probability_repair_needed"
+    ):
+        return {
+            "priority": "P1",
+            "repair_class": "core_probability_too_low",
+            "gap": "core_probability_too_low",
+            "meaning": "This current strict row is blocked by weak core/market probability confirmation, not by timing or source runtime.",
+            "next_action": timing_next_repair
+            or "improve core/market confirmation before strict review; do not weaken TG gate",
+        }
+
+    if effective == NON_ACTIONABLE_CITY_QUARANTINE:
+        return {
+            "priority": "P2",
+            "repair_class": NON_ACTIONABLE_CITY_QUARANTINE,
+            "gap": NON_ACTIONABLE_CITY_QUARANTINE,
+            "meaning": "This row reached the current strict frontier only as a quarantined/non-actionable city shadow row; it must not be treated as a repair-to-strict candidate.",
+            "next_action": "keep the city quarantined and remove it from active strict repair focus until the city quarantine/shadow reason clears in upstream policy boards",
         }
 
     return {
@@ -173,8 +230,8 @@ def timing_masked_watch_repair_detail(row: Mapping[str, Any]) -> dict[str, str] 
             "priority": "P2",
             "repair_class": "timing_masked_watch:strategy_above_candidate_quote_missing_after_window",
             "gap": "strategy_above_candidate_quote_missing_after_window",
-            "meaning": "This row is timing-masked now, but after the window opens the leading blocker is still missing quote coverage for the selected strategy-above-runner bucket.",
-            "next_action": "wait for the next entry window, then restore quote coverage for the selected strategy-above-runner bucket before strict review",
+            "meaning": "This row is timing-masked now, but after the window opens the leading blocker is still missing quote coverage for the selected strategy bucket above the runner candidate.",
+            "next_action": "wait for the next entry window, then restore quote coverage for the selected strategy bucket above the quoted runner candidate before strict review",
         }
     if price_context_repair_class == "strategy_not_selected_by_preflip_alignment":
         return {
@@ -455,7 +512,7 @@ def strict_flow_repair_worklist(
             meaning = "Brain uncertainty exists only on historical, late, or timing-masked rows."
         elif klass == "bucket_alignment":
             priority = "P2"
-            next_action = "repair preflip-to-paper bucket linkage and stale signal context"
+            next_action = "keep review-only until preflip candidate bucket and paper strategy bucket align in fresh context"
             meaning = "Candidate bucket and strategy bucket disagree, so the signal cannot be trusted."
         else:
             priority = "P2"

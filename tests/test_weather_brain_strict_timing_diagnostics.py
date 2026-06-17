@@ -33,7 +33,7 @@ def test_quote_gap_with_core_market_confirmation_gap_mentions_both_repairs() -> 
     )
     assert failure["timing_allowed_failure_class"] == "strategy_above_candidate_quote_missing"
     assert failure["timing_allowed_next_repair"] == (
-        "restore quote coverage for selected strategy-above-runner bucket, "
+        "restore quote coverage for the selected strategy bucket above the quoted runner candidate, "
         "then improve core/market confirmation before strict review"
     )
 
@@ -46,7 +46,7 @@ def test_quote_gap_with_core_market_confirmation_gap_mentions_both_repairs() -> 
         "repair_strategy_bucket_quote_before_core_confirmation"
     )
     assert core_repair["timing_allowed_core_repair_next_action"] == (
-        "restore quote coverage for selected strategy-above-runner bucket, "
+        "restore quote coverage for the selected strategy bucket above the quoted runner candidate, "
         "then refresh core/market confirmation before judging strict promotion"
     )
 
@@ -71,7 +71,8 @@ def test_plain_quote_gap_without_core_market_confirmation_gap_keeps_old_repair_t
         ready_brain_verdicts=["brain_ready"],
     )
     assert failure["timing_allowed_next_repair"] == (
-        "restore quote coverage for selected strategy-above-runner bucket before strict review"
+        "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+        "before strict review"
     )
 
     core_repair = timing_allowed_core_repair_detail(
@@ -80,5 +81,6 @@ def test_plain_quote_gap_without_core_market_confirmation_gap_keeps_old_repair_t
         ready_brain_verdicts=["brain_ready"],
     )
     assert core_repair["timing_allowed_core_repair_next_action"] == (
-        "restore quote coverage for selected strategy-above-runner bucket before judging core/market confirmation"
+        "restore quote coverage for the selected strategy bucket above the quoted runner candidate "
+        "before judging core/market confirmation"
     )

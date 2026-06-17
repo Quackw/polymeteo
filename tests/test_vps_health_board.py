@@ -110,6 +110,37 @@ def test_journal_summary_ignores_no_entries_placeholder(monkeypatch) -> None:
     assert result["tail"] == []
 
 
+def test_service_status_marks_missing_systemctl_as_unsupported(monkeypatch) -> None:
+    calls = []
+
+    def fake_run_cmd(args, timeout=5):
+        calls.append(tuple(args))
+        return 127, "", "[Errno 2] No such file or directory: 'systemctl'"
+
+    monkeypatch.setattr(board, "run_cmd", fake_run_cmd)
+
+    result = board.service_status("polymeteo-executor.service")
+
+    assert calls == [("systemctl", "is-active", "polymeteo-executor.service")]
+    assert result["status"] == "unsupported"
+    assert result["active"] is None
+
+
+def test_journal_summary_marks_missing_journalctl_as_unsupported(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board,
+        "run_cmd",
+        lambda args, timeout=8: (127, "", "[Errno 2] No such file or directory: 'journalctl'"),
+    )
+
+    result = board.journal_summary()
+
+    assert result["status"] == "unsupported"
+    assert result["warning_lines_30m"] == 0
+    assert result["by_class"] == {}
+    assert result["tail"] == []
+
+
 def test_journal_actionable_warning_lines_ignores_ssh_noise() -> None:
     assert board.journal_actionable_warning_lines(
         {"warning_lines_30m": 11, "by_class": {"ssh_noise": 11}}
@@ -158,6 +189,8 @@ def test_journal_summary_classifies_degraded_udp_as_dns_noise(monkeypatch) -> No
             stdout=(
                 "Jun 16 07:31:00 host systemd-resolved[203567]: "
                 "Using degraded feature set UDP instead of UDP+EDNS0 for DNS server 67.207.67.3.\n"
+                "Jun 17 00:56:56 host systemd-resolved[203567]: "
+                "Using degraded feature set TCP instead of UDP for DNS server 67.207.67.2.\n"
             ),
             stderr="",
         ),
@@ -165,7 +198,94 @@ def test_journal_summary_classifies_degraded_udp_as_dns_noise(monkeypatch) -> No
 
     result = board.journal_summary()
 
-    assert result["by_class"] == {"dns_noise": 1}
+    assert result["by_class"] == {"dns_noise": 2}
+    assert board.journal_actionable_warning_lines(result) == 0
+
+
+def test_journal_summary_classifies_source_fetch_timeout(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args=args[0],
+            returncode=0,
+            stdout=(
+                "Jun 17 00:56:59 host python[1]:   [TAFFetch] fetch failed for "
+                "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/CYYZ.TXT: "
+                "The read operation timed out\n"
+            ),
+            stderr="",
+        ),
+    )
+
+    result = board.journal_summary()
+
+    assert result["by_class"] == {"source_fetch_timeout": 1}
+    assert board.journal_actionable_warning_lines(result) == 1
+
+
+def test_journal_summary_classifies_station_data_stale_warning(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args=args[0],
+            returncode=0,
+            stdout=(
+                "Jun 17 00:56:24 host python[1]:   [MinuteRuntime] [WARNING] "
+                "WATCHDOG WARNING: station data issues active: EGLC:stale(32m)\n"
+            ),
+            stderr="",
+        ),
+    )
+
+    result = board.journal_summary()
+
+    assert result["by_class"] == {"station_data_stale": 1}
+    assert board.journal_actionable_warning_lines(result) == 1
+
+
+def test_journal_summary_classifies_ltac_stale_day_as_non_actionable_noise(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args=args[0],
+            returncode=0,
+            stdout=(
+                "Jun 16 22:00:39 host python[1]:   [LTACProvider] [WARNING] event=ltac_read "
+                "station=LTAC status=stale publish_status=published source_kind=canonical_published_surface "
+                "legacy_fallback_used=false model_version=x fallback_used=false "
+                "error_reason=forecast_date_mismatch:2026-04-22->2026-06-17\n"
+            ),
+            stderr="",
+        ),
+    )
+
+    result = board.journal_summary()
+
+    assert result["by_class"] == {"ltac_stale_day_noise": 1}
+    assert board.journal_actionable_warning_lines(result) == 0
+
+
+def test_journal_summary_classifies_systemd_service_exit_as_service_noise(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args=args[0],
+            returncode=0,
+            stdout=(
+                "Jun 16 22:10:17 host systemd[1]: "
+                "polymeteo-executor-autobot.service: Failed with result 'exit-code'.\n"
+            ),
+            stderr="",
+        ),
+    )
+
+    result = board.journal_summary()
+
+    assert result["by_class"] == {"service_exit_noise": 1}
     assert board.journal_actionable_warning_lines(result) == 0
 
 
@@ -352,8 +472,10 @@ def test_build_payload_promotes_summary_aliases(monkeypatch) -> None:
     assert payload["generated_at"] == payload["generated_at_utc"] == "2026-06-12T20:00:00+00:00"
     assert payload["overall_status"] == "critical"
     assert payload["service_status"] == {"svc-ok": "active", "svc-down": "failed"}
-    assert payload["warning_count"] == 2
+    assert payload["warning_count"] == 1
     assert payload["critical_count"] == 1
+    assert payload["summary"]["checks"]["load"] == "ok"
+    assert payload["summary"]["load_warning_suppressed_by_active_cycle"] is True
     assert payload["summary"]["journal_actionable_warning_lines_30m"] == 1
     assert payload["summary"]["top_cpu_processes"][0]["command"] == "polymeteo_unified.py"
     assert payload["system"]["top_processes"][0]["pcpu"] == 55.5
@@ -362,6 +484,65 @@ def test_build_payload_promotes_summary_aliases(monkeypatch) -> None:
         "last_start_ts": "2026-06-12T19:00:00+00:00",
         "last_done_ts": "2026-06-12T18:30:00+00:00",
     }
+
+
+def test_build_payload_ignores_unsupported_local_service_and_journal_tools(monkeypatch) -> None:
+    monkeypatch.setattr(board, "now_utc", lambda: "2026-06-16T20:00:00+00:00")
+    monkeypatch.setattr(board.time, "time", lambda: 0.0)
+    monkeypatch.setattr(
+        board,
+        "system_memory",
+        lambda: {
+            "mem_total_mib": 2000.0,
+            "mem_available_mib": 1000.0,
+            "mem_used_mib": 1000.0,
+            "swap_total_mib": 500.0,
+            "swap_used_mib": 250.0,
+        },
+    )
+    monkeypatch.setattr(board.os, "getloadavg", lambda: (1.0, 1.0, 1.0))
+    monkeypatch.setattr(board.os, "cpu_count", lambda: 2)
+    monkeypatch.setattr(board, "disk_usage", lambda path: {"used_pct": 45.0, "free_gib": 25.0})
+    monkeypatch.setattr(
+        board,
+        "service_status",
+        lambda service: {
+            "service": service,
+            "active": None,
+            "status": "unsupported",
+            "error": "[Errno 2] No such file or directory: 'systemctl'",
+        },
+    )
+    monkeypatch.setattr(board, "file_health", lambda path, now_ts, watch_name=None: {"status": "ok"})
+    monkeypatch.setattr(board, "active_runner_cycle_state", lambda path: {"in_progress": False, "last_start_ts": None, "last_done_ts": None})
+    monkeypatch.setattr(board, "apply_active_cycle_artifact_grace", lambda files, cycle_state, now_ts: None)
+    monkeypatch.setattr(
+        board,
+        "journal_summary",
+        lambda: {
+            "warning_lines_30m": 0,
+            "status": "unsupported",
+            "by_class": {},
+            "tail": [],
+            "error": "[Errno 2] No such file or directory: 'journalctl'",
+        },
+    )
+    monkeypatch.setattr(board, "artifact_dependency_health", lambda files, now_ts: {"status": "ok", "rows": []})
+    monkeypatch.setattr(board, "top_processes", lambda: [])
+    monkeypatch.setattr(
+        board,
+        "board_statuses",
+        lambda: {"live_status": {}, "evidence_freshness": {}, "go_no_go": {}, "strict_paper_signal": {}, "tooling_readiness": {}},
+    )
+
+    payload = board.build_payload(services=("svc-a", "svc-b"))
+
+    assert payload["overall_status"] == "ok"
+    assert payload["summary"]["checks"]["services"] == "unsupported"
+    assert payload["summary"]["checks"]["journal"] == "unsupported"
+    assert payload["summary"]["services_active"] == []
+    assert payload["summary"]["services_down"] == []
+    assert payload["summary"]["services_unsupported"] == ["svc-a", "svc-b"]
 
 
 def test_build_payload_keeps_pure_ssh_journal_noise_non_actionable(monkeypatch) -> None:
@@ -400,6 +581,7 @@ def test_build_payload_keeps_pure_ssh_journal_noise_non_actionable(monkeypatch) 
 
     assert payload["summary"]["checks"]["journal"] == "ok"
     assert payload["summary"]["journal_warning_lines_30m"] == 11
+    assert payload["summary"]["journal_warning_classes_30m"] == {"ssh_noise": 11}
     assert payload["summary"]["journal_actionable_warning_lines_30m"] == 0
     assert payload["overall_status"] == "ok"
 
@@ -482,6 +664,127 @@ def test_default_artifact_dependencies_skip_cyclic_source_reliability_warning() 
     assert "source_reliability" not in board.ARTIFACT_DEPENDENCIES
 
 
+def test_active_cycle_dependency_grace_suppresses_current_cycle_lag(tmp_path) -> None:
+    target = tmp_path / "go.json"
+    source = tmp_path / "source.json"
+    strict = tmp_path / "strict.json"
+    paper = tmp_path / "paper.json"
+    for path in (target, source, strict, paper):
+        path.write_text("{}", encoding="utf-8")
+
+    import os
+
+    os.utime(target, (500, 500))
+    os.utime(source, (900, 900))
+    os.utime(strict, (910, 910))
+    os.utime(paper, (920, 920))
+
+    old_watch_files = board.WATCH_FILES
+    old_dependencies = board.ARTIFACT_DEPENDENCIES
+    try:
+        board.WATCH_FILES = {
+            "go_no_go": target,
+            "source_reliability": source,
+            "paper_trade_simulator": paper,
+            "strict_paper_signal": strict,
+        }
+        board.ARTIFACT_DEPENDENCIES = {
+            "go_no_go": ("source_reliability", "paper_trade_simulator", "strict_paper_signal")
+        }
+        result = board.artifact_dependency_health(
+            files={
+                "go_no_go": {"age_sec": 500},
+                "source_reliability": {"age_sec": 100},
+                "paper_trade_simulator": {"age_sec": 80},
+                "strict_paper_signal": {"age_sec": 90},
+            },
+            now_ts=1000.0,
+        )
+        board.apply_active_cycle_dependency_grace(
+            dependency_health=result,
+            files={
+                "go_no_go": {"age_sec": 500},
+                "source_reliability": {"age_sec": 100},
+                "paper_trade_simulator": {"age_sec": 80},
+                "strict_paper_signal": {"age_sec": 90},
+            },
+            cycle_state={
+                "in_progress": True,
+                "last_start_ts": board.datetime.fromtimestamp(800, tz=board.timezone.utc),
+                "last_done_ts": board.datetime.fromtimestamp(700, tz=board.timezone.utc),
+            },
+            now_ts=1000.0,
+        )
+    finally:
+        board.WATCH_FILES = old_watch_files
+        board.ARTIFACT_DEPENDENCIES = old_dependencies
+
+    assert result["status"] == "ok"
+    assert result["rows"][0]["status"] == "ok"
+    assert result["rows"][0]["active_cycle_grace_applied"] is True
+    assert result["rows"][0]["grace_reason"] == "target_not_refreshed_yet_in_current_cycle"
+
+
+def test_active_cycle_dependency_grace_does_not_hide_real_old_lag(tmp_path) -> None:
+    target = tmp_path / "go.json"
+    source = tmp_path / "source.json"
+    strict = tmp_path / "strict.json"
+    paper = tmp_path / "paper.json"
+    for path in (target, source, strict, paper):
+        path.write_text("{}", encoding="utf-8")
+
+    import os
+
+    os.utime(target, (300, 300))
+    os.utime(source, (650, 650))
+    os.utime(strict, (660, 660))
+    os.utime(paper, (670, 670))
+
+    old_watch_files = board.WATCH_FILES
+    old_dependencies = board.ARTIFACT_DEPENDENCIES
+    try:
+        board.WATCH_FILES = {
+            "go_no_go": target,
+            "source_reliability": source,
+            "paper_trade_simulator": paper,
+            "strict_paper_signal": strict,
+        }
+        board.ARTIFACT_DEPENDENCIES = {
+            "go_no_go": ("source_reliability", "paper_trade_simulator", "strict_paper_signal")
+        }
+        result = board.artifact_dependency_health(
+            files={
+                "go_no_go": {"age_sec": 700},
+                "source_reliability": {"age_sec": 350},
+                "paper_trade_simulator": {"age_sec": 330},
+                "strict_paper_signal": {"age_sec": 340},
+            },
+            now_ts=1000.0,
+        )
+        board.apply_active_cycle_dependency_grace(
+            dependency_health=result,
+            files={
+                "go_no_go": {"age_sec": 700},
+                "source_reliability": {"age_sec": 350},
+                "paper_trade_simulator": {"age_sec": 330},
+                "strict_paper_signal": {"age_sec": 340},
+            },
+            cycle_state={
+                "in_progress": True,
+                "last_start_ts": board.datetime.fromtimestamp(800, tz=board.timezone.utc),
+                "last_done_ts": board.datetime.fromtimestamp(700, tz=board.timezone.utc),
+            },
+            now_ts=1000.0,
+        )
+    finally:
+        board.WATCH_FILES = old_watch_files
+        board.ARTIFACT_DEPENDENCIES = old_dependencies
+
+    assert result["status"] == "warning"
+    assert result["rows"][0]["status"] == "warning"
+    assert not result["rows"][0].get("active_cycle_grace_applied")
+
+
 def test_build_payload_marks_herbie_runtime_warning_from_tooling_block(monkeypatch) -> None:
     monkeypatch.setattr(board, "now_utc", lambda: "2026-06-13T10:20:00+00:00")
     monkeypatch.setattr(board.time, "time", lambda: 0.0)
@@ -530,6 +833,17 @@ def test_active_cycle_load_is_expected_for_known_runner_processes() -> None:
         top_process_rows=[
             {"pcpu": 58.1, "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py"},
             {"pcpu": 29.0, "command": "/opt/polymeteo_executor/.venv/bin/python scripts/thermal_core_quote_enricher.py"},
+        ],
+    )
+
+
+def test_active_cycle_load_suppresses_exact_warning_threshold_for_known_processes() -> None:
+    assert board.active_cycle_load_is_expected(
+        load_per_cpu=2.0,
+        cycle_state={"in_progress": True},
+        top_process_rows=[
+            {"pcpu": 61.5, "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py"},
+            {"pcpu": 40.5, "command": "/opt/polymeteo_executor/.venv/bin/python scripts/forward_core_evidence_board.py"},
         ],
     )
 
@@ -606,5 +920,75 @@ def test_build_payload_suppresses_expected_active_cycle_load_warning(monkeypatch
     payload = board.build_payload(services=("svc-ok",))
 
     assert payload["summary"]["checks"]["load"] == "ok"
+    assert payload["summary"]["load_warning_suppressed_by_active_cycle"] is True
+    assert payload["overall_status"] == "ok"
+
+
+def test_build_payload_uses_live_status_running_as_active_cycle_load_fallback(monkeypatch) -> None:
+    monkeypatch.setattr(board, "now_utc", lambda: "2026-06-17T01:30:00+00:00")
+    monkeypatch.setattr(board.time, "time", lambda: 0.0)
+    monkeypatch.setattr(
+        board,
+        "system_memory",
+        lambda: {
+            "mem_total_mib": 2000.0,
+            "mem_available_mib": 1000.0,
+            "mem_used_mib": 1000.0,
+            "swap_total_mib": 500.0,
+            "swap_used_mib": 250.0,
+        },
+    )
+    monkeypatch.setattr(board.os, "getloadavg", lambda: (2.26, 1.8, 1.6))
+    monkeypatch.setattr(board.os, "cpu_count", lambda: 1)
+    monkeypatch.setattr(board, "disk_usage", lambda path: {"used_pct": 45.0, "free_gib": 25.0})
+    monkeypatch.setattr(board, "service_status", lambda service: {"service": service, "active": True, "status": "active"})
+    monkeypatch.setattr(board, "file_health", lambda path, now_ts, watch_name=None: {"status": "ok"})
+    monkeypatch.setattr(
+        board,
+        "active_runner_cycle_state",
+        lambda path: {"in_progress": False, "last_start_ts": None, "last_done_ts": None},
+    )
+    monkeypatch.setattr(board, "apply_active_cycle_artifact_grace", lambda files, cycle_state, now_ts: None)
+    monkeypatch.setattr(board, "journal_summary", lambda: {"warning_lines_30m": 0, "status": "ok", "by_class": {}})
+    monkeypatch.setattr(board, "artifact_dependency_health", lambda files, now_ts: {"status": "ok", "rows": []})
+    monkeypatch.setattr(
+        board,
+        "top_processes",
+        lambda: [
+            {"pid": 1, "pcpu": 61.1, "pmem": 20.0, "etime": "05:02:53", "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py"},
+            {"pid": 2, "pcpu": 25.0, "pmem": 1.3, "etime": "00:08", "command": "/opt/polymeteo_executor/.venv/bin/python scripts/weather_brain_source_reliability_drilldown_board.py"},
+        ],
+    )
+
+    def fake_read_json(path):
+        if path == board.WATCH_FILES["live_status"]:
+            return {
+                "overall_status": "ok",
+                "cycle_status": "running",
+                "cycle_last_success_at": "2026-06-17T00:56:53+00:00",
+            }
+        return {}
+
+    monkeypatch.setattr(board, "read_json", fake_read_json)
+    monkeypatch.setattr(
+        board,
+        "board_statuses",
+        lambda: {
+            "live_status": {"overall_status": "ok", "cycle_status": "running"},
+            "evidence_freshness": {},
+            "go_no_go": {},
+            "strict_paper_signal": {},
+            "tooling_readiness": {},
+        },
+    )
+
+    payload = board.build_payload(services=("svc-ok",))
+
+    assert payload["active_runner_cycle"]["in_progress"] is True
+    assert payload["active_runner_cycle"]["in_progress_source"] == "live_status"
+    assert payload["active_runner_cycle"]["last_start_ts"] == "2026-06-17T00:56:53+00:00"
+    assert payload["summary"]["checks"]["load"] == "ok"
+    assert payload["summary"]["checks"]["artifact_dependencies"] == "ok"
+    assert payload["summary"]["artifact_dependency_warnings"] == []
     assert payload["summary"]["load_warning_suppressed_by_active_cycle"] is True
     assert payload["overall_status"] == "ok"

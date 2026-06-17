@@ -223,6 +223,151 @@ def test_simulator_uses_city_timing_context_for_watch_only_sbgr_focus(tmp_path: 
     assert row["post_timing_primary_next_action"] == "operator_review_source_preference_keep_tg_suppressed"
 
 
+def test_simulator_preserves_nocturnal_daymax_replay_after_window_focus(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="ZGSZ",
+                city="Shenzhen",
+                local_date="2026-06-16",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=29,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+                diagnostic_blocker_class="timing",
+                diagnostic_blocker_subclass="timing_watch_only:cancelled",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="ZGSZ",
+                local_date="2026-06-16",
+                primary_bucket=28,
+                candidate_next_bucket=29,
+                alert_status="observe_only",
+                entry_timing_state="watch_only",
+                telegram_alert_candidate=False,
+            )
+        ],
+        decision_rows=[
+            decision_row(
+                icao="ZGSZ",
+                city="Shenzhen",
+                local_date="2026-06-16",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+            )
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "ZGSZ",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "observe_blocked",
+                "primary_next_action": "replay daytime heating versus overnight daymax",
+                "blockers": [
+                    {"blocker": "source_context_replay"},
+                    {"blocker": "not_in_entry_window"},
+                    {"blocker": "core_probability_too_low"},
+                    {"blocker": "fragile_weather_context"},
+                ],
+            }
+        ],
+        source_drilldown_rows=[
+            {
+                "icao": "ZGSZ",
+                "current_flow_block_type": "regime_replay_with_timing_context",
+                "resolution_class": "nocturnal_daymax_replay_required",
+                "recommended_action": "replay daytime heating versus overnight daymax",
+            }
+        ],
+        city_timing_rows=[
+            {
+                "icao": "ZGSZ",
+                "local_time": "2026-06-16T08:00:00+08:00",
+                "timing_status": "preheat_wait",
+                "recommended_action": "wait for local entry window",
+                "tg_timing_allowed": False,
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["control_primary_blocker_class"] == "timing_preheat_wait"
+    assert row["post_timing_primary_blocker_class"] == "nocturnal_daymax_replay_after_window"
+    assert row["post_timing_primary_next_action"] == "replay daytime heating versus overnight daymax"
+
+
+def test_simulator_preserves_closeout_replay_after_window_focus(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="LTFM",
+                city="Istanbul",
+                local_date="2026-06-16",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=24,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+                diagnostic_blocker_class="timing",
+                diagnostic_blocker_subclass="timing_late_hold:cancelled",
+                diagnostic_blocker_reason_group="after_fact_market_already_moved",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="LTFM",
+                local_date="2026-06-16",
+                primary_bucket=24,
+                candidate_next_bucket=24,
+                alert_status="observe_only",
+                entry_timing_state="late_hold",
+                telegram_alert_candidate=False,
+            )
+        ],
+        decision_rows=[
+            decision_row(
+                icao="LTFM",
+                city="Istanbul",
+                local_date="2026-06-16",
+                brain_verdict="brain_uncertain",
+                source_trust="low_or_watch_weather_trust",
+            )
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "LTFM",
+                "local_date": "2026-06-16",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "observe_blocked",
+                "primary_next_action": "replay post-peak forecast against official observed bucket",
+                "blockers": [
+                    {"blocker": "market_already_moved"},
+                    {"blocker": "fragile_weather_context"},
+                ],
+            }
+        ],
+        source_drilldown_rows=[
+            {
+                "icao": "LTFM",
+                "current_flow_block_type": "closeout_replay",
+                "resolution_class": "post_peak_closeout_replay_required",
+                "recommended_action": "replay post-peak forecast against official observed bucket",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["post_timing_primary_blocker_class"] == "post_peak_closeout_replay_after_window"
+    assert row["post_timing_primary_next_action"] == "replay post-peak forecast against official observed bucket"
+
+
 def test_summary_excludes_watch_only_rows_from_source_shadowed_quality_focus(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -386,9 +531,9 @@ def test_summary_prefers_quote_gap_over_shadow_source_repair_without_runtime_evi
 
     row = payload["rows"][0]
     summary = payload["summary"]
-    assert row["post_timing_primary_blocker_class"] == "strategy_above_candidate_quote_missing_current"
+    assert row["post_timing_primary_blocker_class"] == "strategy_above_candidate_quote_missing_after_window"
     assert row["post_timing_primary_next_action"] == (
-        "restore quote coverage for selected strategy-above-runner bucket before strict review"
+        "wait for a fresh entry window, then restore quote coverage for the selected strategy bucket above the quoted runner candidate before strict review"
     )
     assert summary["paper_money_lane_post_window_repair_focus_details"] == [
         {
@@ -731,18 +876,7 @@ def test_summary_excludes_historical_preflip_not_selected_rows_from_post_window_
     summary = payload["summary"]
     assert row["historical_repair_snapshot_cleared"] is True
     assert row["effective_alignment_reason"] == "historical_repair_snapshot_cleared_by_current_decision"
-    assert summary["paper_money_lane_post_window_repair_focus_rows"] == 1
-    assert summary["paper_money_lane_post_window_repair_focus_icaos"] == ["KLGA"]
-    assert summary["paper_money_lane_post_window_repair_focus_details"] == [
-        {
-            "icao": "KLGA",
-            "local_date": "2026-06-14",
-            "diagnostic_blocker_class": "timing",
-            "diagnostic_blocker_reason_group": "after_fact_market_already_moved",
-            "paper_timing_label": "entry_window",
-            "post_window_repair_class": "strict_review_gate_block",
-        }
-    ]
-    assert summary["by_money_lane_post_window_repair_focus_class"] == {
-        "strict_review_gate_block": 1
-    }
+    assert summary["paper_money_lane_post_window_repair_focus_rows"] == 0
+    assert summary["paper_money_lane_post_window_repair_focus_icaos"] == []
+    assert summary["paper_money_lane_post_window_repair_focus_details"] == []
+    assert summary["by_money_lane_post_window_repair_focus_class"] == {}

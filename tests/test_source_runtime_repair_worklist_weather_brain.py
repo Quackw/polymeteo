@@ -299,6 +299,164 @@ def test_runtime_worklist_promotes_stale_observation_root_cause_into_stale_actua
     assert row["next_action"] == "stale_actual_repair: restore freshness or keep city suppressed"
 
 
+def test_runtime_worklist_downgrades_stale_primary_watch_only_context_into_advisory_shadow_lane(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "LTAC",
+                    "city": "Ankara",
+                    "status": "warning",
+                    "source_grade": "C",
+                    "effective_brain_grade": "C",
+                    "source_flags": "closeout_mode|consensus_sparse_support|metar_duplicate|stale_metar",
+                    "issues": "medium_source_grade_C|closeout_mode_active|preview_blocked",
+                    "fastest_obs_age_min": 6,
+                    "city_qc_age_min": 12,
+                }
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "LTAC",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "source_preference_review_ready",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "LTAC",
+                    "root_cause": "stale_observation",
+                    "current_flow_block_type": "bootstrap_or_watch",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "active_lane_exposure": False,
+                    "source_replay_priority": "watch",
+                    "source_alert_scope": "watch_or_advisory_no_hard_source",
+                    "resolution_class": "source_preference_review_ready",
+                    "recommended_action": "restore freshness or keep city suppressed",
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "LTAC", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "LTAC", "fastest_obs_age_min": 6}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"LTAC"},
+    )
+
+    row = payload["rows"][0]
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert row["shadow_watch_only"] is True
+    assert row["money_lane_blocked"] is False
+    assert row["next_action"] == "advisory_conflict_validation: keep advisory source replay in watch/shadow mode until fresh in-window timing context returns"
+
+
+def test_runtime_worklist_strips_human_readable_lane_prefix_from_source_reliability_next_action(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "city": "Shenzhen",
+                    "status": "warning",
+                    "source_grade": "D",
+                    "effective_brain_grade": "C",
+                    "issues": "preview_blocked|taf_conflict_advisory",
+                    "fastest_obs_age_min": 9,
+                    "city_qc_age_min": 2,
+                }
+            ]
+        },
+    )
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "advisory_taf_mapping_conflict",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "advisory_taf_mapping_conflict",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "rows": [
+                {
+                    "icao": "ZGSZ",
+                    "root_cause": "nocturnal_daymax_taf_nowcast_conflict",
+                    "current_flow_block_type": "regime_replay_with_timing_context",
+                    "current_lane_exposure_state": "strict_blocked_by_timing",
+                    "active_lane_exposure": True,
+                    "source_replay_priority": "P2",
+                    "source_alert_scope": "watch_or_advisory_no_hard_source",
+                    "runtime_repair_status": "collecting_clean_samples",
+                    "runtime_repair_next_action": "advisory conflict validation: advisory conflict validation: replay daytime heating against overnight daymax before source promotion",
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "ZGSZ", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "ZGSZ", "fastest_obs_age_min": 9}]})
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos={"ZGSZ"},
+    )
+
+    row = payload["rows"][0]
+    assert row["next_action"] == "advisory_conflict_validation: replay daytime heating against overnight daymax before source promotion"
+
+
 def test_runtime_worklist_does_not_inherit_stale_observation_issue_from_source_reliability_when_current_response_is_fresh(tmp_path: Path) -> None:
     response = tmp_path / "response.json"
     source = tmp_path / "source.json"
@@ -1097,6 +1255,174 @@ def test_runtime_worklist_prefers_refined_local_hotspot_next_action(tmp_path: Pa
     assert row["weather_brain_root_cause"] == "pws_metar_local_hotspot_conflict"
     assert row["repair_checks"][0] == "resolve PWS/METAR local-hotspot divergence against observed heating path before promotion"
     assert row["weather_brain_next_action"] == "resolve PWS/METAR local-hotspot divergence against observed heating path before promotion"
+
+
+def test_runtime_worklist_registers_source_reliability_replay_followup_outside_static_watchlist(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "RCSS",
+                    "city": "Taipei",
+                    "status": "warning",
+                    "source_grade": "B",
+                    "issues": "taf_conflict_advisory|preview_blocked",
+                    "fastest_obs_age_min": 6,
+                    "city_qc_age_min": 9,
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "RCSS", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "RCSS", "fastest_obs_age_min": 6}]})
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "RCSS",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "source_preference_review_ready",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "summary": {
+                "source_repair_priority_queue": [
+                    {
+                        "icao": "RCSS",
+                        "priority": "P2",
+                        "repair_queue": "observed_source_split_replay",
+                        "root_cause": "observed_source_preference_conflict",
+                    }
+                ]
+            },
+            "rows": [
+                {
+                    "icao": "RCSS",
+                    "root_cause": "observed_source_preference_conflict",
+                    "current_flow_block_type": "source_context_replay",
+                    "recommended_action": "review durable observed-source preference and keep Telegram suppressed until full strict gate is clean",
+                }
+            ],
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos=set(),
+    )
+
+    row = payload["rows"][0]
+    assert row["icao"] == "RCSS"
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert row["next_action"] == "advisory_conflict_validation: review durable observed-source preference and keep Telegram suppressed until full strict gate is clean"
+    assert payload["thresholds"]["source_reliability_followup_icaos"] == ["RCSS"]
+
+
+def test_runtime_worklist_registers_post_peak_closeout_followup_outside_static_watchlist(tmp_path: Path) -> None:
+    response = tmp_path / "response.json"
+    source = tmp_path / "source.json"
+    city = tmp_path / "city.json"
+    source_resolution = tmp_path / "source_resolution.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    e = empty(tmp_path / "empty.json")
+    write_json(
+        response,
+        {
+            "rows": [
+                {
+                    "icao": "LTFM",
+                    "city": "Istanbul",
+                    "status": "warning",
+                    "source_grade": "C",
+                    "issues": "medium_source_grade_C|source_conflict|closeout_mode_active|preview_blocked",
+                    "fastest_obs_age_min": 4,
+                    "city_qc_age_min": 6,
+                }
+            ]
+        },
+    )
+    write_json(source, {"rows": [{"icao": "LTFM", "source_grade": "B", "source_status": "contract_ok", "settlement_match_status": "match"}]})
+    write_json(city, {"rows": [{"icao": "LTFM", "fastest_obs_age_min": 4}]})
+    write_json(
+        source_resolution,
+        {
+            "rows": [
+                {
+                    "icao": "LTFM",
+                    "effective_brain_grade": "C",
+                    "conflict_class": "candidate_for_advisory_downgrade",
+                    "brain_gate_recommendation": "advisory_watch",
+                    "brain_gate_reason": "source_preference_review_ready",
+                }
+            ]
+        },
+    )
+    write_json(
+        source_reliability,
+        {
+            "summary": {
+                "source_repair_priority_queue": [
+                    {
+                        "icao": "LTFM",
+                        "priority": "P2",
+                        "repair_queue": "post_peak_closeout_replay",
+                        "root_cause": "post_peak_forecast_above_daymax_conflict",
+                    }
+                ]
+            },
+            "rows": [
+                {
+                    "icao": "LTFM",
+                    "root_cause": "post_peak_forecast_above_daymax_conflict",
+                    "current_flow_block_type": "closeout_replay",
+                    "recommended_action": "reconcile post-peak forecast-above-daymax conflict before strict-review promotion",
+                }
+            ],
+        },
+    )
+
+    payload = build_payload(
+        source_response_json=response,
+        source_passport_json=source,
+        city_passport_json=city,
+        hard_source_json=e,
+        p0_json=e,
+        source_conflict_resolution_json=source_resolution,
+        weather_brain_source_reliability_json=source_reliability,
+        clearance_json=e,
+        brain_drilldown_json=e,
+        brain_gap_json=e,
+        watch_icaos=set(),
+    )
+
+    row = payload["rows"][0]
+    assert row["icao"] == "LTFM"
+    assert row["repair_lane"] == "advisory_conflict_validation"
+    assert row["next_action"] == "advisory_conflict_validation: reconcile post-peak forecast-above-daymax conflict before strict-review promotion"
+    assert payload["thresholds"]["source_reliability_followup_icaos"] == ["LTFM"]
 
 
 def test_runtime_worklist_registers_active_gap_source_conflict_outside_static_watchlist(tmp_path: Path) -> None:

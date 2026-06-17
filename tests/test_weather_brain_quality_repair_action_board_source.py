@@ -104,6 +104,10 @@ def test_quality_repair_board_attaches_hard_source_context_to_brain_gap(tmp_path
     assert "source_hard_repair_required" in action["issue"]
     assert "resolution=multi_source_replay_required" in action["issue"]
     assert action["recommended_action"].startswith("weak_runtime_source_repair:")
+    assert "source advisory/TAF/nowcast conflict no longer appears" in action["closure_criterion"]
+    assert "no TG/live/risk promotion" in action["closure_criterion"]
+    assert "brain_gap_repair; brain_verdict=brain_blocked_source" in action["operator_decision_basis"]
+    assert "read-only quality queue" in action["operator_decision_basis"]
     assert "source_drilldown_root=taf_observed_source_divergence" in action["evidence"]
     assert "source_replay_queue=hard_source_repair" in action["evidence"]
     assert "minimum_evidence=TAF, METAR/WU/PWS" in action["evidence"]
@@ -343,5 +347,4 @@ def test_quality_repair_board_downgrades_review_ready_hard_source_gap(tmp_path: 
     assert drilldown_action["priority"] == "P2"
     assert drilldown_action["source_drilldown_review_ready"] is True
     assert payload["summary"]["source_downgraded_gap_action_icaos"] == ["KBKF"]
-
 

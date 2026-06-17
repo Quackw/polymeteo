@@ -64,6 +64,255 @@ def test_soft_rows_do_not_become_strict_paper_tg_candidates(tmp_path: Path) -> N
     assert payload["summary"]["promotion_target"] == "strict_review_only"
 
 
+def test_strict_summary_refines_core_market_bucket_mismatch_for_operator_frontier(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="EPWA",
+                city="Warsaw",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=25,
+                diagnostic_blocker_class="core_market",
+                diagnostic_blocker_subclass="core_market_not_confirming_strategy",
+                diagnostic_blocker_reason_group="core_market_not_confirming_strategy",
+                paper_timing_label="entry_window",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="EPWA",
+                candidate_next_bucket=22,
+                primary_bucket=21,
+                strategy_alignment_bucket=25,
+                candidate_bucket_link_status="strategy_above_candidate",
+                market_comparison={
+                    "candidate_market_yes_price": 0.21,
+                    "candidate_market_no_price": 0.79,
+                    "market_compare_status": "candidate_not_quoted",
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "EPWA",
+                "timing_status": "entry_window",
+                "tg_timing_allowed": True,
+                "recommended_action": "timing allowed",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "EPWA",
+                "local_date": "2026-06-08",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "review_only",
+                "primary_next_action": "repair upstream strategy/core confirmation before Telegram",
+                "blockers": [
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    summary = payload["summary"]
+    row = payload["rows"][0]
+    assert row["effective_flow_blocker_class"] == "core_market"
+    assert row["timing_allowed_failure_class"] == "candidate_bucket_mismatch"
+    assert row["timing_allowed_core_repair_class"] == "repair_bucket_alignment_before_core_confirmation"
+    assert summary["active_effective_flow_refined_repair_classes"] == {
+        "candidate_bucket_mismatch_current": 1
+    }
+    assert summary["active_effective_flow_refined_icaos"] == ["EPWA"]
+    assert summary["active_effective_flow_refined_details"][0]["effective_flow_blocker_class"] == "core_market"
+    assert summary["active_effective_flow_refined_details"][0]["refined_repair_class"] == (
+        "candidate_bucket_mismatch_current"
+    )
+
+
+def test_strict_summary_refines_core_market_probability_gap_for_operator_frontier(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="LEMD",
+                city="Madrid",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=35,
+                diagnostic_blocker_class="core_market",
+                diagnostic_blocker_subclass="core_market_not_confirming_strategy",
+                diagnostic_blocker_reason_group="core_market_not_confirming_strategy",
+                paper_timing_label="entry_window",
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="LEMD",
+                candidate_next_bucket=35,
+                primary_bucket=34,
+                strategy_alignment_bucket=35,
+                candidate_bucket_link_status="candidate_aligned",
+                market_comparison={
+                    "candidate_market_yes_price": 0.20,
+                    "candidate_market_no_price": 0.80,
+                    "market_compare_status": "market_watching_candidate",
+                    "candidate_core_probability": 0.23,
+                    "candidate_market_verdict": "core_probability_too_low",
+                },
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "LEMD",
+                "timing_status": "entry_window",
+                "tg_timing_allowed": True,
+                "recommended_action": "timing allowed",
+            }
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "LEMD",
+                "local_date": "2026-06-08",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "review_only",
+                "primary_next_action": "repair upstream strategy/core confirmation before Telegram",
+                "blockers": [
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            }
+        ],
+    )
+
+    summary = payload["summary"]
+    row = payload["rows"][0]
+    assert row["effective_flow_blocker_class"] == "core_market"
+    assert row["timing_allowed_failure_class"] == "core_probability_too_low"
+    assert row["timing_allowed_core_repair_class"] == "core_probability_repair_needed"
+    assert summary["active_effective_flow_refined_repair_classes"] == {
+        "core_probability_too_low": 1
+    }
+    assert summary["active_effective_flow_refined_icaos"] == ["LEMD"]
+    assert summary["active_effective_flow_refined_details"][0]["effective_flow_blocker_class"] == "core_market"
+    assert summary["active_effective_flow_refined_details"][0]["refined_repair_class"] == (
+        "core_probability_too_low"
+    )
+
+
+def test_strict_summary_reports_combined_frontier_refined_classes(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            paper_row(
+                icao="EDDM",
+                city="Munich",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=22,
+                paper_permission="paper_blocked_by_signal_state",
+                diagnostic_blocker_class="bucket_alignment",
+                diagnostic_blocker_subclass="bucket_alignment:cancelled",
+                diagnostic_blocker_reason_group="no_strategy_bucket_alignment",
+                paper_timing_label="entry_window",
+                weather_brain_gate="strategy_contradicts_weather_brain",
+            ),
+            paper_row(
+                icao="EPWA",
+                city="Warsaw",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=25,
+                paper_permission="paper_blocked_by_weather_brain",
+                diagnostic_blocker_class="core_market",
+                diagnostic_blocker_subclass="core_market_not_confirming_strategy",
+                diagnostic_blocker_reason_group="core_market_not_confirming_strategy",
+                paper_timing_label="entry_window",
+                weather_brain_gate="strategy_contradicts_weather_brain",
+            ),
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="EDDM",
+                candidate_next_bucket=29,
+                primary_bucket=28,
+                strategy_alignment_bucket=22,
+                candidate_bucket_link_status="primary_fallback_mismatch",
+                market_comparison={
+                    "candidate_market_yes_price": 0.21,
+                    "candidate_market_no_price": 0.79,
+                    "market_compare_status": "candidate_not_quoted",
+                    "candidate_core_probability": 0.21,
+                    "candidate_market_verdict": "core_probability_too_low",
+                },
+            ),
+            preflip_row(
+                icao="EPWA",
+                candidate_next_bucket=22,
+                primary_bucket=21,
+                strategy_alignment_bucket=25,
+                candidate_bucket_link_status="strategy_above_candidate",
+                market_comparison={
+                    "candidate_market_yes_price": 0.20,
+                    "candidate_market_no_price": 0.80,
+                    "market_compare_status": "candidate_not_quoted",
+                    "candidate_core_probability": 0.24,
+                    "candidate_market_verdict": "core_probability_too_low",
+                },
+            ),
+        ],
+        city_timing_rows=[
+            {"icao": "EDDM", "timing_status": "entry_window", "tg_timing_allowed": True},
+            {"icao": "EPWA", "timing_status": "entry_window", "tg_timing_allowed": True},
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "EDDM",
+                "local_date": "2026-06-08",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "blocked_pre_flip",
+                "primary_next_action": "raise core probability quality before TG; do not bridge thin probability blindly",
+                "blockers": [
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            },
+            {
+                "icao": "EPWA",
+                "local_date": "2026-06-08",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "review_only",
+                "primary_next_action": "repair upstream strategy/core confirmation before Telegram",
+                "blockers": [
+                    {"blocker": "strategy_core_not_ready"},
+                    {"blocker": "core_market_not_confirming_strategy"},
+                    {"blocker": "core_probability_too_low"},
+                ],
+            },
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["strict_frontier_refined_repair_classes"] == {
+        "candidate_bucket_mismatch": 1,
+        "candidate_bucket_mismatch_current": 1,
+    }
+    assert summary["strict_frontier_refined_icaos"] == ["EDDM", "EPWA"]
+    repair_classes = [
+        str(item.get("repair_class") or "")
+        for item in summary["strict_frontier_refined_details"]
+    ]
+    assert any(
+        repair_class.startswith("timing_window_no_strict_candidate:")
+        for repair_class in repair_classes
+    )
+    assert "active_effective_flow:candidate_bucket_mismatch_current" in repair_classes
+
+
 def test_paper_rehearsal_bucket_mismatch_is_non_actionable_flow_context(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
