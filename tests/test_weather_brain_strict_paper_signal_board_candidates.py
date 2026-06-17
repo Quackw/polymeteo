@@ -567,6 +567,9 @@ def test_lesson_only_quote_gap_is_not_active_strict_flow_repair(tmp_path: Path) 
     assert "active_effective_flow:strategy_above_candidate_quote_missing_current" not in summary[
         "by_strict_flow_repair_class"
     ]
+    assert "price_context:strategy_above_candidate_quote_missing_current" not in summary[
+        "by_strict_flow_repair_class"
+    ]
 
 
 def test_lesson_only_brain_bucket_alignment_is_not_active_strict_flow_repair(tmp_path: Path) -> None:
@@ -628,3 +631,4 @@ def test_lesson_only_brain_bucket_alignment_is_not_active_strict_flow_repair(tmp
     assert row["effective_flow_blocker_class"] == "non_actionable_repair_focus_decision"
     assert summary["by_effective_flow_blocker_class"] == {"non_actionable_repair_focus_decision": 1}
     assert "active_effective_flow:bucket_alignment" not in summary["by_strict_flow_repair_class"]
+    assert "underlying_diagnostic:bucket_alignment" not in summary["by_strict_flow_repair_class"]

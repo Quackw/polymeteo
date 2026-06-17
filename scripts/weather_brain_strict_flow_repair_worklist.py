@@ -20,6 +20,14 @@ from scripts.weather_brain_strict_repair_classes import (
     NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
 )
 
+NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES = {
+    NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
+    NON_ACTIONABLE_PREFLIP_NOT_SELECTED,
+    NON_ACTIONABLE_REPAIR_FOCUS_DECISION,
+    NON_ACTIONABLE_RESEARCH_STRATEGY,
+    NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
+}
+
 
 def _safe_float(value: Any, default: float | None = None) -> float | None:
     if value in (None, "", "—", "n/a"):
@@ -417,13 +425,7 @@ def strict_flow_repair_worklist(
             if (
                 str(row.get("timing_allowed_failure_class") or "") == "strategy_not_selected_by_preflip_alignment"
                 or str(row.get("effective_flow_blocker_class") or "")
-                not in {
-                    "historical_local_date",
-                    NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
-                    NON_ACTIONABLE_REPAIR_FOCUS_DECISION,
-                    NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
-                    NON_ACTIONABLE_RESEARCH_STRATEGY,
-                }
+                not in {"historical_local_date", *NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES}
             )
         ]
         by_failure = Counter(
@@ -464,16 +466,7 @@ def strict_flow_repair_worklist(
         row
         for row in out_rows
         if str(row.get("effective_flow_blocker_class") or "")
-        not in {
-            "passed",
-            "timing",
-            "historical_local_date",
-            NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
-            NON_ACTIONABLE_REPAIR_FOCUS_DECISION,
-            NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
-            NON_ACTIONABLE_RESEARCH_STRATEGY,
-            NON_ACTIONABLE_PREFLIP_NOT_SELECTED,
-        }
+        not in {"passed", "timing", "historical_local_date", *NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES}
     ]
     active_effective_details = [
         (row, active_effective_flow_repair_detail(row))
@@ -544,12 +537,7 @@ def strict_flow_repair_worklist(
         if (
             str(row.get("diagnostic_blocker_class") or "") not in {"", "passed", "timing"}
             and str(row.get("effective_flow_blocker_class") or "")
-            not in {
-                NON_ACTIONABLE_STRATEGY_WITHOUT_BUCKET,
-                NON_ACTIONABLE_RESEARCH_STRATEGY,
-                NON_ACTIONABLE_PREFLIP_NOT_SELECTED,
-                NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH,
-            }
+            not in NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES
             and not (
                 str(row.get("diagnostic_blocker_class") or "") == "source"
                 and str(row.get("source_repair_class") or "").endswith("_shadow")
@@ -637,7 +625,7 @@ def strict_flow_repair_worklist(
             for row in defaulted_price_rows
             if str(row.get("price_context_repair_class") or "unknown") == context
             and str(row.get("effective_flow_blocker_class") or "")
-            != NON_ACTIONABLE_PAPER_REHEARSAL_BUCKET_MISMATCH
+            not in NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES
         ]
         if not class_rows:
             continue
