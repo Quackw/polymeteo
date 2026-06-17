@@ -182,6 +182,24 @@ def build_quality_state(
             )
         }
     )
+    model_quality_only_timing_only_suppressed_p0 = sorted(
+        {
+            icao
+            for icao in active_p0
+            if any(
+                bool(row.get("model_quality_only"))
+                and not bool(row.get("strategy_inputs_used"))
+                and not bool(row.get("market_inputs_used"))
+                for row in active_p0_drilldown_live_by_icao.get(icao, [])
+            )
+            and not any(bool(row.get("strict_paper_signal_candidate")) for row in strict_rows_grouped.get(icao, []))
+            and strict_rows_grouped.get(icao)
+            and all(
+                str(row.get("effective_flow_blocker_class") or "") in {"timing", "historical_local_date"}
+                for row in strict_rows_grouped.get(icao, [])
+            )
+        }
+    )
     preflip_not_selected_timing_suppressed_p0 = sorted(
         {
             icao
@@ -208,6 +226,7 @@ def build_quality_state(
         set(active_p0)
         - set(historical_timing_suppressed_p0)
         - set(model_quality_only_suppressed_p0)
+        - set(model_quality_only_timing_only_suppressed_p0)
         - set(preflip_not_selected_timing_suppressed_p0)
     )
     no_current_exposure_source_suppressed_p1 = sorted(
@@ -242,6 +261,7 @@ def build_quality_state(
         | set(timing_suppressed_p1)
         | set(historical_timing_suppressed_p0)
         | set(model_quality_only_suppressed_p0)
+        | set(model_quality_only_timing_only_suppressed_p0)
         | set(preflip_not_selected_timing_suppressed_p0)
         | set(no_current_exposure_source_suppressed_p1)
     )
@@ -270,6 +290,7 @@ def build_quality_state(
         "timing_suppressed_p1_details": timing_suppressed_p1_details,
         "historical_timing_suppressed_p0": historical_timing_suppressed_p0,
         "model_quality_only_suppressed_p0": model_quality_only_suppressed_p0,
+        "model_quality_only_timing_only_suppressed_p0": model_quality_only_timing_only_suppressed_p0,
         "preflip_not_selected_timing_suppressed_p0": preflip_not_selected_timing_suppressed_p0,
         "active_p0": active_p0,
         "active_p1": active_p1,

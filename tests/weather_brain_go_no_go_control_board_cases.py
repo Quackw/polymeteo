@@ -5411,6 +5411,49 @@ def test_go_no_go_downgrades_model_quality_only_non_money_lane_p0(tmp_path: Path
     assert summary["model_quality_only_suppressed_p0_icaos"] == ["VILK"]
 
 
+def test_go_no_go_downgrades_model_quality_only_timing_p0_to_background(tmp_path: Path) -> None:
+    rows = []
+    rows += [paper_row(icao="KMIA", outcome="paper_win", pnl=1.0) for _ in range(4)]
+    rows += [paper_row(icao="RKPK", outcome="paper_win", pnl=1.0) for _ in range(4)]
+    rows += [paper_row(icao="RKSI", outcome="paper_loss", pnl=-1.0) for _ in range(4)]
+
+    payload = build(
+        tmp_path,
+        paper_rows=rows,
+        gap_summary={"p0_icaos": ["KATL"], "p1_icaos": []},
+        active_p0_drilldown_summary={"active_p0_icaos": ["KATL"], "p1_icaos": []},
+        active_p0_drilldown_rows=[
+            {
+                "icao": "KATL",
+                "diagnostic_lane": "quality_watch",
+                "next_repair": "keep_uncertain_until_surface_concentrates",
+                "severity": "P0",
+                "model_quality_only": True,
+                "strategy_inputs_used": False,
+                "market_inputs_used": False,
+            }
+        ],
+        strict_signal_rows=[
+            {
+                "icao": "KATL",
+                "local_date": "2026-06-17",
+                "strategy": "pre_peak_stall_upper_NO",
+                "strict_paper_signal_candidate": False,
+                "diagnostic_blocker_class": "timing",
+                "effective_flow_blocker_class": "timing",
+                "city_timing_status": "post_close_block",
+            }
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["active_p0_icaos"] == []
+    assert summary["model_quality_only_timing_only_suppressed_p0_icaos"] == ["KATL"]
+    assert summary["background_quality_repair_icaos"] == ["KATL"]
+    assert summary["active_quality_repair_count"] == 0
+    assert summary["go_no_go_verdict"] == "validation_pass_so_far"
+
+
 def test_go_no_go_downgrades_timing_suppressed_preflip_not_selected_p0(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

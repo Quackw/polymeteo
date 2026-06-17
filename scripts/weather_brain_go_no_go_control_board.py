@@ -401,6 +401,7 @@ def build_payload(
     timing_suppressed_p1_details = quality_state["timing_suppressed_p1_details"]
     historical_timing_suppressed_p0 = quality_state["historical_timing_suppressed_p0"]
     model_quality_only_suppressed_p0 = quality_state["model_quality_only_suppressed_p0"]
+    model_quality_only_timing_only_suppressed_p0 = quality_state["model_quality_only_timing_only_suppressed_p0"]
     preflip_not_selected_timing_suppressed_p0 = quality_state["preflip_not_selected_timing_suppressed_p0"]
     active_p0 = quality_state["active_p0"]
     active_p1 = quality_state["active_p1"]
@@ -722,6 +723,7 @@ def build_payload(
         source_gap_downgraded_from_p1=source_gap_downgraded_from_p1,
         historical_timing_suppressed_p0=historical_timing_suppressed_p0,
         model_quality_only_suppressed_p0=model_quality_only_suppressed_p0,
+        model_quality_only_timing_only_suppressed_p0=model_quality_only_timing_only_suppressed_p0,
         preflip_not_selected_timing_suppressed_p0=preflip_not_selected_timing_suppressed_p0,
         timing_suppressed_p1=timing_suppressed_p1,
         timing_suppressed_p1_details=timing_suppressed_p1_details,
