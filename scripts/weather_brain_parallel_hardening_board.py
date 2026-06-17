@@ -727,6 +727,12 @@ def strict_flow_frontier_rows(payload: Mapping[str, Any], *, limit: int = 5) -> 
             for context in (item.get("bucket_contexts") or [])
             if isinstance(context, Mapping)
         ]
+        if not bucket_contexts:
+            bucket_contexts = bucket_contexts_from_strict_rows(
+                payload,
+                repair_class=repair_class,
+                affected_icaos=affected,
+            )
         first_bucket = bucket_contexts[0] if bucket_contexts else {}
         bucket_summary = None
         bucket_delta = first_bucket.get("bucket_delta")
@@ -760,6 +766,74 @@ def strict_flow_frontier_rows(payload: Mapping[str, Any], *, limit: int = 5) -> 
         if len(out) >= limit:
             break
     return out
+
+
+def bucket_contexts_from_strict_rows(
+    payload: Mapping[str, Any],
+    *,
+    repair_class: str,
+    affected_icaos: list[str],
+) -> list[Mapping[str, Any]]:
+    affected = {icao.strip().upper() for icao in affected_icaos if icao.strip()}
+    contexts: list[Mapping[str, Any]] = []
+    seen: set[tuple[Any, ...]] = set()
+    for row in rows(payload):
+        row_repair_class = str(row.get("timing_masked_repair_class") or "").strip()
+        if row_repair_class != repair_class:
+            continue
+        icao = str(row.get("icao") or "").strip().upper()
+        if affected and icao not in affected:
+            continue
+        strategy_bucket = bucket_int(row.get("strategy_bucket"))
+        candidate_bucket = bucket_int(row.get("price_context_candidate_bucket"))
+        primary_bucket = bucket_int(row.get("price_context_primary_bucket"))
+        if strategy_bucket is None and candidate_bucket is None and primary_bucket is None:
+            continue
+        key = (
+            icao,
+            row.get("strategy"),
+            row.get("side"),
+            strategy_bucket,
+            candidate_bucket,
+            primary_bucket,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        bucket_path = (
+            f"{strategy_bucket}->{candidate_bucket}"
+            if strategy_bucket is not None and candidate_bucket is not None
+            else None
+        )
+        contexts.append(
+            {
+                "icao": icao,
+                "strategy": row.get("strategy"),
+                "side": row.get("side"),
+                "strategy_bucket": strategy_bucket,
+                "candidate_bucket": candidate_bucket,
+                "primary_bucket": primary_bucket,
+                "bucket_path": bucket_path,
+                "bucket_delta": (
+                    candidate_bucket - strategy_bucket
+                    if strategy_bucket is not None and candidate_bucket is not None
+                    else None
+                ),
+                "primary_bucket_delta": (
+                    primary_bucket - strategy_bucket
+                    if strategy_bucket is not None and primary_bucket is not None
+                    else None
+                ),
+                "candidate_bucket_link_status": row.get("price_context_candidate_bucket_link_status"),
+                "candidate_bucket_source": row.get("price_context_candidate_bucket_source"),
+                "market_status": row.get("price_context_market_status"),
+                "missing_quote_bucket": row.get("price_context_missing_quote_bucket"),
+                "quoted_candidate_bucket": row.get("price_context_quoted_candidate_bucket"),
+                "quote_gap_type": row.get("price_context_quote_gap_type"),
+                "timing_masked_repair_class": row_repair_class,
+            }
+        )
+    return contexts
 
 
 def build_payload(

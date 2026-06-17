@@ -53,6 +53,7 @@ def build(
     quality_rows: list[dict] | None = None,
     source_quality_rows: list[dict] | None = None,
     strict_flow_repairs: list[dict] | None = None,
+    strict_signal_rows: list[dict] | None = None,
 ) -> dict:
     diagnostic = tmp_path / "diagnostic.json"
     paper = tmp_path / "paper.json"
@@ -82,7 +83,13 @@ def build(
     write_json(paper, {"rows": paper_rows or []})
     write_json(p2, {"rows": p2_rows or []})
     write_json(tg, {"rows": tg_rows or []})
-    write_json(strict, {"summary": {"strict_flow_repair_worklist": strict_flow_repairs or []}})
+    write_json(
+        strict,
+        {
+            "summary": {"strict_flow_repair_worklist": strict_flow_repairs or []},
+            "rows": strict_signal_rows or [],
+        },
+    )
     write_json(freshness, {"summary": freshness_summary or {"status": "fresh", "severity": "OK", "queue_age_sec": 2}})
     write_json(soft, {"summary": soft_summary or {"soft_support_verdict": "wait_more_soft_support_closes"}})
     write_json(money, {"summary": {"money_candidate_strategies": ["pre_peak_stall_upper_NO", "confirmed_bucket_lag"]}})
@@ -558,6 +565,48 @@ def test_timing_masked_strict_frontier_is_worded_as_wait_not_repair(tmp_path: Pa
     assert payload["summary"]["immediate_next_actions"][0].startswith(
         "wait on strict effective-flow frontier: timing_masked_watch:strategy_above_candidate_quote_missing_after_window @ EDDM"
     )
+
+
+def test_timing_masked_strict_frontier_falls_back_to_row_bucket_context(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[diagnostic_row()],
+        strict_flow_repairs=[
+            {
+                "affected_icaos": ["EFHK"],
+                "gap": "strategy_above_candidate_quote_missing_after_window",
+                "meaning": "timing-masked until next entry window",
+                "next_action": "wait for the next entry window, then restore quote coverage",
+                "priority": "P2",
+                "repair_class": "timing_masked_watch:strategy_above_candidate_quote_missing_after_window",
+                "rows": 1,
+            }
+        ],
+        strict_signal_rows=[
+            {
+                "icao": "EFHK",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 20,
+                "price_context_candidate_bucket": 17,
+                "price_context_primary_bucket": 16,
+                "price_context_candidate_bucket_link_status": "strategy_above_candidate",
+                "price_context_candidate_bucket_source": "runner_next",
+                "price_context_market_status": "candidate_not_quoted",
+                "price_context_missing_quote_bucket": 20,
+                "price_context_quoted_candidate_bucket": 17,
+                "price_context_quote_gap_type": "strategy_bucket_quote_missing_candidate_bucket_quoted",
+                "timing_masked_repair_class": "timing_masked_watch:strategy_above_candidate_quote_missing_after_window",
+            }
+        ],
+    )
+
+    strict_row = next(row for row in payload["rows"] if row["workstream"] == "strict_effective_flow_frontier")
+    assert strict_row["bucket_contexts"][0]["bucket_path"] == "20->17"
+    assert strict_row["bucket_contexts"][0]["bucket_delta"] == -3
+    assert strict_row["bucket_contexts"][0]["missing_quote_bucket"] == 20
+    assert strict_row["bucket_summary"] == "bucket 20->17, delta -3"
+    assert "(bucket 20->17, delta -3)" in payload["summary"]["immediate_next_actions"][0]
 
 
 def test_source_watch_followup_waiting_tail_is_worded_as_wait_not_resolve(tmp_path: Path) -> None:
