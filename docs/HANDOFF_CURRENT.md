@@ -43,11 +43,14 @@ the baseline until disproven by fresh checks:
 - VPS health was `ok`.
 - `journal_actionable_warning_lines_30m=0`.
 - `artifact_dependency_warnings=[]`.
-- `source_quality_execution_board` had `rows=1`.
+- `source_quality_execution_board` had `rows=2`.
 - The current source row was `KBKF`, `repair_status=watch_only_followup`,
   `repair_lane=source_drilldown_watch_queue`, with next action
   `operator_review_source_preference_keep_tg_suppressed`.
-- `source_watch_followup_rows=1`.
+- The current source row was also `ZSPD`, `repair_status=watch_only_followup`,
+  `repair_lane=source_drilldown_watch_queue`, with next action
+  `wait for current truth and next valid local entry window`.
+- `source_watch_followup_rows=2`.
 - `source_runtime_blocking_rows=0`.
 - `source_runtime_sampling_rows=0`.
 - `strict_paper_signal_candidates=0`.
@@ -84,6 +87,9 @@ These are important so a new chat does not reopen old cleanup loops:
   `docs/KBKF_SOURCE_PREFERENCE_OPERATOR_REVIEW_2026-06-17.md`. It should stay
   watch-only with TG suppressed until a fresh row removes the source preference
   and late/context-only blockers.
+- `ZSPD` nocturnal daymax replay is documented in
+  `docs/ZSPD_NOCTURNAL_DAYMAX_OPERATOR_WAIT_2026-06-17.md`. It should stay
+  wait-only until current truth and a valid local entry window are available.
 
 ## Hard Safety Rules
 
@@ -126,10 +132,14 @@ In plain language:
 2. If source/runtime tails are still zero, do **not** reopen source cleanup.
    If `KBKF` remains as `watch_only_followup`, treat it as a source preference
    review item, keep TG suppressed, and do not promote without explicit
-   operator evidence.
+   operator evidence. If `ZSPD` remains as `watch_only_followup`, treat it as a
+   wait-only nocturnal daymax replay tail until current truth and a valid local
+   entry window are available.
 
 3. Treat the next active frontier as one of:
    - source preference review tail (`KBKF`) while keeping TG suppressed;
+   - wait-only source replay tail (`ZSPD`) while current truth/timing is
+     unavailable;
    - strict effective-flow timing/quote-coverage wait-state;
    - current probability / core-vs-market quality review;
    - concrete P2 money-gap repair such as runner separation.
