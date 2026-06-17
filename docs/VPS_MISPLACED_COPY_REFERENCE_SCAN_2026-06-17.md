@@ -104,17 +104,31 @@ Cleanup decision: do not delete. These files are not active reference targets
 based on the scan, but the content drift means they require pairwise diff
 review before any retirement decision.
 
+## Pairwise Review Progress
+
+Reviewed:
+
+```text
+temperature_core_audit_board.py
+```
+
+Decision: stale misplaced root copy. The canonical
+`scripts/temperature_core_audit_board.py` is active-runner referenced, newer,
+and contains source conflict resolution hardening that the root misplaced copy
+lacks. See:
+
+```text
+docs/VPS_TEMPERATURE_CORE_MISPLACED_COPY_REVIEW_2026-06-17.md
+```
+
 ## Next Safe Step
 
 Review each pair in this order:
 
-1. `temperature_core_audit_board.py` vs
-   `scripts/temperature_core_audit_board.py`, because similarity is high and it
-   may be a stale copy of active runtime logic.
-2. `weather_brain_strict_paper_signal_board.py` vs
+1. `weather_brain_strict_paper_signal_board.py` vs
    `scripts/weather_brain_strict_paper_signal_board.py`, because the canonical
    script is runner-referenced.
-3. misplaced test copies under root or `scripts/`, because they are not active
+2. misplaced test copies under root or `scripts/`, because they are not active
    runner targets but may preserve old test intent.
 
 Only after pairwise review should any VPS cleanup command be considered, and

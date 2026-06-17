@@ -278,6 +278,12 @@ candidates.
   references were found for the five misplaced paths, but fresh hashes show
   they are divergent from canonical counterparts, so they are not immediate
   delete candidates.
+- Follow-up checkpoint:
+  `docs/VPS_TEMPERATURE_CORE_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+- Temperature core misplaced copy review: root `temperature_core_audit_board.py`
+  is a stale misplaced copy; canonical `scripts/temperature_core_audit_board.py`
+  is active-runner referenced and has newer source conflict resolution
+  hardening. Focused tests passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

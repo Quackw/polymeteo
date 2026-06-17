@@ -109,6 +109,13 @@ candidates.
 Cleanup rule: do not delete them automatically. Pairwise diff review is needed
 before any retirement decision, even though no active reference was found.
 
+Pairwise review closed one item:
+
+- `temperature_core_audit_board.py` is a stale misplaced root copy; the
+  canonical `scripts/temperature_core_audit_board.py` is active-runner
+  referenced and contains newer source conflict resolution hardening. See
+  `docs/VPS_TEMPERATURE_CORE_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+
 ## Server-Only Work Items
 
 All server-only test paths from this checkpoint have now been classified.
