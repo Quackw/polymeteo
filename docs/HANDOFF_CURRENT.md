@@ -1,0 +1,157 @@
+# Current Handoff
+
+This file is the current source of truth for starting a fresh Codex chat on
+this branch without replaying the entire old thread.
+
+## Project Context
+
+- Repo: `/Users/mac/Documents/Погода`
+- Branch: `codex/paper-brain-quality-frontier`
+- PR: `https://github.com/Quackw/Wearher/pull/10`
+- Main server: `root@174.138.0.113:/opt/polymeteo_executor`
+- Domain: Polymeteo repo hygiene, runtime diagnostics, paper/brain quality, and
+  operator-safe weather-brain workflow
+
+## What Is Already Done
+
+- Broad repo cleanup is closed for now.
+- Structural Phase 1/2/3 cleanup for root surfaces has been completed and
+  checkpointed.
+- Governance docs are in place:
+  - `docs/repo-layout.md`
+  - `docs/module-status.md`
+  - `docs/script-catalog.md`
+  - `docs/REPO_GOVERNANCE_CONTRACT.md`
+- Source/runtime diagnostic cleanup is materially improved:
+  - false source-tail follow-up wording was corrected;
+  - cleared source tails no longer leak back through stale fallback rows;
+  - review-only quality focus is no longer mislabeled as active repair.
+- Current checkpoint commits:
+  - `327ac4d3 Add repo governance contract`
+  - `a7b5c9bb Clarify review-only quality focus diagnostics`
+  - `d6d74be6 Label shadow calibration as review focus`
+  - `aedf66b6 Keep cleared source tails out of fallback queue`
+  - `c9bd21aa Recover strict frontier bucket context from rows`
+
+## Current Stable Truth
+
+These points were the last meaningful verified state and should be treated as
+the baseline until disproven by fresh checks:
+
+- VPS health was `ok`.
+- `journal_actionable_warning_lines_30m=0`.
+- `artifact_dependency_warnings=[]`.
+- `source_quality_execution_board` had `rows=0`.
+- `source_watch_followup_rows=0`.
+- `source_runtime_blocking_rows=0`.
+- `source_runtime_sampling_rows=0`.
+- `strict_paper_signal_candidates=0`.
+- strict paper Telegram watcher had:
+  - `selected=0`
+  - `sent=0`
+  - `failed=0`
+- go/no-go remained:
+  - `go_no_go_verdict=wait_supported_rows`
+  - `stage=collecting_supported_rows`
+  - `strict_supported_rows=0`
+  - `soft_supported_rows=0`
+  - `supported_closed_rows=0`
+  - `active_p0_icaos=[]`
+  - `active_p1_icaos=[]`
+
+## What Is Not a Bug Right Now
+
+These are important so a new chat does not reopen old cleanup loops:
+
+- Broad repo structure is not the active problem.
+- Root-module migration is not the active queue.
+- FACT current probability context is not a runtime/source break by itself.
+  It is a review-only quality focus when market is richer than core and TG
+  remains strict.
+- A timing-masked strict frontier is not automatically a code bug. It can be a
+  correct wait-state until the next valid entry window and quote coverage.
+
+## Hard Safety Rules
+
+Do not violate these in any follow-up task:
+
+- do not enable live trading;
+- do not change risk limits;
+- do not place orders;
+- do not weaken Telegram/live gates;
+- do not rename active production entrypoints without wrappers and smoke tests;
+- do not reopen broad repo cleanup unless a fresh audit shows a real new queue.
+
+For repo hygiene and cleanup rules, follow:
+
+- `docs/REPO_GOVERNANCE_CONTRACT.md`
+
+## Next Objective
+
+The next correct track is **not** cleanup. It is:
+
+`targeted runtime/quality repair on concrete paper/brain frontier blockers`
+
+In plain language:
+
+1. Keep repo structure stable.
+2. Re-check current VPS/runtime truth.
+3. Work only on real remaining frontier items.
+4. Do not mix cleanup, runtime repair, and broad design changes in one batch.
+
+## Priority Order for the Next Chat
+
+1. Re-verify live state on VPS:
+   - `vps_health_board`
+   - `source_quality_execution_board`
+   - `weather_brain_parallel_hardening_board`
+   - `weather_brain_strict_paper_signal_board`
+   - `weather_brain_go_no_go_control_board`
+   - `weather_brain_strict_paper_telegram_watcher`
+
+2. If source/runtime tails are still zero, do **not** reopen source cleanup.
+
+3. Treat the next active frontier as one of:
+   - strict effective-flow timing/quote-coverage wait-state;
+   - current probability / core-vs-market quality review;
+   - concrete P2 money-gap repair such as runner separation.
+
+4. Only patch code when the board/diagnostic layer is clearly lying or a
+   runtime-quality blocker is truly actionable without changing live/risk/TG
+   policy.
+
+## Preferred First Task
+
+If a fresh chat needs one single starting task, use this:
+
+`Re-verify VPS boards and then continue with the highest-value concrete runtime/quality frontier that is still real after verification, without reopening repo cleanup.`
+
+## Required Verification Before Commit
+
+For code changes that touch boards/diagnostics/runtime-quality:
+
+```bash
+git status --short
+/Users/mac/miniforge3/bin/python3 -m pytest <focused tests>
+bash scripts/runner_safety_smoke.sh
+bash scripts/money_weather_brain_smoke.sh
+```
+
+For docs-only changes:
+
+```bash
+python3 scripts/docs_inventory.py --no-write --fail-on-governance-gap
+```
+
+## Fresh Chat Starter Prompt
+
+Use this in a new chat:
+
+```text
+Read docs/HANDOFF_CURRENT.md first and use it as the source of truth.
+We are not reopening broad repo cleanup.
+Continue from the Next Objective section and verify the current VPS/runtime state
+before changing anything.
+Do not enable live, do not change risk, do not place orders, and do not weaken
+TG/live gates.
+```
