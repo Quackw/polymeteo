@@ -9,6 +9,7 @@ compatibility API, or potentially eligible for future retirement.
 from __future__ import annotations
 
 import argparse
+import ast
 import csv
 import json
 import re
@@ -42,11 +43,13 @@ class WrapperLifecycleRow:
     wrapper_target: str
     wrapper_target_exists: bool
     python_import_count: int
+    compatibility_fallback_import_count: int
     text_reference_count: int
     compatibility_guard_present: bool
     lifecycle_state: str
     recommended_action: str
     import_samples: str
+    fallback_import_samples: str
     text_reference_samples: str
 
 
@@ -66,10 +69,91 @@ def guard_covers_module(module_name: str, *, guard_text: str) -> bool:
     return bool(text and re.search(rf'["\']{re.escape(module_name)}["\']', text))
 
 
+def imported_from_modules(nodes: list[ast.stmt]) -> set[str]:
+    imported: set[str] = set()
+    for node in ast.walk(ast.Module(body=nodes, type_ignores=[])):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+    return imported
+
+
+def compatibility_fallback_sources(
+    root: Path,
+    *,
+    tracked_files: Sequence[str],
+    module_name: str,
+    wrapper_target: str,
+) -> list[str]:
+    """Find imports that are only old-layout fallbacks after canonical imports."""
+    sources: list[str] = []
+    for relative_path in tracked_files:
+        path = root / relative_path
+        if path.suffix != ".py" or not path.is_file():
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Try):
+                continue
+            body_imports = imported_from_modules(node.body)
+            if wrapper_target not in body_imports:
+                continue
+            for handler in node.handlers:
+                handler_imports = imported_from_modules(handler.body)
+                if module_name in handler_imports:
+                    sources.append(relative_path)
+                    break
+    return sorted(set(sources))
+
+
+def compatibility_fallback_map(
+    root: Path,
+    *,
+    tracked_files: Sequence[str],
+    target_by_module: Mapping[str, str],
+) -> dict[str, list[str]]:
+    sources: dict[str, set[str]] = {module_name: set() for module_name in target_by_module}
+    module_names = set(target_by_module)
+    for relative_path in tracked_files:
+        path = root / relative_path
+        if path.suffix != ".py" or not path.is_file():
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Try):
+                continue
+            body_imports = imported_from_modules(node.body)
+            possible_modules = {
+                module_name
+                for module_name, target_name in target_by_module.items()
+                if target_name in body_imports
+            }
+            if not possible_modules:
+                continue
+            for handler in node.handlers:
+                handler_imports = imported_from_modules(handler.body)
+                for module_name in sorted(possible_modules):
+                    if module_name in handler_imports:
+                        sources[module_name].add(relative_path)
+    return {module_name: sorted(paths) for module_name, paths in sources.items()}
+
+
+def module_name_from_target(target: str) -> str:
+    return target.removesuffix(".py").replace("/", ".")
+
+
 def lifecycle_state_for(
     *,
     wrapper_target_exists: bool,
     python_import_count: int,
+    compatibility_fallback_import_count: int = 0,
     text_reference_count: int,
     compatibility_guard_present: bool,
 ) -> tuple[str, str]:
@@ -79,6 +163,8 @@ def lifecycle_state_for(
         return ("python_import_blocked", "migrate remaining Python importers to canonical target before retirement review")
     if not compatibility_guard_present:
         return ("missing_compatibility_guard", "add wrapper compatibility guard before changing wrapper lifecycle")
+    if compatibility_fallback_import_count:
+        return ("guarded_docs_only", "keep wrapper as documented compatibility surface; update docs before retirement")
     if text_reference_count:
         return ("guarded_docs_only", "keep wrapper as documented compatibility surface; update docs before retirement")
     return ("retirement_candidate", "candidate for future removal after operator approval and final smoke")
@@ -97,6 +183,13 @@ def build_wrapper_lifecycle_plan(
 
     module_names = [str(row.get("module_name") or "") for row in wrapper_rows]
     import_refs, text_refs = usage_audit.reference_maps(root, tracked_files=tracked, module_names=module_names)
+    target_by_module = {
+        str(row.get("module_name") or Path(str(row.get("module_path") or "")).stem): module_name_from_target(
+            str(row.get("wrapper_target") or "")
+        )
+        for row in wrapper_rows
+    }
+    fallback_map = compatibility_fallback_map(root, tracked_files=tracked, target_by_module=target_by_module)
     rows: list[WrapperLifecycleRow] = []
     for row in wrapper_rows:
         module_path = str(row.get("module_path") or "")
@@ -104,10 +197,14 @@ def build_wrapper_lifecycle_plan(
         imports = sorted(set(import_refs.get(module_name, [])))
         texts = sorted(set(text_refs.get(module_name, [])))
         target_exists = bool(row.get("wrapper_target_exists"))
+        target_name = str(row.get("wrapper_target") or "")
+        fallback_imports = fallback_map.get(module_name, [])
+        blocking_imports = sorted(set(imports) - set(fallback_imports))
         guard_present = guard_covers_module(module_name, guard_text=guard_text)
         state, action = lifecycle_state_for(
             wrapper_target_exists=target_exists,
-            python_import_count=len(imports),
+            python_import_count=len(blocking_imports),
+            compatibility_fallback_import_count=len(fallback_imports),
             text_reference_count=len(texts),
             compatibility_guard_present=guard_present,
         )
@@ -116,14 +213,16 @@ def build_wrapper_lifecycle_plan(
                 module_path=module_path,
                 module_name=module_name,
                 documented_status=str(row.get("documented_status") or ""),
-                wrapper_target=str(row.get("wrapper_target") or ""),
+                wrapper_target=target_name,
                 wrapper_target_exists=target_exists,
-                python_import_count=len(imports),
+                python_import_count=len(blocking_imports),
+                compatibility_fallback_import_count=len(fallback_imports),
                 text_reference_count=len(texts),
                 compatibility_guard_present=guard_present,
                 lifecycle_state=state,
                 recommended_action=action,
-                import_samples=", ".join(imports[:8]),
+                import_samples=", ".join(blocking_imports[:8]),
+                fallback_import_samples=", ".join(fallback_imports[:8]),
                 text_reference_samples=", ".join(texts[:8]),
             )
         )
@@ -187,11 +286,13 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         "wrapper_target",
         "wrapper_target_exists",
         "python_import_count",
+        "compatibility_fallback_import_count",
         "text_reference_count",
         "compatibility_guard_present",
         "lifecycle_state",
         "recommended_action",
         "import_samples",
+        "fallback_import_samples",
         "text_reference_samples",
     ]
     with csv_path.open("w", encoding="utf-8", newline="") as handle:

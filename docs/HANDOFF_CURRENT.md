@@ -26,6 +26,9 @@ this branch without replaying the entire old thread.
   - false source-tail follow-up wording was corrected;
   - cleared source tails no longer leak back through stale fallback rows;
   - review-only quality focus is no longer mislabeled as active repair.
+- Root wrapper lifecycle diagnostics now treat legacy `try canonical -> fallback
+  wrapper` imports as guarded compatibility fallbacks, not active Python import
+  blockers.
 - Current checkpoint commits:
   - `327ac4d3 Add repo governance contract`
   - `a7b5c9bb Clarify review-only quality focus diagnostics`
@@ -88,6 +91,10 @@ the baseline until disproven by fresh checks:
   `blocked_pre_flip`, core probability too low, core/market not confirming,
   fragile weather context, `strict_supported_rows=0`, and Telegram watcher
   `selected=0 sent=0 failed=0`.
+- Latest repo hygiene check had `blocker_surfaces=0`,
+  `total_review_rows=20`, with remaining review-only surfaces limited to
+  large tests and large scripts. Root wrappers were back to
+  `python_import_blocked_rows=0` and `guarded_docs_only_rows=14`.
 
 ## What Is Not a Bug Right Now
 

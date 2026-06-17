@@ -79,6 +79,40 @@ def test_build_wrapper_lifecycle_plan_classifies_guarded_docs_only(tmp_path: Pat
     assert payload["summary"]["guarded_docs_only_rows"] == 1
 
 
+def test_build_wrapper_lifecycle_plan_treats_legacy_try_fallback_as_guarded(tmp_path: Path) -> None:
+    write(tmp_path / "docs" / "module-status.md", "| `project_old.py` | legacy_referenced | moved |\n")
+    write(tmp_path / "project_old.py", "from legacy.project_old import *\n")
+    write(tmp_path / "legacy" / "project_old.py", "def run():\n    return 1\n")
+    write(
+        tmp_path / "tests" / "test_root_compatibility_wrappers.py",
+        'WRAPPER_TARGETS = {"project_old": "legacy.project_old"}\n',
+    )
+    write(
+        tmp_path / "app.py",
+        "try:\n"
+        "    from legacy.project_old import run\n"
+        "except ModuleNotFoundError:\n"
+        "    from project_old import run\n",
+    )
+
+    payload = plan.build_wrapper_lifecycle_plan(
+        tmp_path,
+        tracked_files=[
+            "docs/module-status.md",
+            "project_old.py",
+            "legacy/project_old.py",
+            "tests/test_root_compatibility_wrappers.py",
+            "app.py",
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["lifecycle_state"] == "guarded_docs_only"
+    assert row["python_import_count"] == 0
+    assert row["compatibility_fallback_import_count"] == 1
+    assert row["fallback_import_samples"] == "app.py"
+
+
 def test_build_wrapper_lifecycle_plan_finds_retirement_candidate(tmp_path: Path) -> None:
     write(tmp_path / "docs" / "module-status.md", "| `project_old.py` | legacy_referenced | moved |\n")
     write(tmp_path / "project_old.py", "from legacy.project_old import *\n")
