@@ -244,6 +244,12 @@ candidates.
 - Weather-brain 7-phase server doc status: already preserved locally as
   `docs/archive/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION_2026-06-09.md` with a
   historical-snapshot warning; no active-doc copyback needed.
+- Follow-up checkpoint:
+  `docs/VPS_THERMAL_REQUIRED_FIX_AUDIT_STATUS_2026-06-17.md`.
+- Thermal required-fix audit status: server-only script is superseded locally by
+  `thermal_core_trade_blocker_action_audit`, `quality_closure_action_plan`, and
+  `release_31_readiness_audit`; do not copy back, but keep the VPS copy until
+  the server's modified upper-NO critical runner is reconciled.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

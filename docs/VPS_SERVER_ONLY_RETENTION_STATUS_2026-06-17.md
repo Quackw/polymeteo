@@ -107,7 +107,6 @@ These paths exist on the VPS and still require one-by-one review:
 
 ```text
 scripts/thermal_core_city_data_completeness_audit.py
-scripts/thermal_core_required_fix_audit.py
 tests/test_source_runtime_repair_worklist.py
 tests/test_weather_brain_quality_repair_action_board.py
 tests/test_weather_brain_strict_paper_signal_board_diagnostics.py
@@ -131,11 +130,19 @@ Follow-up classification closed the document item:
   as `docs/archive/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION_2026-06-09.md`; see
   `docs/VPS_WEATHER_BRAIN_7_PHASE_DOC_STATUS_2026-06-17.md`.
 
+Follow-up classification closed one script as local copy-back:
+
+- `scripts/thermal_core_required_fix_audit.py` is superseded locally by
+  `thermal_core_trade_blocker_action_audit`, `quality_closure_action_plan`, and
+  `release_31_readiness_audit`; see
+  `docs/VPS_THERMAL_REQUIRED_FIX_AUDIT_STATUS_2026-06-17.md`. Do not delete the
+  VPS copy until the server's modified
+  `scripts/thermal_core_upper_no_critical_runner.sh` is reconciled.
+
 ## Server-Only Hashes Captured
 
 ```text
 03f4b0259cd9aa2ad00941a0b637ce8d420033fb6f1df966bcbab7aab1513d2e  scripts/thermal_core_city_data_completeness_audit.py
-09a163e866e4c467e6567e34e77a9761869a41827977c03552af921f49c12871  scripts/thermal_core_required_fix_audit.py
 4b98ef55d9aafca67eb7c70560542dae1ad22dba61bcab66ec2ebd72a5e0f652  tests/test_source_runtime_repair_worklist.py
 b29047d33d6ba1ef72cd9528b85bea7ec0ec863fc191a4f8a5699e09eaf49b2b  tests/test_weather_brain_quality_repair_action_board.py
 ae9e23564f57fb8b26bd4b0ef05d6c3475718d4c7509319b086f0516b79dd9f7  tests/test_weather_brain_strict_paper_signal_board_diagnostics.py
@@ -146,9 +153,8 @@ b608fda7e3178f6c4104013f3c3e49c5c6f6274141b24ddb274584d3256a1056  tests/test_wea
 
 Review the remaining server-only work items in this order:
 
-1. `scripts/thermal_core_required_fix_audit.py`
-2. `scripts/thermal_core_city_data_completeness_audit.py`
-3. server-only tests that cover weather-brain, strict paper, and Telegram
+1. `scripts/thermal_core_city_data_completeness_audit.py`
+2. server-only tests that cover weather-brain, strict paper, and Telegram
    blocker behavior
 
 Only after that should misplaced duplicate paths be removed from the VPS, and

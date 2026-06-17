@@ -82,6 +82,11 @@ Initial classification:
   `docs/archive/WEATHER_BRAIN_7_PHASE_REPAIR_EXECUTION_2026-06-09.md` with a
   historical-snapshot warning; see
   `docs/VPS_WEATHER_BRAIN_7_PHASE_DOC_STATUS_2026-06-17.md`.
+- `scripts/thermal_core_required_fix_audit.py`: follow-up verification found
+  this server-only script is superseded locally by the current
+  blocker/readiness chain, but the server's modified
+  `scripts/thermal_core_upper_no_critical_runner.sh` still references it; see
+  `docs/VPS_THERMAL_REQUIRED_FIX_AUDIT_STATUS_2026-06-17.md`.
 
 ## Server-Untracked Paths That Differ From Local Tracked Files
 
