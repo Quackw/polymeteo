@@ -54,6 +54,7 @@ def test_recommended_action_keeps_governance_and_flags_large_or_stale() -> None:
 def test_build_inventory_summarizes_docs_and_governance(tmp_path: Path) -> None:
     now = datetime(2026, 6, 10, tzinfo=timezone.utc)
     write_file(tmp_path / "docs" / "repo-layout.md", "# Repo\n", mtime=now - timedelta(days=300))
+    write_file(tmp_path / "docs" / "REPO_GOVERNANCE_CONTRACT.md", "# Contract\n", mtime=now)
     write_file(tmp_path / "docs" / "module-status.md", "# Modules\n", mtime=now)
     write_file(tmp_path / "docs" / "script-catalog.md", "# Scripts\n", mtime=now)
     write_file(tmp_path / "docs" / "WEATHER_BRAIN_FILTER_POLICY.md", "# Policy\n", mtime=now)
@@ -69,6 +70,7 @@ def test_build_inventory_summarizes_docs_and_governance(tmp_path: Path) -> None:
 
     tracked = [
         "docs/repo-layout.md",
+        "docs/REPO_GOVERNANCE_CONTRACT.md",
         "docs/module-status.md",
         "docs/script-catalog.md",
         "docs/WEATHER_BRAIN_FILTER_POLICY.md",
@@ -81,7 +83,7 @@ def test_build_inventory_summarizes_docs_and_governance(tmp_path: Path) -> None:
     payload = inventory.build_inventory(tmp_path, now=now, tracked_files=tracked)
     summary = payload["summary"]
 
-    assert summary["docs"] == 9
+    assert summary["docs"] == 10
     assert summary["governance_missing"] == []
     assert summary["large_doc_review_rows"] == 1
     assert summary["stale_doc_review_rows"] == 1

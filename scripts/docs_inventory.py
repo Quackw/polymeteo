@@ -27,6 +27,7 @@ OUTPUT_MD = REPORT_DIR / "docs_inventory.md"
 
 REQUIRED_GOVERNANCE_DOCS = {
     "docs/repo-layout.md",
+    "docs/REPO_GOVERNANCE_CONTRACT.md",
     "docs/module-status.md",
     "docs/script-catalog.md",
     "docs/WEATHER_BRAIN_FILTER_POLICY.md",

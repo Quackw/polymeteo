@@ -4,6 +4,9 @@ This document defines the safe home for project files. It is a governance map,
 not a migration mandate. Phase 1 cleanup must not rename production entrypoints
 or active import paths.
 
+Before adding new scripts, reports, experiments, root modules, or cleanup
+batches, follow `docs/REPO_GOVERNANCE_CONTRACT.md`.
+
 ## Active Code
 
 | Path | Purpose | Cleanup rule |
