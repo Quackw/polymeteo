@@ -284,6 +284,13 @@ candidates.
   is a stale misplaced copy; canonical `scripts/temperature_core_audit_board.py`
   is active-runner referenced and has newer source conflict resolution
   hardening. Focused tests passed.
+- Follow-up checkpoint:
+  `docs/VPS_STRICT_PAPER_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+- Strict paper misplaced copy review: root
+  `weather_brain_strict_paper_signal_board.py` is a stale monolithic misplaced
+  copy; canonical `scripts/weather_brain_strict_paper_signal_board.py` is
+  active-runner referenced and has the current split diagnostic surface.
+  Focused tests passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

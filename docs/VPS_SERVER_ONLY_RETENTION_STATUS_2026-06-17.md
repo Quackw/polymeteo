@@ -115,6 +115,11 @@ Pairwise review closed one item:
   canonical `scripts/temperature_core_audit_board.py` is active-runner
   referenced and contains newer source conflict resolution hardening. See
   `docs/VPS_TEMPERATURE_CORE_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+- `weather_brain_strict_paper_signal_board.py` is a stale monolithic misplaced
+  root copy; the canonical `scripts/weather_brain_strict_paper_signal_board.py`
+  is active-runner referenced and contains the current split strict-paper
+  diagnostic surface. See
+  `docs/VPS_STRICT_PAPER_MISPLACED_COPY_REVIEW_2026-06-17.md`.
 
 ## Server-Only Work Items
 

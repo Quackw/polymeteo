@@ -110,6 +110,7 @@ Reviewed:
 
 ```text
 temperature_core_audit_board.py
+weather_brain_strict_paper_signal_board.py
 ```
 
 Decision: stale misplaced root copy. The canonical
@@ -121,14 +122,20 @@ lacks. See:
 docs/VPS_TEMPERATURE_CORE_MISPLACED_COPY_REVIEW_2026-06-17.md
 ```
 
+Decision: stale monolithic misplaced root copy. The canonical
+`scripts/weather_brain_strict_paper_signal_board.py` is active-runner
+referenced, imports the current split helper surface, reads current strict-paper
+diagnostic inputs, and has focused local split-test coverage. See:
+
+```text
+docs/VPS_STRICT_PAPER_MISPLACED_COPY_REVIEW_2026-06-17.md
+```
+
 ## Next Safe Step
 
 Review each pair in this order:
 
-1. `weather_brain_strict_paper_signal_board.py` vs
-   `scripts/weather_brain_strict_paper_signal_board.py`, because the canonical
-   script is runner-referenced.
-2. misplaced test copies under root or `scripts/`, because they are not active
+1. misplaced test copies under root or `scripts/`, because they are not active
    runner targets but may preserve old test intent.
 
 Only after pairwise review should any VPS cleanup command be considered, and
