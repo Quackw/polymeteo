@@ -32,6 +32,8 @@ this branch without replaying the entire old thread.
   - `d6d74be6 Label shadow calibration as review focus`
   - `aedf66b6 Keep cleared source tails out of fallback queue`
   - `c9bd21aa Recover strict frontier bucket context from rows`
+  - `d1df4555 Ignore non actionable repair focus in go no go`
+  - `26593b53 Filter non actionable strict flow worklist items`
 
 ## Current Stable Truth
 
@@ -41,8 +43,11 @@ the baseline until disproven by fresh checks:
 - VPS health was `ok`.
 - `journal_actionable_warning_lines_30m=0`.
 - `artifact_dependency_warnings=[]`.
-- `source_quality_execution_board` had `rows=0`.
-- `source_watch_followup_rows=0`.
+- `source_quality_execution_board` had `rows=1`.
+- The current source row was `KBKF`, `repair_status=watch_only_followup`,
+  `repair_lane=source_drilldown_watch_queue`, with next action
+  `operator_review_source_preference_keep_tg_suppressed`.
+- `source_watch_followup_rows=1`.
 - `source_runtime_blocking_rows=0`.
 - `source_runtime_sampling_rows=0`.
 - `strict_paper_signal_candidates=0`.
@@ -58,6 +63,8 @@ the baseline until disproven by fresh checks:
   - `supported_closed_rows=0`
   - `active_p0_icaos=[]`
   - `active_p1_icaos=[]`
+  - `strict_effective_flow_status=timing_or_historical_only`
+  - `strict_active_effective_flow_blocker_classes={}`
 
 ## What Is Not a Bug Right Now
 
@@ -70,6 +77,9 @@ These are important so a new chat does not reopen old cleanup loops:
   remains strict.
 - A timing-masked strict frontier is not automatically a code bug. It can be a
   correct wait-state until the next valid entry window and quote coverage.
+- `non_actionable_repair_focus_decision` is not an active strict-flow repair.
+  It is filtered out of the go/no-go active repair view and secondary strict
+  repair worklist items.
 
 ## Hard Safety Rules
 
@@ -110,8 +120,12 @@ In plain language:
    - `weather_brain_strict_paper_telegram_watcher`
 
 2. If source/runtime tails are still zero, do **not** reopen source cleanup.
+   If `KBKF` remains as `watch_only_followup`, treat it as a source preference
+   review item, keep TG suppressed, and do not promote without explicit
+   operator evidence.
 
 3. Treat the next active frontier as one of:
+   - source preference review tail (`KBKF`) while keeping TG suppressed;
    - strict effective-flow timing/quote-coverage wait-state;
    - current probability / core-vs-market quality review;
    - concrete P2 money-gap repair such as runner separation.
