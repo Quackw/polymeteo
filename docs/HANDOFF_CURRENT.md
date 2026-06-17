@@ -34,6 +34,7 @@ this branch without replaying the entire old thread.
   - `c9bd21aa Recover strict frontier bucket context from rows`
   - `d1df4555 Ignore non actionable repair focus in go no go`
   - `26593b53 Filter non actionable strict flow worklist items`
+  - `95fa3f03 Filter benign strict flow underlying repairs`
 
 ## Current Stable Truth
 
@@ -43,6 +44,8 @@ the baseline until disproven by fresh checks:
 - VPS health was `ok`.
 - `journal_actionable_warning_lines_30m=0`.
 - `artifact_dependency_warnings=[]`.
+- Latest VPS checkpoint:
+  - `docs/VPS_RUNTIME_TRUTH_CHECK_2026-06-17_1933Z.md`
 - `source_quality_execution_board` had `rows=2`.
 - The current source row was `KBKF`, `repair_status=watch_only_followup`,
   `repair_lane=source_drilldown_watch_queue`, with next action
@@ -68,6 +71,14 @@ the baseline until disproven by fresh checks:
   - `active_p1_icaos=[]`
   - `strict_effective_flow_status=timing_or_historical_only`
   - `strict_active_effective_flow_blocker_classes={}`
+- `LFPG` no longer appeared as an active strict effective-flow repair after
+  commit `95fa3f03`.
+- Current strict frontier rows were timing/watch-only or shadow-advisory:
+  - `FACT`: `timing_masked_watch:strategy_above_candidate_quote_missing_after_window`
+  - `ZSPD`: `timing_masked_watch:core_probability_fragile_after_window`
+  - `WSSS`: `timing_masked_watch:review_only_low_core_bridge_after_window`
+  - `KBKF`: `timing_masked_watch:source_context_replay_after_window`
+  - `NZWN`: `source_diagnostic:source_advisory_shadow`, `P3`
 
 ## What Is Not a Bug Right Now
 
@@ -83,6 +94,9 @@ These are important so a new chat does not reopen old cleanup loops:
 - `non_actionable_repair_focus_decision` is not an active strict-flow repair.
   It is filtered out of the go/no-go active repair view and secondary strict
   repair worklist items.
+- Timing-only or historical effective-flow rows are not active underlying
+  strict-flow repairs, even when their diagnostic class contains a bucket or
+  source hint. INFO-only price context can still appear for operator clarity.
 - `KBKF` source preference review is documented in
   `docs/KBKF_SOURCE_PREFERENCE_OPERATOR_REVIEW_2026-06-17.md`. It should stay
   watch-only with TG suppressed until a fresh row removes the source preference
