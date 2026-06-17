@@ -92,12 +92,15 @@ the baseline until disproven by fresh checks:
   fragile weather context, `strict_supported_rows=0`, and Telegram watcher
   `selected=0 sent=0 failed=0`.
 - Latest repo hygiene check had `blocker_surfaces=0`,
-  `total_review_rows=19`, with remaining review-only surfaces limited to
+  `total_review_rows=18`, with remaining review-only surfaces limited to
   large tests and large scripts. Root wrappers were back to
   `python_import_blocked_rows=0` and `guarded_docs_only_rows=14`. One
   simulator timing diagnostic test was split out so
   `tests/test_weather_brain_paper_trade_simulator_current_repair_focus.py`
-  is below the large-test review threshold.
+  is below the large-test review threshold. Explicit post-window simulator
+  focus tests were also split out so
+  `tests/test_weather_brain_paper_trade_simulator_focus_diagnostics.py` is
+  below the large-test review threshold.
 
 ## What Is Not a Bug Right Now
 
