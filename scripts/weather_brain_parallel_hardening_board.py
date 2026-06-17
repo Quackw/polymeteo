@@ -567,6 +567,11 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             issue.startswith("current:") or str(row.get("go_no_go_blocker_scope") or "") == "current"
         )
         actionability_rank = 0 if candidate_selection_class or current_go_no_go else domain_rank.get(domain, 9)
+        candidate_selection_action = (
+            row.get("candidate_selection_repair_action") or next_action
+            if candidate_selection_class
+            else None
+        )
         focus_row = {
             "workstream": "quality_operator_focus",
             "icao": row.get("icao"),
@@ -578,6 +583,7 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             "closure_criterion": row.get("closure_criterion"),
             "operator_decision_basis": operator_basis or None,
             "candidate_selection_repair_class": candidate_selection_class or None,
+            "candidate_selection_repair_action": candidate_selection_action,
             "actionability_rank": actionability_rank,
             "quality_wait": quality_wait,
             "read_only": True,
@@ -819,9 +825,13 @@ def build_payload(
     p2_by_operator_repair_track = Counter(
         str(row.get("operator_repair_track") or "unknown") for row in p2
     )
-    candidate_selection_rows = [
+    p2_candidate_selection_rows = [
         row for row in p2 if str(row.get("candidate_selection_repair_class") or "").strip()
     ]
+    quality_candidate_selection_rows = [
+        row for row in quality_focus if str(row.get("candidate_selection_repair_class") or "").strip()
+    ]
+    candidate_selection_rows = p2_candidate_selection_rows + quality_candidate_selection_rows
     candidate_selection_by_class = Counter(
         str(row.get("candidate_selection_repair_class") or "") for row in candidate_selection_rows
     )

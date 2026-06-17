@@ -716,6 +716,12 @@ def test_current_go_no_go_quality_focus_sorts_before_shadow_calibration(tmp_path
     assert quality_rows[0]["icao"] == "LIMC"
     assert quality_rows[0]["candidate_selection_repair_class"] == "candidate_bucket_mismatch_current"
     assert quality_rows[1]["icao"] == "CYYZ"
+    assert payload["summary"]["candidate_selection_repair_rows"] == 1
+    assert payload["summary"]["candidate_selection_repair_icaos"] == ["LIMC"]
+    assert payload["summary"]["candidate_selection_repair_classes"] == {"candidate_bucket_mismatch_current": 1}
+    assert payload["summary"]["candidate_selection_repair_actions"] == {
+        "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review": 1
+    }
     assert payload["summary"]["immediate_next_actions"][0].startswith(
         "repair top quality focus: P1 go_no_go_watch LIMC"
     )
