@@ -195,6 +195,8 @@ candidates.
 
 - Reconciliation checkpoint:
   `docs/VPS_DIRTY_TREE_RECONCILIATION_2026-06-17.md`.
+- Active runtime diff review checkpoint:
+  `docs/VPS_ACTIVE_RUNTIME_DIFF_REVIEW_2026-06-17.md`.
 - Exported grouped `git status --short` from VPS.
 - Current VPS dirty rows: `360`.
 - Split into:
@@ -203,6 +205,15 @@ candidates.
   - `66` modified server-tracked paths;
   - `17` server-only or locally untracked paths;
   - `2` deleted backup paths.
+- Reviewed highest-risk active runtime/gate diffs:
+  - `polymeteo_unified.py`
+  - `project_auto_trading_bot.py`
+  - `project_thermal_core.py`
+  - `runtime_preview_gate.py`
+  - `scripts/thermal_core_live_micro_runner.sh`
+- Current classification: these server diffs are not casual cleanup targets;
+  most reviewed changes look like protective runtime hardening, but they need
+  focused copy-back/tests before local adoption.
 - Copy back or document any server-only active code before any cleanup.
 
 ### Batch 5: Final Verification
