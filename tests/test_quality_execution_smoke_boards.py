@@ -1014,6 +1014,60 @@ def test_source_quality_execution_board_orders_review_ready_before_waiting_follo
     assert payload["summary"]["top_repairs"][0]["icao"] == "KBKF"
 
 
+def test_source_quality_execution_board_source_preference_review_ready_uses_operator_review_action(
+    tmp_path: Path, monkeypatch
+) -> None:
+    progress_json = tmp_path / "progress.json"
+    worklist_json = tmp_path / "worklist.json"
+    tail_json = tmp_path / "tail.json"
+    source_drilldown_json = tmp_path / "source_drilldown.json"
+    write_json(progress_json, {"rows": []})
+    write_json(worklist_json, {"rows": []})
+    write_json(tail_json, {"rows": []})
+    write_json(
+        source_drilldown_json,
+        {
+            "summary": {
+                "source_repair_priority_queue": [
+                    {
+                        "icao": "FACT",
+                        "priority": "P2",
+                        "repair_queue": "source_preference_review",
+                        "root_cause": "stale_observation",
+                        "data_gap_type": "stale_observation",
+                    }
+                ]
+            },
+            "rows": [
+                {
+                    "icao": "FACT",
+                    "city": "Cape Town",
+                    "repair_queue": "source_preference_review",
+                    "root_cause": "stale_observation",
+                    "current_flow_block_type": "bootstrap_or_watch",
+                    "data_gap_type": "stale_observation",
+                    "replay_operator_state": "no_replay_required",
+                    "replay_operator_action": "no replay action required for current source row",
+                    "city_timing_status": "sniper_window_watch",
+                }
+            ],
+        },
+    )
+    monkeypatch.setattr(source_board, "PROGRESS_JSON", progress_json)
+    monkeypatch.setattr(source_board, "WORKLIST_JSON", worklist_json)
+    monkeypatch.setattr(source_board, "TAIL_JSON", tail_json)
+    monkeypatch.setattr(source_board, "SOURCE_DRILLDOWN_JSON", source_drilldown_json)
+
+    payload = source_board.build_payload(generated_at_utc="2026-06-16T00:00:00+00:00")
+
+    row = payload["rows"][0]
+    assert row["icao"] == "FACT"
+    assert row["action"] == "review_source_preference"
+    assert row["immediate_operator_state"] == "repair_review_ready"
+    assert row["next_action"] == "operator_review_source_preference_keep_tg_suppressed"
+    assert "keep collecting clean samples" not in row["next_action"]
+
+
 def test_strategy_quality_execution_board_surfaces_quote_capture_repair(tmp_path: Path, monkeypatch) -> None:
     bridge_json = tmp_path / "bridge.json"
     registry_json = tmp_path / "registry.json"

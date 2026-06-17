@@ -362,6 +362,8 @@ def drilldown_action_detail(row: Mapping[str, Any], action: str) -> str:
             or row.get("suggested_source_repair_step")
             or action
         )
+    if action == "review_source_preference":
+        return "operator_review_source_preference_keep_tg_suppressed"
     return str(row.get("next_action") or row.get("suggested_source_repair_step") or action)
 
 

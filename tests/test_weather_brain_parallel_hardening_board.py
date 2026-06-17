@@ -383,6 +383,41 @@ def test_quality_focus_waiting_for_truth_is_worded_as_wait_not_repair(tmp_path: 
     )
 
 
+def test_current_probability_context_quality_focus_is_review_not_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[diagnostic_row()],
+        quality_rows=[
+            {
+                "icao": "FACT",
+                "priority": "P1",
+                "domain": "current_probability_context",
+                "issue": (
+                    "probability_bin=30-39;strategy_core_not_ready;"
+                    "core_market_not_confirming_strategy;current_probability_surface_refreshed"
+                ),
+                "next_action": (
+                    "current-day Herbie/model probability surface is refreshed, but market already prices richer "
+                    "than core; keep TG strict and require stronger core-vs-market confirmation before any promotion"
+                ),
+                "operator_decision_basis": (
+                    "current_probability_context; market_verdict=market_richer_than_core; "
+                    "keep TG/live strict until core-vs-market and weather trust confirm promotion"
+                ),
+            }
+        ],
+    )
+
+    quality_row = next(row for row in payload["rows"] if row["workstream"] == "quality_operator_focus")
+    assert quality_row["decision"] == "review_quality_focus_before_promotion"
+    assert quality_row["quality_review"] is True
+    assert quality_row["quality_wait"] is False
+    assert payload["summary"]["operational_phase"] == "review_quality_focus"
+    assert payload["summary"]["immediate_next_actions"][0].startswith(
+        "review quality focus: P1 current_probability_context FACT"
+    )
+
+
 def test_parallel_hardening_rebuilds_canonical_source_quality_payload(
     tmp_path: Path,
     monkeypatch,

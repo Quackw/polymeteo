@@ -183,6 +183,11 @@ def operational_phase(
                 "wait_quality_evidence",
                 "top quality focus is waiting for truth/evidence before active repair",
             )
+        if quality_focus[0].get("quality_review"):
+            return (
+                "review_quality_focus",
+                "top quality focus is a review-only model/market confirmation gap; keep strict gates until confirmation improves",
+            )
         if quality_focus[0].get("quality_shadow"):
             return (
                 "review_shadow_quality_calibration",
@@ -569,6 +574,14 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
         issue = str(row.get("issue") or "")
         candidate_selection_class = str(row.get("candidate_selection_repair_class") or "").strip()
         quality_shadow = domain in {"forecast_calibration", "calibration_hardening"} or "shadow" in next_action.lower()
+        quality_review = (
+            domain == "current_probability_context"
+            and (
+                "core_market_not_confirming_strategy" in issue
+                or "keep TG strict" in next_action
+                or "keep TG/live strict" in operator_basis
+            )
+        )
         current_go_no_go = domain == "go_no_go_watch" and (
             issue.startswith("current:") or str(row.get("go_no_go_blocker_scope") or "") == "current"
         )
@@ -584,7 +597,13 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             "priority": priority,
             "domain": row.get("domain"),
             "issue": row.get("issue"),
-            "decision": "wait_for_quality_evidence_before_repair" if quality_wait else "repair_quality_focus_before_promotion",
+            "decision": (
+                "wait_for_quality_evidence_before_repair"
+                if quality_wait
+                else "review_quality_focus_before_promotion"
+                if quality_review
+                else "repair_quality_focus_before_promotion"
+            ),
             "next_action": next_action,
             "closure_criterion": row.get("closure_criterion"),
             "operator_decision_basis": operator_basis or None,
@@ -592,6 +611,7 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             "candidate_selection_repair_action": candidate_selection_action,
             "actionability_rank": actionability_rank,
             "quality_wait": quality_wait,
+            "quality_review": quality_review,
             "quality_shadow": quality_shadow,
             "read_only": True,
         }
@@ -998,6 +1018,8 @@ def build_payload(
         top_quality = quality_focus[0]
         if top_quality.get("quality_wait"):
             quality_prefix = "wait on quality focus"
+        elif top_quality.get("quality_review"):
+            quality_prefix = "review quality focus"
         elif top_quality.get("quality_shadow"):
             quality_prefix = "review shadow quality focus"
         else:
