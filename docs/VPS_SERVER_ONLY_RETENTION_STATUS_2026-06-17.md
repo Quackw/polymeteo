@@ -120,6 +120,10 @@ Pairwise review closed one item:
   is active-runner referenced and contains the current split strict-paper
   diagnostic surface. See
   `docs/VPS_STRICT_PAPER_MISPLACED_COPY_REVIEW_2026-06-17.md`.
+- `test_weather_brain_strict_paper_signal_board.py` is a stale monolithic
+  misplaced root test copy; it has no test function absent from the canonical
+  server test, and local strict-paper coverage is split and broader. See
+  `docs/VPS_STRICT_PAPER_TEST_MISPLACED_COPY_REVIEW_2026-06-17.md`.
 
 ## Server-Only Work Items
 
