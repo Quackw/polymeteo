@@ -267,6 +267,12 @@ candidates.
   `docs/VPS_STRICT_PAPER_DIAGNOSTICS_TEST_STATUS_2026-06-17.md`.
 - Strict paper diagnostics server-only test status: superseded locally by the
   split strict-paper diagnostic test suite; focused tests passed.
+- Follow-up checkpoint:
+  `docs/VPS_TELEGRAM_BLOCKER_TEST_STATUS_2026-06-17.md`.
+- Telegram blocker server-only test status: superseded locally by the split
+  Telegram blocker-board test suite; focused tests passed. The server-only test
+  queue from `docs/VPS_SERVER_ONLY_RETENTION_STATUS_2026-06-17.md` is now fully
+  classified.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

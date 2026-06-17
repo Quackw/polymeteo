@@ -103,6 +103,10 @@ Initial classification:
   follow-up verification found this server-only test is superseded locally by
   the split strict-paper diagnostic test suite; see
   `docs/VPS_STRICT_PAPER_DIAGNOSTICS_TEST_STATUS_2026-06-17.md`.
+- `tests/test_weather_brain_telegram_blocker_board.py`: follow-up verification
+  found this server-only test is superseded locally by the split Telegram
+  blocker-board test suite; see
+  `docs/VPS_TELEGRAM_BLOCKER_TEST_STATUS_2026-06-17.md`.
 
 ## Server-Untracked Paths That Differ From Local Tracked Files
 

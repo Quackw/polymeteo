@@ -103,22 +103,22 @@ misplaced path.
 
 ## Server-Only Work Items
 
-These paths exist on the VPS and still require one-by-one review:
+All server-only test paths from this checkpoint have now been classified.
 
 ```text
-tests/test_weather_brain_telegram_blocker_board.py
+none
 ```
 
-Classification: not cleanup candidates yet.
+Classification: no unreviewed server-only test remains in this checkpoint.
 
 Why:
 
-- the two scripts look like diagnostic or repair boards;
-- the tests may cover active weather-brain and Telegram blocker behavior.
+- each server-only test was compared with local canonical coverage;
+- each copy-back decision was recorded in a dedicated status document.
 
-Cleanup rule: copy back, compare, or explicitly retire these one by one. Do not
-delete them from the VPS before the local branch either contains the needed
-logic or records why it is obsolete.
+Cleanup rule: do not delete these files from the VPS automatically. They can
+become future cleanup candidates only after explicit approval and a fresh
+reference scan on the VPS.
 
 Follow-up classification closed the document item:
 
@@ -148,19 +148,24 @@ Follow-up classification closed one script as local copy-back:
 - `tests/test_weather_brain_strict_paper_signal_board_diagnostics.py` is
   superseded locally by the split strict-paper diagnostic test suite; see
   `docs/VPS_STRICT_PAPER_DIAGNOSTICS_TEST_STATUS_2026-06-17.md`.
+- `tests/test_weather_brain_telegram_blocker_board.py` is superseded locally by
+  the split Telegram blocker-board test suite; see
+  `docs/VPS_TELEGRAM_BLOCKER_TEST_STATUS_2026-06-17.md`.
 
 ## Server-Only Hashes Captured
 
 ```text
-b608fda7e3178f6c4104013f3c3e49c5c6f6274141b24ddb274584d3256a1056  tests/test_weather_brain_telegram_blocker_board.py
+none remaining unclassified
 ```
 
 ## Next Safe Step
 
-Review the remaining server-only work items in this order:
+The server-only test queue is closed. The next safe cleanup step is:
 
-1. server-only tests that cover weather-brain, strict paper, and Telegram
-   blocker behavior
+1. perform a fresh VPS reference scan for the already identified misplaced
+   duplicate copies;
+2. only then, with explicit approval, remove duplicate server paths if nothing
+   references them.
 
 Only after that should misplaced duplicate paths be removed from the VPS, and
 only with an explicit cleanup command and a fresh reference scan.
