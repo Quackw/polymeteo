@@ -95,6 +95,10 @@ Initial classification:
   this server-only test is superseded locally by the split source-runtime repair
   test suite; see
   `docs/VPS_SOURCE_RUNTIME_REPAIR_WORKLIST_TEST_STATUS_2026-06-17.md`.
+- `tests/test_weather_brain_quality_repair_action_board.py`: follow-up
+  verification found this server-only test is superseded locally by the split
+  quality-repair action-board test suite; see
+  `docs/VPS_WEATHER_BRAIN_QUALITY_REPAIR_TEST_STATUS_2026-06-17.md`.
 
 ## Server-Untracked Paths That Differ From Local Tracked Files
 

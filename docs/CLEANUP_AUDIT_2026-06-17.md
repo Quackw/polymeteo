@@ -259,6 +259,10 @@ candidates.
   `docs/VPS_SOURCE_RUNTIME_REPAIR_WORKLIST_TEST_STATUS_2026-06-17.md`.
 - Source runtime repair worklist server-only test status: superseded locally by
   the split source-runtime repair test suite; focused tests passed.
+- Follow-up checkpoint:
+  `docs/VPS_WEATHER_BRAIN_QUALITY_REPAIR_TEST_STATUS_2026-06-17.md`.
+- Weather-brain quality repair server-only test status: superseded locally by
+  the split quality-repair action-board test suite; focused tests passed.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.
