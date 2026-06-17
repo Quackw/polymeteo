@@ -59,10 +59,15 @@ Key evidence:
 - Defaults combined/live-fill alert paths to skipped unless explicitly allowed.
 - Runs strict/preflip/weather-brain boards after quote/source refreshes.
 
+Follow-up verification found the local and VPS runner files are byte-identical;
+see `docs/VPS_THERMAL_RUNNER_ROTATION_STATUS_2026-06-17.md`.
+
 Review note: the script now runs `rotate_polymeteo_runtime_artifacts.py --apply`
 when due. That is not trading risk, but it is data mutation: it copy-compresses
 oversized journals into `archive/runtime_artifacts/` and truncates originals in
-place. Keep this as a separate retention-control item, not as casual cleanup.
+place. The latest VPS apply-mode report had `oversized_files=0`,
+`rotated_files=0`, and `errors=0`. Keep this as governed retention control, not
+as casual cleanup.
 
 ### `project_auto_trading_bot.py`
 
@@ -174,6 +179,9 @@ Needs separate review before adoption:
 - Station/source topology changes in `polymeteo_unified.py`, but as a source
   governance decision, not as a copy-back action.
 - `scripts/thermal_core_live_micro_runner.sh` artifact rotation with `--apply`.
+  Follow-up verification found the local and VPS runner files are
+  byte-identical and the latest VPS rotation report rotated no files; see
+  `docs/VPS_THERMAL_RUNNER_ROTATION_STATUS_2026-06-17.md`.
 - Any change that affects active production entrypoints or shell runner
   defaults.
 
@@ -190,8 +198,8 @@ unit first:
 
 1. Treat `polymeteo_unified.py` copy-back as closed: local and VPS files are
    byte-identical at the verification checkpoint.
-2. Leave station/source topology and runner rotation for
-   separate decisions.
+2. Leave station/source topology and runtime archive retention for separate
+   decisions.
 
 No server cleanup should happen before those protective diffs are either copied
 back, explicitly rejected, or archived with reasons.

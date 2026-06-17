@@ -227,6 +227,11 @@ candidates.
   `docs/VPS_UNIFIED_RUNTIME_COPYBACK_STATUS_2026-06-17.md`.
 - Unified runtime copyback status: local and VPS `polymeteo_unified.py` are
   byte-identical; no copy-back action remains for this file.
+- Follow-up checkpoint:
+  `docs/VPS_THERMAL_RUNNER_ROTATION_STATUS_2026-06-17.md`.
+- Thermal runner/rotation status: local and VPS runner files are byte-identical;
+  latest VPS rotation report was apply-mode but rotated `0` files with `0`
+  errors.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.
