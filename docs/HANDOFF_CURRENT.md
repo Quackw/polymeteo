@@ -46,6 +46,8 @@ the baseline until disproven by fresh checks:
 - `artifact_dependency_warnings=[]`.
 - Latest VPS checkpoint:
   - `docs/VPS_RUNTIME_TRUTH_CHECK_2026-06-17_1946Z.md`
+- Latest paper-chain wait audit:
+  - `docs/PAPER_CHAIN_WAIT_AUDIT_2026-06-17_1949Z.md`
 - `source_quality_execution_board` had `rows=0`.
 - `source_watch_followup_rows=0`.
 - `source_runtime_blocking_rows=0`.
@@ -77,6 +79,9 @@ the baseline until disproven by fresh checks:
 - `RPLL` was the top P2 money-quality row, but it was also `preheat_wait`
   with no strict supported rows and no Telegram timing permission. It is
   documented in `docs/RPLL_RUNNER_GAP_OPERATOR_WAIT_2026-06-17.md`.
+- Paper chain wait was audited at 19:49Z: no stale source runtime, no dirty VPS
+  health, no strict candidates, and no supported rows. The system is waiting
+  because no current supported strict paper row exists.
 
 ## What Is Not a Bug Right Now
 
