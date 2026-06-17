@@ -168,8 +168,16 @@ candidates.
 
 ### Batch 2: Cache Cleanup Dry Run
 
-- Produce a dry-run list of `*.pyc`, `__pycache__/`, and `.pytest_cache/`.
-- Confirm none are tracked.
+- Dry-run checkpoint: `docs/CACHE_CLEANUP_DRY_RUN_2026-06-17.md`.
+- Local cache candidates:
+  - `__pycache__/` directories: `22`
+  - `*.pyc` files: `1736`
+  - `.pytest_cache/`: `556K`
+- VPS cache candidates:
+  - `__pycache__/` directories: `1232`
+  - `*.pyc` files: `11583`
+  - `.pytest_cache/`: `84K`
+- Confirmed tracked cache files: `0` locally and `0` on VPS.
 - Clean locally first only after approval.
 - Repeat on VPS only after confirming no process depends on paths.
 
@@ -211,6 +219,6 @@ The whole project is not yet perfectly clean because:
 
 - the VPS checkout has substantial dirty state;
 - runtime/history data is large and lacks a fully applied retention decision;
-- one tracked script is still uncataloged;
+- cache cleanup has only been dry-run inventoried, not executed;
 - generated report/data/log families need formal retention rules before
   deletion.
