@@ -169,6 +169,23 @@ def main_gap(gaps: list[str]) -> str:
     return gaps[0] if gaps else ""
 
 
+def operator_gap_next_action(
+    *,
+    lead_gap: str,
+    current_repair: Any,
+    repair_actions: list[str],
+) -> str:
+    gap_action = NEXT_ACTION_BY_GAP.get(lead_gap, str(current_repair or "inspect_gap_before_policy_change"))
+    source_validation = "validate_source_advisory_against_next_truth"
+    if (
+        source_validation in {str(action).strip() for action in repair_actions}
+        and gap_action
+        and gap_action != source_validation
+    ):
+        return f"{source_validation}; then {gap_action}"
+    return gap_action
+
+
 def repair_score(
     *,
     gap_row: Mapping[str, Any],
@@ -244,9 +261,14 @@ def build_payload(
         historical_prior = historical_prior_by_icao.get(icao, {})
         lead_gap = main_gap(gaps)
         current_repair = gap.get("repair") or gap.get("primary_repair")
+        repair_actions = listify(gap.get("repair_actions"))
         candidate_selection_action = str(candidate_selection.get("candidate_selection_repair_action") or "").strip()
         candidate_selection_class = str(candidate_selection.get("candidate_selection_repair_class") or "").strip()
-        gap_next_action = NEXT_ACTION_BY_GAP.get(lead_gap, current_repair or "inspect_gap_before_policy_change")
+        gap_next_action = operator_gap_next_action(
+            lead_gap=lead_gap,
+            current_repair=current_repair,
+            repair_actions=repair_actions,
+        )
         operator_repair_track = "candidate_selection" if candidate_selection_action else "gap_board"
         operator_next_action = candidate_selection_action or gap_next_action
         score = repair_score(
@@ -273,7 +295,7 @@ def build_payload(
                 "lead_gap": lead_gap,
                 "gaps": gaps,
                 "current_repair": current_repair,
-                "repair_actions": listify(gap.get("repair_actions")),
+                "repair_actions": repair_actions,
                 "brain_verdict": gap.get("brain_verdict"),
                 "bucket_risk": gap.get("bucket_risk"),
                 "surface_concentration": gap.get("surface_concentration"),

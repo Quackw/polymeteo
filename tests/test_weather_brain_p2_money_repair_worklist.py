@@ -205,13 +205,16 @@ def test_worklist_carries_surface_repair_context_from_gap_board(tmp_path: Path) 
     row = payload["rows"][0]
     assert row["lead_gap"] == "runner_up_too_close"
     assert row["current_repair"] == "validate_source_advisory_against_next_truth"
-    assert row["next_action"] == "tighten_primary_vs_runner_weather_separation"
+    assert row["next_action"] == (
+        "validate_source_advisory_against_next_truth; then tighten_primary_vs_runner_weather_separation"
+    )
     assert row["brain_verdict"] == "brain_uncertain"
     assert row["bucket_risk"] == "broad_bucket_risk"
     assert row["surface_concentration"] == "surface_neighbor_blur"
     assert row["surface_width"] == 5
     assert row["surface_runner_gap"] == 0.040845
     assert "tighten_primary_vs_runner_weather_separation" in row["repair_actions"]
+    assert "validate_source_advisory_against_next_truth" in row["repair_actions"]
     assert "current runner_gap=0.041" in row["closure_criterion"]
     assert "surface_width=5" in row["closure_criterion"]
     assert "surface=surface_neighbor_blur" in row["closure_criterion"]
@@ -360,6 +363,53 @@ def test_current_candidate_bucket_mismatch_from_quality_board_overrides_p2_gap_a
     assert row["next_action"] == "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review"
     assert payload["summary"]["candidate_selection_repair_classes"] == {"candidate_bucket_mismatch_current": 1}
     assert payload["summary"]["by_operator_repair_track"] == {"candidate_selection": 1}
+
+
+def test_source_validation_is_not_hidden_by_surface_gap_action(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        gap_rows=[
+            gap_row(
+                icao="LEMD",
+                score=35,
+                gaps=["pending_truth", "surface_too_broad"],
+                repair=None,
+                primary_repair="validate_source_advisory_against_next_truth",
+                repair_actions=[
+                    "improve_surface_concentration_or_keep_uncertain",
+                    "validate_source_advisory_against_next_truth",
+                    "wait_for_truth_before_scoring",
+                ],
+                surface_concentration="surface_broad",
+                surface_width=5,
+                surface_runner_gap=0.109057,
+            )
+        ],
+        preflip_rows=[preflip_row(icao="LEMD", review_alert_candidate=True)],
+        weather_rows=[
+            {
+                "icao": "LEMD",
+                "source_quality_grade": "C",
+                "source_quality_reason": "quality grade degraded: key source fields are missing or parse failed",
+                "source_conflict_flags": ["consensus_sparse_support"],
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["lead_gap"] == "surface_too_broad"
+    assert row["current_repair"] == "validate_source_advisory_against_next_truth"
+    assert row["gap_board_next_action"] == (
+        "validate_source_advisory_against_next_truth; then separate_or_concentrate_probability_surface"
+    )
+    assert row["next_action"] == (
+        "validate_source_advisory_against_next_truth; then separate_or_concentrate_probability_surface"
+    )
+    assert row["source_quality_grade"] == "C"
+    assert row["source_conflict_flags"] == ["consensus_sparse_support"]
+    assert payload["summary"]["top_next_action"] == (
+        "validate_source_advisory_against_next_truth; then separate_or_concentrate_probability_surface"
+    )
 
 
 def test_worklist_uses_city_timing_when_preflip_timing_is_stale(tmp_path: Path) -> None:
