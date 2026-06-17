@@ -223,6 +223,10 @@ candidates.
   `docs/VPS_AUTO_BOT_COPYBACK_STATUS_2026-06-17.md`.
 - Auto-bot copyback status: already present locally in
   `trading/project_auto_trading_bot.py`; focused tests passed.
+- Follow-up checkpoint:
+  `docs/VPS_UNIFIED_RUNTIME_COPYBACK_STATUS_2026-06-17.md`.
+- Unified runtime copyback status: local and VPS `polymeteo_unified.py` are
+  byte-identical; no copy-back action remains for this file.
 - Current classification: these server diffs are not casual cleanup targets;
   most reviewed changes look like protective runtime hardening, but they need
   focused copy-back/tests before local adoption.

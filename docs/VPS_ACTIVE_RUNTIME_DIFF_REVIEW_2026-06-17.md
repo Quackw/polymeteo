@@ -166,10 +166,13 @@ Needs local copy-back consideration:
   `trading/project_auto_trading_bot.py`; see
   `docs/VPS_AUTO_BOT_COPYBACK_STATUS_2026-06-17.md`.
 - `polymeteo_unified.py` runtime heartbeat and monitoring freshness changes.
+  Follow-up verification found the local and VPS files are byte-identical; see
+  `docs/VPS_UNIFIED_RUNTIME_COPYBACK_STATUS_2026-06-17.md`.
 
 Needs separate review before adoption:
 
-- Station/source topology changes in `polymeteo_unified.py`.
+- Station/source topology changes in `polymeteo_unified.py`, but as a source
+  governance decision, not as a copy-back action.
 - `scripts/thermal_core_live_micro_runner.sh` artifact rotation with `--apply`.
 - Any change that affects active production entrypoints or shell runner
   defaults.
@@ -185,8 +188,8 @@ Do not clean/reset:
 Start a focused copy-back branch or patch review for the smallest protective
 unit first:
 
-1. Split `polymeteo_unified.py` into runtime freshness fixes versus
-   station/source topology changes.
+1. Treat `polymeteo_unified.py` copy-back as closed: local and VPS files are
+   byte-identical at the verification checkpoint.
 2. Leave station/source topology and runner rotation for
    separate decisions.
 
