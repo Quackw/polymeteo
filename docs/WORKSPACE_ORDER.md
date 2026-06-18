@@ -83,6 +83,10 @@ committing large or licensed paper files.
   conservative disposable runtime artifacts; writes a batch
   `dry_run_manifest.jsonl` and `summary.json` under
   `archive/runtime_artifacts/`.
+- `python3 scripts/runtime_artifact_cleanup_plan.py`: dry-run plan for the
+  remaining artifact layer after safe runtime/log archiving; writes
+  `reports/analysis/runtime_artifact_cleanup_plan.{md,csv,json}` and requires a
+  separate operator decision before compression, pruning, or lock removal.
 - `./check_health.sh`: verifies live runtime health after any cleanup-facing
   change.
 - `docs/EXTERNAL_WORKSPACE_POLICY.md`: rules for keeping large external

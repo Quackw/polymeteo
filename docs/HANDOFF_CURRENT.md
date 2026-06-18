@@ -266,6 +266,16 @@ the baseline until disproven by fresh checks:
     `data/live/archive`, and old `.lock` files. These are not automatic cleanup
     items and need a separate cold-archive/compress/prune decision before any
     move.
+- Fresh local artifact plan pass on 2026-06-18T07:55Z added a dry-run cleanup
+  plan for the remaining manual layer:
+  - `scripts/runtime_artifact_cleanup_plan.py` writes
+    `reports/analysis/runtime_artifact_cleanup_plan.{md,csv,json}`;
+  - current plan rows: `44`, all manual/cold-archive only;
+  - buckets are `compress_or_cold_archive=22` rows (`480.2 MB` shown in
+    Markdown), `generated_report_archive_review=20` rows (`158.1 MB` shown in
+    Markdown), and `manual_lock_review=2` rows (`4 B`);
+  - the plan is read-only/dry-run and explicitly forbids compression, pruning,
+    or lock removal without a separate operator decision.
 
 ## What Is Not a Bug Right Now
 

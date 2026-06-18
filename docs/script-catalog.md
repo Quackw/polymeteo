@@ -250,6 +250,7 @@ split, relocation, or deletion.
 | `scripts/quant_memory_core.py` | probability_helper | quant-memory | yes, library/helper | no | Quant Memory probability profiler; no execution wiring. |
 | `scripts/recalibrate_weights.py` | model_weight_job | weather-core/research | no, operator only | no | Shadow recalibration job for dynamic model-family weights. |
 | `scripts/rotate_polymeteo_runtime_artifacts.py` | retention_helper | ops/hygiene | dry-run yes; apply manual only | no | Conservative runtime artifact rotation. |
+| `scripts/runtime_artifact_cleanup_plan.py` | retention_helper | ops/hygiene | dry-run yes | no | Dry-run plan for remaining artifact cleanup after safe runtime/log archiving; requires separate operator approval before compression, pruning, or lock removal. |
 | `scripts/run_city_a_class_program.py` | repair_program_report | ops/repair | yes | no | Read-only A-class upgrade program builder. |
 | `scripts/run_hard_source_external_proof.py` | source_proof_report | source-repair | no, operator only | no | External source-proof report; may fetch/collate settlement evidence. |
 | `scripts/run_source_closeout_rca_batch.py` | source_rca_report | source-repair | yes | no | Read-only source/closeout RCA batch verdict builder. |
