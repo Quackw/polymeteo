@@ -333,6 +333,20 @@ the baseline until disproven by fresh checks:
   - no code change was made because the boards are consistent: paper/TG remains
     blocked, source sampling is in progress, and quality/money rows are
     review-only.
+- Fresh source-quality diagnostic sync on 2026-06-18T08:08Z made
+  `source_quality_execution_board` rows explicitly carry safety fields:
+  `read_only=true`, `orders_sent=0`, `telegram_sent=0`,
+  `risk_limits_changed=false`, `live_flags_changed=false`, and
+  `trading_logic_changed=false`;
+  - local focused tests passed for source quality execution and parallel
+    hardening (`36 passed`);
+  - VPS sync was narrow: backed up
+    `scripts/source_quality_execution_board.py.bak_20260618_read_only_rows`
+    and copied only `scripts/source_quality_execution_board.py`;
+  - rebuilt VPS source board shows `KBKF` still collecting clean samples
+    (`2/6`, `clean_samples_remaining=4`) and now explicitly read-only;
+  - strict paper candidates remain `0`, and strict Telegram watcher remains
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`.
 
 ## What Is Not a Bug Right Now
 

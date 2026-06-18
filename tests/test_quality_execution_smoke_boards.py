@@ -249,6 +249,11 @@ def test_source_quality_execution_board_downgrades_clear_to_watch_and_monitor_ro
     assert by_icao["SBGR"]["next_action"] == "collect required clean samples before money review"
     assert by_icao["SBGR"]["closure_criterion"] == "keep collecting clean samples until required threshold is met"
     assert by_icao["SBGR"]["immediate_operator_state"] == "collecting_clean_samples"
+    assert by_icao["SBGR"]["read_only"] is True
+    assert by_icao["SBGR"]["orders_sent"] == 0
+    assert by_icao["SBGR"]["telegram_sent"] == 0
+    assert by_icao["SBGR"]["risk_limits_changed"] is False
+    assert by_icao["SBGR"]["live_flags_changed"] is False
 
 
 def test_source_quality_execution_board_skips_active_rows_already_cleared_by_clearance_review(tmp_path: Path, monkeypatch) -> None:
@@ -827,6 +832,11 @@ def test_source_quality_execution_board_falls_back_to_source_drilldown_queue(tmp
     assert payload["rows"][0]["action"] == "replay_observed_source_split"
     assert payload["rows"][0]["source_drilldown_fallback"] is True
     assert payload["rows"][0]["row_scope"] == "source_drilldown_watch_followup"
+    assert payload["rows"][0]["read_only"] is True
+    assert payload["rows"][0]["orders_sent"] == 0
+    assert payload["rows"][0]["telegram_sent"] == 0
+    assert payload["rows"][0]["risk_limits_changed"] is False
+    assert payload["rows"][0]["live_flags_changed"] is False
     assert payload["rows"][1]["icao"] == "LTFM"
     assert payload["rows"][1]["action"] == "replay_post_peak_closeout"
 

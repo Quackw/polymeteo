@@ -439,6 +439,12 @@ def build_fallback_rows_from_drilldown(
                 "source_flags": merged_row.get("root_cause"),
                 "issues": [str(merged_row.get("data_gap_type") or "")] if str(merged_row.get("data_gap_type") or "").strip() else [],
                 "money_allowed_by_this_report": False,
+                "read_only": True,
+                "orders_sent": 0,
+                "telegram_sent": 0,
+                "risk_limits_changed": False,
+                "live_flags_changed": False,
+                "trading_logic_changed": False,
                 "source_drilldown_fallback": True,
             }
         )
@@ -524,6 +530,12 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
                 "source_flags": (tail or {}).get("source_flags"),
                 "issues": issue_list(work),
                 "money_allowed_by_this_report": False,
+                "read_only": True,
+                "orders_sent": 0,
+                "telegram_sent": 0,
+                "risk_limits_changed": False,
+                "live_flags_changed": False,
+                "trading_logic_changed": False,
             }
         )
     if not out_rows:
@@ -676,6 +688,12 @@ CSV_FIELDS = [
     "next_sample_eligible_at_utc",
     "sample_blockers",
     "source_flags",
+    "read_only",
+    "orders_sent",
+    "telegram_sent",
+    "risk_limits_changed",
+    "live_flags_changed",
+    "trading_logic_changed",
     "action_detail",
     "next_action",
     "closure_criterion",
