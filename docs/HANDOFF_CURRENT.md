@@ -366,10 +366,10 @@ the baseline until disproven by fresh checks:
   failed=0 enabled=False`. The top strict frontier shifted to `KATL`
   timing/quote wait; `FACT` and `LEMD` remain review-only quality/money
   contexts. No code patch or automatic artifact cleanup was indicated.
-- The remaining manual artifact layer is classified in
-  `docs/MANUAL_ARTIFACT_DISPOSITION_2026-06-18.md`: 44 rows remain
-  manual-only; old local lock files were not open under `lsof`, but no files
-  were removed, compressed, or moved.
+- Manual artifacts are classified in
+  `docs/MANUAL_ARTIFACT_DISPOSITION_2026-06-18.md`; no files were moved.
+- Fresh ready-wait check is in
+  `docs/PAPER_CHAIN_READY_WAIT_CHECK_2026-06-18_0928Z.md`.
 
 ## What Is Not a Bug Right Now
 
