@@ -214,6 +214,23 @@ the baseline until disproven by fresh checks:
     low core probability, and core-vs-market not confirming;
   - no code change was made for this refresh because the boards are not lying:
     they correctly keep all paths paper/review-only and TG-suppressed.
+- Fresh VPS/runtime and sync check on 2026-06-18T07:37Z showed:
+  - `vps_health_board status=ok`;
+  - `source_quality_execution_board rows=0`, `still_blocked=0`, `ready=0`;
+  - `strict_paper_signal_board rows=163`, `candidates=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`;
+  - strict Telegram watcher remained closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`;
+  - VPS copies of these diagnostic helpers match the local branch:
+    `weather_brain_quality_repair_helpers.py`,
+    `weather_brain_quality_repair_action_support.py`, and
+    `weather_brain_strict_flow_repair_worklist.py`;
+  - `weather_brain_parallel_hardening_board.py` is intentionally different on
+    VPS because the server still runs the older monolithic board while the
+    local branch has split support helpers. The targeted VPS patch was applied
+    directly to that monolith and verified by rebuilding the board. Do not
+    treat this expected structural diff as dirty runtime logic by itself.
 
 ## What Is Not a Bug Right Now
 
