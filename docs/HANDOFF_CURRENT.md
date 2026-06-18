@@ -231,6 +231,27 @@ the baseline until disproven by fresh checks:
     local branch has split support helpers. The targeted VPS patch was applied
     directly to that monolith and verified by rebuilding the board. Do not
     treat this expected structural diff as dirty runtime logic by itself.
+- Fresh VPS/runtime refresh on 2026-06-18T07:42Z showed the current queue is
+  still safe, with a refreshed operator frontier:
+  - `vps_health_board status=ok`;
+  - `source_quality_execution_board rows=0`, `still_blocked=0`, `ready=0`;
+  - `strict_paper_signal_board rows=162`, `candidates=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`;
+  - strict Telegram watcher remained closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`;
+  - top strict frontier remains a wait-state:
+    `HKO timing_masked_watch:strategy_above_candidate_quote_missing_after_window`;
+  - top quality repair context is now `EHAM brain_gap_repair`, `P0`,
+    waiting for a closed truth row before source-advisory validation; it is
+    read-only quality repair evidence, not paper permission;
+  - top P2 money repair row is now `LEMD runner_up_too_close` /
+    `surface_too_broad`; it is in an entry window but still read-only because
+    core-vs-market confirmation is not present and the worklist requires
+    source-advisory validation plus stronger primary-vs-runner separation;
+  - `LLBG` remains preheat/watch-only with `core_blocked_late`, and `OPKC`
+    remains late/watch-only with low core confidence;
+  - no live flags, risk limits, orders, or Telegram sends changed.
 
 ## What Is Not a Bug Right Now
 
