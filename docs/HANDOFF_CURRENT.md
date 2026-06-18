@@ -45,6 +45,7 @@ this branch without replaying the entire old thread.
   - `cf81f2fe Split historical repair simulator cleanup tests`
   - `ad5ee23c Split parallel hardening late phase tests`
   - `a43a1680 Update handoff with fresh runtime truth`
+  - `9a580b8d Split parallel hardening row helpers`
 
 ## Current Stable Truth
 
@@ -125,11 +126,13 @@ the baseline until disproven by fresh checks:
 - Fresh local hygiene checks on 2026-06-18 showed:
   - `repo_hygiene_audit issues=0`;
   - `repo_hygiene_status_board blocker_surfaces=0`,
-    `review_surfaces=2`, `total_blockers=0`, `total_review_rows=14`;
-  - `script_bloat_review_plan review_rows=8`, after
+    `review_surfaces=2`, `total_blockers=0`, `total_review_rows=13`;
+  - `script_bloat_review_plan review_rows=7`, after
     `scripts/weather_brain_parallel_hardening_board.py` was split below the
     large-script review threshold while keeping the runner-managed entry path
-    stable;
+    stable, and after `scripts/weather_brain_strict_paper_signal_board.py`
+    was split below the large-script review threshold while keeping strict
+    signal gates and the runner-managed entry path stable;
   - `docs_inventory governance_missing=[]`.
 
 ## What Is Not a Bug Right Now
