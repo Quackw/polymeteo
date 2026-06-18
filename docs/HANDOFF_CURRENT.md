@@ -356,18 +356,16 @@ the baseline until disproven by fresh checks:
   (next window `2026-06-18T09:02:33+00:00`); strict paper candidates remained
   `0`, go/no-go stayed in `collecting_supported_rows`, and strict Telegram
   remained `selected=0 sent=0 failed=0 enabled=False`.
-- Fresh follow-up after the 09:02Z window showed `vps_health_board status=ok`
-  and `source_quality_execution_board rows=0`, so `KBKF` cleared from the
-  active source execution queue. Strict paper candidates remained `0`,
-  go/no-go remained `stage=collecting_supported_rows`,
-  `verdict=wait_supported_rows`, and strict Telegram remained closed. The new
-  immediate frontier is `EFHK` timing/quote wait, `FACT`
-  `current_probability_context` quality review, and `LEMD`
-  `runner_up_too_close` P2 money repair context.
 - Fresh post-`KBKF` frontier review is documented in
   `docs/POST_KBKF_FRONTIER_REVIEW_2026-06-18_0906Z.md`: strict paper/TG are
-  still closed; `KBKF` is only a watch follow-up; active watch set remains
-  `EFHK` / `FACT` / `LEMD`.
+  still closed, `KBKF` cleared from source execution, and the watch set
+  moved from `EFHK` / `FACT` / `LEMD` to the fresher 09:22Z
+  `KATL` / `FACT` / `LEMD` state.
+- Fresh 09:22Z follow-up kept VPS health `ok`, source execution rows `0`,
+  strict paper candidates `0`, and strict Telegram `selected=0 sent=0
+  failed=0 enabled=False`. The top strict frontier shifted to `KATL`
+  timing/quote wait; `FACT` and `LEMD` remain review-only quality/money
+  contexts. No code patch or automatic artifact cleanup was indicated.
 
 ## What Is Not a Bug Right Now
 

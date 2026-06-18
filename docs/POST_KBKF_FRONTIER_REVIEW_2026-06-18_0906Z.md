@@ -88,3 +88,32 @@ a fresher board promotes a different concrete blocker.
   - `EFHK`: wait for a fresh entry window before quote/core repair matters;
   - `FACT`: review-only current probability context;
   - `LEMD`: review-only P2 money gap and soft closeout wait.
+
+## 09:22Z Follow-Up
+
+- VPS health remained `ok`.
+- Source execution stayed clear:
+  `source_quality_execution_board rows=0`, `still_blocked=0`, `ready=0`.
+- Strict paper remained closed:
+  `weather_brain_strict_paper_signal_board rows=163`, `candidates=0`.
+- Go/no-go remained `stage=collecting_supported_rows`,
+  `verdict=wait_supported_rows`, `closed=0`, `pnl=0`.
+- Strict Telegram remained closed:
+  `selected=0`, `sent=0`, `failed=0`, `enabled=False`.
+- The top strict frontier shifted from `EFHK` to `KATL`, but it is still a
+  wait-state:
+  `timing_masked_watch:strategy_above_candidate_quote_missing_after_window`.
+  `KATL` is `preheat_wait`, outside the entry window, with
+  `city_timing_tg_allowed=false`, `strict_paper_signal_candidate=false`,
+  low watch-only core probability, and a missing quote for strategy bucket
+  `82` while the quoted candidate bucket is `78`.
+- `FACT` remains review-only current probability context: the refreshed model
+  surface is present, but the market is richer than core and needs stronger
+  core-vs-market confirmation before any promotion.
+- `LEMD` remains read-only P2 money repair context: `runner_up_too_close` plus
+  `surface_too_broad`, with the same closure target of wider primary-vs-runner
+  separation before any strict review.
+
+Operator conclusion: the project is still clean enough to wait for the next
+paper-chain update. No code patch is indicated by this snapshot, and no
+automatic artifact cleanup remains.
