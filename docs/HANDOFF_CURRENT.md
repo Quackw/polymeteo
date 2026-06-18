@@ -195,6 +195,25 @@ the baseline until disproven by fresh checks:
   `weather_brain_quality_repair_helpers.py.bak_20260618_brain_gap_local_date`
   and
   `weather_brain_parallel_hardening_board.py.bak_20260618_late_context_quality_wait`.
+- Fresh VPS/runtime refresh on 2026-06-18T07:31Z showed the current queue is
+  stable and still safe:
+  - `vps_health_board status=ok`;
+  - `source_quality_execution_board rows=0`, `still_blocked=0`, `ready=0`;
+  - `strict_paper_signal_board rows=163`, `candidates=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`;
+  - strict Telegram watcher remained closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`;
+  - top strict frontier remains a wait-state:
+    `HKO timing_masked_watch:strategy_above_candidate_quote_missing_after_window`;
+  - top quality context is `LLBG current_probability_context`, explicitly
+    review-only while core confidence is blocked/low, core-vs-market is
+    unconfirmed, and weather context is fragile;
+  - top P2 money gap is `OPKC runner_up_too_close`, but go/no-go still keeps
+    it review-only due `core_probability_fragile_review`, fragile weather,
+    low core probability, and core-vs-market not confirming;
+  - no code change was made for this refresh because the boards are not lying:
+    they correctly keep all paths paper/review-only and TG-suppressed.
 
 ## What Is Not a Bug Right Now
 
@@ -215,6 +234,10 @@ These are important so a new chat does not reopen old cleanup loops:
 - `brain_gap_repair` rows carrying `late_weather_context_only` should preserve
   their `local_date` and be treated as wait/review context, not as top active
   quality repair.
+- `LLBG` current probability context and `OPKC` P2 money gap are not paper
+  permissions right now. They are review/repair context until core,
+  core-vs-market, weather trust, and/or closeout evidence improve under the
+  existing gates.
 - `non_actionable_repair_focus_decision` is not an active strict-flow repair.
   It is filtered out of the go/no-go active repair view and secondary strict
   repair worklist items.
