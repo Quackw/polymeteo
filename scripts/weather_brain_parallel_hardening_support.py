@@ -392,7 +392,17 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
         domain = str(row.get("domain") or "")
         issue = str(row.get("issue") or "")
         candidate_selection_class = str(row.get("candidate_selection_repair_class") or "").strip()
-        quality_shadow = domain in {"forecast_calibration", "calibration_hardening"} or "shadow" in next_action.lower()
+        effective_flow_blocker_class = str(row.get("effective_flow_blocker_class") or "").strip()
+        underlying_repair_class = str(row.get("underlying_repair_class") or "").strip()
+        non_actionable_quality_focus = (
+            effective_flow_blocker_class.startswith("non_actionable_")
+            or underlying_repair_class == "city_quarantine_shadow"
+        )
+        quality_shadow = (
+            domain in {"forecast_calibration", "calibration_hardening"}
+            or non_actionable_quality_focus
+            or "shadow" in next_action.lower()
+        )
         quality_review = (
             domain == "current_probability_context"
             and (
@@ -404,7 +414,13 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
         current_go_no_go = domain == "go_no_go_watch" and (
             issue.startswith("current:") or str(row.get("go_no_go_blocker_scope") or "") == "current"
         )
-        actionability_rank = 0 if candidate_selection_class or current_go_no_go else domain_rank.get(domain, 9)
+        actionability_rank = (
+            8
+            if non_actionable_quality_focus
+            else 0
+            if candidate_selection_class or current_go_no_go
+            else domain_rank.get(domain, 9)
+        )
         candidate_selection_action = (
             row.get("candidate_selection_repair_action") or next_action
             if candidate_selection_class
@@ -428,6 +444,8 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             "operator_decision_basis": operator_basis or None,
             "candidate_selection_repair_class": candidate_selection_class or None,
             "candidate_selection_repair_action": candidate_selection_action,
+            "effective_flow_blocker_class": effective_flow_blocker_class or None,
+            "underlying_repair_class": underlying_repair_class or None,
             "actionability_rank": actionability_rank,
             "quality_wait": quality_wait,
             "quality_review": quality_review,

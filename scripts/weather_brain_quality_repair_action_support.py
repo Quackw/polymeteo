@@ -263,6 +263,7 @@ def build_go_no_go_watch_actions(
         diagnostic_reason_group = str(row.get("diagnostic_blocker_reason_group") or "").strip()
         timing_core_repair_class = str(row.get("timing_allowed_core_repair_class") or "").strip()
         timing_next_repair = str(row.get("timing_allowed_next_repair") or "").strip()
+        effective_flow_blocker_class = str(row.get("effective_flow_blocker_class") or "").strip()
         if (
             blocker_scope == "current"
             and blocker_class == "strict_review_gate_block"
@@ -296,7 +297,8 @@ def build_go_no_go_watch_actions(
                 f"diagnostic_blocker_subclass={diagnostic_subclass}; "
                 f"diagnostic_blocker_reason_group={diagnostic_reason_group}; "
                 f"timing_allowed_failure_class={timing_failure_class}; "
-                f"timing_allowed_core_repair_class={timing_core_repair_class}"
+                f"timing_allowed_core_repair_class={timing_core_repair_class}; "
+                f"effective_flow_blocker_class={effective_flow_blocker_class}"
             ),
             safety="go/no-go watch focus only; read-only operator prioritization; no TG/live/risk/trading change",
         )
@@ -309,6 +311,7 @@ def build_go_no_go_watch_actions(
             ("timing_allowed_failure_class", timing_failure_class),
             ("timing_allowed_core_repair_class", timing_core_repair_class),
             ("timing_allowed_next_repair", timing_next_repair),
+            ("effective_flow_blocker_class", effective_flow_blocker_class),
         ):
             if value:
                 out[-1][field] = value
@@ -1019,8 +1022,11 @@ def _go_no_go_watch_action_rank(row: Mapping[str, Any]) -> int:
     next_action = str(row.get("next_action") or row.get("recommended_action") or "").strip().lower()
     blocker_class = str(row.get("go_no_go_blocker_class") or "")
     issue = str(row.get("issue") or "")
+    effective_flow_blocker_class = str(row.get("effective_flow_blocker_class") or "")
     blocker_text = f"{blocker_class};{issue}"
 
+    if effective_flow_blocker_class.startswith("non_actionable_"):
+        return 80
     if next_action.startswith("keep as observe/bucket-hold learning"):
         return 80
     if next_action.startswith("do not repair this paper row first"):

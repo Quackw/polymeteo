@@ -1341,6 +1341,96 @@ def test_quality_repair_board_marks_current_candidate_bucket_mismatch_as_candida
     )
 
 
+def test_quality_repair_board_carries_non_actionable_city_quarantine_context(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        go_no_go_summary={
+            "current_money_lane_watchlist": [
+                {
+                    "icao": "EDDM",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "paper_timing_label": "entry_window",
+                    "control_primary_blocker_class": "candidate_bucket_mismatch_current",
+                    "control_primary_next_action": (
+                        "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review"
+                    ),
+                    "control_secondary_blockers": [
+                        "signal_state_not_active",
+                        "strategy_core_not_ready",
+                        "core_market_not_confirming_strategy",
+                        "core_probability_too_low",
+                    ],
+                    "effective_flow_blocker_class": "non_actionable_city_quarantine",
+                    "strategy_bucket": 22,
+                    "price_context_candidate_bucket": 31,
+                    "price_context_primary_bucket": 30,
+                    "price_context_strategy_alignment_bucket": 22,
+                    "price_context_candidate_bucket_source": "runner_next",
+                    "price_context_candidate_bucket_link_status": "primary_fallback_mismatch",
+                    "price_context_market_status": "candidate_not_quoted",
+                    "price_context_bucket_delta": 9,
+                    "price_context_primary_bucket_delta": 8,
+                },
+                {
+                    "icao": "LIMC",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "paper_timing_label": "entry_window",
+                    "control_primary_blocker_class": "candidate_bucket_mismatch_current",
+                    "control_primary_next_action": (
+                        "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review"
+                    ),
+                    "control_secondary_blockers": [
+                        "strategy_core_not_ready",
+                        "core_market_not_confirming_strategy",
+                        "core_probability_too_low",
+                    ],
+                    "effective_flow_blocker_class": "non_actionable_paper_rehearsal_bucket_mismatch",
+                    "strategy_bucket": 27,
+                    "price_context_candidate_bucket": 34,
+                    "price_context_primary_bucket": 33,
+                    "price_context_strategy_alignment_bucket": 27,
+                    "price_context_candidate_bucket_source": "runner_next",
+                    "price_context_candidate_bucket_link_status": "primary_fallback_mismatch",
+                    "price_context_market_status": "market_not_pricing_candidate_yet",
+                    "price_context_bucket_delta": 7,
+                    "price_context_primary_bucket_delta": 6,
+                },
+                {
+                    "icao": "OPKC",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "paper_timing_label": "entry_window",
+                    "control_primary_blocker_class": "candidate_bucket_mismatch_current",
+                    "control_primary_next_action": (
+                        "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review"
+                    ),
+                    "control_secondary_blockers": [
+                        "strategy_core_not_ready",
+                        "core_market_not_confirming_strategy",
+                        "core_probability_too_low",
+                    ],
+                    "strategy_bucket": 36,
+                    "price_context_candidate_bucket": 34,
+                    "price_context_primary_bucket": 33,
+                    "price_context_strategy_alignment_bucket": 36,
+                    "price_context_candidate_bucket_source": "runner_next",
+                    "price_context_candidate_bucket_link_status": "strategy_above_candidate",
+                    "price_context_market_status": "market_not_pricing_candidate_yet",
+                    "price_context_bucket_delta": -2,
+                    "price_context_primary_bucket_delta": -3,
+                },
+            ]
+        },
+    )
+
+    next_focus = payload["summary"]["next_focus"]
+    assert next_focus[0]["icao"] == "OPKC"
+    eddm = next(row for row in next_focus if row["icao"] == "EDDM")
+    limc = next(row for row in next_focus if row["icao"] == "LIMC")
+    assert eddm["effective_flow_blocker_class"] == "non_actionable_city_quarantine"
+    assert "effective_flow_blocker_class=non_actionable_city_quarantine" in eddm["evidence"]
+    assert limc["effective_flow_blocker_class"] == "non_actionable_paper_rehearsal_bucket_mismatch"
+
+
 def test_quality_repair_board_next_action_keeps_p0_quality_focus_visible_with_current_frontier(
     tmp_path: Path,
 ) -> None:

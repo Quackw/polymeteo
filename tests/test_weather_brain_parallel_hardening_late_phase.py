@@ -49,6 +49,60 @@ def test_current_go_no_go_quality_focus_sorts_before_shadow_calibration(tmp_path
     )
 
 
+def test_city_quarantine_quality_focus_is_review_context_not_top_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[],
+        quality_rows=[
+            {
+                "icao": "EDDM",
+                "priority": "P1",
+                "domain": "go_no_go_watch",
+                "issue": "current:candidate_bucket_mismatch_current",
+                "go_no_go_blocker_scope": "current",
+                "effective_flow_blocker_class": "non_actionable_city_quarantine",
+                "candidate_selection_repair_class": "candidate_bucket_mismatch_current",
+                "next_action": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+                "operator_decision_basis": "strategy_not_selected_by_current_candidate",
+            },
+            {
+                "icao": "LIMC",
+                "priority": "P1",
+                "domain": "go_no_go_watch",
+                "issue": "current:candidate_bucket_mismatch_current",
+                "go_no_go_blocker_scope": "current",
+                "effective_flow_blocker_class": "non_actionable_paper_rehearsal_bucket_mismatch",
+                "candidate_selection_repair_class": "candidate_bucket_mismatch_current",
+                "next_action": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+                "operator_decision_basis": "strategy_not_selected_by_current_candidate",
+            },
+            {
+                "icao": "OPKC",
+                "priority": "P1",
+                "domain": "go_no_go_watch",
+                "issue": "current:candidate_bucket_mismatch_current",
+                "go_no_go_blocker_scope": "current",
+                "candidate_selection_repair_class": "candidate_bucket_mismatch_current",
+                "next_action": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+                "operator_decision_basis": "strategy_not_selected_by_current_candidate",
+            },
+        ],
+    )
+
+    quality_rows = [row for row in payload["rows"] if row["workstream"] == "quality_operator_focus"]
+    assert quality_rows[0]["icao"] == "OPKC"
+    assert quality_rows[0]["quality_shadow"] is False
+    assert quality_rows[1]["icao"] == "EDDM"
+    assert quality_rows[1]["quality_shadow"] is True
+    assert quality_rows[1]["effective_flow_blocker_class"] == "non_actionable_city_quarantine"
+    assert quality_rows[2]["icao"] == "LIMC"
+    assert quality_rows[2]["quality_shadow"] is True
+    assert quality_rows[2]["effective_flow_blocker_class"] == "non_actionable_paper_rehearsal_bucket_mismatch"
+    assert payload["summary"]["immediate_next_actions"][0].startswith(
+        "repair top quality focus: P1 go_no_go_watch OPKC"
+    )
+
+
 def test_shadow_calibration_quality_focus_is_not_worded_as_active_repair(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

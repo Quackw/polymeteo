@@ -156,6 +156,24 @@ the baseline until disproven by fresh checks:
   the top `timing_window_no_strict_candidate:*` strict repair focus when local
   timing is open. This avoids treating quarantined review-only cities as the
   main repair-to-strict candidate while preserving Telegram/live gates.
+- Fresh VPS/runtime refresh after the targeted diagnostic sync on
+  2026-06-18T07:17Z showed:
+  - `vps_health_board status=ok`;
+  - `source_quality_execution_board rows=0`, `still_blocked=0`, `ready=0`;
+  - `strict_paper_signal_board rows=163`, `candidates=0`;
+  - strict Telegram watcher remained closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`;
+  - the top strict frontier is now a wait-state:
+    `HKO timing_masked_watch:strategy_above_candidate_quote_missing_after_window`;
+  - after filtering all `non_actionable_*` classes out of top active quality
+    focus, the top quality focus is now `KSEA`
+    (`restore_temperature_trace_before_bucket_judgment`);
+  - `EDDM` and similar `non_actionable_*` rows remain visible only as review
+    context and no longer drive the top strict or quality repair queue.
+- The VPS was not updated through `git pull` because its runtime worktree has
+  many local tracked/untracked runtime files. Only the narrow diagnostic helper
+  changes were copied, with timestamped `.bak_20260618_*` backups, and then
+  verified by rebuilding the boards.
 
 ## What Is Not a Bug Right Now
 
@@ -171,6 +189,8 @@ These are important so a new chat does not reopen old cleanup loops:
 - `review_only_city_quarantine` / `non_actionable_city_quarantine` is not a
   repair-to-strict candidate. It may remain visible as operator context, but
   should not drive the top active strict timing-window repair queue.
+- `non_actionable_city_quarantine` should also stay out of the top active
+  quality-focus repair queue. It may remain visible as review/shadow context.
 - `non_actionable_repair_focus_decision` is not an active strict-flow repair.
   It is filtered out of the go/no-go active repair view and secondary strict
   repair worklist items.
