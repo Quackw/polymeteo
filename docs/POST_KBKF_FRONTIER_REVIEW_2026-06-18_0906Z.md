@@ -73,3 +73,18 @@ frontier is evidence/timing/quality rather than broad repo cleanup.
 Next action: re-check VPS boards at the next meaningful entry-window or
 closeout refresh. Treat `EFHK`, `FACT`, and `LEMD` as the active watch set until
 a fresher board promotes a different concrete blocker.
+
+## 09:11Z Follow-Up
+
+- VPS health remained `ok`.
+- Strict paper remained closed:
+  `weather_brain_strict_paper_signal_board rows=162`, `candidates=0`.
+- Strict Telegram remained closed:
+  `selected=0`, `sent=0`, `failed=0`, `enabled=False`.
+- `source_quality_execution_board` showed one `KBKF` row, but it is
+  `source_drilldown_watch_followup`, not runtime sampling or a hard source
+  repair. It remains read-only and has no replay action required now.
+- The active frontier remains the same in substance:
+  - `EFHK`: wait for a fresh entry window before quote/core repair matters;
+  - `FACT`: review-only current probability context;
+  - `LEMD`: review-only P2 money gap and soft closeout wait.

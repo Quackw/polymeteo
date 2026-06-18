@@ -364,10 +364,10 @@ the baseline until disproven by fresh checks:
   immediate frontier is `EFHK` timing/quote wait, `FACT`
   `current_probability_context` quality review, and `LEMD`
   `runner_up_too_close` P2 money repair context.
-- Fresh post-`KBKF` frontier review on 2026-06-18T09:06Z is documented in
-  `docs/POST_KBKF_FRONTIER_REVIEW_2026-06-18_0906Z.md`: boards are consistent,
-  no code patch is required, and the active watch set is `EFHK` / `FACT` /
-  `LEMD`.
+- Fresh post-`KBKF` frontier review is documented in
+  `docs/POST_KBKF_FRONTIER_REVIEW_2026-06-18_0906Z.md`: strict paper/TG are
+  still closed; `KBKF` is only a watch follow-up; active watch set remains
+  `EFHK` / `FACT` / `LEMD`.
 
 ## What Is Not a Bug Right Now
 
