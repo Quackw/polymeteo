@@ -41,6 +41,8 @@ def test_review_only_city_quarantine_bucket_mismatch_is_not_active_flow(tmp_path
         tmp_path,
         [
             paper_row(
+                icao="EDDM",
+                local_date="2026-06-18",
                 strategy="pre_peak_stall_upper_NO",
                 side="NO",
                 strategy_bucket=22,
@@ -53,7 +55,23 @@ def test_review_only_city_quarantine_bucket_mismatch_is_not_active_flow(tmp_path
                 entry_price_source="default_entry_price",
             )
         ],
-        preflip_rows=[preflip_row(candidate_next_bucket=24)],
+        preflip_rows=[
+            preflip_row(
+                icao="EDDM",
+                local_date="2026-06-18",
+                candidate_next_bucket=31,
+            )
+        ],
+        city_timing_rows=[
+            {
+                "icao": "EDDM",
+                "local_date": "2026-06-18",
+                "timing_status": "entry_window",
+                "recommended_action": "entry_window_open_if_core_ready",
+                "tg_timing_allowed": True,
+            }
+        ],
+        city_timing_summary={"currently_tg_timing_allowed_icaos": ["EDDM"]},
     )
 
     row = payload["rows"][0]
@@ -62,7 +80,16 @@ def test_review_only_city_quarantine_bucket_mismatch_is_not_active_flow(tmp_path
     assert row["price_context_repair_class"] == "candidate_bucket_mismatch_current"
     assert row["effective_flow_blocker_class"] == "non_actionable_city_quarantine"
     assert row["underlying_repair_class"] == "city_quarantine_shadow"
+    assert row["timing_allowed_failure_class"] == "candidate_bucket_mismatch"
     assert summary["by_effective_flow_blocker_class"] == {"non_actionable_city_quarantine": 1}
+    assert not any(
+        item["repair_class"] == "timing_window_no_strict_candidate:candidate_bucket_mismatch"
+        for item in summary["strict_flow_repair_worklist"]
+    )
+    assert any(
+        item["repair_class"] == "active_effective_flow:non_actionable_city_quarantine"
+        for item in summary["strict_flow_repair_worklist"]
+    )
 
 
 def test_candidate_bucket_mismatch_wait_row_without_concrete_bucket_is_non_actionable(tmp_path: Path) -> None:

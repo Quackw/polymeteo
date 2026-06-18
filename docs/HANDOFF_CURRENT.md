@@ -47,6 +47,7 @@ this branch without replaying the entire old thread.
   - `a43a1680 Update handoff with fresh runtime truth`
   - `9a580b8d Split parallel hardening row helpers`
   - `8bd1a2ec Split strict signal board support helpers`
+  - `05af6242 Split VPS health output helpers`
 
 ## Current Stable Truth
 
@@ -137,6 +138,24 @@ the baseline until disproven by fresh checks:
     `scripts/vps_health_board.py` was split below the large-script review
     threshold while keeping the VPS health entry path stable;
   - `docs_inventory governance_missing=[]`.
+- Fresh VPS/runtime refresh on 2026-06-18T07:04Z showed:
+  - `vps_health_board status=ok`;
+  - `source_quality_execution_board rows=1`, with `KORD` collecting clean
+    source samples (`1/6`, next eligible sample at `2026-06-18T06:59:13Z`);
+  - `strict_paper_signal_candidates=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`;
+  - strict Telegram watcher remained closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`.
+- The current concrete quality frontier is not broad repo cleanup. It is:
+  - `KORD`: continue clean source sampling before money review;
+  - `EDDM`: review-only city quarantine plus bucket mismatch context;
+  - `OEJN`: review-only candidate bucket mismatch/current quality focus.
+- A local diagnostic fix now keeps `review_only_city_quarantine` rows visible
+  as non-actionable/P2 explanatory context, but prevents them from becoming
+  the top `timing_window_no_strict_candidate:*` strict repair focus when local
+  timing is open. This avoids treating quarantined review-only cities as the
+  main repair-to-strict candidate while preserving Telegram/live gates.
 
 ## What Is Not a Bug Right Now
 
@@ -149,6 +168,9 @@ These are important so a new chat does not reopen old cleanup loops:
   remains strict.
 - A timing-masked strict frontier is not automatically a code bug. It can be a
   correct wait-state until the next valid entry window and quote coverage.
+- `review_only_city_quarantine` / `non_actionable_city_quarantine` is not a
+  repair-to-strict candidate. It may remain visible as operator context, but
+  should not drive the top active strict timing-window repair queue.
 - `non_actionable_repair_focus_decision` is not an active strict-flow repair.
   It is filtered out of the go/no-go active repair view and secondary strict
   repair worklist items.

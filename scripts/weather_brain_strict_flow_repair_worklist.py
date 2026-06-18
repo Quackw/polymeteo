@@ -431,7 +431,11 @@ def strict_flow_repair_worklist(
             if (
                 str(row.get("timing_allowed_failure_class") or "") == "strategy_not_selected_by_preflip_alignment"
                 or str(row.get("effective_flow_blocker_class") or "")
-                not in {"historical_local_date", *NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES}
+                not in {
+                    "historical_local_date",
+                    NON_ACTIONABLE_CITY_QUARANTINE,
+                    *NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES,
+                }
             )
         ]
         by_failure = Counter(
