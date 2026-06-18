@@ -299,6 +299,20 @@ the baseline until disproven by fresh checks:
     `compress_or_cold_archive=22`, `generated_report_archive_review=20`, and
     `manual_lock_review=2`. Do not apply compression, prune, or lock removal
     without a separate operator decision.
+- Fresh quality-hold review on 2026-06-18T08:00Z showed:
+  - `vps_health_board status=ok`;
+  - `strict_paper_signal_board rows=161`, `candidates=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=hold_quality_repairs`, with `strict_supported_rows=0`,
+    `soft_supported_rows=0`, `money_allowed_by_this_report=false`, and
+    `real_orders_sent=0`;
+  - strict Telegram watcher remained closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`;
+  - `EPWA` and `LTAC` are correctly held as read-only quality context:
+    `post_timing:source_runtime_repair_after_window`, current probability
+    review, brain-gap pending truth/surface repair, and shadow-only calibration;
+  - this operator state is documented in
+    `docs/EPWA_LTAC_QUALITY_HOLD_OPERATOR_WAIT_2026-06-18.md`.
 
 ## What Is Not a Bug Right Now
 
