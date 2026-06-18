@@ -356,6 +356,14 @@ the baseline until disproven by fresh checks:
   (next window `2026-06-18T09:02:33+00:00`); strict paper candidates remained
   `0`, go/no-go stayed in `collecting_supported_rows`, and strict Telegram
   remained `selected=0 sent=0 failed=0 enabled=False`.
+- Fresh follow-up after the 09:02Z window showed `vps_health_board status=ok`
+  and `source_quality_execution_board rows=0`, so `KBKF` cleared from the
+  active source execution queue. Strict paper candidates remained `0`,
+  go/no-go remained `stage=collecting_supported_rows`,
+  `verdict=wait_supported_rows`, and strict Telegram remained closed. The new
+  immediate frontier is `EFHK` timing/quote wait, `FACT`
+  `current_probability_context` quality review, and `LEMD`
+  `runner_up_too_close` P2 money repair context.
 
 ## What Is Not a Bug Right Now
 
