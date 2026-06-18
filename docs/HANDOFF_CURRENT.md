@@ -252,6 +252,20 @@ the baseline until disproven by fresh checks:
   - `LLBG` remains preheat/watch-only with `core_blocked_late`, and `OPKC`
     remains late/watch-only with low core confidence;
   - no live flags, risk limits, orders, or Telegram sends changed.
+- Fresh local runtime artifact cleanup on 2026-06-18T07:48Z archived the
+  conservative safe layer only:
+  - dry-run found `77` safe `logs`/`runtime` candidates (`56.5 MB`);
+  - `python3 scripts/archive_runtime_artifacts.py --apply` moved those files
+    into `archive/runtime_artifacts/20260618T074813Z/` with a manifest, without
+    deleting files and without touching model data, `data/raw`, history
+    datasets, or VPS runtime paths;
+  - follow-up dry-run found `0` remaining safe archive candidates;
+  - `audit_runtime_artifacts` still reports `44` cleanup candidates
+    (`638.3 MB` shown in Markdown / `669263076` bytes in JSON), mostly
+    `data/backtest_snapshots`, `reports/analysis` historical archives,
+    `data/live/archive`, and old `.lock` files. These are not automatic cleanup
+    items and need a separate cold-archive/compress/prune decision before any
+    move.
 
 ## What Is Not a Bug Right Now
 
