@@ -276,6 +276,29 @@ the baseline until disproven by fresh checks:
     Markdown), and `manual_lock_review=2` rows (`4 B`);
   - the plan is read-only/dry-run and explicitly forbids compression, pruning,
     or lock removal without a separate operator decision.
+- Fresh VPS/runtime re-check on 2026-06-18T07:59Z showed:
+  - an initial `vps_health_board status=warning` from
+    `artifact_dependencies` resolved after rebuilding the health board;
+  - current `vps_health_board overall_status=ok`, `warning_count=0`,
+    `critical_count=0`, and `artifact_dependency_warnings=[]`;
+  - `source_quality_execution_board rows=1`, `still_blocked=0`, `ready=0`;
+  - `strict_paper_signal_board rows=162`, `candidates=0`;
+  - go/no-go is now `stage=collecting_supported_rows`,
+    `verdict=hold_quality_repairs`, with `strict_supported_rows=0`,
+    `soft_supported_rows=1`, `closed=0`, and `pnl=0`;
+  - active quality repair context is `EPWA` and `LTAC`, both read-only quality
+    rows with `orders_sent=0`, `telegram_sent=0`, `risk_limits_changed=false`,
+    and `live_flags_changed=false`;
+  - strict Telegram watcher remains closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`.
+- Fresh local artifact re-check on 2026-06-18T07:59Z still shows:
+  - `archive_runtime_artifacts.py` dry-run candidates=`0`;
+  - `runtime_artifact_cleanup_plan.py` rows=`44`,
+    `manual_or_cold_archive_rows=44`;
+  - remaining buckets are unchanged:
+    `compress_or_cold_archive=22`, `generated_report_archive_review=20`, and
+    `manual_lock_review=2`. Do not apply compression, prune, or lock removal
+    without a separate operator decision.
 
 ## What Is Not a Bug Right Now
 
