@@ -38,13 +38,19 @@ this branch without replaying the entire old thread.
   - `d1df4555 Ignore non actionable repair focus in go no go`
   - `26593b53 Filter non actionable strict flow worklist items`
   - `95fa3f03 Filter benign strict flow underlying repairs`
+  - `730854d6 Classify wrapper fallbacks as guarded compatibility`
+  - `379e6d22 Split simulator timing diagnostic test`
+  - `9744cb64 Split explicit post window simulator focus tests`
+  - `92ee09c5 Split source clearance suppression tests`
+  - `cf81f2fe Split historical repair simulator cleanup tests`
+  - `ad5ee23c Split parallel hardening late phase tests`
 
 ## Current Stable Truth
 
 These points were the last meaningful verified state and should be treated as
 the baseline until disproven by fresh checks:
 
-- VPS health was `ok`.
+- Fresh VPS health refresh on 2026-06-18 was `ok`.
 - `journal_actionable_warning_lines_30m=0`.
 - `artifact_dependency_warnings=[]`.
 - Latest VPS checkpoint:
@@ -53,7 +59,11 @@ the baseline until disproven by fresh checks:
   - `docs/PAPER_CHAIN_WAIT_AUDIT_2026-06-17_1951Z.md`
 - Latest entry-window core block note:
   - `docs/NZWN_ENTRY_WINDOW_CORE_BLOCK_OPERATOR_WAIT_2026-06-17.md`
-- `source_quality_execution_board` had `rows=0`.
+- Fresh VPS refresh on 2026-06-18 showed
+  `source_quality_execution_board rows=0`, `runtime_repair_execution_rows=0`,
+  `still_blocked=0`, and `ready_to_clear=0`. The temporary `KBKF` runtime
+  sampling row reached a clean state and is no longer in the source execution
+  queue.
 - `source_watch_followup_rows=0`.
 - `source_runtime_blocking_rows=0`.
 - `source_runtime_sampling_rows=0`.
@@ -63,11 +73,12 @@ the baseline until disproven by fresh checks:
   - `sent=0`
   - `failed=0`
 - go/no-go remained:
-  - `go_no_go_verdict=wait_supported_rows`
-  - `stage=collecting_supported_rows`
-  - `strict_supported_rows=0`
+  - `go_no_go_verdict=wait_more_supported_closes`
+  - `stage=collecting_supported_closes`
+  - `strict_supported_rows=3`
   - `soft_supported_rows=0`
-  - `supported_closed_rows=0`
+  - `supported_closed_rows=1`
+  - `strict_closed_rows=3`
   - `active_p0_icaos=[]`
   - `active_p1_icaos=[]`
   - `strict_effective_flow_status=timing_or_historical_only`
@@ -110,6 +121,11 @@ the baseline until disproven by fresh checks:
 - Late-phase parallel hardening tests were split out so
   `tests/test_weather_brain_parallel_hardening_board.py` is below the
   large-test review threshold.
+- Fresh local hygiene checks on 2026-06-18 showed:
+  - `repo_hygiene_audit issues=0`;
+  - `repo_hygiene_status_board blocker_surfaces=0`,
+    `review_surfaces=2`, `total_blockers=0`, `total_review_rows=15`;
+  - `docs_inventory governance_missing=[]`.
 
 ## What Is Not a Bug Right Now
 
@@ -131,7 +147,7 @@ These are important so a new chat does not reopen old cleanup loops:
 - Prior `KBKF` source preference review and `ZSPD` nocturnal daymax replay are
   documented in `docs/KBKF_SOURCE_PREFERENCE_OPERATOR_REVIEW_2026-06-17.md`
   and `docs/ZSPD_NOCTURNAL_DAYMAX_OPERATOR_WAIT_2026-06-17.md`. They are not
-  current source execution rows after the 19:46Z VPS refresh.
+  current source execution rows after the latest VPS refresh.
 - `RPLL` runner separation is not a current strict blocker while Manila is in
   `preheat_wait`. It should stay review-only until the local entry window and
   next truth/source update are available.
@@ -178,16 +194,10 @@ In plain language:
    - `weather_brain_strict_paper_telegram_watcher`
 
 2. If source/runtime tails are still zero, do **not** reopen source cleanup.
-   If `KBKF` remains as `watch_only_followup`, treat it as a source preference
-   review item, keep TG suppressed, and do not promote without explicit
-   operator evidence. If `ZSPD` remains as `watch_only_followup`, treat it as a
-   wait-only nocturnal daymax replay tail until current truth and a valid local
-   entry window are available.
+   The latest refresh had no `KBKF`/`ZSPD` source execution rows. Keep TG
+   suppressed unless a fresh strict paper candidate passes the existing gates.
 
 3. Treat the next active frontier as one of:
-   - source preference review tail (`KBKF`) while keeping TG suppressed;
-   - wait-only source replay tail (`ZSPD`) while current truth/timing is
-     unavailable;
    - strict effective-flow timing/quote-coverage wait-state;
    - current probability / core-vs-market quality review;
    - concrete P2 money-gap repair such as runner separation.
