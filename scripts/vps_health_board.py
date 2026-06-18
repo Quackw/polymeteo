@@ -23,7 +23,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
-from scripts.board_io import read_json, safe_float, write_outputs as write_board_outputs  # noqa: E402
+from scripts.board_io import read_json, safe_float  # noqa: E402
+from scripts.vps_health_outputs import (  # noqa: E402
+    board_statuses as _board_statuses,
+    merge_live_status_cycle_state,
+    write_outputs,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -117,6 +122,10 @@ TOP_PROCESS_OBSERVER_MARKERS = (
     "sshd: root@notty",
     "/usr/lib/systemd/systemd --user",
 )
+
+
+def board_statuses() -> dict[str, Any]:
+    return _board_statuses(WATCH_FILES)
 
 
 def _command_missing_error(rc: int, error: str) -> bool:
@@ -356,21 +365,6 @@ def _parse_cycle_log_dt(text: str) -> datetime | None:
         return None
 
 
-def _parse_iso_dt(value: Any) -> datetime | None:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
-
-
 def active_runner_cycle_state(log_path: Path) -> dict[str, Any]:
     if not log_path.exists():
         return {"in_progress": False, "last_start_ts": None, "last_done_ts": None}
@@ -403,25 +397,6 @@ def serialize_cycle_state(cycle_state: Mapping[str, Any]) -> dict[str, Any]:
         else:
             serialized[key] = value
     return serialized
-
-
-def merge_live_status_cycle_state(
-    cycle_state: Mapping[str, Any],
-    live_status: Mapping[str, Any],
-) -> dict[str, Any]:
-    merged = dict(cycle_state)
-    if bool(merged.get("in_progress")):
-        return merged
-    cycle_status = str(live_status.get("cycle_status") or "").strip().lower()
-    overall_status = str(live_status.get("overall_status") or live_status.get("status") or "").strip().lower()
-    if cycle_status in {"running", "in_progress"} and overall_status in {"ok", "healthy", ""}:
-        merged["in_progress"] = True
-        merged["in_progress_source"] = "live_status"
-        merged["cycle_status"] = live_status.get("cycle_status")
-        merged["cycle_last_success_at"] = live_status.get("cycle_last_success_at")
-        if not isinstance(merged.get("last_start_ts"), datetime):
-            merged["last_start_ts"] = _parse_iso_dt(live_status.get("cycle_last_success_at"))
-    return merged
 
 
 def apply_active_cycle_artifact_grace(
@@ -658,27 +633,6 @@ def artifact_dependency_health(
     return {"status": overall, "rows": rows}
 
 
-def board_statuses() -> dict[str, Any]:
-    live = read_json(WATCH_FILES["live_status"])
-    evidence = read_json(WATCH_FILES["evidence_freshness"])
-    tooling = read_json(WATCH_FILES["tooling_readiness"])
-    go_no_go = read_json(WATCH_FILES["go_no_go"])
-    signal = read_json(WATCH_FILES["strict_paper_signal"])
-    return {
-        "live_status": {
-            "overall_status": live.get("overall_status") or live.get("status"),
-            "cycle_status": live.get("cycle_status"),
-            "tracebacks_60m": live.get("tracebacks_60m"),
-            "error_lines_15m": live.get("error_lines_15m"),
-            "non_critical_source_issues": live.get("non_critical_source_issues"),
-        },
-        "evidence_freshness": evidence.get("summary") or evidence,
-        "tooling_readiness": tooling.get("summary") or tooling,
-        "go_no_go": (go_no_go.get("summary") or {}),
-        "strict_paper_signal": (signal.get("summary") or {}),
-    }
-
-
 def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, Any]:
     generated = now_utc()
     now_ts = time.time()
@@ -823,44 +777,6 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
         "journal": journal,
         "polymeteo_boards": boards,
     }
-
-
-def render_markdown(payload: Mapping[str, Any]) -> str:
-    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
-    checks = summary.get("checks") if isinstance(summary.get("checks"), Mapping) else {}
-    top_cpu = summary.get("top_cpu_processes")
-    top_cpu_head = top_cpu[0] if isinstance(top_cpu, list) and top_cpu and isinstance(top_cpu[0], Mapping) else {}
-    lines = [
-        "# VPS Health Board",
-        "",
-        f"Generated: `{payload.get('generated_at_utc')}`",
-        "",
-        f"- Overall: **{summary.get('overall_status')}**",
-        f"- Disk `/`: **{summary.get('root_disk_used_pct')}% used**, `{summary.get('root_disk_free_gib')} GiB` free",
-        f"- Memory available: **{summary.get('mem_available_mib')} MiB**",
-        f"- Swap used: **{summary.get('swap_used_mib')} MiB**",
-        f"- Load: **{summary.get('load1')}** on `{summary.get('cpu_count')}` CPU",
-        f"- Top CPU: `{top_cpu_head.get('pcpu')}`% `{top_cpu_head.get('command')}`",
-        f"- Services down: `{summary.get('services_down')}`",
-        f"- Stale/missing files: `{summary.get('stale_or_missing_files')}`",
-        f"- Artifact dependency warnings: `{summary.get('artifact_dependency_warnings')}`",
-        f"- Journal warning lines 30m: `{summary.get('journal_warning_lines_30m')}`",
-        f"- Journal warning classes 30m: `{summary.get('journal_warning_classes_30m')}`",
-        f"- Journal actionable warning lines 30m: `{summary.get('journal_actionable_warning_lines_30m')}`",
-        f"- Next action: **{summary.get('next_action')}**",
-        "",
-        "## Checks",
-        "",
-        "| Check | Status |",
-        "|---|---|",
-    ]
-    for key, value in checks.items():
-        lines.append(f"| `{key}` | `{value}` |")
-    return "\n".join(lines) + "\n"
-
-
-def write_outputs(payload: Mapping[str, Any], *, output_json: Path = OUTPUT_JSON, output_md: Path = OUTPUT_MD) -> None:
-    write_board_outputs(payload, output_json=output_json, output_md=output_md, render_markdown=render_markdown)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

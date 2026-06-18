@@ -75,6 +75,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_strict_paper_telegram_watcher.py` | active_entrypoint | weather-brain/ops | yes, with policy | yes | Strict paper Telegram watcher; do not relocate in Phase 1. |
 | `scripts/weather_brain_telegram_gate_audit.py` | active_board | weather-brain/ops | yes | yes | Telegram gate audit. |
 | `scripts/vps_health_board.py` | active_board | ops | yes | yes | VPS health board. |
+| `scripts/vps_health_outputs.py` | board_helper | ops | yes, library/helper | no | Pure output and board-snapshot helper layer for VPS health; no service restarts, live flags, risk, or order side effects. |
 | `scripts/bot_runner.sh` | legacy_manual_entrypoint | ops | no, operator only | no | Legacy unified bot launcher; defaults Telegram listener/outbound off and mute on. |
 | `scripts/bot_safe_current_runner.sh` | retired_entrypoint | ops | yes, no-op | no | Hard-stop supervisor shim; exits after logging disabled status. |
 | `scripts/restart_bot.sh` | operator_control | ops | no, operator only | no | Terminates local `polymeteo_unified.py` processes; do not run as cleanup. |

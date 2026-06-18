@@ -46,6 +46,7 @@ this branch without replaying the entire old thread.
   - `ad5ee23c Split parallel hardening late phase tests`
   - `a43a1680 Update handoff with fresh runtime truth`
   - `9a580b8d Split parallel hardening row helpers`
+  - `8bd1a2ec Split strict signal board support helpers`
 
 ## Current Stable Truth
 
@@ -126,13 +127,15 @@ the baseline until disproven by fresh checks:
 - Fresh local hygiene checks on 2026-06-18 showed:
   - `repo_hygiene_audit issues=0`;
   - `repo_hygiene_status_board blocker_surfaces=0`,
-    `review_surfaces=2`, `total_blockers=0`, `total_review_rows=13`;
-  - `script_bloat_review_plan review_rows=7`, after
+    `review_surfaces=2`, `total_blockers=0`, `total_review_rows=12`;
+  - `script_bloat_review_plan review_rows=6`, after
     `scripts/weather_brain_parallel_hardening_board.py` was split below the
     large-script review threshold while keeping the runner-managed entry path
     stable, and after `scripts/weather_brain_strict_paper_signal_board.py`
     was split below the large-script review threshold while keeping strict
-    signal gates and the runner-managed entry path stable;
+    signal gates and the runner-managed entry path stable, and after
+    `scripts/vps_health_board.py` was split below the large-script review
+    threshold while keeping the VPS health entry path stable;
   - `docs_inventory governance_missing=[]`.
 
 ## What Is Not a Bug Right Now
