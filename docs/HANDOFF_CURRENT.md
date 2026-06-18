@@ -313,6 +313,26 @@ the baseline until disproven by fresh checks:
     review, brain-gap pending truth/surface repair, and shadow-only calibration;
   - this operator state is documented in
     `docs/EPWA_LTAC_QUALITY_HOLD_OPERATOR_WAIT_2026-06-18.md`.
+- Fresh VPS/runtime refresh on 2026-06-18T08:05Z showed the current frontier
+  shifted back to wait/sampling/review context:
+  - `vps_health_board status=ok`;
+  - `source_quality_execution_board rows=1`, `still_blocked=0`, `ready=0`;
+  - `strict_paper_signal_board rows=161`, `candidates=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=hold_quality_repairs`, with `strict_supported_rows=0`,
+    `soft_supported_rows=0`, `money_allowed_by_this_report=false`, and
+    `real_orders_sent=0`;
+  - strict Telegram watcher remained closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`;
+  - top immediate actions are now:
+    `HKO timing_masked_watch:strategy_above_candidate_quote_missing_after_window`
+    waiting for the next valid entry window, `KBKF` source runtime sampling
+    `2/6 clean` with next sample window at `2026-06-18T08:15:57Z`, shadow
+    quality focus `CYYZ forecast_calibration`, and P2 money gap
+    `LEMD runner_up_too_close`;
+  - no code change was made because the boards are consistent: paper/TG remains
+    blocked, source sampling is in progress, and quality/money rows are
+    review-only.
 
 ## What Is Not a Bug Right Now
 
