@@ -1551,6 +1551,29 @@ def test_quality_repair_board_marks_pending_truth_brain_gap_as_wait_state(
     assert action["risk_limits_changed"] is False
 
 
+def test_quality_repair_board_carries_brain_gap_local_date(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        gap_rows=[
+            {
+                "priority": "P1",
+                "icao": "KSEA",
+                "local_date": "2026-06-17",
+                "brain_gaps": ["temperature_trace_missing"],
+                "primary_repair": "restore_temperature_trace_before_bucket_judgment",
+                "brain_verdict": "brain_uncertain",
+                "runner_gap": 0.055401,
+                "surface_concentration": "surface_neighbor_blur",
+                "weather_trust_verdict": "late_weather_context_only",
+            }
+        ],
+    )
+
+    action = next(row for row in payload["rows"] if row["domain"] == "brain_gap_repair" and row["icao"] == "KSEA")
+    assert action["local_date"] == "2026-06-17"
+    assert "late_weather_context_only" in action["operator_decision_basis"]
+
+
 def test_quality_repair_board_keeps_clean_sample_monitoring_below_actionable_go_no_go(
     tmp_path: Path,
 ) -> None:

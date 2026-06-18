@@ -103,6 +103,42 @@ def test_city_quarantine_quality_focus_is_review_context_not_top_repair(tmp_path
     )
 
 
+def test_late_weather_context_brain_gap_is_wait_context_not_top_repair(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[],
+        quality_rows=[
+            {
+                "icao": "KSEA",
+                "priority": "P1",
+                "domain": "brain_gap_repair",
+                "issue": "temperature_trace_missing",
+                "local_date": "2026-06-17",
+                "next_action": "restore_temperature_trace_before_bucket_judgment",
+                "operator_decision_basis": "brain_gap_repair; weather=late_weather_context_only",
+            },
+            {
+                "icao": "LLBG",
+                "priority": "P1",
+                "domain": "current_probability_context",
+                "issue": "core_market_not_confirming_strategy;fragile_weather_context",
+                "next_action": "current-day Herbie/model probability surface is refreshed; keep TG/live strict until confirmation improves",
+                "operator_decision_basis": "keep TG/live strict until core-vs-market and weather trust confirm promotion",
+            },
+        ],
+    )
+
+    quality_rows = [row for row in payload["rows"] if row["workstream"] == "quality_operator_focus"]
+    assert quality_rows[0]["icao"] == "LLBG"
+    assert quality_rows[0]["quality_review"] is True
+    assert quality_rows[1]["icao"] == "KSEA"
+    assert quality_rows[1]["quality_wait"] is True
+    assert quality_rows[1]["quality_review"] is True
+    assert payload["summary"]["immediate_next_actions"][0].startswith(
+        "review quality focus: P1 current_probability_context LLBG"
+    )
+
+
 def test_shadow_calibration_quality_focus_is_not_worded_as_active_repair(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

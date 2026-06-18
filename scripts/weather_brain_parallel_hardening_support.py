@@ -398,6 +398,11 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
             effective_flow_blocker_class.startswith("non_actionable_")
             or underlying_repair_class == "city_quarantine_shadow"
         )
+        late_context_quality_focus = (
+            domain == "brain_gap_repair"
+            and "late_weather_context_only" in operator_basis
+        )
+        quality_wait = quality_wait or late_context_quality_focus
         quality_shadow = (
             domain in {"forecast_calibration", "calibration_hardening"}
             or non_actionable_quality_focus
@@ -410,13 +415,15 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
                 or "keep TG strict" in next_action
                 or "keep TG/live strict" in operator_basis
             )
-        )
+        ) or late_context_quality_focus
         current_go_no_go = domain == "go_no_go_watch" and (
             issue.startswith("current:") or str(row.get("go_no_go_blocker_scope") or "") == "current"
         )
         actionability_rank = (
             8
             if non_actionable_quality_focus
+            else 7
+            if late_context_quality_focus
             else 0
             if candidate_selection_class or current_go_no_go
             else domain_rank.get(domain, 9)

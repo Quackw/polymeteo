@@ -276,6 +276,8 @@ def build_gap_actions(gap_payload: Mapping[str, Any], out: list[dict[str, Any]])
         if brain_gap_waits_for_truth(row):
             set_action_text(out[-1], brain_gap_wait_for_truth_action(row))
             out[-1]["truth_wait"] = True
+        if row.get("local_date") not in (None, ""):
+            out[-1]["local_date"] = row.get("local_date")
         out[-1]["closure_criterion"] = brain_gap_closure_criterion(row)
         out[-1]["operator_decision_basis"] = brain_gap_operator_decision_basis(row)
 

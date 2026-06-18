@@ -174,6 +174,27 @@ the baseline until disproven by fresh checks:
   many local tracked/untracked runtime files. Only the narrow diagnostic helper
   changes were copied, with timestamped `.bak_20260618_*` backups, and then
   verified by rebuilding the boards.
+- Fresh VPS/runtime refresh after the brain-gap date-context diagnostic sync
+  on 2026-06-18T07:27Z showed:
+  - `vps_health_board status=ok`;
+  - `source_quality_execution_board rows=0`, `still_blocked=0`, `ready=0`;
+  - `strict_paper_signal_board rows=163`, `candidates=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`;
+  - strict Telegram watcher remained closed:
+    `selected=0`, `sent=0`, `failed=0`, `enabled=False`;
+  - the top strict frontier is still the wait-state
+    `HKO timing_masked_watch:strategy_above_candidate_quote_missing_after_window`;
+  - `KSEA` no longer appears as the top active quality repair, because its
+    `temperature_trace_missing` gap carried `local_date=2026-06-17` and
+    `late_weather_context_only`;
+  - the top quality item is now correctly worded as review-only:
+    `LLBG current_probability_context`, with Herbie refreshed and core,
+    core-vs-market, and fragile weather context still needing confirmation.
+- The second VPS diagnostic sync was also narrow, with timestamped backups:
+  `weather_brain_quality_repair_helpers.py.bak_20260618_brain_gap_local_date`
+  and
+  `weather_brain_parallel_hardening_board.py.bak_20260618_late_context_quality_wait`.
 
 ## What Is Not a Bug Right Now
 
@@ -191,6 +212,9 @@ These are important so a new chat does not reopen old cleanup loops:
   should not drive the top active strict timing-window repair queue.
 - `non_actionable_city_quarantine` should also stay out of the top active
   quality-focus repair queue. It may remain visible as review/shadow context.
+- `brain_gap_repair` rows carrying `late_weather_context_only` should preserve
+  their `local_date` and be treated as wait/review context, not as top active
+  quality repair.
 - `non_actionable_repair_focus_decision` is not an active strict-flow repair.
   It is filtered out of the go/no-go active repair view and secondary strict
   repair worklist items.
