@@ -347,6 +347,15 @@ the baseline until disproven by fresh checks:
     (`2/6`, `clean_samples_remaining=4`) and now explicitly read-only;
   - strict paper candidates remain `0`, and strict Telegram watcher remains
     `selected=0`, `sent=0`, `failed=0`, `enabled=False`.
+- Fresh pre-paper cleanliness audit on 2026-06-18T08:48Z is documented in
+  `docs/PRE_PAPER_CLEANLINESS_AUDIT_2026-06-18_0848Z.md`. Repo hygiene and
+  inventories had no blockers; safe artifact archive candidates were `0`; the
+  remaining cleanup layer is manual-only (`44` rows / `669263076` bytes);
+  safety and money/paper smoke tests passed (`39` and `230` tests). The main
+  VPS runtime stayed healthy while `KBKF` advanced to `5/6` clean samples
+  (next window `2026-06-18T09:02:33+00:00`); strict paper candidates remained
+  `0`, go/no-go stayed in `collecting_supported_rows`, and strict Telegram
+  remained `selected=0 sent=0 failed=0 enabled=False`.
 
 ## What Is Not a Bug Right Now
 
