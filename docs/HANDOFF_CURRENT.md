@@ -504,6 +504,14 @@ bash scripts/money_weather_brain_smoke.sh
 - Treat old/extreme historical paper rows such as `entry_price=0.0005` as
   review context only. Do not use them for promotion. Wait for fresh 2026-06-18
   and 2026-06-19 paper outcomes before tuning further.
+- After fresh 2026-06-18 losses in `KLAX`, `KSEA`, and `KSFO`, the
+  `printed_bucket_market_lag_v2` current-price trial probe was hardened again.
+  It now rejects `lesson_only`, cancelled/not-active, `too_early_preheat`,
+  `brain_uncertain`, `brain_late_context`, `late_weather_context_only`, bad-YES
+  weather reasons, and strategy buckets more than 2 buckets away from the brain
+  primary bucket. On VPS after this patch, `current_probe_rows=0`, strict
+  candidates stayed `0`, Telegram stayed `selected=0 sent=0 failed=0`, and
+  `real_orders_sent=0`.
 
 For docs-only changes:
 

@@ -169,7 +169,31 @@ def test_blocked_candidate_is_replay_only_without_pnl(tmp_path: Path) -> None:
     assert row["paper_pnl_usd"] is None
 
 
-def test_cheap_current_printed_bucket_probe_collects_trial_paper(tmp_path: Path) -> None:
+def test_clean_current_printed_bucket_probe_collects_trial_paper(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_price=0.23,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_primary_bucket_focus",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[preflip_row(entry_timing_state="entry_window")],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == (
+        "paper_trial_printed_bucket_current_price_probe:strategy_contradicts_weather_brain"
+    )
+    assert row["paper_outcome"] == "paper_pending_truth"
+    assert row["paper_pnl_usd"] is None
+    assert payload["summary"]["paper_trial_pending_truth_rows"] == 1
+
+
+def test_uncertain_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -184,23 +208,19 @@ def test_cheap_current_printed_bucket_probe_collects_trial_paper(tmp_path: Path)
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_trial_weather_supported"
-    assert row["paper_trial_reason"] == (
-        "paper_trial_printed_bucket_current_price_probe:strategy_contradicts_weather_brain"
-    )
-    assert row["paper_outcome"] == "paper_pending_truth"
+    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
-    assert payload["summary"]["paper_trial_pending_truth_rows"] == 1
 
 
-def test_cancelled_cheap_current_printed_bucket_probe_collects_trial_paper(tmp_path: Path) -> None:
+def test_cancelled_cheap_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
             alignment_row(
                 strategy_price=0.23,
                 weather_brain_gate="strategy_contradicts_weather_brain",
-                brain_verdict="brain_uncertain",
+                brain_verdict="brain_primary_bucket_focus",
             )
         ],
         truth_rows=[],
@@ -215,13 +235,9 @@ def test_cancelled_cheap_current_printed_bucket_probe_collects_trial_paper(tmp_p
 
     row = payload["rows"][0]
     assert row["preflip_signal_status"] == "cancelled"
-    assert row["paper_permission"] == "paper_trial_weather_supported"
-    assert row["paper_trial_reason"] == (
-        "paper_trial_printed_bucket_current_price_probe:strategy_contradicts_weather_brain"
-    )
-    assert row["paper_outcome"] == "paper_pending_truth"
+    assert row["paper_permission"] == "paper_blocked_by_signal_state"
+    assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
-    assert payload["summary"]["paper_trial_pending_truth_rows"] == 1
 
 
 def test_expensive_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
@@ -288,6 +304,76 @@ def test_late_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None
         ],
         truth_rows=[],
         preflip_rows=[preflip_row(entry_timing_state="late_hold")],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["paper_trial_reason"] is None
+    assert row["paper_pnl_usd"] is None
+
+
+def test_lesson_only_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_price=0.23,
+                strategy_decision="lesson_only",
+                strategy_reason="local timing/heating path is late or spent; keep closeout evidence only",
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_primary_bucket_focus",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[preflip_row(entry_timing_state="entry_window")],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["paper_trial_reason"] is None
+    assert row["paper_pnl_usd"] is None
+
+
+def test_far_bucket_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_bucket=66,
+                brain_primary_bucket=79,
+                brain_runner_buckets=[75, 77, 81],
+                strategy_price=0.23,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_primary_bucket_focus",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[preflip_row(candidate_next_bucket=66, primary_bucket=79, entry_timing_state="entry_window")],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["paper_trial_reason"] is None
+    assert row["paper_pnl_usd"] is None
+
+
+def test_late_weather_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_price=0.23,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_primary_bucket_focus",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                entry_timing_state="entry_window",
+                weather_trust_verdict="late_weather_context_only",
+            )
+        ],
     )
 
     row = payload["rows"][0]

@@ -43,6 +43,9 @@ PRINTED_BUCKET_BAD_YES_REASONS = {
     "humid_weather_brake",
     "city_profile_upper_chase_brake",
 }
+PRINTED_BUCKET_PRICE_PROBE_BLOCKED_BRAINS = {"brain_uncertain", "brain_late_context", "brain_blocked_source"}
+PRINTED_BUCKET_PRICE_PROBE_BLOCKED_WEATHER = {"late_weather_context_only"}
+PRINTED_BUCKET_PRICE_PROBE_MAX_PRIMARY_DISTANCE = 2
 STRICT_SUPPORTED_PERMISSION = "paper_sim_weather_supported"
 SOFT_SUPPORTED_PERMISSION = "paper_sim_weather_supported_soft"
 TRIAL_SUPPORTED_PERMISSION = "paper_trial_weather_supported"
@@ -177,6 +180,14 @@ def closeout_evidence_only(row: Mapping[str, Any]) -> bool:
     return decision == "lesson_only" or "keep closeout evidence only" in reason
 
 
+def strategy_primary_bucket_distance(row: Mapping[str, Any]) -> int | None:
+    strategy_bucket = bucket_int(row.get("strategy_bucket"))
+    primary_bucket = bucket_int(row.get("brain_primary_bucket"))
+    if strategy_bucket is None or primary_bucket is None:
+        return None
+    return abs(strategy_bucket - primary_bucket)
+
+
 def safe_soft_paper_candidate(row: Mapping[str, Any], preflip: Mapping[str, Any]) -> bool:
     link = preflip_bucket_link(row, preflip)
     link_status = str(link.get("preflip_bucket_link_status") or "")
@@ -247,10 +258,19 @@ def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: 
     if (
         strategy == "printed_bucket_market_lag_v2"
         and gate in PRINTED_BUCKET_PRICE_PROBE_GATES
+        and preflip_status == "active"
+        and not closeout_evidence_only(row)
+        and brain not in PRINTED_BUCKET_PRICE_PROBE_BLOCKED_BRAINS
+        and str(preflip.get("weather_trust_verdict") or "") not in PRINTED_BUCKET_PRICE_PROBE_BLOCKED_WEATHER
         and timing in PRICE_PROBE_TIMING_STATES
+        and timing != "too_early_preheat"
         and price is not None
         and price <= PRINTED_BUCKET_PRICE_PROBE_YES_MAX
         and not (set(signal_reasons(preflip)) & PRINTED_BUCKET_BAD_YES_REASONS)
+        and (
+            strategy_primary_bucket_distance(row) is None
+            or strategy_primary_bucket_distance(row) <= PRINTED_BUCKET_PRICE_PROBE_MAX_PRIMARY_DISTANCE
+        )
     ):
         return f"paper_trial_printed_bucket_current_price_probe:{gate}"
     return ""
