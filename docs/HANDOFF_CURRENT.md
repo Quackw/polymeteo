@@ -639,6 +639,40 @@ bash scripts/money_weather_brain_smoke.sh
     `selected=0`, `sent=0`, `failed=0`;
   - `real_orders_sent=0`, `live_flags_changed=false`,
     `risk_limits_changed=false`.
+- Fresh VPS/source follow-up after the next source window on
+  2026-06-19T20:12Z rebuilt only read-only source/health reports:
+  - `source_quality_execution_board rows=1`, `still_blocked=0`,
+    `ready_to_clear=0`, `runtime_repair_execution_rows=0`;
+  - `VILK` moved out of clean-sample counting and is now
+    `monitor_source_replay_queue`, with blockers
+    `nowcast_conflict`, `source_context_replay`, and
+    `direct_nowcast_replay`;
+  - the source next action is
+    `wait for current truth and next valid local entry window`;
+  - source row safety stayed closed:
+    `read_only=true`, `orders_sent=0`, `telegram_sent=0`,
+    `live_flags_changed=false`, `risk_limits_changed=false`,
+    `trading_logic_changed=false`;
+  - `vps_health_board overall_status=ok`,
+    `artifact_dependency_warnings=[]`,
+    `journal_actionable_warning_lines_30m=0`;
+  - paper outcome watcher still had `newly_closed_rows=0`,
+    `trial_supported_rows=2`, `supported_closed_rows=2`,
+    `supported_pending_rows=0`, `paper_wins=0`, `paper_losses=0`,
+    and `paper_pnl_usd=0`;
+  - paper simulator still had no active supported/pending paper rows:
+    `paper_trial_supported_rows=2`, `paper_trial_closed_rows=2`,
+    `paper_trial_pending_truth_rows=0`, `paper_supported_rows=0`,
+    `paper_soft_supported_rows=0`, `paper_blocked_rows=158`;
+  - strict paper board stayed closed:
+    `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, with `strict_supported_rows=0`,
+    `soft_supported_rows=0`;
+  - strict Telegram watcher stayed closed:
+    `selected=0`, `sent=0`, `failed=0`;
+  - no live flags, risk limits, orders, or Telegram sends changed.
 
 For docs-only changes:
 
