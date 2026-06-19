@@ -606,6 +606,24 @@ bash scripts/money_weather_brain_smoke.sh
   review-only; and `repo_hygiene_status_board overall_status=review` with
   `review_surfaces=3`, `total_review_rows=13`. These are not permission to
   reopen broad cleanup; they are scoped review queues only.
+- Fresh VPS/source follow-up on 2026-06-19T19:40Z refreshed the read-only
+  `scripts/source_quality_execution_board.py` report after the prior snapshot
+  still showed `still_blocked=1`. The rebuild showed this was stale runtime
+  state, not a code or gate problem:
+  - `source_quality_execution_board rows=2`, `still_blocked=0`,
+    `ready_to_clear=0`;
+  - both rows are now `monitor_clean_samples`;
+  - `KBKF` has `consecutive_pass=5`, `clean_samples_remaining=1`;
+  - `VILK` has `consecutive_pass=1`, `clean_samples_remaining=5`;
+  - next clean-sample window is `2026-06-19T19:55:34+00:00`;
+  - row safety stayed closed:
+    `read_only=true`, `orders_sent=0`, `telegram_sent=0`,
+    `live_flags_changed=false`, `risk_limits_changed=false`,
+    `trading_logic_changed=false`.
+- The follow-up `scripts/vps_health_board.py` rebuild at 2026-06-19T19:40Z
+  stayed `overall_status=ok` with `artifact_dependencies=ok`,
+  `journal=ok`, `real_orders_sent=0`, `live_flags_changed=false`, and
+  `risk_limits_changed=false`.
 
 For docs-only changes:
 
