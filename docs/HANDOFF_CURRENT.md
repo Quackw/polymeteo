@@ -673,6 +673,27 @@ bash scripts/money_weather_brain_smoke.sh
   - strict Telegram watcher stayed closed:
     `selected=0`, `sent=0`, `failed=0`;
   - no live flags, risk limits, orders, or Telegram sends changed.
+- Fresh VPS strict-window follow-up on 2026-06-19T20:14Z ran the existing
+  read-only `scripts/weather_brain_strict_window_observer.py`; no new
+  diagnostic script was needed:
+  - observer status is `waiting_for_entry_window`;
+  - `strict_paper_signal_candidates=0`, `entry_window_rows=0`,
+    `active_entry_rows=0`, `timing_masked_rows=63`;
+  - go/no-go still says `wait_supported_rows`, with next action
+    `collect first money-lane supported paper row before closeout validation`;
+  - the leading strict next action is to wait for the next entry window, then
+    restore quote coverage for the selected strategy bucket above the quoted
+    runner candidate before strict review;
+  - current money-lane watch is dominated by timing:
+    `timing_after_fact_or_late_context=27`, `timing_preheat_wait=17`,
+    `timing_watch_only_wait=1`;
+  - post-timing review rows remain explanatory, led by
+    `candidate_bucket_mismatch_late_or_historical`,
+    `strategy_not_selected_by_preflip_alignment`, and
+    `model_quality_core_probability_fragile_after_window`;
+  - strict observer safety stayed closed:
+    `read_only=true`, `orders_sent=0`, `telegram_sent=0`,
+    `live_flags_changed=false`, `risk_limits_changed=false`.
 
 For docs-only changes:
 
