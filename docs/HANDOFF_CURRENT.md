@@ -780,6 +780,33 @@ bash scripts/money_weather_brain_smoke.sh
     `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`, and
     `journal_actionable_warning_lines_30m=0`;
   - no Telegram sends, orders, live flags, or risk-limit changes were observed.
+- Fresh paper outcome watcher pass on 2026-06-19T21:21Z kept the paper chain
+  alive and moved to a cleaner zero-supported wait state:
+  - latest watcher JSONL row was `generated_at_utc=2026-06-19T21:21:00+00:00`
+    with `paper_generated_at_utc=2026-06-19T21:20:48+00:00`;
+  - `newly_closed_rows=0`, `trial_supported_rows=0`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`;
+  - `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - `paper_rows=168` and `paper_trial_pending_truth_rows=0`;
+  - strict paper board stayed closed with
+    `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`;
+  - strict observer latest pass was 2026-06-19T21:16Z and remained
+    `waiting_for_entry_window`, with `entry_window_rows=0`,
+    `active_entry_rows=0`, `timing_masked_rows=62`;
+  - strict board leading quote/timing wait focus is now
+    `CYYZ`, `EDDM`, `EFHK`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, with `strict_supported_rows=0`,
+    `soft_supported_rows=0`;
+  - `vps_health_board overall_status=ok`; load warning cleared, while
+    services, watched files, artifact dependencies, memory, disks, swap, and
+    journal checks stayed ok, with `services_down=[]`,
+    `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`, and
+    `journal_actionable_warning_lines_30m=0`;
+  - source execution is clean: `rows=0`, `still_blocked=0`,
+    `ready_to_clear=0`, `runtime_repair_execution_rows=0`;
+  - no Telegram sends, orders, live flags, or risk-limit changes were observed.
 
 For docs-only changes:
 
