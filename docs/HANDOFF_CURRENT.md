@@ -835,6 +835,48 @@ bash scripts/money_weather_brain_smoke.sh
     read-only blocker attribution for why fresh rows do not reach supported
     paper status; do not weaken gates or tune risk from this wait state alone;
   - no Telegram sends, orders, live flags, or risk-limit changes were observed.
+- Fresh paper outcome watcher pass on 2026-06-19T21:52Z confirmed a third
+  consecutive zero-supported wait state and included read-only blocker
+  attribution:
+  - latest watcher JSONL row was `generated_at_utc=2026-06-19T21:52:10+00:00`
+    with `paper_generated_at_utc=2026-06-19T21:51:59+00:00`;
+  - `newly_closed_rows=0`, `trial_supported_rows=0`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`;
+  - `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - `paper_rows=160` and `paper_trial_pending_truth_rows=0`;
+  - strict paper board stayed closed with
+    `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`;
+  - strict observer latest pass was 2026-06-19T21:51Z and remained
+    `waiting_for_entry_window`, with `entry_window_rows=0`,
+    `active_entry_rows=0`, `timing_masked_rows=62`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, with `strict_supported_rows=0`,
+    `soft_supported_rows=0`;
+  - zero-supported attribution from existing boards:
+    `by_permission={'paper_blocked_by_signal_state': 102,
+    'paper_blocked_by_weather_brain': 34,
+    'paper_watch_only_brain_uncertain': 18,
+    'paper_blocked_after_fact_market_moved': 6}`;
+    diagnostic blocker classes are `timing=108`, `brain=51`,
+    `bucket_alignment=1`;
+  - current money-lane actionable attribution is narrow:
+    `by_money_lane_current_actionable_blocker_class={'timing': 1}` with
+    reason `no_strategy_bucket_alignment_and_core_market_not_confirming`;
+  - strict timing status is still mostly waiting/late:
+    `preheat_wait=85`, `post_close_block=57`, `late_watch_only=14`,
+    `sniper_window_watch=4`;
+  - `vps_health_board overall_status=ok`; services, watched files, artifact
+    dependencies, memory, disks, swap, and journal checks stayed ok, with
+    `services_down=[]`, `stale_or_missing_files=[]`,
+    `artifact_dependency_warnings=[]`, and
+    `journal_actionable_warning_lines_30m=0`;
+  - source execution stayed clean: `rows=0`, `still_blocked=0`,
+    `ready_to_clear=0`, `runtime_repair_execution_rows=0`;
+  - next correct repair is a read-only blocker-attribution board for fresh rows
+    that nearly reach supported paper status; do not weaken gates, tune risk,
+    or enable live from this zero-supported wait state alone;
+  - no Telegram sends, orders, live flags, or risk-limit changes were observed.
 
 For docs-only changes:
 
