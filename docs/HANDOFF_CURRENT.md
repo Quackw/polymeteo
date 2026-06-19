@@ -563,6 +563,22 @@ bash scripts/money_weather_brain_smoke.sh
     `selected=0`, `sent=0`, `failed=0`;
   - `real_orders_sent=0`, `live_flags_changed=false`,
     `risk_limits_changed=false`.
+- Fresh VPS health follow-up on 2026-06-19T19:22Z resolved the only warning:
+  `tooling_readiness` was stale, so the read-only
+  `scripts/polymeteo_2_0_tooling_readiness.py` report was refreshed and then
+  `scripts/vps_health_board.py` was rebuilt. Result:
+  `overall_status=ok`, `warning_count=0`, `critical_count=0`,
+  `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`,
+  `journal_actionable_warning_lines_30m=0`, `real_orders_sent=0`,
+  `live_flags_changed=false`, and `risk_limits_changed=false`.
+- Fresh local safe artifact cleanup on 2026-06-19T19:26Z archived only the
+  automatic safe layer found by `scripts/archive_runtime_artifacts.py --apply`:
+  `2` files, `190652` bytes (`logs/asian_history_scraper.log` and
+  `runtime/operator_console_state.json`) into
+  `archive/runtime_artifacts/20260619T192621Z/`. A follow-up dry run showed
+  `candidates=0`. The remaining `runtime_artifact_cleanup_plan.py` layer is
+  still manual/cold-archive only (`manual_or_cold_archive_rows=44`) and should
+  not be applied without a separate operator decision.
 
 For docs-only changes:
 
