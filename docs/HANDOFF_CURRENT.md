@@ -512,6 +512,57 @@ bash scripts/money_weather_brain_smoke.sh
   primary bucket. On VPS after this patch, `current_probe_rows=0`, strict
   candidates stayed `0`, Telegram stayed `selected=0 sent=0 failed=0`, and
   `real_orders_sent=0`.
+- A new read-only core QA board now exists:
+  `scripts/weather_brain_core_quality_board.py`. It writes
+  `reports/analysis/weather_brain_core_quality_board.{json,md,csv}` and uses
+  only `weather_brain_truth_audit.json` to compare the weather-brain primary
+  bucket with resolved truth by city/date/brain regime. It does not read market
+  prices, strategy permissions, Telegram gates, live flags, risk settings, or
+  order paths.
+- Fresh VPS run of the core QA board on 2026-06-19T07:46Z showed:
+  - `resolved_latest_city_date_rows=702`;
+  - `pending_latest_city_date_rows=48`;
+  - `overall_quality=core_watch`;
+  - exact / within-1 / within-2 rates:
+    `0.9815 / 0.9843 / 0.9915`;
+  - `mae=0.0897`, `bias=-0.0584`, `max_abs_error=11`;
+  - safety fields stayed closed:
+    `read_only=true`, `market_inputs_used=false`,
+    `strategy_inputs_used=false`, `trading_logic_changed=false`,
+    `telegram_sent=0`, `orders_sent=0`, `real_orders_sent=0`,
+    `live_flags_changed=false`, `risk_limits_changed=false`.
+- The fresh core QA weak spots are concrete, not broad cleanup:
+  - city-level repair review: `KHOU`, `KMIA`;
+  - city/regime repair review: `KBKF brain_uncertain`,
+    `KMIA brain_uncertain`, `KHOU brain_uncertain`, `KSFO brain_uncertain`;
+  - single late-context outlier: `KORD brain_late_context`
+    on 2026-06-11 (`primary=91`, `truth=82`);
+  - worst uncertain misses: `KBKF` 2026-06-14 (`59 -> 70`),
+    `KHOU` 2026-06-14 (`81 -> 90`), `KMIA` 2026-06-14 (`84 -> 93`),
+    `KSFO` 2026-06-16 (`63 -> 72`).
+- The core QA board now includes a compact `brain_uncertain` drilldown in
+  `summary.uncertain_repair_profiles`. It groups weak uncertain rows by city,
+  shows error direction, heating/source/risk counters, parsed `why_this_bucket`
+  reasons, worst rows, and a read-only `next_action` such as
+  `require_primary_runner_separation` or
+  `keep_uncertain_blocked_until_weather_separator`.
+- Because `brain_uncertain` is the proven weak regime, paper permissions were
+  tightened so it can no longer become `paper_trial_weather_supported` or
+  `paper_sim_weather_supported_soft`. It remains watch-only/blocked. This is a
+  paper-data quality hardening only; it does not enable live, does not change
+  risk, does not place orders, and does not weaken Telegram/live gates.
+- Fresh VPS run after this hardening on 2026-06-19T07:55Z showed:
+  - `brain_uncertain_trial_rows=0`;
+  - `brain_uncertain_soft_rows=0`;
+  - `brain_uncertain_watch_rows=13`;
+  - `brain_uncertain_blocked_rows=84`;
+  - paper summary: `paper_trial_supported_rows=3`,
+    `paper_trial_pending_truth_rows=1`, `paper_soft_supported_rows=1`,
+    `paper_supported_rows=2`;
+  - strict Telegram watcher stayed closed:
+    `selected=0`, `sent=0`, `failed=0`;
+  - `real_orders_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`.
 
 For docs-only changes:
 

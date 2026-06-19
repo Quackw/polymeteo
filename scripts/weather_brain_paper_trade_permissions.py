@@ -208,11 +208,12 @@ def exploratory_soft_support(
     preflip: Mapping[str, Any],
 ) -> bool:
     gate = str(row.get("weather_brain_gate") or "")
+    brain = str(row.get("brain_verdict") or "")
     timing = paper_timing_label(preflip)
     if not safe_soft_paper_candidate(row, preflip):
         return False
     if gate in WATCH_ONLY_GATES:
-        return timing in EARLY_PAPER_TIMING_STATES
+        return brain != "brain_uncertain" and timing in EARLY_PAPER_TIMING_STATES
     if preflip_status in {"cancelled", "weakened", "not_active"} and has_core_market_blocker(preflip):
         return timing in EARLY_PAPER_TIMING_STATES
     if cheap_early_no_bridge(row, preflip):
@@ -237,6 +238,8 @@ def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: 
     brain = str(row.get("brain_verdict") or "")
     timing = paper_timing_label(preflip)
     price = raw_entry_price(row, preflip)
+    if brain == "brain_uncertain":
+        return ""
     if gate in RUNNER_REVIEW_GATES:
         return f"paper_trial_runner_supported_review:{strategy or 'unknown_strategy'}"
     if strategy not in TRIAL_STRATEGIES:
@@ -249,8 +252,6 @@ def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: 
         return ""
     if strategy == "confirmed_bucket_lag" and gate in SUPPORTED_GATES and brain not in {"brain_late_context", "brain_blocked_source"}:
         return f"paper_trial_confirmed_bucket_lag:{gate}"
-    if strategy == "confirmed_bucket_lag" and gate in WATCH_ONLY_GATES and brain == "brain_uncertain":
-        return f"paper_trial_confirmed_bucket_lag_watch:{gate}"
     if strategy == "fast_warm_breakout" and gate in {"weather_brain_runner_supported", "runner_visible_but_brain_uncertain"} and brain not in {"brain_late_context", "brain_blocked_source"}:
         return f"paper_trial_fast_warm_breakout:{gate}"
     if strategy == "yes_ladder_hot" and gate in WATCH_ONLY_GATES:

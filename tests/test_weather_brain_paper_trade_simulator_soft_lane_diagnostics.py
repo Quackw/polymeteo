@@ -182,6 +182,52 @@ def test_missing_strategy_price_can_derive_no_price_from_preflip_yes_price(tmp_p
     assert row["paper_permission"] == "paper_sim_weather_supported_soft"
 
 
+def test_brain_uncertain_watch_gate_does_not_get_soft_support(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="CYYZ",
+                city="Toronto",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=70,
+                strategy_price=None,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="CYYZ",
+                primary_bucket=70,
+                candidate_next_bucket=70,
+                alert_status="observe_only",
+                entry_timing_state="too_early_preheat",
+                telegram_alert_candidate=False,
+                signal_state={"status": "cancelled", "reasons": ["core_market_not_confirming_strategy"]},
+                strategy_core_blockers=["core_market_not_confirming_strategy"],
+                market_comparison={
+                    "candidate_market_yes_price": 0.03,
+                    "candidate_market_no_price": 0.97,
+                    "candidate_core_probability": 0.21,
+                    "candidate_market_verdict": "core_market_edge_unconfirmed",
+                },
+                weather_trust_verdict="supports_early_heating_path",
+                heating_path="accelerating",
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["entry_price_raw"] == 0.97
+    assert row["entry_price_source"] == "preflip_market_no"
+    assert row["paper_permission"] == "paper_blocked_by_signal_state"
+    assert row["paper_soft_reason"] is None
+    assert payload["summary"]["paper_soft_supported_rows"] == 0
+
+
 def test_city_preflip_context_sets_timing_without_using_mismatched_bucket_price(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

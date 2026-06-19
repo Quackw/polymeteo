@@ -61,7 +61,7 @@ def test_runner_supported_money_lane_strategy_is_trial_review_not_strict(tmp_pat
     assert payload["summary"]["paper_trial_closed_rows"] == 1
 
 
-def test_confirmed_bucket_lag_uncertain_runner_gets_trial_lane(tmp_path: Path) -> None:
+def test_confirmed_bucket_lag_uncertain_runner_stays_watch_only(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -78,13 +78,13 @@ def test_confirmed_bucket_lag_uncertain_runner_gets_trial_lane(tmp_path: Path) -
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_trial_weather_supported"
-    assert row["paper_trial_reason"] == "paper_trial_confirmed_bucket_lag_watch:runner_visible_but_brain_uncertain"
+    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_trial_reason"] is None
     assert row["paper_outcome"] == "paper_pending_truth"
-    assert payload["summary"]["paper_trial_pending_truth_rows"] == 1
+    assert payload["summary"]["paper_trial_pending_truth_rows"] == 0
 
 
-def test_fast_warm_breakout_runner_uncertain_gets_trial_lane(tmp_path: Path) -> None:
+def test_fast_warm_breakout_runner_uncertain_stays_watch_only(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -101,11 +101,11 @@ def test_fast_warm_breakout_runner_uncertain_gets_trial_lane(tmp_path: Path) -> 
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_trial_weather_supported"
-    assert row["paper_trial_reason"] == "paper_trial_fast_warm_breakout:runner_visible_but_brain_uncertain"
+    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_trial_reason"] is None
 
 
-def test_yes_ladder_hot_watch_gate_gets_trial_lane(tmp_path: Path) -> None:
+def test_yes_ladder_hot_watch_gate_stays_watch_only(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -122,8 +122,8 @@ def test_yes_ladder_hot_watch_gate_gets_trial_lane(tmp_path: Path) -> None:
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_trial_weather_supported"
-    assert row["paper_trial_reason"] == "paper_trial_yes_ladder_hot_watch:primary_visible_but_brain_uncertain"
+    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_trial_reason"] is None
 
 
 def test_trial_lane_blocks_after_fact_market_moved(tmp_path: Path) -> None:
