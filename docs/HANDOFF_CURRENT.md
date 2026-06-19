@@ -694,6 +694,23 @@ bash scripts/money_weather_brain_smoke.sh
   - strict observer safety stayed closed:
     `read_only=true`, `orders_sent=0`, `telegram_sent=0`,
     `live_flags_changed=false`, `risk_limits_changed=false`.
+- Fresh paper outcome watcher pass on 2026-06-19T20:18Z confirmed the wait
+  state is still current and the watcher itself is alive:
+  - latest watcher JSONL row was `generated_at_utc=2026-06-19T20:18:30+00:00`
+    with `paper_generated_at_utc=2026-06-19T20:18:18+00:00`;
+  - `newly_closed_rows=0`, `trial_supported_rows=2`,
+    `supported_closed_rows=2`, `supported_pending_rows=0`;
+  - `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - `strict_paper_signal_candidates=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`;
+  - strict observer remained `waiting_for_entry_window`, with
+    `entry_window_rows=0`, `active_entry_rows=0`;
+  - `vps_health_board overall_status=ok`, `artifact_dependency_warnings=[]`,
+    `journal_actionable_warning_lines_30m=0`;
+  - source execution still had only `VILK` in
+    `monitor_source_replay_queue` / `wait_current_truth_and_timing`;
+  - no Telegram sends, orders, live flags, or risk-limit changes were observed.
 
 For docs-only changes:
 
