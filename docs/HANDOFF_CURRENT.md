@@ -624,6 +624,21 @@ bash scripts/money_weather_brain_smoke.sh
   stayed `overall_status=ok` with `artifact_dependencies=ok`,
   `journal=ok`, `real_orders_sent=0`, `live_flags_changed=false`, and
   `risk_limits_changed=false`.
+- Fresh VPS/source follow-up after the clean-sample window on
+  2026-06-19T19:56Z rebuilt only read-only source/health reports:
+  - `source_quality_execution_board rows=1`, `still_blocked=0`,
+    `ready_to_clear=0`;
+  - `KBKF` cleared from the source execution queue after reaching the required
+    clean-sample threshold;
+  - only `VILK` remains in source sampling, now `consecutive_pass=2`,
+    `clean_samples_remaining=4`, `action=monitor_clean_samples`;
+  - next source clean-sample window is `2026-06-19T20:11:28+00:00`;
+  - `vps_health_board overall_status=ok`;
+  - strict paper board still has `strict_paper_signal_candidates=0`;
+  - strict Telegram watcher stayed closed:
+    `selected=0`, `sent=0`, `failed=0`;
+  - `real_orders_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`.
 
 For docs-only changes:
 
