@@ -479,6 +479,32 @@ bash scripts/runner_safety_smoke.sh
 bash scripts/money_weather_brain_smoke.sh
 ```
 
+## Latest Paper Watch State
+
+- On 2026-06-18/2026-06-19, the paper-only trial lane was widened only for
+  cheap current `printed_bucket_market_lag_v2` probes. The change is paper
+  simulator only: strict signal gates, Telegram gates, live flags, risk limits,
+  and order paths remain closed.
+- Defensive TempXline lessons were imported only as a read-only protective
+  overlay in `scripts/tempxline_protective_overlay_board.py`; the overlay can
+  veto/watch rows but never grants trade permission.
+- A read-only server watcher is running in screen session
+  `paper_outcome_watcher`. It refreshes truth, paper simulator, strict signal,
+  and go/no-go reports every 15 minutes and writes:
+  - `reports/analysis/weather_brain_paper_outcome_watcher.json`
+  - `logs/weather_brain_paper_outcome_watcher.jsonl`
+  - `logs/weather_brain_paper_outcome_watcher.log`
+- Fresh VPS check on 2026-06-19 showed:
+  - `strict_paper_signal_candidates=0`;
+  - strict Telegram watcher `selected=0`, `sent=0`, `failed=0`;
+  - `real_orders_sent=0`;
+  - `live_flags_changed=False`;
+  - `risk_limits_changed=False`;
+  - go/no-go still `wait_supported_rows`.
+- Treat old/extreme historical paper rows such as `entry_price=0.0005` as
+  review context only. Do not use them for promotion. Wait for fresh 2026-06-18
+  and 2026-06-19 paper outcomes before tuning further.
+
 For docs-only changes:
 
 ```bash

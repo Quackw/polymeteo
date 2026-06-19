@@ -29,6 +29,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from project_paths import BASE_DIR  # noqa: E402
 from scripts.source_quality_execution_board import build_payload as build_source_quality_execution_payload  # noqa: E402
+from scripts.tempxline_protective_overlay_board import build_payload as build_tempxline_protective_payload  # noqa: E402
 from scripts.weather_brain_p2_money_repair_worklist import build_payload as build_p2_money_repair_payload  # noqa: E402
 from scripts.weather_brain_parallel_hardening_support import (  # noqa: E402
     SOFT_LANE,
@@ -65,6 +66,7 @@ QUALITY_JSON = ANALYSIS_DIR / "weather_brain_quality_repair_action_board.json"
 SOURCE_QUALITY_EXECUTION_JSON = ANALYSIS_DIR / "source_quality_execution_board.json"
 HISTORICAL_PRIOR_JSON = ANALYSIS_DIR / "weather_brain_historical_station_prior.json"
 HISTORICAL_COVERAGE_JSON = ANALYSIS_DIR / "weather_brain_historical_prior_coverage_audit.json"
+TEMPXLINE_PROTECTIVE_JSON = ANALYSIS_DIR / "tempxline_protective_overlay_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_parallel_hardening_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_parallel_hardening_board.md"
@@ -118,6 +120,23 @@ def load_p2_money_repair_payload(
         return build_p2_money_repair_payload(generated_at_utc=generated_at_utc)
     except Exception:
         return read_json(p2_json)
+
+
+def load_tempxline_protective_payload(
+    *,
+    tempxline_protective_json: Path,
+    strict_signal_json: Path,
+    generated_at_utc: str | None,
+) -> Mapping[str, Any]:
+    if tempxline_protective_json != TEMPXLINE_PROTECTIVE_JSON:
+        return read_json(tempxline_protective_json)
+    try:
+        return build_tempxline_protective_payload(
+            strict_signal_json=strict_signal_json,
+            generated_at_utc=generated_at_utc,
+        )
+    except Exception:
+        return read_json(tempxline_protective_json)
 
 
 def operational_phase(
@@ -234,6 +253,7 @@ def build_payload(
     source_quality_execution_json: Path = SOURCE_QUALITY_EXECUTION_JSON,
     historical_prior_json: Path = HISTORICAL_PRIOR_JSON,
     historical_coverage_json: Path = HISTORICAL_COVERAGE_JSON,
+    tempxline_protective_json: Path = TEMPXLINE_PROTECTIVE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     diagnostic_payload = read_json(closeout_diagnostic_json)
@@ -258,9 +278,19 @@ def build_payload(
         source_quality_execution_json=source_quality_execution_json,
         generated_at_utc=generated_at_utc,
     )
+    tempxline_protective_payload = load_tempxline_protective_payload(
+        tempxline_protective_json=tempxline_protective_json,
+        strict_signal_json=strict_signal_json,
+        generated_at_utc=generated_at_utc,
+    )
     source_runtime_sampling = source_runtime_sampling_rows(source_quality_execution_payload)
     source_watch_followups = source_watch_followup_rows(source_quality_execution_payload)
     quality_focus = quality_focus_rows(read_json(quality_json))
+    tempxline_protective_rows = rows(tempxline_protective_payload)
+    tempxline_flagged_rows = [
+        row for row in tempxline_protective_rows
+        if str(row.get("decision") or "") != "no_extra_protective_flag"
+    ]
 
     all_rows = (
         freshness
@@ -272,6 +302,7 @@ def build_payload(
         + tg
         + soft_rules
         + replay
+        + tempxline_flagged_rows
     )
     by_workstream = Counter(str(row.get("workstream")) for row in all_rows)
     by_decision = Counter(str(row.get("decision")) for row in all_rows)
@@ -307,6 +338,7 @@ def build_payload(
         str(row.get("decision") or "unknown") for row in source_watch_followups
     )
     strict_frontier_by_class = Counter(str(row.get("repair_class") or "unknown") for row in strict_frontier)
+    tempxline_by_decision = Counter(str(row.get("decision") or "unknown") for row in tempxline_flagged_rows)
     diag_summary = summary(diagnostic_payload)
     soft_summary = summary(read_json(soft_control_json))
     freshness_summary = summary(read_json(freshness_json))
@@ -405,6 +437,8 @@ def build_payload(
         immediate_actions.append("wait for soft closeout before any strict-review promotion")
     if replay and replay_by_prior.get("no_similar_closed_prior", 0):
         immediate_actions.append("backfill or replay similar historical cases for no-prior rows")
+    if tempxline_flagged_rows:
+        immediate_actions.append("apply TempXline protective overlay as veto/watch context only; do not grant trade permission")
 
     phase, checkpoint = operational_phase(
         freshness_summary=freshness_summary,
@@ -461,6 +495,9 @@ def build_payload(
             "candidate_selection_repair_actions": dict(candidate_selection_by_action),
             "telegram_rows": len(tg),
             "telegram_by_state": dict(tg_by_state),
+            "tempxline_protective_rows": len(tempxline_protective_rows),
+            "tempxline_protective_flagged_rows": len(tempxline_flagged_rows),
+            "tempxline_protective_by_decision": dict(tempxline_by_decision),
             "replay_rows": len(replay),
             "replay_by_prior": dict(replay_by_prior),
             "replay_by_station_prior": dict(replay_by_station_prior),
@@ -487,6 +524,7 @@ def build_payload(
             "source_quality_execution_json": str(source_quality_execution_json),
             "historical_prior_json": str(historical_prior_json),
             "historical_coverage_json": str(historical_coverage_json),
+            "tempxline_protective_json": str(tempxline_protective_json),
         },
     }
 
@@ -507,6 +545,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- P2 rows: **{s.get('p2_rows')}** `{s.get('p2_by_gap')}`",
         f"- Candidate selection repairs: **{s.get('candidate_selection_repair_rows')}** `{s.get('candidate_selection_repair_icaos')}`",
         f"- Telegram states: `{s.get('telegram_by_state')}`",
+        f"- TempXline protective flags: **{s.get('tempxline_protective_flagged_rows')}** `{s.get('tempxline_protective_by_decision')}`",
         f"- Replay priors: `{s.get('replay_by_prior')}`",
         f"- Station priors: `{s.get('replay_by_station_prior')}`",
         f"- Immediate actions: `{s.get('immediate_next_actions')}`",
@@ -582,6 +621,8 @@ CSV_FIELDS = [
     "station_sample_n",
     "station_coverage_status",
     "promotion_target",
+    "protective_reasons",
+    "market_lag_watch_class",
 ]
 
 
@@ -608,6 +649,7 @@ def run_weather_brain_parallel_hardening_board(
     source_quality_execution_json: Path = SOURCE_QUALITY_EXECUTION_JSON,
     historical_prior_json: Path = HISTORICAL_PRIOR_JSON,
     historical_coverage_json: Path = HISTORICAL_COVERAGE_JSON,
+    tempxline_protective_json: Path = TEMPXLINE_PROTECTIVE_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -625,6 +667,7 @@ def run_weather_brain_parallel_hardening_board(
         source_quality_execution_json=source_quality_execution_json,
         historical_prior_json=historical_prior_json,
         historical_coverage_json=historical_coverage_json,
+        tempxline_protective_json=tempxline_protective_json,
     )
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")

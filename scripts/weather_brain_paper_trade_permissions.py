@@ -27,8 +27,22 @@ CITY_LEVEL_QUARANTINE_ICAOS = {"EDDM", "HKO", "ZUUU"}
 SHADOW_ONLY_STRATEGIES = {"printed_bucket_market_lag_v2"}
 PAPER_BUCKET_HOLD_ALERTS = {"bucket_hold_strong"}
 EARLY_PAPER_TIMING_STATES = {"entry_window", "too_early_preheat"}
+PRICE_PROBE_TIMING_STATES = EARLY_PAPER_TIMING_STATES | {"watch_only"}
 SUPPORTED_WEATHER_FOR_EARLY_NO = {"supports_early_heating_path", "weather_context_watch"}
 CHEAP_EARLY_NO_YES_MAX = 0.05
+PRINTED_BUCKET_PRICE_PROBE_YES_MAX = 0.35
+PRINTED_BUCKET_PRICE_PROBE_GATES = {
+    "strategy_contradicts_weather_brain",
+    "primary_visible_but_brain_uncertain",
+    "runner_visible_but_brain_uncertain",
+    "weather_brain_bucket_hold_supported",
+    "weather_brain_runner_supported",
+}
+PRINTED_BUCKET_BAD_YES_REASONS = {
+    "weather_not_supportive:weather_warns_against_bucket_chase",
+    "humid_weather_brake",
+    "city_profile_upper_chase_brake",
+}
 STRICT_SUPPORTED_PERMISSION = "paper_sim_weather_supported"
 SOFT_SUPPORTED_PERMISSION = "paper_sim_weather_supported_soft"
 TRIAL_SUPPORTED_PERMISSION = "paper_trial_weather_supported"
@@ -210,6 +224,8 @@ def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: 
     strategy = str(row.get("strategy") or "")
     gate = str(row.get("weather_brain_gate") or "")
     brain = str(row.get("brain_verdict") or "")
+    timing = paper_timing_label(preflip)
+    price = raw_entry_price(row, preflip)
     if gate in RUNNER_REVIEW_GATES:
         return f"paper_trial_runner_supported_review:{strategy or 'unknown_strategy'}"
     if strategy not in TRIAL_STRATEGIES:
@@ -228,6 +244,15 @@ def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: 
         return f"paper_trial_fast_warm_breakout:{gate}"
     if strategy == "yes_ladder_hot" and gate in WATCH_ONLY_GATES:
         return f"paper_trial_yes_ladder_hot_watch:{gate}"
+    if (
+        strategy == "printed_bucket_market_lag_v2"
+        and gate in PRINTED_BUCKET_PRICE_PROBE_GATES
+        and timing in PRICE_PROBE_TIMING_STATES
+        and price is not None
+        and price <= PRINTED_BUCKET_PRICE_PROBE_YES_MAX
+        and not (set(signal_reasons(preflip)) & PRINTED_BUCKET_BAD_YES_REASONS)
+    ):
+        return f"paper_trial_printed_bucket_current_price_probe:{gate}"
     return ""
 
 
@@ -401,6 +426,12 @@ def sim_permission(
         return "paper_blocked_after_fact_market_moved", preflip_status, city_preflip
     if exploratory_soft_support(row, preflip_status=preflip_status, preflip=city_preflip):
         return SOFT_SUPPORTED_PERMISSION, preflip_status, city_preflip
+    trial_reason = trial_paper_reason(row, preflip_status=preflip_status, preflip=city_preflip)
+    if (
+        preflip_status in {"cancelled", "weakened", "not_active"}
+        and trial_reason.startswith("paper_trial_printed_bucket_current_price_probe:")
+    ):
+        return TRIAL_SUPPORTED_PERMISSION, preflip_status, city_preflip
     if preflip_status in {"cancelled", "weakened", "not_active"}:
         return "paper_blocked_by_signal_state", preflip_status, city_preflip
     if bucket_hold_paper_supported(row, preflip_status=preflip_status, preflip=preflip):
@@ -409,7 +440,6 @@ def sim_permission(
         return STRICT_SUPPORTED_PERMISSION, preflip_status, preflip
     if gate in RUNNER_REVIEW_GATES:
         return TRIAL_SUPPORTED_PERMISSION, preflip_status, preflip
-    trial_reason = trial_paper_reason(row, preflip_status=preflip_status, preflip=city_preflip)
     if trial_reason:
         return TRIAL_SUPPORTED_PERMISSION, preflip_status, city_preflip
     if gate in WATCH_ONLY_GATES:

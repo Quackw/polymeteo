@@ -169,6 +169,133 @@ def test_blocked_candidate_is_replay_only_without_pnl(tmp_path: Path) -> None:
     assert row["paper_pnl_usd"] is None
 
 
+def test_cheap_current_printed_bucket_probe_collects_trial_paper(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_price=0.23,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[preflip_row(entry_timing_state="watch_only")],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == (
+        "paper_trial_printed_bucket_current_price_probe:strategy_contradicts_weather_brain"
+    )
+    assert row["paper_outcome"] == "paper_pending_truth"
+    assert row["paper_pnl_usd"] is None
+    assert payload["summary"]["paper_trial_pending_truth_rows"] == 1
+
+
+def test_cancelled_cheap_current_printed_bucket_probe_collects_trial_paper(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_price=0.23,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                entry_timing_state="watch_only",
+                telegram_alert_candidate=False,
+                signal_state={"status": "cancelled", "reasons": ["no_next_threshold_runner"]},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["preflip_signal_status"] == "cancelled"
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == (
+        "paper_trial_printed_bucket_current_price_probe:strategy_contradicts_weather_brain"
+    )
+    assert row["paper_outcome"] == "paper_pending_truth"
+    assert row["paper_pnl_usd"] is None
+    assert payload["summary"]["paper_trial_pending_truth_rows"] == 1
+
+
+def test_expensive_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_price=0.36,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[preflip_row(entry_timing_state="watch_only")],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["paper_trial_reason"] is None
+    assert row["paper_pnl_usd"] is None
+
+
+def test_bad_yes_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_price=0.23,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                entry_timing_state="watch_only",
+                telegram_alert_candidate=False,
+                signal_state={
+                    "status": "cancelled",
+                    "reasons": [
+                        "weather_not_supportive:weather_warns_against_bucket_chase",
+                        "humid_weather_brake",
+                    ],
+                },
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_blocked_by_signal_state"
+    assert row["paper_trial_reason"] is None
+    assert row["paper_pnl_usd"] is None
+
+
+def test_late_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                strategy_price=0.23,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[preflip_row(entry_timing_state="late_hold")],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["paper_trial_reason"] is None
+    assert row["paper_pnl_usd"] is None
+
+
 def test_supported_candidate_waits_for_truth(tmp_path: Path) -> None:
     payload = build(tmp_path, alignment_rows=[alignment_row()], truth_rows=[])
 
