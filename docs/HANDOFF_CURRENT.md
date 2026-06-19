@@ -995,6 +995,11 @@ bash scripts/money_weather_brain_smoke.sh
   - continue using narrow file sync plus verification for VPS runtime changes;
     do not use broad `git pull`/cleanup on the active server tree without a
     separate migration plan.
+- Added read-only server worktree inventory:
+  `docs/VPS_RUNTIME_WORKTREE_INVENTORY_2026-06-19_2230Z.md`.
+  It documents the active VPS diff shape, the runtime-critical files present in
+  that diff, and the safe handling rule for future cleanup. It is documentation
+  only and does not change live, risk, Telegram, order, runtime, or paper gates.
 
 For docs-only changes:
 
