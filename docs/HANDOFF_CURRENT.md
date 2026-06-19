@@ -877,6 +877,37 @@ bash scripts/money_weather_brain_smoke.sh
     that nearly reach supported paper status; do not weaken gates, tune risk,
     or enable live from this zero-supported wait state alone;
   - no Telegram sends, orders, live flags, or risk-limit changes were observed.
+- Added a narrow read-only near-support blocker board:
+  `scripts/weather_brain_near_support_blocker_board.py`.
+  - It writes
+    `reports/analysis/weather_brain_near_support_blocker_board.{json,md,csv}`;
+  - it reads existing paper/strict/go-no-go reports only;
+  - it ranks blocked rows by distance to supported paper status and names the
+    primary blocker plus next action;
+  - it does not send Telegram, place orders, change risk, toggle live flags, or
+    change paper permissions.
+- Server run of the near-support board after the 2026-06-19T21:52Z watcher
+  pass showed:
+  - `paper_rows=160`, `supported_rows_all=0`, `blocked_rows=160`;
+  - `near_rows=65`, `medium_rows=24`, `far_rows=71`;
+  - nearest blockers are timing/signal only:
+    `top_nearest_primary_blockers={'timing_or_signal_state': 46,
+    'timing_preheat_wait': 19}`;
+  - displayed closest rows are led by `CYYZ`, `EDDM`, `EFHK`, `EGLC`, `EHAM`,
+    `EPWA`, and `FACT` on `printed_bucket_market_lag_v2` or
+    `pre_peak_stall_upper_NO`;
+  - broad permissions stayed
+    `{'paper_blocked_by_signal_state': 102,
+    'paper_blocked_by_weather_brain': 34,
+    'paper_watch_only_brain_uncertain': 18,
+    'paper_blocked_after_fact_market_moved': 6}`;
+  - diagnostic blocker classes stayed `timing=108`, `brain=51`,
+    `bucket_alignment=1`;
+  - current money-lane actionable blocker remained narrow:
+    `{'timing': 1}` with reason
+    `no_strategy_bucket_alignment_and_core_market_not_confirming`;
+  - strict candidates stayed `0`, Telegram auto-send stayed `false`, and
+    go/no-go remained `wait_supported_rows`.
 
 For docs-only changes:
 

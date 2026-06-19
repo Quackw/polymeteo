@@ -47,6 +47,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_pre_flip_alert_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_paper_trade_simulator.py` | active_board | weather-brain | yes | yes | Active paper simulator. |
 | `scripts/weather_brain_paper_outcome_watcher.py` | active_board | weather-brain/ops | yes, read-only | no | Read-only watcher for paper simulator outcomes and go/no-go wait state; reports newly closed paper rows and never sends Telegram, places orders, changes risk, or toggles live flags. |
+| `scripts/weather_brain_near_support_blocker_board.py` | active_board | weather-brain/ops | yes, read-only | no | Read-only near-support blocker board for zero-supported paper states; ranks nearly supported rows and never sends Telegram, places orders, changes risk, toggles live flags, or changes paper permissions. |
 | `scripts/weather_brain_paper_trade_permissions.py` | board_helper | weather-brain | yes, library/helper | no | Pure paper-simulator permission and diagnostic policy helpers; no runner, TG, live, or output side effects. |
 | `scripts/weather_brain_paper_trade_summary.py` | board_helper | weather-brain | yes, library/helper | no | Pure paper-simulator aggregate summary helper; no runner, TG, live, or output side effects. |
 | `scripts/weather_brain_missed_opportunity_closeout_board.py` | active_board | weather-brain | yes | yes | Diagnostic-only missed-opportunity closeout. |
