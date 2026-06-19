@@ -579,6 +579,33 @@ bash scripts/money_weather_brain_smoke.sh
   `candidates=0`. The remaining `runtime_artifact_cleanup_plan.py` layer is
   still manual/cold-archive only (`manual_or_cold_archive_rows=44`) and should
   not be applied without a separate operator decision.
+- Fresh local hygiene follow-up on 2026-06-19T19:32Z found one low-severity
+  catalog gap for `scripts/weather_brain_paper_outcome_watcher.py`. Commit
+  `a3604eaf` added the watcher to `docs/script-catalog.md` as a read-only
+  paper outcome/go-no-go wait-state watcher that never sends Telegram, places
+  orders, changes risk, or toggles live flags. Follow-up checks showed
+  `repo_hygiene_audit issues=0`, `docs_inventory governance_missing=[]`, and
+  `repo_hygiene_status_board blocker_surfaces=0`, `total_blockers=0`.
+- Fresh VPS/runtime read-only check on 2026-06-19T19:33Z showed:
+  - `vps_health_board overall_status=ok`;
+  - paper simulator `rows=161`, `trial_supported_rows=2`,
+    `paper_trial_weather_supported=2`, with both supported rows already closed
+    as old `paper_loss` context (`pnl_rows=2`, `pnl_sum=-2.0`);
+  - paper outcome watcher `newly_closed_rows=0`,
+    `supported_closed_rows=2`, `supported_pending_rows=0`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`;
+  - strict paper board `strict_paper_signal_candidates=0`;
+  - strict Telegram watcher stayed closed:
+    `selected=0`, `sent=0`, `failed=0`;
+  - `real_orders_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`.
+- Fresh local review inventory after that check still had no blockers:
+  `script_bloat_review_plan review_rows=6`, `huge_review_rows=0`;
+  `tests_inventory governance_missing=[]`, with large/huge tests remaining
+  review-only; and `repo_hygiene_status_board overall_status=review` with
+  `review_surfaces=3`, `total_review_rows=13`. These are not permission to
+  reopen broad cleanup; they are scoped review queues only.
 
 For docs-only changes:
 
