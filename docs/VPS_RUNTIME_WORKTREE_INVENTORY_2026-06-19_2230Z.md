@@ -57,6 +57,32 @@ without a separate deploy/migration plan.
 | untracked | `scripts/weather_brain_strict_paper_telegram_watcher.py` |
 | untracked | `scripts/weather_brain_strict_window_observer.py` |
 
+## Active File Parity
+
+Read-only sha256 parity check against the local branch showed a split active
+surface: some runtime files match exactly, while others are server-specific and
+must be reviewed before sync or cleanup.
+
+| Path | Parity | Local sha256 | VPS sha256 |
+|---|---|---|---|
+| `polymeteo_unified.py` | match | `28a0d9e59fc180aa0f8f90f962d2503464dff88f5f9499740b2349bdc8ab89e1` | `28a0d9e59fc180aa0f8f90f962d2503464dff88f5f9499740b2349bdc8ab89e1` |
+| `project_auto_trading_bot.py` | differs | `07cdedd5c52623f78cc3d1feeb733933aa9cbed2142d26405ecdd00c30fae29a` | `ec72ea56c10d2b4796af19babf399864810161b56ed761ac01c89dcf99f09057` |
+| `project_runtime.py` | differs | `d4c8a82f443151661cb86bd557502f185359dde974ec25e1ef4c56058a809641` | `4b53e6eae107924768d53539cf206f59f8d409556656603e53aba39e54ca3016` |
+| `runtime_preview_gate.py` | differs | `beb4f68da5787e38ea4d9e33f4976b3fa4d818b6006a84152f169008a46878ac` | `470b69ad1a481d19f93843d1353a379000b2457ba7e04e1c2839dabbdac4353c` |
+| `scripts/thermal_core_live_micro_runner.sh` | match | `89a0e7f9d5158c50eb5974f5e68968b0455fbd145184ab5b5a1311c675a61b3f` | `89a0e7f9d5158c50eb5974f5e68968b0455fbd145184ab5b5a1311c675a61b3f` |
+| `scripts/vps_health_board.py` | differs | `80a64c892899856a0c18e92d1d7f32cb205f98a9e908054039b7428f987eeba9` | `5c5589db3f72e74e65e72994f85716931ccee7bc5e441494697eb9b5ac05bbd9` |
+| `scripts/weather_brain_near_support_blocker_board.py` | match | `7edaab175359a0e00d6c17a37bbeb36a4e36cfe4856ab6c6dd99bb0abdefad42` | `7edaab175359a0e00d6c17a37bbeb36a4e36cfe4856ab6c6dd99bb0abdefad42` |
+| `scripts/weather_brain_paper_outcome_watcher.py` | match | `61a1265361d4143016d094f7e20c5a52a2ba89f804c1d6bcfd0a04901ca36fc6` | `61a1265361d4143016d094f7e20c5a52a2ba89f804c1d6bcfd0a04901ca36fc6` |
+| `scripts/weather_brain_paper_trade_simulator.py` | differs | `7c912ffa378ab9f4cb4f2eba18d771367b4c16077f339671c36a82f075ca721a` | `cd695cd9bca15f2238034195725dc6d16355a93145f822b9c8d264be0044b890` |
+| `scripts/weather_brain_strict_paper_signal_board.py` | differs | `2595245b504e451482bc0ecdc86a1167d860a8be1ea1be7f26e71714f920fa41` | `ed2270b34678a29a9ef0ab4f121bfb64395b24400c704e6e72f1e9351e149dd5` |
+| `scripts/weather_brain_strict_paper_telegram_watcher.py` | match | `4af9e07abd599e12e6a304dba69e2e5efb09f677d7afbf148459de2482c2a505` | `4af9e07abd599e12e6a304dba69e2e5efb09f677d7afbf148459de2482c2a505` |
+| `scripts/weather_brain_strict_window_observer.py` | match | `d4ed86fce74dd818ea4c4be6f82d00b55d8e582caa10a31667a1b0ef3320de30` | `d4ed86fce74dd818ea4c4be6f82d00b55d8e582caa10a31667a1b0ef3320de30` |
+
+Parity count:
+
+- exact matches: `6`
+- server-specific differences: `6`
+
 ## Current Safe Handling Rule
 
 Use narrow file sync plus immediate verification for active VPS runtime changes.
@@ -83,4 +109,3 @@ At the same check:
 - `orders_sent=0`, `telegram_sent=0`, `live_flags_changed=false`,
   `risk_limits_changed=false`;
 - VPS health stayed `overall_status=ok`.
-

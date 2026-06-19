@@ -1000,6 +1000,25 @@ bash scripts/money_weather_brain_smoke.sh
   It documents the active VPS diff shape, the runtime-critical files present in
   that diff, and the safe handling rule for future cleanup. It is documentation
   only and does not change live, risk, Telegram, order, runtime, or paper gates.
+- Fresh read-only active-file parity check on 2026-06-19T22:32Z showed the
+  active VPS surface is split:
+  - exact local/VPS sha256 matches: `6` files:
+    `polymeteo_unified.py`, `scripts/thermal_core_live_micro_runner.sh`,
+    `scripts/weather_brain_near_support_blocker_board.py`,
+    `scripts/weather_brain_paper_outcome_watcher.py`,
+    `scripts/weather_brain_strict_paper_telegram_watcher.py`,
+    `scripts/weather_brain_strict_window_observer.py`;
+  - server-specific differences: `6` files:
+    `project_auto_trading_bot.py`, `project_runtime.py`,
+    `runtime_preview_gate.py`, `scripts/vps_health_board.py`,
+    `scripts/weather_brain_paper_trade_simulator.py`,
+    `scripts/weather_brain_strict_paper_signal_board.py`;
+  - same runtime read showed no newer paper watcher pass after 22:23Z, strict
+    observer refreshed at `2026-06-19T22:31:42+00:00`, and safety stayed
+    closed: `orders_sent=0`, `telegram_sent=0`,
+    `live_flags_changed=false`, `risk_limits_changed=false`;
+  - next cleanup step should classify the 6 differing active files by purpose
+    and delta before any sync, overwrite, or deletion.
 
 For docs-only changes:
 
