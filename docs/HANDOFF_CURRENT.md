@@ -975,6 +975,26 @@ bash scripts/money_weather_brain_smoke.sh
     `action=monitor_clean_samples`, `consecutive_pass=2`,
     `clean_samples_remaining=4`;
   - no Telegram sends, orders, live flags, or risk-limit changes were observed.
+- Fresh follow-up on 2026-06-19T22:27Z found no newer paper watcher pass after
+  22:23Z, while the strict window observer refreshed at
+  `generated_at_utc=2026-06-19T22:26:42+00:00` and stayed safe:
+  - `status=waiting_for_entry_window`, `entry_window_rows=0`,
+    `active_entry_rows=0`, `timing_masked_rows=62`;
+  - `orders_sent=0`, `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`;
+  - local branch stayed clean at commit
+    `e7c9c215f0b2ac61ed6d31368fe053f15c62be52`;
+  - VPS runtime git worktree is still intentionally not a clean mirror of the
+    local branch: latest count was `377` status rows (`66` modified tracked,
+    `2` deleted tracked, `309` untracked), led by `scripts=278` and
+    `tests=61`;
+  - the deployed VPS copy of
+    `scripts/weather_brain_near_support_blocker_board.py` matched the local
+    file by sha256
+    `7edaab175359a0e00d6c17a37bbeb36a4e36cfe4856ab6c6dd99bb0abdefad42`;
+  - continue using narrow file sync plus verification for VPS runtime changes;
+    do not use broad `git pull`/cleanup on the active server tree without a
+    separate migration plan.
 
 For docs-only changes:
 
