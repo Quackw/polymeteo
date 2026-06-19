@@ -943,6 +943,38 @@ bash scripts/money_weather_brain_smoke.sh
     `action=monitor_clean_samples`, `consecutive_pass=1`,
     `clean_samples_remaining=5`;
   - no Telegram sends, orders, live flags, or risk-limit changes were observed.
+- Fresh paper outcome watcher pass on 2026-06-19T22:23Z kept the same
+  zero-supported wait state:
+  - latest watcher JSONL row was `generated_at_utc=2026-06-19T22:23:23+00:00`
+    with `paper_generated_at_utc=2026-06-19T22:23:12+00:00`;
+  - `newly_closed_rows=0`, `trial_supported_rows=0`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`;
+  - `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - strict paper board stayed closed with
+    `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`;
+  - strict observer latest pass was 2026-06-19T22:21Z and remained
+    `waiting_for_entry_window`, with `entry_window_rows=0`,
+    `active_entry_rows=0`, `timing_masked_rows=62`;
+  - near-support board remained `paper_rows=160`, `supported_rows_all=0`,
+    `blocked_rows=160`, `near_rows=58`, `medium_rows=25`, `far_rows=77`;
+  - nearest blockers remained timing/signal only:
+    `top_nearest_primary_blockers={'timing_or_signal_state': 39,
+    'timing_preheat_wait': 19}`;
+  - broad permissions stayed
+    `{'paper_blocked_by_signal_state': 102,
+    'paper_blocked_by_weather_brain': 34,
+    'paper_watch_only_brain_uncertain': 18,
+    'paper_blocked_after_fact_market_moved': 6}`;
+  - `vps_health_board overall_status=ok`; services, watched files, artifact
+    dependencies, and journal checks stayed ok, with `services_down=[]`,
+    `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`, and
+    `journal_actionable_warning_lines_30m=0`;
+  - source execution kept `KBKF` in clean-sample collection:
+    `rows=1`, `runtime_repair_execution_rows=1`, `still_blocked=0`,
+    `action=monitor_clean_samples`, `consecutive_pass=2`,
+    `clean_samples_remaining=4`;
+  - no Telegram sends, orders, live flags, or risk-limit changes were observed.
 
 For docs-only changes:
 
