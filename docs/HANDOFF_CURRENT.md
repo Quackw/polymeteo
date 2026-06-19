@@ -711,6 +711,29 @@ bash scripts/money_weather_brain_smoke.sh
   - source execution still had only `VILK` in
     `monitor_source_replay_queue` / `wait_current_truth_and_timing`;
   - no Telegram sends, orders, live flags, or risk-limit changes were observed.
+- Fresh paper outcome watcher pass on 2026-06-19T20:34Z kept the system in
+  the same safe wait state:
+  - latest watcher JSONL row was `generated_at_utc=2026-06-19T20:34:06+00:00`
+    with `paper_generated_at_utc=2026-06-19T20:33:54+00:00`;
+  - `newly_closed_rows=0`, `trial_supported_rows=2`,
+    `supported_closed_rows=2`, `supported_pending_rows=0`;
+  - `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - strict paper board stayed closed with
+    `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`;
+  - strict observer stayed `waiting_for_entry_window`, with
+    `entry_window_rows=0`, `active_entry_rows=0`,
+    `timing_masked_rows=63`;
+  - strict board row count moved to `161`, and the leading quote/timing wait
+    focus is now `CYYZ`, `EDDM`, `EGLC`;
+  - go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, with `strict_supported_rows=0`,
+    `soft_supported_rows=0`;
+  - `vps_health_board overall_status=ok`, `artifact_dependency_warnings=[]`,
+    `journal_actionable_warning_lines_30m=0`;
+  - source execution still had only `VILK` in
+    `monitor_source_replay_queue` / `wait_current_truth_and_timing`;
+  - no Telegram sends, orders, live flags, or risk-limit changes were observed.
 
 For docs-only changes:
 
