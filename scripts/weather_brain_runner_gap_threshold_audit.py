@@ -31,6 +31,7 @@ CLAIMED_VERDICTS = {"exact_hit", "runner_up_hit", "neighbor_miss", "wrong_bucket
 MISS_VERDICTS = {"neighbor_miss", "wrong_bucket"}
 THRESHOLDS = (0.05, 0.08, 0.10, 0.12, 0.15, 0.20)
 PROB_RE = re.compile(r"prob=([0-9.]+)%")
+REASON_KEYS = ("surface", "weather", "core", "path", "role", "support", "city_bucket", "city_bias", "risk")
 
 
 def now_utc() -> str:
@@ -88,6 +89,30 @@ def runner_gap(row: Mapping[str, Any]) -> float | None:
     if primary is None or runner is None:
         return None
     return round(primary - runner, 6)
+
+
+def split_reason_values(value: Any) -> list[str]:
+    text = str(value or "").strip()
+    if not text:
+        return []
+    return [item.strip() for item in text.replace("|", ",").split(",") if item.strip()]
+
+
+def reason_tokens(row: Mapping[str, Any]) -> list[str]:
+    tokens: list[str] = []
+    for chunk in str(row.get("why_this_bucket") or "").split(";"):
+        if "=" not in chunk:
+            continue
+        key, value = chunk.split("=", 1)
+        key = key.strip()
+        if key not in REASON_KEYS:
+            continue
+        tokens.extend(f"{key}:{item}" for item in split_reason_values(value))
+    if row.get("brain_verdict"):
+        tokens.append(f"brain:{row.get('brain_verdict')}")
+    if row.get("bucket_risk"):
+        tokens.append(f"bucket_risk:{row.get('bucket_risk')}")
+    return tokens
 
 
 def latest_claimed_rows(all_rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -169,6 +194,46 @@ def worst_rows(items: Sequence[Mapping[str, Any]], limit: int = 16) -> list[dict
     return out
 
 
+def feature_slice_rows(items: Sequence[Mapping[str, Any]], *, max_gap: float = 0.10, min_rows: int = 8) -> list[dict[str, Any]]:
+    scoped = [row for row in items if (safe_float(row.get("runner_gap")) or 0.0) < max_gap]
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
+    for row in scoped:
+        for token in reason_tokens(row):
+            grouped.setdefault(token, []).append(row)
+    out: list[dict[str, Any]] = []
+    for token, token_rows in grouped.items():
+        if len(token_rows) < min_rows:
+            continue
+        misses = [row for row in token_rows if str(row.get("audit_verdict") or "") in MISS_VERDICTS]
+        hits = [row for row in token_rows if str(row.get("audit_verdict") or "") in {"exact_hit", "runner_up_hit"}]
+        out.append(
+            {
+                "feature": token,
+                "max_gap": max_gap,
+                "rows": len(token_rows),
+                "hit_rows": len(hits),
+                "miss_rows": len(misses),
+                "miss_rate": round(len(misses) / len(token_rows), 4) if token_rows else None,
+                "by_audit_verdict": dict(Counter(str(row.get("audit_verdict") or "unknown") for row in token_rows)),
+                "sample_misses": worst_rows(misses, 4),
+                "read_only": True,
+                "core_forecast_logic_changed": False,
+                "trading_logic_changed": False,
+                "telegram_sent": 0,
+                "orders_sent": 0,
+            }
+        )
+    out.sort(
+        key=lambda row: (
+            -(safe_float(row.get("miss_rate")) or 0.0),
+            -int(row.get("miss_rows") or 0),
+            -int(row.get("rows") or 0),
+            str(row.get("feature") or ""),
+        )
+    )
+    return out
+
+
 def build_payload(
     *,
     truth_audit_json: Path = TRUTH_AUDIT_JSON,
@@ -180,6 +245,7 @@ def build_payload(
     threshold_rows.extend(threshold_row(claimed, threshold, brain_verdict="brain_uncertain") for threshold in THRESHOLDS)
     low_gap_010 = [row for row in with_gap if (safe_float(row.get("runner_gap")) or 0.0) < 0.10]
     low_gap_misses = [row for row in low_gap_010 if str(row.get("audit_verdict") or "") in MISS_VERDICTS]
+    low_gap_feature_slices = feature_slice_rows(with_gap)
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -201,6 +267,7 @@ def build_payload(
             "low_gap_010_miss_rows": len(low_gap_misses),
             "low_gap_010_miss_rate": round(len(low_gap_misses) / len(low_gap_010), 4) if low_gap_010 else None,
             "threshold_rows": threshold_rows,
+            "low_gap_feature_slices": low_gap_feature_slices[:24],
             "worst_low_gap_rows": worst_rows([row for row in with_gap if (safe_float(row.get("runner_gap")) or 0.0) < 0.12]),
             "next_action": "use this audit for offline threshold review only; do not change live gates or paper permissions from threshold stats alone",
         },
@@ -252,6 +319,28 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
     lines.extend(
         [
             "",
+            "## Low-Gap Feature Slices",
+            "",
+            "| Feature | Rows | Hits | Misses | Miss rate | Verdicts |",
+            "|---|---:|---:|---:|---:|---|",
+        ]
+    )
+    for row in summary.get("low_gap_feature_slices") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {feature} | {rows} | {hits} | {misses} | {miss_rate} | `{verdicts}` |".format(
+                feature=row.get("feature"),
+                rows=row.get("rows"),
+                hits=row.get("hit_rows"),
+                misses=row.get("miss_rows"),
+                miss_rate=pct(row.get("miss_rate")),
+                verdicts=row.get("by_audit_verdict"),
+            )
+        )
+    lines.extend(
+        [
+            "",
             "## Worst Low-Gap Rows",
             "",
             "| ICAO | Date | Brain | Primary | Truth | Error | Gap | Verdict |",
@@ -285,6 +374,8 @@ CSV_FIELDS = [
     "miss_rows",
     "miss_rate",
     "by_audit_verdict",
+    "feature",
+    "max_gap",
     "read_only",
     "core_forecast_logic_changed",
     "trading_logic_changed",

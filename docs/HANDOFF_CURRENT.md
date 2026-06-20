@@ -2096,6 +2096,35 @@ bash scripts/money_weather_brain_smoke.sh
     `counter_reconciliation_status=no_money_lane_supported_rows_yet`;
     paper watcher stayed `supported_closed_rows=3`,
     `supported_pending_rows=0`, `newly_closed_rows=0`, and `paper_pnl_usd=0`.
+- Fresh VPS/offline-feature follow-up on 2026-06-20T18:44Z expanded
+  `weather_brain_runner_gap_threshold_audit.py` with low-gap feature slices:
+  - this remains read-only and model-safe. It reads the truth audit and writes
+    diagnostics only; no market inputs, strategy inputs, paper permissions,
+    Telegram, live flags, risk, or orders are changed;
+  - updated server result: `claimed_latest_city_date_rows=748`,
+    `runner_gap_available_rows=748`, `low_gap_010_rows=299`,
+    `low_gap_010_miss_rows=62`, `low_gap_010_miss_rate=0.2074`;
+  - strongest low-gap miss separators are not the raw threshold alone:
+    - `role:neighbor_noise`: `rows=37`, `hit_rows=16`,
+      `miss_rows=21`, `miss_rate=0.5676`;
+    - `support:surface_shape`: `rows=37`, `hit_rows=16`,
+      `miss_rows=21`, `miss_rate=0.5676`;
+    - `weather:weather_context_watch`: `rows=62`, `hit_rows=40`,
+      `miss_rows=22`, `miss_rate=0.3548`;
+    - `path:accelerating`: `rows=143`, `hit_rows=106`,
+      `miss_rows=37`, `miss_rate=0.2587`;
+    - `core:core_confidence_low`: `rows=87`, `hit_rows=65`,
+      `miss_rows=22`, `miss_rate=0.2529`;
+  - operator meaning: the next offline model experiment should test the
+    combination `low runner_gap + neighbor_noise/surface_shape + weak weather
+    context`, not just raise the runner-gap threshold. This still must stay
+    review-only until a separate replay proves it improves misses without
+    blocking too many hits.
+  - after the report update, VPS health was `ok`; strict paper candidates
+    stayed `0`; go/no-go stayed
+    `counter_reconciliation_status=no_money_lane_supported_rows_yet`;
+    paper watcher stayed `supported_pending_rows=0`, `newly_closed_rows=0`,
+    and `paper_pnl_usd=0`.
 
 For docs-only changes:
 

@@ -26,7 +26,7 @@ def truth_row(**overrides: object) -> dict:
         "abs_bucket_error": 28,
         "audit_verdict": "wrong_bucket",
         "runner_up_buckets": [{"bucket": 64, "probability": 0.217}],
-        "why_this_bucket": "primary=63; prob=25.3%; surface=surface_neighbor_blur; risk=runner_gap:0.036",
+        "why_this_bucket": "primary=63; prob=25.3%; surface=surface_neighbor_blur; risk=surface_neighbor_blur,runner_gap:0.036",
     }
     row.update(overrides)
     return row
@@ -39,6 +39,20 @@ def build(tmp_path: Path, rows: list[dict]) -> dict:
 
 
 def test_runner_gap_threshold_audit_uses_probability_percent_scale(tmp_path: Path) -> None:
+    low_gap_hits = [
+        truth_row(
+            icao=f"KLG{index}",
+            city=f"Low Gap {index}",
+            primary_bucket=70 + index,
+            truth_bucket=70 + index,
+            bucket_error=0,
+            abs_bucket_error=0,
+            audit_verdict="exact_hit",
+            runner_up_buckets=[{"bucket": 71 + index, "probability": 0.20}],
+            why_this_bucket="primary=70; prob=25.0%; surface=surface_neighbor_blur; risk=surface_neighbor_blur",
+        )
+        for index in range(6)
+    ]
     payload = build(
         tmp_path,
         [
@@ -61,20 +75,25 @@ def test_runner_gap_threshold_audit_uses_probability_percent_scale(tmp_path: Pat
                 abs_bucket_error=2,
                 audit_verdict="runner_up_hit",
                 runner_up_buckets=[{"bucket": 90, "probability": 0.226}],
-                why_this_bucket="primary=88; prob=22.6%; surface=surface_neighbor_blur",
+                why_this_bucket="primary=88; prob=22.6%; surface=surface_neighbor_blur; risk=surface_neighbor_blur",
             ),
+            *low_gap_hits,
         ],
     )
 
     summary = payload["summary"]
-    assert summary["claimed_latest_city_date_rows"] == 3
-    assert summary["runner_gap_available_rows"] == 3
+    assert summary["claimed_latest_city_date_rows"] == 9
+    assert summary["runner_gap_available_rows"] == 9
     under_008 = next(row for row in summary["threshold_rows"] if row["scope"] == "all" and row["threshold"] == 0.08)
-    assert under_008["rows_below_threshold"] == 2
+    assert under_008["rows_below_threshold"] == 8
     assert under_008["miss_rows"] == 1
-    assert under_008["hit_rows"] == 1
+    assert under_008["hit_rows"] == 7
     assert summary["worst_low_gap_rows"][0]["icao"] == "KBKF"
     assert summary["worst_low_gap_rows"][0]["runner_gap"] == 0.036
+    risk_slice = next(row for row in summary["low_gap_feature_slices"] if row["feature"] == "risk:surface_neighbor_blur")
+    assert risk_slice["rows"] == 8
+    assert risk_slice["miss_rows"] == 1
+    assert risk_slice["hit_rows"] == 7
 
 
 def test_runner_gap_threshold_audit_keeps_latest_city_date_row(tmp_path: Path) -> None:
