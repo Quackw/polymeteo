@@ -39,6 +39,20 @@ def _format_research_supported_closed_details(
     return lines
 
 
+def _format_strict_review_unlocks(unlocks: Sequence[Mapping[str, Any]]) -> list[str]:
+    lines: list[str] = []
+    for row in unlocks:
+        lines.append(
+            f"- `{row.get('class')}` decision=`{row.get('decision')}` "
+            f"closed=`{row.get('closed_rows')}` pending=`{row.get('pending_rows')}` "
+            f"wins/losses=`{row.get('wins')}/{row.get('losses')}` pnl=`{row.get('pnl_usd')}` "
+            f"rows_to_10/25/40=`{row.get('rows_to_10')}/{row.get('rows_to_25')}/{row.get('rows_to_40')}` "
+            f"icaos=`{row.get('icaos')}`"
+        )
+        lines.append(f"  next=`{row.get('next_action')}`")
+    return lines
+
+
 def _watchlist_lines(watchlist: Sequence[Mapping[str, Any]]) -> list[str]:
     lines: list[str] = ["## Current Money-Lane Watchlist", ""]
     for row in watchlist:
@@ -135,6 +149,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         for row in (s.get("research_supported_closed_details") or [])
         if isinstance(row, Mapping)
     ]
+    strict_review_next_unlocks = [
+        row
+        for row in (s.get("strict_review_next_unlocks") or [])
+        if isinstance(row, Mapping)
+    ]
     lines = [
         "# Weather Brain Go / No-Go Control Board",
         "",
@@ -219,6 +238,22 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             ]
         )
         lines.extend(_format_research_supported_closed_details(research_supported_closed_details))
+        lines.append("")
+    if (
+        strict_review_next_unlocks
+        and s.get("supported_closed_rows") in (0, 0.0)
+        and s.get("counter_reconciliation_primary_reason") == "strict_review_backlog_closed"
+    ):
+        lines.extend(
+            [
+                "",
+                "## Strict-Review Closeout Outside Money Lane",
+                "",
+                "Closed strict-review evidence exists, but it is not accepted money-lane permission yet.",
+                "",
+            ]
+        )
+        lines.extend(_format_strict_review_unlocks(strict_review_next_unlocks))
         lines.append("")
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):

@@ -1782,6 +1782,28 @@ bash scripts/money_weather_brain_smoke.sh
   - next safe repair is to explain/promote nothing yet: first inspect why the
     closed strict-review backlog row is outside the money-lane counter, then
     fix the `KBKF` bucket-scale diagnostic upstream if it affects future rows.
+- Fresh VPS/runtime follow-up on 2026-06-20T15:13Z made the strict-review
+  closeout outside the money-lane counter explicit in the go/no-go markdown:
+  - `weather_brain_go_no_go_outputs.py` now renders a
+    `Strict-Review Closeout Outside Money Lane` section whenever the money
+    counter is still zero but strict-review closeout evidence exists;
+  - this is output-only and does not change counters, verdicts, strategy
+    selection, model outputs, paper permissions, strict gates, Telegram, live,
+    risk, or orders;
+  - server go/no-go after rebuild stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `supported_closed_rows=0`, and `strict_paper_signal_candidates=0`;
+  - the closed outside-lane row is `RKSI` / `confirmed_bucket_lag`, class
+    `trial_money_lane_review_after_closeout`, with
+    `decision=bootstrap_positive_collect_to_10`, `closed_rows=1`,
+    `wins=1`, `losses=0`, `pnl_usd=1999.0`, and
+    `rows_to_10/25/40=9/24/39`;
+  - the operator meaning is: this is a positive paper-only bootstrap signal,
+    not accepted money-lane permission yet; keep it out of TG/live until
+    10/25/40 closed-row thresholds confirm the class;
+  - VPS health had already been verified `ok` immediately before the change.
+  - next safe repair is to keep collecting strict-review closeout rows and, in
+    parallel, inspect the `KBKF` bucket-scale mismatch upstream if it repeats.
 
 For docs-only changes:
 
