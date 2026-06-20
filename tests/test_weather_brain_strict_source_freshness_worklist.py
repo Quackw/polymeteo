@@ -23,6 +23,19 @@ def test_nowcast_replay_posture_marks_bucket_scale_mismatch() -> None:
     )
 
 
+def test_day_max_bucket_uses_market_unit() -> None:
+    assert board.nearest_market_bucket(19.0, "F") == 66
+    assert (
+        board.nowcast_replay_posture(
+            verdict="observed_trace_blocks_hotter_strategy_bucket",
+            day_max_bucket=66,
+            observed_bucket=64,
+            strategy_bucket=92,
+        )
+        == "hotter_strategy_blocked_but_observed_bucket_needs_daymax_recheck"
+    )
+
+
 def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, monkeypatch) -> None:
     evidence = tmp_path / "evidence.json"
     source_conflict = tmp_path / "source_conflict.json"
@@ -145,6 +158,7 @@ def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, 
     assert row["nowcast_replay_next_check"] == (
         "keep strategy bucket blocked and replay nowcast around the observed lower bucket"
     )
+    assert row["actual_bucket_unit"] == "C"
     assert row["day_max_bucket"] == 32
     assert row["day_max_vs_strategy_bucket_delta"] == -5
     assert row["day_max_vs_observed_bucket_delta"] == 1

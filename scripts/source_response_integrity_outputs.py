@@ -40,6 +40,8 @@ SOURCE_RESPONSE_CSV_FIELDS = [
     "temperature_phase",
     "thermal_movement",
     "actual_bucket",
+    "actual_bucket_unit",
+    "actual_bucket_c",
     "scanned_strikes",
     "actual_bucket_scanned",
     "topology_status",

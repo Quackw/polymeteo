@@ -21,6 +21,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from project_thermal_core import infer_market_unit, market_bucket_for_c  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -62,6 +63,7 @@ CSV_FIELDS = [
     "nowcast_replay_next_check",
     "primary_observed_source",
     "backup_observed_sources",
+    "actual_bucket_unit",
     "day_max_c",
     "day_max_bucket",
     "day_max_vs_strategy_bucket_delta",
@@ -126,10 +128,18 @@ def as_int(value: Any) -> int | None:
     return int(parsed) if parsed is not None else None
 
 
-def nearest_bucket_c(value: float | None) -> int | None:
+def market_unit_for_row(*, icao: str, observed_bucket: int | None, row: Mapping[str, Any]) -> str:
+    raw_unit = row.get("actual_bucket_unit") or row.get("unit") or row.get("market_unit") or row.get("bucket_unit")
+    unit = str(raw_unit or "").strip().upper()
+    if unit:
+        return unit
+    return str(infer_market_unit(icao, observed_bucket) or "C").upper()
+
+
+def nearest_market_bucket(value: float | None, unit: str) -> int | None:
     if value is None:
         return None
-    return int(round(value))
+    return int(market_bucket_for_c(value, unit or "C"))
 
 
 def split_tokens(*values: Any) -> set[str]:
@@ -363,7 +373,12 @@ def compact_row(
         strategy_bucket=strategy_bucket,
     )
     day_max_c = as_float(conflict_row.get("day_max_c") or response_row.get("day_max_c"))
-    day_max_bucket = nearest_bucket_c(day_max_c)
+    actual_bucket_unit = market_unit_for_row(
+        icao=str(evidence.get("icao") or ""),
+        observed_bucket=observed_bucket,
+        row={**response_row, **conflict_row},
+    )
+    day_max_bucket = nearest_market_bucket(day_max_c, actual_bucket_unit)
 
     checks = [
         "fresh observed-source age is present during the entry window",
@@ -404,6 +419,7 @@ def compact_row(
         "nowcast_replay_next_check": nowcast_replay_next_check(replay_verdict),
         "primary_observed_source": conflict_row.get("primary_observed_source"),
         "backup_observed_sources": conflict_row.get("backup_observed_sources"),
+        "actual_bucket_unit": actual_bucket_unit,
         "day_max_c": day_max_c,
         "day_max_bucket": day_max_bucket,
         "day_max_vs_strategy_bucket_delta": (

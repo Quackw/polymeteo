@@ -1804,6 +1804,34 @@ bash scripts/money_weather_brain_smoke.sh
   - VPS health had already been verified `ok` immediately before the change.
   - next safe repair is to keep collecting strict-review closeout rows and, in
     parallel, inspect the `KBKF` bucket-scale mismatch upstream if it repeats.
+- Fresh VPS/runtime follow-up on 2026-06-20T15:20Z fixed the `KBKF`
+  bucket-scale diagnostic without changing any gate:
+  - `source_response_integrity_audit.py` now emits `actual_bucket_unit` and
+    `actual_bucket_c`, using market-unit inference when the topology row does
+    not carry the unit;
+  - `source_response_integrity_outputs.py` now includes these fields in the
+    CSV output;
+  - `weather_brain_strict_source_freshness_worklist.py` now converts
+    `day_max_c` into the row's market unit before comparing day-max,
+    observed, and strategy buckets;
+  - this is diagnostic-only and does not change source policy, model outputs,
+    paper permissions, strict gates, Telegram, live, risk, or orders;
+  - after the server rebuild, `KBKF` is no longer
+    `hotter_strategy_blocked_by_bucket_scale_mismatch`; it is now
+    `hotter_strategy_blocked_by_daymax_and_observed_trace`;
+  - current `KBKF` source facts are `actual_bucket=66`,
+    `actual_bucket_unit=F`, `actual_bucket_c=18.89`, `day_max_c=19.0`,
+    `day_max_bucket=66`, and strategy bucket `92`;
+  - operator meaning: the earlier odd `19` vs `64/92` was a diagnostic unit
+    mix, not proof of broken weather brain logic; after normalization the
+    weather trace blocks the hotter strategy cleanly;
+  - strict paper board stayed closed with `strict_paper_signal_candidates=0`;
+    go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `supported_closed_rows=0`;
+  - VPS health remained `ok`, including artifact dependencies and Herbie
+    runtime.
+  - next safe repair is still data collection plus review of remaining
+    nowcast/source-trust blockers; do not promote the `KBKF` row.
 
 For docs-only changes:
 

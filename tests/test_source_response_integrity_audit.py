@@ -79,6 +79,55 @@ def test_build_payload_filters_inactive_polymarket_cities(monkeypatch, tmp_path)
     assert "base/config/data contract" in payload["rows"][0]["preview_blocking_reason"]
 
 
+def test_build_payload_normalizes_us_market_bucket_to_celsius(monkeypatch, tmp_path) -> None:
+    import scripts.source_response_integrity_audit as audit
+
+    canonical = tmp_path / "day_state.json"
+    legacy = tmp_path / "legacy.json"
+    runtime = tmp_path / "runtime.json"
+    thermal = tmp_path / "thermal.csv"
+    topology = tmp_path / "topology.csv"
+    preview = tmp_path / "preview.csv"
+    maturity = tmp_path / "maturity.csv"
+    monkeypatch.setattr(audit, "CANONICAL_DAY_STATE", canonical)
+    monkeypatch.setattr(audit, "LEGACY_DAY_STATE", legacy)
+    monkeypatch.setattr(audit, "RUNTIME_STATE", runtime)
+    monkeypatch.setattr(audit, "SOURCE_THERMAL_CSV", thermal)
+    monkeypatch.setattr(audit, "TOPOLOGY_CSV", topology)
+    monkeypatch.setattr(audit, "PREVIEW_CSV", preview)
+    monkeypatch.setattr(audit, "MATURITY_CSV", maturity)
+    monkeypatch.setattr(
+        audit,
+        "read_station_assignments",
+        lambda: {"STATIONS": {"KBKF": {"polymarket_city": "denver"}}},
+    )
+    canonical.write_text('{"KBKF":{"date":"2026-06-20","day_max":19}}', encoding="utf-8")
+    legacy.write_text("{}", encoding="utf-8")
+    runtime.write_text(
+        '{"generated_at":"2026-06-20T14:00:00+00:00","cycle":{"cycle_status":"running","updated_cities":["KBKF"]}}',
+        encoding="utf-8",
+    )
+    thermal.write_text(
+        "icao,city,source_grade,scanned_strikes,actual_bucket,actual_bucket_scanned\n"
+        "KBKF,Denver,D,64|65|66,64,true\n",
+        encoding="utf-8",
+    )
+    topology.write_text(
+        "icao,local_date,topology_status,open_child_market_count,city\n"
+        "KBKF,2026-06-20,child_market_open,3,Denver\n",
+        encoding="utf-8",
+    )
+    preview.write_text("icao,preview_verdict,blocking_gates,blocking_reason\n", encoding="utf-8")
+    maturity.write_text("icao,city\n", encoding="utf-8")
+
+    payload = build_payload(now=datetime(2026, 6, 20, 14, 1, tzinfo=timezone.utc))
+
+    row = payload["rows"][0]
+    assert row["actual_bucket"] == "64"
+    assert row["actual_bucket_unit"] == "F"
+    assert row["actual_bucket_c"] == 17.78
+
+
 def test_build_payload_corrects_stale_policy_missing_with_maturity_base_config(monkeypatch, tmp_path) -> None:
     import scripts.source_response_integrity_audit as audit
 

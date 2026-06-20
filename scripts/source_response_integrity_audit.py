@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from project_thermal_core import infer_market_unit  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
 from scripts.source_brain_policy import (  # noqa: E402
     SETTLEMENT_ADAPTER_REGISTRY_JSON,
@@ -86,6 +87,15 @@ CITY_QC_STALE_WARNING_MIN = 45
 CITY_QC_STALE_CRITICAL_MIN = 90
 OBS_STALE_CRITICAL_MIN = 45
 NON_HARD_GATES = {"advisory_watch", "source_clear"}
+
+
+def market_bucket_to_c(value: Any, unit: Any) -> float | None:
+    bucket = safe_float(value)
+    if bucket is None:
+        return None
+    if str(unit or "").strip().upper() == "F":
+        return round((bucket - 32.0) * 5.0 / 9.0, 2)
+    return bucket
 
 
 def active_polymarket_icaos() -> set[str]:
@@ -309,6 +319,14 @@ def build_payload(
 
         registry = source_registry_entry(icao, source_registry_json)
         settlement = settlement_registry_entry(icao, settlement_adapter_json)
+        actual_bucket = thermal.get("actual_bucket")
+        actual_bucket_unit = str(
+            thermal.get("market_unit")
+            or thermal.get("bucket_unit")
+            or topology.get("unit")
+            or infer_market_unit(icao, actual_bucket)
+            or ""
+        ).upper()
 
         row: dict[str, Any] = {
             "icao": icao,
@@ -352,7 +370,9 @@ def build_payload(
             "thermal_movement": thermal.get("movement_status"),
             "warm60_c_h": safe_float(thermal.get("warm60_c_h")),
             "stall_h": safe_float(thermal.get("stall_h")),
-            "actual_bucket": thermal.get("actual_bucket"),
+            "actual_bucket": actual_bucket,
+            "actual_bucket_unit": actual_bucket_unit or None,
+            "actual_bucket_c": market_bucket_to_c(actual_bucket, actual_bucket_unit),
             "scanned_strikes": scanned_strikes_text,
             "actual_bucket_scanned": str(thermal.get("actual_bucket_scanned") or "").lower() == "true"
             if thermal
