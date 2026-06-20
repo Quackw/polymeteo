@@ -1212,6 +1212,70 @@ bash scripts/money_weather_brain_smoke.sh
     missing current pre-helicopter signal, and brain uncertainty must clear
     before paper candidacy. Do not change risk, live, Telegram, or strict gates
     from the current evidence.
+- Fresh VPS/runtime check and paper watcher read on 2026-06-20T04:21Z showed
+  the paper chain is active but still not producing fresh strict paper
+  candidates:
+  - `weather_brain_paper_outcome_watcher.json` generated at
+    `2026-06-20T04:21:45+00:00` with
+    `paper_generated_at_utc=2026-06-20T04:21:33+00:00`;
+  - watcher summary was `go_no_go_stage=collecting_supported_closes`,
+    `go_no_go_verdict=wait_more_supported_closes`,
+    `newly_closed_rows=6`, `supported_closed_rows=7`,
+    `supported_pending_rows=0`, `trial_supported_rows=4`,
+    `paper_wins=3`, `paper_losses=0`, and `paper_pnl_usd=5997.0`;
+  - the six `newly_closed` rows were all historical `2026-06-08` rows
+    (`WMKK`, `RKSI`, `RJTT`), not fresh 2026-06-20 live-quality profit proof;
+  - strict board generated at `2026-06-20T04:21:40+00:00` still had
+    `strict_paper_signal_candidates=0` and
+    `telegram_auto_send_allowed_by_this_board=false`;
+  - strict observer generated at `2026-06-20T04:21:59+00:00` stayed
+    `entry_window_open_but_blocked`, with `entry_window_rows=5`,
+    `active_entry_rows=3`, and `timing_masked_rows=54`;
+  - VPS health stayed `overall_status=ok`, and safety stayed closed:
+    `orders_sent=0`, `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`.
+- Added and deployed a narrow read-only evidence-quality board:
+  `scripts/weather_brain_strict_evidence_quality_board.py`.
+  - It reads the existing strict-window blocker, strict paper signal,
+    weather-brain decision, source-conflict, core-vs-market,
+    strategy-alignment, and pre-flip alert boards;
+  - it writes
+    `reports/analysis/weather_brain_strict_evidence_quality_board.{json,md,csv}`;
+  - it is paper-only and diagnostic-only:
+    `read_only=true`, `paper_only=true`, `orders_sent=0`,
+    `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, and `trading_logic_changed=false`;
+  - it does not weaken strict gates, does not change paper permissions, does
+    not send Telegram, does not place orders, and does not touch risk/live.
+- Fresh server run after refreshing the strict-window blocker board at
+  `2026-06-20T04:27Z` showed:
+  - blocker board:
+    `current_window_rows=15`, `actual_entry_window_rows=3`,
+    `sniper_window_watch_rows=12`, `historical_window_rows_excluded=7`,
+    `strict_paper_signal_candidates=0`;
+  - actual entry blockers stayed
+    `{'brain_uncertain': 1, 'strategy_not_selected': 2}`;
+  - evidence-quality board:
+    `evidence_rows=3`, `by_evidence_status={'not_promotable': 3}`,
+    `by_window_blocker_class={'brain_uncertain': 1,
+    'strategy_not_selected': 2}`;
+  - top evidence gaps were
+    `brain_uncertain=3`, `source_warning=3`,
+    `fallback_probability_surface=3`,
+    `core_probability_too_low=3`,
+    `missing_current_pre_helicopter_signal=3`,
+    `low_core_confidence=2`, `low_source_trust=2`,
+    `model_quality_only=2`,
+    `runner_visible_but_brain_uncertain=2`,
+    `strategy_not_selected=2`, and
+    `strategy_contradicts_weather_brain=1`;
+  - row-level conclusion:
+    `OPKC pre_peak_stall_upper_NO`, `OPKC printed_bucket_market_lag_v2`, and
+    `VILK printed_bucket_market_lag_v2` are all `not_promotable` until source
+    status, probability method, current pre-helicopter signal evidence, and
+    brain certainty improve;
+  - next safe action is source/freshness and probability-evidence repair, not
+    loosening filters or TG/live/risk gates.
 
 For docs-only changes:
 
