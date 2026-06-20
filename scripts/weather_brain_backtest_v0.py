@@ -39,6 +39,7 @@ USABLE_HITS = {"exact_hit", "runner_up_hit"}
 MISS_VERDICTS = {"neighbor_miss", "wrong_bucket"}
 PROB_RE = re.compile(r"prob=([0-9.]+)%")
 REASON_KEYS = ("surface", "weather", "core", "path", "role", "support", "city_bucket", "city_bias", "risk")
+ZERO_HIT_COST_REVIEW_CITIES = {"KSFO", "LLBG", "UUWW", "RPLL", "ZSPD", "KMIA"}
 
 
 def now_utc() -> str:
@@ -149,6 +150,14 @@ def low_gap_weak_context_guard(row: Mapping[str, Any], *, max_gap: float = 0.10)
     return bool(tokens.intersection(neighbor_shape)) and bool(tokens.intersection(weak_context))
 
 
+def narrow_low_gap_review_guard(row: Mapping[str, Any]) -> bool:
+    if not low_gap_weak_context_guard(row):
+        return False
+    icao = str(row.get("icao") or "").upper()
+    brain = str(row.get("brain_verdict") or "")
+    return icao in ZERO_HIT_COST_REVIEW_CITIES or brain == "brain_weather_watch"
+
+
 def score_row(row: Mapping[str, Any]) -> dict[str, Any]:
     truth = safe_int(row.get("truth_bucket"))
     primary = safe_int(row.get("primary_bucket"))
@@ -238,6 +247,10 @@ def guardrail_replay(scored: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
         {
             "experiment": "low_gap_neighbor_shape_and_weak_context",
             "blocked_rows": [row for row in scored if low_gap_weak_context_guard(row)],
+        },
+        {
+            "experiment": "narrow_zero_hit_cost_city_or_weather_watch",
+            "blocked_rows": [row for row in scored if narrow_low_gap_review_guard(row)],
         }
     ]
     total_hits = sum(1 for row in scored if row.get("usable_hit"))

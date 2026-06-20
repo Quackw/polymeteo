@@ -159,6 +159,69 @@ def test_backtest_replays_low_gap_weak_context_guardrail(tmp_path: Path) -> None
     assert guardrail["hit_cost_share"] == 0.0
     assert guardrail["kept_usable_rate"] == 1.0
     assert guardrail["kept_miss_rate"] == 0.0
+    narrow = payload["summary"]["guardrail_replay"][1]
+    assert narrow["experiment"] == "narrow_zero_hit_cost_city_or_weather_watch"
+    assert narrow["blocked_rows"] == 0
+
+
+def test_backtest_replays_narrow_zero_hit_cost_city_or_weather_watch_guardrail(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            {
+                "icao": "KMIA",
+                "local_date": "2026-06-05",
+                "brain_verdict": "brain_uncertain",
+                "primary_bucket": 84,
+                "truth_bucket": 93,
+                "audit_verdict": "wrong_bucket",
+                "bucket_error": -9,
+                "runner_up_buckets": [{"bucket": 85, "probability": 0.21}],
+                "why_this_bucket": (
+                    "primary=84; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                    "weather=weather_context_watch; core=core_confidence_low"
+                ),
+            },
+            {
+                "icao": "KAAA",
+                "local_date": "2026-06-05",
+                "brain_verdict": "brain_weather_watch",
+                "primary_bucket": 70,
+                "truth_bucket": 74,
+                "audit_verdict": "wrong_bucket",
+                "bucket_error": -4,
+                "runner_up_buckets": [{"bucket": 71, "probability": 0.21}],
+                "why_this_bucket": (
+                    "primary=70; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                    "weather=weather_context_watch; core=core_confidence_low"
+                ),
+            },
+            {
+                "icao": "LTFM",
+                "local_date": "2026-06-05",
+                "brain_verdict": "brain_uncertain",
+                "primary_bucket": 23,
+                "truth_bucket": 23,
+                "audit_verdict": "exact_hit",
+                "bucket_error": 0,
+                "runner_up_buckets": [{"bucket": 24, "probability": 0.21}],
+                "why_this_bucket": (
+                    "primary=23; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                    "weather=weather_context_watch; core=core_confidence_low"
+                ),
+            },
+        ],
+    )
+
+    broad, narrow = payload["summary"]["guardrail_replay"]
+    assert broad["blocked_rows"] == 3
+    assert broad["blocked_usable_hits"] == 1
+    assert broad["blocked_misses"] == 2
+    assert narrow["blocked_rows"] == 2
+    assert narrow["blocked_usable_hits"] == 0
+    assert narrow["blocked_misses"] == 2
+    assert narrow["protected_miss_share"] == 1.0
+    assert narrow["hit_cost_share"] == 0.0
 
 
 def test_backtest_replays_guardrail_on_latest_city_date_rows(tmp_path: Path) -> None:

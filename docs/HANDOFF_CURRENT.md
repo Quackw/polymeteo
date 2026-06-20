@@ -2207,6 +2207,37 @@ bash scripts/money_weather_brain_smoke.sh
     candidates stayed `0`; go/no-go stayed `stage=collecting_supported_rows` /
     `verdict=wait_supported_rows`; paper watcher stayed `pending=0`,
     `newly_closed=0`, `wins=0`, `losses=0`, and `pnl=0`.
+- Fresh VPS/model-only narrow-candidate follow-up on 2026-06-20T20:21Z added
+  a second read-only guardrail replay experiment:
+  `narrow_zero_hit_cost_city_or_weather_watch`.
+  - the candidate is restricted to the combined low-gap separator plus either
+    the zero-hit-cost review cities (`KSFO`, `LLBG`, `UUWW`, `RPLL`, `ZSPD`,
+    `KMIA`) or `brain_weather_watch`;
+  - this is still report-only. It does not change model logic, market inputs,
+    strategy inputs, paper permissions, Telegram, live flags, risk, or orders;
+  - server all-snapshot result for the broad separator:
+    `blocked_rows=1199`, `blocked_usable_hits=621`, `blocked_misses=578`,
+    `protected_miss_share=0.1416`, and `hit_cost_share=0.1354`;
+  - server all-snapshot result for the narrow candidate:
+    `blocked_rows=203`, `blocked_usable_hits=59`, `blocked_misses=144`,
+    `protected_miss_share=0.0353`, `hit_cost_share=0.0129`,
+    `kept_usable_rate=0.5348`, and `kept_miss_rate=0.4652`;
+  - server latest city/date result for the broad separator:
+    `blocked_rows=24`, `blocked_usable_hits=10`, `blocked_misses=14`,
+    `protected_miss_share=0.087`, and `hit_cost_share=0.017`;
+  - server latest city/date result for the narrow candidate:
+    `blocked_rows=10`, `blocked_usable_hits=0`, `blocked_misses=10`,
+    `protected_miss_share=0.0621`, `hit_cost_share=0.0`,
+    `kept_usable_rate=0.7957`, and `kept_miss_rate=0.2043`;
+  - operator meaning: the narrow candidate is materially cleaner than the
+    broad separator and deserves continued offline review, but it is still not
+    paper/TG/live permission. Next safe step is to test whether the same
+    allowlist remains clean on fresh future closes before any model or
+    permission change.
+  - after the narrow replay update, VPS health was `ok`; strict paper
+    candidates stayed `0`; go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`; paper watcher stayed `pending=0`,
+    `newly_closed=0`, `wins=0`, `losses=0`, and `pnl=0`.
 
 For docs-only changes:
 
