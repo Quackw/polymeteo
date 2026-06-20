@@ -1038,6 +1038,51 @@ bash scripts/money_weather_brain_smoke.sh
     modules;
   - none of these 6 files should be deleted or overwritten as trash from this
     inventory alone.
+- Fresh VPS/runtime check on 2026-06-20T04:07Z showed the paper watcher is no
+  longer in a pure zero-supported state, but fresh win/loss counting is still
+  not available:
+  - latest watcher JSONL row was `generated_at_utc=2026-06-20T04:06:09+00:00`
+    with `paper_generated_at_utc=2026-06-20T04:05:57+00:00`;
+  - `trial_supported_rows=5`, `supported_closed_rows=5`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`;
+  - `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - the watcher log showed the first move to `supported_closed_rows=5` at
+    `2026-06-20T03:19:25+00:00`, with `newly_closed_rows=4`;
+  - inspection of the supported/passed rows showed they are historical
+    2026-06-08 paper wins (`WMKK`, `RJTT`, `NZWN`) rather than fresh
+    2026-06-20 closed trades, so do not treat this as new live-quality profit
+    evidence;
+  - strict observer refreshed at `2026-06-20T04:06:58+00:00` and moved to
+    `status=entry_window_open_but_blocked`, with `entry_window_rows=5`,
+    `active_entry_rows=3`, `timing_masked_rows=55`;
+  - strict board stayed closed: `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`;
+  - Telegram watcher stayed closed: `selected=0`, `sent=0`, `failed=0`;
+  - VPS health stayed `overall_status=ok`, with `services_down=[]`,
+    `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`, and
+    `journal_actionable_warning_lines_30m=0`;
+  - source execution stayed non-blocking, now monitoring `RCSS` clean samples:
+    `rows=1`, `runtime_repair_execution_rows=1`, `still_blocked=0`,
+    `consecutive_pass=5`, `clean_samples_remaining=1`;
+  - no orders, Telegram sends, live flag changes, or risk-limit changes were
+    observed.
+- Refreshed the read-only near-support blocker board on the same current VPS
+  snapshot:
+  - `paper_rows=158`, `supported_rows_all=5`, `blocked_rows=153`;
+  - `near_rows=39`, `medium_rows=33`, `far_rows=81`;
+  - broad permissions are now
+    `{'paper_blocked_after_fact_market_moved': 13,
+    'paper_blocked_by_signal_state': 91,
+    'paper_blocked_by_weather_brain': 31,
+    'paper_trial_weather_supported': 5,
+    'paper_watch_only_brain_uncertain': 18}`;
+  - nearest blockers remained timing/signal:
+    `top_nearest_primary_blockers={'timing_or_signal_state': 23,
+    'timing_preheat_wait': 16}`;
+  - next correct step is to keep watching for fresh 2026-06-20 paper outcomes
+    and separately review why the strict board still has
+    `strict_paper_signal_candidates=0` despite an open but blocked entry
+    window; do not weaken gates from this evidence alone.
 
 For docs-only changes:
 
