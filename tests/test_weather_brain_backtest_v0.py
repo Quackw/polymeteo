@@ -201,3 +201,86 @@ def test_backtest_replays_guardrail_on_latest_city_date_rows(tmp_path: Path) -> 
     assert latest_guardrail["blocked_rows"] == 0
     assert latest_guardrail["kept_rows"] == 1
     assert latest_guardrail["kept_usable_rate"] == 1.0
+
+
+def test_backtest_reports_latest_guardrail_segments(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            {
+                "icao": "KERR",
+                "local_date": "2026-06-05",
+                "detected_at_utc": "2026-06-05T10:00:00+00:00",
+                "brain_verdict": "brain_uncertain",
+                "core_confidence": "core_confidence_low",
+                "heating_path": "accelerating",
+                "primary_bucket": 63,
+                "truth_bucket": 70,
+                "audit_verdict": "wrong_bucket",
+                "bucket_error": -7,
+                "runner_up_buckets": [{"bucket": 64, "probability": 0.21}],
+                "why_this_bucket": (
+                    "primary=63; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                    "weather=weather_context_watch; core=core_confidence_low"
+                ),
+            },
+            {
+                "icao": "KERR",
+                "local_date": "2026-06-06",
+                "detected_at_utc": "2026-06-06T10:00:00+00:00",
+                "brain_verdict": "brain_uncertain",
+                "core_confidence": "core_confidence_low",
+                "heating_path": "accelerating",
+                "primary_bucket": 64,
+                "truth_bucket": 64,
+                "audit_verdict": "exact_hit",
+                "bucket_error": 0,
+                "runner_up_buckets": [{"bucket": 65, "probability": 0.20}],
+                "why_this_bucket": (
+                    "primary=64; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                    "weather=weather_context_watch; core=core_confidence_low"
+                ),
+            },
+            {
+                "icao": "KOK",
+                "local_date": "2026-06-05",
+                "detected_at_utc": "2026-06-05T10:00:00+00:00",
+                "brain_verdict": "brain_late_context",
+                "core_confidence": "core_confidence_high",
+                "heating_path": "peak_locked",
+                "primary_bucket": 70,
+                "truth_bucket": 70,
+                "audit_verdict": "exact_hit",
+                "bucket_error": 0,
+                "runner_up_buckets": [{"bucket": 71, "probability": 0.10}],
+                "why_this_bucket": "primary=70; prob=45.0%; surface=surface_concentrated",
+            },
+            {
+                "icao": "KWEA",
+                "local_date": "2026-06-05",
+                "detected_at_utc": "2026-06-05T10:00:00+00:00",
+                "brain_verdict": "brain_uncertain",
+                "core_confidence": "core_confidence_low",
+                "heating_path": "accelerating",
+                "primary_bucket": 74,
+                "truth_bucket": 74,
+                "audit_verdict": "exact_hit",
+                "bucket_error": 0,
+                "runner_up_buckets": [{"bucket": 75, "probability": 0.10}],
+                "why_this_bucket": "primary=74; prob=45.0%; surface=surface_concentrated",
+            },
+        ],
+    )
+
+    segments = payload["summary"]["latest_city_date_guardrail_segments"]
+    city = segments["by_icao"][0]
+    assert city["segment"] == "KERR"
+    assert city["rows"] == 2
+    assert city["blocked_rows"] == 2
+    assert city["blocked_misses"] == 1
+    assert city["blocked_usable_hits"] == 1
+    assert city["protected_miss_share"] == 1.0
+    assert city["hit_cost_share"] == 1.0
+    brain = segments["by_brain_verdict"][0]
+    assert brain["segment"] == "brain_uncertain"
+    assert brain["blocked_rows"] == 2

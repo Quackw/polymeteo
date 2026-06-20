@@ -2176,6 +2176,37 @@ bash scripts/money_weather_brain_smoke.sh
     stayed `0`; go/no-go stayed `stage=collecting_supported_rows` /
     `verdict=wait_supported_rows`; paper watcher stayed `pending=0`,
     `newly_closed=0`, `wins=0`, `losses=0`, and `pnl=0`.
+- Fresh VPS/model-only segment follow-up on 2026-06-20T20:02Z expanded the
+  same backtest with latest city/date guardrail segments:
+  - this is still model-quality replay only. It does not change model logic,
+    market inputs, strategy inputs, paper permissions, Telegram, live flags,
+    risk, or orders;
+  - server result: `scored_rows=8666`, `latest_city_date_scored_rows=749`,
+    `usable_rate=0.5291`, `miss_rate=0.4709`, and
+    `quality_status=repair_needed`;
+  - useful zero-hit-cost city segments in latest city/date replay:
+    `KSFO` blocked `1` miss / `0` hits,
+    `LLBG` blocked `2` misses / `0` hits,
+    `UUWW` blocked `2` misses / `0` hits,
+    `RPLL` blocked `1` miss / `0` hits,
+    `ZSPD` blocked `1` miss / `0` hits, and
+    `KMIA` blocked `2` misses / `0` hits;
+  - expensive/noisy city segments remain visible too: `LTFM` blocked
+    `1` miss but also `3` usable hits, while `KHOU` blocked `1` miss and
+    `1` usable hit;
+  - regime segments: `brain_weather_watch` blocked `2` misses / `0` hits;
+    `brain_uncertain` blocked `12` misses / `10` hits; `accelerating` blocked
+    `12` misses / `9` hits; `preheat` blocked `1` miss / `1` hit; `building`
+    blocked `1` miss / `0` hits;
+  - operator meaning: the combined low-gap separator is promising only as a
+    city/regime review lens. Do not promote it globally. The next safe
+    experiment should test a narrower allowlist/denylist candidate on the
+    zero-hit-cost cities and `brain_weather_watch`, while keeping `LTFM`,
+    `KHOU`, broad `brain_uncertain`, and broad `accelerating` review-only.
+  - after the segment replay update, VPS health was `ok`; strict paper
+    candidates stayed `0`; go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`; paper watcher stayed `pending=0`,
+    `newly_closed=0`, `wins=0`, `losses=0`, and `pnl=0`.
 
 For docs-only changes:
 

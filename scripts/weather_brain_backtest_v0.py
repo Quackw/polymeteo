@@ -287,6 +287,61 @@ def guardrail_replay(scored: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     return out
 
 
+def guardrail_segment_row(items: Sequence[Mapping[str, Any]], *, segment_key: str, segment: str) -> dict[str, Any]:
+    blocked = [row for row in items if low_gap_weak_context_guard(row)]
+    hits = sum(1 for row in items if row.get("usable_hit"))
+    misses = sum(1 for row in items if row.get("missed"))
+    blocked_hits = sum(1 for row in blocked if row.get("usable_hit"))
+    blocked_misses = sum(1 for row in blocked if row.get("missed"))
+    return {
+        "segment_key": segment_key,
+        "segment": segment,
+        "rows": len(items),
+        "usable_hits": hits,
+        "misses": misses,
+        "blocked_rows": len(blocked),
+        "blocked_usable_hits": blocked_hits,
+        "blocked_misses": blocked_misses,
+        "protected_miss_share": rate(blocked_misses, misses),
+        "hit_cost_share": rate(blocked_hits, hits),
+        "read_only": True,
+        "model_logic_changed": False,
+        "paper_permissions_changed": False,
+        "telegram_sent": 0,
+        "orders_sent": 0,
+    }
+
+
+def guardrail_segments(
+    scored: Sequence[Mapping[str, Any]],
+    *,
+    key: str,
+    min_rows: int = 3,
+    min_blocked_rows: int = 1,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    groups: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for row in scored:
+        groups[str(row.get(key) or "unknown")].append(row)
+    out: list[dict[str, Any]] = []
+    for segment, items in groups.items():
+        if len(items) < min_rows:
+            continue
+        segment_row = guardrail_segment_row(items, segment_key=key, segment=segment)
+        if int(segment_row.get("blocked_rows") or 0) < min_blocked_rows:
+            continue
+        out.append(segment_row)
+    out.sort(
+        key=lambda row: (
+            -(safe_float(row.get("protected_miss_share")) or 0.0),
+            safe_float(row.get("hit_cost_share")) if safe_float(row.get("hit_cost_share")) is not None else 999.0,
+            -int(row.get("blocked_misses") or 0),
+            str(row.get("segment") or ""),
+        )
+    )
+    return out[:limit]
+
+
 def latest_city_date_rows(scored: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     latest: dict[tuple[str, str], Mapping[str, Any]] = {}
     for row in scored:
@@ -321,6 +376,12 @@ def build_payload(
     guardrails = guardrail_replay(scored)
     latest_scored = latest_city_date_rows(scored)
     latest_guardrails = guardrail_replay(latest_scored)
+    latest_guardrail_segments = {
+        "by_icao": guardrail_segments(latest_scored, key="icao", min_rows=2),
+        "by_brain_verdict": guardrail_segments(latest_scored, key="brain_verdict"),
+        "by_core_confidence": guardrail_segments(latest_scored, key="core_confidence"),
+        "by_heating_path": guardrail_segments(latest_scored, key="heating_path"),
+    }
 
     return {
         "schema_version": 1,
@@ -349,6 +410,7 @@ def build_payload(
             "guardrail_replay": guardrails,
             "latest_city_date_scored_rows": len(latest_scored),
             "latest_city_date_guardrail_replay": latest_guardrails,
+            "latest_city_date_guardrail_segments": latest_guardrail_segments,
             "top_miss_icaos": [str(row.get("icao")) for row in miss_rows[:12]],
         },
         "by_brain_verdict": group_metrics(scored, "brain_verdict"),
@@ -434,6 +496,37 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
                 miss=row.get("kept_miss_rate"),
             )
         )
+    segments = summary.get("latest_city_date_guardrail_segments")
+    if isinstance(segments, Mapping):
+        for title, rows_for_segment in (
+            ("Latest Guardrail By City", segments.get("by_icao")),
+            ("Latest Guardrail By Brain", segments.get("by_brain_verdict")),
+            ("Latest Guardrail By Core", segments.get("by_core_confidence")),
+            ("Latest Guardrail By Heating Path", segments.get("by_heating_path")),
+        ):
+            lines.extend(
+                [
+                    "",
+                    f"## {title}",
+                    "",
+                    "| Segment | Rows | Blocked | Protected misses | Hit cost | Blocked hits | Blocked misses |",
+                    "|---|---:|---:|---:|---:|---:|---:|",
+                ]
+            )
+            for row in rows_for_segment or []:
+                if not isinstance(row, Mapping):
+                    continue
+                lines.append(
+                    "| {segment} | {rows} | {blocked} | {protected} | {hit_cost} | {blocked_hits} | {blocked_misses} |".format(
+                        segment=row.get("segment"),
+                        rows=row.get("rows"),
+                        blocked=row.get("blocked_rows"),
+                        protected=row.get("protected_miss_share"),
+                        hit_cost=row.get("hit_cost_share"),
+                        blocked_hits=row.get("blocked_usable_hits"),
+                        blocked_misses=row.get("blocked_misses"),
+                    )
+                )
     lines.extend(
         [
             "",
