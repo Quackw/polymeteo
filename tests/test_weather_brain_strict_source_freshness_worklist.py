@@ -34,6 +34,7 @@ def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, 
                     "evidence_gaps": "brain_uncertain,source_warning,fallback_probability_surface",
                     "source_status": "warning",
                     "source_trust": "low_or_watch_weather_trust",
+                    "strategy_bucket": 37,
                 },
                 {
                     "icao": "CLEAN",
@@ -68,7 +69,25 @@ def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, 
         },
     )
     write_json(source_reliability, {"rows": []})
-    write_json(source_response, {"rows": []})
+    write_json(
+        source_response,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "actual_bucket": 31,
+                    "fastest_obs_age_min": 5,
+                    "metar_observation_key": "04:00Z|31.0",
+                    "wu_observation_key": "1781928275|31.0",
+                    "thermal_movement": "post_peak_or_stalling",
+                    "temperature_phase": "morning_build",
+                    "warm60_c_h": 1.29,
+                    "source_consistency_score": 0.92,
+                    "observation_trust_score": 0.95,
+                }
+            ]
+        },
+    )
 
     monkeypatch.setattr(board, "EVIDENCE_JSON", evidence)
     monkeypatch.setattr(board, "SOURCE_CONFLICT_JSON", source_conflict)
@@ -91,11 +110,18 @@ def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, 
     assert payload["gate_changes"] is False
     assert payload["summary"]["source_warning_rows"] == 1
     assert payload["summary"]["by_priority"] == {"P1": 1}
-    assert payload["summary"]["by_repair_lane"] == {"restore_observation_freshness_metadata": 1}
+    assert payload["summary"]["by_repair_lane"] == {"reconcile_nowcast_vs_observed_trace": 1}
+    assert payload["summary"]["by_observed_trace_state"] == {"observed_bucket_below_strategy_bucket": 1}
+    assert payload["summary"]["by_nowcast_replay_readiness"] == {"nowcast_replay_blocks_strategy_bucket": 1}
     row = payload["rows"][0]
     assert row["icao"] == "OPKC"
-    assert row["freshness_state"] == "freshness_missing"
+    assert row["freshness_state"] == "fresh_enough"
     assert row["conflict_state"] == "nowcast_conflict_advisory"
+    assert row["observed_bucket"] == 31
+    assert row["strategy_bucket"] == 37
+    assert row["observed_vs_strategy_bucket_delta"] == -6
+    assert row["observed_trace_state"] == "observed_bucket_below_strategy_bucket"
+    assert row["nowcast_replay_readiness"] == "nowcast_replay_blocks_strategy_bucket"
     assert "fresh observed-source age" in row["unblock_checks"]
     assert out_json.exists()
     assert out_md.exists()

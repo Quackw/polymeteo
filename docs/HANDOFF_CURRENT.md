@@ -1308,6 +1308,39 @@ bash scripts/money_weather_brain_smoke.sh
     heating path is not reconciled and consensus support is sparse. Next safe
     repair is to compare nowcast against the fresh observed heating path before
     trusting the bucket; do not loosen strict filters or TG/live/risk gates.
+- Expanded `scripts/weather_brain_strict_source_freshness_worklist.py` to add
+  observed-trace and nowcast-replay context without changing any gates:
+  - new output fields include `observed_bucket`, `strategy_bucket`,
+    `observed_vs_strategy_bucket_delta`, `observed_trace_state`,
+    `nowcast_replay_readiness`, parsed METAR/WU observed temperatures,
+    `thermal_movement`, `temperature_phase`, `warm60_c_h`,
+    `source_consistency_score`, and `observation_trust_score`;
+  - server run at `2026-06-20T04:35Z` stayed safe:
+    `read_only=true`, `paper_only=true`, `orders_sent=0`,
+    `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, `trading_logic_changed=false`,
+    `gate_changes=false`;
+  - summary became
+    `source_warning_rows=3`, `by_priority={'P1': 3}`,
+    `by_repair_lane={'reconcile_nowcast_vs_observed_trace': 3}`,
+    `by_observed_trace_state={'observed_bucket_below_strategy_bucket': 3}`,
+    and
+    `by_nowcast_replay_readiness={'nowcast_replay_blocks_strategy_bucket': 3}`;
+  - OPKC `pre_peak_stall_upper_NO`: observed bucket `31` vs strategy bucket
+    `36`, delta `-5`, METAR/WU both `31.0C`,
+    `thermal_movement=post_peak_or_stalling`, `warm60_c_h=1.292`,
+    `source_consistency_score=0.92`, `observation_trust_score=0.95`;
+  - OPKC `printed_bucket_market_lag_v2`: observed bucket `31` vs strategy
+    bucket `37`, delta `-6`, same observed trace and source scores;
+  - VILK `printed_bucket_market_lag_v2`: observed bucket `36` vs strategy
+    bucket `37`, delta `-1`, METAR/WU both `36.0C`,
+    `thermal_movement=fast_warm`, `warm60_c_h=3.488`,
+    `source_consistency_score=0.92`, `observation_trust_score=0.83`;
+  - conclusion: current nowcast replay blocks these strategy buckets. The
+    strict board is right to keep them non-promotable: the fresh observed
+    trace is below the strategy bucket, so do not loosen filters or promote
+    these rows until observed heating catches up or the strategy bucket is
+    re-selected from fresh evidence.
 
 For docs-only changes:
 

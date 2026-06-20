@@ -52,11 +52,22 @@ CSV_FIELDS = [
     "source_flags",
     "issues",
     "freshest_age_min",
+    "observed_bucket",
+    "strategy_bucket",
+    "observed_vs_strategy_bucket_delta",
+    "observed_trace_state",
+    "nowcast_replay_readiness",
     "primary_observed_source",
     "backup_observed_sources",
     "day_max_c",
     "metar_observed_temp_c",
+    "wu_observed_temp_c",
     "pws_observed_temp_c",
+    "temperature_phase",
+    "thermal_movement",
+    "warm60_c_h",
+    "source_consistency_score",
+    "observation_trust_score",
     "scanned_strikes",
     "expected_peak_window_local",
 ]
@@ -94,6 +105,18 @@ def as_float(value: Any) -> float | None:
         return float(str(value).replace(",", "."))
     except (TypeError, ValueError):
         return None
+
+
+def observed_temp_from_key(value: Any) -> float | None:
+    text = as_text(value)
+    if "|" not in text:
+        return None
+    return as_float(text.rsplit("|", 1)[-1])
+
+
+def as_int(value: Any) -> int | None:
+    parsed = as_float(value)
+    return int(parsed) if parsed is not None else None
 
 
 def split_tokens(*values: Any) -> set[str]:
@@ -170,6 +193,42 @@ def next_safe_action(lane: str) -> str:
     return "keep source under watch; do not change strict gates"
 
 
+def observed_trace_state(
+    *,
+    observed_bucket: int | None,
+    strategy_bucket: int | None,
+    metar_temp: float | None,
+    wu_temp: float | None,
+    pws_temp: float | None,
+    thermal_movement: str,
+) -> str:
+    if observed_bucket is None:
+        return "observed_bucket_missing"
+    if strategy_bucket is not None and observed_bucket < strategy_bucket:
+        return "observed_bucket_below_strategy_bucket"
+    if strategy_bucket is not None and observed_bucket > strategy_bucket:
+        return "observed_bucket_above_strategy_bucket"
+    if metar_temp is None and wu_temp is None and pws_temp is None:
+        return "observed_temperature_trace_missing"
+    if thermal_movement in {"fast_warm", "warming"}:
+        return "observed_trace_warming"
+    if thermal_movement in {"post_peak_or_stalling", "stalling"}:
+        return "observed_trace_stalling"
+    return "observed_bucket_matches_strategy_bucket"
+
+
+def nowcast_replay_readiness(*, trace_state: str, conflict: str, source_flags: set[str]) -> str:
+    if conflict != "nowcast_conflict_advisory":
+        return "no_nowcast_replay_needed"
+    if trace_state in {"observed_bucket_missing", "observed_temperature_trace_missing"}:
+        return "needs_observed_trace_before_replay"
+    if trace_state in {"observed_bucket_below_strategy_bucket", "observed_bucket_above_strategy_bucket"}:
+        return "nowcast_replay_blocks_strategy_bucket"
+    if "consensus_sparse_support" in source_flags:
+        return "needs_consensus_support_before_replay_clear"
+    return "ready_for_direct_nowcast_replay"
+
+
 def compact_row(
     evidence: Mapping[str, Any],
     *,
@@ -195,6 +254,37 @@ def compact_row(
     fresh = freshness_state(age, source_flags=source_flags, issues=issues)
     conflict = conflict_state(conflict_class, source_flags, issues)
     lane = repair_lane(fresh, conflict, evidence_gaps)
+    observed_bucket = as_int(response_row.get("actual_bucket") or conflict_row.get("actual_bucket"))
+    strategy_bucket = as_int(evidence.get("strategy_bucket"))
+    metar_temp = (
+        observed_temp_from_key(response_row.get("metar_observation_key"))
+        if observed_temp_from_key(response_row.get("metar_observation_key")) is not None
+        else as_float(conflict_row.get("metar_observed_temp_c") or response_row.get("metar_observed_temp_c"))
+    )
+    wu_temp = (
+        observed_temp_from_key(response_row.get("wu_observation_key"))
+        if observed_temp_from_key(response_row.get("wu_observation_key")) is not None
+        else as_float(response_row.get("wu_observed_temp_c"))
+    )
+    pws_temp = (
+        observed_temp_from_key(response_row.get("pws_observation_key"))
+        if observed_temp_from_key(response_row.get("pws_observation_key")) is not None
+        else as_float(conflict_row.get("pws_observed_temp_c") or response_row.get("pws_observed_temp_c"))
+    )
+    thermal_movement = as_text(response_row.get("thermal_movement"))
+    trace_state = observed_trace_state(
+        observed_bucket=observed_bucket,
+        strategy_bucket=strategy_bucket,
+        metar_temp=metar_temp,
+        wu_temp=wu_temp,
+        pws_temp=pws_temp,
+        thermal_movement=thermal_movement,
+    )
+    replay_readiness = nowcast_replay_readiness(
+        trace_state=trace_state,
+        conflict=conflict,
+        source_flags=source_flags,
+    )
 
     checks = [
         "fresh observed-source age is present during the entry window",
@@ -223,11 +313,24 @@ def compact_row(
         "source_flags": "|".join(sorted(source_flags)),
         "issues": "|".join(sorted(issues)),
         "freshest_age_min": age,
+        "observed_bucket": observed_bucket,
+        "strategy_bucket": strategy_bucket,
+        "observed_vs_strategy_bucket_delta": (
+            observed_bucket - strategy_bucket if observed_bucket is not None and strategy_bucket is not None else None
+        ),
+        "observed_trace_state": trace_state,
+        "nowcast_replay_readiness": replay_readiness,
         "primary_observed_source": conflict_row.get("primary_observed_source"),
         "backup_observed_sources": conflict_row.get("backup_observed_sources"),
         "day_max_c": conflict_row.get("day_max_c") or response_row.get("day_max_c"),
-        "metar_observed_temp_c": conflict_row.get("metar_observed_temp_c") or response_row.get("metar_observed_temp_c"),
-        "pws_observed_temp_c": conflict_row.get("pws_observed_temp_c") or response_row.get("pws_observed_temp_c"),
+        "metar_observed_temp_c": metar_temp,
+        "wu_observed_temp_c": wu_temp,
+        "pws_observed_temp_c": pws_temp,
+        "temperature_phase": response_row.get("temperature_phase"),
+        "thermal_movement": thermal_movement,
+        "warm60_c_h": as_float(response_row.get("warm60_c_h")),
+        "source_consistency_score": as_float(response_row.get("source_consistency_score")),
+        "observation_trust_score": as_float(response_row.get("observation_trust_score")),
         "scanned_strikes": conflict_row.get("scanned_strikes"),
         "expected_peak_window_local": conflict_row.get("expected_peak_window_local"),
     }
@@ -262,6 +365,8 @@ def build_payload() -> dict[str, Any]:
     by_priority = Counter(as_text(row.get("priority")) for row in work_rows)
     by_freshness = Counter(as_text(row.get("freshness_state")) for row in work_rows)
     by_conflict = Counter(as_text(row.get("conflict_state")) for row in work_rows)
+    by_trace = Counter(as_text(row.get("observed_trace_state")) for row in work_rows)
+    by_replay = Counter(as_text(row.get("nowcast_replay_readiness")) for row in work_rows)
     return {
         "generated_at_utc": now_utc(),
         "mode": "weather_brain_strict_source_freshness_worklist",
@@ -286,6 +391,8 @@ def build_payload() -> dict[str, Any]:
             "by_repair_lane": dict(by_lane.most_common()),
             "by_freshness_state": dict(by_freshness.most_common()),
             "by_conflict_state": dict(by_conflict.most_common()),
+            "by_observed_trace_state": dict(by_trace.most_common()),
+            "by_nowcast_replay_readiness": dict(by_replay.most_common()),
             "next_action": "repair source freshness/nowcast evidence for these rows before considering strict paper promotion",
         },
         "rows": work_rows,
@@ -306,23 +413,25 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Repair lanes: `{s.get('by_repair_lane')}`",
         f"- Freshness: `{s.get('by_freshness_state')}`",
         f"- Conflicts: `{s.get('by_conflict_state')}`",
+        f"- Observed trace: `{s.get('by_observed_trace_state')}`",
+        f"- Nowcast replay readiness: `{s.get('by_nowcast_replay_readiness')}`",
         f"- Next action: {s.get('next_action')}",
         "",
-        "| Rank | Priority | ICAO | Strategy | Lane | Freshness | Conflict | Next action |",
+        "| Rank | Priority | ICAO | Strategy | Lane | Trace | Replay | Next action |",
         "|---:|---|---|---|---|---|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| {rank} | {priority} | `{icao}` | {strategy} | {lane} | {fresh} | {conflict} | {action} |".format(
+            "| {rank} | {priority} | `{icao}` | {strategy} | {lane} | {trace} | {replay} | {action} |".format(
                 rank=row.get("rank"),
                 priority=row.get("priority"),
                 icao=row.get("icao"),
                 strategy=row.get("strategy"),
                 lane=row.get("repair_lane"),
-                fresh=row.get("freshness_state"),
-                conflict=row.get("conflict_state"),
+                trace=row.get("observed_trace_state"),
+                replay=row.get("nowcast_replay_readiness"),
                 action=row.get("next_safe_action"),
             )
         )
