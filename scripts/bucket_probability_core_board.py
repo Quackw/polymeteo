@@ -81,10 +81,11 @@ def latest_surface(first: Mapping[str, Any] | None, second: Mapping[str, Any]) -
 
 def herbie_surface_indexes(
     payload: Mapping[str, Any],
-) -> tuple[dict[tuple[str, str], Mapping[str, Any]], dict[str, Mapping[str, Any]], set[str]]:
+) -> tuple[dict[tuple[str, str], Mapping[str, Any]], dict[str, Mapping[str, Any]], set[str], dict[str, str]]:
     by_icao_date: dict[tuple[str, str], Mapping[str, Any]] = {}
     undated_by_icao: dict[str, Mapping[str, Any]] = {}
     available_icaos: set[str] = set()
+    latest_local_date_by_icao: dict[str, str] = {}
     for surface in herbie_surfaces(payload):
         icao = str(surface.get("icao") or surface.get("station") or "").strip().upper()
         if not icao:
@@ -92,11 +93,12 @@ def herbie_surface_indexes(
         available_icaos.add(icao)
         local_date = str(surface.get("local_date") or "").strip()
         if local_date:
+            latest_local_date_by_icao[icao] = max(latest_local_date_by_icao.get(icao, ""), local_date)
             key = (icao, local_date)
             by_icao_date[key] = latest_surface(by_icao_date.get(key), surface)
             continue
         undated_by_icao[icao] = latest_surface(undated_by_icao.get(icao), surface)
-    return by_icao_date, undated_by_icao, available_icaos
+    return by_icao_date, undated_by_icao, available_icaos, latest_local_date_by_icao
 
 
 def herbie_surface_for_row(
@@ -141,6 +143,17 @@ def herbie_surface_repair_lane(issue: str) -> str:
     if issue == "fallback_probability_surface":
         return "replace_fallback_probability_surface"
     return "surface_ready_or_watch"
+
+
+def local_date_gap_days(target_local_date: str, latest_available_local_date: str) -> int | None:
+    if not target_local_date or not latest_available_local_date:
+        return None
+    try:
+        target = datetime.fromisoformat(target_local_date).date()
+        latest = datetime.fromisoformat(latest_available_local_date).date()
+    except ValueError:
+        return None
+    return (target - latest).days
 
 
 def normalize_probabilities(probabilities: Mapping[Any, Any]) -> dict[int, float]:
@@ -424,7 +437,12 @@ def build_payload(
     weather_map = by_icao(read_json(weather_impact_json))
     confidence_map = by_icao(read_json(core_confidence_json))
     herbie_payload = read_json(herbie_prob_json)
-    herbie_by_icao_date, herbie_undated_by_icao, herbie_available_icaos = herbie_surface_indexes(herbie_payload)
+    (
+        herbie_by_icao_date,
+        herbie_undated_by_icao,
+        herbie_available_icaos,
+        herbie_latest_local_date_by_icao,
+    ) = herbie_surface_indexes(herbie_payload)
     out_rows: list[dict[str, Any]] = []
 
     for icao, temp in sorted(temp_map.items()):
@@ -444,6 +462,7 @@ def build_payload(
         raw_probs = herbie_probs or fallback_probabilities(temp)
         method = "herbie_probability_surface" if herbie_probs else "fallback_forecast_bucket_normal"
         surface_issue = herbie_surface_issue(herbie_surface_status, method)
+        latest_available_local_date = herbie_latest_local_date_by_icao.get(icao)
         adjusted, adjustment_notes = adjust_for_core(raw_probs, temp, heat, weather, confidence)
         window_probs = neighbor_window(adjusted, temp)
         diagnostics = surface_diagnostics(window_probs)
@@ -464,6 +483,11 @@ def build_payload(
                 "herbie_surface_issue": surface_issue,
                 "herbie_surface_repair_lane": herbie_surface_repair_lane(surface_issue),
                 "herbie_surface_local_date": herbie.get("local_date"),
+                "herbie_latest_available_local_date": latest_available_local_date,
+                "herbie_target_local_date": local_date,
+                "herbie_local_date_gap_days": local_date_gap_days(local_date, latest_available_local_date or ""),
+                "herbie_payload_generated_at_utc": herbie_payload.get("generated_at_utc"),
+                "herbie_payload_source_path": herbie_payload.get("source_path"),
                 "bucket_posture": posture,
                 "best_bucket": best_bucket,
                 "best_probability": None if best_probability is None else round(best_probability, 6),
@@ -504,6 +528,7 @@ def build_payload(
     by_herbie_status = Counter(str(row.get("herbie_surface_status")) for row in out_rows)
     by_herbie_issue = Counter(str(row.get("herbie_surface_issue")) for row in out_rows)
     by_herbie_repair = Counter(str(row.get("herbie_surface_repair_lane")) for row in out_rows)
+    by_herbie_gap = Counter(str(row.get("herbie_local_date_gap_days")) for row in out_rows)
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -518,6 +543,9 @@ def build_payload(
             "by_herbie_surface_status": dict(by_herbie_status),
             "by_herbie_surface_issue": dict(by_herbie_issue),
             "by_herbie_surface_repair_lane": dict(by_herbie_repair),
+            "by_herbie_local_date_gap_days": dict(by_herbie_gap),
+            "herbie_payload_generated_at_utc": herbie_payload.get("generated_at_utc"),
+            "herbie_payload_source_path": herbie_payload.get("source_path"),
             "next_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "next_bucket_watch"],
             "bucket_hold_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "bucket_hold_watch"],
             "best_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "best_bucket_watch"],
@@ -592,6 +620,9 @@ CSV_FIELDS = [
     "herbie_surface_status",
     "herbie_surface_issue",
     "herbie_surface_repair_lane",
+    "herbie_latest_available_local_date",
+    "herbie_target_local_date",
+    "herbie_local_date_gap_days",
     "bucket_posture",
     "best_bucket",
     "best_probability",

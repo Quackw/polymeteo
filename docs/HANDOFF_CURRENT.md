@@ -1543,6 +1543,30 @@ bash scripts/money_weather_brain_smoke.sh
   - next safe repair is not strategy filter loosening. It is to refresh or
     restore the current-local-date Herbie probability surfaces for the active
     city set, then rerun the probability/brain/strict diagnostic chain.
+- Extended `scripts/bucket_probability_core_board.py` again with date-gap
+  diagnostics for the Herbie probability input:
+  - new row fields include `herbie_latest_available_local_date`,
+    `herbie_target_local_date`, `herbie_local_date_gap_days`,
+    `herbie_payload_generated_at_utc`, and `herbie_payload_source_path`;
+  - summary now includes `by_herbie_local_date_gap_days`,
+    `herbie_payload_generated_at_utc`, and `herbie_payload_source_path`;
+  - still read-only/diagnostic-only: no probability logic changes, no strict
+    gate changes, no paper permission changes, no Telegram, no risk/live, no
+    orders.
+- Server run after deploying the date-gap diagnostics showed:
+  - Herbie probability payload generated at `2026-06-18T02:05:28+00:00`;
+  - source path is
+    `/opt/polymeteo_executor/reports/analysis/polymeteo_2_0_herbie_tmax_shadow_latest.json`;
+  - all 47 rows still use `fallback_forecast_bucket_normal`;
+  - date gaps are `{'1': 43, '2': 4}`;
+  - current strict rows (`CYYZ`, `KLGA`, `SAEZ`, `SBGR`) all target
+    `2026-06-20`, while latest available Herbie surface is `2026-06-19`, gap
+    `1` day;
+  - strict probability/strategy worklists remain blocked and safety stayed
+    closed.
+  - next safe repair should inspect/update the Herbie Tmax shadow generator
+    (`polymeteo_2_0_herbie_tmax_shadow_latest.json`) so it produces current
+    local-date surfaces before the probability board is trusted for paper.
 
 For docs-only changes:
 
