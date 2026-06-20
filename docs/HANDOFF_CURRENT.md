@@ -2036,6 +2036,35 @@ bash scripts/money_weather_brain_smoke.sh
     `supported_closed_rows=0`, `supported_pending_rows=0`,
     `trial_supported_rows=3`, `newly_closed_rows=0`, and
     `paper_pnl_usd=0`; VPS health was `ok`.
+- Fresh VPS/code-and-report follow-up on 2026-06-20T16:49Z inspected the
+  existing primary-vs-runner separation path before changing any model logic:
+  - `bucket_probability_core_board.surface_diagnostics` is where
+    `surface_neighbor_blur` is produced: the surface is considered neighbor
+    blurred when the top bucket and runner-up gap is `<= 0.08`;
+  - `weather_brain_decision_board.bucket_risk` carries that into
+    `runner_gap:*` and `neighbor_bucket_close` risk notes;
+  - `weather_brain_gap_repair_board` already maps
+    `surface_neighbor_blur` to
+    `tighten_primary_vs_runner_weather_separation`;
+  - `weather_brain_p2_money_repair_worklist` already carries the closure rule:
+    close runner gap only when `runner_gap >= 0.10`, and close surface gap only
+    when `surface_width <= 3/concentrated`; otherwise keep the row
+    review-only;
+  - fresh server rebuild of the repair boards stayed safe:
+    `weather_brain_gap_repair_board rows=47`, all `P2`;
+    `weather_brain_p2_money_repair_worklist rows=4`;
+  - current P2 worklist top rows are not the historical `KBKF/KMIA` mistakes:
+    current repair-ready rows are `KSFO` and `KLAX`; timing-wait rows are
+    `ZUUU` and `CYYZ`;
+  - current `KBKF` and `KMIA` still appear in the gap board as
+    `brain_uncertain`/`surface_neighbor_blur`, but they are pending/source
+    advisory rows with `wait_for_truth_before_scoring`, not accepted
+    money-lane paper candidates and not immediate live/paper permission;
+  - operator meaning: the `KBKF/KMIA` historical errors are valid lessons for
+    the separator rule, but the next model change must be tested offline
+    against the truth audit / core-quality board first. Do not tune live gates,
+    paper permissions, risk, Telegram, or entry filters based on those
+    historical rows alone.
 
 For docs-only changes:
 
