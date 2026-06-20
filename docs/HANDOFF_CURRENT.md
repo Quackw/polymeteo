@@ -1617,6 +1617,40 @@ bash scripts/money_weather_brain_smoke.sh
     use the fresh surface to reselect strategy buckets from observed trace for
     the six affected rows and block/reprice the two rows that still disagree
     with the weather-brain band.
+- Fresh follow-up on 2026-06-20T14:35Z cleaned up the post-Herbie diagnostic
+  noise without weakening any gates:
+  - after active-city Herbie refresh, `bucket_probability_core_board` was
+    updated so rows outside the active Herbie subset are labeled
+    `not_requested_in_active_subset` /
+    `surface_not_requested_in_active_subset` with repair lane
+    `active_subset_not_a_repair`, instead of looking like broken missing
+    surfaces;
+  - server rebuild showed
+    `by_probability_method={'herbie_probability_surface': 7,
+    'fallback_forecast_bucket_normal': 40}`,
+    `by_herbie_surface_status={'matched_current_local_date': 7,
+    'not_requested_in_active_subset': 40}`, and
+    `herbie_available_icaos=['CYYZ','KAUS','KBKF','KDAL','MMMX','SAEZ','SBGR']`;
+  - `KBKF` was added to the active Herbie refresh after it appeared in the
+    current strict window, so its fallback surface blocker was removed;
+  - strict probability surface worklist is now down to
+    `by_surface_repair_lane={'probability_surface_watch': 1}` rather than a
+    stale/missing Herbie repair;
+  - strict strategy worklist is now
+    `by_strategy_signal_lane={'reselect_strategy_bucket_from_observed_trace': 6,
+    'keep_runner_context_review_only': 1}`;
+  - paper watcher remained closed with `paper_rows=160`,
+    `trial_supported_rows=4`, `supported_closed_rows=4`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`, `paper_wins=0`,
+    `paper_losses=0`, `paper_pnl_usd=0`, and
+    `strict_paper_signal_candidates=0`;
+  - VPS health remained `ok`, including `herbie_shadow_runtime=ok`;
+  - no live flags, risk settings, orders, Telegram sends, strict gates, or
+    paper permissions were enabled or weakened.
+  - next safe repair is to inspect the six
+    `reselect_strategy_bucket_from_observed_trace` rows and make the strategy
+    diagnostics point to the right observed-trace reanchor decision without
+    changing paper/live permissions.
 
 For docs-only changes:
 

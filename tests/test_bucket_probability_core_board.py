@@ -167,6 +167,62 @@ def test_bucket_probability_core_ignores_stale_dated_herbie_surface(tmp_path: Pa
     assert payload["summary"]["by_herbie_local_date_gap_days"] == {"37": 1}
 
 
+def test_bucket_probability_core_labels_active_subset_missing_as_non_repair(tmp_path: Path) -> None:
+    temp = tmp_path / "temp.json"
+    heat = tmp_path / "heat.json"
+    weather = tmp_path / "weather.json"
+    confidence = tmp_path / "confidence.json"
+    herbie = tmp_path / "herbie.json"
+    write_json(
+        temp,
+        {
+            "rows": [
+                temp_row("CYYZ", local_date="2026-06-20"),
+                temp_row("KLGA", city="New York", local_date="2026-06-20"),
+            ]
+        },
+    )
+    write_json(heat, {"rows": [heat_row("CYYZ"), heat_row("KLGA")]})
+    write_json(weather, {"rows": [weather_row("CYYZ"), weather_row("KLGA")]})
+    write_json(confidence, {"rows": [confidence_row("CYYZ"), confidence_row("KLGA")]})
+    write_json(
+        herbie,
+        {
+            "generated_at_utc": "2026-06-20T14:18:16+00:00",
+            "source_path": "reports/analysis/polymeteo_2_0_herbie_tmax_shadow_latest.json",
+            "surfaces": [
+                {
+                    "icao": "CYYZ",
+                    "local_date": "2026-06-20",
+                    "probabilities": {"20": 0.6, "21": 0.4},
+                    "best_bucket_c": 20,
+                    "best_probability": 0.6,
+                }
+            ],
+        },
+    )
+
+    payload = bpcb.build_payload(
+        temperature_core_json=temp,
+        heating_path_json=heat,
+        weather_impact_json=weather,
+        core_confidence_json=confidence,
+        herbie_prob_json=herbie,
+    )
+
+    by_icao = {row["icao"]: row for row in payload["rows"]}
+    assert by_icao["CYYZ"]["herbie_surface_status"] == "matched_current_local_date"
+    assert by_icao["KLGA"]["herbie_surface_status"] == "not_requested_in_active_subset"
+    assert by_icao["KLGA"]["herbie_surface_issue"] == "surface_not_requested_in_active_subset"
+    assert by_icao["KLGA"]["herbie_surface_repair_lane"] == "active_subset_not_a_repair"
+    assert payload["summary"]["herbie_payload_coverage_mode"] == "active_subset"
+    assert payload["summary"]["herbie_available_icaos"] == ["CYYZ"]
+    assert payload["summary"]["by_herbie_surface_issue"] == {
+        "current_surface_ready": 1,
+        "surface_not_requested_in_active_subset": 1,
+    }
+
+
 def test_bucket_probability_core_marks_blocked_as_context_only(tmp_path: Path) -> None:
     temp = tmp_path / "temp.json"
     heat = tmp_path / "heat.json"

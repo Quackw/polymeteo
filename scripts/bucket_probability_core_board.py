@@ -107,6 +107,8 @@ def herbie_surface_for_row(
     by_icao_date: Mapping[tuple[str, str], Mapping[str, Any]],
     undated_by_icao: Mapping[str, Mapping[str, Any]],
     available_icaos: set[str],
+    *,
+    active_subset: bool = False,
 ) -> tuple[Mapping[str, Any], str]:
     dated = by_icao_date.get((icao, local_date))
     if isinstance(dated, Mapping):
@@ -116,6 +118,8 @@ def herbie_surface_for_row(
         return undated, "matched_undated_surface"
     if icao in available_icaos:
         return {}, "stale_local_date_available"
+    if active_subset:
+        return {}, "not_requested_in_active_subset"
     return {}, "missing_surface"
 
 
@@ -126,6 +130,8 @@ def herbie_surface_issue(status: str, method: str) -> str:
         return "undated_surface_used"
     if status == "stale_local_date_available":
         return "current_local_date_surface_missing_stale_available"
+    if status == "not_requested_in_active_subset":
+        return "surface_not_requested_in_active_subset"
     if status == "missing_surface":
         return "surface_missing_for_icao"
     if method == "fallback_forecast_bucket_normal":
@@ -138,6 +144,8 @@ def herbie_surface_repair_lane(issue: str) -> str:
         return "refresh_current_local_date_herbie_surface"
     if issue == "surface_missing_for_icao":
         return "build_or_restore_herbie_surface_for_icao"
+    if issue == "surface_not_requested_in_active_subset":
+        return "active_subset_not_a_repair"
     if issue == "undated_surface_used":
         return "stamp_surface_with_local_date_before_promotion"
     if issue == "fallback_probability_surface":
@@ -443,6 +451,12 @@ def build_payload(
         herbie_available_icaos,
         herbie_latest_local_date_by_icao,
     ) = herbie_surface_indexes(herbie_payload)
+    herbie_surface_count = len(herbie_surfaces(herbie_payload))
+    herbie_coverage_mode = (
+        "active_subset"
+        if 0 < len(herbie_available_icaos) < len(temp_map)
+        else "full_or_unknown"
+    )
     out_rows: list[dict[str, Any]] = []
 
     for icao, temp in sorted(temp_map.items()):
@@ -457,6 +471,7 @@ def build_payload(
             herbie_by_icao_date,
             herbie_undated_by_icao,
             herbie_available_icaos,
+            active_subset=herbie_coverage_mode == "active_subset",
         )
         herbie_probs = c_probabilities_to_market(herbie.get("probabilities") or {}, unit)
         raw_probs = herbie_probs or fallback_probabilities(temp)
@@ -488,6 +503,8 @@ def build_payload(
                 "herbie_local_date_gap_days": local_date_gap_days(local_date, latest_available_local_date or ""),
                 "herbie_payload_generated_at_utc": herbie_payload.get("generated_at_utc"),
                 "herbie_payload_source_path": herbie_payload.get("source_path"),
+                "herbie_payload_surface_count": herbie_surface_count,
+                "herbie_payload_coverage_mode": herbie_coverage_mode,
                 "bucket_posture": posture,
                 "best_bucket": best_bucket,
                 "best_probability": None if best_probability is None else round(best_probability, 6),
@@ -546,6 +563,9 @@ def build_payload(
             "by_herbie_local_date_gap_days": dict(by_herbie_gap),
             "herbie_payload_generated_at_utc": herbie_payload.get("generated_at_utc"),
             "herbie_payload_source_path": herbie_payload.get("source_path"),
+            "herbie_payload_surface_count": herbie_surface_count,
+            "herbie_payload_coverage_mode": herbie_coverage_mode,
+            "herbie_available_icaos": sorted(herbie_available_icaos),
             "next_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "next_bucket_watch"],
             "bucket_hold_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "bucket_hold_watch"],
             "best_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "best_bucket_watch"],
