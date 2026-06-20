@@ -102,3 +102,102 @@ def test_backtest_includes_paper_overlay(tmp_path: Path) -> None:
     assert payload["summary"]["paper_overlay"]["paper_supported_rows"] == 9
     assert payload["summary"]["paper_overlay"]["paper_closed_rows"] == 2
     assert payload["summary"]["paper_overlay"]["paper_win_rate"] == 0.5
+
+
+def test_backtest_replays_low_gap_weak_context_guardrail(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            {
+                "icao": "KERR",
+                "local_date": "2026-06-05",
+                "brain_verdict": "brain_uncertain",
+                "core_confidence": "core_confidence_low",
+                "primary_bucket": 63,
+                "truth_bucket": 70,
+                "audit_verdict": "wrong_bucket",
+                "bucket_error": -7,
+                "runner_up_buckets": [{"bucket": 64, "probability": 0.21}],
+                "why_this_bucket": (
+                    "primary=63; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                    "weather=weather_context_watch; core=core_confidence_low"
+                ),
+            },
+            {
+                "icao": "KHIT",
+                "local_date": "2026-06-05",
+                "brain_verdict": "brain_uncertain",
+                "core_confidence": "core_confidence_low",
+                "primary_bucket": 72,
+                "truth_bucket": 72,
+                "audit_verdict": "exact_hit",
+                "bucket_error": 0,
+                "runner_up_buckets": [{"bucket": 73, "probability": 0.20}],
+                "why_this_bucket": "primary=72; prob=25.0%; role=neighbor_noise; support=surface_shape",
+            },
+            {
+                "icao": "KWEA",
+                "local_date": "2026-06-05",
+                "brain_verdict": "brain_uncertain",
+                "core_confidence": "core_confidence_low",
+                "primary_bucket": 74,
+                "truth_bucket": 74,
+                "audit_verdict": "exact_hit",
+                "bucket_error": 0,
+                "runner_up_buckets": [{"bucket": 75, "probability": 0.20}],
+                "why_this_bucket": "primary=74; prob=25.0%; weather=weather_context_watch; core=core_confidence_low",
+            },
+        ],
+    )
+
+    guardrail = payload["summary"]["guardrail_replay"][0]
+    assert guardrail["experiment"] == "low_gap_neighbor_shape_and_weak_context"
+    assert guardrail["blocked_rows"] == 1
+    assert guardrail["blocked_misses"] == 1
+    assert guardrail["blocked_usable_hits"] == 0
+    assert guardrail["protected_miss_share"] == 1.0
+    assert guardrail["hit_cost_share"] == 0.0
+    assert guardrail["kept_usable_rate"] == 1.0
+    assert guardrail["kept_miss_rate"] == 0.0
+
+
+def test_backtest_replays_guardrail_on_latest_city_date_rows(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        [
+            {
+                "icao": "KERR",
+                "local_date": "2026-06-05",
+                "detected_at_utc": "2026-06-05T10:00:00+00:00",
+                "brain_verdict": "brain_uncertain",
+                "primary_bucket": 63,
+                "truth_bucket": 70,
+                "audit_verdict": "wrong_bucket",
+                "bucket_error": -7,
+                "runner_up_buckets": [{"bucket": 64, "probability": 0.21}],
+                "why_this_bucket": (
+                    "primary=63; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                    "weather=weather_context_watch; core=core_confidence_low"
+                ),
+            },
+            {
+                "icao": "KERR",
+                "local_date": "2026-06-05",
+                "detected_at_utc": "2026-06-05T11:00:00+00:00",
+                "brain_verdict": "brain_uncertain",
+                "primary_bucket": 70,
+                "truth_bucket": 70,
+                "audit_verdict": "exact_hit",
+                "bucket_error": 0,
+                "runner_up_buckets": [{"bucket": 69, "probability": 0.10}],
+                "why_this_bucket": "primary=70; prob=45.0%; surface=surface_concentrated",
+            },
+        ],
+    )
+
+    assert payload["summary"]["scored_rows"] == 2
+    assert payload["summary"]["latest_city_date_scored_rows"] == 1
+    latest_guardrail = payload["summary"]["latest_city_date_guardrail_replay"][0]
+    assert latest_guardrail["blocked_rows"] == 0
+    assert latest_guardrail["kept_rows"] == 1
+    assert latest_guardrail["kept_usable_rate"] == 1.0

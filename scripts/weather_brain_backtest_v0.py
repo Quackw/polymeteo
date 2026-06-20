@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -36,6 +37,8 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_backtest_v0.csv"
 SCORED_VERDICTS = {"exact_hit", "runner_up_hit", "neighbor_miss", "wrong_bucket"}
 USABLE_HITS = {"exact_hit", "runner_up_hit"}
 MISS_VERDICTS = {"neighbor_miss", "wrong_bucket"}
+PROB_RE = re.compile(r"prob=([0-9.]+)%")
+REASON_KEYS = ("surface", "weather", "core", "path", "role", "support", "city_bucket", "city_bias", "risk")
 
 
 def now_utc() -> str:
@@ -86,6 +89,66 @@ def runner_buckets(row: Mapping[str, Any]) -> list[int]:
     return out
 
 
+def primary_probability(row: Mapping[str, Any]) -> float | None:
+    match = PROB_RE.search(str(row.get("why_this_bucket") or ""))
+    if not match:
+        return None
+    return float(match.group(1)) / 100.0
+
+
+def runner_probability(row: Mapping[str, Any]) -> float | None:
+    runners = row.get("runner_up_buckets")
+    if not isinstance(runners, list) or not runners or not isinstance(runners[0], Mapping):
+        return None
+    return safe_float(runners[0].get("probability"))
+
+
+def runner_gap(row: Mapping[str, Any]) -> float | None:
+    primary = primary_probability(row)
+    runner = runner_probability(row)
+    if primary is None or runner is None:
+        return None
+    return round(primary - runner, 6)
+
+
+def split_reason_values(value: Any) -> list[str]:
+    text = str(value or "").strip()
+    if not text:
+        return []
+    return [item.strip() for item in text.replace("|", ",").split(",") if item.strip()]
+
+
+def reason_tokens(row: Mapping[str, Any]) -> list[str]:
+    tokens: list[str] = []
+    for chunk in str(row.get("why_this_bucket") or "").split(";"):
+        if "=" not in chunk:
+            continue
+        key, value = chunk.split("=", 1)
+        key = key.strip()
+        if key not in REASON_KEYS:
+            continue
+        tokens.extend(f"{key}:{item}" for item in split_reason_values(value))
+    if row.get("brain_verdict"):
+        tokens.append(f"brain:{row.get('brain_verdict')}")
+    if row.get("bucket_risk"):
+        tokens.append(f"bucket_risk:{row.get('bucket_risk')}")
+    return tokens
+
+
+def low_gap_weak_context_guard(row: Mapping[str, Any], *, max_gap: float = 0.10) -> bool:
+    gap = safe_float(row.get("runner_gap"))
+    if gap is None or gap >= max_gap:
+        return False
+    tokens = set(reason_tokens(row))
+    neighbor_shape = {"role:neighbor_noise", "support:surface_shape"}
+    weak_context = {
+        "weather:weather_context_watch",
+        "core:core_confidence_low",
+        "brain:brain_weather_watch",
+    }
+    return bool(tokens.intersection(neighbor_shape)) and bool(tokens.intersection(weak_context))
+
+
 def score_row(row: Mapping[str, Any]) -> dict[str, Any]:
     truth = safe_int(row.get("truth_bucket"))
     primary = safe_int(row.get("primary_bucket"))
@@ -112,6 +175,7 @@ def score_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "bucket_risk": row.get("bucket_risk"),
         "primary_bucket": primary,
         "runner_buckets": runner_buckets(row),
+        "runner_gap": runner_gap(row),
         "truth_bucket": truth,
         "truth_status": row.get("truth_status"),
         "truth_max_c": row.get("truth_max_c"),
@@ -169,6 +233,75 @@ def paper_overlay(payload: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def guardrail_replay(scored: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    experiments = [
+        {
+            "experiment": "low_gap_neighbor_shape_and_weak_context",
+            "blocked_rows": [row for row in scored if low_gap_weak_context_guard(row)],
+        }
+    ]
+    total_hits = sum(1 for row in scored if row.get("usable_hit"))
+    total_misses = sum(1 for row in scored if row.get("missed"))
+    out: list[dict[str, Any]] = []
+    for experiment in experiments:
+        blocked = experiment["blocked_rows"]
+        blocked_ids = {id(row) for row in blocked}
+        kept = [row for row in scored if id(row) not in blocked_ids]
+        blocked_hits = sum(1 for row in blocked if row.get("usable_hit"))
+        blocked_misses = sum(1 for row in blocked if row.get("missed"))
+        kept_hits = sum(1 for row in kept if row.get("usable_hit"))
+        kept_misses = sum(1 for row in kept if row.get("missed"))
+        out.append(
+            {
+                "experiment": experiment["experiment"],
+                "read_only": True,
+                "model_logic_changed": False,
+                "paper_permissions_changed": False,
+                "telegram_sent": 0,
+                "orders_sent": 0,
+                "blocked_rows": len(blocked),
+                "blocked_usable_hits": blocked_hits,
+                "blocked_misses": blocked_misses,
+                "protected_miss_share": rate(blocked_misses, total_misses),
+                "hit_cost_share": rate(blocked_hits, total_hits),
+                "kept_rows": len(kept),
+                "kept_usable_hits": kept_hits,
+                "kept_misses": kept_misses,
+                "kept_usable_rate": rate(kept_hits, len(kept)),
+                "kept_miss_rate": rate(kept_misses, len(kept)),
+                "sample_blocked_misses": [
+                    {
+                        "icao": row.get("icao"),
+                        "local_date": row.get("local_date"),
+                        "primary_bucket": row.get("primary_bucket"),
+                        "truth_bucket": row.get("truth_bucket"),
+                        "bucket_error": row.get("bucket_error"),
+                        "runner_gap": row.get("runner_gap"),
+                        "audit_verdict": row.get("audit_verdict"),
+                    }
+                    for row in blocked
+                    if row.get("missed")
+                ][:8],
+            }
+        )
+    return out
+
+
+def latest_city_date_rows(scored: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    latest: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for row in scored:
+        icao = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        if not icao or not local_date:
+            continue
+        key = (icao, local_date)
+        current_ts = str(row.get("detected_at_utc") or row.get("snapshot_hour_utc") or "")
+        old_ts = str(latest.get(key, {}).get("detected_at_utc") or latest.get(key, {}).get("snapshot_hour_utc") or "")
+        if key not in latest or current_ts >= old_ts:
+            latest[key] = row
+    return list(latest.values())
+
+
 def build_payload(
     *,
     truth_audit_json: Path = TRUTH_AUDIT_JSON,
@@ -185,6 +318,9 @@ def build_payload(
     wrong = sum(1 for row in scored if row.get("audit_verdict") == "wrong_bucket")
     errors = [safe_float(row.get("abs_bucket_error")) for row in scored if safe_float(row.get("abs_bucket_error")) is not None]
     miss_rows = [row for row in scored if row.get("missed")]
+    guardrails = guardrail_replay(scored)
+    latest_scored = latest_city_date_rows(scored)
+    latest_guardrails = guardrail_replay(latest_scored)
 
     return {
         "schema_version": 1,
@@ -210,6 +346,9 @@ def build_payload(
             "mean_abs_bucket_error": round(sum(errors) / len(errors), 4) if errors else None,
             "quality_status": "waiting_for_settled_truth" if not scored else ("repair_needed" if wrong else "usable_sample"),
             "paper_overlay": paper_overlay(read_json(paper_sim_json)),
+            "guardrail_replay": guardrails,
+            "latest_city_date_scored_rows": len(latest_scored),
+            "latest_city_date_guardrail_replay": latest_guardrails,
             "top_miss_icaos": [str(row.get("icao")) for row in miss_rows[:12]],
         },
         "by_brain_verdict": group_metrics(scored, "brain_verdict"),
@@ -253,11 +392,57 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Mean abs bucket error: **{summary.get('mean_abs_bucket_error')}**",
         f"- Quality status: `{summary.get('quality_status')}`",
         "",
-        "## By Brain Verdict",
+        "## Guardrail Replay",
         "",
-        "| Brain verdict | Rows | Exact | Usable | Miss | MAE |",
+        "| Experiment | Blocked | Protected misses | Hit cost | Kept usable | Kept miss |",
         "|---|---:|---:|---:|---:|---:|",
     ]
+    for row in summary.get("guardrail_replay") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {experiment} | {blocked} | {protected} | {hit_cost} | {usable} | {miss} |".format(
+                experiment=row.get("experiment"),
+                blocked=row.get("blocked_rows"),
+                protected=row.get("protected_miss_share"),
+                hit_cost=row.get("hit_cost_share"),
+                usable=row.get("kept_usable_rate"),
+                miss=row.get("kept_miss_rate"),
+            )
+        )
+    lines.extend(
+        [
+            "",
+            "## Latest City/Date Guardrail Replay",
+            "",
+            f"Latest city/date scored rows: **{summary.get('latest_city_date_scored_rows')}**",
+            "",
+            "| Experiment | Blocked | Protected misses | Hit cost | Kept usable | Kept miss |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for row in summary.get("latest_city_date_guardrail_replay") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {experiment} | {blocked} | {protected} | {hit_cost} | {usable} | {miss} |".format(
+                experiment=row.get("experiment"),
+                blocked=row.get("blocked_rows"),
+                protected=row.get("protected_miss_share"),
+                hit_cost=row.get("hit_cost_share"),
+                usable=row.get("kept_usable_rate"),
+                miss=row.get("kept_miss_rate"),
+            )
+        )
+    lines.extend(
+        [
+            "",
+            "## By Brain Verdict",
+            "",
+            "| Brain verdict | Rows | Exact | Usable | Miss | MAE |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+    )
     for row in payload.get("by_brain_verdict") or []:
         if not isinstance(row, Mapping):
             continue

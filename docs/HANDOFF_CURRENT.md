@@ -2153,6 +2153,29 @@ bash scripts/money_weather_brain_smoke.sh
     stayed `0`; go/no-go stayed `stage=collecting_supported_rows` /
     `verdict=wait_supported_rows`; paper watcher stayed `supported_pending=0`,
     `newly_closed=0`, `paper_wins=0`, `paper_losses=0`, and `paper_pnl_usd=0`.
+- Fresh VPS/model-only replay follow-up on 2026-06-20T19:42Z expanded
+  `weather_brain_backtest_v0.py` with a read-only guardrail replay for the
+  same combined separator:
+  - this is model-quality replay only. It does not change model logic, market
+    inputs, strategy inputs, paper permissions, Telegram, live flags, risk, or
+    orders;
+  - all-snapshot replay result: `scored_rows=8650`, `usable_rate=0.5289`,
+    `miss_rate=0.4711`, `blocked_rows=1199`, `blocked_usable_hits=621`,
+    `blocked_misses=578`, `protected_miss_share=0.1418`,
+    `hit_cost_share=0.1357`, `kept_usable_rate=0.5307`, and
+    `kept_miss_rate=0.4693`;
+  - latest city/date replay result: `latest_city_date_scored_rows=748`,
+    `blocked_rows=24`, `blocked_usable_hits=10`, `blocked_misses=14`,
+    `protected_miss_share=0.087`, `hit_cost_share=0.017`,
+    `kept_usable_rate=0.797`, and `kept_miss_rate=0.203`;
+  - operator meaning: the separator is useful as a review-only guardrail, but
+    broad all-snapshot replay shows it is not strong enough to promote into
+    paper/TG/live logic by itself. It needs a narrower city/regime or timing
+    replay before any permission or model change.
+  - after the replay update, VPS health was `ok`; strict paper candidates
+    stayed `0`; go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`; paper watcher stayed `pending=0`,
+    `newly_closed=0`, `wins=0`, `losses=0`, and `pnl=0`.
 
 For docs-only changes:
 
