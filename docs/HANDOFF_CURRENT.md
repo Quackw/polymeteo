@@ -1567,6 +1567,56 @@ bash scripts/money_weather_brain_smoke.sh
   - next safe repair should inspect/update the Herbie Tmax shadow generator
     (`polymeteo_2_0_herbie_tmax_shadow_latest.json`) so it produces current
     local-date surfaces before the probability board is trusted for paper.
+- Fresh VPS/runtime repair on 2026-06-20T14:24Z confirmed the stale Herbie
+  root cause and applied a narrow runner-side fix:
+  - before changing anything, VPS state was checked: health was `ok`, paper
+    watcher had `paper_rows=161`, `trial_supported_rows=6`,
+    `supported_closed_rows=6`, `supported_pending_rows=0`,
+    `newly_closed_rows=0`, `paper_wins=0`, `paper_losses=0`,
+    `paper_pnl_usd=0`, and `strict_paper_signal_candidates=0`;
+  - runner logs showed Herbie was repeatedly `herbie_shadow_load_deferred`
+    on 2026-06-19/2026-06-20 and two 2026-06-19 attempts timed out after
+    900 seconds, so the stale surface was caused by the expensive full Herbie
+    refresh not completing on the 1-vCPU VPS;
+  - a temp Herbie probe for active strict cities proved the runtime itself is
+    healthy and can build current surfaces; the official fix now makes
+    `thermal_core_live_micro_runner.sh` pass active known Herbie cities from
+    `weather_brain_strict_window_blocker_board.json` into
+    `polymeteo_2_0_herbie_tmax_shadow.py`, with fallback to the old behavior
+    when no active list exists;
+  - `LFPG` was correctly filtered out because it is not in the current Herbie
+    pilot-city map, preventing the active-city refresh from failing the whole
+    shadow cycle;
+  - official server Herbie refresh then completed for
+    `CYYZ,KAUS,KDAL,KLGA,SAEZ,SBGR`, with Tmax generated at
+    `2026-06-20T14:15:24+00:00`, cycle `2026-06-20T06:00:00+00:00`, dates
+    `2026-06-20` and `2026-06-21`, and bucket probabilities generated at
+    `2026-06-20T14:18:16+00:00`;
+  - after rebuilding the diagnostic chain, `bucket_probability_core_board`
+    changed from all fallback/stale to
+    `by_probability_method={'herbie_probability_surface': 6,
+    'fallback_forecast_bucket_normal': 41}` and
+    `by_herbie_surface_status={'matched_current_local_date': 6,
+    'missing_surface': 41}`;
+  - strict boards stayed safe and closed:
+    `strict_paper_signal_candidates=0`,
+    probability-surface lanes are now
+    `observed_trace_blocks_strategy_probability=4`,
+    `strategy_bucket_probability_too_low=2`, and
+    `probability_surface_watch=2`;
+  - strategy/pre-signal lanes remained
+    `reselect_strategy_bucket_from_observed_trace=6` and
+    `block_or_reprice_strategy_bucket_against_weather_brain=2`;
+  - paper watcher after the repair still had `supported_pending_rows=0`,
+    `newly_closed_rows=0`, `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - VPS health after the repair was `ok`, including
+    `herbie_shadow_runtime=ok`;
+  - no live flags, risk settings, orders, Telegram sends, strict gates, or
+    paper permissions were enabled or weakened.
+  - next safe repair is no longer "stale Herbie for active rows"; it is to
+    use the fresh surface to reselect strategy buckets from observed trace for
+    the six affected rows and block/reprice the two rows that still disagree
+    with the weather-brain band.
 
 For docs-only changes:
 

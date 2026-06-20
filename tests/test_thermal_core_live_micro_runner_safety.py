@@ -56,15 +56,33 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
     assert 'runtime_artifact_rotation_refresh_interval_sec="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_REFRESH_INTERVAL_SEC:-3600}"' in text
     assert 'runtime_artifact_rotation_apply="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_APPLY:-1}"' in text
     assert 'herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"' in text
+    assert 'herbie_active_window_only="${POLYMETEO_THERMAL_CORE_HERBIE_ACTIVE_WINDOW_ONLY:-1}"' in text
     assert "run_py()" in text
     assert "step_refresh_due()" in text
     assert "run_py_if_due()" in text
     assert "run_runtime_artifact_rotation_if_due()" in text
     assert "run_herbie_py()" in text
     assert "herbie_shadow_load_ok()" in text
+    assert "herbie_shadow_active_cities()" in text
     assert 'timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@" 9>&-' in text
     assert 'sleep "$interval" 9>&-' in text
     assert "run_py scripts/thermal_core_candidate_generator.py" in text
+
+
+def test_live_micro_runner_refreshes_active_herbie_cities_first() -> None:
+    text = runner_text()
+
+    assert 'POLYMETEO_THERMAL_CORE_HERBIE_SHADOW_CITIES' in text
+    assert 'reports/analysis/weather_brain_strict_window_blocker_board.json' in text
+    assert "from scripts.polymeteo_2_0_herbie_probe import PILOT_CITIES" in text
+    assert 'allowed_timing = {"entry_window", "sniper_window_watch"}' in text
+    assert 'allowed_blockers = {"probability_surface_quality", "bucket_alignment", "strategy_not_selected"}' in text
+    assert "known_cities = set(PILOT_CITIES)" in text
+    assert "if icao and icao in known_cities and icao not in cities:" in text
+    assert 'herbie_shadow_active_cities ${herbie_shadow_cities}' in text
+    assert 'herbie_city_args=(--cities "$herbie_shadow_cities")' in text
+    assert 'run_herbie_py scripts/polymeteo_2_0_herbie_tmax_shadow.py "${herbie_city_args[@]}"' in text
+    assert "run_herbie_py scripts/polymeteo_2_0_herbie_bucket_probabilities.py" in text
 
 
 def test_live_micro_runner_builds_market_bridge_before_brain_ladder() -> None:

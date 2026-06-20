@@ -74,6 +74,7 @@ weather_brain_consensus_shadow_refresh_interval_sec="${POLYMETEO_WEATHER_BRAIN_C
 runtime_artifact_rotation_refresh_interval_sec="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_REFRESH_INTERVAL_SEC:-3600}"
 runtime_artifact_rotation_apply="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_APPLY:-1}"
 herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"
+herbie_active_window_only="${POLYMETEO_THERMAL_CORE_HERBIE_ACTIVE_WINDOW_ONLY:-1}"
 
 run_py() {
   local script_path="$1"
@@ -207,6 +208,52 @@ cpu_count = max(1, os.cpu_count() or 1)
 load_per_cpu = load1 / cpu_count
 raise SystemExit(0 if load_per_cpu <= max_load_per_cpu else 1)
 ' "$herbie_max_load_per_cpu"
+}
+
+herbie_shadow_active_cities() {
+  if [[ -n "${POLYMETEO_THERMAL_CORE_HERBIE_SHADOW_CITIES:-}" ]]; then
+    printf '%s\n' "$POLYMETEO_THERMAL_CORE_HERBIE_SHADOW_CITIES"
+    return 0
+  fi
+  if [[ "$herbie_active_window_only" != "1" ]]; then
+    return 0
+  fi
+  "$python_bin" -c '
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.polymeteo_2_0_herbie_probe import PILOT_CITIES
+
+path = Path("reports/analysis/weather_brain_strict_window_blocker_board.json")
+if not path.exists():
+    raise SystemExit(0)
+
+try:
+    rows = json.loads(path.read_text(encoding="utf-8")).get("rows") or []
+except Exception:
+    raise SystemExit(0)
+
+allowed_timing = {"entry_window", "sniper_window_watch"}
+allowed_blockers = {"probability_surface_quality", "bucket_alignment", "strategy_not_selected"}
+cities: list[str] = []
+known_cities = set(PILOT_CITIES)
+for row in rows:
+    if not isinstance(row, dict):
+        continue
+    timing = str(row.get("city_timing_status") or row.get("paper_timing_label") or "")
+    blocker = str(row.get("window_blocker_class") or "")
+    next_action = str(row.get("next_action") or "").lower()
+    if timing not in allowed_timing and blocker not in allowed_blockers and "herbie" not in next_action:
+        continue
+    icao = str(row.get("icao") or "").strip().upper()
+    if icao and icao in known_cities and icao not in cities:
+        cities.append(icao)
+
+if cities:
+    print(",".join(cities[:20]))
+'
 }
 
 append_auto_bot_loop_log() {
@@ -376,7 +423,13 @@ while true; do
       if herbie_shadow_refresh_due; then
         if herbie_shadow_load_ok; then
           if herbie_shadow_runtime_ready; then
-            run_herbie_py scripts/polymeteo_2_0_herbie_tmax_shadow.py
+            herbie_city_args=()
+            herbie_shadow_cities="$(herbie_shadow_active_cities || true)"
+            if [[ -n "$herbie_shadow_cities" ]]; then
+              echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_active_cities ${herbie_shadow_cities}"
+              herbie_city_args=(--cities "$herbie_shadow_cities")
+            fi
+            run_herbie_py scripts/polymeteo_2_0_herbie_tmax_shadow.py "${herbie_city_args[@]}"
             run_herbie_py scripts/polymeteo_2_0_herbie_bucket_probabilities.py
           else
             echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_runtime_unavailable"
