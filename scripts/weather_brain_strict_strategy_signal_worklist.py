@@ -59,6 +59,14 @@ CSV_FIELDS = [
     "strategy_vs_brain_primary_delta",
     "strategy_vs_brain_floor_delta",
     "bucket_repair_state",
+    "brain_band_issue",
+    "brain_band_repair_lane",
+    "probability_method",
+    "herbie_surface_status",
+    "best_bucket",
+    "day_max_c",
+    "source_flags",
+    "source_issues",
     "brain_verdict",
     "observed_bucket",
     "observed_vs_strategy_bucket_delta",
@@ -135,7 +143,7 @@ def as_int_list(value: Any) -> list[int]:
 def split_tokens(*values: Any) -> set[str]:
     out: set[str] = set()
     for value in values:
-        if isinstance(value, list):
+        if isinstance(value, (list, set, tuple)):
             out.update(as_text(item) for item in value if as_text(item))
             continue
         text = as_text(value)
@@ -299,6 +307,44 @@ def bucket_repair_state(
     return "observed_and_strategy_inside_weather_brain_band"
 
 
+def brain_band_issue(
+    *,
+    observed_bucket: int | None,
+    brain_floor: int | None,
+    probability_method: str,
+    herbie_status: str,
+    source_flags: set[str],
+    source_issues: set[str],
+) -> str:
+    if observed_bucket is None:
+        return "observed_bucket_missing"
+    if brain_floor is None:
+        return "weather_brain_bucket_band_missing"
+    if observed_bucket >= brain_floor:
+        return "observed_trace_not_below_brain_floor"
+    if probability_method.startswith("fallback_") and herbie_status == "stale_local_date_available":
+        return "fallback_stale_probability_band_above_observed_trace"
+    if "nowcast_conflict_advisory" in source_issues or "nowcast_conflict" in source_flags:
+        return "nowcast_conflict_band_above_observed_trace"
+    if source_flags.intersection({"consensus_sparse_support", "stale_metar", "nearby_all_stale", "nearby_partly_stale"}):
+        return "low_trust_source_band_above_observed_trace"
+    return "brain_band_above_observed_trace"
+
+
+def brain_band_repair_lane(issue: str) -> str:
+    if issue == "fallback_stale_probability_band_above_observed_trace":
+        return "refresh_current_probability_surface_then_reanchor_brain_band"
+    if issue == "nowcast_conflict_band_above_observed_trace":
+        return "replay_nowcast_against_observed_trace_before_band_promotion"
+    if issue == "low_trust_source_band_above_observed_trace":
+        return "clear_source_trust_before_band_promotion"
+    if issue in {"observed_bucket_missing", "weather_brain_bucket_band_missing"}:
+        return "restore_required_band_inputs"
+    if issue == "observed_trace_not_below_brain_floor":
+        return "keep_brain_band_under_watch"
+    return "reanchor_brain_band_to_observed_trace"
+
+
 def compact_row(
     evidence: Mapping[str, Any],
     *,
@@ -316,6 +362,8 @@ def compact_row(
     evidence_gaps = split_tokens(evidence.get("evidence_gaps"))
     strategy_blockers = split_tokens(evidence.get("strategy_blockers"), alignment_row.get("strategy_blockers"))
     preflip_blockers = split_tokens(pre_flip_row.get("blockers"))
+    source_flags = split_tokens(source_row.get("source_flags"))
+    source_issues = split_tokens(source_row.get("issues"))
     observed_delta = as_int(source_row.get("observed_vs_strategy_bucket_delta"))
     observed_trace = as_text(source_row.get("observed_trace_state"))
     weather_brain_gate = as_text(evidence.get("weather_brain_gate") or alignment_row.get("weather_brain_gate"))
@@ -328,7 +376,17 @@ def compact_row(
     observed_bucket = as_int(source_row.get("observed_bucket"))
     preflip_status = signal_status(pre_flip_row)
     surface_lane = as_text(probability_row.get("surface_repair_lane"))
+    probability_method = as_text(probability_row.get("probability_method"))
+    herbie_status = as_text(probability_row.get("herbie_surface_status"))
     replay_readiness = as_text(source_row.get("nowcast_replay_readiness"))
+    band_issue = brain_band_issue(
+        observed_bucket=observed_bucket,
+        brain_floor=brain_floor,
+        probability_method=probability_method,
+        herbie_status=herbie_status,
+        source_flags=source_flags,
+        source_issues=source_issues,
+    )
     lane = strategy_signal_lane(
         evidence_gaps=evidence_gaps,
         weather_brain_gate=weather_brain_gate,
@@ -378,6 +436,14 @@ def compact_row(
             brain_floor=brain_floor,
             brain_ceiling=brain_ceiling,
         ),
+        "brain_band_issue": band_issue,
+        "brain_band_repair_lane": brain_band_repair_lane(band_issue),
+        "probability_method": probability_method,
+        "herbie_surface_status": herbie_status,
+        "best_bucket": probability_row.get("best_bucket"),
+        "day_max_c": source_row.get("day_max_c"),
+        "source_flags": compact_tokens(source_flags),
+        "source_issues": compact_tokens(source_issues),
         "brain_verdict": brain_verdict,
         "observed_bucket": observed_bucket,
         "observed_vs_strategy_bucket_delta": observed_delta,
@@ -437,6 +503,8 @@ def build_payload() -> dict[str, Any]:
     by_priority = Counter(as_text(row.get("priority")) for row in work_rows)
     by_gate = Counter(as_text(row.get("weather_brain_gate")) for row in work_rows)
     by_bucket_repair = Counter(as_text(row.get("bucket_repair_state")) for row in work_rows)
+    by_brain_band_issue = Counter(as_text(row.get("brain_band_issue")) for row in work_rows)
+    by_brain_band_repair = Counter(as_text(row.get("brain_band_repair_lane")) for row in work_rows)
     return {
         "generated_at_utc": now_utc(),
         "mode": "weather_brain_strict_strategy_signal_worklist",
@@ -462,6 +530,8 @@ def build_payload() -> dict[str, Any]:
             "by_strategy_signal_lane": dict(by_lane.most_common()),
             "by_weather_brain_gate": dict(by_gate.most_common()),
             "by_bucket_repair_state": dict(by_bucket_repair.most_common()),
+            "by_brain_band_issue": dict(by_brain_band_issue.most_common()),
+            "by_brain_band_repair_lane": dict(by_brain_band_repair.most_common()),
             "next_action": "repair strategy bucket selection and current pre-signal evidence before strict paper promotion",
         },
         "rows": work_rows,
@@ -482,22 +552,25 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Lanes: `{s.get('by_strategy_signal_lane')}`",
         f"- Weather-brain gates: `{s.get('by_weather_brain_gate')}`",
         f"- Bucket repair states: `{s.get('by_bucket_repair_state')}`",
+        f"- Brain band issues: `{s.get('by_brain_band_issue')}`",
+        f"- Brain band repair lanes: `{s.get('by_brain_band_repair_lane')}`",
         f"- Next action: {s.get('next_action')}",
         "",
-        "| Rank | Priority | ICAO | Strategy | Lane | Bucket state | Gate | Observed delta | Pre-signal | Next action |",
-        "|---:|---|---|---|---|---|---|---:|---|---|",
+        "| Rank | Priority | ICAO | Strategy | Lane | Bucket state | Brain-band issue | Gate | Observed delta | Pre-signal | Next action |",
+        "|---:|---|---|---|---|---|---|---|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| {rank} | {priority} | `{icao}` | {strategy} | {lane} | {bucket_state} | {gate} | {delta} | {signal} | {action} |".format(
+            "| {rank} | {priority} | `{icao}` | {strategy} | {lane} | {bucket_state} | {band_issue} | {gate} | {delta} | {signal} | {action} |".format(
                 rank=row.get("rank"),
                 priority=row.get("priority"),
                 icao=row.get("icao"),
                 strategy=row.get("strategy"),
                 lane=row.get("strategy_signal_lane"),
                 bucket_state=row.get("bucket_repair_state"),
+                band_issue=row.get("brain_band_issue"),
                 gate=row.get("weather_brain_gate"),
                 delta=row.get("observed_vs_strategy_bucket_delta"),
                 signal=row.get("preflip_signal_status"),

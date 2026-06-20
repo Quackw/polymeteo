@@ -1498,6 +1498,27 @@ bash scripts/money_weather_brain_smoke.sh
     below the weather-brain lower band. The next repair should inspect why the
     weather-brain bucket band is above the fresh observed trace before any
     paper promotion. Do not loosen filters to force a paper trade.
+- Extended the same strict strategy/pre-signal worklist to explain why the
+  weather-brain band is above the fresh observed trace:
+  - new fields include `brain_band_issue`, `brain_band_repair_lane`,
+    `probability_method`, `herbie_surface_status`, `best_bucket`,
+    `day_max_c`, `source_flags`, and `source_issues`;
+  - this stays diagnostic-only and does not change strategy selection,
+    probability logic, strict gates, paper permissions, Telegram, risk, live,
+    or trading logic.
+- Server run after the extension showed a single root cause across all 8
+  current strict entry rows:
+  - `by_brain_band_issue={'fallback_stale_probability_band_above_observed_trace': 8}`;
+  - `by_brain_band_repair_lane={'refresh_current_probability_surface_then_reanchor_brain_band': 8}`;
+  - lanes remain `reselect_strategy_bucket_from_observed_trace=6` and
+    `block_or_reprice_strategy_bucket_against_weather_brain=2`;
+  - safety stayed closed: `orders_sent=0`, `telegram_sent=0`,
+    `live_flags_changed=false`, `risk_limits_changed=false`,
+    `trading_logic_changed=false`, and `gate_changes=false`.
+  - next safe repair is to refresh/restore current-date probability surface
+    evidence first, then re-anchor the weather-brain band to the observed
+    trace. Do not loosen strict filters or force paper candidates from the
+    fallback stale surface.
 
 For docs-only changes:
 

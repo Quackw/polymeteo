@@ -58,6 +58,9 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
                     "observed_bucket": 31,
                     "observed_vs_strategy_bucket_delta": -6,
                     "nowcast_replay_readiness": "nowcast_replay_blocks_strategy_bucket",
+                    "source_flags": "consensus_sparse_support|stale_metar",
+                    "issues": "nowcast_conflict_advisory|preview_blocked",
+                    "day_max_c": 31.0,
                 }
             ]
         },
@@ -72,6 +75,9 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
                     "strategy": "printed_bucket_market_lag_v2",
                     "probability_surface_state": "fallback_stale_herbie_surface",
                     "surface_repair_lane": "observed_trace_blocks_strategy_probability",
+                    "probability_method": "fallback_forecast_bucket_normal",
+                    "herbie_surface_status": "stale_local_date_available",
+                    "best_bucket": 34,
                 }
             ]
         },
@@ -150,6 +156,14 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
     assert row["observed_vs_brain_floor_delta"] == -2
     assert row["strategy_vs_brain_primary_delta"] == 2
     assert row["bucket_repair_state"] == "observed_below_and_strategy_above_weather_brain_band"
+    assert row["brain_band_issue"] == "fallback_stale_probability_band_above_observed_trace"
+    assert row["brain_band_repair_lane"] == "refresh_current_probability_surface_then_reanchor_brain_band"
+    assert row["probability_method"] == "fallback_forecast_bucket_normal"
+    assert row["herbie_surface_status"] == "stale_local_date_available"
+    assert row["best_bucket"] == 34
+    assert row["day_max_c"] == 31.0
+    assert row["source_flags"] == "consensus_sparse_support|stale_metar"
+    assert row["source_issues"] == "nowcast_conflict_advisory|preview_blocked"
     assert row["preflip_signal_status"] == "active"
     assert row["strategy_signal_lane"] == "reselect_strategy_bucket_from_observed_trace"
     assert row["next_safe_action"] == (
@@ -204,6 +218,8 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
                     "observed_vs_strategy_bucket_delta": -5,
                     "observed_trace_state": "observed_bucket_below_strategy_bucket",
                     "nowcast_replay_readiness": "no_nowcast_replay_needed",
+                    "source_flags": "consensus_sparse_support|stale_metar",
+                    "issues": "medium_source_grade_C|preview_blocked",
                 }
             ]
         },
@@ -218,6 +234,9 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
                     "strategy": "pre_peak_stall_upper_NO",
                     "probability_surface_state": "fallback_stale_herbie_surface",
                     "surface_repair_lane": "refresh_current_herbie_probability_surface",
+                    "probability_method": "fallback_forecast_bucket_normal",
+                    "herbie_surface_status": "stale_local_date_available",
+                    "best_bucket": 23,
                 }
             ]
         },
@@ -278,3 +297,5 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
     assert row["observed_vs_brain_floor_delta"] == -2
     assert row["strategy_vs_brain_primary_delta"] == 1
     assert row["bucket_repair_state"] == "observed_below_weather_brain_floor"
+    assert row["brain_band_issue"] == "fallback_stale_probability_band_above_observed_trace"
+    assert row["brain_band_repair_lane"] == "refresh_current_probability_surface_then_reanchor_brain_band"
