@@ -137,6 +137,15 @@ def test_core_quality_drills_into_uncertain_repair_reasons(tmp_path: Path) -> No
     assert khou["top_reasons"]["surface"]["surface_neighbor_blur"] == 3
     assert khou["next_action"] == "keep_uncertain_blocked_until_weather_separator"
     assert khou["trading_logic_changed"] is False
+    frontier = payload["summary"]["uncertain_separator_frontier"]
+    weather_separator = next(
+        row for row in frontier if row["next_action"] == "keep_uncertain_blocked_until_weather_separator"
+    )
+    assert weather_separator["city_count"] == 1
+    assert weather_separator["rows"] == 3
+    assert weather_separator["max_abs_error"] == 9
+    assert weather_separator["cities"][0]["icao"] == "KHOU"
+    assert weather_separator["trading_logic_changed"] is False
 
 
 def test_core_quality_board_is_read_only_and_trade_safe(tmp_path: Path) -> None:

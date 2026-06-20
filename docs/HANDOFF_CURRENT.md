@@ -1977,6 +1977,35 @@ bash scripts/money_weather_brain_smoke.sh
     promotion until the separator is better. The next model-quality work should
     inspect primary-vs-runner separation and weather separators for
     `KBKF`/`KMIA`/`KHOU`, not weaken filters to force paper entries.
+- Fresh VPS/core-quality follow-up on 2026-06-20T16:07Z added a read-only
+  `brain_uncertain` separator frontier to
+  `weather_brain_core_quality_board`:
+  - this is report-only. It does not change model logic, market inputs,
+    strategy inputs, paper permissions, Telegram, live, risk, or orders;
+  - the VPS script was copied with a backup:
+    `scripts/weather_brain_core_quality_board.py.bak_20260620_uncertain_separator_frontier`;
+  - after rebuild, the board reported `resolved=765`, `pending=36`,
+    `overall_quality=core_watch`, `exact_rate=0.983`,
+    `within_2_rate=0.9922`, `mae=0.0824`, and `wrong_bucket_rate=0.0092`;
+  - safety flags stayed closed:
+    `read_only=True`, `core_forecast_logic_changed=False`,
+    `trading_logic_changed=False`, `telegram_sent=0`, `orders_sent=0`,
+    `live_flags_changed=False`, and `risk_limits_changed=False`;
+  - separator frontier now makes the next model-quality work explicit:
+    - `require_primary_runner_separation`: `city_count=4`, `rows=23`,
+      `weighted_mae=1.1739`, `max_abs_error=11`, top cities
+      `KBKF`, `KMIA`, `KAUS`, `KLAX`;
+    - `keep_uncertain_blocked_until_weather_separator`: `city_count=3`,
+      `rows=23`, `weighted_mae=1.0435`, `max_abs_error=9`, top cities
+      `KHOU`, `KSFO`, `KDAL`;
+  - paper chain after the rebuild stayed safe:
+    `strict_paper_signal_candidates=0`,
+    `counter_reconciliation_status=no_money_lane_supported_rows_yet`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `trial_supported_rows=4`, `newly_closed_rows=0`, and
+    `paper_pnl_usd=0`;
+  - an immediate VPS health check briefly warned on load only; a follow-up
+    check returned `status=ok` with all checks `ok`.
 
 For docs-only changes:
 

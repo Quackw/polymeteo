@@ -352,6 +352,63 @@ def uncertain_repair_profiles(scored: Sequence[Mapping[str, Any]]) -> list[dict[
     return profiles
 
 
+def uncertain_separator_frontier(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for profile in profiles:
+        action = str(profile.get("next_action") or "keep_observe_only_until_more_truth")
+        grouped[action].append(profile)
+    frontier: list[dict[str, Any]] = []
+    for action, items in grouped.items():
+        rows_count = sum(int(item.get("rows") or 0) for item in items)
+        worst_error = max((safe_float(item.get("max_abs_error"), 0.0) or 0.0 for item in items), default=0.0)
+        weighted_abs_error = sum(
+            (safe_float(item.get("mae"), 0.0) or 0.0) * int(item.get("rows") or 0) for item in items
+        )
+        cities = sorted(
+            [
+                {
+                    "icao": item.get("icao"),
+                    "city": item.get("city"),
+                    "rows": item.get("rows"),
+                    "exact_rate": item.get("exact_rate"),
+                    "within_2_rate": item.get("within_2_rate"),
+                    "mae": item.get("mae"),
+                    "bias": item.get("bias"),
+                    "max_abs_error": item.get("max_abs_error"),
+                }
+                for item in items
+            ],
+            key=lambda row: (
+                -(safe_float(row.get("max_abs_error"), 0.0) or 0.0),
+                -(safe_float(row.get("mae"), 0.0) or 0.0),
+                str(row.get("icao") or ""),
+            ),
+        )
+        frontier.append(
+            {
+                "next_action": action,
+                "city_count": len(items),
+                "rows": rows_count,
+                "weighted_mae": round(weighted_abs_error / rows_count, 4) if rows_count else None,
+                "max_abs_error": int(worst_error) if float(worst_error).is_integer() else worst_error,
+                "cities": cities[:8],
+                "read_only": True,
+                "core_forecast_logic_changed": False,
+                "trading_logic_changed": False,
+                "telegram_sent": 0,
+                "orders_sent": 0,
+            }
+        )
+    frontier.sort(
+        key=lambda row: (
+            -(safe_float(row.get("max_abs_error"), 0.0) or 0.0),
+            -(safe_float(row.get("weighted_mae"), 0.0) or 0.0),
+            str(row.get("next_action") or ""),
+        )
+    )
+    return frontier
+
+
 def build_payload(
     *,
     truth_audit_json: Path = TRUTH_AUDIT_JSON,
@@ -370,6 +427,7 @@ def build_payload(
     repair_segments = [row for row in segments if row.get("quality") == "core_repair_review"]
     watch_segments = [row for row in segments if row.get("quality") in {"core_repair_review", "core_watch"}]
     uncertain_profiles = uncertain_repair_profiles(scored)
+    separator_frontier = uncertain_separator_frontier(uncertain_profiles)
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -395,6 +453,7 @@ def build_payload(
             "watch_segment_count": len(watch_segments),
             "top_repair_segments": repair_segments[:12],
             "uncertain_repair_profiles": uncertain_profiles[:16],
+            "uncertain_separator_frontier": separator_frontier,
             "worst_rows": worst_rows(scored, 20),
             "next_action": "review uncertain_repair_profiles before changing any model or trading gate",
         },
@@ -483,6 +542,33 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
                 max_abs=row.get("max_abs_error"),
                 main_reason=main_reason,
                 action=row.get("next_action"),
+            )
+        )
+    lines.extend(
+        [
+            "",
+            "## Brain Uncertain Separator Frontier",
+            "",
+            "| Next action | Cities | Rows | Weighted MAE | Max error | Top cities |",
+            "|---|---:|---:|---:|---:|---|",
+        ]
+    )
+    for row in summary.get("uncertain_separator_frontier") or []:
+        if not isinstance(row, Mapping):
+            continue
+        top_cities = ", ".join(
+            str(item.get("icao") or "-")
+            for item in (row.get("cities") if isinstance(row.get("cities"), list) else [])[:5]
+            if isinstance(item, Mapping)
+        )
+        lines.append(
+            "| {action} | {city_count} | {rows} | {weighted_mae} | {max_abs} | {cities} |".format(
+                action=row.get("next_action"),
+                city_count=row.get("city_count"),
+                rows=row.get("rows"),
+                weighted_mae=row.get("weighted_mae"),
+                max_abs=row.get("max_abs_error"),
+                cities=top_cities or "-",
             )
         )
     lines.extend(
