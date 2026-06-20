@@ -1019,6 +1019,25 @@ bash scripts/money_weather_brain_smoke.sh
     `live_flags_changed=false`, `risk_limits_changed=false`;
   - next cleanup step should classify the 6 differing active files by purpose
     and delta before any sync, overwrite, or deletion.
+- Fresh read-only classification of those 6 differing active files showed:
+  - `project_auto_trading_bot.py` and `project_runtime.py` are migrated
+    equivalents: the VPS root files match local
+    `trading/project_auto_trading_bot.py` and `core/project_runtime.py`
+    exactly, while local root files are compatibility wrappers;
+  - `runtime_preview_gate.py` is a server-specific monolith versus local
+    `gates/project_runtime_preview_gate.py` (`1494` VPS lines vs `577` local
+    module lines), so it requires a separate migration review;
+  - `scripts/vps_health_board.py` is server-specific because it keeps output
+    rendering/live-status cycle merge locally while the local branch uses
+    helper modules;
+  - `scripts/weather_brain_paper_trade_simulator.py` has a small but meaningful
+    paper-classification delta around `post_window_repair_class` and
+    `post_timing_primary_blocker_class`;
+  - `scripts/weather_brain_strict_paper_signal_board.py` is server-specific
+    because it inlines support logic that the local branch imports from helper
+    modules;
+  - none of these 6 files should be deleted or overwritten as trash from this
+    inventory alone.
 
 For docs-only changes:
 

@@ -83,6 +83,31 @@ Parity count:
 - exact matches: `6`
 - server-specific differences: `6`
 
+## Differing Active File Classification
+
+The six differing active files are not all the same kind of problem.
+
+| Path | Classification | Cleanup handling |
+|---|---|---|
+| `project_auto_trading_bot.py` | migrated equivalent | VPS root file matches local `trading/project_auto_trading_bot.py` exactly. The local root file is a compatibility wrapper. Do not copy the local wrapper to VPS until imports/services are proven compatible with the package path. |
+| `project_runtime.py` | migrated equivalent | VPS root file matches local `core/project_runtime.py` exactly. The local root file is a compatibility wrapper. Do not copy the local wrapper to VPS until imports/services are proven compatible with the package path. |
+| `runtime_preview_gate.py` | server-specific monolith | VPS root file is larger than local `gates/project_runtime_preview_gate.py` (`1494` lines vs `577`) and has many extra blocks. Requires a separate migration review before sync. |
+| `scripts/vps_health_board.py` | server-specific health board | VPS file keeps output rendering and live-status cycle merge locally while the local branch uses helper modules. Keep VPS version until helper parity is proven on server. |
+| `scripts/weather_brain_paper_trade_simulator.py` | server-specific paper classification patch | VPS has a small but meaningful paper-classification delta around `post_window_repair_class`/`post_timing_primary_blocker_class`. Do not overwrite without checking paper reason output. |
+| `scripts/weather_brain_strict_paper_signal_board.py` | server-specific strict board monolith | VPS file inlines support logic that local branch imports from helper modules. Keep VPS version until helper availability and output parity are proven on server. |
+
+Current conclusion:
+
+- No differing active file is safe to delete or overwrite as "trash" from this
+  inventory alone.
+- The next cleanup step is a read-only delta review for the four
+  server-specific runtime files:
+  `runtime_preview_gate.py`, `scripts/vps_health_board.py`,
+  `scripts/weather_brain_paper_trade_simulator.py`, and
+  `scripts/weather_brain_strict_paper_signal_board.py`.
+- The two migrated-equivalent files can be handled later as a controlled import
+  compatibility migration, not as cleanup.
+
 ## Current Safe Handling Rule
 
 Use narrow file sync plus immediate verification for active VPS runtime changes.
