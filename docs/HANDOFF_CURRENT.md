@@ -2254,6 +2254,32 @@ bash scripts/money_weather_brain_smoke.sh
     `herbie_shadow_runtime`;
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram, live flags, risk, or orders were changed.
+- Fresh local/VPS hygiene follow-up on 2026-06-20T20:45Z confirmed the current
+  cleanup state after the tooling-readiness refresh:
+  - local git tree was clean before checks;
+  - VPS health was `ok`; strict paper candidates stayed `0`; go/no-go stayed
+    `stage=collecting_supported_rows` / `verdict=wait_supported_rows`;
+    paper watcher stayed `pending=0`, `newly_closed=0`, `wins=0`, `losses=0`,
+    `pnl=0`, and `strict_candidates=0`;
+  - script catalog stayed clean:
+    `tracked_scripts=751`, `uncataloged=0`, `stale_direct_catalog_entries=0`;
+  - docs inventory stayed clean:
+    `docs=141`, `stale_doc_review_rows=0`, `governance_missing=[]`;
+  - reports inventory showed no archive work:
+    `files=2150`, `large_file_review_rows=0`, `archive_candidates=0`,
+    `governance_missing=[]`;
+  - package cleanup review stayed empty: `review_rows=0`;
+  - root module usage and wrapper lifecycle stayed safe:
+    `missing_module_status_rows=0`, `python_import_blocked_rows=0`,
+    `retirement_candidate_rows=0`, and `broken_wrapper_target_rows=0`;
+  - root relocation remains a planned/dry-run-only surface:
+    `planned_modules=14`, `production_blocked_rows=2`; do not relocate those
+    modules as cleanup while production references remain;
+  - `repo_hygiene_status_board` stayed `overall_status=review` with
+    `blocker_surfaces=0`, `total_blockers=0`, `review_surfaces=3`, and
+    `total_review_rows=13`;
+  - operator meaning: no broad cleanup should be reopened right now. The
+    remaining surfaces are review/planning surfaces, not current blockers.
 
 For docs-only changes:
 
