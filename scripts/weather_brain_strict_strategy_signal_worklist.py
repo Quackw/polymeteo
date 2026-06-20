@@ -56,6 +56,7 @@ CSV_FIELDS = [
     "brain_verdict",
     "observed_bucket",
     "observed_vs_strategy_bucket_delta",
+    "observed_trace_state",
     "nowcast_replay_readiness",
     "probability_surface_state",
     "surface_repair_lane",
@@ -162,12 +163,15 @@ def strategy_signal_lane(
     brain_verdict: str,
     strategy_decision: str,
     observed_delta: int | None,
+    observed_trace_state: str,
     replay_readiness: str,
     preflip_status: str,
     strategy_blockers: set[str],
     surface_lane: str,
 ) -> str:
-    if observed_delta is not None and observed_delta < 0 and replay_readiness == "nowcast_replay_blocks_strategy_bucket":
+    if observed_trace_state == "observed_bucket_below_strategy_bucket" or (
+        observed_delta is not None and observed_delta < 0
+    ):
         return "reselect_strategy_bucket_from_observed_trace"
     if weather_brain_gate == "strategy_contradicts_weather_brain":
         return "block_or_reprice_strategy_bucket_against_weather_brain"
@@ -245,6 +249,7 @@ def compact_row(
     strategy_blockers = split_tokens(evidence.get("strategy_blockers"), alignment_row.get("strategy_blockers"))
     preflip_blockers = split_tokens(pre_flip_row.get("blockers"))
     observed_delta = as_int(source_row.get("observed_vs_strategy_bucket_delta"))
+    observed_trace = as_text(source_row.get("observed_trace_state"))
     weather_brain_gate = as_text(evidence.get("weather_brain_gate") or alignment_row.get("weather_brain_gate"))
     brain_verdict = as_text(evidence.get("brain_verdict") or alignment_row.get("brain_verdict") or pre_flip_row.get("brain_verdict"))
     strategy_decision = as_text(evidence.get("strategy_decision") or alignment_row.get("strategy_decision"))
@@ -257,6 +262,7 @@ def compact_row(
         brain_verdict=brain_verdict,
         strategy_decision=strategy_decision,
         observed_delta=observed_delta,
+        observed_trace_state=observed_trace,
         replay_readiness=replay_readiness,
         preflip_status=preflip_status,
         strategy_blockers=strategy_blockers,
@@ -285,6 +291,7 @@ def compact_row(
         "brain_verdict": brain_verdict,
         "observed_bucket": source_row.get("observed_bucket"),
         "observed_vs_strategy_bucket_delta": observed_delta,
+        "observed_trace_state": observed_trace,
         "nowcast_replay_readiness": replay_readiness,
         "probability_surface_state": probability_row.get("probability_surface_state"),
         "surface_repair_lane": surface_lane,

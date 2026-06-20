@@ -1424,6 +1424,49 @@ bash scripts/money_weather_brain_smoke.sh
   - this later watcher snapshot is a fresh collection-state view, not a reason
     to loosen strict gates. The active blocker remains the strategy/observed
     trace mismatch captured by the strict strategy/pre-signal worklist.
+- Fresh diagnostic-chain refresh on the VPS after the 13:28Z strict snapshot
+  reran the blocker, evidence, source/freshness, probability, and
+  strategy/pre-signal worklists in read-only mode:
+  - strict-window blocker:
+    `current_window_rows=13`, `actual_entry_window_rows=8`,
+    `strict_paper_signal_candidates=0`;
+  - actual entry blockers were
+    `probability_surface_quality=4`, `strategy_not_selected=3`, and
+    `bucket_alignment=1`;
+  - evidence-quality board:
+    `evidence_rows=8`, all `not_promotable`, with gaps led by
+    `brain_uncertain=8`, `source_warning=8`,
+    `fallback_probability_surface=8`, `low_core_confidence=8`,
+    `core_probability_too_low=8`, `low_source_trust=8`,
+    `missing_current_pre_helicopter_signal=6`,
+    `strategy_contradicts_weather_brain=5`, and
+    `strategy_not_selected=3`;
+  - source/freshness:
+    all 8 rows were `fresh_enough`, but `observed_bucket_below_strategy_bucket`
+    appeared on 6 rows and nowcast replay blocks 4 rows;
+  - probability surface:
+    all 8 rows are still `fallback_stale_herbie_surface`, with lanes split
+    between `observed_trace_blocks_strategy_probability=4` and
+    `refresh_current_herbie_probability_surface=4`;
+  - strategy/pre-signal worklist was tightened to treat
+    `observed_bucket_below_strategy_bucket` as a direct strategy-bucket repair
+    even when no nowcast replay is required;
+  - the refreshed strategy/pre-signal server run produced
+    `strategy_signal_rows=8`, all `P1`, with
+    `by_strategy_signal_lane={'reselect_strategy_bucket_from_observed_trace': 6,
+    'block_or_reprice_strategy_bucket_against_weather_brain': 2}`;
+  - row-level split:
+    `CYYZ` two rows, `SAEZ` two rows, and `SBGR` two rows need
+    `reselect_strategy_bucket_from_observed_trace`;
+    `KLGA` two rows need
+    `block_or_reprice_strategy_bucket_against_weather_brain`;
+  - safety stayed closed across the diagnostic chain:
+    `orders_sent=0`, `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, `trading_logic_changed=false`, and
+    `gate_changes=false`.
+  - next safe repair should operate on strategy bucket selection/repricing
+    evidence for these fresh rows; do not loosen strict, Telegram, live, or
+    risk gates to force paper candidates.
 
 For docs-only changes:
 

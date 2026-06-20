@@ -154,3 +154,113 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
     assert out_json.exists()
     assert out_md.exists()
     assert out_csv.exists()
+
+
+def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_replay(tmp_path, monkeypatch) -> None:
+    evidence = tmp_path / "evidence.json"
+    source = tmp_path / "source.json"
+    probability = tmp_path / "probability.json"
+    alignment = tmp_path / "alignment.json"
+    pre_flip = tmp_path / "pre_flip.json"
+    out_json = tmp_path / "strategy.json"
+    out_md = tmp_path / "strategy.md"
+    out_csv = tmp_path / "strategy.csv"
+
+    write_json(
+        evidence,
+        {
+            "rows": [
+                {
+                    "icao": "CYYZ",
+                    "city": "Toronto",
+                    "local_date": "2026-06-20",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "evidence_status": "not_promotable",
+                    "evidence_gaps": "brain_uncertain,source_warning,fallback_probability_surface",
+                    "strategy_decision": "watch_only",
+                    "weather_brain_gate": "runner_visible_but_brain_uncertain",
+                    "strategy_bucket": 24,
+                    "brain_verdict": "brain_uncertain",
+                }
+            ],
+        },
+    )
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "CYYZ",
+                    "local_date": "2026-06-20",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "observed_bucket": 19,
+                    "observed_vs_strategy_bucket_delta": -5,
+                    "observed_trace_state": "observed_bucket_below_strategy_bucket",
+                    "nowcast_replay_readiness": "no_nowcast_replay_needed",
+                }
+            ]
+        },
+    )
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "CYYZ",
+                    "local_date": "2026-06-20",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "probability_surface_state": "fallback_stale_herbie_surface",
+                    "surface_repair_lane": "refresh_current_herbie_probability_surface",
+                }
+            ]
+        },
+    )
+    write_json(
+        alignment,
+        {
+            "rows": [
+                {
+                    "icao": "CYYZ",
+                    "local_date": "2026-06-20",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "strategy_decision": "watch_only",
+                    "weather_brain_gate": "runner_visible_but_brain_uncertain",
+                    "strategy_bucket": 24,
+                    "brain_verdict": "brain_uncertain",
+                }
+            ]
+        },
+    )
+    write_json(
+        pre_flip,
+        {
+            "rows": [
+                {
+                    "icao": "CYYZ",
+                    "local_date": "2026-06-20",
+                    "alert_status": "pre_flip_strong",
+                    "entry_timing_state": "entry_window",
+                    "signal_state": {"status": "active", "reasons": ["core_market_not_confirming_strategy"]},
+                }
+            ]
+        },
+    )
+
+    monkeypatch.setattr(board, "EVIDENCE_JSON", evidence)
+    monkeypatch.setattr(board, "SOURCE_FRESHNESS_JSON", source)
+    monkeypatch.setattr(board, "PROBABILITY_JSON", probability)
+    monkeypatch.setattr(board, "ALIGNMENT_JSON", alignment)
+    monkeypatch.setattr(board, "PRE_FLIP_JSON", pre_flip)
+    monkeypatch.setattr(board, "OUTPUT_JSON", out_json)
+    monkeypatch.setattr(board, "OUTPUT_MD", out_md)
+    monkeypatch.setattr(board, "OUTPUT_CSV", out_csv)
+
+    payload = board.build_payload()
+
+    assert payload["summary"]["by_strategy_signal_lane"] == {
+        "reselect_strategy_bucket_from_observed_trace": 1
+    }
+    row = payload["rows"][0]
+    assert row["observed_trace_state"] == "observed_bucket_below_strategy_bucket"
+    assert row["nowcast_replay_readiness"] == "no_nowcast_replay_needed"
+    assert row["strategy_signal_lane"] == "reselect_strategy_bucket_from_observed_trace"
