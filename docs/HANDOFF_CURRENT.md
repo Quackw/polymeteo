@@ -1083,6 +1083,37 @@ bash scripts/money_weather_brain_smoke.sh
     and separately review why the strict board still has
     `strict_paper_signal_candidates=0` despite an open but blocked entry
     window; do not weaken gates from this evidence alone.
+- Fresh strict-window drilldown on 2026-06-20T04:10Z explained why the open
+  entry window still produced `strict_paper_signal_candidates=0`:
+  - current-window strict rows for `local_date=2026-06-20` were `19` total:
+    `entry_window=3`, `sniper_window_watch=16`;
+  - blocker classes across those rows were `timing=16`, `brain=2`,
+    `bucket_alignment=1`;
+  - effective flow blockers were non-actionable, not strict-ready:
+    `non_actionable_research_strategy=10`,
+    `non_actionable_repair_focus_decision=7`,
+    `non_actionable_strategy_without_bucket=2`;
+  - the three actual `entry_window` rows were:
+    `OPKC pre_peak_stall_upper_NO`, blocked by
+    `watch_only_brain_uncertain`, `core_probability_too_low`, and
+    `model_quality_probability_surface`;
+    `OPKC printed_bucket_market_lag_v2`, blocked by
+    `strategy_not_selected_by_preflip_alignment` plus
+    `core_probability_repair_needed`;
+    `VILK printed_bucket_market_lag_v2`, blocked by
+    `strategy_not_selected_by_preflip_alignment` and
+    `repair_bucket_alignment_before_core_confirmation`;
+  - price/strategy repair classes in the current window were led by
+    `strategy_not_selected_by_preflip_alignment=7`,
+    `candidate_bucket_mismatch_current=4`, and
+    `strategy_bucket_absent_non_actionable=2`;
+  - Telegram row states stayed blocked/review-only:
+    `observe_blocked=14`, `review_only=1`, `blocked_pre_flip=1`;
+  - conclusion: the strict board is not stuck on timing alone anymore. It is
+    correctly refusing the open-window rows because probability surface quality,
+    strategy selection, bucket alignment, and brain certainty are not clean
+    enough. Do not loosen gates; the next repair is evidence/model-quality
+    review for OPKC/VILK-style rows.
 
 For docs-only changes:
 
