@@ -2065,6 +2065,37 @@ bash scripts/money_weather_brain_smoke.sh
     against the truth audit / core-quality board first. Do not tune live gates,
     paper permissions, risk, Telegram, or entry filters based on those
     historical rows alone.
+- Fresh VPS/offline-threshold follow-up on 2026-06-20T16:55Z added and ran
+  `weather_brain_runner_gap_threshold_audit.py` as a read-only truth-audit
+  report:
+  - this report only reviews historical/settled truth rows. It does not change
+    model logic, market inputs, strategy inputs, paper permissions, Telegram,
+    live flags, risk, or orders;
+  - the report exists because `confidence` in the truth audit is not the same
+    scale as runner probabilities; the audit parses primary probability from
+    `why_this_bucket` (`prob=...%`) and compares it to the top runner-up
+    probability;
+  - server result: `claimed_latest_city_date_rows=747`,
+    `runner_gap_available_rows=747`, `low_gap_010_rows=298`,
+    `low_gap_010_miss_rows=61`, and `low_gap_010_miss_rate=0.2047`;
+  - threshold result at `runner_gap < 0.08`: `rows=258`, `hit_rows=205`,
+    `miss_rows=53`, `miss_rate=0.2054`;
+  - threshold result at `runner_gap < 0.10`: `rows=298`, `hit_rows=237`,
+    `miss_rows=61`, `miss_rate=0.2047`;
+  - threshold result at `runner_gap < 0.12`: `rows=433`, `hit_rows=323`,
+    `miss_rows=110`, `miss_rate=0.254`;
+  - for `brain_uncertain`, `runner_gap < 0.10` gives `rows=278`,
+    `hit_rows=225`, `miss_rows=53`, `miss_rate=0.1906`;
+  - operator meaning: runner-gap is a good reason to keep rows review-only,
+    but it is not a safe standalone bucket switch or promotion rule. Raising
+    the threshold blindly would block many historical hits too, so any model
+    change needs a separate offline policy experiment and should not touch
+    live/TG/paper gates first.
+  - after running the report, VPS health stayed `ok`; strict paper candidates
+    stayed `0`; go/no-go stayed
+    `counter_reconciliation_status=no_money_lane_supported_rows_yet`;
+    paper watcher stayed `supported_closed_rows=3`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`, and `paper_pnl_usd=0`.
 
 For docs-only changes:
 
