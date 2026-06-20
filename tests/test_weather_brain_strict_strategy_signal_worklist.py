@@ -143,8 +143,13 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
     row = payload["rows"][0]
     assert row["priority"] == "P1"
     assert row["strategy_bucket"] == 37
+    assert row["brain_bucket_floor"] == 33
+    assert row["brain_bucket_ceiling"] == 36
     assert row["observed_bucket"] == 31
     assert row["observed_vs_strategy_bucket_delta"] == -6
+    assert row["observed_vs_brain_floor_delta"] == -2
+    assert row["strategy_vs_brain_primary_delta"] == 2
+    assert row["bucket_repair_state"] == "observed_below_and_strategy_above_weather_brain_band"
     assert row["preflip_signal_status"] == "active"
     assert row["strategy_signal_lane"] == "reselect_strategy_bucket_from_observed_trace"
     assert row["next_safe_action"] == (
@@ -180,6 +185,8 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
                     "strategy_decision": "watch_only",
                     "weather_brain_gate": "runner_visible_but_brain_uncertain",
                     "strategy_bucket": 24,
+                    "brain_primary_bucket": 23,
+                    "brain_runner_buckets": [21, 22, 24],
                     "brain_verdict": "brain_uncertain",
                 }
             ],
@@ -226,6 +233,8 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
                     "strategy_decision": "watch_only",
                     "weather_brain_gate": "runner_visible_but_brain_uncertain",
                     "strategy_bucket": 24,
+                    "brain_primary_bucket": 23,
+                    "brain_runner_buckets": [21, 22, 24],
                     "brain_verdict": "brain_uncertain",
                 }
             ]
@@ -264,3 +273,8 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
     assert row["observed_trace_state"] == "observed_bucket_below_strategy_bucket"
     assert row["nowcast_replay_readiness"] == "no_nowcast_replay_needed"
     assert row["strategy_signal_lane"] == "reselect_strategy_bucket_from_observed_trace"
+    assert row["brain_bucket_floor"] == 21
+    assert row["brain_bucket_ceiling"] == 24
+    assert row["observed_vs_brain_floor_delta"] == -2
+    assert row["strategy_vs_brain_primary_delta"] == 1
+    assert row["bucket_repair_state"] == "observed_below_weather_brain_floor"

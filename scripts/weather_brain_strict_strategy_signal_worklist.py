@@ -53,6 +53,12 @@ CSV_FIELDS = [
     "strategy_bucket",
     "brain_primary_bucket",
     "brain_runner_buckets",
+    "brain_bucket_floor",
+    "brain_bucket_ceiling",
+    "observed_vs_brain_floor_delta",
+    "strategy_vs_brain_primary_delta",
+    "strategy_vs_brain_floor_delta",
+    "bucket_repair_state",
     "brain_verdict",
     "observed_bucket",
     "observed_vs_strategy_bucket_delta",
@@ -105,6 +111,25 @@ def as_float(value: Any) -> float | None:
 def as_int(value: Any) -> int | None:
     parsed = as_float(value)
     return int(round(parsed)) if parsed is not None else None
+
+
+def as_int_list(value: Any) -> list[int]:
+    if isinstance(value, list):
+        out = []
+        for item in value:
+            parsed = as_int(item)
+            if parsed is not None:
+                out.append(parsed)
+        return out
+    text = as_text(value)
+    if not text:
+        return []
+    out = []
+    for part in text.replace("[", "").replace("]", "").replace(",", "|").split("|"):
+        parsed = as_int(part.strip())
+        if parsed is not None:
+            out.append(parsed)
+    return out
 
 
 def split_tokens(*values: Any) -> set[str]:
@@ -231,6 +256,49 @@ def unblock_checks(lane: str) -> str:
     return " | ".join(common)
 
 
+def brain_bucket_band(primary_bucket: int | None, runner_buckets: list[int]) -> tuple[int | None, int | None]:
+    values = list(runner_buckets)
+    if primary_bucket is not None:
+        values.append(primary_bucket)
+    return (min(values), max(values)) if values else (None, None)
+
+
+def bucket_repair_state(
+    *,
+    observed_bucket: int | None,
+    strategy_bucket: int | None,
+    brain_floor: int | None,
+    brain_ceiling: int | None,
+) -> str:
+    if observed_bucket is None:
+        return "observed_bucket_missing"
+    if strategy_bucket is None:
+        return "strategy_bucket_missing"
+    if brain_floor is None or brain_ceiling is None:
+        return "weather_brain_bucket_band_missing"
+    observed_below = observed_bucket < brain_floor
+    observed_above = observed_bucket > brain_ceiling
+    strategy_below = strategy_bucket < brain_floor
+    strategy_above = strategy_bucket > brain_ceiling
+    if observed_below and strategy_above:
+        return "observed_below_and_strategy_above_weather_brain_band"
+    if observed_below and strategy_below:
+        return "observed_and_strategy_below_weather_brain_floor"
+    if observed_above and strategy_below:
+        return "observed_above_and_strategy_below_weather_brain_band"
+    if observed_above and strategy_above:
+        return "observed_and_strategy_above_weather_brain_ceiling"
+    if observed_below:
+        return "observed_below_weather_brain_floor"
+    if observed_above:
+        return "observed_above_weather_brain_ceiling"
+    if strategy_below:
+        return "strategy_below_weather_brain_floor"
+    if strategy_above:
+        return "strategy_above_weather_brain_ceiling"
+    return "observed_and_strategy_inside_weather_brain_band"
+
+
 def compact_row(
     evidence: Mapping[str, Any],
     *,
@@ -253,6 +321,11 @@ def compact_row(
     weather_brain_gate = as_text(evidence.get("weather_brain_gate") or alignment_row.get("weather_brain_gate"))
     brain_verdict = as_text(evidence.get("brain_verdict") or alignment_row.get("brain_verdict") or pre_flip_row.get("brain_verdict"))
     strategy_decision = as_text(evidence.get("strategy_decision") or alignment_row.get("strategy_decision"))
+    strategy_bucket = as_int(evidence.get("strategy_bucket") or alignment_row.get("strategy_bucket"))
+    brain_primary_bucket = as_int(evidence.get("brain_primary_bucket") or alignment_row.get("brain_primary_bucket"))
+    brain_runner_buckets = as_int_list(evidence.get("brain_runner_buckets") or alignment_row.get("brain_runner_buckets"))
+    brain_floor, brain_ceiling = brain_bucket_band(brain_primary_bucket, brain_runner_buckets)
+    observed_bucket = as_int(source_row.get("observed_bucket"))
     preflip_status = signal_status(pre_flip_row)
     surface_lane = as_text(probability_row.get("surface_repair_lane"))
     replay_readiness = as_text(source_row.get("nowcast_replay_readiness"))
@@ -285,11 +358,28 @@ def compact_row(
         "strategy_decision_reason": alignment_row.get("strategy_decision_reason"),
         "strategy_blockers": compact_tokens([strategy_blockers]),
         "weather_brain_gate": weather_brain_gate,
-        "strategy_bucket": as_int(evidence.get("strategy_bucket") or alignment_row.get("strategy_bucket")),
-        "brain_primary_bucket": evidence.get("brain_primary_bucket") or alignment_row.get("brain_primary_bucket"),
-        "brain_runner_buckets": evidence.get("brain_runner_buckets") or alignment_row.get("brain_runner_buckets"),
+        "strategy_bucket": strategy_bucket,
+        "brain_primary_bucket": brain_primary_bucket,
+        "brain_runner_buckets": brain_runner_buckets,
+        "brain_bucket_floor": brain_floor,
+        "brain_bucket_ceiling": brain_ceiling,
+        "observed_vs_brain_floor_delta": (
+            None if observed_bucket is None or brain_floor is None else observed_bucket - brain_floor
+        ),
+        "strategy_vs_brain_primary_delta": (
+            None if strategy_bucket is None or brain_primary_bucket is None else strategy_bucket - brain_primary_bucket
+        ),
+        "strategy_vs_brain_floor_delta": (
+            None if strategy_bucket is None or brain_floor is None else strategy_bucket - brain_floor
+        ),
+        "bucket_repair_state": bucket_repair_state(
+            observed_bucket=observed_bucket,
+            strategy_bucket=strategy_bucket,
+            brain_floor=brain_floor,
+            brain_ceiling=brain_ceiling,
+        ),
         "brain_verdict": brain_verdict,
-        "observed_bucket": source_row.get("observed_bucket"),
+        "observed_bucket": observed_bucket,
         "observed_vs_strategy_bucket_delta": observed_delta,
         "observed_trace_state": observed_trace,
         "nowcast_replay_readiness": replay_readiness,
@@ -346,6 +436,7 @@ def build_payload() -> dict[str, Any]:
     by_lane = Counter(as_text(row.get("strategy_signal_lane")) for row in work_rows)
     by_priority = Counter(as_text(row.get("priority")) for row in work_rows)
     by_gate = Counter(as_text(row.get("weather_brain_gate")) for row in work_rows)
+    by_bucket_repair = Counter(as_text(row.get("bucket_repair_state")) for row in work_rows)
     return {
         "generated_at_utc": now_utc(),
         "mode": "weather_brain_strict_strategy_signal_worklist",
@@ -370,6 +461,7 @@ def build_payload() -> dict[str, Any]:
             "by_priority": dict(by_priority.most_common()),
             "by_strategy_signal_lane": dict(by_lane.most_common()),
             "by_weather_brain_gate": dict(by_gate.most_common()),
+            "by_bucket_repair_state": dict(by_bucket_repair.most_common()),
             "next_action": "repair strategy bucket selection and current pre-signal evidence before strict paper promotion",
         },
         "rows": work_rows,
@@ -389,21 +481,23 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Priorities: `{s.get('by_priority')}`",
         f"- Lanes: `{s.get('by_strategy_signal_lane')}`",
         f"- Weather-brain gates: `{s.get('by_weather_brain_gate')}`",
+        f"- Bucket repair states: `{s.get('by_bucket_repair_state')}`",
         f"- Next action: {s.get('next_action')}",
         "",
-        "| Rank | Priority | ICAO | Strategy | Lane | Gate | Observed delta | Pre-signal | Next action |",
-        "|---:|---|---|---|---|---|---:|---|---|",
+        "| Rank | Priority | ICAO | Strategy | Lane | Bucket state | Gate | Observed delta | Pre-signal | Next action |",
+        "|---:|---|---|---|---|---|---|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| {rank} | {priority} | `{icao}` | {strategy} | {lane} | {gate} | {delta} | {signal} | {action} |".format(
+            "| {rank} | {priority} | `{icao}` | {strategy} | {lane} | {bucket_state} | {gate} | {delta} | {signal} | {action} |".format(
                 rank=row.get("rank"),
                 priority=row.get("priority"),
                 icao=row.get("icao"),
                 strategy=row.get("strategy"),
                 lane=row.get("strategy_signal_lane"),
+                bucket_state=row.get("bucket_repair_state"),
                 gate=row.get("weather_brain_gate"),
                 delta=row.get("observed_vs_strategy_bucket_delta"),
                 signal=row.get("preflip_signal_status"),

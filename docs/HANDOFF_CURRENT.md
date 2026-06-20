@@ -1467,6 +1467,37 @@ bash scripts/money_weather_brain_smoke.sh
   - next safe repair should operate on strategy bucket selection/repricing
     evidence for these fresh rows; do not loosen strict, Telegram, live, or
     risk gates to force paper candidates.
+- Tightened the existing strict strategy/pre-signal worklist with explicit
+  weather-brain bucket-band diagnostics instead of adding another parallel
+  report:
+  - new fields include `brain_bucket_floor`, `brain_bucket_ceiling`,
+    `observed_vs_brain_floor_delta`, `strategy_vs_brain_primary_delta`,
+    `strategy_vs_brain_floor_delta`, and `bucket_repair_state`;
+  - this is still read-only/paper-only and does not change strategy selection,
+    probability logic, strict gates, paper permissions, Telegram, risk, live,
+    or trading logic.
+- Server run of the tightened strategy/pre-signal worklist on the fresh 8-row
+  snapshot showed:
+  - `strategy_signal_rows=8`, all `P1`;
+  - lanes remained
+    `{'reselect_strategy_bucket_from_observed_trace': 6,
+    'block_or_reprice_strategy_bucket_against_weather_brain': 2}`;
+  - new bucket repair states were
+    `{'observed_and_strategy_below_weather_brain_floor': 3,
+    'observed_below_and_strategy_above_weather_brain_band': 2,
+    'observed_below_weather_brain_floor': 3}`;
+  - `CYYZ`: observed bucket `19`, weather-brain band `21..24`, strategy
+    bucket `24`, so observed is below the brain floor by `-2`;
+  - `KLGA`: observed bucket `72`, weather-brain band `80..84`, strategy
+    buckets `70/68`, so both observed and strategy are below the brain floor;
+  - `SAEZ`: observed bucket `11`, weather-brain band `12..15`, strategy
+    buckets `16/17`, so observed is below the band while strategy is above it;
+  - `SBGR`: observed bucket `18`, weather-brain band `22..25`; one strategy
+    row is inside/at the top of the band, the other is below the brain floor;
+  - important conclusion: every current strict entry row has observed data
+    below the weather-brain lower band. The next repair should inspect why the
+    weather-brain bucket band is above the fresh observed trace before any
+    paper promotion. Do not loosen filters to force a paper trade.
 
 For docs-only changes:
 
