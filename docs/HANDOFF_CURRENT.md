@@ -1341,6 +1341,45 @@ bash scripts/money_weather_brain_smoke.sh
     trace is below the strategy bucket, so do not loosen filters or promote
     these rows until observed heating catches up or the strategy bucket is
     re-selected from fresh evidence.
+- Added and deployed a narrow read-only strict probability-surface worklist:
+  `scripts/weather_brain_strict_probability_surface_worklist.py`.
+  - It reads only strict evidence quality, strict source/freshness,
+    `bucket_probability_core_board`, and `core_vs_market_board`;
+  - it writes
+    `reports/analysis/weather_brain_strict_probability_surface_worklist.{json,md,csv}`;
+  - it is diagnostic-only and paper-only:
+    `read_only=true`, `paper_only=true`, `orders_sent=0`,
+    `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, `trading_logic_changed=false`, and
+    `gate_changes=false`;
+  - it does not change probability logic, source policy, strict gates, paper
+    permissions, Telegram, risk, live, or trading logic.
+- Server run of the probability-surface worklist at `2026-06-20T04:40Z`
+  confirmed the probability blocker:
+  - `probability_rows=3`, all `P1`;
+  - `by_probability_surface_state={'fallback_stale_herbie_surface': 3}`;
+  - `by_surface_repair_lane={'observed_trace_blocks_strategy_probability': 3}`;
+  - OPKC `pre_peak_stall_upper_NO`: strategy bucket `36`, observed bucket
+    `31`, delta `-5`, probability method `fallback_forecast_bucket_normal`,
+    `herbie_surface_status=stale_local_date_available`, best bucket `34`
+    with probability `0.340773`, strategy bucket probability `0.075108`,
+    strategy probability gap `0.265665`, market verdict
+    `core_probability_too_low`, market YES `0.155`;
+  - OPKC `printed_bucket_market_lag_v2`: strategy bucket `37`, observed
+    bucket `31`, delta `-6`, same fallback/stale-Herbie state, best bucket
+    `34` with probability `0.340773`; strategy bucket `37` is outside the
+    current probability window, so do not treat it as supported;
+  - VILK `printed_bucket_market_lag_v2`: strategy bucket `37`, observed
+    bucket `36`, delta `-1`, probability method
+    `fallback_forecast_bucket_normal`,
+    `herbie_surface_status=stale_local_date_available`, best bucket `39`
+    with probability `0.346038`, strategy bucket probability `0.103496`,
+    strategy probability gap `0.242542`, market verdict
+    `core_probability_too_low`, market YES `0.0085`;
+  - conclusion: do not fix this by loosening filters. These rows need a
+    current-date Herbie/model probability surface only after observed trace and
+    source evidence support the strategy bucket; until then strict should stay
+    blocked.
 
 For docs-only changes:
 
