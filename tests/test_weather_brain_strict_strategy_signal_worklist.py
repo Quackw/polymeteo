@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts import weather_brain_strict_strategy_signal_worklist as board
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tmp_path, monkeypatch) -> None:
+    evidence = tmp_path / "evidence.json"
+    source = tmp_path / "source.json"
+    probability = tmp_path / "probability.json"
+    alignment = tmp_path / "alignment.json"
+    pre_flip = tmp_path / "pre_flip.json"
+    out_json = tmp_path / "strategy.json"
+    out_md = tmp_path / "strategy.md"
+    out_csv = tmp_path / "strategy.csv"
+
+    write_json(
+        evidence,
+        {
+            "generated_at_utc": "2026-06-20T04:27:06+00:00",
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "city": "Karachi",
+                    "local_date": "2026-06-20",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "evidence_status": "not_promotable",
+                    "evidence_gaps": (
+                        "brain_uncertain,source_warning,fallback_probability_surface,"
+                        "missing_current_pre_helicopter_signal,strategy_contradicts_weather_brain"
+                    ),
+                    "strategy_decision": "lesson_only",
+                    "strategy_blockers": "missing_current_pre_helicopter_signal",
+                    "weather_brain_gate": "strategy_contradicts_weather_brain",
+                    "strategy_bucket": 37,
+                    "brain_primary_bucket": 35,
+                    "brain_runner_buckets": [33, 34, 36],
+                    "brain_verdict": "brain_uncertain",
+                }
+            ],
+        },
+    )
+    write_json(
+        source,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "local_date": "2026-06-20",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "observed_bucket": 31,
+                    "observed_vs_strategy_bucket_delta": -6,
+                    "nowcast_replay_readiness": "nowcast_replay_blocks_strategy_bucket",
+                }
+            ]
+        },
+    )
+    write_json(
+        probability,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "local_date": "2026-06-20",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "probability_surface_state": "fallback_stale_herbie_surface",
+                    "surface_repair_lane": "observed_trace_blocks_strategy_probability",
+                }
+            ]
+        },
+    )
+    write_json(
+        alignment,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "local_date": "2026-06-20",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "strategy_decision": "lesson_only",
+                    "strategy_decision_reason": "local timing/heating path is late or spent",
+                    "strategy_blockers": ["missing_current_pre_helicopter_signal"],
+                    "weather_brain_gate": "strategy_contradicts_weather_brain",
+                    "strategy_bucket": 37,
+                    "brain_primary_bucket": 35,
+                    "brain_runner_buckets": [33, 34, 36],
+                    "brain_verdict": "brain_uncertain",
+                }
+            ]
+        },
+    )
+    write_json(
+        pre_flip,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "local_date": "2026-06-20",
+                    "alert_status": "pre_flip_strong",
+                    "entry_timing_state": "entry_window",
+                    "brain_verdict": "brain_uncertain",
+                    "signal_state": {
+                        "status": "active",
+                        "reasons": ["model_strategy_core_agree"],
+                    },
+                }
+            ]
+        },
+    )
+
+    monkeypatch.setattr(board, "EVIDENCE_JSON", evidence)
+    monkeypatch.setattr(board, "SOURCE_FRESHNESS_JSON", source)
+    monkeypatch.setattr(board, "PROBABILITY_JSON", probability)
+    monkeypatch.setattr(board, "ALIGNMENT_JSON", alignment)
+    monkeypatch.setattr(board, "PRE_FLIP_JSON", pre_flip)
+    monkeypatch.setattr(board, "OUTPUT_JSON", out_json)
+    monkeypatch.setattr(board, "OUTPUT_MD", out_md)
+    monkeypatch.setattr(board, "OUTPUT_CSV", out_csv)
+
+    payload = board.build_payload()
+    board.write_outputs(payload)
+
+    assert payload["read_only"] is True
+    assert payload["paper_only"] is True
+    assert payload["orders_sent"] == 0
+    assert payload["telegram_sent"] == 0
+    assert payload["live_flags_changed"] is False
+    assert payload["risk_limits_changed"] is False
+    assert payload["trading_logic_changed"] is False
+    assert payload["gate_changes"] is False
+    assert payload["summary"]["strategy_signal_rows"] == 1
+    assert payload["summary"]["by_strategy_signal_lane"] == {
+        "reselect_strategy_bucket_from_observed_trace": 1
+    }
+
+    row = payload["rows"][0]
+    assert row["priority"] == "P1"
+    assert row["strategy_bucket"] == 37
+    assert row["observed_bucket"] == 31
+    assert row["observed_vs_strategy_bucket_delta"] == -6
+    assert row["preflip_signal_status"] == "active"
+    assert row["strategy_signal_lane"] == "reselect_strategy_bucket_from_observed_trace"
+    assert row["next_safe_action"] == (
+        "keep strict blocked and rebuild the strategy bucket from the fresh observed trace"
+    )
+    assert "observed bucket supports the strategy bucket" in row["unblock_checks"]
+    assert out_json.exists()
+    assert out_md.exists()
+    assert out_csv.exists()

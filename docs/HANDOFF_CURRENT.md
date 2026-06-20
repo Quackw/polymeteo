@@ -1380,6 +1380,50 @@ bash scripts/money_weather_brain_smoke.sh
     current-date Herbie/model probability surface only after observed trace and
     source evidence support the strategy bucket; until then strict should stay
     blocked.
+- Added and deployed a narrow read-only strict strategy/pre-signal worklist:
+  `scripts/weather_brain_strict_strategy_signal_worklist.py`.
+  - It reads only strict evidence quality, strict source/freshness,
+    strict probability-surface, strategy-alignment, and pre-flip alert boards;
+  - it writes
+    `reports/analysis/weather_brain_strict_strategy_signal_worklist.{json,md,csv}`;
+  - it is diagnostic-only and paper-only:
+    `read_only=true`, `paper_only=true`, `orders_sent=0`,
+    `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, `trading_logic_changed=false`, and
+    `gate_changes=false`;
+  - it does not change strategy selection, strict gates, paper permissions,
+    Telegram, risk, live, or trading logic.
+- Server run of the strategy/pre-signal worklist on the current VPS snapshot
+  showed:
+  - `strategy_signal_rows=3`, all `P1`;
+  - `by_strategy_signal_lane={'reselect_strategy_bucket_from_observed_trace': 3}`;
+  - `by_weather_brain_gate={'runner_visible_but_brain_uncertain': 2,
+    'strategy_contradicts_weather_brain': 1}`;
+  - `OPKC pre_peak_stall_upper_NO`: observed-vs-strategy delta `-5`,
+    pre-flip signal status `cancelled`, lane
+    `reselect_strategy_bucket_from_observed_trace`;
+  - `OPKC printed_bucket_market_lag_v2`: observed-vs-strategy delta `-6`,
+    pre-flip signal status `cancelled`, lane
+    `reselect_strategy_bucket_from_observed_trace`;
+  - `VILK printed_bucket_market_lag_v2`: observed-vs-strategy delta `-1`,
+    pre-flip signal status `cancelled`, lane
+    `reselect_strategy_bucket_from_observed_trace`;
+  - conclusion: the immediate brain/strategy repair is not to loosen filters.
+    The strategy bucket must be rebuilt from the fresh observed trace, and
+    cancelled pre-flip shapes must remain out of paper candidacy until a fresh
+    current signal returns.
+- Fresh post-deploy read-only VPS check showed the runtime is healthy:
+  - `vps_health_board.overall_status=ok`, services are up, watched files are
+    not stale or missing, and load returned to `ok`;
+  - `weather_brain_paper_outcome_watcher.json` generated from
+    `paper_generated_at_utc=2026-06-20T13:28:41+00:00` with
+    `paper_rows=159`, `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`,
+    `strict_paper_signal_candidates=0`, `paper_wins=0`,
+    `paper_losses=0`, and `paper_pnl_usd=0`;
+  - this later watcher snapshot is a fresh collection-state view, not a reason
+    to loosen strict gates. The active blocker remains the strategy/observed
+    trace mismatch captured by the strict strategy/pre-signal worklist.
 
 For docs-only changes:
 
