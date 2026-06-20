@@ -352,6 +352,35 @@ def uncertain_repair_profiles(scored: Sequence[Mapping[str, Any]]) -> list[dict[
     return profiles
 
 
+def merge_reason_counts(items: Sequence[Mapping[str, Any]], limit: int = 5) -> dict[str, dict[str, int]]:
+    merged: dict[str, Counter[str]] = {key: Counter() for key in DRILLDOWN_REASON_KEYS}
+    for item in items:
+        reasons = item.get("top_reasons") if isinstance(item.get("top_reasons"), Mapping) else {}
+        for key in DRILLDOWN_REASON_KEYS:
+            values = reasons.get(key)
+            if not isinstance(values, Mapping):
+                continue
+            for reason, count in values.items():
+                merged[key][str(reason)] += int(count or 0)
+    return {key: dict(counter.most_common(limit)) for key, counter in merged.items() if counter}
+
+
+def worst_profile_rows(items: Sequence[Mapping[str, Any]], limit: int = 8) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for item in items:
+        for row in item.get("worst_rows") if isinstance(item.get("worst_rows"), list) else []:
+            if isinstance(row, Mapping):
+                out.append(dict(row))
+    out.sort(
+        key=lambda row: (
+            -(safe_float(row.get("abs_bucket_error"), 0.0) or 0.0),
+            str(row.get("icao") or ""),
+            str(row.get("local_date") or ""),
+        )
+    )
+    return out[:limit]
+
+
 def uncertain_separator_frontier(profiles: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for profile in profiles:
@@ -392,6 +421,8 @@ def uncertain_separator_frontier(profiles: Sequence[Mapping[str, Any]]) -> list[
                 "weighted_mae": round(weighted_abs_error / rows_count, 4) if rows_count else None,
                 "max_abs_error": int(worst_error) if float(worst_error).is_integer() else worst_error,
                 "cities": cities[:8],
+                "top_reasons": merge_reason_counts(items),
+                "worst_rows": worst_profile_rows(items),
                 "read_only": True,
                 "core_forecast_logic_changed": False,
                 "trading_logic_changed": False,
@@ -571,6 +602,32 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
                 cities=top_cities or "-",
             )
         )
+        reasons = row.get("top_reasons") if isinstance(row.get("top_reasons"), Mapping) else {}
+        if reasons:
+            reason_bits = []
+            for key in ("surface", "risk", "weather", "core", "city_bucket"):
+                values = reasons.get(key)
+                if isinstance(values, Mapping) and values:
+                    reason_bits.append(f"{key}:{next(iter(values))}")
+            if reason_bits:
+                lines.append(f"  - Main reasons: {', '.join(reason_bits)}")
+        worst = row.get("worst_rows") if isinstance(row.get("worst_rows"), list) else []
+        if worst:
+            worst_bits = []
+            for item in worst[:3]:
+                if not isinstance(item, Mapping):
+                    continue
+                worst_bits.append(
+                    "{icao} {date} {primary}->{truth} ({error})".format(
+                        icao=item.get("icao"),
+                        date=item.get("local_date"),
+                        primary=item.get("primary_bucket"),
+                        truth=item.get("truth_bucket"),
+                        error=item.get("bucket_error"),
+                    )
+                )
+            if worst_bits:
+                lines.append(f"  - Worst rows: {', '.join(worst_bits)}")
     lines.extend(
         [
             "",

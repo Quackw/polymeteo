@@ -145,6 +145,10 @@ def test_core_quality_drills_into_uncertain_repair_reasons(tmp_path: Path) -> No
     assert weather_separator["rows"] == 3
     assert weather_separator["max_abs_error"] == 9
     assert weather_separator["cities"][0]["icao"] == "KHOU"
+    assert weather_separator["top_reasons"]["surface"]["surface_neighbor_blur"] == 3
+    assert weather_separator["top_reasons"]["risk"]["runner_gap:0.040"] == 3
+    assert weather_separator["worst_rows"][0]["icao"] == "KHOU"
+    assert weather_separator["worst_rows"][0]["bucket_error"] == -9
     assert weather_separator["trading_logic_changed"] is False
 
 

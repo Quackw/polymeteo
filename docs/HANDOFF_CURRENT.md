@@ -2006,6 +2006,36 @@ bash scripts/money_weather_brain_smoke.sh
     `paper_pnl_usd=0`;
   - an immediate VPS health check briefly warned on load only; a follow-up
     check returned `status=ok` with all checks `ok`.
+- Fresh VPS/core-quality follow-up on 2026-06-20T16:45Z expanded the same
+  read-only separator frontier with aggregated reasons and worst rows:
+  - the VPS script was copied with a backup:
+    `scripts/weather_brain_core_quality_board.py.bak_20260620_uncertain_frontier_reasons`;
+  - `weather_brain_core_quality_board` stayed read-only and trade-safe:
+    `read_only=True`, `core_forecast_logic_changed=False`,
+    `trading_logic_changed=False`, `telegram_sent=0`, `orders_sent=0`,
+    `live_flags_changed=False`, and `risk_limits_changed=False`;
+  - the `require_primary_runner_separation` frontier stayed
+    `city_count=4`, `rows=23`, `weighted_mae=1.1739`,
+    `max_abs_error=11`, with top cities `KBKF`, `KMIA`, `KAUS`, `KLAX`;
+  - its leading reasons are now visible without reading the large row JSON:
+    `surface_neighbor_blur=12`, `neighbor_bucket_close=7`,
+    `core_confidence_low=9`, `core_confidence_medium=11`, and
+    `neighbor_blur_needs_weather_separator=12`;
+  - the worst rows in this frontier are `KBKF 2026-06-14 59->70 (-11)`,
+    `KMIA 2026-06-14 84->93 (-9)`, `KMIA 2026-06-16 90->94 (-4)`, and
+    `KAUS 2026-06-16 88->90 (-2)`;
+  - the `keep_uncertain_blocked_until_weather_separator` frontier stayed
+    `city_count=3`, `rows=23`, `weighted_mae=1.0435`,
+    `max_abs_error=9`, with top cities `KHOU`, `KSFO`, `KDAL`;
+  - its leading reasons are `surface_neighbor_blur=10`,
+    `weather_warns_against_bucket_chase=4`, `core_confidence_low=12`, and
+    `neighbor_blur_needs_weather_separator=10`;
+  - paper chain and safety stayed closed after the report update:
+    `strict_paper_signal_candidates=0`,
+    `counter_reconciliation_status=no_money_lane_supported_rows_yet`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `trial_supported_rows=3`, `newly_closed_rows=0`, and
+    `paper_pnl_usd=0`; VPS health was `ok`.
 
 For docs-only changes:
 
