@@ -1947,6 +1947,36 @@ bash scripts/money_weather_brain_smoke.sh
     supported row; do not use the historical-only rows as TG/live permission.
   - no live flags, risk settings, orders, Telegram sends, strict gates, or
     paper permissions were enabled or weakened.
+- Fresh VPS/core-quality follow-up on 2026-06-20T15:57Z refreshed
+  `weather_brain_core_quality_board` after the paper wait check:
+  - the board is explicitly read-only: `read_only=True`,
+    `trading_logic_changed=False`, `core_forecast_logic_changed=False`,
+    `telegram_sent=0`, and `orders_sent=0`;
+  - overall resolved latest city/date quality is still strong:
+    `rows=753`, `exact_rate=0.9827`, `within_2_rate=0.992`,
+    `mae=0.0837`, `wrong_bucket_rate=0.0093`, and `bias=-0.0544`;
+  - current verdict mix is
+    `{'brain_late_context': 571, 'brain_uncertain': 104,
+    'brain_bucket_hold_market_catchup': 53, 'brain_blocked_source': 24,
+    'brain_weather_watch': 1}`;
+  - the repair frontier is not a global brain failure. It is the uncertain
+    profile class, mostly where the surface is neighbor-blurred, the source is
+    low/watch trust, and heating-path confirmation is weak;
+  - top uncertain repair profiles:
+    - `KBKF` Denver: `rows=10`, `exact_rate=0.9`, `mae=1.1`,
+      `max_abs_error=11`, `bias=-1.1`,
+      `next_action=require_primary_runner_separation`;
+    - `KMIA` Miami: `rows=4`, `exact_rate=0.5`, `mae=3.25`,
+      `max_abs_error=9`, `bias=-3.25`,
+      `next_action=require_primary_runner_separation`;
+    - `KHOU` Houston Hobby: `rows=7`, `exact_rate=0.5714`,
+      `within_2_rate=0.8571`, `mae=1.8571`, `max_abs_error=9`,
+      `bias=-1.8571`,
+      `next_action=keep_uncertain_blocked_until_weather_separator`;
+  - operator meaning: keep `brain_uncertain` blocked from TG/live and paper
+    promotion until the separator is better. The next model-quality work should
+    inspect primary-vs-runner separation and weather separators for
+    `KBKF`/`KMIA`/`KHOU`, not weaken filters to force paper entries.
 
 For docs-only changes:
 
