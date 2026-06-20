@@ -1854,6 +1854,33 @@ bash scripts/money_weather_brain_smoke.sh
   - next safe repair is to keep watching load, then inspect remaining
     `reanchor_bucket_inside_brain_band_watch` rows for actual paper-collection
     readiness without weakening gates.
+- Fresh VPS/runtime follow-up on 2026-06-20T15:27Z inspected the five
+  `reanchor_bucket_inside_brain_band_watch` rows without making a code change:
+  - VPS health was back to `ok`; services, journal, watched files, artifact
+    dependencies, and Herbie runtime were all `ok`;
+  - strict paper board stayed closed with `strict_paper_signal_candidates=0`;
+    go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, and `supported_closed_rows=0`;
+  - paper watcher stayed at `trial_supported_rows=8`,
+    `supported_closed_rows=8`, `supported_pending_rows=0`, `paper_wins=0`,
+    `paper_losses=0`, and `paper_pnl_usd=0`;
+  - the five inside-band rows are not hidden candidates:
+    - `CYYZ` two rows: source replay context agrees with observed bucket `22`,
+      but strict paper still blocks on timing/watch-only shape and low core
+      probability (`preflip_candidate_core_probability=0.158935`);
+    - `SAEZ` pre-peak row: observed/reanchor bucket `13` is inside brain band,
+      but strict paper blocks on current core/market confirmation and low core
+      probability (`0.16319`);
+    - `SAEZ` printed-lag row: preflip selected a different bucket/strategy
+      path, so do not repair this row first;
+    - `SBGR` pre-peak row: observed/reanchor bucket `22` is inside brain band,
+      but the row is too late/after-fact with fragile context and is not a
+      current repair target;
+  - no live flags, risk settings, orders, Telegram sends, strict gates, or
+    paper permissions were enabled or weakened.
+  - next safe repair is data collection plus model/core probability quality:
+    wait for fresh in-window rows or improve core/market confirmation; do not
+    promote the inside-band rows by hand.
 
 For docs-only changes:
 
