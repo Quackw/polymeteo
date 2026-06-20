@@ -1146,6 +1146,42 @@ bash scripts/money_weather_brain_smoke.sh
     `risk_limits_changed=false`, `trading_logic_changed=false`;
   - next repair should target strict pre-flip strategy selection and
     brain-uncertain handling for OPKC/VILK-like rows, not TG/live/risk gates.
+- Fresh follow-up on 2026-06-20T04:18Z reran the strict-window blocker board
+  and confirmed the same current-window shape:
+  - watcher still had `paper_generated_at_utc=2026-06-20T04:05:57+00:00`,
+    `trial_supported_rows=5`, `supported_closed_rows=5`,
+    `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - strict observer refreshed at `2026-06-20T04:16:59+00:00` and stayed
+    `entry_window_open_but_blocked`, with `entry_window_rows=5`,
+    `active_entry_rows=3`, `timing_masked_rows=54`;
+  - strict-window blocker board showed `current_window_rows=15`,
+    `actual_entry_window_rows=3`, `historical_window_rows_excluded=7`,
+    `strict_paper_signal_candidates=0`;
+  - actual entry blockers stayed
+    `{'brain_uncertain': 1, 'strategy_not_selected': 2}`;
+  - safety stayed closed: `orders_sent=0`, `telegram_sent=0`,
+    `live_flags_changed=false`, `risk_limits_changed=false`,
+    `trading_logic_changed=false`, strict Telegram watcher `selected=0`,
+    `sent=0`, `failed=0`, and VPS health `overall_status=ok`.
+- Read-only drilldown of the two `strategy_not_selected` entry rows showed they
+  are not accidental strict-board misses:
+  - `OPKC printed_bucket_market_lag_v2`: `strategy_decision=blocked_by_strategy_rule`,
+    blockers `['not_paper_live_rehearsal:blocked_for_money',
+    'missing_current_pre_helicopter_signal']`, `brain_verdict=brain_uncertain`,
+    `weather_brain_gate=strategy_contradicts_weather_brain`,
+    `preflip_candidate_probability_method=fallback_forecast_bucket_normal`,
+    `preflip_candidate_market_verdict=core_probability_too_low`,
+    `preflip_candidate_core_confidence=core_confidence_low`,
+    `preflip_model_quality_only=true`;
+  - `VILK printed_bucket_market_lag_v2`: `strategy_decision=blocked_by_strategy_rule`,
+    same blockers, `brain_verdict=brain_uncertain`,
+    `weather_brain_gate=runner_visible_but_brain_uncertain`,
+    `preflip_candidate_probability_method=fallback_forecast_bucket_normal`,
+    `preflip_candidate_market_verdict=core_probability_too_low`,
+    `preflip_candidate_core_confidence=core_confidence_medium`;
+  - conclusion: do not loosen strict filters here. The immediate repair target
+    is evidence quality: current pre-helicopter signal, non-fallback probability
+    surface, and brain certainty before these rows can become paper candidates.
 
 For docs-only changes:
 
