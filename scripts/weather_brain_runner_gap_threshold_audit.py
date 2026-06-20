@@ -234,6 +234,94 @@ def feature_slice_rows(items: Sequence[Mapping[str, Any]], *, max_gap: float = 0
     return out
 
 
+def policy_experiment_row(
+    items: Sequence[Mapping[str, Any]],
+    *,
+    name: str,
+    max_gap: float,
+    any_tokens: set[str] | None = None,
+    all_token_groups: Sequence[set[str]] = (),
+    baseline_misses: int = 0,
+    baseline_hits: int = 0,
+) -> dict[str, Any]:
+    selected: list[Mapping[str, Any]] = []
+    for row in items:
+        gap = safe_float(row.get("runner_gap"))
+        if gap is None or gap >= max_gap:
+            continue
+        row_tokens = set(reason_tokens(row))
+        if any_tokens and not row_tokens.intersection(any_tokens):
+            continue
+        if any(not row_tokens.intersection(group) for group in all_token_groups):
+            continue
+        selected.append(row)
+    misses = [row for row in selected if str(row.get("audit_verdict") or "") in MISS_VERDICTS]
+    hits = [row for row in selected if str(row.get("audit_verdict") or "") in {"exact_hit", "runner_up_hit"}]
+    return {
+        "experiment": name,
+        "max_gap": max_gap,
+        "rows": len(selected),
+        "hit_rows": len(hits),
+        "miss_rows": len(misses),
+        "miss_rate": round(len(misses) / len(selected), 4) if selected else None,
+        "captured_low_gap_miss_share": round(len(misses) / baseline_misses, 4) if baseline_misses else None,
+        "hit_cost_share": round(len(hits) / baseline_hits, 4) if baseline_hits else None,
+        "by_audit_verdict": dict(Counter(str(row.get("audit_verdict") or "unknown") for row in selected)),
+        "sample_misses": worst_rows(misses, 4),
+        "read_only": True,
+        "core_forecast_logic_changed": False,
+        "trading_logic_changed": False,
+        "telegram_sent": 0,
+        "orders_sent": 0,
+    }
+
+
+def policy_experiment_rows(items: Sequence[Mapping[str, Any]], *, max_gap: float = 0.10) -> list[dict[str, Any]]:
+    low_gap = [row for row in items if (safe_float(row.get("runner_gap")) or 0.0) < max_gap]
+    baseline_misses = len([row for row in low_gap if str(row.get("audit_verdict") or "") in MISS_VERDICTS])
+    baseline_hits = len([row for row in low_gap if str(row.get("audit_verdict") or "") in {"exact_hit", "runner_up_hit"}])
+    neighbor_shape = {"role:neighbor_noise", "support:surface_shape"}
+    weak_context = {
+        "weather:weather_context_watch",
+        "core:core_confidence_low",
+        "brain:brain_weather_watch",
+    }
+    rows_out = [
+        policy_experiment_row(
+            items,
+            name="low_gap_baseline",
+            max_gap=max_gap,
+            baseline_misses=baseline_misses,
+            baseline_hits=baseline_hits,
+        ),
+        policy_experiment_row(
+            items,
+            name="low_gap_neighbor_or_surface_shape",
+            max_gap=max_gap,
+            any_tokens=neighbor_shape,
+            baseline_misses=baseline_misses,
+            baseline_hits=baseline_hits,
+        ),
+        policy_experiment_row(
+            items,
+            name="low_gap_weak_weather_or_core",
+            max_gap=max_gap,
+            any_tokens=weak_context,
+            baseline_misses=baseline_misses,
+            baseline_hits=baseline_hits,
+        ),
+        policy_experiment_row(
+            items,
+            name="low_gap_neighbor_shape_and_weak_context",
+            max_gap=max_gap,
+            all_token_groups=(neighbor_shape, weak_context),
+            baseline_misses=baseline_misses,
+            baseline_hits=baseline_hits,
+        ),
+    ]
+    return rows_out
+
+
 def build_payload(
     *,
     truth_audit_json: Path = TRUTH_AUDIT_JSON,
@@ -246,6 +334,7 @@ def build_payload(
     low_gap_010 = [row for row in with_gap if (safe_float(row.get("runner_gap")) or 0.0) < 0.10]
     low_gap_misses = [row for row in low_gap_010 if str(row.get("audit_verdict") or "") in MISS_VERDICTS]
     low_gap_feature_slices = feature_slice_rows(with_gap)
+    low_gap_policy_experiments = policy_experiment_rows(with_gap)
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -268,10 +357,11 @@ def build_payload(
             "low_gap_010_miss_rate": round(len(low_gap_misses) / len(low_gap_010), 4) if low_gap_010 else None,
             "threshold_rows": threshold_rows,
             "low_gap_feature_slices": low_gap_feature_slices[:24],
+            "low_gap_policy_experiments": low_gap_policy_experiments,
             "worst_low_gap_rows": worst_rows([row for row in with_gap if (safe_float(row.get("runner_gap")) or 0.0) < 0.12]),
-            "next_action": "use this audit for offline threshold review only; do not change live gates or paper permissions from threshold stats alone",
+            "next_action": "use this audit for offline policy review only; do not change live gates or paper permissions from threshold or feature stats alone",
         },
-        "rows": threshold_rows,
+        "rows": threshold_rows + low_gap_feature_slices[:24] + low_gap_policy_experiments,
         "source_paths": {
             "truth_audit_json": str(truth_audit_json),
         },
@@ -341,6 +431,30 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
     lines.extend(
         [
             "",
+            "## Low-Gap Policy Experiments",
+            "",
+            "| Experiment | Rows | Hits | Misses | Miss rate | Miss capture | Hit cost | Verdicts |",
+            "|---|---:|---:|---:|---:|---:|---:|---|",
+        ]
+    )
+    for row in summary.get("low_gap_policy_experiments") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            "| {experiment} | {rows} | {hits} | {misses} | {miss_rate} | {capture} | {hit_cost} | `{verdicts}` |".format(
+                experiment=row.get("experiment"),
+                rows=row.get("rows"),
+                hits=row.get("hit_rows"),
+                misses=row.get("miss_rows"),
+                miss_rate=pct(row.get("miss_rate")),
+                capture=pct(row.get("captured_low_gap_miss_share")),
+                hit_cost=pct(row.get("hit_cost_share")),
+                verdicts=row.get("by_audit_verdict"),
+            )
+        )
+    lines.extend(
+        [
+            "",
             "## Worst Low-Gap Rows",
             "",
             "| ICAO | Date | Brain | Primary | Truth | Error | Gap | Verdict |",
@@ -375,7 +489,11 @@ CSV_FIELDS = [
     "miss_rate",
     "by_audit_verdict",
     "feature",
+    "experiment",
     "max_gap",
+    "rows",
+    "captured_low_gap_miss_share",
+    "hit_cost_share",
     "read_only",
     "core_forecast_logic_changed",
     "trading_logic_changed",

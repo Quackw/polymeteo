@@ -2125,6 +2125,34 @@ bash scripts/money_weather_brain_smoke.sh
     `counter_reconciliation_status=no_money_lane_supported_rows_yet`;
     paper watcher stayed `supported_pending_rows=0`, `newly_closed_rows=0`,
     and `paper_pnl_usd=0`.
+- Fresh VPS/offline-policy follow-up on 2026-06-20T19:18Z expanded the same
+  read-only runner-gap audit with low-gap policy experiments:
+  - this is still diagnostics only. It does not change model logic, market
+    inputs, strategy inputs, paper permissions, Telegram, live flags, risk, or
+    orders;
+  - server result stayed stable: `claimed_latest_city_date_rows=748`,
+    `runner_gap_available_rows=748`, `low_gap_010_rows=299`,
+    `low_gap_010_miss_rows=62`, and `low_gap_010_miss_rate=0.2074`;
+  - baseline `runner_gap < 0.10` had `rows=299`, `hit_rows=237`,
+    `miss_rows=62`, `miss_rate=0.2074`;
+  - `low_gap_neighbor_or_surface_shape` had `rows=37`, `hit_rows=16`,
+    `miss_rows=21`, `miss_rate=0.5676`,
+    `captured_low_gap_miss_share=0.3387`, and `hit_cost_share=0.0675`;
+  - `low_gap_weak_weather_or_core` had `rows=111`, `hit_rows=81`,
+    `miss_rows=30`, `miss_rate=0.2703`,
+    `captured_low_gap_miss_share=0.4839`, and `hit_cost_share=0.3418`;
+  - the combined separator `low_gap_neighbor_shape_and_weak_context` had
+    `rows=24`, `hit_rows=10`, `miss_rows=14`, `miss_rate=0.5833`,
+    `captured_low_gap_miss_share=0.2258`, and `hit_cost_share=0.0422`;
+  - operator meaning: the combined separator is a promising review-only
+    candidate because it captures about a quarter of low-gap misses while
+    touching only a small share of low-gap hits. It is not paper/TG/live
+    permission yet; the next safe step is a separate offline replay before any
+    model or permission change.
+  - after the report update, VPS health was `ok`; strict paper candidates
+    stayed `0`; go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`; paper watcher stayed `supported_pending=0`,
+    `newly_closed=0`, `paper_wins=0`, `paper_losses=0`, and `paper_pnl_usd=0`.
 
 For docs-only changes:
 

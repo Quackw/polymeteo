@@ -96,6 +96,63 @@ def test_runner_gap_threshold_audit_uses_probability_percent_scale(tmp_path: Pat
     assert risk_slice["hit_rows"] == 7
 
 
+def test_runner_gap_threshold_audit_scores_low_gap_policy_experiment(tmp_path: Path) -> None:
+    rows = [
+        truth_row(
+            icao="KERR",
+            audit_verdict="wrong_bucket",
+            runner_up_buckets=[{"bucket": 64, "probability": 0.21}],
+            why_this_bucket=(
+                "primary=63; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                "weather=weather_context_watch; core=core_confidence_low"
+            ),
+        ),
+        truth_row(
+            icao="KHIT",
+            primary_bucket=70,
+            truth_bucket=70,
+            bucket_error=0,
+            abs_bucket_error=0,
+            audit_verdict="exact_hit",
+            runner_up_buckets=[{"bucket": 71, "probability": 0.20}],
+            why_this_bucket="primary=70; prob=25.0%; role=neighbor_noise; support=surface_shape",
+        ),
+        truth_row(
+            icao="KWEA",
+            primary_bucket=72,
+            truth_bucket=72,
+            bucket_error=0,
+            abs_bucket_error=0,
+            audit_verdict="exact_hit",
+            runner_up_buckets=[{"bucket": 73, "probability": 0.20}],
+            why_this_bucket="primary=72; prob=25.0%; weather=weather_context_watch; core=core_confidence_low",
+        ),
+        truth_row(
+            icao="KOFF",
+            primary_bucket=80,
+            truth_bucket=80,
+            bucket_error=0,
+            abs_bucket_error=0,
+            audit_verdict="exact_hit",
+            runner_up_buckets=[{"bucket": 81, "probability": 0.10}],
+            why_this_bucket=(
+                "primary=80; prob=25.0%; role=neighbor_noise; support=surface_shape; "
+                "weather=weather_context_watch"
+            ),
+        ),
+    ]
+    payload = build(tmp_path, rows)
+
+    experiments = {row["experiment"]: row for row in payload["summary"]["low_gap_policy_experiments"]}
+    assert experiments["low_gap_baseline"]["rows"] == 3
+    assert experiments["low_gap_baseline"]["miss_rows"] == 1
+    assert experiments["low_gap_neighbor_shape_and_weak_context"]["rows"] == 1
+    assert experiments["low_gap_neighbor_shape_and_weak_context"]["miss_rows"] == 1
+    assert experiments["low_gap_neighbor_shape_and_weak_context"]["hit_rows"] == 0
+    assert experiments["low_gap_neighbor_shape_and_weak_context"]["captured_low_gap_miss_share"] == 1.0
+    assert experiments["low_gap_neighbor_shape_and_weak_context"]["hit_cost_share"] == 0.0
+
+
 def test_runner_gap_threshold_audit_keeps_latest_city_date_row(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
