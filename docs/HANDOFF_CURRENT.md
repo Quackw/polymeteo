@@ -1114,6 +1114,38 @@ bash scripts/money_weather_brain_smoke.sh
     strategy selection, bucket alignment, and brain certainty are not clean
     enough. Do not loosen gates; the next repair is evidence/model-quality
     review for OPKC/VILK-style rows.
+- Added and deployed a narrow read-only strict-window blocker board:
+  `scripts/weather_brain_strict_window_blocker_board.py`.
+  - It writes
+    `reports/analysis/weather_brain_strict_window_blocker_board.{json,md,csv}`;
+  - it reads the existing strict paper signal board and strict window observer
+    only;
+  - it excludes `historical_local_date` rows from current-window counts, so
+    old settled/replay rows do not pollute current entry-window diagnostics;
+  - it never sends Telegram, places orders, changes risk, toggles live flags,
+    changes trading logic, or changes paper permissions.
+- Server run of the strict-window blocker board on the 2026-06-20T04:15Z
+  snapshot showed:
+  - `strict_rows=158`, `strict_paper_signal_candidates=0`;
+  - `current_window_rows=15`, `actual_entry_window_rows=3`,
+    `sniper_window_watch_rows=12`;
+  - `historical_window_rows_excluded=7`;
+  - actual entry blockers are now clearly
+    `{'brain_uncertain': 1, 'strategy_not_selected': 2}`;
+  - all current-window blockers are
+    `{'strategy_not_selected': 7, 'bucket_alignment': 4,
+    'brain_uncertain': 1, 'candidate_bucket_mismatch_current': 1,
+    'model_quality_probability_surface_fragile_after_window': 1,
+    'strategy_bucket_absent_non_actionable': 1}`;
+  - top entry rows are `OPKC pre_peak_stall_upper_NO`
+    (`brain_uncertain`), `OPKC printed_bucket_market_lag_v2`
+    (`strategy_not_selected`), and `VILK printed_bucket_market_lag_v2`
+    (`strategy_not_selected`);
+  - safety flags stayed closed in the board output:
+    `orders_sent=0`, `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, `trading_logic_changed=false`;
+  - next repair should target strict pre-flip strategy selection and
+    brain-uncertain handling for OPKC/VILK-like rows, not TG/live/risk gates.
 
 For docs-only changes:
 
