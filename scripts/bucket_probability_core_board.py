@@ -117,6 +117,32 @@ def herbie_surface_for_row(
     return {}, "missing_surface"
 
 
+def herbie_surface_issue(status: str, method: str) -> str:
+    if status == "matched_current_local_date":
+        return "current_surface_ready"
+    if status == "matched_undated_surface":
+        return "undated_surface_used"
+    if status == "stale_local_date_available":
+        return "current_local_date_surface_missing_stale_available"
+    if status == "missing_surface":
+        return "surface_missing_for_icao"
+    if method == "fallback_forecast_bucket_normal":
+        return "fallback_probability_surface"
+    return "surface_status_unknown"
+
+
+def herbie_surface_repair_lane(issue: str) -> str:
+    if issue == "current_local_date_surface_missing_stale_available":
+        return "refresh_current_local_date_herbie_surface"
+    if issue == "surface_missing_for_icao":
+        return "build_or_restore_herbie_surface_for_icao"
+    if issue == "undated_surface_used":
+        return "stamp_surface_with_local_date_before_promotion"
+    if issue == "fallback_probability_surface":
+        return "replace_fallback_probability_surface"
+    return "surface_ready_or_watch"
+
+
 def normalize_probabilities(probabilities: Mapping[Any, Any]) -> dict[int, float]:
     out: dict[int, float] = {}
     for key, value in probabilities.items():
@@ -417,6 +443,7 @@ def build_payload(
         herbie_probs = c_probabilities_to_market(herbie.get("probabilities") or {}, unit)
         raw_probs = herbie_probs or fallback_probabilities(temp)
         method = "herbie_probability_surface" if herbie_probs else "fallback_forecast_bucket_normal"
+        surface_issue = herbie_surface_issue(herbie_surface_status, method)
         adjusted, adjustment_notes = adjust_for_core(raw_probs, temp, heat, weather, confidence)
         window_probs = neighbor_window(adjusted, temp)
         diagnostics = surface_diagnostics(window_probs)
@@ -434,6 +461,8 @@ def build_payload(
                 "market_unit": unit,
                 "probability_method": method,
                 "herbie_surface_status": herbie_surface_status,
+                "herbie_surface_issue": surface_issue,
+                "herbie_surface_repair_lane": herbie_surface_repair_lane(surface_issue),
                 "herbie_surface_local_date": herbie.get("local_date"),
                 "bucket_posture": posture,
                 "best_bucket": best_bucket,
@@ -473,6 +502,8 @@ def build_payload(
     by_posture = Counter(str(row.get("bucket_posture")) for row in out_rows)
     by_method = Counter(str(row.get("probability_method")) for row in out_rows)
     by_herbie_status = Counter(str(row.get("herbie_surface_status")) for row in out_rows)
+    by_herbie_issue = Counter(str(row.get("herbie_surface_issue")) for row in out_rows)
+    by_herbie_repair = Counter(str(row.get("herbie_surface_repair_lane")) for row in out_rows)
     return {
         "schema_version": 1,
         "generated_at_utc": generated_at_utc or now_utc(),
@@ -485,6 +516,8 @@ def build_payload(
             "by_bucket_posture": dict(by_posture),
             "by_probability_method": dict(by_method),
             "by_herbie_surface_status": dict(by_herbie_status),
+            "by_herbie_surface_issue": dict(by_herbie_issue),
+            "by_herbie_surface_repair_lane": dict(by_herbie_repair),
             "next_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "next_bucket_watch"],
             "bucket_hold_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "bucket_hold_watch"],
             "best_bucket_watch_icaos": [row["icao"] for row in out_rows if row.get("bucket_posture") == "best_bucket_watch"],
@@ -523,6 +556,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Rows: **{summary.get('rows')}**",
         f"- By posture: `{summary.get('by_bucket_posture')}`",
         f"- By method: `{summary.get('by_probability_method')}`",
+        f"- By Herbie issue: `{summary.get('by_herbie_surface_issue')}`",
         "",
         "| Posture | ICAO | City | Unit | Best | Next | Core | Path | Weather | Probabilities |",
         "|---|---:|---|---:|---:|---:|---|---|---|---|",
@@ -555,6 +589,9 @@ CSV_FIELDS = [
     "local_date",
     "market_unit",
     "probability_method",
+    "herbie_surface_status",
+    "herbie_surface_issue",
+    "herbie_surface_repair_lane",
     "bucket_posture",
     "best_bucket",
     "best_probability",

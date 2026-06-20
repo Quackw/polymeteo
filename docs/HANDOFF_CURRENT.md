@@ -1519,6 +1519,30 @@ bash scripts/money_weather_brain_smoke.sh
     evidence first, then re-anchor the weather-brain band to the observed
     trace. Do not loosen strict filters or force paper candidates from the
     fallback stale surface.
+- Extended `scripts/bucket_probability_core_board.py` with explicit Herbie
+  surface diagnostics:
+  - new fields include `herbie_surface_issue` and
+    `herbie_surface_repair_lane`;
+  - summaries now include `by_herbie_surface_issue` and
+    `by_herbie_surface_repair_lane`;
+  - this is diagnostic-only/read-only and does not change probabilities,
+    strict gates, paper permissions, Telegram, risk, live, or trading logic.
+- Server run after deploying the probability-board diagnostics showed the
+  root cause is system-wide:
+  - `rows=47`;
+  - `by_probability_method={'fallback_forecast_bucket_normal': 47}`;
+  - `by_herbie_surface_status={'stale_local_date_available': 47}`;
+  - `by_herbie_surface_issue={'current_local_date_surface_missing_stale_available': 47}`;
+  - `by_herbie_surface_repair_lane={'refresh_current_local_date_herbie_surface': 47}`;
+  - for the current strict rows (`CYYZ`, `KLGA`, `SAEZ`, `SBGR`), the best
+    bucket is still the fallback forecast bucket while the current/day-max
+    observed bucket is lower;
+  - strict probability and strategy worklists still stayed blocked:
+    `strict_paper_signal_candidates=0`, no orders, no Telegram, no live/risk
+    changes, no gate changes.
+  - next safe repair is not strategy filter loosening. It is to refresh or
+    restore the current-local-date Herbie probability surfaces for the active
+    city set, then rerun the probability/brain/strict diagnostic chain.
 
 For docs-only changes:
 

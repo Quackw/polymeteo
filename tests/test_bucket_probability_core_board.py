@@ -155,7 +155,12 @@ def test_bucket_probability_core_ignores_stale_dated_herbie_surface(tmp_path: Pa
     row = payload["rows"][0]
     assert row["probability_method"] == "fallback_forecast_bucket_normal"
     assert row["herbie_surface_status"] == "stale_local_date_available"
+    assert row["herbie_surface_issue"] == "current_local_date_surface_missing_stale_available"
+    assert row["herbie_surface_repair_lane"] == "refresh_current_local_date_herbie_surface"
     assert payload["summary"]["by_herbie_surface_status"]["stale_local_date_available"] == 1
+    assert payload["summary"]["by_herbie_surface_issue"] == {
+        "current_local_date_surface_missing_stale_available": 1
+    }
 
 
 def test_bucket_probability_core_marks_blocked_as_context_only(tmp_path: Path) -> None:
