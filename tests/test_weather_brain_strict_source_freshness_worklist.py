@@ -11,6 +11,18 @@ def write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
+def test_nowcast_replay_posture_marks_bucket_scale_mismatch() -> None:
+    assert (
+        board.nowcast_replay_posture(
+            verdict="observed_trace_blocks_hotter_strategy_bucket",
+            day_max_bucket=19,
+            observed_bucket=64,
+            strategy_bucket=92,
+        )
+        == "hotter_strategy_blocked_by_bucket_scale_mismatch"
+    )
+
+
 def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, monkeypatch) -> None:
     evidence = tmp_path / "evidence.json"
     source_conflict = tmp_path / "source_conflict.json"
@@ -116,6 +128,9 @@ def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, 
     assert payload["summary"]["by_nowcast_replay_verdict"] == {
         "observed_trace_blocks_hotter_strategy_bucket": 1
     }
+    assert payload["summary"]["by_nowcast_replay_posture"] == {
+        "hotter_strategy_blocked_but_observed_bucket_needs_daymax_recheck": 1
+    }
     row = payload["rows"][0]
     assert row["icao"] == "OPKC"
     assert row["freshness_state"] == "fresh_enough"
@@ -129,6 +144,13 @@ def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, 
     assert row["nowcast_replay_target_bucket"] == 31
     assert row["nowcast_replay_next_check"] == (
         "keep strategy bucket blocked and replay nowcast around the observed lower bucket"
+    )
+    assert row["day_max_bucket"] == 32
+    assert row["day_max_vs_strategy_bucket_delta"] == -5
+    assert row["day_max_vs_observed_bucket_delta"] == 1
+    assert (
+        row["nowcast_replay_posture"]
+        == "hotter_strategy_blocked_but_observed_bucket_needs_daymax_recheck"
     )
     assert "fresh observed-source age" in row["unblock_checks"]
     assert out_json.exists()

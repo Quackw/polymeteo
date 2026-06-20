@@ -63,6 +63,10 @@ CSV_FIELDS = [
     "primary_observed_source",
     "backup_observed_sources",
     "day_max_c",
+    "day_max_bucket",
+    "day_max_vs_strategy_bucket_delta",
+    "day_max_vs_observed_bucket_delta",
+    "nowcast_replay_posture",
     "metar_observed_temp_c",
     "wu_observed_temp_c",
     "pws_observed_temp_c",
@@ -120,6 +124,12 @@ def observed_temp_from_key(value: Any) -> float | None:
 def as_int(value: Any) -> int | None:
     parsed = as_float(value)
     return int(parsed) if parsed is not None else None
+
+
+def nearest_bucket_c(value: float | None) -> int | None:
+    if value is None:
+        return None
+    return int(round(value))
 
 
 def split_tokens(*values: Any) -> set[str]:
@@ -269,6 +279,28 @@ def nowcast_replay_next_check(verdict: str) -> str:
     return "no replay action needed"
 
 
+def nowcast_replay_posture(
+    *,
+    verdict: str,
+    day_max_bucket: int | None,
+    observed_bucket: int | None,
+    strategy_bucket: int | None,
+) -> str:
+    if verdict != "observed_trace_blocks_hotter_strategy_bucket":
+        return verdict
+    if day_max_bucket is None or observed_bucket is None or strategy_bucket is None:
+        return "hotter_strategy_blocked_trace_inputs_incomplete"
+    if day_max_bucket < 45 and (observed_bucket >= 50 or strategy_bucket >= 50):
+        return "hotter_strategy_blocked_by_bucket_scale_mismatch"
+    if day_max_bucket < strategy_bucket and observed_bucket < strategy_bucket:
+        if day_max_bucket != observed_bucket:
+            return "hotter_strategy_blocked_but_observed_bucket_needs_daymax_recheck"
+        return "hotter_strategy_blocked_by_daymax_and_observed_trace"
+    if observed_bucket < strategy_bucket:
+        return "hotter_strategy_blocked_by_observed_bucket_only"
+    return "hotter_strategy_replay_watch"
+
+
 def compact_row(
     evidence: Mapping[str, Any],
     *,
@@ -330,6 +362,8 @@ def compact_row(
         observed_bucket=observed_bucket,
         strategy_bucket=strategy_bucket,
     )
+    day_max_c = as_float(conflict_row.get("day_max_c") or response_row.get("day_max_c"))
+    day_max_bucket = nearest_bucket_c(day_max_c)
 
     checks = [
         "fresh observed-source age is present during the entry window",
@@ -370,7 +404,24 @@ def compact_row(
         "nowcast_replay_next_check": nowcast_replay_next_check(replay_verdict),
         "primary_observed_source": conflict_row.get("primary_observed_source"),
         "backup_observed_sources": conflict_row.get("backup_observed_sources"),
-        "day_max_c": conflict_row.get("day_max_c") or response_row.get("day_max_c"),
+        "day_max_c": day_max_c,
+        "day_max_bucket": day_max_bucket,
+        "day_max_vs_strategy_bucket_delta": (
+            day_max_bucket - strategy_bucket
+            if day_max_bucket is not None and strategy_bucket is not None
+            else None
+        ),
+        "day_max_vs_observed_bucket_delta": (
+            day_max_bucket - observed_bucket
+            if day_max_bucket is not None and observed_bucket is not None
+            else None
+        ),
+        "nowcast_replay_posture": nowcast_replay_posture(
+            verdict=replay_verdict,
+            day_max_bucket=day_max_bucket,
+            observed_bucket=observed_bucket,
+            strategy_bucket=strategy_bucket,
+        ),
         "metar_observed_temp_c": metar_temp,
         "wu_observed_temp_c": wu_temp,
         "pws_observed_temp_c": pws_temp,
@@ -416,6 +467,7 @@ def build_payload() -> dict[str, Any]:
     by_trace = Counter(as_text(row.get("observed_trace_state")) for row in work_rows)
     by_replay = Counter(as_text(row.get("nowcast_replay_readiness")) for row in work_rows)
     by_replay_verdict = Counter(as_text(row.get("nowcast_replay_verdict")) for row in work_rows)
+    by_replay_posture = Counter(as_text(row.get("nowcast_replay_posture")) for row in work_rows)
     return {
         "generated_at_utc": now_utc(),
         "mode": "weather_brain_strict_source_freshness_worklist",
@@ -443,6 +495,7 @@ def build_payload() -> dict[str, Any]:
             "by_observed_trace_state": dict(by_trace.most_common()),
             "by_nowcast_replay_readiness": dict(by_replay.most_common()),
             "by_nowcast_replay_verdict": dict(by_replay_verdict.most_common()),
+            "by_nowcast_replay_posture": dict(by_replay_posture.most_common()),
             "next_action": "repair source freshness/nowcast evidence for these rows before considering strict paper promotion",
         },
         "rows": work_rows,

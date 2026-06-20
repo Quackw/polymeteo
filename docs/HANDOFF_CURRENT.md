@@ -1739,6 +1739,49 @@ bash scripts/money_weather_brain_smoke.sh
     paper permissions were enabled or weakened.
   - next safe repair should target `SAEZ` nowcast replay first, then source
     trust / hard-source conflict for `CYYZ`, `SBGR`, and `KBKF`.
+- Fresh VPS/runtime follow-up on 2026-06-20T15:07Z refined the source replay
+  posture and paper closeout explanation:
+  - `weather_brain_strict_source_freshness_worklist.py` now emits
+    `day_max_bucket`, `day_max_vs_strategy_bucket_delta`,
+    `day_max_vs_observed_bucket_delta`, and `nowcast_replay_posture`, plus
+    summary `by_nowcast_replay_posture`;
+  - this is diagnostic-only and does not change strategy selection, model
+    outputs, paper permissions, strict gates, Telegram, live, risk, or orders;
+  - server source/freshness summary is now
+    `source_warning_rows=7`,
+    `by_repair_lane={'reconcile_nowcast_vs_observed_trace': 5,
+    'source_watch': 2}`, and
+    `by_nowcast_replay_posture={'hotter_strategy_blocked_but_observed_bucket_needs_daymax_recheck': 2,
+    'hotter_strategy_blocked_by_bucket_scale_mismatch': 1,
+    'hotter_strategy_blocked_by_daymax_and_observed_trace': 1,
+    'no_nowcast_replay_needed': 2,
+    'observed_trace_blocks_cooler_strategy_bucket': 1}`;
+  - `SAEZ` now has observed/day-max agreement at bucket `13`, while strategy
+    buckets `16/17` remain hotter than the observed trace; it is not a paper
+    promotion row;
+  - `KBKF` is now explicitly labeled
+    `hotter_strategy_blocked_by_bucket_scale_mismatch` because `day_max_c=19`
+    maps to day-max bucket `19`, while observed/strategy buckets are `64/92`;
+  - `CYYZ` two rows require day-max-vs-observed recheck before any reanchor
+    trust, and `SBGR` one row is blocked by both day-max and observed trace;
+  - strict paper board stayed closed with `rows=159` and
+    `strict_paper_signal_candidates=0`;
+  - paper watcher stayed closed with `paper_rows=159`,
+    `trial_supported_rows=8`, `supported_closed_rows=8`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`, `paper_wins=0`,
+    `paper_losses=0`, and `paper_pnl_usd=0`;
+  - go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, with
+    `counter_reconciliation_status=closeout_exists_outside_money_lane_counter`,
+    `counter_reconciliation_primary_reason=strict_review_backlog_closed`, and
+    `counter_reconciliation_primary_count=1`;
+  - VPS health remained `ok`, including artifact dependencies and Herbie
+    runtime;
+  - no live flags, risk settings, orders, Telegram sends, strict gates, or
+    paper permissions were enabled or weakened.
+  - next safe repair is to explain/promote nothing yet: first inspect why the
+    closed strict-review backlog row is outside the money-lane counter, then
+    fix the `KBKF` bucket-scale diagnostic upstream if it affects future rows.
 
 For docs-only changes:
 
