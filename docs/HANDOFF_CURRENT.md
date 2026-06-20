@@ -1182,6 +1182,36 @@ bash scripts/money_weather_brain_smoke.sh
   - conclusion: do not loosen strict filters here. The immediate repair target
     is evidence quality: current pre-helicopter signal, non-fallback probability
     surface, and brain certainty before these rows can become paper candidates.
+- Fresh evidence/probability drilldown for `OPKC` and `VILK` confirmed the
+  strict blocker diagnosis:
+  - `weather_brain_decision_board` has both current rows in
+    `brain_verdict=brain_uncertain`; `OPKC` has
+    `source_trust=low_or_watch_weather_trust`,
+    `core_confidence=core_confidence_low`, and
+    `probability_method=fallback_forecast_bucket_normal`; `VILK` has
+    `source_trust=medium_weather_trust`, `core_confidence=core_confidence_medium`,
+    and the same fallback probability method;
+  - `source_conflict_resolution_board` marks both `OPKC` and `VILK` as
+    `status=warning` with next action `review source and scan coverage before
+    promotion`;
+  - `core_vs_market_board` shows multiple `OPKC`/`VILK` rows using fallback
+    probabilities, with most candidate rows at `market_verdict=core_probability_too_low`;
+  - `weather_brain_strategy_alignment_board` confirms the strategic mismatch:
+    `OPKC printed_bucket_market_lag_v2` uses bucket `37` while the brain has
+    primary `35` and runners `[33, 34, 36]`, so the gate is
+    `strategy_contradicts_weather_brain`;
+    `VILK printed_bucket_market_lag_v2` uses runner bucket `37` while the brain
+    has primary `39` and runners `[37, 38, 40]`, but it is still
+    `brain_uncertain` and blocked by
+    `['not_paper_live_rehearsal:blocked_for_money',
+    'missing_current_pre_helicopter_signal']`;
+  - `weather_brain_pre_flip_alert_board` includes both cities but only as
+    `brain_uncertain` rows, not fresh stake-ready pre-helicopter signals;
+  - conclusion: the next safe repair frontier is an evidence-quality board or
+    worklist for OPKC/VILK-style rows: source warning, fallback probability,
+    missing current pre-helicopter signal, and brain uncertainty must clear
+    before paper candidacy. Do not change risk, live, Telegram, or strict gates
+    from the current evidence.
 
 For docs-only changes:
 
