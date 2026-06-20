@@ -57,6 +57,9 @@ CSV_FIELDS = [
     "observed_vs_strategy_bucket_delta",
     "observed_trace_state",
     "nowcast_replay_readiness",
+    "nowcast_replay_verdict",
+    "nowcast_replay_target_bucket",
+    "nowcast_replay_next_check",
     "primary_observed_source",
     "backup_observed_sources",
     "day_max_c",
@@ -229,6 +232,43 @@ def nowcast_replay_readiness(*, trace_state: str, conflict: str, source_flags: s
     return "ready_for_direct_nowcast_replay"
 
 
+def nowcast_replay_verdict(
+    *,
+    replay_readiness: str,
+    observed_bucket: int | None,
+    strategy_bucket: int | None,
+) -> str:
+    if replay_readiness == "needs_observed_trace_before_replay":
+        return "blocked_missing_observed_trace"
+    if replay_readiness == "needs_consensus_support_before_replay_clear":
+        return "blocked_sparse_consensus_support"
+    if replay_readiness == "nowcast_replay_blocks_strategy_bucket":
+        if observed_bucket is not None and strategy_bucket is not None and observed_bucket < strategy_bucket:
+            return "observed_trace_blocks_hotter_strategy_bucket"
+        if observed_bucket is not None and strategy_bucket is not None and observed_bucket > strategy_bucket:
+            return "observed_trace_blocks_cooler_strategy_bucket"
+        return "observed_trace_blocks_strategy_bucket"
+    if replay_readiness == "ready_for_direct_nowcast_replay":
+        return "ready_to_compare_nowcast_with_observed_trace"
+    return "no_nowcast_replay_needed"
+
+
+def nowcast_replay_next_check(verdict: str) -> str:
+    if verdict == "observed_trace_blocks_hotter_strategy_bucket":
+        return "keep strategy bucket blocked and replay nowcast around the observed lower bucket"
+    if verdict == "observed_trace_blocks_cooler_strategy_bucket":
+        return "keep strategy bucket blocked and replay nowcast around the observed higher bucket"
+    if verdict == "observed_trace_blocks_strategy_bucket":
+        return "keep strategy bucket blocked until replay explains the observed trace"
+    if verdict == "blocked_missing_observed_trace":
+        return "restore observed trace before replay"
+    if verdict == "blocked_sparse_consensus_support":
+        return "collect stronger consensus support before replay clear"
+    if verdict == "ready_to_compare_nowcast_with_observed_trace":
+        return "compare nowcast and observed trace before paper review"
+    return "no replay action needed"
+
+
 def compact_row(
     evidence: Mapping[str, Any],
     *,
@@ -285,6 +325,11 @@ def compact_row(
         conflict=conflict,
         source_flags=source_flags,
     )
+    replay_verdict = nowcast_replay_verdict(
+        replay_readiness=replay_readiness,
+        observed_bucket=observed_bucket,
+        strategy_bucket=strategy_bucket,
+    )
 
     checks = [
         "fresh observed-source age is present during the entry window",
@@ -320,6 +365,9 @@ def compact_row(
         ),
         "observed_trace_state": trace_state,
         "nowcast_replay_readiness": replay_readiness,
+        "nowcast_replay_verdict": replay_verdict,
+        "nowcast_replay_target_bucket": observed_bucket if replay_verdict.startswith("observed_trace_blocks_") else None,
+        "nowcast_replay_next_check": nowcast_replay_next_check(replay_verdict),
         "primary_observed_source": conflict_row.get("primary_observed_source"),
         "backup_observed_sources": conflict_row.get("backup_observed_sources"),
         "day_max_c": conflict_row.get("day_max_c") or response_row.get("day_max_c"),
@@ -367,6 +415,7 @@ def build_payload() -> dict[str, Any]:
     by_conflict = Counter(as_text(row.get("conflict_state")) for row in work_rows)
     by_trace = Counter(as_text(row.get("observed_trace_state")) for row in work_rows)
     by_replay = Counter(as_text(row.get("nowcast_replay_readiness")) for row in work_rows)
+    by_replay_verdict = Counter(as_text(row.get("nowcast_replay_verdict")) for row in work_rows)
     return {
         "generated_at_utc": now_utc(),
         "mode": "weather_brain_strict_source_freshness_worklist",
@@ -393,6 +442,7 @@ def build_payload() -> dict[str, Any]:
             "by_conflict_state": dict(by_conflict.most_common()),
             "by_observed_trace_state": dict(by_trace.most_common()),
             "by_nowcast_replay_readiness": dict(by_replay.most_common()),
+            "by_nowcast_replay_verdict": dict(by_replay_verdict.most_common()),
             "next_action": "repair source freshness/nowcast evidence for these rows before considering strict paper promotion",
         },
         "rows": work_rows,

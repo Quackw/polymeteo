@@ -113,6 +113,9 @@ def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, 
     assert payload["summary"]["by_repair_lane"] == {"reconcile_nowcast_vs_observed_trace": 1}
     assert payload["summary"]["by_observed_trace_state"] == {"observed_bucket_below_strategy_bucket": 1}
     assert payload["summary"]["by_nowcast_replay_readiness"] == {"nowcast_replay_blocks_strategy_bucket": 1}
+    assert payload["summary"]["by_nowcast_replay_verdict"] == {
+        "observed_trace_blocks_hotter_strategy_bucket": 1
+    }
     row = payload["rows"][0]
     assert row["icao"] == "OPKC"
     assert row["freshness_state"] == "fresh_enough"
@@ -122,6 +125,11 @@ def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, 
     assert row["observed_vs_strategy_bucket_delta"] == -6
     assert row["observed_trace_state"] == "observed_bucket_below_strategy_bucket"
     assert row["nowcast_replay_readiness"] == "nowcast_replay_blocks_strategy_bucket"
+    assert row["nowcast_replay_verdict"] == "observed_trace_blocks_hotter_strategy_bucket"
+    assert row["nowcast_replay_target_bucket"] == 31
+    assert row["nowcast_replay_next_check"] == (
+        "keep strategy bucket blocked and replay nowcast around the observed lower bucket"
+    )
     assert "fresh observed-source age" in row["unblock_checks"]
     assert out_json.exists()
     assert out_md.exists()

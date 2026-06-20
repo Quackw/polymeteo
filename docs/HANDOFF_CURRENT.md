@@ -1708,6 +1708,37 @@ bash scripts/money_weather_brain_smoke.sh
   - next safe repair should target the actual confirmation blockers in this
     order: nowcast replay for `SAEZ/SBGR`, source trust for `CYYZ`, observed
     bucket restoration for `KBKF`.
+- Fresh VPS/runtime follow-up on 2026-06-20T14:50Z refined the source replay
+  picture after rebuilding source freshness and then strict strategy:
+  - `weather_brain_strict_source_freshness_worklist.py` now emits
+    `nowcast_replay_verdict`, `nowcast_replay_target_bucket`, and
+    `nowcast_replay_next_check`, plus summary
+    `by_nowcast_replay_verdict`;
+  - server source/freshness run showed
+    `by_nowcast_replay_verdict={'no_nowcast_replay_needed': 5,
+    'observed_trace_blocks_hotter_strategy_bucket': 2}`;
+  - only `SAEZ` still needs direct nowcast replay: both strategies are hotter
+    than observed trace (`16/17` vs observed target bucket `11`), verdict
+    `observed_trace_blocks_hotter_strategy_bucket`;
+  - after rebuilding the strict strategy worklist from the fresh source
+    worklist, summary became
+    `by_reanchor_confirmation_state={'blocked_by_source_trust': 4,
+    'blocked_by_nowcast_conflict': 2, 'not_reanchor_lane': 1}`;
+  - `SBGR` is no longer classified as nowcast replay; it is source trust /
+    hard source conflict context with observed bucket `21`;
+  - `KBKF` now has observed bucket `63` in source freshness and is classified
+    as source trust, not missing observed bucket;
+  - strict paper board stayed closed with `rows=160`,
+    `strict_paper_signal_candidates=0`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`; paper
+    watcher stayed at `paper_rows=160`, `trial_supported_rows=4`,
+    `supported_closed_rows=4`, `supported_pending_rows=0`,
+    `newly_closed_rows=0`, `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`;
+  - VPS health is `ok`, including artifact dependencies and Herbie runtime;
+  - no live flags, risk settings, orders, Telegram sends, strict gates, or
+    paper permissions were enabled or weakened.
+  - next safe repair should target `SAEZ` nowcast replay first, then source
+    trust / hard-source conflict for `CYYZ`, `SBGR`, and `KBKF`.
 
 For docs-only changes:
 
