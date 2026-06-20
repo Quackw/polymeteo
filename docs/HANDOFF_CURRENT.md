@@ -1917,6 +1917,36 @@ bash scripts/money_weather_brain_smoke.sh
     paper permissions were enabled or weakened.
   - next safe step is to wait for fresh in-window rows or improve core/source
     quality; do not change filters just to force a paper candidate.
+- Fresh VPS/runtime follow-up on 2026-06-20T15:52Z rebuilt the same
+  observation chain again and confirmed the wait state is still current:
+  - VPS health was `ok`; root/app disk, memory, swap, load, services, watched
+    files, journal, artifact dependencies, and Herbie runtime were all `ok`;
+  - source/freshness worklist stayed at `source_warning_rows=7`, with
+    `by_repair_lane={'reconcile_nowcast_vs_observed_trace': 3,
+    'source_watch': 4}` and
+    `by_nowcast_replay_posture={'hotter_strategy_blocked_by_observed_bucket_only': 1,
+    'no_nowcast_replay_needed': 5,
+    'observed_trace_blocks_cooler_strategy_bucket': 1}`;
+  - strict strategy worklist stayed at `strategy_signal_rows=7`, with
+    `by_reanchor_confirmation_state={'blocked_by_source_trust': 1,
+    'not_reanchor_lane': 1, 'reanchor_bucket_inside_brain_band_watch': 5}`;
+  - strict paper board stayed closed with `strict_paper_signal_candidates=0`;
+    go/no-go stayed `stage=collecting_supported_rows`,
+    `counter_reconciliation_status=no_money_lane_supported_rows_yet`, and
+    `supported_closed_rows=0`;
+  - paper watcher stayed at `trial_supported_rows=4`,
+    `supported_closed_rows=4`, `supported_pending_rows=0`,
+    `newly_closed_rows=0`, `paper_wins=0`, `paper_losses=0`, and
+    `paper_pnl_usd=0`;
+  - the four `paper_trial_weather_supported` rows are historical-only
+    closeouts, not fresh accepted money-lane paper entries: three `LTAC`
+    YES rows lost at tiny historical entry price, one `WMKK` YES row won, and
+    all four carry `effective_flow_blocker_class=historical_local_date`;
+  - operator meaning: there are no fresh paper deals to score right now, and
+    the current chain is honestly waiting for a new accepted money-lane
+    supported row; do not use the historical-only rows as TG/live permission.
+  - no live flags, risk settings, orders, Telegram sends, strict gates, or
+    paper permissions were enabled or weakened.
 
 For docs-only changes:
 
