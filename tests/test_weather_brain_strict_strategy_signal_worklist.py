@@ -73,10 +73,10 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
                     "icao": "OPKC",
                     "local_date": "2026-06-20",
                     "strategy": "printed_bucket_market_lag_v2",
-                    "probability_surface_state": "fallback_stale_herbie_surface",
+                    "probability_surface_state": "herbie_current_surface",
                     "surface_repair_lane": "observed_trace_blocks_strategy_probability",
-                    "probability_method": "fallback_forecast_bucket_normal",
-                    "herbie_surface_status": "stale_local_date_available",
+                    "probability_method": "herbie_probability_surface",
+                    "herbie_surface_status": "matched_current_local_date",
                     "best_bucket": 34,
                 }
             ]
@@ -145,6 +145,9 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
     assert payload["summary"]["by_strategy_signal_lane"] == {
         "reselect_strategy_bucket_from_observed_trace": 1
     }
+    assert payload["summary"]["by_reanchor_confirmation_state"] == {
+        "blocked_by_nowcast_conflict": 1
+    }
 
     row = payload["rows"][0]
     assert row["priority"] == "P1"
@@ -155,6 +158,8 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
     assert row["reanchor_guardrail"] == (
         "diagnostic_only_keep_strict_blocked_until_brain_source_probability_confirm"
     )
+    assert row["reanchor_confirmation_state"] == "blocked_by_nowcast_conflict"
+    assert row["reanchor_next_check"] == "replay nowcast against observed trace before paper review"
     assert row["brain_bucket_floor"] == 33
     assert row["brain_bucket_ceiling"] == 36
     assert row["observed_bucket"] == 31
@@ -162,10 +167,10 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
     assert row["observed_vs_brain_floor_delta"] == -2
     assert row["strategy_vs_brain_primary_delta"] == 2
     assert row["bucket_repair_state"] == "observed_below_and_strategy_above_weather_brain_band"
-    assert row["brain_band_issue"] == "fallback_stale_probability_band_above_observed_trace"
-    assert row["brain_band_repair_lane"] == "refresh_current_probability_surface_then_reanchor_brain_band"
-    assert row["probability_method"] == "fallback_forecast_bucket_normal"
-    assert row["herbie_surface_status"] == "stale_local_date_available"
+    assert row["brain_band_issue"] == "nowcast_conflict_band_above_observed_trace"
+    assert row["brain_band_repair_lane"] == "replay_nowcast_against_observed_trace_before_band_promotion"
+    assert row["probability_method"] == "herbie_probability_surface"
+    assert row["herbie_surface_status"] == "matched_current_local_date"
     assert row["best_bucket"] == 34
     assert row["day_max_c"] == 31.0
     assert row["source_flags"] == "consensus_sparse_support|stale_metar"
@@ -238,10 +243,10 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
                     "icao": "CYYZ",
                     "local_date": "2026-06-20",
                     "strategy": "pre_peak_stall_upper_NO",
-                    "probability_surface_state": "fallback_stale_herbie_surface",
+                    "probability_surface_state": "herbie_current_surface",
                     "surface_repair_lane": "refresh_current_herbie_probability_surface",
-                    "probability_method": "fallback_forecast_bucket_normal",
-                    "herbie_surface_status": "stale_local_date_available",
+                    "probability_method": "herbie_probability_surface",
+                    "herbie_surface_status": "matched_current_local_date",
                     "best_bucket": 23,
                 }
             ]
@@ -294,6 +299,9 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
     assert payload["summary"]["by_strategy_signal_lane"] == {
         "reselect_strategy_bucket_from_observed_trace": 1
     }
+    assert payload["summary"]["by_reanchor_confirmation_state"] == {
+        "blocked_by_source_trust": 1
+    }
     row = payload["rows"][0]
     assert row["observed_trace_state"] == "observed_bucket_below_strategy_bucket"
     assert row["nowcast_replay_readiness"] == "no_nowcast_replay_needed"
@@ -304,10 +312,12 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
     assert row["reanchor_guardrail"] == (
         "diagnostic_only_keep_strict_blocked_until_brain_source_probability_confirm"
     )
+    assert row["reanchor_confirmation_state"] == "blocked_by_source_trust"
+    assert row["reanchor_next_check"] == "clear stale/sparse source trust before paper review"
     assert row["brain_bucket_floor"] == 21
     assert row["brain_bucket_ceiling"] == 24
     assert row["observed_vs_brain_floor_delta"] == -2
     assert row["strategy_vs_brain_primary_delta"] == 1
     assert row["bucket_repair_state"] == "observed_below_weather_brain_floor"
-    assert row["brain_band_issue"] == "fallback_stale_probability_band_above_observed_trace"
-    assert row["brain_band_repair_lane"] == "refresh_current_probability_surface_then_reanchor_brain_band"
+    assert row["brain_band_issue"] == "low_trust_source_band_above_observed_trace"
+    assert row["brain_band_repair_lane"] == "clear_source_trust_before_band_promotion"

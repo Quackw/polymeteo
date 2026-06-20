@@ -1679,6 +1679,35 @@ bash scripts/money_weather_brain_smoke.sh
   - next safe repair is to inspect why the weather brain/source/probability
     layer still disagrees with these observed-trace reanchor buckets before
     any paper promotion.
+- Fresh VPS/runtime follow-up on 2026-06-20T14:46Z split the reanchor
+  disagreement into concrete confirmation blockers:
+  - `weather_brain_strict_strategy_signal_worklist.py` now emits
+    `reanchor_confirmation_state` and `reanchor_next_check`, plus summary
+    `by_reanchor_confirmation_state`;
+  - server summary is
+    `by_reanchor_confirmation_state={'blocked_by_nowcast_conflict': 4,
+    'blocked_by_source_trust': 2, 'blocked_missing_observed_bucket': 1}`;
+  - row split:
+    - `CYYZ` two rows: reanchor bucket `20`, blocked by stale/sparse source
+      trust; next check is `clear stale/sparse source trust before paper review`;
+    - `SAEZ` two rows: reanchor bucket `11`, blocked by nowcast conflict;
+      next check is `replay nowcast against observed trace before paper review`;
+    - `SBGR` two rows: reanchor bucket `19`, blocked by nowcast conflict;
+      next check is `replay nowcast against observed trace before paper review`;
+    - `KBKF` one row: no observed bucket, blocked by missing observed input;
+  - strict paper board stayed closed with `rows=160`,
+    `strict_paper_signal_candidates=0`; paper watcher stayed closed with
+    `paper_rows=160`, `trial_supported_rows=4`, `supported_closed_rows=4`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`, `paper_wins=0`,
+    `paper_losses=0`, and `paper_pnl_usd=0`;
+  - go/no-go was rebuilt after the strict board so artifact dependencies are
+    clean again; VPS health is `ok`, including `artifact_dependencies=ok` and
+    `herbie_shadow_runtime=ok`;
+  - no live flags, risk settings, orders, Telegram sends, strict gates, or
+    paper permissions were enabled or weakened.
+  - next safe repair should target the actual confirmation blockers in this
+    order: nowcast replay for `SAEZ/SBGR`, source trust for `CYYZ`, observed
+    bucket restoration for `KBKF`.
 
 For docs-only changes:
 

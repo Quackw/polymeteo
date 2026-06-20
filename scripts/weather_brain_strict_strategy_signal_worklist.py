@@ -55,6 +55,8 @@ CSV_FIELDS = [
     "reanchor_delta_from_strategy",
     "reanchor_basis",
     "reanchor_guardrail",
+    "reanchor_confirmation_state",
+    "reanchor_next_check",
     "brain_primary_bucket",
     "brain_runner_buckets",
     "brain_bucket_floor",
@@ -383,6 +385,45 @@ def reanchor_guardrail(lane: str) -> str:
     return "diagnostic_only_no_gate_change"
 
 
+def reanchor_confirmation_state(
+    *,
+    lane: str,
+    observed_bucket: int | None,
+    brain_floor: int | None,
+    brain_ceiling: int | None,
+    band_issue: str,
+) -> str:
+    if observed_bucket is None:
+        return "blocked_missing_observed_bucket"
+    if lane != "reselect_strategy_bucket_from_observed_trace":
+        return "not_reanchor_lane"
+    if band_issue == "nowcast_conflict_band_above_observed_trace":
+        return "blocked_by_nowcast_conflict"
+    if band_issue == "low_trust_source_band_above_observed_trace":
+        return "blocked_by_source_trust"
+    if brain_floor is not None and observed_bucket < brain_floor:
+        return "blocked_by_brain_band_above_reanchor"
+    if brain_ceiling is not None and observed_bucket > brain_ceiling:
+        return "blocked_by_brain_band_below_reanchor"
+    return "reanchor_bucket_inside_brain_band_watch"
+
+
+def reanchor_next_check(state: str) -> str:
+    if state == "blocked_missing_observed_bucket":
+        return "restore observed bucket before reanchor review"
+    if state == "blocked_by_nowcast_conflict":
+        return "replay nowcast against observed trace before paper review"
+    if state == "blocked_by_source_trust":
+        return "clear stale/sparse source trust before paper review"
+    if state == "blocked_by_brain_band_above_reanchor":
+        return "rebuild weather-brain band around observed trace before paper review"
+    if state == "blocked_by_brain_band_below_reanchor":
+        return "check observed trace overshoot before paper review"
+    if state == "reanchor_bucket_inside_brain_band_watch":
+        return "watch for brain/source/probability confirmation before paper review"
+    return "keep diagnostic-only"
+
+
 def compact_row(
     evidence: Mapping[str, Any],
     *,
@@ -444,6 +485,13 @@ def compact_row(
         strategy_bucket=strategy_bucket,
         best_bucket=best_bucket,
     )
+    reanchor_state = reanchor_confirmation_state(
+        lane=lane,
+        observed_bucket=observed_bucket,
+        brain_floor=brain_floor,
+        brain_ceiling=brain_ceiling,
+        band_issue=band_issue,
+    )
 
     return {
         "rank": rank,
@@ -468,6 +516,8 @@ def compact_row(
         ),
         "reanchor_basis": reanchor_basis(lane=lane, observed_bucket=observed_bucket, best_bucket=best_bucket),
         "reanchor_guardrail": reanchor_guardrail(lane),
+        "reanchor_confirmation_state": reanchor_state,
+        "reanchor_next_check": reanchor_next_check(reanchor_state),
         "brain_primary_bucket": brain_primary_bucket,
         "brain_runner_buckets": brain_runner_buckets,
         "brain_bucket_floor": brain_floor,
@@ -556,6 +606,7 @@ def build_payload() -> dict[str, Any]:
     by_bucket_repair = Counter(as_text(row.get("bucket_repair_state")) for row in work_rows)
     by_brain_band_issue = Counter(as_text(row.get("brain_band_issue")) for row in work_rows)
     by_brain_band_repair = Counter(as_text(row.get("brain_band_repair_lane")) for row in work_rows)
+    by_reanchor_state = Counter(as_text(row.get("reanchor_confirmation_state")) for row in work_rows)
     return {
         "generated_at_utc": now_utc(),
         "mode": "weather_brain_strict_strategy_signal_worklist",
@@ -583,6 +634,7 @@ def build_payload() -> dict[str, Any]:
             "by_bucket_repair_state": dict(by_bucket_repair.most_common()),
             "by_brain_band_issue": dict(by_brain_band_issue.most_common()),
             "by_brain_band_repair_lane": dict(by_brain_band_repair.most_common()),
+            "by_reanchor_confirmation_state": dict(by_reanchor_state.most_common()),
             "next_action": "repair strategy bucket selection and current pre-signal evidence before strict paper promotion",
         },
         "rows": work_rows,
