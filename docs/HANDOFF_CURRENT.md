@@ -1276,6 +1276,38 @@ bash scripts/money_weather_brain_smoke.sh
     brain certainty improve;
   - next safe action is source/freshness and probability-evidence repair, not
     loosening filters or TG/live/risk gates.
+- Added and deployed a narrow read-only strict source/freshness worklist:
+  `scripts/weather_brain_strict_source_freshness_worklist.py`.
+  - It reads only the strict evidence-quality board, source-conflict board,
+    source-reliability drilldown, and source-response integrity audit;
+  - it writes
+    `reports/analysis/weather_brain_strict_source_freshness_worklist.{json,md,csv}`;
+  - it is diagnostic-only and paper-only:
+    `read_only=true`, `paper_only=true`, `orders_sent=0`,
+    `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, `trading_logic_changed=false`, and
+    `gate_changes=false`;
+  - it does not change source policy, strict gates, paper permissions,
+    Telegram, risk, live, or trading logic.
+- Server run of the source/freshness worklist at `2026-06-20T04:31Z`
+  narrowed the source problem:
+  - `source_warning_rows=3`, all `P1`;
+  - `by_repair_lane={'reconcile_nowcast_vs_observed_trace': 3}`;
+  - `by_freshness_state={'fresh_enough': 3}`;
+  - `by_conflict_state={'nowcast_conflict_advisory': 3}`;
+  - OPKC rows have `freshest_age_min=5.0`,
+    `conflict_class=late_context_conflict_watch`,
+    `source_flags=consensus_sparse_support|nowcast_conflict`, and
+    `issues=late_context_conflict_advisory|preview_blocked`;
+  - VILK has `freshest_age_min=3.0`,
+    `conflict_class=advisory_nowcast_conflict`,
+    `source_flags=consensus_sparse_support|nowcast_conflict`, and
+    `issues=nowcast_conflict_advisory|preview_blocked`;
+  - conclusion: the active OPKC/VILK blocker is not stale transport or missing
+    freshness. The observed data is fresh enough, but the nowcast/observed
+    heating path is not reconciled and consensus support is sparse. Next safe
+    repair is to compare nowcast against the fresh observed heating path before
+    trusting the bucket; do not loosen strict filters or TG/live/risk gates.
 
 For docs-only changes:
 

@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts import weather_brain_strict_source_freshness_worklist as board
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_strict_source_freshness_worklist_targets_source_warning_rows(tmp_path, monkeypatch) -> None:
+    evidence = tmp_path / "evidence.json"
+    source_conflict = tmp_path / "source_conflict.json"
+    source_reliability = tmp_path / "source_reliability.json"
+    source_response = tmp_path / "source_response.json"
+    out_json = tmp_path / "worklist.json"
+    out_md = tmp_path / "worklist.md"
+    out_csv = tmp_path / "worklist.csv"
+
+    write_json(
+        evidence,
+        {
+            "generated_at_utc": "2026-06-20T04:27:06+00:00",
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "city": "Karachi",
+                    "local_date": "2026-06-20",
+                    "strategy": "printed_bucket_market_lag_v2",
+                    "evidence_status": "not_promotable",
+                    "evidence_gaps": "brain_uncertain,source_warning,fallback_probability_surface",
+                    "source_status": "warning",
+                    "source_trust": "low_or_watch_weather_trust",
+                },
+                {
+                    "icao": "CLEAN",
+                    "local_date": "2026-06-20",
+                    "strategy": "probe",
+                    "evidence_status": "review_only",
+                    "evidence_gaps": "brain_uncertain",
+                    "source_status": "ok",
+                },
+            ],
+        },
+    )
+    write_json(
+        source_conflict,
+        {
+            "rows": [
+                {
+                    "icao": "OPKC",
+                    "city": "Karachi",
+                    "status": "warning",
+                    "conflict_class": "advisory_nowcast_conflict",
+                    "source_flags": "consensus_sparse_support|nowcast_conflict",
+                    "issues": "nowcast_conflict_advisory|preview_blocked",
+                    "freshest_age_min": None,
+                    "primary_observed_source": "metar",
+                    "backup_observed_sources": ["wu", "pws"],
+                    "day_max_c": 32.0,
+                    "scanned_strikes": "29|30|31|32|33",
+                    "expected_peak_window_local": "12:00-17:00",
+                }
+            ]
+        },
+    )
+    write_json(source_reliability, {"rows": []})
+    write_json(source_response, {"rows": []})
+
+    monkeypatch.setattr(board, "EVIDENCE_JSON", evidence)
+    monkeypatch.setattr(board, "SOURCE_CONFLICT_JSON", source_conflict)
+    monkeypatch.setattr(board, "SOURCE_RELIABILITY_JSON", source_reliability)
+    monkeypatch.setattr(board, "SOURCE_RESPONSE_JSON", source_response)
+    monkeypatch.setattr(board, "OUTPUT_JSON", out_json)
+    monkeypatch.setattr(board, "OUTPUT_MD", out_md)
+    monkeypatch.setattr(board, "OUTPUT_CSV", out_csv)
+
+    payload = board.build_payload()
+    board.write_outputs(payload)
+
+    assert payload["read_only"] is True
+    assert payload["paper_only"] is True
+    assert payload["orders_sent"] == 0
+    assert payload["telegram_sent"] == 0
+    assert payload["live_flags_changed"] is False
+    assert payload["risk_limits_changed"] is False
+    assert payload["trading_logic_changed"] is False
+    assert payload["gate_changes"] is False
+    assert payload["summary"]["source_warning_rows"] == 1
+    assert payload["summary"]["by_priority"] == {"P1": 1}
+    assert payload["summary"]["by_repair_lane"] == {"restore_observation_freshness_metadata": 1}
+    row = payload["rows"][0]
+    assert row["icao"] == "OPKC"
+    assert row["freshness_state"] == "freshness_missing"
+    assert row["conflict_state"] == "nowcast_conflict_advisory"
+    assert "fresh observed-source age" in row["unblock_checks"]
+    assert out_json.exists()
+    assert out_md.exists()
+    assert out_csv.exists()
