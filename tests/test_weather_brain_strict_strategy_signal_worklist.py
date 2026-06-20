@@ -60,7 +60,12 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
                     "nowcast_replay_readiness": "nowcast_replay_blocks_strategy_bucket",
                     "source_flags": "consensus_sparse_support|stale_metar",
                     "issues": "nowcast_conflict_advisory|preview_blocked",
+                    "actual_bucket_unit": "C",
                     "day_max_c": 31.0,
+                    "day_max_bucket": 31,
+                    "day_max_vs_strategy_bucket_delta": -6,
+                    "day_max_vs_observed_bucket_delta": 0,
+                    "nowcast_replay_posture": "hotter_strategy_blocked_by_daymax_and_observed_trace",
                 }
             ]
         },
@@ -172,7 +177,12 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
     assert row["probability_method"] == "herbie_probability_surface"
     assert row["herbie_surface_status"] == "matched_current_local_date"
     assert row["best_bucket"] == 34
+    assert row["actual_bucket_unit"] == "C"
     assert row["day_max_c"] == 31.0
+    assert row["day_max_bucket"] == 31
+    assert row["day_max_vs_strategy_bucket_delta"] == -6
+    assert row["day_max_vs_observed_bucket_delta"] == 0
+    assert row["nowcast_replay_posture"] == "hotter_strategy_blocked_by_daymax_and_observed_trace"
     assert row["source_flags"] == "consensus_sparse_support|stale_metar"
     assert row["source_issues"] == "nowcast_conflict_advisory|preview_blocked"
     assert row["preflip_signal_status"] == "active"

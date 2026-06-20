@@ -1832,6 +1832,28 @@ bash scripts/money_weather_brain_smoke.sh
     runtime.
   - next safe repair is still data collection plus review of remaining
     nowcast/source-trust blockers; do not promote the `KBKF` row.
+- Fresh VPS/runtime follow-up on 2026-06-20T15:24Z carried the normalized
+  source replay context into the strict strategy worklist:
+  - `weather_brain_strict_strategy_signal_worklist.py` now includes
+    `actual_bucket_unit`, `day_max_bucket`,
+    `day_max_vs_strategy_bucket_delta`,
+    `day_max_vs_observed_bucket_delta`, and `nowcast_replay_posture`;
+  - this is output-only and does not change reanchor selection, paper
+    permissions, strict gates, Telegram, live, risk, or orders;
+  - after the server rebuild, `KBKF` strategy context is now visible directly
+    in the strategy worklist: `actual_bucket_unit=F`, `day_max_c=19.0`,
+    `day_max_bucket=66`, `observed_bucket=66`, `strategy_bucket=92`,
+    `day_max_vs_strategy_bucket_delta=-26`, and
+    `nowcast_replay_posture=hotter_strategy_blocked_by_daymax_and_observed_trace`;
+  - strict paper board stayed closed with `strict_paper_signal_candidates=0`;
+    go/no-go stayed `verdict=wait_supported_rows`,
+    `supported_closed_rows=0`;
+  - VPS health check immediately before this change reported `warning` only
+    because `load_per_cpu=2.55` on a 1-CPU server; services, journal,
+    watched files, artifact dependencies, and Herbie runtime were all `ok`.
+  - next safe repair is to keep watching load, then inspect remaining
+    `reanchor_bucket_inside_brain_band_watch` rows for actual paper-collection
+    readiness without weakening gates.
 
 For docs-only changes:
 
