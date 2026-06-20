@@ -2238,6 +2238,22 @@ bash scripts/money_weather_brain_smoke.sh
     candidates stayed `0`; go/no-go stayed `stage=collecting_supported_rows` /
     `verdict=wait_supported_rows`; paper watcher stayed `pending=0`,
     `newly_closed=0`, `wins=0`, `losses=0`, and `pnl=0`.
+- Fresh VPS/hygiene follow-up on 2026-06-20T20:34Z found a temporary
+  `vps_health_board` warning caused by stale `tooling_readiness` and a short
+  load spike:
+  - strict paper was still closed while the warning was present:
+    `strict_paper_signal_board candidates=0`;
+  - go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`, with `closed=0` and `pnl=0`;
+  - paper watcher stayed `pending=0`, `newly_closed=0`, `wins=0`,
+    `losses=0`, `pnl=0`, and `strict_candidates=0`;
+  - the read-only `scripts/polymeteo_2_0_tooling_readiness.py` report was
+    refreshed on the VPS, producing updated markdown, CSV, and JSON reports;
+  - follow-up `vps_health_board` returned `status=ok`, with all checks `ok`
+    including `watched_files`, `load`, `journal`, `artifact_dependencies`, and
+    `herbie_shadow_runtime`;
+  - no model logic, market inputs, strategy inputs, paper permissions,
+    Telegram, live flags, risk, or orders were changed.
 
 For docs-only changes:
 
