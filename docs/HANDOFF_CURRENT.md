@@ -1881,6 +1881,42 @@ bash scripts/money_weather_brain_smoke.sh
   - next safe repair is data collection plus model/core probability quality:
     wait for fresh in-window rows or improve core/market confirmation; do not
     promote the inside-band rows by hand.
+- Fresh VPS/runtime follow-up on 2026-06-20T15:44Z rebuilt the strict source
+  -> strict strategy -> strict paper -> go/no-go -> paper watcher chain in one
+  order and found no new code repair needed:
+  - VPS health was `ok`; services, journal, watched files, artifact
+    dependencies, and Herbie runtime were all `ok`;
+  - source/freshness worklist refreshed to `source_warning_rows=7`, with
+    `by_repair_lane={'reconcile_nowcast_vs_observed_trace': 3,
+    'source_watch': 4}` and
+    `by_nowcast_replay_posture={'hotter_strategy_blocked_by_observed_bucket_only': 1,
+    'no_nowcast_replay_needed': 5,
+    'observed_trace_blocks_cooler_strategy_bucket': 1}`;
+  - strict strategy worklist refreshed to
+    `by_reanchor_confirmation_state={'blocked_by_source_trust': 1,
+    'not_reanchor_lane': 1,
+    'reanchor_bucket_inside_brain_band_watch': 5}`;
+  - strict paper board stayed closed with `strict_paper_signal_candidates=0`;
+    go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `supported_closed_rows=0`, and
+    `counter_reconciliation_status=no_money_lane_supported_rows_yet`;
+  - paper watcher stayed closed with `trial_supported_rows=4`,
+    `supported_closed_rows=4`, `supported_pending_rows=0`,
+    `newly_closed_rows=0`, `paper_wins=0`, `paper_losses=0`, and
+    `paper_pnl_usd=0`;
+  - the previous `RKSI` strict-review plus is no longer in the current strict
+    review backlog after the fresh board rebuild; the current paper chain is
+    waiting for new accepted money-lane supported rows, not hiding a candidate;
+  - current repair truth:
+    - `KBKF` is blocked by source trust despite normalized `F` context
+      (`observed_bucket=66`, `strategy_bucket=92`);
+    - `SAEZ` is blocked by low core probability / core-market confirmation;
+    - `CYYZ` remains timing/watch-only with low core probability;
+    - `SBGR` remains late/after-fact or strategy-mismatch context;
+  - no live flags, risk settings, orders, Telegram sends, strict gates, or
+    paper permissions were enabled or weakened.
+  - next safe step is to wait for fresh in-window rows or improve core/source
+    quality; do not change filters just to force a paper candidate.
 
 For docs-only changes:
 
