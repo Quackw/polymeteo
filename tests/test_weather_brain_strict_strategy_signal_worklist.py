@@ -149,6 +149,12 @@ def test_strict_strategy_signal_worklist_reselects_bucket_from_observed_trace(tm
     row = payload["rows"][0]
     assert row["priority"] == "P1"
     assert row["strategy_bucket"] == 37
+    assert row["recommended_reanchor_bucket"] == 31
+    assert row["reanchor_delta_from_strategy"] == -6
+    assert row["reanchor_basis"] == "fresh_observed_trace_bucket"
+    assert row["reanchor_guardrail"] == (
+        "diagnostic_only_keep_strict_blocked_until_brain_source_probability_confirm"
+    )
     assert row["brain_bucket_floor"] == 33
     assert row["brain_bucket_ceiling"] == 36
     assert row["observed_bucket"] == 31
@@ -292,6 +298,12 @@ def test_strict_strategy_signal_worklist_reselects_when_trace_is_below_without_r
     assert row["observed_trace_state"] == "observed_bucket_below_strategy_bucket"
     assert row["nowcast_replay_readiness"] == "no_nowcast_replay_needed"
     assert row["strategy_signal_lane"] == "reselect_strategy_bucket_from_observed_trace"
+    assert row["recommended_reanchor_bucket"] == 19
+    assert row["reanchor_delta_from_strategy"] == -5
+    assert row["reanchor_basis"] == "fresh_observed_trace_bucket"
+    assert row["reanchor_guardrail"] == (
+        "diagnostic_only_keep_strict_blocked_until_brain_source_probability_confirm"
+    )
     assert row["brain_bucket_floor"] == 21
     assert row["brain_bucket_ceiling"] == 24
     assert row["observed_vs_brain_floor_delta"] == -2

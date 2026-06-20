@@ -51,6 +51,10 @@ CSV_FIELDS = [
     "strategy_blockers",
     "weather_brain_gate",
     "strategy_bucket",
+    "recommended_reanchor_bucket",
+    "reanchor_delta_from_strategy",
+    "reanchor_basis",
+    "reanchor_guardrail",
     "brain_primary_bucket",
     "brain_runner_buckets",
     "brain_bucket_floor",
@@ -345,6 +349,40 @@ def brain_band_repair_lane(issue: str) -> str:
     return "reanchor_brain_band_to_observed_trace"
 
 
+def recommended_reanchor_bucket(
+    *,
+    lane: str,
+    observed_bucket: int | None,
+    strategy_bucket: int | None,
+    best_bucket: int | None,
+) -> int | None:
+    if lane != "reselect_strategy_bucket_from_observed_trace":
+        return None
+    if observed_bucket is not None:
+        return observed_bucket
+    if best_bucket is not None and strategy_bucket is not None and best_bucket < strategy_bucket:
+        return best_bucket
+    return None
+
+
+def reanchor_basis(*, lane: str, observed_bucket: int | None, best_bucket: int | None) -> str:
+    if lane != "reselect_strategy_bucket_from_observed_trace":
+        return ""
+    if observed_bucket is not None:
+        return "fresh_observed_trace_bucket"
+    if best_bucket is not None:
+        return "probability_surface_best_bucket_fallback"
+    return "missing_reanchor_basis"
+
+
+def reanchor_guardrail(lane: str) -> str:
+    if lane == "reselect_strategy_bucket_from_observed_trace":
+        return "diagnostic_only_keep_strict_blocked_until_brain_source_probability_confirm"
+    if lane == "block_or_reprice_strategy_bucket_against_weather_brain":
+        return "diagnostic_only_keep_strict_blocked_until_strategy_and_brain_agree"
+    return "diagnostic_only_no_gate_change"
+
+
 def compact_row(
     evidence: Mapping[str, Any],
     *,
@@ -378,6 +416,7 @@ def compact_row(
     surface_lane = as_text(probability_row.get("surface_repair_lane"))
     probability_method = as_text(probability_row.get("probability_method"))
     herbie_status = as_text(probability_row.get("herbie_surface_status"))
+    best_bucket = as_int(probability_row.get("best_bucket"))
     replay_readiness = as_text(source_row.get("nowcast_replay_readiness"))
     band_issue = brain_band_issue(
         observed_bucket=observed_bucket,
@@ -399,6 +438,12 @@ def compact_row(
         strategy_blockers=strategy_blockers,
         surface_lane=surface_lane,
     )
+    reanchor_bucket = recommended_reanchor_bucket(
+        lane=lane,
+        observed_bucket=observed_bucket,
+        strategy_bucket=strategy_bucket,
+        best_bucket=best_bucket,
+    )
 
     return {
         "rank": rank,
@@ -417,6 +462,12 @@ def compact_row(
         "strategy_blockers": compact_tokens([strategy_blockers]),
         "weather_brain_gate": weather_brain_gate,
         "strategy_bucket": strategy_bucket,
+        "recommended_reanchor_bucket": reanchor_bucket,
+        "reanchor_delta_from_strategy": (
+            None if reanchor_bucket is None or strategy_bucket is None else reanchor_bucket - strategy_bucket
+        ),
+        "reanchor_basis": reanchor_basis(lane=lane, observed_bucket=observed_bucket, best_bucket=best_bucket),
+        "reanchor_guardrail": reanchor_guardrail(lane),
         "brain_primary_bucket": brain_primary_bucket,
         "brain_runner_buckets": brain_runner_buckets,
         "brain_bucket_floor": brain_floor,
@@ -440,7 +491,7 @@ def compact_row(
         "brain_band_repair_lane": brain_band_repair_lane(band_issue),
         "probability_method": probability_method,
         "herbie_surface_status": herbie_status,
-        "best_bucket": probability_row.get("best_bucket"),
+        "best_bucket": best_bucket,
         "day_max_c": source_row.get("day_max_c"),
         "source_flags": compact_tokens(source_flags),
         "source_issues": compact_tokens(source_issues),

@@ -1651,6 +1651,34 @@ bash scripts/money_weather_brain_smoke.sh
     `reselect_strategy_bucket_from_observed_trace` rows and make the strategy
     diagnostics point to the right observed-trace reanchor decision without
     changing paper/live permissions.
+- Fresh VPS/runtime follow-up on 2026-06-20T14:39Z added explicit reanchor
+  diagnostics to the strict strategy worklist:
+  - new fields are `recommended_reanchor_bucket`,
+    `reanchor_delta_from_strategy`, `reanchor_basis`, and
+    `reanchor_guardrail`;
+  - this is diagnostic-only and does not change strategy selection, paper
+    permissions, strict gates, Telegram, live, risk, or orders;
+  - current six `reselect_strategy_bucket_from_observed_trace` rows now point
+    to the observed trace bucket:
+    - `CYYZ` pre-peak strategy bucket `23` -> observed/reanchor bucket `20`;
+    - `CYYZ` printed-lag strategy bucket `24` -> observed/reanchor bucket `20`;
+    - `SAEZ` pre-peak strategy bucket `16` -> observed/reanchor bucket `11`;
+    - `SAEZ` printed-lag strategy bucket `17` -> observed/reanchor bucket `11`;
+    - `SBGR` pre-peak strategy bucket `24` -> observed/reanchor bucket `19`;
+    - `SBGR` printed-lag strategy bucket `21` -> observed/reanchor bucket `19`;
+  - all six carry guardrail
+    `diagnostic_only_keep_strict_blocked_until_brain_source_probability_confirm`;
+  - `KBKF` remains `keep_runner_context_review_only` because observed bucket
+    is missing, so it is not a reanchor candidate;
+  - strict paper board stayed closed with `rows=160`,
+    `strict_paper_signal_candidates=0`; paper watcher stayed closed with
+    `paper_rows=160`, `trial_supported_rows=4`, `supported_closed_rows=4`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`, `paper_wins=0`,
+    `paper_losses=0`, and `paper_pnl_usd=0`;
+  - VPS health remained `ok`.
+  - next safe repair is to inspect why the weather brain/source/probability
+    layer still disagrees with these observed-trace reanchor buckets before
+    any paper promotion.
 
 For docs-only changes:
 
