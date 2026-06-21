@@ -2865,6 +2865,41 @@ bash scripts/money_weather_brain_smoke.sh
     broad cleanup without a dedicated test-refactor pass that preserves repair
     lane classification, priority focus, source follow-up registration, and
     money-lane blocking assertions.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T13:00Z reviewed the next
+  large-test cleanup surface without changing model or gate behavior:
+  - local branch was clean at `e3ca4633` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; latest watcher JSON advanced to
+    `2026-06-21T12:57:10+00:00` with `paper_rows=158`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; supported closeout diagnostic stayed empty for the
+    real scoring lane, and strict paper stayed closed with `rows=158`,
+    `candidates=0`;
+  - `tests/test_weather_brain_soft_support_control_board_upstream_focus.py`
+    was reviewed as a large test surface. It has `loc=1368` and 16 focused
+    scenarios around upstream money-lane blockers, current/live repair focus,
+    post-window repair queues, source-shadowed quality focus, stale summary
+    fallback, and exclusions for source-policy shadow waits, review-only
+    low-core bridges, watch-only rows, and lesson-only rows;
+  - the file uses shared fixture helpers from
+    `tests/weather_brain_soft_support_control_board_fixtures.py`, so it is not
+    unmanaged one-off duplication. It is large because it protects the soft
+    support board from treating blocked/watch-only/upstream money-lane rows as
+    real supported paper permission;
+  - targeted test pass: `16 passed` for this file alone. Current test
+    inventory stayed clean with `tests=638`, `total_test_functions=3707`,
+    `large_test_review_rows=4`, `huge_test_review_rows=2`, and
+    `governance_missing=[]`;
+  - operator meaning: keep this file for now. Do not split or shrink it inside
+    broad cleanup without a dedicated test-refactor pass that preserves
+    upstream money-lane accounting, live-focus priority, post-window queue
+    filtering, and watch-only/lesson-only exclusion assertions.
 
 For docs-only changes:
 
