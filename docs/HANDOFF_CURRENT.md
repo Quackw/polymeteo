@@ -3182,6 +3182,35 @@ bash scripts/money_weather_brain_smoke.sh
     Telegram/live gates were changed. Operator meaning: the current wait is a
     real data wait for money-lane paper closes, not a stuck watcher or local
     hygiene blocker.
+- Fresh money-lane counter audit on 2026-06-21T13:40Z clarified why
+  `money_lane_supported_closed_rows=0` is not an accounting loss:
+  - server go/no-go had an active `current_money_lane_watchlist` with many
+    cities, so the upstream money-lane surface is not empty;
+  - go/no-go summary showed `soft_upstream_money_lane_rows=55`,
+    `soft_upstream_money_lane_blocked_rows=54`,
+    `soft_upstream_money_lane_actionable_blocked_rows=52`,
+    `soft_upstream_money_lane_current_actionable_blocked_rows=6`,
+    `soft_upstream_money_lane_current_repair_focus_rows=0`, and
+    `soft_upstream_money_lane_current_live_repair_focus_rows=0`;
+  - dominant blockers were timing, with
+    `soft_upstream_money_lane_top_reason_group=timing_late_hold:cancelled`
+    overall and `soft_upstream_money_lane_current_top_reason_group=
+    watch_only_brain_uncertain` for current actionable rows;
+  - `weather_brain_missed_opportunity_closeout_board` showed historical
+    `supported_closeout closed_rows=13`, `wins=6`, `losses=7`,
+    `win_rate=0.4615`, plus historical `soft_closeout closed_rows=168` and
+    `trial_closeout closed_rows=115`;
+  - this does not contradict current go/no-go `supported_closed_rows=0`:
+    `missed_opportunity_closeout_board.lane_for()` classifies a row by
+    whether strict/soft/trial permission was ever seen in its history, while
+    current go/no-go counts only the present money-lane supported rows;
+  - sampled historical `supported_closeout` rows were read-only/paper-only,
+    with `tg_eligible_by_this_board=false`,
+    `promotion_allowed_by_this_board=false`, and no live/risk/order changes;
+  - operator meaning: the current money-lane blocker is real gate/timing/brain
+    filtering, not a lost closeout join. Do not use historical
+    `supported_closeout=13` as permission to promote; it is a diagnostic
+    history counter.
 
 For docs-only changes:
 
