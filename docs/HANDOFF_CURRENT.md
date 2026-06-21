@@ -2439,8 +2439,8 @@ bash scripts/money_weather_brain_smoke.sh
     showed the long-running `polymeteo_unified.py` using most of the single
     CPU plus short runner/health tasks; disk, memory, swap, services, watched
     files, journal, artifact dependencies, and Herbie runtime stayed `ok`.
-    Follow-up health check dropped load state to `warning`. Recheck load before
-    further server work.
+    Follow-up health checks first dropped load state to `warning`, then returned
+    to `ok`. Recheck load before further server work.
 
 For docs-only changes:
 
