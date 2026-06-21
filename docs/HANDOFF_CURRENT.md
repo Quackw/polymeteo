@@ -511,6 +511,13 @@ bash scripts/money_weather_brain_smoke.sh
   quality-focus city selection is installed and ready, but `KLAX` will not show
   a fresh Herbie surface until a later runner cycle passes the existing load
   gate. Do not bypass that load gate just to force a refresh.
+- A manual read-only watcher refresh on 2026-06-21T16:18Z confirmed the paper
+  chain is current and still waiting honestly:
+  `paper_rows=158`, `trial_supported_rows=4`, `supported_closed_rows=4`,
+  `money_lane_supported_closed_rows=0`, `research_supported_closed_rows=0`,
+  `paper_pnl_usd=0`, `strict_paper_signal_candidates=0`,
+  `go_no_go_verdict=wait_supported_rows`. Telegram/live/order counters stayed
+  closed (`selected=0`, `sent=0`, `failed=0`, `real_orders_sent=0`).
 - On 2026-06-18/2026-06-19, the paper-only trial lane was widened only for
   cheap current `printed_bucket_market_lag_v2` probes. The change is paper
   simulator only: strict signal gates, Telegram gates, live flags, risk limits,
