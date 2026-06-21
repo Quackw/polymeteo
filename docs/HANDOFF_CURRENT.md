@@ -3669,6 +3669,42 @@ bash scripts/money_weather_brain_smoke.sh
     changed. Operator meaning: after resolving the stale watcher tail, the
     current honest state is still zero money-lane closes and zero durable
     research supported closes.
+- Fresh paper/runtime re-check on 2026-06-21T16:54Z confirmed the same safe
+  waiting state after a read-only one-shot watcher refresh:
+  - watcher paper snapshot advanced to `2026-06-21T16:53:54+00:00` with
+    `paper_rows=160`, `trial_supported_rows=2`,
+    `all_watcher_supported_rows=2`, `supported_closed_rows=2`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`,
+    `research_supported_pending_rows=0`, `newly_closed_rows=0`,
+    `paper_wins=0`, `paper_losses=0`, `paper_pnl_usd=0`, and
+    `go_no_go_verdict=wait_supported_rows`;
+  - strict paper refreshed at `2026-06-21T16:54:12+00:00` with `rows=160`,
+    `strict_paper_signal_candidates=0`, `real_orders_sent=0`,
+    `live_flags_changed=false`, and `risk_limits_changed=false`;
+  - go/no-go refreshed at `2026-06-21T16:54:22+00:00` and stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `strict_supported_rows=0`, `supported_closed_rows=0`,
+    `research_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - strict Telegram stayed closed on its latest snapshot:
+    `selected=0`, `sent=0`, `failed=0`;
+  - VPS health stayed `overall_status=ok`, `warning_count=0`,
+    `critical_count=0`, `real_orders_sent=0`, `live_flags_changed=false`,
+    and `risk_limits_changed=false`;
+  - the active quality frontier is still not cleanup or live promotion:
+    `KSEA` remains `candidate_bucket_mismatch_current`; `KLAX` now has a
+    refreshed current-day probability surface, but remains
+    `observe_blocked` because core/market alignment is unconfirmed, weather
+    warns against the bucket chase, and core confidence is only
+    `core_watch_only`; probability overconfidence rows remain review-only
+    suppression/validation context;
+  - no code, server services, live flags, risk, orders, model filters,
+    Telegram/live gates, strategy membership, or paper permissions were
+    changed. Operator meaning: the watcher and boards are alive and honest,
+    but there are still zero true money-lane paper closes and zero strict
+    paper candidates.
 
 For docs-only changes:
 
