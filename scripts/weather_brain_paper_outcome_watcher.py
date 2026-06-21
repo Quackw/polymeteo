@@ -97,6 +97,17 @@ def compact_case(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def closed_outcome_counts(closed_rows: list[Mapping[str, Any]]) -> dict[str, Any]:
+    wins = sum(1 for row in closed_rows if row.get("paper_outcome") == "paper_win")
+    losses = sum(1 for row in closed_rows if row.get("paper_outcome") == "paper_loss")
+    pnl_values = [row.get("paper_pnl_usd") for row in closed_rows if isinstance(row.get("paper_pnl_usd"), (int, float))]
+    return {
+        "watcher_supported_wins": wins,
+        "watcher_supported_losses": losses,
+        "watcher_supported_pnl_usd": round(float(sum(pnl_values)), 4) if pnl_values else 0,
+    }
+
+
 def run_refresh() -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for cmd in REFRESH_COMMANDS:
@@ -133,6 +144,7 @@ def build_payload(refresh_results: list[Mapping[str, Any]]) -> dict[str, Any]:
     ]
     pending_rows = [row for row in supported_rows if row.get("paper_outcome") == "paper_pending_truth"]
     closed_rows = [row for row in supported_rows if row.get("paper_outcome") in {"paper_win", "paper_loss"}]
+    watcher_counts = closed_outcome_counts(closed_rows)
 
     previous_closed = set(state.get("closed_case_keys") or [])
     current_closed = {paper_case_key(row) for row in closed_rows}
@@ -159,6 +171,7 @@ def build_payload(refresh_results: list[Mapping[str, Any]]) -> dict[str, Any]:
             "supported_pending_rows": len(pending_rows),
             "supported_closed_rows": len(closed_rows),
             "newly_closed_rows": len(newly_closed),
+            **watcher_counts,
             "paper_wins": paper_summary.get("paper_wins"),
             "paper_losses": paper_summary.get("paper_losses"),
             "paper_pnl_usd": paper_summary.get("paper_pnl_usd"),
@@ -210,6 +223,9 @@ def main() -> int:
             f"pending={summary['supported_pending_rows']} "
             f"closed={summary['supported_closed_rows']} "
             f"newly_closed={summary['newly_closed_rows']} "
+            f"watcher_wins={summary.get('watcher_supported_wins')} "
+            f"watcher_losses={summary.get('watcher_supported_losses')} "
+            f"watcher_pnl={summary.get('watcher_supported_pnl_usd')} "
             f"wins={summary.get('paper_wins')} losses={summary.get('paper_losses')} "
             f"pnl={summary.get('paper_pnl_usd')} "
             f"money_closed={summary.get('money_lane_supported_closed_rows')} "

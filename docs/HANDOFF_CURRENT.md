@@ -4226,6 +4226,51 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: this is another reporting cleanup for the weather-brain
     quality frontier. It makes city/regime calibration repair measurable while
     preserving all paper, Telegram, risk, live, and model gates.
+- Fresh paper-outcome watcher clarity repair on 2026-06-21T20:41Z separated
+  the watcher's own supported-trial closeout counts from the money-lane
+  counters without changing paper permissions, Telegram, live, risk, or
+  orders:
+  - before editing, the VPS was re-checked: the paper watcher was alive, the
+    main runner cycle was progressing normally, and the quote-enricher timeout
+    repair continued to hold in the normal runner path;
+  - the watcher had just reported `newly_closed_rows=1` for an old trial
+    `UUWW yes_ladder_hot YES 25` closeout with `paper_loss` and
+    `paper_pnl_usd=-1.0`, while the top summary still showed
+    `paper_losses=0` and `paper_pnl_usd=0` because those values come from the
+    current money/go-no-go summary, not from all watcher-supported trial rows;
+  - `scripts/weather_brain_paper_outcome_watcher.py` now adds
+    `watcher_supported_wins`, `watcher_supported_losses`, and
+    `watcher_supported_pnl_usd` to the summary and console line. The existing
+    `paper_wins`, `paper_losses`, `paper_pnl_usd`, and money-lane counters are
+    preserved separately;
+  - a new test
+    `tests/test_weather_brain_paper_outcome_watcher.py` covers the confusing
+    case where the watcher sees a closed supported trial loss while the
+    money-lane summary remains zero;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_weather_brain_paper_outcome_watcher.py
+    tests/test_weather_brain_paper_trade_simulator_outcomes.py
+    tests/test_weather_brain_paper_trade_simulator_summary_diagnostics.py`
+    (`24 passed`), `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/weather_brain_paper_outcome_watcher.py`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the patched watcher was copied narrowly to the VPS after backup
+    `scripts/weather_brain_paper_outcome_watcher.py.bak_20260621_watcher_supported_counts`;
+    local/server SHA-256 matched
+    `af9940e1d6aa9d93d1a7619c1fd69b825f5b28e69debf2c2e20cbde1fae8dcad`;
+  - a safe one-shot server watcher run refreshed
+    `weather_brain_paper_outcome_watcher.json` at
+    `2026-06-21T20:41Z` and printed:
+    `pending=0`, `closed=2`, `newly_closed=0`, `watcher_wins=0`,
+    `watcher_losses=2`, `watcher_pnl=-2.0`, while
+    `money_closed=0`, `money_pnl=0`, `research_closed=0`, and
+    `strict_candidates=0`;
+  - safety stayed closed: `sends_telegram=false`, `places_orders=false`,
+    `changes_live_flags=false`, and `changes_risk_limits=false`.
+    Operator meaning: the paper watcher now tells the truth in two layers:
+    old supported trial rows are `0/2` for `-2.0`, but there is still no true
+    money-lane supported paper close and no strict paper candidate.
 
 For docs-only changes:
 
