@@ -3811,6 +3811,43 @@ bash scripts/money_weather_brain_smoke.sh
     changed in this follow-up check. Operator meaning: the next scheduled
     Herbie pass should now cover KSEA, but paper/TG/live remain closed until
     core, market, timing, and truth evidence all pass the existing gates.
+- Fresh wait-state re-check on 2026-06-21T17:15Z confirmed there was no missed
+  Herbie run yet and no new trading permission:
+  - local branch was clean at commit `72155cf6`;
+  - server time was `2026-06-21T17:15:22Z`;
+  - `polymeteo-executor.service` and `polymeteo-executor-autobot.service`
+    were both active;
+  - VPS health was fresh at `2026-06-21T17:12:59+00:00` and stayed
+    `overall_status=ok`, `warning_count=0`, `critical_count=0`,
+    `real_orders_sent=0`, `live_flags_changed=false`, and
+    `risk_limits_changed=false`;
+  - watcher state remained the 17:10 snapshot:
+    `paper_rows=159`, `trial_supported_rows=2`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`,
+    `research_supported_pending_rows=0`, `paper_pnl_usd=0`, and
+    `go_no_go_verdict=wait_supported_rows`;
+  - strict paper stayed `rows=159`,
+    `strict_paper_signal_candidates=0`, `real_orders_sent=0`,
+    `live_flags_changed=false`, and `risk_limits_changed=false`;
+  - go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `strict_supported_rows=0`,
+    `supported_closed_rows=0`, `research_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - strict Telegram stayed closed:
+    `selected=0`, `sent=0`, `failed=0`;
+  - the last actual Herbie payload was still from `2026-06-21T16:45:10Z`.
+    With the runner's default 2-hour Herbie interval, the next scheduled
+    Herbie window is not expected until around `2026-06-21T18:45Z`.
+    Therefore `KSEA` still showing
+    `herbie_surface_status=not_requested_in_active_subset` at 17:15Z is an
+    expected wait-state, not evidence that the new selection repair failed;
+  - no code, server services, live flags, risk, orders, model filters,
+    Telegram/live gates, strategy membership, or paper permissions were
+    changed. Operator meaning: keep waiting for the scheduled Herbie pass;
+    do not loosen filters or force promotion before the refreshed surface and
+    later truth evidence arrive.
 
 For docs-only changes:
 
