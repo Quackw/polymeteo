@@ -4964,6 +4964,33 @@ bash scripts/money_weather_brain_smoke.sh
     change. The current real quality work is now: `NZWN` probability-surface
     concentration/separation, plus `RKSI` and `WMKK` source-advisory truth
     validation. Do not loosen filters to force paper.
+- Fresh local artifact cleanup on 2026-06-21T22:02Z removed safe Python cache
+  clutter and confirmed it did not affect tracked project state:
+  - the handoff was re-read and the local branch was clean/synced before
+    inspection;
+  - fresh VPS read kept the runtime safe: main bot, paper watcher, and normal
+    runner were alive; `vps_health_board overall_status=ok`,
+    `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`, and
+    `journal_actionable_warning_lines_30m=0`;
+  - paper/go-no-go stayed closed:
+    `paper_rows=159`, `trial_supported_rows=3`,
+    `supported_closed_rows=3`, `supported_pending_rows=0`,
+    `newly_closed_rows=0`, `watcher_supported_losses=3`,
+    `watcher_supported_pnl_usd=-3.0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `paper_pnl_usd=0`,
+    `strict_paper_signal_candidates=0`, and go/no-go
+    `collecting_supported_rows` / `wait_supported_rows`;
+  - `source_forward_target_tracker` was run once and stayed stable:
+    `changed_rows=0`, `source_validation_targets=['RKSI', 'WMKK']`;
+  - a local artifact scan found only disposable Python caches in the active
+    cleanup layer (`__pycache__` directories and `.pytest_cache`). They were
+    removed with a targeted cache-only command;
+  - a follow-up cache scan found no remaining `__pycache__` or `.pytest_cache`
+    directories, and `git status --short --branch` remained clean/synced.
+    Operator meaning: this was local workspace hygiene only. No model data,
+    reports, live flags, risk settings, Telegram gates, paper permissions, or
+    orders were changed.
 
 For docs-only changes:
 
