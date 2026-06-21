@@ -4181,6 +4181,51 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: this is a reporting/diagnostic cleanup for the core
     calibration frontier. It makes the next quality repair target measurable
     while preserving every trade and notification gate.
+- Fresh calibration-hardening diagnostic cleanup on 2026-06-21T20:36Z made
+  the top forecast-calibration frontier countable without changing model,
+  paper, Telegram, live, risk, or order behavior:
+  - before editing, the VPS was re-checked: a new normal runner cycle had
+    started at `2026-06-21T20:32:19Z`; the previously repaired
+    `thermal_core_quote_enricher.py` completed normally at
+    `2026-06-21T20:34:26Z` after starting at `20:33:21Z`, so the quote
+    timeout repair held in the ordinary cycle path;
+  - `scripts/weather_brain_calibration_hardening_board.py` now includes
+    `usable_hit_count`, `wrong_bucket_count`, and
+    `high_confidence_wrong_count` next to the existing rates. The Markdown and
+    CSV outputs now show both counts and rates for usable hits, wrong buckets,
+    and high-confidence misses;
+  - the recommendation logic is unchanged: these are diagnostic counters only,
+    and all shadow caps remain advisory until separate validation gates pass;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_weather_brain_shadow_hardening_boards.py
+    tests/test_weather_brain_shadow_hardening_misc.py
+    tests/test_weather_brain_shadow_hardening_boards_followup.py
+    tests/test_weather_brain_shadow_hardening_boards_post_peak.py`
+    (`21 passed`), `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/weather_brain_calibration_hardening_board.py`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the patched file was copied narrowly to the VPS after backup
+    `scripts/weather_brain_calibration_hardening_board.py.bak_20260621_calibration_counts`;
+    local/server SHA-256 matched
+    `2c00f90079770e3f46d203cf2fe6234c5b645433967948c71ab29c64280d63c1`;
+  - a safe one-shot server run rebuilt
+    `weather_brain_calibration_hardening_board` at
+    `2026-06-21T20:36:23+00:00`: `actionable_segments=1000`,
+    `strong_shadow_confidence_cap=598`,
+    `medium_shadow_confidence_cap=257`,
+    `light_shadow_confidence_cap=145`;
+  - the top city rows now expose concrete counts, for example
+    `KSFO rows=301 usable_hit_count=112 wrong_bucket_count=188`,
+    `KSEA rows=278 usable_hit_count=144 wrong_bucket_count=134`, and
+    `MMMX rows=259 usable_hit_count=86 wrong_bucket_count=173`;
+  - post-sync safety stayed closed:
+    `orders_sent=0`, `telegram_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, `trading_logic_changed=false`, and
+    `core_forecast_logic_changed=false`.
+    Operator meaning: this is another reporting cleanup for the weather-brain
+    quality frontier. It makes city/regime calibration repair measurable while
+    preserving all paper, Telegram, risk, live, and model gates.
 
 For docs-only changes:
 

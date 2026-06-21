@@ -119,8 +119,11 @@ def metric_block(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "rmse": round(math.sqrt(sum(item * item for item in errors) / len(errors)), 4) if errors else None,
         "bias": round(sum(errors) / len(errors), 4) if errors else None,
         "median_abs_error": round(statistics.median(abs_errors), 4) if abs_errors else None,
+        "usable_hit_count": usable,
         "usable_hit_rate": ratio(usable, n),
+        "wrong_bucket_count": wrong,
         "wrong_bucket_rate": ratio(wrong, n),
+        "high_confidence_wrong_count": high_conf_wrong,
         "high_confidence_wrong_rate": ratio(high_conf_wrong, n),
         "avg_confidence": round(sum(avg_conf_values) / len(avg_conf_values), 4) if avg_conf_values else None,
     }
@@ -242,8 +245,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Actionable segments: **{summary.get('actionable_segments')}**",
         f"- By cap: `{summary.get('by_cap_recommendation')}`",
         "",
-        "| Segment | ICAO | Regime/Bucket/Confidence | Rows | Bias | MAE | Usable | High-conf wrong | Cap | Reason |",
-        "|---|---|---|---:|---:|---:|---:|---:|---|---|",
+        "| Segment | ICAO | Regime/Bucket/Confidence | Rows | Bias | MAE | Usable | Wrong | High-conf wrong | Cap | Reason |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---|---|",
     ]
     for row in (payload.get("rows") or [])[:80]:
         if not isinstance(row, Mapping):
@@ -255,7 +258,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             detail = f"{detail}/{row.get('brain_verdict')}"
         lines.append(
             f"| {row.get('segment')} | `{row.get('icao')}` | {detail} | {row.get('rows')} | {row.get('bias')} | "
-            f"{row.get('mae')} | {row.get('usable_hit_rate')} | {row.get('high_confidence_wrong_rate')} | "
+            f"{row.get('mae')} | {row.get('usable_hit_count')}/{row.get('usable_hit_rate')} | "
+            f"{row.get('wrong_bucket_count')}/{row.get('wrong_bucket_rate')} | "
+            f"{row.get('high_confidence_wrong_count')}/{row.get('high_confidence_wrong_rate')} | "
             f"{row.get('shadow_confidence_cap')} | {row.get('cap_reason')} |"
         )
     return "\n".join(lines).rstrip() + "\n"
@@ -273,8 +278,11 @@ CSV_FIELDS = [
     "rmse",
     "bias",
     "median_abs_error",
+    "usable_hit_count",
     "usable_hit_rate",
+    "wrong_bucket_count",
     "wrong_bucket_rate",
+    "high_confidence_wrong_count",
     "high_confidence_wrong_rate",
     "avg_confidence",
     "cap_recommendation",

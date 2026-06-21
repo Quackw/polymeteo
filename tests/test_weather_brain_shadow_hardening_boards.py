@@ -32,6 +32,11 @@ def test_calibration_hardening_recommends_shadow_cap_for_underforecast(tmp_path:
     city = next(row for row in payload["rows"] if row["segment"] == "city" and row["icao"] == "KAUS")
     assert city["cap_recommendation"] == "strong_shadow_confidence_cap"
     assert city["shadow_confidence_cap"] == 45
+    assert city["usable_hit_count"] == 0
+    assert city["wrong_bucket_count"] == 5
+    assert city["high_confidence_wrong_count"] == 5
+    assert city["wrong_bucket_rate"] == 1.0
+    assert city["high_confidence_wrong_rate"] == 1.0
     assert payload["core_forecast_logic_changed"] is False
     assert payload["telegram_sent"] == 0
 
