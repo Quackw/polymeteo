@@ -2368,6 +2368,26 @@ bash scripts/money_weather_brain_smoke.sh
     remain trial/research-only until more money-lane closes arrive.
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram sends, live flags, risk, or orders were changed or weakened.
+- Fresh VPS/watch-quality follow-up on 2026-06-21T05:14Z rebuilt the paper
+  watcher once more and inspected the current `brain_weather_watch` surface:
+  - unified watcher stayed closed for money-lane use:
+    `pending=1 closed=3 newly_closed=0 wins=0 losses=0 pnl=0
+    money_closed=0 money_pnl=0 research_closed=0 strict_candidates=0`;
+  - paper simulator stayed at `supported_closed_rows=0`,
+    `supported_pending_truth_rows=0`, `trial_supported_rows=4`, and
+    `trial_pending_truth_rows=1`;
+  - current trial-supported rows are two old `RJTT` wins, one old `LTAC`
+    loss, and one pending `LTAC 2026-06-21 pre_peak_stall_upper_NO` row;
+  - current decision/gap boards show two active `brain_weather_watch` rows:
+    `EPWA 2026-06-21` and `LTAC 2026-06-21`; both are
+    `surface_watchable`, `surface_width=5`, `runner_gap=0.111988`,
+    `bucket_risk=broad_bucket_risk`, `core_confidence_medium`,
+    `weather_context_watch`, and `priority=P2`;
+  - operator meaning: this watch segment is a paired P2 observation surface,
+    not a money-lane repair. Wait for LTAC/EPWA truth before using it to
+    promote, block, or tune `brain_weather_watch`.
+  - no model logic, market inputs, strategy inputs, paper permissions,
+    Telegram sends, live flags, risk, or orders were changed or weakened.
 
 For docs-only changes:
 
