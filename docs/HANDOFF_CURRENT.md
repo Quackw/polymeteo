@@ -2340,6 +2340,34 @@ bash scripts/money_weather_brain_smoke.sh
     `money_closed=1 money_pnl=1999.0 research_closed=2`;
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram sends, live flags, risk, or orders were changed or weakened.
+- Fresh VPS/paper-chain follow-up on 2026-06-21T05:10Z rebuilt the watcher
+  chain again and showed why old closeout numbers must not be treated as a
+  stable money-lane score:
+  - unified watcher output after the rebuild:
+    `pending=1 closed=3 newly_closed=0 wins=0 losses=0 pnl=0
+    money_closed=0 money_pnl=0 research_closed=0 strict_candidates=0`;
+  - strict paper remained closed with `strict_paper_signal_candidates=0`;
+    go/no-go returned to `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`, with `money_lane_supported_closed_rows=0`;
+  - current supported/trial rows are now two `RJTT` trial wins
+    (`printed_bucket_market_lag`, `yes_ladder_hot`), one `LTAC` 2026-06-08
+    trial loss (`fast_warm_breakout`), and one pending `LTAC` 2026-06-21
+    trial `pre_peak_stall_upper_NO` row at `entry_price=0.885`;
+  - current `WMKK` 2026-06-08 rows are no longer money-lane supported in the
+    current simulator snapshot; they are classified as
+    `paper_watch_only_brain_uncertain` with
+    `paper_blocked_replay_would_win`, so they remain useful research evidence
+    but not go/no-go permission;
+  - `LTAC` 2026-06-21 is the active quality watch item: decision board has
+    `brain_weather_watch`, `surface_watchable`, `surface_width=5`,
+    `runner_gap=0.111988`, `preflip_candidate_core_probability=0.243735`,
+    and `bucket_risk=broad_bucket_risk`; this is a pending trial, not a live,
+    TG, or strict paper candidate;
+  - operator meaning: `brain_weather_watch` has mixed evidence. It can mark
+    useful rows, but wide/watchable surfaces and low core probability must
+    remain trial/research-only until more money-lane closes arrive.
+  - no model logic, market inputs, strategy inputs, paper permissions,
+    Telegram sends, live flags, risk, or orders were changed or weakened.
 
 For docs-only changes:
 
