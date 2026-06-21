@@ -2610,6 +2610,36 @@ bash scripts/money_weather_brain_smoke.sh
     `strict_supported_rows=0`, and `ready_to_score_rows=0`;
   - operator meaning: this is useful trial/research evidence about old YES
     paths, not TG/live permission and not a reason to weaken gates.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T12:27Z reviewed the first
+  large-script cleanup surface without changing model or gate behavior:
+  - local branch was clean at `da610d4f` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`, with
+    `supported_closed_rows=0`, `active_quality_repair_icaos=[]`, and
+    strict paper stayed closed with `candidates=0`;
+  - the ignored local split-review artifact for
+    `scripts/weather_brain_go_no_go_control_board.py` was refreshed only as a
+    workbench aid. It now reflects the current script shape:
+    `loc=854`, `groups=5`, `symbols=46`, and `long_symbol_rows=2`
+    (`build_payload`, `refine_wait_supported_rows_next_action`);
+  - the first cleanup candidate is already partially split into helpers
+    (`weather_brain_go_no_go_basics`, `helpers`, `quality_state`,
+    `summary_payload`, `watch_summary`, `outputs`, and `reconciliation`).
+    Do not split more inside this pass without characterization/snapshot tests
+    and without keeping the active script path stable;
+  - targeted go/no-go tests passed locally: `85 passed` across basics,
+    watch focus, post-timing, watchlist, strict-flow, and quality-repair tests;
+  - local ignored go/no-go output currently reports
+    `verdict=hold_quality_repairs` because local analysis artifacts show
+    active quality repair ICAOs `RCSS`, `WMKK`, `WSSS`, `ZBAA`, `ZHHH`, and
+    `ZUCK`. The VPS deployed contour is authoritative for runtime and remains
+    at `wait_supported_rows` with no active quality repair ICAOs in its current
+    go/no-go JSON;
+  - operator meaning: this is a local-report/runtime-snapshot divergence, not
+    a permission change. Do not deploy, tune filters, weaken gates, or promote
+    based on local ignored report output alone. If the divergence matters,
+    compare source analysis artifacts explicitly before code changes.
 
 For docs-only changes:
 
