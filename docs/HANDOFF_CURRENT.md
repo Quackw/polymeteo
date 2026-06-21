@@ -4346,6 +4346,49 @@ bash scripts/money_weather_brain_smoke.sh
     and bad (`0/2`, `-2.0`), there are no pending paper rows to wait on, and
     the next useful action is quality/frontier analysis, not weakening paper,
     Telegram, live, or risk gates.
+- Fresh frontier checkpoint on 2026-06-21T20:54Z after the normal runner cycle
+  completed showed the server is ready but still waiting for a clean current
+  trade:
+  - the VPS main bot, paper watcher, and
+    `thermal_core_live_micro_runner.sh` were alive; the cycle ended with
+    `thermal_core_live_micro_cycle_done`;
+  - `release_31_readiness_audit` reported
+    `readiness=server_ready_waiting_for_clean_trade`,
+    `auto_live_allowed=0`, `auto_bot_selected=0`,
+    `auto_bot_live_orders=0`, `critical_blockers=0`, and two warnings:
+    `no_auto_live_allowed` plus `upper_no_not_ready_live`;
+  - `weather_brain_go_no_go_control_board` stayed at
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, and `pnl=0`;
+  - `strategy_money_lane_board` kept only two strategies in the money-candidate
+    lane by history, `pre_peak_stall_upper_NO` and `confirmed_bucket_lag`,
+    while `printed_bucket_market_lag_v2`, `printed_bucket_market_lag`,
+    `yes_ladder_hot`, `post_peak_upper_NO`, and related bucket-flip strategies
+    stayed in research/quarantine lanes;
+  - `paper_pnl_attribution_board` had nine manual review candidates, but the
+    useful ones were still waiting for fresh current/forward proof:
+    `KLGA pre_peak_stall_upper_NO` (`win_rate=0.8879`,
+    `paper_pnl_usd=237.5398`), `KMIA printed_bucket_market_lag`
+    (`win_rate=0.6573`, `paper_pnl_usd=188.6078`), and
+    `RJTT pre_peak_stall_upper_NO` (`win_rate=0.4615`,
+    `paper_pnl_usd=58.0147`) all had `package_status=wait_current_forward_clean`
+    and blockers including `missing_current_pre_helicopter_signal` plus
+    `forward:missing_current_pre_helicopter_signal`;
+  - historically weak or bad candidates stayed correctly blocked or
+    deprioritized: `OPKC`, `CYYZ`, `KHOU`, `NZWN`, `ZUUU`, and `LTFM` had
+    negative paper PnL or late/after-fact conditions;
+  - the only current US paper rehearsal rows were `KSFO
+    pre_peak_stall_upper_NO` buckets `66` and `70`; both still required
+    `wait for current pre/forward proof` and carried blockers including
+    `missing_current_pre_helicopter_signal`, `missing_win_rate`,
+    `missing_best_entry`, and `not_paper_live_rehearsal:blocked_for_money`;
+  - `money_case_review` had four rows: `WSSS` stayed
+    `history_or_pair_not_money_ready` with stale/no-lift ladder blockers, and
+    `RKPK`, `WMKK`, and `ZUUU` all needed a fresh current signal before a
+    manual micro package.
+    Operator meaning: the next repair frontier is not risk or live gates. It is
+    current-signal/forward-proof quality for the historically best candidates,
+    especially `KLGA`, `KMIA`, `RJTT`, and watch-only `KSFO`.
 
 For docs-only changes:
 
