@@ -29,6 +29,7 @@ PAPER_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
 TRUTH_JSON = ANALYSIS_DIR / "weather_brain_truth_audit.json"
 CLOSEOUT_JSON = ANALYSIS_DIR / "thermal_core_paper_order_closeout.json"
 SETTLEMENT_JSON = ANALYSIS_DIR / "polymarket_settlement_source_audit.json"
+MONEY_LANE_JSON = ANALYSIS_DIR / "strategy_money_lane_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_supported_closeout_diagnostic_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_supported_closeout_diagnostic_board.md"
@@ -39,6 +40,7 @@ SOFT_PERMISSION = "paper_sim_weather_supported_soft"
 SUPPORTED_PERMISSIONS = {STRICT_PERMISSION, SOFT_PERMISSION}
 CLOSED_OUTCOMES = {"paper_win", "paper_loss"}
 CLOSED_CLOSEOUT_STATUSES = {"win", "loss"}
+FALLBACK_MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
 
 
 def now_utc() -> str:
@@ -58,6 +60,11 @@ def read_json(path: Path) -> Mapping[str, Any]:
 def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     value = payload.get("rows")
     return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    value = payload.get("summary")
+    return value if isinstance(value, Mapping) else {}
 
 
 def safe_float(value: Any, default: float | None = None) -> float | None:
@@ -125,6 +132,15 @@ def settlement_lookup(payload: Mapping[str, Any]) -> dict[tuple[str, str], Mappi
     return latest_by_icao_date(payload)
 
 
+def money_lane_strategies(payload: Mapping[str, Any]) -> set[str]:
+    configured = {
+        str(item).strip()
+        for item in (summary(payload).get("money_candidate_strategies") or [])
+        if str(item).strip()
+    }
+    return configured or set(FALLBACK_MONEY_LANE_STRATEGIES)
+
+
 def lane_for(row: Mapping[str, Any]) -> str:
     permission = str(row.get("paper_permission") or "")
     base = str(row.get("base_paper_permission") or "")
@@ -169,6 +185,13 @@ def closed_performance_by(rows_in: list[Mapping[str, Any]], key: str) -> dict[st
         group = str(row.get(key) or "unknown")
         grouped.setdefault(group, []).append(row)
     return {group: closed_performance(group_rows) for group, group_rows in sorted(grouped.items())}
+
+
+def supported_scope(row: Mapping[str, Any], strategies: set[str]) -> tuple[str, str]:
+    strategy = str(row.get("strategy") or "").strip()
+    if strategy in strategies:
+        return "money_lane", "money_lane_strategy"
+    return "research_only", "strategy_not_in_money_lane"
 
 
 def classify_reason(
@@ -224,6 +247,7 @@ def build_payload(
     truth_json: Path = TRUTH_JSON,
     closeout_json: Path = CLOSEOUT_JSON,
     settlement_json: Path = SETTLEMENT_JSON,
+    money_lane_json: Path = MONEY_LANE_JSON,
     generated_at_utc: str | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
@@ -233,11 +257,13 @@ def build_payload(
     truth_by_date = latest_by_icao_date(read_json(truth_json))
     closeout_by_date, closeout_by_icao = closeout_indexes(read_json(closeout_json))
     settlement_by_date = settlement_lookup(read_json(settlement_json))
+    money_strategies = money_lane_strategies(read_json(money_lane_json))
 
     out_rows: list[dict[str, Any]] = []
     for paper in rows(paper_payload):
         if not should_include(paper):
             continue
+        scope, scope_reason = supported_scope(paper, money_strategies)
         icao = str(paper.get("icao") or "").strip().upper()
         local_date = str(paper.get("local_date") or "").strip()
         key = (icao, local_date)
@@ -254,6 +280,8 @@ def build_payload(
         out_rows.append(
             {
                 "lane": lane_for(paper),
+                "money_lane_scope": scope,
+                "money_lane_scope_reason": scope_reason,
                 "pending_reason": reason,
                 "pending_detail": detail,
                 "icao": icao,
@@ -318,6 +346,8 @@ def build_payload(
     by_lane_reason = Counter(f"{row.get('lane')}:{row.get('pending_reason')}" for row in out_rows)
     strict = [row for row in out_rows if row.get("lane") == "strict_supported"]
     soft = [row for row in out_rows if row.get("lane") == "soft_supported"]
+    money_lane_supported = [row for row in strict + soft if row.get("money_lane_scope") == "money_lane"]
+    research_supported = [row for row in strict + soft if row.get("money_lane_scope") != "money_lane"]
     strict_closed_rows = sum(1 for row in strict if row.get("pending_reason") == "closed_scored")
     soft_closed_rows = sum(1 for row in soft if row.get("pending_reason") == "closed_scored")
     strict_pending_rows = sum(1 for row in strict if row.get("pending_reason") != "closed_scored")
@@ -326,6 +356,8 @@ def build_payload(
     soft_performance = closed_performance(soft)
     all_supported = strict + soft
     all_supported_performance = closed_performance(all_supported)
+    money_lane_performance = closed_performance(money_lane_supported)
+    research_performance = closed_performance(research_supported)
     ready = [row for row in out_rows if row.get("pending_reason") == "ready_to_score"]
     missing_join = [
         row
@@ -340,6 +372,19 @@ def build_payload(
         "soft_closed_rows": soft_closed_rows,
         "supported_closed_rows": strict_closed_rows,
         "all_supported_closed_rows": strict_closed_rows + soft_closed_rows,
+        "money_lane_supported_rows": len(money_lane_supported),
+        "money_lane_supported_closed_rows": money_lane_performance["closed_rows"],
+        "money_lane_supported_wins": money_lane_performance["wins"],
+        "money_lane_supported_losses": money_lane_performance["losses"],
+        "money_lane_supported_win_rate": money_lane_performance["win_rate"],
+        "money_lane_supported_pnl_usd": money_lane_performance["pnl_usd"],
+        "research_supported_rows": len(research_supported),
+        "research_supported_closed_rows": research_performance["closed_rows"],
+        "research_supported_wins": research_performance["wins"],
+        "research_supported_losses": research_performance["losses"],
+        "research_supported_win_rate": research_performance["win_rate"],
+        "research_supported_pnl_usd": research_performance["pnl_usd"],
+        "money_lane_strategies": sorted(money_strategies),
         "strict_wins": strict_performance["wins"],
         "strict_losses": strict_performance["losses"],
         "strict_win_rate": strict_performance["win_rate"],
@@ -367,6 +412,8 @@ def build_payload(
             "strict_supported": strict_performance,
             "soft_supported": soft_performance,
             "all_supported": all_supported_performance,
+            "money_lane_supported": money_lane_performance,
+            "research_supported": research_performance,
         },
         "soft_closed_performance_by_gate": closed_performance_by(soft, "weather_brain_gate"),
         "soft_closed_performance_by_strategy": closed_performance_by(soft, "strategy"),
@@ -387,6 +434,8 @@ def build_payload(
                     "closeout_bucket",
                     "weather_brain_gate",
                     "preflip_signal_status",
+                    "money_lane_scope",
+                    "money_lane_scope_reason",
                 ]
             }
             for row in soft
@@ -417,7 +466,11 @@ def build_payload(
         "soft_closed_rows": summary.get("soft_closed_rows"),
         "supported_closed_rows": summary.get("supported_closed_rows"),
         "all_supported_closed_rows": summary.get("all_supported_closed_rows"),
+        "money_lane_supported_closed_rows": summary.get("money_lane_supported_closed_rows"),
+        "research_supported_closed_rows": summary.get("research_supported_closed_rows"),
         "strict_pnl_usd": summary.get("strict_pnl_usd"),
+        "money_lane_supported_pnl_usd": summary.get("money_lane_supported_pnl_usd"),
+        "research_supported_pnl_usd": summary.get("research_supported_pnl_usd"),
         "strict_win_rate": summary.get("strict_win_rate"),
         "all_supported_pnl_usd": summary.get("all_supported_pnl_usd"),
         "all_supported_win_rate": summary.get("all_supported_win_rate"),
@@ -429,6 +482,7 @@ def build_payload(
             "truth_json": str(truth_json),
             "closeout_json": str(closeout_json),
             "settlement_json": str(settlement_json),
+            "money_lane_json": str(money_lane_json),
         },
     }
 
@@ -458,6 +512,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Soft-supported rows: **{s.get('soft_supported_rows')}**",
         f"- Strict closed rows: **{s.get('strict_closed_rows')}**",
         f"- Soft closed rows: **{s.get('soft_closed_rows')}**",
+        f"- Money-lane supported closed rows/PnL: **{s.get('money_lane_supported_closed_rows')} / {s.get('money_lane_supported_pnl_usd')}**",
+        f"- Research supported closed rows/PnL: **{s.get('research_supported_closed_rows')} / {s.get('research_supported_pnl_usd')}**",
         f"- Strict win-rate/PnL: **{s.get('strict_win_rate')} / {s.get('strict_pnl_usd')}**",
         f"- Soft win-rate/PnL: **{s.get('soft_win_rate')} / {s.get('soft_pnl_usd')}**",
         f"- Soft closed by gate: `{s.get('soft_closed_performance_by_gate')}`",
@@ -466,15 +522,16 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By pending reason: `{s.get('by_pending_reason')}`",
         f"- Next action: **{s.get('next_action')}**",
         "",
-        "| Lane | Reason | ICAO | Date | Strategy | Side | Bucket | Permission | Outcome | Truth | Closeout | Detail |",
-        "|---|---|---:|---:|---|---:|---:|---|---|---:|---|---|",
+        "| Lane | Scope | Reason | ICAO | Date | Strategy | Side | Bucket | Permission | Outcome | Truth | Closeout | Detail |",
+        "|---|---|---|---:|---:|---|---:|---:|---|---|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| {lane} | {reason} | `{icao}` | {date} | {strategy} | {side} | {bucket} | {perm} | {outcome} | {truth} | {closeout} | {detail} |".format(
+            "| {lane} | {scope} | {reason} | `{icao}` | {date} | {strategy} | {side} | {bucket} | {perm} | {outcome} | {truth} | {closeout} | {detail} |".format(
                 lane=row.get("lane"),
+                scope=row.get("money_lane_scope"),
                 reason=row.get("pending_reason"),
                 icao=row.get("icao"),
                 date=row.get("local_date"),
@@ -493,6 +550,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
 
 CSV_FIELDS = [
     "lane",
+    "money_lane_scope",
+    "money_lane_scope_reason",
     "pending_reason",
     "pending_detail",
     "icao",

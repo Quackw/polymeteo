@@ -62,21 +62,25 @@ def build(
     truth_rows: list[dict] | None = None,
     closeout_rows: list[dict] | None = None,
     settlement_rows: list[dict] | None = None,
+    money_lane_summary: dict | None = None,
     today: date = date(2026, 6, 8),
 ) -> dict:
     paper = tmp_path / "paper.json"
     truth = tmp_path / "truth.json"
     closeout = tmp_path / "closeout.json"
     settlement = tmp_path / "settlement.json"
+    money_lane = tmp_path / "money_lane.json"
     write_json(paper, {"rows": paper_rows})
     write_json(truth, {"rows": truth_rows or []})
     write_json(closeout, {"rows": closeout_rows or []})
     write_json(settlement, {"rows": settlement_rows or []})
+    write_json(money_lane, {"summary": money_lane_summary or {}})
     return board.build_payload(
         paper_json=paper,
         truth_json=truth,
         closeout_json=closeout,
         settlement_json=settlement,
+        money_lane_json=money_lane,
         generated_at_utc="2026-06-08T12:00:00+00:00",
         today=today,
     )
@@ -204,6 +208,46 @@ def test_diagnostic_summarizes_soft_closed_performance(tmp_path: Path) -> None:
         }
     }
     assert [row["icao"] for row in summary["soft_closed_details"]] == ["EFHK", "UUWW"]
+
+
+def test_diagnostic_separates_closed_money_lane_from_research_scope(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            paper_row(
+                icao="RKSI",
+                city="Seoul",
+                strategy="post_peak_upper_NO",
+                side="NO",
+                strategy_bucket=24,
+                paper_outcome="paper_win",
+                paper_win=True,
+                paper_pnl_usd=249.0,
+            ),
+            paper_row(
+                icao="KMIA",
+                city="Miami",
+                strategy="pre_peak_stall_upper_NO",
+                paper_outcome="paper_loss",
+                paper_win=False,
+                paper_pnl_usd=-1.0,
+            ),
+        ],
+        money_lane_summary={"money_candidate_strategies": ["confirmed_bucket_lag", "pre_peak_stall_upper_NO"]},
+        today=date(2026, 6, 9),
+    )
+
+    by_icao = {row["icao"]: row for row in payload["rows"]}
+    assert by_icao["RKSI"]["lane"] == "strict_supported"
+    assert by_icao["RKSI"]["money_lane_scope"] == "research_only"
+    assert by_icao["RKSI"]["money_lane_scope_reason"] == "strategy_not_in_money_lane"
+    assert by_icao["KMIA"]["money_lane_scope"] == "money_lane"
+    summary = payload["summary"]
+    assert summary["supported_closed_rows"] == 2
+    assert summary["money_lane_supported_closed_rows"] == 1
+    assert summary["money_lane_supported_pnl_usd"] == -1.0
+    assert summary["research_supported_closed_rows"] == 1
+    assert summary["research_supported_pnl_usd"] == 249.0
 
 
 def test_diagnostic_marks_policy_blocked_supported_base(tmp_path: Path) -> None:

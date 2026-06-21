@@ -3356,6 +3356,51 @@ bash scripts/money_weather_brain_smoke.sh
     paper-chain code were changed. Operator meaning: the server runtime script
     directory is cleaner, the active paper chain remains aligned with local,
     and the system is still waiting for true money-lane paper evidence.
+- Fresh server workdir orphan cleanup and supported-closeout scope clarification
+  on 2026-06-21T15:31Z kept the active paper chain safe while making the first
+  closed supported row harder to misread:
+  - local branch `codex/paper-brain-quality-frontier` was clean at
+    `d0b1b8d4` before this pass;
+  - fresh VPS check before cleanup stayed safe: `vps_health_board status=ok`,
+    go/no-go `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`, supported closeout
+    diagnostic was still empty for the money lane, strict paper had
+    `rows=157`, `candidates=0`, and watcher JSON still showed
+    `money_lane_supported_closed_rows=0`;
+  - a server workdir orphan scan found `29` old backup files in `scripts/`,
+    `1` old backup file in the repo root, and `.pytest_cache` in the active
+    server worktree. These were moved, not deleted, into
+    `archive/runtime_artifacts/20260621T1406Z_server_workdir_orphans/` with
+    manifests. Post-move checks showed `script_backups_left=0`,
+    `root_backups_left=0`, and `pytest_cache_left=0`;
+  - after the cleanup, the fresh server closeout board produced the first
+    closed supported row: `RKSI` / Seoul for `2026-06-08`,
+    strategy `post_peak_upper_NO`, side `NO`, strategy bucket `24`, truth
+    bucket `23`, outcome `paper_win`, PnL `+249.0`;
+  - this row is **not** money-lane evidence: go/no-go classified it as
+    `research_closed=1` with `scope_reason=strategy_not_in_money_lane`, while
+    money-lane remained `closed=0`, `pnl=0`;
+  - to remove this ambiguity from the closeout board itself,
+    `scripts/weather_brain_supported_closeout_diagnostic_board.py` now adds
+    read-only `money_lane_scope` / `money_lane_scope_reason` row fields and
+    separate summary counters for `money_lane_supported_*` versus
+    `research_supported_*`;
+  - the server copy of
+    `scripts/weather_brain_supported_closeout_diagnostic_board.py` was updated
+    to match the local reporting logic. Server verification after the update
+    showed `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pnl_usd=0`, `research_supported_closed_rows=1`,
+    `research_supported_pnl_usd=249.0`, go/no-go still
+    `wait_supported_rows`, and VPS health still `ok`;
+  - local verification passed:
+    `python3 -m pytest -p no:cacheprovider
+    tests/test_weather_brain_supported_closeout_diagnostic_board.py`
+    (`8 passed`) and `bash scripts/money_weather_brain_smoke.sh`
+    (`241 passed`);
+  - no live flags, risk, orders, model filters, Telegram/live gates, strategy
+    membership, or paper permissions were changed. Operator meaning: the first
+    supported closeout is useful research signal, but the project still has
+    zero true money-lane paper closes and must not be promoted from this row.
 
 For docs-only changes:
 
