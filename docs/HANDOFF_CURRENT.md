@@ -3005,6 +3005,47 @@ bash scripts/money_weather_brain_smoke.sh
     broad cleanup without a dedicated test-refactor pass that preserves VPS
     health classification, noise filtering, active-cycle grace, artifact
     dependency checks, and critical/fail-on-critical behavior.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T13:15Z reconciled the
+  remaining cleanup counters without changing model or gate behavior:
+  - local branch was clean at `824a8f6a` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; latest watcher JSON advanced to
+    `2026-06-21T13:12:46+00:00` with `paper_rows=158`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; supported closeout diagnostic stayed empty for the
+    real scoring lane, and strict paper stayed closed with `rows=158`,
+    `candidates=0`;
+  - current local inventories showed no blockers:
+    `reports_analysis_inventory archive_candidates=0`,
+    `large_file_review_rows=0`, `governance_missing=[]`;
+    `package_cleanup_review_plan review_rows=0`;
+    `script_catalog_inventory uncataloged=0`,
+    `stale_direct_catalog_entries=0`, and `pattern_direct_review_rows=0`;
+    `tests_inventory governance_missing=[]`; `docs_inventory
+    stale_doc_review_rows=0`, `governance_missing=[]`;
+  - `repo_hygiene_status_board` still reports
+    `overall_status=review`, `blocker_surfaces=0`, `total_blockers=0`,
+    and `total_review_rows=13`. This is a size-threshold review counter, not
+    a newly discovered mess row: the six script surfaces, six test surfaces,
+    and the one large doc surface have now been individually reviewed and
+    documented in this handoff;
+  - the one large documentation row is `docs/HANDOFF_CURRENT.md` itself
+    (`loc=3026`). Keep it as the current source-of-truth handoff until a
+    deliberate archival/summarization pass exists. Do not split or truncate it
+    inside broad cleanup, because new chats rely on it for safety constraints,
+    latest server truth, and paper/live gate context;
+  - operator meaning: the cleanup goal is still active and not proven complete,
+    but the remaining `review` status is now mostly accounting visibility, not
+    an actionable blocker. The next safe cleanup improvement is either a
+    behavior-preserving inventory annotation for reviewed large surfaces or a
+    deliberate handoff archival plan, not filter tuning or live/paper gate
+    changes.
 
 For docs-only changes:
 
