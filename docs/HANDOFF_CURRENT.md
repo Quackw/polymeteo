@@ -5024,6 +5024,64 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the paper chain is now internally aligned again and has
     zero current supported paper rows. The system is healthy and waiting; do
     not loosen filters to manufacture a paper trade.
+- Fresh VPS/runtime and paper blocker check on 2026-06-21T22:16Z kept the
+  same safe state and refreshed the current no-paper attribution:
+  - the handoff was re-read first and the local branch was clean/synced;
+  - VPS processes were alive: main `polymeteo_unified.py`, read-only
+    `paper_outcome_watcher`, and the thermal core runner;
+  - `vps_health_board` was fresh and `overall_status=ok`,
+    `warning_count=0`, `critical_count=0`, `real_orders_sent=0`,
+    and `live_flags_changed=false`;
+  - paper watcher and simulator were aligned at
+    `paper_generated_at_utc=2026-06-21T22:09:39+00:00`:
+    `paper_rows=160`, `trial_supported_rows=0`,
+    `all_watcher_supported_rows=0`, `supported_closed_rows=0`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and `paper_pnl_usd=0`;
+  - strict/go-no-go stayed closed:
+    `strict_paper_signal_candidates=0`, strict board
+    `telegram_auto_send_allowed_by_this_board=false`, go/no-go
+    `collecting_supported_rows` / `wait_supported_rows`,
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `active_p0_icaos=[]`, and `active_p1_icaos=[]`;
+  - the refreshed simulator blocker attribution was
+    `paper_blocked_by_signal_state=94`,
+    `paper_blocked_by_weather_brain=35`,
+    `paper_watch_only_brain_uncertain=17`, and
+    `paper_blocked_after_fact_market_moved=14`, with diagnostic blockers
+    `timing=105`, `brain=51`, and `bucket_alignment=4`;
+  - the stale near-support blocker board was rebuilt read-only and now shows
+    `supported_rows_all=0`, `blocked_rows=160`, `near_rows=53`,
+    `medium_rows=22`, `far_rows=85`, with nearest blockers led by
+    `timing_or_signal_state=33` and `timing_preheat_wait=20`;
+  - strict window observer stayed `waiting_for_entry_window`, with
+    `entry_window_rows=0`, `active_entry_rows=0`, and
+    `timing_masked_rows=53`;
+  - source execution stayed clean:
+    `source_quality_execution_board rows=0`, `still_blocked=0`,
+    `ready_to_clear=0`, and `runtime_repair_execution_rows=0`;
+  - refreshed quality boards show the current real repair frontier is
+    evidence/quality, not gate loosening: P2 money rows are
+    `WMKK`, `RKSI`, `ZGSZ`, and `NZWN`; `repair_ready_rows=0`;
+    `source_forward_target_tracker changed_rows=0` with
+    `source_validation_targets=['RKSI', 'WMKK']`;
+  - the top P2 row is now `WMKK`, still wait/preheat and review-only:
+    `brain_verdict=brain_uncertain`, `source_quality_grade=B`,
+    `source_conflict_flags=['consensus_sparse_support', 'nowcast_conflict']`,
+    `surface_width=4`, `surface_runner_gap=0.095246`,
+    `core_market_verdict=core_market_edge_unconfirmed`,
+    `core_market_core_probability=0.275155`, and
+    `next_action=wait_preheat; then validate_source_advisory_against_next_truth; then separate_or_concentrate_probability_surface`;
+  - `weather_brain_parallel_hardening_board` stayed in
+    `operational_phase=wait_strict_effective_flow_window`, with immediate
+    actions: wait on strict effective-flow frontier at `EFHK`, review
+    `KDAL` current probability context, repair top P2 money gap `WMKK`
+    surface breadth/source validation, and keep Telegram strict.
+    Operator meaning: there are no current supported paper rows and no safe
+    gate change to make. The next useful work is to wait for a valid entry
+    window and truth/source evidence for `WMKK`/`RKSI`, while keeping
+    `brain_uncertain` blocked from paper support.
 
 For docs-only changes:
 
