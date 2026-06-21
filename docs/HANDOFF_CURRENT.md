@@ -4389,6 +4389,39 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the next repair frontier is not risk or live gates. It is
     current-signal/forward-proof quality for the historically best candidates,
     especially `KLGA`, `KMIA`, `RJTT`, and watch-only `KSFO`.
+- Fresh current-signal drilldown on 2026-06-21T20:57Z explained why the
+  current/forward proof was missing for the four near-frontier cities:
+  - local branch was clean and synced before inspection; VPS processes were
+    still alive and the latest runner cycle remained completed normally;
+  - `source_forward_quality_workbench` and `source_forward_target_tracker` had
+    no rows for `KLGA`, `KMIA`, `RJTT`, or `KSFO`, so the missing forward proof
+    is not an active source-repair row in those boards;
+  - `KLGA` and `KMIA` were no longer true current-entry candidates in the fresh
+    session reports: both were `lesson_only_after_fact` /
+    `late_weather_context_only`, with `brain_late_context`,
+    `temperature_core_verdict=blocked_late`, `alert_status=observe_only`, and
+    strategy rows blocked by `timing_heating_late_or_spent` plus
+    `strategy_decision:lesson_only`;
+  - `RJTT` was also not current-entry ready: it showed `brain_uncertain`,
+    `weather_context_watch`, `alert_status=observe_only`,
+    `heating_path_not_active:preheat`, and `core_probability_too_low` for the
+    strategy bucket, despite one nearby `core_market_edge_strong_watch` row at
+    bucket `28`;
+  - `KSFO` was the closest live-session rehearsal because it was
+    `watchable_in_session` / `paper_rehearsal`, but its rows still had
+    `brain_uncertain`, `weather_context_watch`, `alert_status=observe_only`,
+    `no_next_threshold_runner`, `core_probability_too_low`, and the rehearsal
+    blockers `missing_current_pre_helicopter_signal`, `missing_win_rate`,
+    `missing_best_entry`, and `not_paper_live_rehearsal:blocked_for_money`;
+  - `core_vs_market_board` confirmed that `KSFO` buckets `66` and `70` were
+    still `core_probability_too_low`, while `KLGA`/`KMIA` were context-only
+    late rows and `RJTT` had only a watch edge, not a strict paper entry.
+    Operator meaning: this is not a hidden paper-chain bug. The current
+    reports agree that `KLGA`/`KMIA` are late lessons, `RJTT` is preheat/watch,
+    and `KSFO` is the only near-current rehearsal, still blocked by
+    brain/core/strategy proof. Do not weaken gates; the next useful work is to
+    monitor or improve the pre/forward signal layer around `KSFO` and the next
+    fresh windows for `KLGA`, `KMIA`, and `RJTT`.
 
 For docs-only changes:
 
