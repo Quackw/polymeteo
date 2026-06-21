@@ -2798,6 +2798,35 @@ bash scripts/money_weather_brain_smoke.sh
     must not be used as a reason to tune filters, weaken gates, or promote
     paper/live behavior. Any future split should be a dedicated
     behavior-preserving refactor with snapshot coverage.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T13:06Z reviewed the first
+  large-test cleanup surface without changing model or gate behavior:
+  - local branch was clean at `673b1d29` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; latest watcher JSON remained
+    `2026-06-21T12:41:26+00:00` with `paper_rows=157`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; strict paper stayed closed with `rows=157`,
+    `candidates=0`;
+  - `tests/test_weather_brain_quality_repair_action_board_source_focus.py`
+    was reviewed as the first huge test surface. It has `loc=2028` and 30
+    focused scenarios around source-quality execution, current go/no-go watch
+    focus, bucket mismatch, quote gaps, source policy shadow waits, and repair
+    priority ordering;
+  - the file uses shared fixture helpers from
+    `tests/weather_brain_quality_repair_action_board_fixtures.py`, so it is
+    not unmanaged one-off duplication. It is large because it protects the
+    operator repair queue ordering and source/brain context explanations;
+  - targeted test pass: `30 passed` for this file alone. Current test
+    inventory remained clean with `governance_missing=[]`,
+    `large_test_review_rows=4`, and `huge_test_review_rows=2`;
+  - operator meaning: keep this file for now. Do not split or shrink it inside
+    broad cleanup without a dedicated test-refactor pass that preserves every
+    named scenario and repair-priority assertion.
 
 For docs-only changes:
 
