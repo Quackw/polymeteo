@@ -3442,6 +3442,60 @@ bash scripts/money_weather_brain_smoke.sh
     membership, or paper permissions were changed. Operator meaning: the
     broader project gate is green after the research-vs-money clarification,
     and the system still has zero true money-lane paper closes.
+- Fresh VPS runtime/live safety audit on 2026-06-21T15:46Z confirmed that
+  scary process names do not currently equal live trading permission:
+  - fresh VPS health stayed `ok`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`, with `research_closed=1`;
+  - supported closeout scope stayed
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pnl_usd=0`,
+    `research_supported_closed_rows=1`,
+    `research_supported_pnl_usd=249.0`, and strict paper stayed
+    `candidates=0`;
+  - active runtime processes included the canonical executor
+    `polymeteo_unified.py`, the strict window observer, the paper outcome
+    watcher, and the service named `polymeteo-executor-autobot.service`;
+  - the `polymeteo-executor-autobot.service` unit is overridden to run
+    `scripts/thermal_core_live_micro_runner.sh`, not the original intraday
+    auto-live loop. That runner explicitly exports
+    `POLYMETEO_LIVE_TRADING_ENABLED=false`,
+    `POLYMETEO_LIVE_TRADING_CONFIRM=` (empty),
+    `POLYMETEO_AUTO_BOT_ENABLED=false`,
+    `POLYMETEO_AUTO_BOT_MODE=shadow`,
+    `POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false`,
+    `POLYMETEO_LIVE_TOTAL_BUDGET_USD=0` by default, and keeps research micro
+    probes disabled by default;
+  - `python3 scripts/polymeteo_2_0_live_readiness.py` reported
+    `status=not_ready` with six blockers: missing Polymarket private key, API
+    key, API secret, API passphrase, funder address, and missing CLOB client
+    package. The readiness report also states that live execution still
+    requires separate auto-bot live flags;
+  - current live/corridor reports remained blocked or manual-review-only:
+    `thermal_core_live_bridge_audit` had no rows,
+    `thermal_core_upper_no_combined_live_candidate_audit` had
+    `verdict=collect_more_strict_evidence`,
+    `thermal_core_upper_no_micro_live_corridor` had
+    `real_polymarket_order_sent=false`, `status=blocked`, rows with
+    `real_money_enabled=false`, and `requires_explicit_confirmation=true`;
+  - Telegram gates stayed closed for current strict flow:
+    `weather_brain_telegram_gate_audit` reported `telegram_candidates=0` and
+    `telegram_sent=0`; `weather_brain_telegram_blocker_board` reported
+    `telegram_ready_rows=0`; strict paper signal stayed `candidates=0`;
+  - a fresh JSON scan over `203` server files modified in the last 24 hours
+    found `positive_order_or_tg_counters=0` for `orders_sent`, `live_orders`,
+    `real_polymarket_order_sent`, `telegram_sent`, and
+    `telegram_notifications`;
+  - exact grep still finds historical `real_polymarket_order_sent=true` rows
+    in old May reports such as `polymeteo_2_0_micro_live_replay.json`,
+    `polymeteo_autonomous_status.json`, `polymarket_position_signal_join.json`,
+    and `live_trade_autopsy.json`. Their mtimes are 2026-05-23 to
+    2026-05-29, so they are not current runtime actions;
+  - no processes were stopped, no services were changed, no live flags, risk,
+    orders, model filters, Telegram/live gates, strategy membership, or paper
+    permissions were changed. Operator meaning: the current VPS can keep
+    collecting paper/research evidence, but live trading remains blocked by
+    both configuration and readiness gates.
 
 For docs-only changes:
 
