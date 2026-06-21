@@ -3582,6 +3582,37 @@ bash scripts/money_weather_brain_smoke.sh
     fresh watcher/boards over stale tail rows; the protected runtime gates are
     aligned, but the VPS should continue to be documented as a dirty runtime
     worktree rather than a clean git deployment.
+- Fresh post-reconciliation stability check on 2026-06-21T15:57Z confirmed the
+  zero-closeout view held after the watcher was reconciled:
+  - local branch `codex/paper-brain-quality-frontier` was clean and synced
+    with `origin/codex/paper-brain-quality-frontier` at `6e1afe02`;
+  - VPS health stayed `ok`;
+  - fresh boards showed go/no-go `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`; supported closeout
+    scope stayed `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pnl_usd=0`,
+    `research_supported_closed_rows=0`,
+    `research_supported_pnl_usd=0`, and `all_supported_closed_rows=0`;
+  - strict paper stayed `rows=158`, `candidates=0`;
+  - watcher tail's newest row remained the reconciled
+    `2026-06-21T15:54:31+00:00` snapshot with
+    `money_lane_supported_closed_rows=0`,
+    `research_supported_closed_rows=0`, `paper_pnl_usd=0`, and
+    `strict_paper_signal_candidates=0`;
+  - local hygiene stayed clean:
+    `repo_hygiene_status_board overall_status=clean`,
+    `blocker_surfaces=0`, `review_surfaces=0`,
+    `total_review_rows=0`, and `docs_inventory governance_missing=[]`;
+  - server working-directory orphan checks stayed clean:
+    `script_backups_left=0`, `root_backups_left=0`, and
+    `pytest_cache_left=0`;
+  - fresh scan over `201` JSON files modified in the last 24 hours found
+    `positive_order_or_tg_counters=0`;
+  - no code, server services, live flags, risk, orders, model filters,
+    Telegram/live gates, strategy membership, or paper permissions were
+    changed. Operator meaning: after resolving the stale watcher tail, the
+    current honest state is still zero money-lane closes and zero durable
+    research supported closes.
 
 For docs-only changes:
 
