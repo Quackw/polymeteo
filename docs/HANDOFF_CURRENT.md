@@ -3765,6 +3765,52 @@ bash scripts/money_weather_brain_smoke.sh
     live flags and risk remained unchanged/closed. Operator meaning: this was
     a current-weather-surface coverage repair for honest paper/brain quality,
     not a filter loosening or promotion.
+- Fresh post-repair VPS check on 2026-06-21T17:10Z confirmed the Herbie-focus
+  repair is installed and the system is still waiting safely:
+  - local branch was clean at commit `2135eda2`;
+  - `polymeteo-executor.service` and `polymeteo-executor-autobot.service`
+    were both active;
+  - fresh VPS health was `overall_status=ok`, `warning_count=0`,
+    `critical_count=0`, `real_orders_sent=0`, `live_flags_changed=false`,
+    and `risk_limits_changed=false`;
+  - watcher snapshot advanced to `2026-06-21T17:10:20+00:00` with
+    `paper_rows=159`, `trial_supported_rows=2`,
+    `all_watcher_supported_rows=2`, `supported_closed_rows=2`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`,
+    `research_supported_pending_rows=0`, `paper_wins=0`,
+    `paper_losses=0`, `paper_pnl_usd=0`, and
+    `go_no_go_verdict=wait_supported_rows`;
+  - the watcher reported `newly_closed_rows=1`, but the row was an old
+    `UUWW` / `yes_ladder_hot` trial loss (`paper_pnl_usd=-1.0`) outside the
+    money lane and outside supported research counters. It is not a money
+    closeout and not promotion evidence;
+  - strict paper refreshed at `2026-06-21T17:10:28+00:00` with `rows=159`,
+    `strict_paper_signal_candidates=0`, `real_orders_sent=0`,
+    `live_flags_changed=false`, and `risk_limits_changed=false`;
+  - go/no-go refreshed at `2026-06-21T17:10:33+00:00` and stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `strict_supported_rows=0`, `supported_closed_rows=0`,
+    `research_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - strict Telegram stayed closed on the latest snapshot:
+    `selected=0`, `sent=0`, `failed=0`;
+  - dry server-side Herbie city selection from the current reports returned
+    `CYYZ,KAUS,KBKF,KDAL,MMMX,SAEZ,SBGR,KSEA,KSFO,KLAX,KORD,EGLC`.
+    `KSEA` was included via `strict_signal_active_fallback_surface`; `KLAX`
+    was included via `quality_focus_current_probability`;
+  - the current bucket board still showed the last actual Herbie surface from
+    `2026-06-21T17:04:25+00:00`, with `KSEA`
+    `herbie_surface_status=not_requested_in_active_subset` and `KLAX`
+    `herbie_surface_status=matched_current_local_date`. This is expected
+    until the next scheduled Herbie refresh; the heavy Herbie refresh was not
+    forced;
+  - no code, server services, live flags, risk, orders, model filters,
+    Telegram/live gates, strategy membership, or paper permissions were
+    changed in this follow-up check. Operator meaning: the next scheduled
+    Herbie pass should now cover KSEA, but paper/TG/live remain closed until
+    core, market, timing, and truth evidence all pass the existing gates.
 
 For docs-only changes:
 
