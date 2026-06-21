@@ -2705,6 +2705,38 @@ bash scripts/money_weather_brain_smoke.sh
     is not a reason to widen soft support, tune filters, weaken gates, or
     promote paper/live behavior. Treat it as an active board requiring a
     dedicated behavior-preserving refactor before any split.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T12:47Z reviewed the fourth
+  large-script cleanup surface without changing model or gate behavior:
+  - local branch was clean at `81cbca25` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; latest watcher JSON was still the automatic
+    `2026-06-21T12:25:31+00:00` entry with `paper_rows=157`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; strict paper stayed closed with `rows=157`,
+    `candidates=0`;
+  - the ignored local split-review artifact for
+    `scripts/weather_brain_quality_repair_action_support.py` was created only
+    as a workbench aid. It shows `loc=1423`, `groups=5`, `symbols=24`, and
+    `long_symbol_rows=5`;
+  - the largest cleanup risks are `build_go_no_go_watch_actions` (`loc=367`),
+    `operator_focus_sort_key` (`loc=122`),
+    `apply_probability_surface_runtime_context` (`loc=114`),
+    `compact_operator_focus` (`loc=99`), and
+    `apply_current_probability_source_drilldown_context` (`loc=87`). These
+    shape repair priority, operator focus, and probability/source context, so
+    do not split them inside cleanup without characterization/snapshot coverage
+    for ordering and output compatibility;
+  - targeted quality-repair tests passed locally: `59 passed` across source
+    focus, probability, source, source-timing, and probability-context tests;
+  - operator meaning: the quality-repair support helper is now mapped and
+    covered, but it is not a reason to change repair priority, tune filters,
+    weaken gates, or promote paper/live behavior. Treat it as a helper that
+    needs a dedicated behavior-preserving refactor before any split.
 
 For docs-only changes:
 
