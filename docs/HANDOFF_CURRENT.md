@@ -3496,6 +3496,42 @@ bash scripts/money_weather_brain_smoke.sh
     permissions were changed. Operator meaning: the current VPS can keep
     collecting paper/research evidence, but live trading remains blocked by
     both configuration and readiness gates.
+- Fresh post-cleanup drift check on 2026-06-21T15:50Z confirmed the server did
+  not re-grow working-directory junk and the paper/live gates stayed closed:
+  - local branch `codex/paper-brain-quality-frontier` was clean and synced
+    with `origin/codex/paper-brain-quality-frontier` at `7a885660`;
+  - VPS health stayed `ok`;
+  - working-directory orphan checks stayed clean after the previous server
+    cleanup: `script_backups_left=0`, `root_backups_left=0`, and
+    `pytest_cache_left=0`;
+  - watcher JSON advanced to `2026-06-21T15:49:18+00:00`, about one minute
+    before server time `2026-06-21T15:50:05Z`, with
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=1`, and
+    `strict_paper_signal_candidates=0`;
+  - go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`, with
+    `research_closed=1`;
+  - supported closeout scope stayed
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pnl_usd=0`,
+    `research_supported_closed_rows=1`, and
+    `research_supported_pnl_usd=249.0`;
+  - strict paper stayed `rows=163`, `candidates=0`;
+  - fresh scan over `203` JSON files modified in the last 24 hours still found
+    `positive_order_or_tg_counters=0` for order/live/TG counters;
+  - live readiness stayed `status=not_ready` with six blockers;
+  - Telegram gates stayed closed:
+    `weather_brain_telegram_gate_audit telegram_candidates=0`,
+    `telegram_sent=0`, and `weather_brain_telegram_blocker_board
+    telegram_ready_rows=0`;
+  - local docs governance check stayed clean:
+    `docs_inventory governance_missing=[]`;
+  - no code, server services, live flags, risk, orders, model filters,
+    Telegram/live gates, strategy membership, or paper permissions were
+    changed. Operator meaning: the cleanup is holding, the watcher is alive,
+    and the project still has zero true money-lane paper closes.
 
 For docs-only changes:
 
