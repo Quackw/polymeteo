@@ -3123,6 +3123,34 @@ bash scripts/money_weather_brain_smoke.sh
     runtime files were changed. Operator meaning: the local repo is clean, the
     watcher is alive, and the next true blocker is still lack of real
     money-lane supported paper closes, not repo hygiene.
+- Fresh server sync audit on 2026-06-21T13:35Z checked the VPS worktree
+  without changing it:
+  - VPS health stayed `ok`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; supported closeout diagnostic still had
+    `all_supported_closed_rows=0`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, and `ready_to_score_rows=0`;
+  - strict paper stayed closed with `rows=158`, `candidates=0`; latest watcher
+    JSON remained `2026-06-21T13:28:23+00:00` with `paper_rows=158`,
+    `trial_supported_rows=4`, `supported_closed_rows=4`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the VPS git branch is still
+    `codex/server-autopower-checkpoint-2026-05-28` at
+    `e6b0d96c8d5eacc9b8c5e06c8df3b15e341d4c15`, with many tracked runtime
+    modifications and untracked runtime/support files. Do not use a blind
+    `git pull` on this server worktree;
+  - the four current paper-chain entry files match the local branch by
+    SHA-256 even though they are untracked in the old VPS worktree:
+    `scripts/weather_brain_paper_outcome_watcher.py`,
+    `scripts/weather_brain_go_no_go_control_board.py`,
+    `scripts/weather_brain_supported_closeout_diagnostic_board.py`, and
+    `scripts/weather_brain_strict_paper_signal_board.py`;
+  - operator meaning: server-wide git hygiene remains a managed runtime
+    caveat, but the active paper watcher/go-no-go/closeout/strict-signal files
+    are byte-for-byte aligned with local code. The current blocker remains
+    absence of money-lane supported paper closes, not a mismatch in these
+    paper-chain scripts.
 
 For docs-only changes:
 
