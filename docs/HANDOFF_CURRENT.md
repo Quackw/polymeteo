@@ -2675,6 +2675,36 @@ bash scripts/money_weather_brain_smoke.sh
     but it is not a reason to tune filters, weaken gates, or promote paper/live
     behavior. Treat it as an active board that can be split only with a
     dedicated behavior-preserving refactor.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T12:41Z reviewed the third
+  large-script cleanup surface without changing model or gate behavior:
+  - local branch was clean at `fd53e830` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; latest watcher JSON remained the automatic
+    `2026-06-21T12:25:31+00:00` entry with `paper_rows=157`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; strict paper stayed closed with `rows=157`,
+    `candidates=0`;
+  - the ignored local split-review artifact for
+    `scripts/weather_brain_soft_support_control_board.py` was created/refreshed
+    only as a workbench aid. It shows `loc=814`, `groups=4`, `symbols=12`, and
+    `long_symbol_rows=1`;
+  - the main cleanup risk is `build_payload_from_inputs` (`loc=692`). It
+    governs soft evidence and upstream repair interpretation next to the
+    paper/go-no-go lane, so do not split it inside cleanup without explicit
+    characterization/snapshot coverage and without preserving the active board
+    path;
+  - targeted soft-support tests passed locally: `53 passed` across the soft
+    support board, paper simulator soft-lane/lanes diagnostics, and go/no-go
+    quality-repair tests;
+  - operator meaning: the soft-support board is now mapped and covered, but it
+    is not a reason to widen soft support, tune filters, weaken gates, or
+    promote paper/live behavior. Treat it as an active board requiring a
+    dedicated behavior-preserving refactor before any split.
 
 For docs-only changes:
 
