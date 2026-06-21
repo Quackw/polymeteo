@@ -2766,6 +2766,38 @@ bash scripts/money_weather_brain_smoke.sh
     covered, but it is not a reason to change source trust, tune filters,
     weaken gates, or promote paper/live behavior. Treat it as a helper that
     needs a dedicated behavior-preserving refactor before any split.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T12:59Z reviewed the sixth
+  and final large-script cleanup surface without changing model or gate
+  behavior:
+  - local branch was clean at `39482714` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; the background paper watcher wrote a newer automatic
+    entry at `2026-06-21T12:41:26+00:00` with `paper_rows=157`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; strict paper stayed closed with `rows=157`,
+    `candidates=0`;
+  - the ignored local split-review artifact for
+    `scripts/weather_brain_paper_trade_summary.py` was created only as a
+    workbench aid. It shows `loc=904`, `groups=2`, `symbols=32`, and
+    `long_symbol_rows=1`;
+  - the main cleanup risk is `summarize` (`loc=403`). It calculates paper
+    aggregate counters, repair-focus details, source/runtime context, and
+    explicit post-window focus rows, so do not split it inside cleanup without
+    characterization/snapshot coverage for summary keys and paper report
+    compatibility;
+  - targeted paper summary tests passed locally: `54 passed` across paper
+    focus diagnostics, current repair focus, repair focus, runtime focus,
+    post-window explicit focus, and summary diagnostics;
+  - operator meaning: all six script review surfaces have now been mapped and
+    covered at the cleanup-planning level. They are not blocker/mess rows and
+    must not be used as a reason to tune filters, weaken gates, or promote
+    paper/live behavior. Any future split should be a dedicated
+    behavior-preserving refactor with snapshot coverage.
 
 For docs-only changes:
 
