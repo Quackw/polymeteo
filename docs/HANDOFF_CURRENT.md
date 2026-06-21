@@ -2543,6 +2543,39 @@ bash scripts/money_weather_brain_smoke.sh
   - operator meaning: the paper chain is working, but there are currently zero
     real supported scoring rows to judge. Do not treat the trial rows as
     TG/live permission, and do not weaken gates to force a signal.
+- Fresh VPS/safety follow-up on 2026-06-21T11:35Z rechecked the current
+  runtime before any further cleanup:
+  - local branch stayed clean at `bbb3398f` on
+    `codex/paper-brain-quality-frontier` before the docs note;
+  - VPS health was `ok` before the manual paper watcher pass;
+  - strict paper stayed closed with
+    `weather_brain_strict_paper_signal_board rows=158 candidates=0`;
+  - go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`, with `closed=0` and `pnl=0`;
+  - fresh watcher output stayed
+    `pending=0 closed=5 newly_closed=0 wins=0 losses=0 pnl=0
+    money_closed=0 money_pnl=0 research_closed=0 strict_candidates=0`;
+  - latest watcher JSON stayed at
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `supported_closed_rows=5`,
+    `supported_pending_rows=0`, and `trial_supported_rows=5`;
+  - supported closeout diagnostic stayed empty for the real scoring lane:
+    `all_supported_closed_rows=0`, `all_supported_pending_rows=0`,
+    `soft_supported_rows=0`, `strict_supported_rows=0`, and
+    `ready_to_score_rows=0`;
+  - local safety tests for the live runner, Telegram gates, blocker boards,
+    strict paper Telegram watcher, strict paper board repairs, and go/no-go
+    repairs passed: `84 passed`;
+  - local inventories stayed clean: docs had `stale_doc_review_rows=0`,
+    reports had `archive_candidates=0`, scripts had `uncataloged=0`, and
+    there were no local uncommitted files before this docs note;
+  - after the manual watcher pass VPS health showed load `warning` only.
+    Process check showed the normal long-running `polymeteo_unified.py`
+    around 73% CPU and a short `weather_variable_impact_board.py` report task;
+    disk, memory, swap, services, watched files, journal, artifact
+    dependencies, and Herbie runtime stayed `ok`;
+  - no model logic, market inputs, strategy inputs, paper permissions,
+    Telegram sends, live flags, risk, orders, or gates were changed.
 
 For docs-only changes:
 
