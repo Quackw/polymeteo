@@ -4566,6 +4566,53 @@ bash scripts/money_weather_brain_smoke.sh
     take yet. The next real work is quality repair around `NZWN`/runner
     separation and forecast calibration, while keeping paper, Telegram, live,
     risk, and order gates closed.
+- Fresh `NZWN` P2 diagnostic hardening on 2026-06-21T21:19Z fixed a
+  report-clarity issue without loosening any gate:
+  - before changing anything, the handoff was re-read and the local branch was
+    clean/synced; the VPS main bot, paper watcher, and normal runner were
+    alive;
+  - fresh server evidence showed `NZWN` was the nearest repair-ready P2 row,
+    but still model-quality only: entry window open, `brain_uncertain`,
+    `source_quality_grade=C`, `surface_runner_gap=0.065253`,
+    `surface_width=5`, `surface_neighbor_blur`, and
+    `next_action=validate_source_advisory_against_next_truth; then
+    tighten_primary_vs_runner_weather_separation`;
+  - the underlying reports had multiple `NZWN` core-vs-market rows. Bucket
+    `12` was a watch edge (`core_market_edge_strong_watch`, core probability
+    `0.340773`, YES `0.155`), but the active pre-flip candidate bucket was
+    `13`, where the market was expensive and core was weak
+    (`core_probability_too_low`, core probability `0.233491`, YES `0.545`);
+  - `scripts/weather_brain_p2_money_repair_worklist.py` now selects the
+    core-vs-market row matching the pre-flip candidate bucket first, then the
+    primary bucket, then falls back to the first row. The report now also
+    carries `core_market_bucket`, `core_market_target`,
+    `core_market_core_probability`, and `core_market_yes_price`;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_weather_brain_p2_money_repair_worklist.py` (`11 passed`),
+    `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/weather_brain_p2_money_repair_worklist.py`,
+    `git diff --check`, and `bash scripts/money_weather_brain_smoke.sh`
+    (`241 passed`);
+  - the patched diagnostic script was copied narrowly to the VPS after backup
+    `scripts/weather_brain_p2_money_repair_worklist.py.bak_20260621_core_market_bucket_match`;
+    local/server SHA-256 matched
+    `68b584854d6ba0d74cb4f04e7a674da34c21fcfa72222328066837f7a650cf8f`;
+  - a safe server rebuild of `weather_brain_p2_money_repair_worklist` at
+    `2026-06-21T21:19:26+00:00` showed `NZWN` now clearly tied to candidate
+    bucket `13`, `core_market_target=probability_surface`,
+    `core_market_verdict=core_probability_too_low`,
+    `core_market_core_probability=0.233491`, and
+    `core_market_yes_price=0.545`;
+  - a safe server rebuild of `weather_brain_go_no_go_control_board` at
+    `2026-06-21T21:19:48+00:00` stayed closed:
+    `go_no_go_verdict=wait_supported_rows`, `supported_closed_rows=0`,
+    `strict_paper_signal_candidates=0`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, and `active_p0_icaos=[]`.
+    Operator meaning: this was a report-accuracy repair. It makes the `NZWN`
+    blocker clearer: the interesting cheap bucket `12` is only watch context,
+    while the actual candidate bucket `13` is too expensive/weak for paper.
+    No paper, Telegram, live, risk, or order gate was opened.
 
 For docs-only changes:
 

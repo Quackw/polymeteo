@@ -17,6 +17,7 @@ def build(
     gap_rows: list[dict],
     preflip_rows: list[dict] | None = None,
     city_timing_rows: list[dict] | None = None,
+    core_rows: list[dict] | None = None,
     weather_rows: list[dict] | None = None,
     quality_rows: list[dict] | None = None,
     historical_rows: list[dict] | None = None,
@@ -32,7 +33,7 @@ def build(
     write_json(gap, {"rows": gap_rows})
     write_json(preflip, {"rows": preflip_rows or []})
     write_json(city_timing, {"rows": city_timing_rows or []})
-    write_json(core, {"rows": []})
+    write_json(core, {"rows": core_rows or []})
     write_json(heating, {"rows": []})
     write_json(weather, {"rows": weather_rows or []})
     write_json(quality, {"rows": quality_rows or []})
@@ -414,6 +415,69 @@ def test_source_validation_is_not_hidden_by_surface_gap_action(tmp_path: Path) -
     assert payload["summary"]["top_next_action"] == (
         "validate_source_advisory_against_next_truth; then separate_or_concentrate_probability_surface"
     )
+
+
+def test_worklist_matches_core_market_to_candidate_bucket(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        gap_rows=[
+            gap_row(
+                icao="NZWN",
+                gaps=["pending_truth", "runner_up_too_close", "surface_too_broad"],
+                surface_concentration="surface_neighbor_blur",
+                surface_width=5,
+                surface_runner_gap=0.065253,
+            )
+        ],
+        preflip_rows=[
+            preflip_row(
+                icao="NZWN",
+                candidate_next_bucket=13,
+                primary_bucket=12,
+                market_comparison={
+                    "candidate_core_probability": 0.233491,
+                    "candidate_market_yes_price": 0.545,
+                    "candidate_market_verdict": "core_probability_too_low",
+                },
+            )
+        ],
+        core_rows=[
+            {
+                "icao": "NZWN",
+                "bucket": 12,
+                "target": "best",
+                "market_verdict": "core_market_edge_strong_watch",
+                "core_probability": 0.340773,
+                "market_yes_price": 0.155,
+            },
+            {
+                "icao": "NZWN",
+                "bucket": 13,
+                "target": "probability_surface",
+                "market_verdict": "core_probability_too_low",
+                "core_probability": 0.233491,
+                "market_yes_price": 0.545,
+            },
+            {
+                "icao": "NZWN",
+                "bucket": 11,
+                "target": "next",
+                "market_verdict": "core_market_edge_unconfirmed",
+                "core_probability": 0.27552,
+                "market_yes_price": 0.001,
+            },
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["candidate_bucket"] == 13
+    assert row["candidate_core_probability"] == 0.233491
+    assert row["candidate_market_yes_price"] == 0.545
+    assert row["core_market_bucket"] == 13
+    assert row["core_market_target"] == "probability_surface"
+    assert row["core_market_verdict"] == "core_probability_too_low"
+    assert row["core_market_core_probability"] == 0.233491
+    assert row["core_market_yes_price"] == 0.545
 
 
 def test_worklist_uses_city_timing_when_preflip_timing_is_stale(tmp_path: Path) -> None:

@@ -88,6 +88,42 @@ def by_icao(payload: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return out
 
 
+def rows_by_icao(payload: Mapping[str, Any]) -> dict[str, list[Mapping[str, Any]]]:
+    out: dict[str, list[Mapping[str, Any]]] = {}
+    for row in rows(payload):
+        icao = str(row.get("icao") or "").strip().upper()
+        if icao:
+            out.setdefault(icao, []).append(row)
+    return out
+
+
+def bucket_int(value: Any) -> int | None:
+    parsed = safe_float(value)
+    if parsed is None:
+        return None
+    return int(round(parsed))
+
+
+def select_core_market_row(
+    *,
+    icao: str,
+    preflip: Mapping[str, Any],
+    core_market_rows_by_icao: Mapping[str, list[Mapping[str, Any]]],
+) -> Mapping[str, Any]:
+    market_rows = core_market_rows_by_icao.get(icao, [])
+    if not market_rows:
+        return {}
+    candidate_bucket = bucket_int(preflip.get("candidate_next_bucket"))
+    primary_bucket = bucket_int(preflip.get("primary_bucket"))
+    for target_bucket in (candidate_bucket, primary_bucket):
+        if target_bucket is None:
+            continue
+        for row in market_rows:
+            if bucket_int(row.get("bucket")) == target_bucket:
+                return row
+    return market_rows[0]
+
+
 def candidate_selection_quality_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
     repair_class = str(row.get("candidate_selection_repair_class") or "").strip()
     repair_action = str(row.get("candidate_selection_repair_action") or "").strip()
@@ -239,7 +275,7 @@ def build_payload(
 ) -> dict[str, Any]:
     preflip_by_icao = by_icao(read_json(preflip_json))
     city_timing_by_icao = by_icao(read_json(city_timing_json))
-    core_market_by_icao = by_icao(read_json(core_market_json))
+    core_market_rows_by_icao = rows_by_icao(read_json(core_market_json))
     heating_by_icao = by_icao(read_json(heating_json))
     weather_by_icao = by_icao(read_json(weather_json))
     quality_repair = quality_repair_by_icao(read_json(quality_json))
@@ -254,7 +290,11 @@ def build_payload(
             continue
         preflip = preflip_by_icao.get(icao, {})
         city_timing = city_timing_by_icao.get(icao, {})
-        core_market = core_market_by_icao.get(icao, {})
+        core_market = select_core_market_row(
+            icao=icao,
+            preflip=preflip,
+            core_market_rows_by_icao=core_market_rows_by_icao,
+        )
         heating = heating_by_icao.get(icao, {})
         weather = weather_by_icao.get(icao, {})
         candidate_selection = quality_repair.get(icao, {})
@@ -360,7 +400,11 @@ def build_payload(
                 "station_sample_n": historical_prior.get("sample_n"),
                 "station_primary_bucket_rate": historical_prior.get("primary_bucket_rate"),
                 "station_neighbor_bucket_rate": historical_prior.get("neighbor_bucket_rate"),
+                "core_market_bucket": core_market.get("bucket"),
+                "core_market_target": core_market.get("target"),
                 "core_market_verdict": core_market.get("market_verdict"),
+                "core_market_core_probability": core_market.get("core_probability"),
+                "core_market_yes_price": core_market.get("market_yes_price"),
                 "read_only": True,
                 "model_quality_only": True,
                 "orders_sent": 0,
@@ -621,7 +665,11 @@ CSV_FIELDS = [
     "source_conflict_flags",
     "stale_flags",
     "observation_trust_score",
+    "core_market_bucket",
+    "core_market_target",
     "core_market_verdict",
+    "core_market_core_probability",
+    "core_market_yes_price",
 ]
 
 
