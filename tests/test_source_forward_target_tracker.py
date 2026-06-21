@@ -185,3 +185,40 @@ def test_tracker_keeps_source_validation_rows_from_workbench(tmp_path: Path) -> 
     assert row["bucket"] == 13
     assert row["next_milestone"] == "next truth must confirm or reject the source advisory before promotion"
     assert row["money_allowed_by_this_report"] is False
+
+
+def test_tracker_summary_exposes_source_validation_targets(tmp_path: Path) -> None:
+    workbench = tmp_path / "workbench.json"
+    state = tmp_path / "state.json"
+    write_json(
+        workbench,
+        {
+            "rows": [
+                {
+                    "layer": "source_validation",
+                    "icao": "NZWN",
+                    "work_action": "validate_source_advisory_against_next_truth",
+                    "price": 0.545,
+                    "bucket": 13,
+                },
+                {
+                    "layer": "source_validation",
+                    "icao": "RKSI",
+                    "work_action": "validate_source_advisory_against_next_truth",
+                    "price": 0.155,
+                    "bucket": 25,
+                },
+                {
+                    "layer": "source",
+                    "icao": "KBKF",
+                    "work_action": "source_ready_review",
+                },
+            ]
+        },
+    )
+
+    payload = sftt.build_payload(workbench_json=workbench, state_json=state, generated_at_utc="2026-06-02T00:00:00+00:00")
+
+    assert payload["summary"]["by_layer"]["source_validation"] == 2
+    assert payload["summary"]["source_validation_targets"] == ["NZWN", "RKSI"]
+    assert all(row["money_allowed_by_this_report"] is False for row in payload["rows"])

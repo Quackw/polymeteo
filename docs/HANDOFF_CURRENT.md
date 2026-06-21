@@ -4667,6 +4667,50 @@ bash scripts/money_weather_brain_smoke.sh
     permission. `NZWN` is now tracked in the right place until real truth can
     confirm or reject the source advisory, while paper, Telegram, live, risk,
     and order gates remain closed.
+- Fresh source-validation tracker summary cleanup on 2026-06-21T21:34Z made
+  the current `NZWN`/`RKSI` wait state easier to audit without changing any
+  trading gate:
+  - before editing, the handoff was re-read, the local branch was clean and
+    synced, and a fresh VPS read kept the paper chain closed:
+    `paper_rows=167`, `trial_supported_rows=0`, `supported_closed_rows=0`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `strict_paper_signal_candidates=0`,
+    and `go_no_go_verdict=wait_supported_rows`;
+  - `scripts/source_forward_target_tracker.py` now exposes `by_layer` and
+    `source_validation_targets` in the summary and markdown output, so the
+    report headline shows the current source-advisory validation targets
+    directly instead of requiring row-by-row inspection;
+  - `tests/test_source_forward_target_tracker.py` now covers that summary
+    shape and confirms these rows remain
+    `money_allowed_by_this_report=false`;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_source_forward_target_tracker.py` (`6 passed`),
+    `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/source_forward_target_tracker.py`, `git diff --check`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the tracker script was copied narrowly to the VPS after backup
+    `scripts/source_forward_target_tracker.py.bak_20260621_summary_targets`;
+    local/server SHA-256 matched
+    `58cb357fe63095e37a6568b5968bf8e2edc12c604b560880fa5657328ffb9947`;
+  - safe server rebuild of `source_forward_target_tracker` showed
+    `rows=9`, `by_layer={'signal': 3, 'source': 4, 'source_validation': 2}`,
+    and `source_validation_targets=['NZWN', 'RKSI']`; the validation rows
+    remained non-money targets: `NZWN` bucket `13` at price `0.545`,
+    quality score `82`, and `RKSI` bucket `25` at price `0.155`, quality
+    score `58`, both waiting for
+    `validate_source_advisory_against_next_truth`;
+  - final safe paper recheck at `2026-06-21T21:34:24+00:00` stayed closed:
+    `paper_rows=167`, `trial_supported_rows=0`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `newly_closed_rows=0`,
+    `paper_pnl_usd=0`, `strict_paper_signal_candidates=0`, and
+    go/no-go remained `collecting_supported_rows` /
+    `wait_supported_rows`.
+    Operator meaning: this was report hygiene only. It makes the current wait
+    state visible at a glance, while paper, Telegram, live, risk, and order
+    gates remain closed.
 
 For docs-only changes:
 

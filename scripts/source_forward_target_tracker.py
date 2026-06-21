@@ -246,9 +246,11 @@ def build_payload(
         )
 
     out_rows.sort(key=lambda item: (-int(item.get("quality_score") or 0), str(item.get("layer")), str(item.get("icao"))))
+    by_layer = Counter(str(row.get("layer")) for row in out_rows)
     by_action = Counter(str(row.get("work_action")) for row in out_rows)
     changed = [row for row in out_rows if row.get("changes")]
     forward_clean = [row for row in out_rows if row.get("work_action") == "forward_clean"]
+    source_validation = [row for row in out_rows if row.get("layer") == "source_validation"]
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -258,9 +260,11 @@ def build_payload(
         "live_flags_changed": False,
         "summary": {
             "rows": len(out_rows),
+            "by_layer": dict(by_layer),
             "by_action": dict(by_action),
             "changed_rows": len(changed),
             "forward_clean_targets": [row.get("icao") for row in forward_clean],
+            "source_validation_targets": sorted(str(row.get("icao")) for row in source_validation if row.get("icao")),
             "top_targets": [
                 {
                     "icao": row.get("icao"),
@@ -293,7 +297,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- Rows: **{summary.get('rows')}**",
         f"- Changed rows: **{summary.get('changed_rows')}**",
+        f"- By layer: `{summary.get('by_layer')}`",
         f"- Forward-clean targets: `{summary.get('forward_clean_targets')}`",
+        f"- Source-validation targets: `{summary.get('source_validation_targets')}`",
         f"- By action: `{summary.get('by_action')}`",
         "",
         "| Layer | ICAO | Action | Quality | Price | Changes | Next milestone |",
