@@ -2407,6 +2407,40 @@ bash scripts/money_weather_brain_smoke.sh
     artifact dependencies, and Herbie runtime were all `ok`;
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram sends, live flags, risk, or orders were changed or weakened.
+- Fresh VPS/sync follow-up on 2026-06-21T05:37Z checked the deployed server
+  contour before making any change, then synchronized only the report-only
+  strict paper board package:
+  - local branch stayed clean at `codex/paper-brain-quality-frontier`
+    `f2bde3249b5f1fd1cff87294ae3f8e6ff65e19c2`;
+  - VPS git `HEAD` was `e6b0d96c8d5eacc9b8c5e06c8df3b15e341d4c15` with a
+    broad dirty deployment worktree, so do not treat the VPS as a clean git
+    checkout or attempt broad cleanup/sync from habit;
+  - key report/runtime files were checked by SHA-256. The watcher,
+    go/no-go board, and live runner already matched local. The strict paper
+    board differed because the VPS still had the older self-contained file
+    and was missing `scripts/weather_brain_strict_signal_board_support.py`;
+  - before syncing, the old server strict board was backed up as
+    `scripts/weather_brain_strict_paper_signal_board.py.bak_20260621_support_sync`;
+  - copied only `scripts/weather_brain_strict_paper_signal_board.py` and
+    `scripts/weather_brain_strict_signal_board_support.py` to the VPS. This is
+    a report-only refactor/sync; it does not send Telegram messages, place
+    orders, enable live mode, change risk, or weaken paper/live gates;
+  - post-sync checks passed:
+    `weather_brain_strict_paper_signal_board rows=162 candidates=0`,
+    `weather_brain_go_no_go_control_board stage=collecting_supported_rows
+    verdict=wait_supported_rows closed=0 pnl=0`, and watcher stayed
+    `pending=1 closed=3 newly_closed=0 wins=0 losses=0 pnl=0
+    money_closed=0 money_pnl=0 research_closed=0 strict_candidates=0`;
+  - latest watcher JSON stayed at
+    `counter_reconciliation_status=no_money_lane_supported_rows_yet`,
+    `money_lane_supported_closed_rows=0`, `supported_pending_rows=1`, and
+    `trial_supported_rows=4`;
+  - VPS health was `critical` on load after the manual rebuild. Process check
+    showed the long-running `polymeteo_unified.py` using most of the single
+    CPU plus short runner/health tasks; disk, memory, swap, services, watched
+    files, journal, artifact dependencies, and Herbie runtime stayed `ok`.
+    Follow-up health check dropped load state to `warning`. Recheck load before
+    further server work.
 
 For docs-only changes:
 
