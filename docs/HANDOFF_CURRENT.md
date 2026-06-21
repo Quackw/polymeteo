@@ -518,6 +518,15 @@ bash scripts/money_weather_brain_smoke.sh
   `paper_pnl_usd=0`, `strict_paper_signal_candidates=0`,
   `go_no_go_verdict=wait_supported_rows`. Telegram/live/order counters stayed
   closed (`selected=0`, `sent=0`, `failed=0`, `real_orders_sent=0`).
+- On the same VPS pass, `forward_core_evidence_board.py` was observed timing
+  out repeatedly at the runner's 180-second step limit while its report stayed
+  stale from 2026-06-20T23:59Z. Because this board is historical evidence only
+  and was competing with current Herbie/paper work on the 1-vCPU VPS, the
+  runner default refresh interval was raised from 1 hour to 6 hours
+  (`POLYMETEO_THERMAL_CORE_FORWARD_CORE_EVIDENCE_REFRESH_INTERVAL_SEC`, default
+  `21600`). The patched runner was synced to the VPS and restarted at a safe
+  sleep point after a full cycle completed. Live/TG/risk/order gates stayed
+  closed.
 - On 2026-06-18/2026-06-19, the paper-only trial lane was widened only for
   cheap current `printed_bucket_market_lag_v2` probes. The change is paper
   simulator only: strict signal gates, Telegram gates, live flags, risk limits,

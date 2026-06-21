@@ -67,7 +67,9 @@ herbie_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_HERBIE_REFRESH_INTERVAL_SE
 printed_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRINTED_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"
 upper_no_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_UPPER_NO_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"
 bucket_flip_quote_capture_repair_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_BUCKET_FLIP_QUOTE_CAPTURE_REPAIR_REFRESH_INTERVAL_SEC:-3600}"
-forward_core_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_FORWARD_CORE_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"
+# This board is historical evidence only and repeatedly hits the step timeout
+# on the 1-vCPU VPS, so keep it from competing with Herbie/current paper loops.
+forward_core_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_FORWARD_CORE_EVIDENCE_REFRESH_INTERVAL_SEC:-21600}"
 pre_signal_evidence_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRE_SIGNAL_EVIDENCE_REFRESH_INTERVAL_SEC:-3600}"
 weather_brain_intraday_replay_refresh_interval_sec="${POLYMETEO_WEATHER_BRAIN_INTRADAY_REPLAY_REFRESH_INTERVAL_SEC:-3600}"
 weather_brain_consensus_shadow_refresh_interval_sec="${POLYMETEO_WEATHER_BRAIN_CONSENSUS_SHADOW_REFRESH_INTERVAL_SEC:-3600}"
