@@ -2512,6 +2512,37 @@ bash scripts/money_weather_brain_smoke.sh
     and package cleanup had `review_rows=0`;
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram sends, live flags, risk, orders, or gates were changed.
+- Fresh VPS/paper-chain follow-up on 2026-06-21T11:25Z found the previously
+  open soft-supported row had disappeared from the supported scoring lane
+  without becoming money-lane evidence:
+  - VPS health was `ok` before and after the manual watcher pass;
+  - strict paper stayed closed with
+    `weather_brain_strict_paper_signal_board rows=158 candidates=0`;
+  - go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`, with `closed=0` and `pnl=0`;
+  - watcher output changed to
+    `pending=0 closed=5 newly_closed=0 wins=0 losses=0 pnl=0
+    money_closed=0 money_pnl=0 research_closed=0 strict_candidates=0`;
+  - supported closeout diagnostic now reports no current supported scoring
+    rows: `all_supported_closed_rows=0`, `all_supported_pending_rows=0`,
+    `soft_supported_rows=0`, `strict_supported_rows=0`, and
+    `ready_to_score_rows=0`;
+  - line inspection shows the remaining supported-like rows are trial-only:
+    5 `paper_trial_weather_supported` historical rows from 2026-06-08
+    (`LTAC fast_warm_breakout`, `OEJN yes_ladder_hot`, `UUWW
+    confirmed_bucket_lag`, `UUWW yes_ladder_hot`, `WMKK yes_ladder_hot`).
+    They include 4 `paper_loss` rows and 1 `paper_win`, but none are
+    money-lane or supported scoring permission;
+  - latest watcher JSON stayed at
+    `counter_reconciliation_status=closeout_exists_outside_money_lane_counter`,
+    `all_watcher_supported_rows=5`, `supported_closed_rows=5`,
+    `supported_pending_rows=0`, and `trial_supported_rows=5`;
+  - local cleanup checks stayed clean: docs inventory had
+    `stale_doc_review_rows=0`, reports inventory had `archive_candidates=0`,
+    and repo hygiene stayed `blocker_surfaces=0` / `total_blockers=0`;
+  - operator meaning: the paper chain is working, but there are currently zero
+    real supported scoring rows to judge. Do not treat the trial rows as
+    TG/live permission, and do not weaken gates to force a signal.
 
 For docs-only changes:
 
