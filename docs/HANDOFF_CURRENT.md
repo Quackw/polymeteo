@@ -2934,6 +2934,42 @@ bash scripts/money_weather_brain_smoke.sh
     broad cleanup without a dedicated test-refactor pass that preserves
     read-only board guarantees, source repair ordering, clean-sample timing,
     source drilldown fallback, and quote-capture visibility assertions.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T13:07Z reviewed the next
+  large-test cleanup surface without changing model or gate behavior:
+  - local branch was clean at `3cb41cfe` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; latest watcher JSON remained
+    `2026-06-21T12:57:10+00:00` with `paper_rows=158`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; supported closeout diagnostic stayed empty for the
+    real scoring lane, and strict paper stayed closed with `rows=158`,
+    `candidates=0`;
+  - `tests/test_source_runtime_tail_drilldown.py` was reviewed as a large test
+    surface. It has `loc=1038` and 20 focused scenarios around stale actual
+    streams, advisory QC lag, advisory-vs-active repair separation,
+    source-context replay shadow waits, source-C evidence collection,
+    normalized sample grades, weak runtime grade repair, clear-to-watch
+    visibility, stale clearance suppression, hard advisory conflicts, and
+    priority frontier ordering;
+  - the file is large because it protects the source runtime tail board from
+    two dangerous mistakes: treating watch/shadow tails as active money-lane
+    repairs, and treating stale historical clearance/progress rows as current
+    permission;
+  - targeted test pass: `20 passed` for this file alone. Current test
+    inventory stayed clean with `tests=638`, `total_test_functions=3707`,
+    `large_test_review_rows=4`, `huge_test_review_rows=2`, and
+    `governance_missing=[]`;
+  - operator meaning: keep this file for now. Do not split or shrink it inside
+    broad cleanup without a dedicated test-refactor pass that preserves
+    actual-stream stale classification, advisory shadow waits, source-C
+    evidence handling, stale-clearance filtering, and priority frontier
+    assertions.
 
 For docs-only changes:
 
