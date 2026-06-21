@@ -4335,6 +4335,10 @@ bash scripts/money_weather_brain_smoke.sh
   - the timing board had one currently TG-timing-allowed ICAO, `NZWN`, but
     strict paper candidates still stayed `0`, so timing alone did not bypass
     model/source/price gates;
+  - the focused NZWN operator note was refreshed in
+    `docs/NZWN_ENTRY_WINDOW_CORE_BLOCK_OPERATOR_WAIT_2026-06-17.md`: the row
+    is blocked by `brain_uncertain`, strategy-bucket mismatch, weak source
+    context, and core/market non-confirmation, not by local timing;
   - safety stayed closed:
     `real_orders_sent=0`, `live_flags_changed=false`,
     `risk_limits_changed=false`, and no live/TG/risk permissions were opened.
