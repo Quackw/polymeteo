@@ -4133,6 +4133,54 @@ bash scripts/money_weather_brain_smoke.sh
     path. There is still no true money-lane supported paper close or strict
     paper candidate; the next real work is quality/calibration repair and
     continued waiting for a clean supported paper row.
+- Fresh probability-quality diagnostic repair on 2026-06-21T20:31Z made the
+  shadow calibration frontier easier to audit without changing model, paper,
+  Telegram, live, risk, or order behavior:
+  - before editing, the VPS/runtime state was re-checked: the paper watcher was
+    alive, the main runner had completed the prior normal cycle, strict paper
+    still had `strict_paper_signal_candidates=0`, go/no-go stayed
+    `wait_supported_rows`, and Telegram/live/order counters were closed;
+  - `scripts/weather_brain_probability_repair_board.py` now adds diagnostic
+    mass fields to each repair row: `expected_hits`, `observed_hits`, and
+    `excess_expected_hits`. This makes overconfidence visible as estimated
+    excess expected wins, not only as a percentage gap;
+  - `scripts/weather_brain_quality_repair_helpers.py` now reads the repair
+    row's `rows` field in probability-overconfidence evidence instead of
+    printing stale `n=None`, and includes `excess_expected_hits` in the
+    operator evidence string;
+  - tests and local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_weather_brain_shadow_hardening_misc.py
+    tests/test_weather_brain_quality_repair_action_board_probability.py
+    tests/test_weather_brain_quality_repair_action_board_probability_context.py`
+    (`27 passed`), `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/weather_brain_probability_repair_board.py
+    scripts/weather_brain_quality_repair_helpers.py`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the patched files were copied narrowly to the VPS after backups
+    `scripts/weather_brain_probability_repair_board.py.bak_20260621_probability_repair_mass`
+    and
+    `scripts/weather_brain_quality_repair_helpers.py.bak_20260621_probability_repair_mass`;
+    local/server SHA-256 hashes matched:
+    `weather_brain_probability_repair_board.py`
+    `10adf48ab525509d3de71ec2195ea5b12943db613a8c1bea7e1d4ddd90af5f6c`
+    and `weather_brain_quality_repair_helpers.py`
+    `bc830abb74a10e45d959799edff869dd8f2792db4d6b8d536e95524825c11ca9`;
+  - safe one-shot server runs rebuilt the probability repair and quality
+    action boards at `2026-06-21T20:31Z`: probability repair stayed
+    `repair_rows=7`, `high_probability_misses=7199`,
+    `high_probability_observations=12759`, and the top excess-hit masses were
+    `60-69: 765.477`, `30-39: 637.223`, and `70-79: 157.467`;
+  - post-sync safety stayed closed: probability repair and quality action
+    boards reported `orders_sent=0`, `telegram_sent=0`,
+    `live_flags_changed=false`, `risk_limits_changed=false`,
+    `trading_logic_changed=false`, and `core_forecast_logic_changed=false`;
+    strict paper stayed `strict_paper_signal_candidates=0`, strict Telegram
+    stayed `selected=0`, `sent=0`, `failed=0`, and go/no-go stayed
+    `wait_supported_rows`.
+    Operator meaning: this is a reporting/diagnostic cleanup for the core
+    calibration frontier. It makes the next quality repair target measurable
+    while preserving every trade and notification gate.
 
 For docs-only changes:
 

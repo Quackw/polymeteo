@@ -37,6 +37,10 @@ def test_probability_repair_flags_overconfident_bin(tmp_path: Path) -> None:
 
     assert payload["rows"][0]["repair_action"] == "strong_overconfidence_repair"
     assert payload["rows"][0]["shadow_probability_cap"] == 45
+    assert payload["rows"][0]["rows"] == 61
+    assert payload["rows"][0]["expected_hits"] == 39.223
+    assert payload["rows"][0]["observed_hits"] == 9.028
+    assert payload["rows"][0]["excess_expected_hits"] == 30.195
     assert payload["trading_logic_changed"] is False
 
 

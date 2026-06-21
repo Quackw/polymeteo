@@ -702,6 +702,9 @@ def build_probability_repair_actions(probability_repair_payload: Mapping[str, An
             continue
         segment = str(row.get("segment") or "")
         value = str(row.get("segment_value") or "")
+        sample_rows = row.get("rows")
+        if sample_rows in (None, ""):
+            sample_rows = row.get("n")
         add_action(
             out,
             priority=priority,
@@ -710,8 +713,9 @@ def build_probability_repair_actions(probability_repair_payload: Mapping[str, An
             issue=f"{action}:{segment}:{value}",
             action="downgrade/suppress TG if this probability segment is the only support; keep repair shadow-only until validated",
             evidence=(
-                f"n={row.get('n')}; expected={row.get('expected_hit_rate')}; observed={row.get('observed_hit_rate')}; "
-                f"gap={row.get('calibration_gap')}; shadow_probability_cap={row.get('shadow_probability_cap')}"
+                f"rows={sample_rows}; expected={row.get('expected_hit_rate')}; observed={row.get('observed_hit_rate')}; "
+                f"excess_expected_hits={row.get('excess_expected_hits')}; gap={row.get('calibration_gap')}; "
+                f"shadow_probability_cap={row.get('shadow_probability_cap')}"
             ),
             safety="probability safety advisory only; no threshold/trading change",
         )

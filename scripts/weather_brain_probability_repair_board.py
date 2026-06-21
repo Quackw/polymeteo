@@ -99,13 +99,26 @@ def repair_rows(source_rows: Sequence[Mapping[str, Any]], *, segment: str, label
                 pass
             else:
                 continue
+        n = int(row.get("n") or 0)
+        expected = safe_float(row.get("expected_hit_rate"))
+        observed = safe_float(row.get("observed_hit_rate"))
+        expected_hits = round(n * expected, 3) if expected is not None else None
+        observed_hits = round(n * observed, 3) if observed is not None else None
+        excess_expected_hits = (
+            round(max(0.0, expected_hits - observed_hits), 3)
+            if expected_hits is not None and observed_hits is not None
+            else None
+        )
         out.append(
             {
                 "segment": segment,
                 "segment_value": row.get(label_field),
-                "rows": row.get("n"),
+                "rows": n,
                 "expected_hit_rate": row.get("expected_hit_rate"),
                 "observed_hit_rate": row.get("observed_hit_rate"),
+                "expected_hits": expected_hits,
+                "observed_hits": observed_hits,
+                "excess_expected_hits": excess_expected_hits,
                 "calibration_gap": row.get("calibration_gap"),
                 "mean_brier": row.get("mean_brier"),
                 "quality": row.get("quality"),
@@ -188,14 +201,15 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Repair rows: **{s.get('repair_rows')}**",
         f"- By repair: `{s.get('by_repair_action')}`",
         "",
-        "| Segment | Value | Rows | Expected | Observed | Gap | Brier | Action | Cap |",
-        "|---|---|---:|---:|---:|---:|---:|---|---:|",
+        "| Segment | Value | Rows | Expected | Observed | Excess Hits | Gap | Brier | Action | Cap |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---|---:|",
     ]
     for row in payload.get("rows") or []:
         if isinstance(row, Mapping):
             lines.append(
                 f"| {row.get('segment')} | `{row.get('segment_value')}` | {row.get('rows')} | "
-                f"{row.get('expected_hit_rate')} | {row.get('observed_hit_rate')} | {row.get('calibration_gap')} | "
+                f"{row.get('expected_hit_rate')} | {row.get('observed_hit_rate')} | "
+                f"{row.get('excess_expected_hits')} | {row.get('calibration_gap')} | "
                 f"{row.get('mean_brier')} | {row.get('repair_action')} | {row.get('shadow_probability_cap')} |"
             )
     return "\n".join(lines).rstrip() + "\n"
@@ -207,6 +221,9 @@ CSV_FIELDS = [
     "rows",
     "expected_hit_rate",
     "observed_hit_rate",
+    "expected_hits",
+    "observed_hits",
+    "excess_expected_hits",
     "calibration_gap",
     "mean_brier",
     "quality",
