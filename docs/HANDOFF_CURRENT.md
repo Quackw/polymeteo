@@ -3151,6 +3151,37 @@ bash scripts/money_weather_brain_smoke.sh
     are byte-for-byte aligned with local code. The current blocker remains
     absence of money-lane supported paper closes, not a mismatch in these
     paper-chain scripts.
+- Fresh watcher freshness check on 2026-06-21T13:35Z confirmed the paper
+  watcher is not stale:
+  - server UTC time was `2026-06-21T13:34:56Z`;
+  - `logs/weather_brain_paper_outcome_watcher.jsonl` and
+    `logs/weather_brain_paper_outcome_watcher.log` both had mtime
+    `2026-06-21 13:28:23 +0000`, about six minutes old with a configured
+    `--interval-sec 900` loop;
+  - one `paper_outcome_watcher` screen process and its Python child were still
+    running;
+  - latest watcher JSON remained `2026-06-21T13:28:23+00:00` with
+    `paper_rows=158`, `trial_supported_rows=4`,
+    `supported_closed_rows=4`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - VPS health stayed `ok`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; strict paper stayed `rows=158`, `candidates=0`;
+  - fresh local hygiene checks stayed clean:
+    `repo_hygiene_audit issues=0`,
+    `script_bloat_review_plan review_rows=0`,
+    `tests_inventory large_test_review_rows=0`,
+    `huge_test_review_rows=0`, `governance_missing=[]`,
+    `docs_inventory large_doc_review_rows=0`,
+    `stale_doc_review_rows=0`, `governance_missing=[]`, and
+    `repo_hygiene_status_board overall_status=clean`,
+    `blocker_surfaces=0`, `review_surfaces=0`, `total_review_rows=0`;
+  - no code, server files, model filters, live flags, risk, orders, or
+    Telegram/live gates were changed. Operator meaning: the current wait is a
+    real data wait for money-lane paper closes, not a stuck watcher or local
+    hygiene blocker.
 
 For docs-only changes:
 
