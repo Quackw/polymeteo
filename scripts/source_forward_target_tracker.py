@@ -6,6 +6,7 @@ current target set:
 
 - source repair: FACT, RPLL, SBGR, KBKF;
 - forward-clean proof: RKSI, RCSS, RKPK.
+- P2 source-validation proof: current repair-ready rows from the workbench.
 
 The output explains what changed since the last cycle and which target is
 closest to becoming useful. It never enables live, changes limits, or places
@@ -97,6 +98,12 @@ def target_score(row: Mapping[str, Any]) -> int:
         if action == "resolve_hard_conflict":
             return 25
         return 50
+    if layer == "source_validation":
+        if action == "validate_source_advisory_against_next_truth":
+            if str(row.get("urgency") or "") == "high":
+                return 82
+            return 58
+        return 45
     if action == "forward_clean":
         return 100
     if action == "wait_lift_confirmation":
@@ -129,6 +136,8 @@ def next_milestone(row: Mapping[str, Any]) -> str:
         return "need price lift confirmation while still inside entry band"
     if action == "repair_source_before_forward":
         return "source/city layer must clear before this signal can count"
+    if action == "validate_source_advisory_against_next_truth":
+        return "next truth must confirm or reject the source advisory before promotion"
     if action == "forward_clean":
         return "eligible for paper-live rehearsal review; still no auto-money permission"
     if blockers:
@@ -152,7 +161,11 @@ def build_payload(
     for row in workbench_rows:
         icao = str(row.get("icao") or "").upper()
         layer = str(row.get("layer") or "")
-        if not ((layer == "source" and icao) or (layer == "signal" and icao in FORWARD_TARGETS)):
+        if not (
+            (layer == "source" and icao)
+            or (layer == "signal" and icao in FORWARD_TARGETS)
+            or (layer == "source_validation" and icao)
+        ):
             continue
         key = target_key(row)
         score = target_score(row)

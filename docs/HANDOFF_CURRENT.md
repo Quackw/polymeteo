@@ -4613,6 +4613,60 @@ bash scripts/money_weather_brain_smoke.sh
     blocker clearer: the interesting cheap bucket `12` is only watch context,
     while the actual candidate bucket `13` is too expensive/weak for paper.
     No paper, Telegram, live, risk, or order gate was opened.
+- Fresh `NZWN` source-validation visibility on 2026-06-21T21:26Z made the
+  next non-trading repair step explicit in the source/forward workbench:
+  - before editing, the handoff was re-read and the local branch was clean;
+    the VPS main bot, paper watcher, and normal runner were alive;
+  - fresh server evidence kept the paper chain closed and honest:
+    `paper_rows=167`, `trial_supported_rows=0`, `supported_closed_rows=0`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`,
+    `strict_paper_signal_candidates=0`, and
+    `go_no_go_verdict=wait_supported_rows`;
+  - `NZWN` remained the nearest P2 quality row, but still required
+    source/truth validation before any promotion: `brain_uncertain`,
+    `source_quality_grade=C`, `source_conflict_flags=['consensus_sparse_support']`,
+    `stale_flags=['nearby_all_stale']`, `surface_runner_gap=0.065253`,
+    `surface_width=5`, and candidate bucket `13` priced at YES `0.545`;
+  - `scripts/source_forward_quality_workbench.py` now imports current P2
+    repair rows and exposes source-advisory validation targets as
+    `layer=source_validation`, keeping `money_allowed_by_this_report=false`;
+  - `scripts/source_forward_target_tracker.py` now tracks those
+    `source_validation` rows across cycles with a milestone:
+    `next truth must confirm or reject the source advisory before promotion`;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_source_forward_quality_workbench.py
+    tests/test_source_forward_target_tracker.py` (`9 passed`),
+    `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/source_forward_quality_workbench.py
+    scripts/source_forward_target_tracker.py`, `git diff --check`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the two diagnostic scripts were copied narrowly to the VPS after backups
+    `scripts/source_forward_quality_workbench.py.bak_20260621_p2_source_validation`
+    and `scripts/source_forward_target_tracker.py.bak_20260621_p2_source_validation`;
+    local/server SHA-256 matched
+    `b2d92d2574456f195e6fc4908e8ce8b40753022313559b405dc18844747fd250`
+    for the workbench and
+    `dc7e2025aaee2961a1f43045e4fd1a1f6a0dc8513b497e0c614542deeb27b8bf`
+    for the tracker;
+  - safe server rebuilds at `2026-06-21T21:25:02+00:00` produced
+    `source_forward_quality_workbench rows=22`, with
+    `by_layer={'signal': 19, 'source': 1, 'source_validation': 2}` and
+    `p2_source_validation_targets=['NZWN', 'RKSI']`;
+  - the target tracker now shows `NZWN` as
+    `layer=source_validation`, `work_action=validate_source_advisory_against_next_truth`,
+    `quality_score=82`, `price=0.545`, `bucket=13`, and
+    `money_allowed_by_this_report=false`;
+  - fresh safety rechecks at `2026-06-21T21:25Z` stayed closed:
+    go/no-go remained `collecting_supported_rows` /
+    `wait_supported_rows`, `supported_closed_rows=0`,
+    `strict_paper_signal_candidates=0`, `active_p0_icaos=[]`; the paper
+    watcher stayed at `newly_closed_rows=0`, `supported_pending_rows=0`,
+    and money-lane closed/pending rows `0`.
+    Operator meaning: this is another visibility/cleanup repair, not a trade
+    permission. `NZWN` is now tracked in the right place until real truth can
+    confirm or reject the source advisory, while paper, Telegram, live, risk,
+    and order gates remain closed.
 
 For docs-only changes:
 

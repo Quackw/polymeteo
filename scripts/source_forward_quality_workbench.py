@@ -31,6 +31,7 @@ SOURCE_DRILLDOWN_JSON = ANALYSIS_DIR / "source_runtime_tail_drilldown.json"
 PRE_JSON = ANALYSIS_DIR / "weather_core_pre_helicopter_detector.json"
 SIGNAL_JSON = ANALYSIS_DIR / "signal_quality_execution_board.json"
 FORWARD_JSON = ANALYSIS_DIR / "weather_core_forward_closeout_v2.json"
+P2_REPAIR_JSON = ANALYSIS_DIR / "weather_brain_p2_money_repair_worklist.json"
 OUTPUT_JSON = ANALYSIS_DIR / "source_forward_quality_workbench.json"
 OUTPUT_MD = ANALYSIS_DIR / "source_forward_quality_workbench.md"
 OUTPUT_CSV = ANALYSIS_DIR / "source_forward_quality_workbench.csv"
@@ -144,12 +145,26 @@ def signal_action(row: Mapping[str, Any]) -> tuple[str, str, str]:
     return "monitor_signal", "medium", "keep collecting pre-signal evidence"
 
 
+def p2_source_validation_action(row: Mapping[str, Any]) -> tuple[str, str, str]:
+    action = str(row.get("current_repair") or row.get("next_action") or "")
+    timing = str(row.get("operator_timing_state") or "")
+    if "validate_source_advisory_against_next_truth" not in action:
+        return "", "", ""
+    urgency = "high" if timing == "repair_ready" else "medium"
+    detail = str(
+        row.get("next_action")
+        or "validate source advisory against next truth before any promotion"
+    )
+    return "validate_source_advisory_against_next_truth", urgency, detail
+
+
 def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
     source_rows = rows(read_json(SOURCE_TAIL_JSON))
     drill_map = by_icao(read_json(SOURCE_DRILLDOWN_JSON))
     signal_rows = rows(read_json(SIGNAL_JSON))
     pre_map = by_icao(read_json(PRE_JSON))
     forward_map = by_icao(read_json(FORWARD_JSON))
+    p2_rows = rows(read_json(P2_REPAIR_JSON))
 
     out_rows: list[dict[str, Any]] = []
     for row in source_rows:
@@ -224,8 +239,39 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             }
         )
 
+    for row in p2_rows:
+        icao = str(row.get("icao") or "").upper()
+        if not icao:
+            continue
+        action, urgency, detail = p2_source_validation_action(row)
+        if not action:
+            continue
+        out_rows.append(
+            {
+                "layer": "source_validation",
+                "icao": icao,
+                "city": row.get("city"),
+                "urgency": urgency,
+                "work_action": action,
+                "detail": detail,
+                "status": row.get("operator_timing_state"),
+                "grade": row.get("source_quality_grade"),
+                "price": row.get("candidate_market_yes_price"),
+                "score": row.get("repair_rank_score"),
+                "strategy": None,
+                "side": None,
+                "bucket": row.get("candidate_bucket"),
+                "blockers": row.get("gaps") or [],
+                "source_quality_reason": row.get("source_quality_reason"),
+                "source_conflict_flags": row.get("source_conflict_flags") or [],
+                "stale_flags": row.get("stale_flags") or [],
+                "next_truth_required": True,
+                "money_allowed_by_this_report": False,
+            }
+        )
+
     urgency_order = {"high": 0, "medium": 1, "low": 2}
-    layer_order = {"source": 0, "signal": 1}
+    layer_order = {"source": 0, "source_validation": 1, "signal": 2}
     out_rows.sort(key=lambda item: (urgency_order.get(str(item.get("urgency")), 9), layer_order.get(str(item.get("layer")), 9), str(item.get("icao"))))
     by_action = Counter(str(row.get("work_action")) for row in out_rows)
     by_layer = Counter(str(row.get("layer")) for row in out_rows)
@@ -243,6 +289,13 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             "high_urgency_rows": sum(1 for row in out_rows if row.get("urgency") == "high"),
             "source_targets": sorted(TARGET_SOURCE_TAILS),
             "forward_targets": sorted(TARGET_FORWARD_ICAOS),
+            "p2_source_validation_targets": sorted(
+                {
+                    str(row.get("icao"))
+                    for row in out_rows
+                    if row.get("layer") == "source_validation"
+                }
+            ),
             "top_next": [
                 {
                     "layer": row.get("layer"),
@@ -260,6 +313,7 @@ def build_payload(generated_at_utc: str | None = None) -> dict[str, Any]:
             "pre_json": str(PRE_JSON),
             "signal_json": str(SIGNAL_JSON),
             "forward_json": str(FORWARD_JSON),
+            "p2_repair_json": str(P2_REPAIR_JSON),
         },
     }
 

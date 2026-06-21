@@ -152,3 +152,36 @@ def test_tracker_keeps_dynamic_source_rows_from_workbench(tmp_path: Path) -> Non
     assert ("source", "OEJN") in {(row["layer"], row["icao"]) for row in payload["rows"]}
     row = next(row for row in payload["rows"] if row["icao"] == "OEJN" and row["layer"] == "source")
     assert row["work_action"] == "clear_sample_blockers"
+
+
+def test_tracker_keeps_source_validation_rows_from_workbench(tmp_path: Path) -> None:
+    workbench = tmp_path / "workbench.json"
+    state = tmp_path / "state.json"
+    write_json(
+        workbench,
+        {
+            "rows": [
+                {
+                    "layer": "source_validation",
+                    "icao": "NZWN",
+                    "city": "Wellington",
+                    "urgency": "high",
+                    "work_action": "validate_source_advisory_against_next_truth",
+                    "price": 0.545,
+                    "score": 72,
+                    "bucket": 13,
+                    "blockers": ["runner_up_too_close", "surface_too_broad"],
+                    "money_allowed_by_this_report": False,
+                }
+            ]
+        },
+    )
+
+    payload = sftt.build_payload(workbench_json=workbench, state_json=state, generated_at_utc="2026-06-02T00:00:00+00:00")
+    row = next(row for row in payload["rows"] if row["icao"] == "NZWN" and row["layer"] == "source_validation")
+
+    assert row["quality_score"] == 82
+    assert row["price"] == 0.545
+    assert row["bucket"] == 13
+    assert row["next_milestone"] == "next truth must confirm or reject the source advisory before promotion"
+    assert row["money_allowed_by_this_report"] is False

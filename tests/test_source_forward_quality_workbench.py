@@ -17,6 +17,7 @@ def test_workbench_combines_source_tails_and_forward_targets(tmp_path: Path, mon
     pre = tmp_path / "pre.json"
     signal = tmp_path / "signal.json"
     forward = tmp_path / "forward.json"
+    p2 = tmp_path / "p2.json"
 
     write_json(
         source,
@@ -62,12 +63,14 @@ def test_workbench_combines_source_tails_and_forward_targets(tmp_path: Path, mon
         },
     )
     write_json(forward, {"rows": []})
+    write_json(p2, {"rows": []})
 
     monkeypatch.setattr(sfqw, "SOURCE_TAIL_JSON", source)
     monkeypatch.setattr(sfqw, "SOURCE_DRILLDOWN_JSON", drill)
     monkeypatch.setattr(sfqw, "PRE_JSON", pre)
     monkeypatch.setattr(sfqw, "SIGNAL_JSON", signal)
     monkeypatch.setattr(sfqw, "FORWARD_JSON", forward)
+    monkeypatch.setattr(sfqw, "P2_REPAIR_JSON", p2)
 
     payload = sfqw.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
     rows = {(row["layer"], row["icao"]): row for row in payload["rows"]}
@@ -86,6 +89,7 @@ def test_workbench_marks_forward_clean_without_money_permission(tmp_path: Path, 
     pre = tmp_path / "pre.json"
     signal = tmp_path / "signal.json"
     forward = tmp_path / "forward.json"
+    p2 = tmp_path / "p2.json"
 
     write_json(source, {"rows": []})
     write_json(drill, {"rows": []})
@@ -110,12 +114,14 @@ def test_workbench_marks_forward_clean_without_money_permission(tmp_path: Path, 
         },
     )
     write_json(forward, {"rows": []})
+    write_json(p2, {"rows": []})
 
     monkeypatch.setattr(sfqw, "SOURCE_TAIL_JSON", source)
     monkeypatch.setattr(sfqw, "SOURCE_DRILLDOWN_JSON", drill)
     monkeypatch.setattr(sfqw, "PRE_JSON", pre)
     monkeypatch.setattr(sfqw, "SIGNAL_JSON", signal)
     monkeypatch.setattr(sfqw, "FORWARD_JSON", forward)
+    monkeypatch.setattr(sfqw, "P2_REPAIR_JSON", p2)
 
     payload = sfqw.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
     row = next(row for row in payload["rows"] if row["icao"] == "RCSS" and row["layer"] == "signal")
@@ -131,6 +137,7 @@ def test_workbench_keeps_source_c_evidence_upgrade_explicit(tmp_path: Path, monk
     pre = tmp_path / "pre.json"
     signal = tmp_path / "signal.json"
     forward = tmp_path / "forward.json"
+    p2 = tmp_path / "p2.json"
 
     write_json(
         source,
@@ -164,12 +171,14 @@ def test_workbench_keeps_source_c_evidence_upgrade_explicit(tmp_path: Path, monk
     write_json(pre, {"rows": []})
     write_json(signal, {"rows": []})
     write_json(forward, {"rows": []})
+    write_json(p2, {"rows": []})
 
     monkeypatch.setattr(sfqw, "SOURCE_TAIL_JSON", source)
     monkeypatch.setattr(sfqw, "SOURCE_DRILLDOWN_JSON", drill)
     monkeypatch.setattr(sfqw, "PRE_JSON", pre)
     monkeypatch.setattr(sfqw, "SIGNAL_JSON", signal)
     monkeypatch.setattr(sfqw, "FORWARD_JSON", forward)
+    monkeypatch.setattr(sfqw, "P2_REPAIR_JSON", p2)
 
     payload = sfqw.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
     row = next(row for row in payload["rows"] if row["icao"] == "HKO" and row["layer"] == "source")
@@ -177,3 +186,63 @@ def test_workbench_keeps_source_c_evidence_upgrade_explicit(tmp_path: Path, monk
     assert row["work_action"] == "source_c_evidence_upgrade"
     assert row["urgency"] == "high"
     assert row["detail"] == "use documented support-only TAF bypass while keeping Telegram suppressed until city evidence is strict-clean"
+
+
+def test_workbench_tracks_p2_source_validation_target(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.json"
+    drill = tmp_path / "drill.json"
+    pre = tmp_path / "pre.json"
+    signal = tmp_path / "signal.json"
+    forward = tmp_path / "forward.json"
+    p2 = tmp_path / "p2.json"
+
+    write_json(source, {"rows": []})
+    write_json(drill, {"rows": []})
+    write_json(pre, {"rows": []})
+    write_json(signal, {"rows": []})
+    write_json(forward, {"rows": []})
+    write_json(
+        p2,
+        {
+            "rows": [
+                {
+                    "icao": "NZWN",
+                    "city": "Wellington",
+                    "operator_timing_state": "repair_ready",
+                    "current_repair": "validate_source_advisory_against_next_truth",
+                    "next_action": (
+                        "validate_source_advisory_against_next_truth; then "
+                        "tighten_primary_vs_runner_weather_separation"
+                    ),
+                    "source_quality_grade": "C",
+                    "candidate_market_yes_price": 0.545,
+                    "repair_rank_score": 72,
+                    "candidate_bucket": 13,
+                    "gaps": ["runner_up_too_close", "surface_too_broad"],
+                    "source_quality_reason": "quality grade degraded",
+                    "source_conflict_flags": ["consensus_sparse_support"],
+                    "stale_flags": ["nearby_all_stale"],
+                }
+            ]
+        },
+    )
+
+    monkeypatch.setattr(sfqw, "SOURCE_TAIL_JSON", source)
+    monkeypatch.setattr(sfqw, "SOURCE_DRILLDOWN_JSON", drill)
+    monkeypatch.setattr(sfqw, "PRE_JSON", pre)
+    monkeypatch.setattr(sfqw, "SIGNAL_JSON", signal)
+    monkeypatch.setattr(sfqw, "FORWARD_JSON", forward)
+    monkeypatch.setattr(sfqw, "P2_REPAIR_JSON", p2)
+
+    payload = sfqw.build_payload(generated_at_utc="2026-06-02T00:00:00+00:00")
+    row = next(row for row in payload["rows"] if row["icao"] == "NZWN")
+
+    assert row["layer"] == "source_validation"
+    assert row["urgency"] == "high"
+    assert row["work_action"] == "validate_source_advisory_against_next_truth"
+    assert row["grade"] == "C"
+    assert row["price"] == 0.545
+    assert row["bucket"] == 13
+    assert row["next_truth_required"] is True
+    assert row["money_allowed_by_this_report"] is False
+    assert payload["summary"]["p2_source_validation_targets"] == ["NZWN"]
