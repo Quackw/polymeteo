@@ -3238,6 +3238,31 @@ bash scripts/money_weather_brain_smoke.sh
     The system is correctly keeping these three current money-lane rows out
     of paper/live because the present setup lacks strong core/market/bucket
     confirmation. Keep collecting evidence; do not weaken TG/live gates.
+- Fresh local/VPS/PR verification on 2026-06-21T13:47Z kept the same safety
+  interpretation while the watcher advanced:
+  - local branch `codex/paper-brain-quality-frontier` was clean at
+    `4273e586`;
+  - PR `https://github.com/Quackw/Wearher/pull/10` was open as a draft from
+    `codex/paper-brain-quality-frontier` into `main`; GitHub reported no
+    status-check rollup entries for the PR at this check;
+  - VPS health stayed `ok`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; supported closeout diagnostic remained empty for
+    the real scoring lane with `supported_closed_rows=0`,
+    `strict_supported_rows=0`, `soft_supported_rows=0`, and
+    `ready_to_score_rows=0`;
+  - strict paper stayed closed with `rows=158`, `candidates=0`;
+  - watcher JSON advanced to `2026-06-21T13:44:02+00:00`, about three minutes
+    old relative to server time `2026-06-21T13:46:42Z`, and reported
+    `newly_closed_rows=3`, `trial_supported_rows=6`,
+    `supported_closed_rows=6`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - operator meaning: the watcher is alive and closing trial/research rows,
+    but the money-lane still has no supported closes. Do not promote based on
+    the new trial/research closeouts; keep waiting for true money-lane
+    evidence.
 
 For docs-only changes:
 
