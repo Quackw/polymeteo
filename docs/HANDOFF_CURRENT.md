@@ -4089,6 +4089,50 @@ bash scripts/money_weather_brain_smoke.sh
     `risk_limits_changed=false`.
     Operator meaning: the current repair removes a runtime timeout risk only;
     it does not promote or loosen any trade path.
+- Fresh post-repair runtime proof on 2026-06-21T20:27Z confirmed the normal
+  server cycle completed after the quote-enricher repair and the paper chain
+  stayed closed:
+  - `thermal_core_live_micro_runner` reached `thermal_core_live_micro_cycle_done`
+    at `2026-06-21T20:27:19Z`; the paper outcome watcher process was still
+    alive and no extra temporary monitor processes were observed;
+  - the fresh `weather_brain_paper_trade_simulator` pass reported
+    `rows=161`, `trial_supported_rows=2`, `supported_closed_rows=0`,
+    `paper_trial_pending_truth_rows=0`, `paper_wins=0`, `paper_losses=0`,
+    and `paper_pnl_usd=0`;
+  - the watcher summary remained
+    `paper_generated_at_utc=2026-06-21T20:18:10+00:00`,
+    `paper_rows=161`, `trial_supported_rows=2`,
+    `supported_closed_rows=2`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `newly_closed_rows=0`,
+    `paper_wins=0`, `paper_losses=0`, and `paper_pnl_usd=0`;
+  - supported closeout diagnostics stayed empty:
+    `rows=0`, `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`, and
+    `research_supported_closed_rows=0`;
+  - strict paper stayed closed with `rows=161`,
+    `strict_paper_signal_candidates=0`, and
+    `telegram_auto_send_allowed_by_this_board=false`; strict Telegram stayed
+    `selected=0`, `sent=0`, `failed=0`;
+  - go/no-go refreshed at `2026-06-21T20:27:11Z` and stayed
+    `stage=collecting_supported_rows`, `go_no_go_verdict=wait_supported_rows`,
+    `supported_closed_rows=0`, and `strict_paper_signal_candidates=0`;
+  - execution readiness stayed non-live:
+    `execution_money_readiness_board rows=150`, `ready=0`, `review=0`,
+    `paper=1`, `blocked=4`, `real_orders_sent=0`,
+    `live_flags_changed=false`; release readiness was
+    `server_ready_waiting_for_clean_trade` with `blockers=2`;
+  - the probability repair board showed real shadow-quality work remains
+    before any decision influence: `repair_rows=7`,
+    `high_probability_misses=7199`, `high_probability_observations=12759`,
+    and the top repair segments include the overconfident `60-69`, `70-79`,
+    and `30-39` probability bins. This is evidence for a future shadow/core
+    calibration repair, not permission to loosen paper, Telegram, risk, or
+    live gates.
+    Operator meaning: the runtime repair is holding in the ordinary runner
+    path. There is still no true money-lane supported paper close or strict
+    paper candidate; the next real work is quality/calibration repair and
+    continued waiting for a clean supported paper row.
 
 For docs-only changes:
 
