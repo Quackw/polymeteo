@@ -2388,6 +2388,25 @@ bash scripts/money_weather_brain_smoke.sh
     promote, block, or tune `brain_weather_watch`.
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram sends, live flags, risk, or orders were changed or weakened.
+- Fresh VPS/watch-quality follow-up on 2026-06-21T05:20Z rebuilt the watcher
+  again and found no closeout change:
+  - unified watcher stayed `pending=1`, `closed=3`, `money_closed=0`,
+    `money_pnl=0`, `research_closed=0`, and `strict_candidates=0`;
+  - strict paper stayed closed with `strict_paper_signal_candidates=0`;
+    go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`, with `closed=0` and `pnl=0`;
+  - current supported/trial set stayed unchanged: two old `RJTT` trial wins,
+    one old `LTAC` trial loss, and the pending `LTAC 2026-06-21`
+    `pre_peak_stall_upper_NO` trial row;
+  - current `brain_weather_watch` surface stayed the same paired P2 watch:
+    `EPWA 2026-06-21` and `LTAC 2026-06-21`, both
+    `surface_watchable`, `surface_width=5`, `runner_gap=0.111988`, and
+    `bucket_risk=broad_bucket_risk`;
+  - VPS health warned on load only (`load average: 2.62, 2.10, 1.96` on a
+    1-CPU server); disk, memory, swap, services, watched files, journal,
+    artifact dependencies, and Herbie runtime were all `ok`;
+  - no model logic, market inputs, strategy inputs, paper permissions,
+    Telegram sends, live flags, risk, or orders were changed or weakened.
 
 For docs-only changes:
 
