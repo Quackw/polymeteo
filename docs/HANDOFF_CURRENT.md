@@ -4309,6 +4309,39 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: strong historical shadow evidence can be reviewed by a
     human, but this report alone still cannot open live, risk, Telegram, or
     order flow.
+- Fresh paper/runtime checkpoint on 2026-06-21T20:50Z showed the current
+  paper chain is honest but still not producing a money-lane paper entry:
+  - before changing anything, the source of truth was re-read and the local
+    branch was clean on `codex/paper-brain-quality-frontier`;
+  - the VPS still had the main bot process, the paper outcome watcher, and the
+    normal `thermal_core_live_micro_runner.sh` cycle alive;
+  - the normal runner cycle had progressed through the quality, strategy,
+    core-vs-market, and timing boards without opening Telegram or live flow;
+  - a safe `weather_brain_paper_outcome_watcher.py --once` run refreshed
+    `weather_brain_paper_outcome_watcher.json` at
+    `2026-06-21T20:50:11+00:00` with `paper_rows=161`,
+    `trial_supported_rows=2`, `supported_closed_rows=2`,
+    `supported_pending_rows=0`, `watcher_supported_wins=0`,
+    `watcher_supported_losses=2`, and `watcher_supported_pnl_usd=-2.0`;
+  - the money-lane counters stayed empty:
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `money_lane_supported_pnl_usd=0`;
+  - `weather_brain_go_no_go_control_board.json` at
+    `2026-06-21T20:50:10+00:00` stayed at
+    `stage=collecting_supported_rows`,
+    `go_no_go_verdict=wait_supported_rows`,
+    `supported_closed_rows=0`, and `strict_paper_signal_candidates=0`;
+  - the timing board had one currently TG-timing-allowed ICAO, `NZWN`, but
+    strict paper candidates still stayed `0`, so timing alone did not bypass
+    model/source/price gates;
+  - safety stayed closed:
+    `real_orders_sent=0`, `live_flags_changed=false`,
+    `risk_limits_changed=false`, and no live/TG/risk permissions were opened.
+    Operator meaning: the two old supported trial rows are now fully closed
+    and bad (`0/2`, `-2.0`), there are no pending paper rows to wait on, and
+    the next useful action is quality/frontier analysis, not weakening paper,
+    Telegram, live, or risk gates.
 
 For docs-only changes:
 
