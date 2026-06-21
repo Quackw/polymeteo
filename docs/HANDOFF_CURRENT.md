@@ -3953,6 +3953,50 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the concrete blocker fixed here was Herbie runtime
     weight, not trading permission. The paper chain is still honestly waiting
     for true money-lane supported rows.
+- Fresh post-fix VPS/runtime check on 2026-06-21T19:56Z confirmed the capped
+  Herbie repair held and the system stayed safe:
+  - local branch was clean and synced at commit `c65f0556`;
+  - `polymeteo-executor.service` and `polymeteo-executor-autobot.service`
+    were both active;
+  - the systemd-managed safe runner was running from the patched
+    `scripts/thermal_core_live_micro_runner.sh`; no temporary Herbie/watch
+    monitor processes remained;
+  - server runner hash still matched the local patched file:
+    `ffb303b25fc9108eb2043230b77f726e4078d7842d786ef6accd2f8658048684`;
+  - latest Herbie payload stayed fresh from `2026-06-21T19:49:28Z`;
+    `KSFO`, `CYYZ`, and `KBKF` had current Herbie surfaces, while `KSEA`,
+    `KORD`, and `KLAX` were no longer selected and correctly remained
+    `not_requested_in_active_subset`;
+  - `bucket_probability_core_board` refreshed at
+    `2026-06-21T19:51:54Z`. `KSEA` stayed
+    `fallback_forecast_bucket_normal`, `late_weather_context_only`,
+    `core_blocked_late`, and `money_allowed_by_this_report=false`;
+  - paper watcher stayed current at `2026-06-21T19:53:18Z` with
+    `paper_rows=160`, `trial_supported_rows=2`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`, `newly_closed_rows=0`,
+    `paper_pnl_usd=0`, and `go_no_go_verdict=wait_supported_rows`;
+  - strict paper stayed closed:
+    `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`,
+    `real_orders_sent=0`, `live_flags_changed=false`, and
+    `risk_limits_changed=false`;
+  - strict Telegram watcher was fresh at `2026-06-21T19:53:47Z` and stayed
+    `selected=0`, `sent=0`, `failed=0`;
+  - source runtime queue stayed clear:
+    `source_quality_execution_board rows=0`;
+  - latest VPS health was still `overall_status=warning`, but only because of
+    one `ssh_noise` journal line. Artifact dependencies were `ok`, critical
+    count was `0`, `real_orders_sent=0`, `live_flags_changed=false`, and
+    `risk_limits_changed=false`;
+  - quick server dirt check found only intentional runner backups
+    (`scripts/thermal_core_live_micro_runner.sh.bak_20260621_*`) plus normal
+    Python `__pycache__` directories. No cleanup was applied because this is
+    not a trading/runtime blocker and broad cleanup remains closed.
+    Operator meaning: the runtime is stable after the Herbie cap; the next
+    real frontier is still waiting for true money-lane supported paper rows,
+    not loosening filters or live/TG gates.
 
 For docs-only changes:
 
