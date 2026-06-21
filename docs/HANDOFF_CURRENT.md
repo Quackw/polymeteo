@@ -2334,6 +2334,10 @@ bash scripts/money_weather_brain_smoke.sh
   - the report-only script was backed up on the VPS as
     `scripts/weather_brain_paper_outcome_watcher.py.bak_20260621_money_lane_summary`
     before copying the updated file;
+  - the existing background `paper_outcome_watcher` screen was restarted so
+    the live log also prints the new split counters; the fresh background line
+    at `2026-06-21T05:05:29+00:00` includes
+    `money_closed=1 money_pnl=1999.0 research_closed=2`;
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram sends, live flags, risk, or orders were changed or weakened.
 
