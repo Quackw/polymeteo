@@ -3997,6 +3997,28 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the runtime is stable after the Herbie cap; the next
     real frontier is still waiting for true money-lane supported paper rows,
     not loosening filters or live/TG gates.
+- Fresh safe one-shot paper watcher refresh on 2026-06-21T20:01Z updated the
+  paper state without Telegram, orders, live, or risk changes:
+  - `weather_brain_paper_outcome_watcher --once` printed
+    `pending=0 closed=2 newly_closed=1 wins=0 losses=0 pnl=0 money_closed=0
+    money_pnl=0 research_closed=0 strict_candidates=0`;
+  - the refreshed watcher report had `paper_rows=161`,
+    `trial_supported_rows=2`, `supported_closed_rows=2`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`,
+    `research_supported_pending_rows=0`, `paper_wins=0`,
+    `paper_losses=0`, `paper_pnl_usd=0`, and
+    `go_no_go_verdict=wait_supported_rows`;
+  - simulator history still shows the two supported trial rows as old
+    non-money trial losses from 2026-06-08 (`OEJN` `yes_ladder_hot` YES 35
+    and `UUWW` `pre_peak_stall_upper_NO` NO 26), while current money-lane
+    supported rows remain absent;
+  - strict paper stayed closed with `strict_paper_signal_candidates=0`,
+    strict Telegram stayed closed, and the safe watcher explicitly reported
+    no live flag, risk, order, or Telegram changes.
+    Operator meaning: there is a fresh watcher closeout accounting event, but
+    still no real money-lane paper trade to score or promote.
 
 For docs-only changes:
 
