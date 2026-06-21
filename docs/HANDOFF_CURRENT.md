@@ -4922,6 +4922,48 @@ bash scripts/money_weather_brain_smoke.sh
     remains focused quality evidence: `RKSI` source-advisory truth validation
     and `NZWN` primary-vs-runner weather separation, not loosening filters or
     opening any gate.
+- Fresh quality-frontier refresh on 2026-06-21T21:59Z updated the current
+  non-trading repair focus while keeping paper/live gates closed:
+  - before refreshing, the handoff was re-read and the local branch was clean
+    and synced; VPS processes were alive and `vps_health_board` stayed `ok`;
+  - safe read-only rebuilds were run for
+    `weather_brain_p2_money_repair_worklist`,
+    `source_forward_quality_workbench`, `source_forward_target_tracker`, and
+    `weather_brain_parallel_hardening_board`;
+  - the refreshed P2 worklist kept `NZWN` as the only repair-ready row, but
+    changed the operator meaning: `source_quality_grade=B`, no stale flags,
+    `source_conflict_flags=['consensus_sparse_support']`, candidate bucket
+    `13`, `brain_verdict=brain_uncertain`, `surface_width=4`,
+    `surface_runner_gap=0.094556`, `core_market_verdict=market_richer_than_core`,
+    `core_market_core_probability=0.429785`, `core_market_yes_price=0.615`,
+    and `next_action=separate_or_concentrate_probability_surface`;
+  - `WMKK` entered the source-validation queue alongside `RKSI`:
+    `source_forward_quality_workbench rows=18`,
+    `by_layer={'signal': 16, 'source_validation': 2}`, and
+    `p2_source_validation_targets=['RKSI', 'WMKK']`;
+  - `source_forward_target_tracker` showed
+    `source_validation_targets=['RKSI', 'WMKK']`, `rows=9`, and
+    `changed_rows=1` because `WMKK` was newly added as
+    `validate_source_advisory_against_next_truth`, while idle source rows
+    stayed quiet and non-money;
+  - `weather_brain_parallel_hardening_board` stayed in
+    `operational_phase=wait_strict_effective_flow_window`, with
+    `strict_supported_rows=0` and `soft_supported_rows=0`; its immediate
+    actions were wait for strict effective-flow timing, review `KSFO` current
+    probability context, repair top P2 money gap `NZWN surface_too_broad`, and
+    keep Telegram strict;
+  - safety counters stayed closed:
+    paper watcher remained `paper_rows=159`, `trial_supported_rows=3`,
+    `supported_closed_rows=3`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `paper_pnl_usd=0`,
+    `strict_paper_signal_candidates=0`, and go/no-go stayed
+    `collecting_supported_rows` / `wait_supported_rows` with
+    `active_p0_icaos=[]` and `active_p1_icaos=[]`.
+    Operator meaning: this was a read-only frontier refresh, not a gate
+    change. The current real quality work is now: `NZWN` probability-surface
+    concentration/separation, plus `RKSI` and `WMKK` source-advisory truth
+    validation. Do not loosen filters to force paper.
 
 For docs-only changes:
 
