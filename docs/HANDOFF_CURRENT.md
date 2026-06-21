@@ -3091,6 +3091,38 @@ bash scripts/money_weather_brain_smoke.sh
     broader end state also requires continued paper-chain truth checks and
     server/runtime evidence, but there is no current local repo hygiene
     blocker or active review queue.
+- Fresh local/VPS verification on 2026-06-21T13:30Z after commit `538e5169`
+  kept the cleanup state clean and confirmed the server is still safely
+  waiting:
+  - local working tree was clean on
+    `codex/paper-brain-quality-frontier`;
+  - latest local hygiene checks showed `repo_hygiene_audit issues=0`,
+    `script_bloat_review_plan review_rows=0`,
+    `tests_inventory large_test_review_rows=0`,
+    `huge_test_review_rows=0`, `governance_missing=[]`,
+    `docs_inventory large_doc_review_rows=0`,
+    `stale_doc_review_rows=0`, `governance_missing=[]`, and
+    `repo_hygiene_status_board overall_status=clean`,
+    `blocker_surfaces=0`, `review_surfaces=0`, `total_review_rows=0`;
+  - VPS health was `ok`; the paper watcher was alive as one
+    `paper_outcome_watcher` screen process running
+    `scripts/weather_brain_paper_outcome_watcher.py --interval-sec 900`;
+  - server go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`;
+  - supported closeout diagnostic stayed empty for the real scoring lane:
+    `all_supported_closed_rows=0`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, and `ready_to_score_rows=0`;
+  - strict paper stayed closed with `rows=158`, `candidates=0`;
+  - latest watcher JSON advanced to `2026-06-21T13:28:23+00:00` with
+    `paper_rows=158`, `trial_supported_rows=4`,
+    `supported_closed_rows=4`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - no live flags, risk, orders, Telegram/live gates, model filters, or server
+    runtime files were changed. Operator meaning: the local repo is clean, the
+    watcher is alive, and the next true blocker is still lack of real
+    money-lane supported paper closes, not repo hygiene.
 
 For docs-only changes:
 
