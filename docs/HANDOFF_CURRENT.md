@@ -2827,6 +2827,44 @@ bash scripts/money_weather_brain_smoke.sh
   - operator meaning: keep this file for now. Do not split or shrink it inside
     broad cleanup without a dedicated test-refactor pass that preserves every
     named scenario and repair-priority assertion.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T12:57Z reviewed the second
+  huge-test cleanup surface without changing model or gate behavior:
+  - local branch was clean at `b3b39cf1` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health returned `warning` because load was elevated, while root disk,
+    app disk, memory, swap, services, watched files, journal, artifact
+    dependencies, and Herbie shadow runtime were all usable/ok;
+  - latest watcher JSON remained `2026-06-21T12:41:26+00:00` with
+    `paper_rows=157`, `trial_supported_rows=6`,
+    `supported_closed_rows=6`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; supported closeout diagnostic stayed empty for the
+    real scoring lane, and strict paper stayed closed with `rows=158`,
+    `candidates=0`;
+  - `tests/test_source_runtime_repair_worklist_weather_brain.py` was reviewed
+    as the second huge test surface. It has `loc=1536` and 21 focused
+    scenarios around weather-brain source repair lanes, stale actual repair,
+    advisory/shadow downgrades, source replay follow-ups, post-peak closeout
+    follow-ups, active brain gap source conflicts, and money-lane blocking
+    counters;
+  - the file uses shared fixture helpers from
+    `tests/source_runtime_repair_worklist_fixtures.py`, so it is not unmanaged
+    one-off duplication. It is large because it protects the source runtime
+    worklist from accidentally promoting weak/stale/advisory source evidence
+    into the active money lane;
+  - targeted test pass: `21 passed` for this file alone. Current test
+    inventory stayed clean with `tests=638`, `total_test_functions=3707`,
+    `large_test_review_rows=4`, `huge_test_review_rows=2`, and
+    `governance_missing=[]`;
+  - operator meaning: keep this file for now. Do not split or shrink it inside
+    broad cleanup without a dedicated test-refactor pass that preserves repair
+    lane classification, priority focus, source follow-up registration, and
+    money-lane blocking assertions.
 
 For docs-only changes:
 
