@@ -4741,6 +4741,54 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the server health board is clean again. The system is
     healthy and honestly waiting for supported paper rows; no filters or gates
     were loosened.
+- Fresh source-target tracker wording cleanup on 2026-06-21T21:41Z removed a
+  misleading repair-looking label from inactive source targets without
+  changing model, paper, Telegram, live, risk, or orders:
+  - before editing, the handoff was re-read and the local branch was clean and
+    synced; fresh VPS reads kept `vps_health_board overall_status=ok` and the
+    paper chain closed;
+  - a safe rebuild of `source_forward_quality_workbench` and
+    `source_forward_target_tracker` showed the current source-validation target
+    had narrowed from `NZWN`/`RKSI` to `RKSI` only. `NZWN` remained a P2 model
+    quality row, but its next action moved to
+    `tighten_primary_vs_runner_weather_separation` rather than source-truth
+    validation;
+  - `scripts/source_forward_target_tracker.py` now labels missing historical
+    source targets as `source_target_clear_or_idle` with milestone
+    `no current source repair row; keep watching the workbench`, instead of
+    the noisier `missing_from_workbench` / `restore target row in workbench`
+    wording. Missing signal targets still keep the old wording because those
+    are forward-target availability checks;
+  - `tests/test_source_forward_target_tracker.py` now covers this distinction;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_source_forward_target_tracker.py` (`7 passed`),
+    `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/source_forward_target_tracker.py`, `git diff --check`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the tracker script was copied narrowly to the VPS after backup
+    `scripts/source_forward_target_tracker.py.bak_20260621_idle_source_targets`;
+    local/server SHA-256 matched
+    `fa4e29fa4aab16299a95802ad8ab1a173b58c52f9011314a21e41dcee2379cd0`;
+  - safe server rebuild of `source_forward_target_tracker` showed
+    `rows=8`, `by_layer={'signal': 3, 'source': 4, 'source_validation': 1}`,
+    `source_validation_targets=['RKSI']`, and source rows for `FACT`, `KBKF`,
+    `RPLL`, and `SBGR` as `source_target_clear_or_idle`, all with
+    `money_allowed_by_this_report=false`;
+  - final safety read stayed closed:
+    `vps_health_board overall_status=ok`, `stale_or_missing_files=[]`,
+    `artifact_dependency_warnings=[]`; paper remained
+    `paper_rows=167`, `trial_supported_rows=0`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `newly_closed_rows=0`,
+    `paper_pnl_usd=0`, `strict_paper_signal_candidates=0`, and
+    go/no-go remained `collecting_supported_rows` /
+    `wait_supported_rows`.
+    Operator meaning: this is report wording hygiene only. It reduces false
+    repair noise and makes the real current blocker clearer: `RKSI` still
+    needs source-advisory truth validation, while `NZWN` now needs better
+    primary-vs-runner weather separation before promotion.
 
 For docs-only changes:
 

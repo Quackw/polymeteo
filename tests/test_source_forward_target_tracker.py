@@ -61,6 +61,21 @@ def test_tracker_keeps_all_targets_visible(tmp_path: Path) -> None:
     assert all(row["money_allowed_by_this_report"] is False for row in payload["rows"])
 
 
+def test_tracker_marks_missing_source_targets_as_idle_not_broken(tmp_path: Path) -> None:
+    workbench = tmp_path / "workbench.json"
+    state = tmp_path / "state.json"
+    write_json(workbench, {"rows": []})
+
+    payload = sftt.build_payload(workbench_json=workbench, state_json=state, generated_at_utc="2026-06-02T00:00:00+00:00")
+    source_row = next(row for row in payload["rows"] if row["layer"] == "source" and row["icao"] == "KBKF")
+    signal_row = next(row for row in payload["rows"] if row["layer"] == "signal" and row["icao"] == "RKSI")
+
+    assert source_row["work_action"] == "source_target_clear_or_idle"
+    assert source_row["blockers"] == ["source_target_not_currently_in_workbench"]
+    assert source_row["next_milestone"] == "no current source repair row; keep watching the workbench"
+    assert signal_row["work_action"] == "missing_from_workbench"
+
+
 def test_tracker_records_price_and_score_changes(tmp_path: Path) -> None:
     workbench = tmp_path / "workbench.json"
     state = tmp_path / "state.json"

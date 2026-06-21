@@ -222,6 +222,7 @@ def build_payload(
     missing_signal = {("signal", icao) for icao in FORWARD_TARGETS} - present_keys
     for layer, icao in sorted(missing_source | missing_signal):
         key = f"{layer}|{icao}"
+        missing_source_target = layer == "source"
         out_rows.append(
             {
                 "target_key": key,
@@ -229,7 +230,7 @@ def build_payload(
                 "icao": icao,
                 "city": None,
                 "urgency": "medium",
-                "work_action": "missing_from_workbench",
+                "work_action": "source_target_clear_or_idle" if missing_source_target else "missing_from_workbench",
                 "quality_score": 0,
                 "score_delta": 0,
                 "price": None,
@@ -238,9 +239,17 @@ def build_payload(
                 "strategy": "printed_bucket_market_lag_v2" if layer == "signal" else None,
                 "side": "YES" if layer == "signal" else None,
                 "bucket": None,
-                "blockers": ["missing_from_source_forward_quality_workbench"],
-                "changes": ["missing_from_workbench"],
-                "next_milestone": "restore target row in workbench",
+                "blockers": [
+                    "source_target_not_currently_in_workbench"
+                    if missing_source_target
+                    else "missing_from_source_forward_quality_workbench"
+                ],
+                "changes": ["source_target_clear_or_idle" if missing_source_target else "missing_from_workbench"],
+                "next_milestone": (
+                    "no current source repair row; keep watching the workbench"
+                    if missing_source_target
+                    else "restore target row in workbench"
+                ),
                 "money_allowed_by_this_report": False,
             }
         )
