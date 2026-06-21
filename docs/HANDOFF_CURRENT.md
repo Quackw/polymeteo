@@ -506,6 +506,11 @@ bash scripts/money_weather_brain_smoke.sh
   session was left running. Post-restart checks still showed strict paper
   Telegram `selected=0 sent=0 failed=0`, go/no-go `wait_supported_rows`,
   `strict_paper_signal_candidates=0`, and `real_orders_sent=0`.
+- The first post-restart Herbie attempt reached the load gate and was deferred
+  with `herbie_shadow_load_deferred max_load_per_cpu=1.75`; this means the new
+  quality-focus city selection is installed and ready, but `KLAX` will not show
+  a fresh Herbie surface until a later runner cycle passes the existing load
+  gate. Do not bypass that load gate just to force a refresh.
 - On 2026-06-18/2026-06-19, the paper-only trial lane was widened only for
   cheap current `printed_bucket_market_lag_v2` probes. The change is paper
   simulator only: strict signal gates, Telegram gates, live flags, risk limits,
