@@ -4459,6 +4459,53 @@ bash scripts/money_weather_brain_smoke.sh
     paper evidence, the next runner/pre-flip shape must activate, the brain
     must leave uncertainty, and core probability must confirm the bucket before
     any paper/TG/live gate can move.
+- Fresh Kyiv-date rollover checkpoint on 2026-06-21T21:05Z
+  (`2026-06-22T00:05` Kyiv time) showed the normal runner cycle was active and
+  the freshly rebuilt paper chain stayed closed:
+  - local branch was clean and synced before inspection; VPS main bot, paper
+    outcome watcher, and `thermal_core_live_micro_runner.sh` were alive;
+  - `weather_brain_paper_trade_simulator` refreshed at
+    `2026-06-21T21:05:38+00:00`, `weather_brain_strict_paper_signal_board` at
+    `2026-06-21T21:05:45+00:00`, and
+    `weather_brain_go_no_go_control_board` at
+    `2026-06-21T21:05:50+00:00`;
+  - paper stayed in collection mode:
+    `trial_supported_rows=2`, `supported_closed_rows=0`,
+    `strict_paper_signal_candidates=0`,
+    `stage=collecting_supported_rows`, and
+    `go_no_go_verdict=wait_supported_rows`;
+  - the paper watcher also refreshed at `2026-06-21T21:05:50+00:00` with
+    `paper_rows=161`, `supported_closed_rows=2`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - `core_vs_market_board` improved watch context but not paper permission:
+    `confirmed_edge_watch_icaos=['NZWN', 'RJTT', 'ZBAA']`; the top watch edges
+    were `RJTT bucket 28`, `ZBAA bucket 33`, and `NZWN bucket 12`, but strict
+    still blocked them through timing, brain, or core/strategy gates;
+  - `KSFO` remained blocked as before, now with current brain verdict
+    `brain_late_context` in paper rows, `timing_watch_only:cancelled`,
+    `weather_only_watch`, `market_not_pricing_candidate_yet`, and
+    `core_probability_too_low`;
+  - `RJTT` stayed preheat/watch, with `timing_preheat_wait`, fallback
+    probability surface, inactive pre-flip shape, and
+    `core_probability_too_low`, even though `core_vs_market_board` had a watch
+    edge on bucket `28`;
+  - `NZWN` still had entry-window watch context but was blocked by
+    `core_market_not_confirming_strategy` and strategy contradiction;
+  - runtime source repair was clean enough for watch: `source_quality_execution_board`
+    had `rows=0`, `still_blocked=0`, `ready=0`; `source_runtime_repair_progress`
+    had `ready_for_review_icaos=['KBKF', 'KMIA']`, and
+    `source_runtime_repair_clearance_review` had no `active_hold`;
+  - `vps_health_board` was `warning`, not critical. The warning was
+    `watched_files` with `stale_or_missing_files=['tooling_readiness']`;
+    services, journal, artifact dependencies, disks, memory, and Herbie runtime
+    were otherwise ok.
+    Operator meaning: the chain is alive and safer than before, not stuck.
+    There are fresh watch edges, but no strict paper row. The next useful work
+    is to monitor whether `RJTT`, `NZWN`, or `ZBAA` can move from watch-edge to
+    active pre/strategy confirmation, while keeping `KSFO` suppressed until its
+    pre-flip shape and core probability recover.
 
 For docs-only changes:
 
