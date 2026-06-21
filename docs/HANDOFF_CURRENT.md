@@ -3289,6 +3289,31 @@ bash scripts/money_weather_brain_smoke.sh
     Telegram/live gates were changed. Operator meaning: the cleaned local
     branch now has green canonical safety smokes while the server continues to
     wait for true money-lane paper evidence.
+- Fresh full local project quality gate on 2026-06-21T13:56Z kept the
+  post-cleanup state green without changing runtime behavior:
+  - local branch `codex/paper-brain-quality-frontier` was clean at
+    `2ccfa89d` before the gate;
+  - fresh VPS check before the gate stayed safe: `vps_health_board status=ok`,
+    go/no-go `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`, supported closeout
+    diagnostic `rows=0`, strict paper `rows=157`, `candidates=0`, and latest
+    watcher JSON still had `money_lane_supported_closed_rows=0` and
+    `money_lane_supported_pending_rows=0`;
+  - `bash scripts/project_quality_gate.sh` passed: it compiled `1710` tracked
+    Python files, ran structure/root-module/hygiene/docs/tests/script/report
+    inventories, kept `repo_hygiene_status_board overall_status=clean` with
+    `blocker_surfaces=0`, `review_surfaces=0`, and `total_review_rows=0`, then
+    ran `bash scripts/polymeteo_deploy_smoke.sh`;
+  - deploy smoke passed with `73 passed`; live readiness remained
+    `status=not_ready`, which is expected before live prerequisites are
+    intentionally installed/enabled;
+  - post-gate checks stayed clean: working tree clean,
+    `docs_inventory governance_missing=[]`, and
+    `repo_hygiene_status_board overall_status=clean`;
+  - no code, server files, live flags, risk, orders, model filters, or
+    Telegram/live gates were changed. Operator meaning: the broad local
+    quality gate is green, but the system is still waiting for true money-lane
+    paper evidence before any promotion decision.
 
 For docs-only changes:
 
