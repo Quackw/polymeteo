@@ -4422,6 +4422,43 @@ bash scripts/money_weather_brain_smoke.sh
     brain/core/strategy proof. Do not weaken gates; the next useful work is to
     monitor or improve the pre/forward signal layer around `KSFO` and the next
     fresh windows for `KLGA`, `KMIA`, and `RJTT`.
+- Focused `KSFO` drilldown on 2026-06-21T21:00Z showed the closest rehearsal is
+  still not a strict paper signal:
+  - VPS processes were alive; `vps_health_board` had refreshed at
+    `2026-06-21T20:59:37Z`; no live, risk, Telegram, or order setting changed;
+  - `us_daytime_execution_watch` showed two `KSFO pre_peak_stall_upper_NO`
+    paper rehearsal rows, buckets `66` and `70`, but both had
+    `pre_signal_verdict=null`, `forward_monitor_status=null`, and blockers
+    including `missing_current_pre_helicopter_signal`, `missing_win_rate`,
+    `missing_best_entry`, and `not_paper_live_rehearsal:blocked_for_money`;
+  - `market_session_execution_watch` marked only bucket `66` as
+    `watchable_in_session`; the `printed_bucket_market_lag_v2` rows stayed
+    `blocked_or_learning` with `strategy_decision:blocked_by_strategy_rule`;
+  - `weather_brain_pre_flip_alert_board` kept `KSFO` at
+    `alert_status=observe_only`, `strategy_core_gate=weather_only_watch`,
+    `brain_verdict=brain_uncertain`, and blocker `no_next_threshold_runner`;
+  - `core_vs_market_board` kept buckets `64`, `66`, `68`, `69`, and `70` in
+    `core_probability_too_low`; bucket `66` had core probability `0.111847`
+    against market YES `0.175`, and bucket `70` had core probability
+    `0.031472` against market YES `0.08`;
+  - `weather_brain_decision_board` showed `source_clearance_verdict=clear_to_watch`,
+    not trade, with `temperature_core_verdict=watch`,
+    `temperature_core_brain_gate_confidence_cap=62`,
+    `temperature_core_brain_gate_reason=grade_only_watch`, and source notes
+    including `medium_source_grade_C_advisory` plus `preview_blocked`;
+  - `weather_brain_paper_trade_simulator` and
+    `weather_brain_strict_paper_signal_board` agreed on the hard paper block:
+    `diagnostic_blocker_reason_group=timing_watch_only:cancelled`,
+    `control_primary_blocker_class=timing_watch_only_wait`,
+    `control_secondary_blockers` included `not_active_pre_flip_shape`,
+    `signal_state_not_active`, `not_in_entry_window`,
+    `strategy_core_not_ready`, and `core_probability_too_low`, while
+    strict candidates stayed `0`.
+    Operator meaning: `paper_rehearsal` here is only a training/watch label.
+    It does not conflict with strict blocking. For `KSFO` to become useful
+    paper evidence, the next runner/pre-flip shape must activate, the brain
+    must leave uncertainty, and core probability must confirm the bucket before
+    any paper/TG/live gate can move.
 
 For docs-only changes:
 
