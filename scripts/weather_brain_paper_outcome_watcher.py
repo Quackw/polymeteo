@@ -108,6 +108,20 @@ def closed_outcome_counts(closed_rows: list[Mapping[str, Any]]) -> dict[str, Any
     }
 
 
+def newly_closed_snapshot(newly_closed: list[Mapping[str, Any]]) -> dict[str, Any]:
+    entry_prices = [
+        row.get("entry_price")
+        for row in newly_closed
+        if isinstance(row.get("entry_price"), (int, float))
+    ]
+    return {
+        "newly_closed_icaos": sorted({str(row.get("icao")) for row in newly_closed if row.get("icao")}),
+        "newly_closed_strategies": sorted({str(row.get("strategy")) for row in newly_closed if row.get("strategy")}),
+        "newly_closed_min_entry_price": min(entry_prices) if entry_prices else None,
+        "newly_closed_max_entry_price": max(entry_prices) if entry_prices else None,
+    }
+
+
 def run_refresh() -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for cmd in REFRESH_COMMANDS:
@@ -149,6 +163,7 @@ def build_payload(refresh_results: list[Mapping[str, Any]]) -> dict[str, Any]:
     previous_closed = set(state.get("closed_case_keys") or [])
     current_closed = {paper_case_key(row) for row in closed_rows}
     newly_closed = [compact_case(row) for row in closed_rows if paper_case_key(row) not in previous_closed]
+    newly_closed_summary = newly_closed_snapshot(newly_closed)
 
     payload = {
         "mode": "weather_brain_paper_outcome_watcher",
@@ -171,6 +186,7 @@ def build_payload(refresh_results: list[Mapping[str, Any]]) -> dict[str, Any]:
             "supported_pending_rows": len(pending_rows),
             "supported_closed_rows": len(closed_rows),
             "newly_closed_rows": len(newly_closed),
+            **newly_closed_summary,
             **watcher_counts,
             "paper_wins": paper_summary.get("paper_wins"),
             "paper_losses": paper_summary.get("paper_losses"),

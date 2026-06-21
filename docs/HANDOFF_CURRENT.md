@@ -4834,6 +4834,57 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: this is report-memory hygiene only. Stable idle source
     targets no longer flash as fresh changes, so future tracker changes should
     be more meaningful.
+- Fresh paper closeout visibility cleanup on 2026-06-21T21:53Z made new
+  watcher closeouts easier to identify without changing model, paper
+  permissions, Telegram, live, risk, or orders:
+  - before editing, the handoff was re-read and the local branch was clean and
+    synced; VPS processes were alive and `vps_health_board overall_status=ok`;
+  - fresh server evidence showed `weather_brain_paper_trade_simulator` had
+    `trial_supported_rows=3` while the watcher snapshot was older. A safe
+    one-shot `weather_brain_paper_outcome_watcher --once` refreshed the chain
+    and found three newly closed trial-supported rows, all old `LTAC` YES
+    losses at `entry_price=0.0005`, not money-lane paper evidence;
+  - the refreshed watcher reported
+    `paper_generated_at_utc=2026-06-21T21:50:04+00:00`,
+    `paper_rows=159`, `trial_supported_rows=3`,
+    `supported_closed_rows=3`, `supported_pending_rows=0`,
+    `newly_closed_rows=3`, `watcher_supported_losses=3`,
+    `watcher_supported_pnl_usd=-3.0`, while the money/go-no-go lane stayed
+    closed with `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `paper_pnl_usd=0`,
+    `strict_paper_signal_candidates=0`, and go/no-go
+    `collecting_supported_rows` / `wait_supported_rows`;
+  - `scripts/weather_brain_paper_outcome_watcher.py` now adds compact
+    `newly_closed_icaos`, `newly_closed_strategies`,
+    `newly_closed_min_entry_price`, and `newly_closed_max_entry_price` fields
+    to the summary, so future newly closed rows can be identified from the
+    headline summary rather than only by opening the full `newly_closed` list;
+  - `tests/test_weather_brain_paper_outcome_watcher.py` now covers these
+    summary fields;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_weather_brain_paper_outcome_watcher.py` (`1 passed`),
+    `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/weather_brain_paper_outcome_watcher.py`, `git diff --check`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the watcher script was copied narrowly to the VPS after backup
+    `scripts/weather_brain_paper_outcome_watcher.py.bak_20260621_newly_closed_summary`;
+    local/server SHA-256 matched
+    `5890d61f34830b680b1749817b1e9d2608a09d135f97f8198f62e50d884e11ea`;
+  - safe server verification after copy showed the watcher state had already
+    absorbed those LTAC closeouts, so the next run had `newly_closed_rows=0`,
+    `newly_closed_icaos=[]`, and `newly_closed_strategies=[]`, while the
+    broader watcher accounting still showed the three trial losses:
+    `supported_closed_rows=3`, `watcher_supported_losses=3`,
+    `watcher_supported_pnl_usd=-3.0`;
+  - final safety read stayed closed:
+    `vps_health_board overall_status=ok`, `stale_or_missing_files=[]`,
+    `artifact_dependency_warnings=[]`, `strict_paper_signal_candidates=0`,
+    go/no-go `collecting_supported_rows` / `wait_supported_rows`,
+    `active_p0_icaos=[]`, and `active_p1_icaos=[]`.
+    Operator meaning: this is visibility/accounting hygiene only. The three
+    LTAC losses are trial/watch history, not money-lane paper evidence, and
+    the system is still waiting for its first supported money-lane paper row.
 
 For docs-only changes:
 

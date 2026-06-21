@@ -76,6 +76,10 @@ def test_watcher_reports_own_supported_closeout_counts(tmp_path: Path, monkeypat
     assert summary["watcher_supported_wins"] == 0
     assert summary["watcher_supported_losses"] == 1
     assert summary["watcher_supported_pnl_usd"] == -1.0
+    assert summary["newly_closed_icaos"] == ["UUWW"]
+    assert summary["newly_closed_strategies"] == ["yes_ladder_hot"]
+    assert summary["newly_closed_min_entry_price"] == 0.43
+    assert summary["newly_closed_max_entry_price"] == 0.43
     assert summary["paper_losses"] == 0
     assert summary["money_lane_supported_closed_rows"] == 0
     assert payload["newly_closed"][0]["icao"] == "UUWW"
