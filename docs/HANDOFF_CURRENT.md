@@ -5082,6 +5082,75 @@ bash scripts/money_weather_brain_smoke.sh
     gate change to make. The next useful work is to wait for a valid entry
     window and truth/source evidence for `WMKK`/`RKSI`, while keeping
     `brain_uncertain` blocked from paper support.
+- Fresh local hygiene and server wait-state check on 2026-06-21T23:34Z kept
+  cleanup closed and sharpened the next quality frontier:
+  - the handoff was re-read first and the local branch was clean/synced;
+  - local repo hygiene stayed clean:
+    `repo_hygiene_audit issues=0`,
+    `repo_hygiene_status_board overall_status=clean`,
+    `blocker_surfaces=0`, `review_surfaces=0`, `total_blockers=0`,
+    `total_review_rows=0`, `script_bloat_review_plan review_rows=0`,
+    `huge_review_rows=0`, and
+    `docs_inventory governance_missing=[]`;
+  - the safe runtime artifact archiver dry run found `candidates=0` and
+    `candidate_bytes=0`;
+  - the manual/cold archive cleanup plan still has `43` rows and
+    `820589338` bytes. This is not automatic deletion work; it needs a
+    separate operator decision before compression, cold archive, or pruning;
+  - Python cache directories created by the local audit commands were removed
+    again, and the git worktree stayed clean before this documentation note;
+  - fresh VPS reads kept the runtime safe:
+    `vps_health_board overall_status=ok`, `warning_count=0`,
+    `critical_count=0`, `real_orders_sent=0`, and
+    `live_flags_changed=false`;
+  - paper watcher and simulator stayed aligned at
+    `paper_generated_at_utc=2026-06-21T23:26:47+00:00`:
+    `paper_rows=158`, `trial_supported_rows=0`,
+    `all_watcher_supported_rows=0`, `supported_closed_rows=0`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and `paper_pnl_usd=0`;
+  - strict/go-no-go stayed closed:
+    `strict_paper_signal_candidates=0`, strict board
+    `telegram_auto_send_allowed_by_this_board=false`, go/no-go
+    `collecting_supported_rows` / `wait_supported_rows`,
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `active_p0_icaos=[]`, and `active_p1_icaos=[]`;
+  - simulator attribution was
+    `paper_blocked_by_signal_state=93`,
+    `paper_blocked_by_weather_brain=34`,
+    `paper_watch_only_brain_uncertain=18`, and
+    `paper_blocked_after_fact_market_moved=13`;
+  - the refreshed near-support board showed
+    `supported_rows_all=0`, `blocked_rows=158`, `near_rows=61`,
+    `medium_rows=18`, and `far_rows=79`; nearest blockers were still led by
+    `timing_or_signal_state=38` and `timing_preheat_wait=23`;
+  - strict window observer moved from pure wait to
+    `entry_window_open_but_blocked`, with `entry_window_rows=5`,
+    `active_entry_rows=3`, and `timing_masked_rows=60`, while strict
+    candidates remained `0`;
+  - source execution stayed clean:
+    `source_quality_execution_board rows=0`, `still_blocked=0`,
+    `ready_to_clear=0`, and `runtime_repair_execution_rows=0`;
+  - refreshed P2 money worklist still had `repair_ready_rows=0`.
+    The top row shifted to `RKSI`: `brain_verdict=brain_uncertain`,
+    `city_timing_status=sniper_window_watch`,
+    `source_quality_grade=B`,
+    `source_conflict_flags=['consensus_sparse_support', 'taf_conflict']`,
+    `surface_width=5`, `surface_runner_gap=0.065253`,
+    `core_market_verdict=core_market_edge_strong_watch`,
+    `core_market_core_probability=0.27552`, and
+    `next_action=local_window_open_need_core_confirmation; then validate_source_advisory_against_next_truth; then tighten_primary_vs_runner_weather_separation`;
+  - `weather_brain_parallel_hardening_board` stayed in
+    `operational_phase=wait_strict_effective_flow_window`, with immediate
+    actions: wait on `EDDM` strict effective-flow frontier, review `WMKK`
+    current probability context, repair top P2 money gap `RKSI`, and keep
+    Telegram strict.
+    Operator meaning: this is the important distinction for the next pass:
+    a local entry window can be open and still correctly blocked. Current
+    blockers are quality/evidence blockers (`brain_uncertain`, weak primary
+    vs runner separation, source validation), not permission to weaken paper,
+    Telegram, live, or risk gates.
 
 For docs-only changes:
 
