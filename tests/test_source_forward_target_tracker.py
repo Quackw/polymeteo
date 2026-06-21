@@ -76,6 +76,30 @@ def test_tracker_marks_missing_source_targets_as_idle_not_broken(tmp_path: Path)
     assert signal_row["work_action"] == "missing_from_workbench"
 
 
+def test_tracker_persists_placeholder_state_to_avoid_repeated_changes(tmp_path: Path) -> None:
+    workbench = tmp_path / "workbench.json"
+    state = tmp_path / "state.json"
+    write_json(workbench, {"rows": []})
+
+    first = sftt.build_payload(
+        workbench_json=workbench,
+        state_json=state,
+        generated_at_utc="2026-06-02T00:00:00+00:00",
+    )
+    write_json(state, first["state"])
+    second = sftt.build_payload(
+        workbench_json=workbench,
+        state_json=state,
+        generated_at_utc="2026-06-02T00:05:00+00:00",
+    )
+
+    source_row = next(row for row in second["rows"] if row["layer"] == "source" and row["icao"] == "KBKF")
+    signal_row = next(row for row in second["rows"] if row["layer"] == "signal" and row["icao"] == "RKSI")
+    assert source_row["changes"] == []
+    assert signal_row["changes"] == []
+    assert second["summary"]["changed_rows"] == 0
+
+
 def test_tracker_records_price_and_score_changes(tmp_path: Path) -> None:
     workbench = tmp_path / "workbench.json"
     state = tmp_path / "state.json"

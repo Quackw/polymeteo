@@ -4789,6 +4789,51 @@ bash scripts/money_weather_brain_smoke.sh
     repair noise and makes the real current blocker clearer: `RKSI` still
     needs source-advisory truth validation, while `NZWN` now needs better
     primary-vs-runner weather separation before promotion.
+- Fresh source-target tracker state cleanup on 2026-06-21T21:45Z removed the
+  next layer of report noise from the same tracker without changing model,
+  paper, Telegram, live, risk, or orders:
+  - before editing, the handoff was re-read and the local branch was clean and
+    synced; fresh VPS reads kept `vps_health_board overall_status=ok`,
+    `stale_or_missing_files=[]`, and the paper chain closed;
+  - two back-to-back server runs of `source_forward_target_tracker` showed the
+    new `source_target_clear_or_idle` rows were still counted as changed on
+    every run (`changed_rows=4`). This was report-state noise: placeholder
+    rows were not being written into tracker state, so they looked new every
+    time;
+  - `scripts/source_forward_target_tracker.py` now persists placeholder target
+    state and compares placeholder action/blockers against previous state just
+    like normal rows;
+  - `tests/test_source_forward_target_tracker.py` now covers two consecutive
+    placeholder-only runs and expects `changed_rows=0` on the second run;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_source_forward_target_tracker.py` (`8 passed`),
+    `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/source_forward_target_tracker.py`, `git diff --check`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the tracker script was copied narrowly to the VPS after backup
+    `scripts/source_forward_target_tracker.py.bak_20260621_placeholder_state`;
+    local/server SHA-256 matched
+    `d6742737ad09841e762362b62c149b93acc974047dd5154779407251606e9df6`;
+  - safe server verification with two consecutive tracker runs showed the
+    first run migrated old state and the second run settled to
+    `changed_rows=0`, with
+    `by_layer={'signal': 3, 'source': 4, 'source_validation': 1}`,
+    `source_validation_targets=['RKSI']`, and all source idle rows still
+    `money_allowed_by_this_report=false`;
+  - final safety read stayed closed:
+    `vps_health_board overall_status=ok`, `stale_or_missing_files=[]`,
+    `artifact_dependency_warnings=[]`; paper remained
+    `paper_rows=167`, `trial_supported_rows=0`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `newly_closed_rows=0`,
+    `paper_pnl_usd=0`, `strict_paper_signal_candidates=0`, and
+    go/no-go remained `collecting_supported_rows` /
+    `wait_supported_rows`.
+    Operator meaning: this is report-memory hygiene only. Stable idle source
+    targets no longer flash as fresh changes, so future tracker changes should
+    be more meaningful.
 
 For docs-only changes:
 

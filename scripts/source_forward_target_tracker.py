@@ -223,6 +223,25 @@ def build_payload(
     for layer, icao in sorted(missing_source | missing_signal):
         key = f"{layer}|{icao}"
         missing_source_target = layer == "source"
+        action = "source_target_clear_or_idle" if missing_source_target else "missing_from_workbench"
+        blockers = [
+            "source_target_not_currently_in_workbench"
+            if missing_source_target
+            else "missing_from_source_forward_quality_workbench"
+        ]
+        prev = previous_rows.get(key) if isinstance(previous_rows.get(key), Mapping) else {}
+        prev_action = str(prev.get("work_action") or "")
+        prev_blockers = set(as_list(prev.get("blockers")))
+        blocker_set = set(blockers)
+        changes = []
+        if prev_action != action:
+            changes.append(action)
+        removed = sorted(prev_blockers - blocker_set)
+        added = sorted(blocker_set - prev_blockers)
+        if removed:
+            changes.append("removed_blockers:" + ",".join(removed[:3]))
+        if added:
+            changes.append("added_blockers:" + ",".join(added[:3]))
         out_rows.append(
             {
                 "target_key": key,
@@ -230,21 +249,17 @@ def build_payload(
                 "icao": icao,
                 "city": None,
                 "urgency": "medium",
-                "work_action": "source_target_clear_or_idle" if missing_source_target else "missing_from_workbench",
+                "work_action": action,
                 "quality_score": 0,
                 "score_delta": 0,
                 "price": None,
-                "previous_price": None,
+                "previous_price": safe_float(prev.get("price")) if isinstance(prev, Mapping) else None,
                 "score": None,
                 "strategy": "printed_bucket_market_lag_v2" if layer == "signal" else None,
                 "side": "YES" if layer == "signal" else None,
                 "bucket": None,
-                "blockers": [
-                    "source_target_not_currently_in_workbench"
-                    if missing_source_target
-                    else "missing_from_source_forward_quality_workbench"
-                ],
-                "changes": ["source_target_clear_or_idle" if missing_source_target else "missing_from_workbench"],
+                "blockers": blockers,
+                "changes": changes,
                 "next_milestone": (
                     "no current source repair row; keep watching the workbench"
                     if missing_source_target
@@ -253,6 +268,13 @@ def build_payload(
                 "money_allowed_by_this_report": False,
             }
         )
+        next_state[key] = {
+            "quality_score": 0,
+            "price": None,
+            "blockers": blockers,
+            "work_action": action,
+            "last_seen_at_utc": generated,
+        }
 
     out_rows.sort(key=lambda item: (-int(item.get("quality_score") or 0), str(item.get("layer")), str(item.get("icao"))))
     by_layer = Counter(str(row.get("layer")) for row in out_rows)
