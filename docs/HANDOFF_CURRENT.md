@@ -2737,6 +2737,35 @@ bash scripts/money_weather_brain_smoke.sh
     covered, but it is not a reason to change repair priority, tune filters,
     weaken gates, or promote paper/live behavior. Treat it as a helper that
     needs a dedicated behavior-preserving refactor before any split.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T12:53Z reviewed the fifth
+  large-script cleanup surface without changing model or gate behavior:
+  - local branch was clean at `edec78df` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; latest watcher JSON was still the automatic
+    `2026-06-21T12:25:31+00:00` entry with `paper_rows=157`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process; server go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; strict paper stayed closed with `rows=157`,
+    `candidates=0`;
+  - the ignored local split-review artifact for
+    `scripts/source_runtime_repair_worklist_support.py` was created only as a
+    workbench aid. It shows `loc=1087`, `groups=6`, `symbols=44`, and
+    `long_symbol_rows=3`;
+  - the largest cleanup risks are `build_payload` (`loc=167`), `build_row`
+    (`loc=104`), and `repair_lane` (`loc=99`). These classify source runtime
+    repairs, clearance, lanes, money policy, and downstream source-tail
+    interpretation, so do not split them inside cleanup without
+    characterization/snapshot coverage for row fields and lane ordering;
+  - targeted source-runtime tests passed locally: `60 passed` across runtime
+    worklist, weather-brain worklist, clearance, and tail drilldown tests;
+  - operator meaning: the source-runtime repair helper is now mapped and
+    covered, but it is not a reason to change source trust, tune filters,
+    weaken gates, or promote paper/live behavior. Treat it as a helper that
+    needs a dedicated behavior-preserving refactor before any split.
 
 For docs-only changes:
 
