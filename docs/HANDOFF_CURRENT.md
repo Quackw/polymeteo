@@ -3401,6 +3401,47 @@ bash scripts/money_weather_brain_smoke.sh
     membership, or paper permissions were changed. Operator meaning: the first
     supported closeout is useful research signal, but the project still has
     zero true money-lane paper closes and must not be promoted from this row.
+- Fresh post-scope full quality gate and remote sync verification on
+  2026-06-21T15:38Z confirmed the reporting clarification did not weaken the
+  project safety surface:
+  - local branch `codex/paper-brain-quality-frontier` was clean and synced
+    with `origin/codex/paper-brain-quality-frontier` at `c7c56127`;
+  - fresh VPS check before the gate stayed safe: `vps_health_board status=ok`,
+    go/no-go `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`, with
+    `research_closed=1`; supported closeout scope showed
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pnl_usd=0`,
+    `research_supported_closed_rows=1`,
+    `research_supported_pnl_usd=249.0`, and strict paper stayed
+    `candidates=0`;
+  - watcher JSON advanced to `2026-06-21T15:33:40+00:00` and also reported
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=1`, and
+    `strict_paper_signal_candidates=0`;
+  - `bash scripts/project_quality_gate.sh` passed after the closeout-scope
+    reporting change: it compiled `1710` Python files, kept
+    `repo_hygiene_status_board overall_status=clean`,
+    `blocker_surfaces=0`, `review_surfaces=0`, `total_review_rows=0`, and
+    then ran deploy smoke with `73 passed`;
+  - inventory outputs stayed clean:
+    `docs_inventory governance_missing=[]`,
+    `tests_inventory governance_missing=[]`,
+    `script_catalog_inventory uncataloged=0`, and
+    `reports_analysis_archive_plan move_ready_rows=0`;
+  - PR `https://github.com/Quackw/Wearher/pull/10` stayed open as a draft from
+    `codex/paper-brain-quality-frontier` into `main`, with head
+    `c7c561279d36ea5f4cebfeabd17f7abfd98e4dcc` and no status-check rollup
+    entries reported by GitHub;
+  - local and server SHA-256 hashes matched for
+    `scripts/weather_brain_supported_closeout_diagnostic_board.py`
+    (`312db1eb3d11709a86dd99fab808dc954be57f9b61ea02bf3417b729d13e9504`);
+  - no server code beyond the already synced read-only reporting board, live
+    flags, risk, orders, model filters, Telegram/live gates, strategy
+    membership, or paper permissions were changed. Operator meaning: the
+    broader project gate is green after the research-vs-money clarification,
+    and the system still has zero true money-lane paper closes.
 
 For docs-only changes:
 
