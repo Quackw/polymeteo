@@ -4019,6 +4019,33 @@ bash scripts/money_weather_brain_smoke.sh
     no live flag, risk, order, or Telegram changes.
     Operator meaning: there is a fresh watcher closeout accounting event, but
     still no real money-lane paper trade to score or promote.
+- Fresh continuation check on 2026-06-21T20:02Z confirmed the post-closeout
+  wait state:
+  - local branch was clean and synced at commit `21e7d729` before this
+    documentation update;
+  - `polymeteo-executor.service` and `polymeteo-executor-autobot.service`
+    were both active; the long-running paper watcher and patched safe runner
+    were running; no temporary Herbie/watch monitor process remained;
+  - watcher report refreshed at `2026-06-21T20:02:42+00:00` with
+    `paper_rows=161`, `trial_supported_rows=2`,
+    `supported_closed_rows=2`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`,
+    `research_supported_pending_rows=0`, `newly_closed_rows=0`,
+    `paper_pnl_usd=0`, and `go_no_go_verdict=wait_supported_rows`;
+  - simulator and strict paper refreshed around `20:02Z` with `current_rows=161`,
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `strict_paper_signal_candidates=0`, `real_orders_sent=0`,
+    `live_flags_changed=false`, and `risk_limits_changed=false`;
+  - current pending rows outside the fully blocked bucket were
+    `paper_blocked_after_fact_market_moved` late/post-close cases, not fresh
+    money-lane entries;
+  - strict Telegram remained closed (`selected=0`, `sent=0`, `failed=0`),
+    source quality queue stayed clear (`rows=0`), and VPS health warning was
+    still only one `ssh_noise` journal line with `critical_count=0`.
+    Operator meaning: there is still nothing to trade or promote; the system
+    is waiting for a fresh supported in-window paper row.
 
 For docs-only changes:
 
