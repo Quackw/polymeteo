@@ -3848,6 +3848,49 @@ bash scripts/money_weather_brain_smoke.sh
     changed. Operator meaning: keep waiting for the scheduled Herbie pass;
     do not loosen filters or force promotion before the refreshed surface and
     later truth evidence arrive.
+- Fresh VPS/runtime follow-up on 2026-06-21T17:35Z made one safe source
+  cleanup step through existing read-only reports only:
+  - local branch was clean at commit `234a9edb` before this check;
+  - `polymeteo-executor.service` and `polymeteo-executor-autobot.service`
+    were both active;
+  - VPS health stayed `overall_status=ok`, `warning_count=0`,
+    `critical_count=0`, `real_orders_sent=0`, `live_flags_changed=false`,
+    and `risk_limits_changed=false`;
+  - the paper watcher snapshot remained
+    `paper_generated_at_utc=2026-06-21T17:26:01+00:00` with
+    `paper_rows=159`, `trial_supported_rows=2`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`, `newly_closed_rows=0`,
+    `paper_pnl_usd=0`, and `go_no_go_verdict=wait_supported_rows`;
+  - a fresh paper simulator pass at `2026-06-21T17:31:30+00:00` had
+    `current_rows=161`, `trial_supported_rows=2`, `trial_closed_rows=2`,
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `supported_closed_rows=0`, `supported_pnl_usd=0`,
+    `real_orders_sent=0`, `live_flags_changed=false`, and
+    `risk_limits_changed=false`;
+  - strict paper refreshed at `2026-06-21T17:32:22+00:00` with `rows=161`,
+    `entry_window_rows=2`, `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`,
+    `real_orders_sent=0`, `live_flags_changed=false`, and
+    `risk_limits_changed=false`;
+  - strict Telegram watcher refreshed at `2026-06-21T17:32:23+00:00` and
+    stayed closed: `selected=0`, `sent=0`, `failed=0`;
+  - `KSEA` still had `fallback_forecast_bucket_normal` and
+    `herbie_surface_status=not_requested_in_active_subset`, while `KLAX`
+    still had a current Herbie surface but remained blocked by late/weather
+    context. The last actual Herbie payload was still from
+    `2026-06-21T16:45:10Z`, so the KSEA state is still expected before the
+    next scheduled Herbie window around `2026-06-21T18:45Z`;
+  - the existing read-only `source_quality_execution_board` was refreshed
+    after the `KBKF` clean-sample window. It returned `rows=0`,
+    `still_blocked=0`, and `ready=0`, so the temporary `KBKF` source sampling
+    row cleared without code changes;
+  - no code, services, live flags, risk limits, model filters, Telegram/live
+    gates, strategy membership, paper permissions, or orders were changed.
+    Operator meaning: the active source/runtime queue is clean again, while
+    the paper chain is still honestly waiting for true money-lane supported
+    rows and the next scheduled Herbie pass.
 
 For docs-only changes:
 
