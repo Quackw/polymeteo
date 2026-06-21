@@ -2280,6 +2280,34 @@ bash scripts/money_weather_brain_smoke.sh
     `total_review_rows=13`;
   - operator meaning: no broad cleanup should be reopened right now. The
     remaining surfaces are review/planning surfaces, not current blockers.
+- Fresh VPS/paper-chain follow-up on 2026-06-21T00:29Z confirmed the watcher
+  is alive and the chain is still closed for money-lane decisions:
+  - VPS health was `ok`; root/app disk, memory, swap, load, services, watched
+    files, journal, artifact dependencies, and Herbie runtime were all `ok`;
+  - strict paper board stayed closed with
+    `strict_paper_signal_board rows=159 candidates=0`;
+  - go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, and `pnl=0`;
+  - background `paper_outcome_watcher` was still running under the existing
+    screen session and wrote a fresh entry at `2026-06-21T00:28:54+00:00`;
+  - watcher summary: `paper_rows=159`, `trial_supported_rows=3`,
+    `supported_pending_rows=0`, `supported_closed_rows=3`,
+    `newly_closed_rows=3`, `paper_wins=0`, `paper_losses=0`,
+    `paper_pnl_usd=0`, and `strict_paper_signal_candidates=0`;
+  - simulator detail shows these are LTAC 2026-06-08 YES losses at tiny entry
+    price, not a fresh money-lane permission: one
+    `paper_sim_weather_supported` `fast_warm_breakout` loss and two
+    `paper_trial_weather_supported` losses for
+    `printed_bucket_market_lag` / `yes_ladder_hot`, all under
+    `brain_weather_watch`;
+  - current go/no-go remains correct because the accepted money-lane supported
+    closeout count is still `0`; do not treat these historical/trial losses as
+    TG/live permission or as a reason to weaken gates;
+  - local tree was clean before the docs note; `docs_inventory --no-write`
+    stayed clean with `docs=141`, `stale_doc_review_rows=0`, and
+    `governance_missing=[]`;
+  - no model logic, market inputs, strategy inputs, paper permissions,
+    Telegram sends, live flags, risk, or orders were changed.
 
 For docs-only changes:
 
