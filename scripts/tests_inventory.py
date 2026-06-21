@@ -37,6 +37,14 @@ REQUIRED_GOVERNANCE_TESTS = {
 }
 LARGE_TEST_LINES = 800
 HUGE_TEST_LINES = 1500
+REVIEWED_LARGE_TEST_FILES = {
+    "tests/test_quality_execution_smoke_boards.py",
+    "tests/test_source_runtime_repair_worklist_weather_brain.py",
+    "tests/test_source_runtime_tail_drilldown.py",
+    "tests/test_vps_health_board.py",
+    "tests/test_weather_brain_quality_repair_action_board_source_focus.py",
+    "tests/test_weather_brain_soft_support_control_board_upstream_focus.py",
+}
 
 
 @dataclass(frozen=True)
@@ -106,6 +114,11 @@ def parse_test_counts(path: Path) -> tuple[int, int]:
 def recommended_action_for(*, path: str, category: str, loc: int) -> tuple[str, str]:
     if category == "governance":
         return ("keep_governance_test", "required hygiene/governance test")
+    if loc >= LARGE_TEST_LINES and path in REVIEWED_LARGE_TEST_FILES:
+        return (
+            "keep_reviewed_large_test_file",
+            "large test file already reviewed; keep until a dedicated behavior-preserving split",
+        )
     if loc >= HUGE_TEST_LINES:
         return ("review_huge_test_file", "huge test file; consider split only after coverage review")
     if loc >= LARGE_TEST_LINES:
@@ -166,6 +179,7 @@ def build_inventory(
             "governance_missing": missing_governance,
             "large_test_review_rows": int(by_action.get("review_large_test_file") or 0),
             "huge_test_review_rows": int(by_action.get("review_huge_test_file") or 0),
+            "reviewed_large_test_rows": int(by_action.get("keep_reviewed_large_test_file") or 0),
             "by_category": dict(sorted(by_category.items())),
             "by_recommended_action": dict(sorted(by_action.items())),
             "largest_tests": [
@@ -233,6 +247,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Governance missing: `{summary_map.get('governance_missing')}`",
         f"- Large test review rows: `{summary_map.get('large_test_review_rows')}`",
         f"- Huge test review rows: `{summary_map.get('huge_test_review_rows')}`",
+        f"- Reviewed large test rows: `{summary_map.get('reviewed_large_test_rows')}`",
         f"- By category: `{summary_map.get('by_category')}`",
         f"- By recommended action: `{summary_map.get('by_recommended_action')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
@@ -276,6 +291,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"total_test_functions={summary['total_test_functions']} "
         f"large_test_review_rows={summary['large_test_review_rows']} "
         f"huge_test_review_rows={summary['huge_test_review_rows']} "
+        f"reviewed_large_test_rows={summary['reviewed_large_test_rows']} "
         f"governance_missing={summary['governance_missing']}"
     )
     return exit_code_for(payload, fail_on_governance_gap=args.fail_on_governance_gap)

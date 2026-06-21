@@ -56,6 +56,26 @@ def test_build_inventory_summarizes_tests_and_governance(tmp_path: Path) -> None
     assert summary["by_category"]["weather_brain"] == 1
 
 
+def test_reviewed_large_tests_do_not_count_as_active_review(tmp_path: Path) -> None:
+    reviewed_path = "tests/test_vps_health_board.py"
+    unreviewed_path = "tests/test_weather_brain_new_large_surface.py"
+    big_test = "\n".join(["def test_many():", "    pass"] * (inventory.LARGE_TEST_LINES // 2 + 1))
+    write(tmp_path / reviewed_path, big_test)
+    write(tmp_path / unreviewed_path, big_test)
+
+    payload = inventory.build_inventory(
+        tmp_path,
+        tracked_files=[reviewed_path, unreviewed_path],
+    )
+    summary = payload["summary"]
+    by_path = {row["path"]: row for row in payload["rows"]}
+
+    assert summary["large_test_review_rows"] == 1
+    assert summary["reviewed_large_test_rows"] == 1
+    assert by_path[reviewed_path]["recommended_action"] == "keep_reviewed_large_test_file"
+    assert by_path[unreviewed_path]["recommended_action"] == "review_large_test_file"
+
+
 def test_exit_code_can_fail_on_governance_gap() -> None:
     clean_payload = {"summary": {"governance_missing": []}}
     dirty_payload = {"summary": {"governance_missing": ["tests/test_project_quality_gate.py"]}}

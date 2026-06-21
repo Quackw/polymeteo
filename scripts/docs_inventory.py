@@ -36,6 +36,9 @@ REQUIRED_GOVERNANCE_DOCS = {
 }
 LARGE_DOC_LINES = 500
 STALE_DOC_DAYS = 180.0
+REVIEWED_LARGE_DOCS = {
+    "docs/HANDOFF_CURRENT.md",
+}
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,11 @@ def recommended_action_for(*, path: str, category: str, loc: int, age_days: floa
         return ("keep_governance", "required governance doc")
     if category == "archive":
         return ("keep_archive", "archived documentation; do not move without history review")
+    if loc >= LARGE_DOC_LINES and path in REVIEWED_LARGE_DOCS:
+        return (
+            "keep_reviewed_large_doc",
+            "current handoff source of truth; keep until a deliberate handoff compaction",
+        )
     if loc >= LARGE_DOC_LINES:
         return ("review_large_doc", "large documentation file; consider splitting only after owner review")
     if age_days >= STALE_DOC_DAYS and category not in {"governance", "archive"}:
@@ -146,6 +154,7 @@ def build_inventory(
             "governance_missing": missing_governance,
             "large_doc_review_rows": int(by_action.get("review_large_doc") or 0),
             "stale_doc_review_rows": int(by_action.get("review_stale_doc") or 0),
+            "reviewed_large_doc_rows": int(by_action.get("keep_reviewed_large_doc") or 0),
             "archive_doc_rows": int(by_category.get("archive") or 0),
             "by_category": dict(sorted(by_category.items())),
             "by_recommended_action": dict(sorted(by_action.items())),
@@ -205,6 +214,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Governance missing: `{summary_map.get('governance_missing')}`",
         f"- Large doc review rows: `{summary_map.get('large_doc_review_rows')}`",
         f"- Stale doc review rows: `{summary_map.get('stale_doc_review_rows')}`",
+        f"- Reviewed large doc rows: `{summary_map.get('reviewed_large_doc_rows')}`",
         f"- Archive doc rows: `{summary_map.get('archive_doc_rows')}`",
         f"- By category: `{summary_map.get('by_category')}`",
         f"- By recommended action: `{summary_map.get('by_recommended_action')}`",
@@ -248,6 +258,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"total_doc_loc={summary['total_doc_loc']} "
         f"large_doc_review_rows={summary['large_doc_review_rows']} "
         f"stale_doc_review_rows={summary['stale_doc_review_rows']} "
+        f"reviewed_large_doc_rows={summary['reviewed_large_doc_rows']} "
         f"archive_doc_rows={summary['archive_doc_rows']} "
         f"governance_missing={summary['governance_missing']}"
     )

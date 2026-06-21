@@ -71,6 +71,26 @@ def test_plan_row_filters_small_scripts() -> None:
     assert "focused tests" in row.required_evidence
 
 
+def test_plan_row_filters_reviewed_large_scripts() -> None:
+    reviewed = {
+        "path": "scripts/weather_brain_go_no_go_control_board.py",
+        "status": "active_runner_stage",
+        "coverage": "runner_managed",
+        "owner": "ops",
+        "safe_to_run": "yes, via runner",
+        "cron_systemd": "yes",
+        "loc": inventory.LARGE_SCRIPT_LINES,
+        "size_bytes": 10,
+    }
+    unreviewed = {
+        **reviewed,
+        "path": "scripts/weather_brain_new_large_surface.py",
+    }
+
+    assert plan.plan_row(reviewed) is None
+    assert plan.plan_row(unreviewed) is not None
+
+
 def test_build_review_plan_orders_priority_then_size(tmp_path: Path) -> None:
     write(tmp_path / "docs" / "script-catalog.md", "")
     write(tmp_path / "scripts" / "thermal_core_live_micro_runner.sh", "run_py scripts/runner_stage.py\n")
@@ -97,6 +117,31 @@ def test_build_review_plan_orders_priority_then_size(tmp_path: Path) -> None:
     assert payload["rows"][0]["review_type"] == "active_runner_script_split_review"
     assert payload["rows"][1]["path"] == "scripts/build_big_report.py"
     assert payload["summary"]["next_action"].startswith("review priority 1 script")
+
+
+def test_build_review_plan_tracks_reviewed_large_scripts_without_queueing(tmp_path: Path) -> None:
+    write(tmp_path / "docs" / "script-catalog.md", "")
+    write(
+        tmp_path / "scripts" / "weather_brain_go_no_go_control_board.py",
+        "\n".join("x = 1" for _ in range(inventory.LARGE_SCRIPT_LINES)),
+    )
+    write(
+        tmp_path / "scripts" / "weather_brain_new_large_surface.py",
+        "\n".join("x = 1" for _ in range(inventory.LARGE_SCRIPT_LINES)),
+    )
+
+    payload = plan.build_review_plan(
+        tmp_path,
+        tracked_files=[
+            "docs/script-catalog.md",
+            "scripts/weather_brain_go_no_go_control_board.py",
+            "scripts/weather_brain_new_large_surface.py",
+        ],
+    )
+
+    assert payload["summary"]["review_rows"] == 1
+    assert payload["summary"]["reviewed_large_rows"] == 1
+    assert payload["rows"][0]["path"] == "scripts/weather_brain_new_large_surface.py"
 
 
 def test_exit_code_can_fail_on_review_rows() -> None:

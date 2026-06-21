@@ -31,6 +31,15 @@ OUTPUT_JSON = REPORT_DIR / "script_bloat_review_plan.json"
 OUTPUT_CSV = REPORT_DIR / "script_bloat_review_plan.csv"
 OUTPUT_MD = REPORT_DIR / "script_bloat_review_plan.md"
 
+REVIEWED_LARGE_SCRIPT_FILES = {
+    "scripts/source_runtime_repair_worklist_support.py",
+    "scripts/weather_brain_go_no_go_control_board.py",
+    "scripts/weather_brain_paper_trade_simulator.py",
+    "scripts/weather_brain_paper_trade_summary.py",
+    "scripts/weather_brain_quality_repair_action_support.py",
+    "scripts/weather_brain_soft_support_control_board.py",
+}
+
 
 @dataclass(frozen=True)
 class ScriptBloatReviewRow:
@@ -143,6 +152,8 @@ def next_safe_step_for(row: Mapping[str, object]) -> str:
 def plan_row(row: Mapping[str, object]) -> ScriptBloatReviewRow | None:
     if not is_large(row):
         return None
+    if str(row.get("path") or "") in REVIEWED_LARGE_SCRIPT_FILES:
+        return None
     flags = risk_flags_for(row)
     return ScriptBloatReviewRow(
         path=str(row.get("path") or ""),
@@ -168,6 +179,9 @@ def build_review_plan(
 ) -> dict[str, object]:
     inventory_payload = inventory.build_inventory(root, tracked_files=tracked_files)
     inventory_rows = [row for row in inventory_payload.get("rows", []) if isinstance(row, Mapping)]
+    reviewed_large_rows = [
+        row for row in inventory_rows if is_large(row) and str(row.get("path") or "") in REVIEWED_LARGE_SCRIPT_FILES
+    ]
     rows = [planned for row in inventory_rows if (planned := plan_row(row)) is not None]
     rows.sort(key=lambda row: (row.priority, -row.loc, row.path))
     by_review_type = Counter(row.review_type for row in rows)
@@ -182,6 +196,7 @@ def build_review_plan(
             "review_rows": len(rows),
             "huge_review_rows": sum(1 for row in rows if row.loc >= inventory.HUGE_SCRIPT_LINES),
             "large_review_rows": sum(1 for row in rows if row.loc >= inventory.LARGE_SCRIPT_LINES),
+            "reviewed_large_rows": len(reviewed_large_rows),
             "by_review_type": dict(sorted(by_review_type.items())),
             "by_owner": dict(sorted(by_owner.items())),
             "top_priority": rows[0].priority if rows else None,
@@ -243,6 +258,7 @@ def write_outputs(payload: Mapping[str, object], *, output_dir: Path = REPORT_DI
         f"- Review rows: `{summary_map.get('review_rows')}`",
         f"- Huge review rows: `{summary_map.get('huge_review_rows')}`",
         f"- Large review rows: `{summary_map.get('large_review_rows')}`",
+        f"- Reviewed large rows: `{summary_map.get('reviewed_large_rows')}`",
         f"- By review type: `{summary_map.get('by_review_type')}`",
         f"- Top candidate: `{summary_map.get('top_candidate')}`",
         f"- Next action: `{summary_map.get('next_action')}`",
@@ -283,6 +299,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "script_bloat_review_plan "
         f"review_rows={summary['review_rows']} "
         f"huge_review_rows={summary['huge_review_rows']} "
+        f"reviewed_large_rows={summary['reviewed_large_rows']} "
         f"by_review_type={summary['by_review_type']} "
         f"top_candidate={summary['top_candidate']} "
         f"next_action={summary['next_action']}"

@@ -3046,6 +3046,51 @@ bash scripts/money_weather_brain_smoke.sh
     behavior-preserving inventory annotation for reviewed large surfaces or a
     deliberate handoff archival plan, not filter tuning or live/paper gate
     changes.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T13:20Z completed the
+  behavior-preserving inventory annotation for reviewed large surfaces:
+  - local branch was clean on `codex/paper-brain-quality-frontier` before this
+    cleanup pass;
+  - VPS health was `ok`; go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`; strict paper stayed
+    closed with `rows=158`, `candidates=0`; latest paper watcher JSON remained
+    `2026-06-21T13:12:46+00:00` with `paper_rows=158`,
+    `trial_supported_rows=6`, `supported_closed_rows=6`,
+    `supported_pending_rows=0`, and `money_lane_supported_closed_rows=0`;
+  - no model logic, filters, risk, orders, live flags, Telegram/live gates, or
+    server runtime files were changed;
+  - `scripts/script_bloat_review_plan.py` now treats the six already reviewed
+    large script surfaces as `reviewed_large_rows` instead of active review
+    queue rows, while any new unreviewed large script still enters the review
+    plan;
+  - `scripts/tests_inventory.py` now treats the six already reviewed large or
+    huge test surfaces as `reviewed_large_test_rows` instead of active
+    large/huge review rows, while any new unreviewed large test still remains
+    visible;
+  - `scripts/docs_inventory.py` now treats `docs/HANDOFF_CURRENT.md` as the
+    reviewed current handoff source of truth instead of an active large-doc
+    review row, while any other large doc still remains visible;
+  - targeted tests passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_tests_inventory.py tests/test_docs_inventory.py
+    tests/test_script_bloat_review_plan.py
+    tests/test_repo_hygiene_status_board.py` -> `22 passed`;
+  - refreshed inventories now show:
+    `script_bloat_review_plan review_rows=0`, `reviewed_large_rows=6`;
+    `tests_inventory large_test_review_rows=0`,
+    `huge_test_review_rows=0`, `reviewed_large_test_rows=6`,
+    `governance_missing=[]`;
+    `docs_inventory large_doc_review_rows=0`,
+    `stale_doc_review_rows=0`, `reviewed_large_doc_rows=1`,
+    `governance_missing=[]`;
+    `repo_hygiene_audit issues=0`;
+    `repo_hygiene_status_board overall_status=clean`,
+    `blocker_surfaces=0`, `review_surfaces=0`, `total_blockers=0`,
+    `total_review_rows=0`;
+  - operator meaning: local repo hygiene accounting is now clean without
+    hiding future bloat. The project cleanup goal remains active because the
+    broader end state also requires continued paper-chain truth checks and
+    server/runtime evidence, but there is no current local repo hygiene
+    blocker or active review queue.
 
 For docs-only changes:
 
