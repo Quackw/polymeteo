@@ -2640,6 +2640,41 @@ bash scripts/money_weather_brain_smoke.sh
     a permission change. Do not deploy, tune filters, weaken gates, or promote
     based on local ignored report output alone. If the divergence matters,
     compare source analysis artifacts explicitly before code changes.
+- Fresh local/VPS cleanup follow-up on 2026-06-21T12:35Z reviewed the second
+  large-script cleanup surface without changing model or gate behavior:
+  - local branch was clean at `3cdef754` on
+    `codex/paper-brain-quality-frontier` before this docs note;
+  - VPS health was `ok`; the background paper watcher was still alive in one
+    `paper_outcome_watcher` screen process and wrote a newer automatic entry
+    at `2026-06-21T12:25:31+00:00`;
+  - current VPS paper chain stayed closed for money-lane use:
+    watcher JSON now shows `paper_rows=157`, `all_watcher_supported_rows=6`,
+    `supported_closed_rows=6`, `supported_pending_rows=0`,
+    `trial_supported_rows=6`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - server go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`; supported closeout
+    diagnostic stayed empty for the real scoring lane, and strict paper stayed
+    closed with `rows=157`, `candidates=0`;
+  - the ignored local split-review artifact for
+    `scripts/weather_brain_paper_trade_simulator.py` was refreshed only as a
+    workbench aid. It now reflects the current script shape:
+    `loc=851`, `groups=5`, `symbols=54`, and `long_symbol_rows=2`
+    (`simulate_row`, `build_payload`);
+  - the main cleanup risk is `simulate_row` (`loc=217`). It controls paper
+    permission and outcome shaping, so do not split it inside cleanup without
+    explicit characterization/snapshot coverage and without preserving the
+    active script path;
+  - targeted paper simulator tests passed locally: `124 passed` across
+    outcomes, lanes, focus diagnostics, soft-lane diagnostics, bucket-context
+    diagnostics, summary diagnostics, current/runtime focus, lineage, dedup,
+    repair focus, timing diagnostics, historical cleanup, and post-window
+    explicit focus;
+  - operator meaning: the paper simulator review is now current and covered,
+    but it is not a reason to tune filters, weaken gates, or promote paper/live
+    behavior. Treat it as an active board that can be split only with a
+    dedicated behavior-preserving refactor.
 
 For docs-only changes:
 
