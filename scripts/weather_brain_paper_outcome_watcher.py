@@ -150,16 +150,24 @@ def build_payload(refresh_results: list[Mapping[str, Any]]) -> dict[str, Any]:
         },
         "refresh_results": refresh_results,
         "summary": {
+            "watcher_supported_scope": "strict_soft_and_trial_supported_rows",
             "paper_generated_at_utc": paper.get("generated_at_utc"),
             "paper_rows": paper_summary.get("rows", paper.get("rows")),
             "trial_supported_rows": paper_summary.get("trial_supported_rows"),
             "paper_trial_pending_truth_rows": paper_summary.get("paper_trial_pending_truth_rows"),
+            "all_watcher_supported_rows": len(supported_rows),
             "supported_pending_rows": len(pending_rows),
             "supported_closed_rows": len(closed_rows),
             "newly_closed_rows": len(newly_closed),
             "paper_wins": paper_summary.get("paper_wins"),
             "paper_losses": paper_summary.get("paper_losses"),
             "paper_pnl_usd": paper_summary.get("paper_pnl_usd"),
+            "money_lane_supported_closed_rows": go_summary.get("supported_closed_rows"),
+            "money_lane_supported_pending_rows": go_summary.get("supported_pending_truth_rows"),
+            "money_lane_supported_pnl_usd": go_summary.get("supported_pnl_usd"),
+            "research_supported_closed_rows": go_summary.get("research_supported_closed_rows"),
+            "research_supported_pending_rows": go_summary.get("research_supported_pending_truth_rows"),
+            "counter_reconciliation_status": go_summary.get("counter_reconciliation_status"),
             "strict_paper_signal_candidates": strict_summary.get(
                 "strict_paper_signal_candidates", strict.get("strict_paper_signal_candidates")
             ),
@@ -204,6 +212,9 @@ def main() -> int:
             f"newly_closed={summary['newly_closed_rows']} "
             f"wins={summary.get('paper_wins')} losses={summary.get('paper_losses')} "
             f"pnl={summary.get('paper_pnl_usd')} "
+            f"money_closed={summary.get('money_lane_supported_closed_rows')} "
+            f"money_pnl={summary.get('money_lane_supported_pnl_usd')} "
+            f"research_closed={summary.get('research_supported_closed_rows')} "
             f"strict_candidates={summary.get('strict_paper_signal_candidates')}",
             flush=True,
         )

@@ -2308,6 +2308,34 @@ bash scripts/money_weather_brain_smoke.sh
     `governance_missing=[]`;
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram sends, live flags, risk, or orders were changed.
+- Fresh VPS/paper-chain follow-up on 2026-06-21T04:55Z fixed a report-only
+  ambiguity in `weather_brain_paper_outcome_watcher` after the watcher and
+  go/no-go counters briefly looked inconsistent:
+  - current unified watcher output is now explicit:
+    `pending=0 closed=6 newly_closed=0 wins=3 losses=0 pnl=5997.0
+    money_closed=1 money_pnl=1999.0 research_closed=2
+    strict_candidates=0`;
+  - old watcher fields still exist for compatibility, but the summary now
+    declares `watcher_supported_scope=strict_soft_and_trial_supported_rows`
+    and adds `money_lane_supported_closed_rows`,
+    `money_lane_supported_pending_rows`, `money_lane_supported_pnl_usd`,
+    `research_supported_closed_rows`, `research_supported_pending_rows`, and
+    `counter_reconciliation_status`;
+  - the actual money-lane go/no-go state is still conservative:
+    `stage=collecting_supported_closes`,
+    `verdict=wait_more_supported_closes`,
+    `money_lane_supported_closed_rows=1`, and
+    `money_lane_supported_pnl_usd=1999.0`;
+  - line detail after the unified run:
+    one money-lane `WMKK` `confirmed_bucket_lag` YES closeout won at tiny
+    entry price under `brain_weather_watch`; two other `WMKK` wins are
+    research-supported; `RJTT` wins and `LTAC` losses are trial/research
+    evidence, not TG/live permission;
+  - the report-only script was backed up on the VPS as
+    `scripts/weather_brain_paper_outcome_watcher.py.bak_20260621_money_lane_summary`
+    before copying the updated file;
+  - no model logic, market inputs, strategy inputs, paper permissions,
+    Telegram sends, live flags, risk, or orders were changed or weakened.
 
 For docs-only changes:
 
