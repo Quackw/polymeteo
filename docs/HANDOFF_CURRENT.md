@@ -2441,6 +2441,42 @@ bash scripts/money_weather_brain_smoke.sh
     files, journal, artifact dependencies, and Herbie runtime stayed `ok`.
     Follow-up health checks first dropped load state to `warning`, then returned
     to `ok`. Recheck load before further server work.
+- Fresh VPS/paper-chain follow-up on 2026-06-21T05:44Z found new trial
+  closeout movement, but still no money-lane permission:
+  - local tree was clean before the check; branch stayed
+    `codex/paper-brain-quality-frontier` at `81f932f0`;
+  - VPS health was `ok` before the manual watcher pass. After the pass it
+    briefly showed load `warning`, then returned to `ok`; disk, memory, swap,
+    services, watched files, journal, artifact dependencies, and Herbie
+    runtime stayed `ok`;
+  - watcher output changed to
+    `pending=1 closed=5 newly_closed=4 wins=0 losses=0 pnl=0
+    money_closed=0 money_pnl=0 research_closed=0 strict_candidates=0`;
+  - watcher JSON now reports `all_watcher_supported_rows=6`,
+    `supported_closed_rows=5`, `supported_pending_rows=1`,
+    `trial_supported_rows=5`, and
+    `counter_reconciliation_status=closeout_exists_outside_money_lane_counter`;
+  - line inspection showed the newly closed supported rows are trial-only tiny
+    price YES losses, not money-lane permissions: LTAC 2026-06-08
+    `fast_warm_breakout`, `printed_bucket_market_lag`, `yes_ladder_hot`; WSSS
+    2026-06-08 `confirmed_bucket_lag` and `printed_bucket_market_lag`, all
+    `paper_trial_weather_supported` at `entry_price=0.0005`;
+  - `weather_brain_supported_closeout_diagnostic_board` confirmed the real
+    supported scoring lane is still empty:
+    `all_supported_closed_rows=0`, `all_supported_pending_rows=1`,
+    `soft_supported_rows=1`, `strict_supported_rows=0`, `ready_to_score_rows=0`,
+    and `next_action=no join repair needed; keep collecting supported closeout`;
+  - strict paper stayed closed with
+    `weather_brain_strict_paper_signal_board rows=162 candidates=0`;
+    go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`, with `closed=0` and `pnl=0`;
+  - local cleanup checks stayed clean: reports inventory had
+    `archive_candidates=0`, package cleanup had `review_rows=0`, docs inventory
+    had `stale_doc_review_rows=0`, and repo hygiene stayed
+    `blocker_surfaces=0` / `total_blockers=0`;
+  - operator meaning: this is useful negative trial evidence around old
+    runner-supported YES rows, but it is not TG/live permission and not a reason
+    to weaken gates. Keep collecting the one current soft-supported pending row.
 
 For docs-only changes:
 
