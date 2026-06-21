@@ -4506,6 +4506,66 @@ bash scripts/money_weather_brain_smoke.sh
     is to monitor whether `RJTT`, `NZWN`, or `ZBAA` can move from watch-edge to
     active pre/strategy confirmation, while keeping `KSFO` suppressed until its
     pre-flip shape and core probability recover.
+- Fresh paper/pre-signal checkpoint on 2026-06-21T21:15Z
+  (`2026-06-22T00:15` Kyiv time) showed the refreshed paper counters and
+  control gates are aligned after the next runner slice:
+  - local branch was clean and synced before inspection; VPS main bot, paper
+    outcome watcher, and `thermal_core_live_micro_runner.sh` were alive;
+  - `weather_core_pre_helicopter_detector` refreshed at
+    `2026-06-21T21:09:00+00:00` with `rows=16`,
+    `pre_helicopter_rehearsal_candidates=0`, `pre_helicopter_watch=0`, and
+    all 16 current pre-signal rows blocked;
+  - the current pre-signal blockers were protective, not a paper-chain
+    failure: grouped blockers were `historical_pair_blocked_for_money=15`,
+    `price_not_lifting_yet=9`, `after_fact_price=8`,
+    `ladder_shape_not_local=4`, `source_not_ready=3`,
+    `winner_neighbor_afterfact=3`, `price_too_high=2`, and
+    `price_below_rehearsal_floor=2`;
+  - `weather_core_helicopter_promotion_gate` still had historical/training
+    context (`paper_live_rehearsal=16`, `watch_only=5`,
+    `blocked_for_money=133`), but this did not become a current pre-signal
+    or strict paper permission;
+  - `weather_brain_paper_trade_simulator` refreshed at
+    `2026-06-21T21:12:29+00:00` with `rows=167`, `supported=0`,
+    `trial_supported_rows=0`, `supported_closed_rows=0`, and `pnl=0`;
+  - `weather_brain_strict_paper_signal_board` refreshed at
+    `2026-06-21T21:13:23+00:00` with `rows=167` and
+    `strict_paper_signal_candidates=0`;
+  - Telegram stayed closed after fresh audits:
+    `weather_brain_telegram_gate_audit` had `telegram_candidates=0`,
+    `telegram_sent=0`, and `review_candidates=0`; the pre-flip and strict
+    paper Telegram watchers both had `selected=0`, `sent=0`, and `failed=0`;
+  - a safe one-shot rebuild of `weather_brain_go_no_go_control_board` at
+    `2026-06-21T21:14:21+00:00` kept
+    `go_no_go_stage=collecting_supported_rows`,
+    `go_no_go_verdict=wait_supported_rows`, `supported_closed_rows=0`,
+    `strict_paper_signal_candidates=0`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, and `active_p0_icaos=[]`;
+  - a safe one-shot `weather_brain_paper_outcome_watcher --once` refresh at
+    `2026-06-21T21:15:12+00:00` aligned the watcher with the new simulator:
+    `paper_rows=167`, `trial_supported_rows=0`, `supported_closed_rows=0`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `money_lane_supported_pnl_usd=0`, and
+    `strict_paper_signal_candidates=0`;
+  - `weather_brain_p2_money_repair_worklist` identified the closest current
+    repair-ready row as `NZWN`, but it remained model-quality only:
+    entry window open, `brain_uncertain`, `source_quality_grade=C`,
+    `core_market_edge_unconfirmed`, broad probability surface, and
+    runner-up too close; the next action is
+    `validate_source_advisory_against_next_truth` and then tighten
+    primary-vs-runner separation, not open paper/live;
+  - `weather_brain_parallel_hardening_board` kept
+    `operational_phase=wait_strict_effective_flow_window`,
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `source_runtime_blocking_rows=0`, and the top action as waiting for the
+    strict effective-flow timing window plus upstream quality repair.
+    Operator meaning: the server is not silently stuck and the paper chain is
+    now internally consistent on the fresh cycle. There is no paper deal to
+    take yet. The next real work is quality repair around `NZWN`/runner
+    separation and forecast calibration, while keeping paper, Telegram, live,
+    risk, and order gates closed.
 
 For docs-only changes:
 
