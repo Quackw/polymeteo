@@ -2576,6 +2576,40 @@ bash scripts/money_weather_brain_smoke.sh
     dependencies, and Herbie runtime stayed `ok`;
   - no model logic, market inputs, strategy inputs, paper permissions,
     Telegram sends, live flags, risk, orders, or gates were changed.
+- Fresh VPS/paper-watcher follow-up on 2026-06-21T11:50Z found new trial-only
+  closeout movement but still no money-lane evidence:
+  - local branch was clean at `9b7e52f6` on
+    `codex/paper-brain-quality-frontier` before the docs note;
+  - VPS health stayed `ok`;
+  - strict paper stayed closed with
+    `weather_brain_strict_paper_signal_board rows=158 candidates=0`;
+  - go/no-go stayed `stage=collecting_supported_rows` /
+    `verdict=wait_supported_rows`, with `closed=0` and `pnl=0`;
+  - the background watcher was alive in the existing `paper_outcome_watcher`
+    screen with one real `python3 scripts/weather_brain_paper_outcome_watcher.py
+    --interval-sec 900` process;
+  - before the manual alignment pass, the simulator file already showed
+    `trial_supported_rows=8` while the latest watcher log still had 5 watcher
+    supported rows from `2026-06-21T11:38:01Z`;
+  - a report-only manual watcher pass aligned the watcher summary to
+    `pending=0 closed=8 newly_closed=5 wins=0 losses=0 pnl=0
+    money_closed=0 money_pnl=0 research_closed=0 strict_candidates=0`;
+  - latest watcher JSON now reports `all_watcher_supported_rows=8`,
+    `supported_closed_rows=8`, `supported_pending_rows=0`,
+    `trial_supported_rows=8`, `money_lane_supported_closed_rows=0`, and
+    `counter_reconciliation_status=closeout_exists_outside_money_lane_counter`;
+  - line inspection showed the 8 supported-like rows are trial-only historical
+    2026-06-08 YES rows: LTAC `printed_bucket_market_lag` and
+    `yes_ladder_hot`, OEJN `printed_bucket_market_lag` and `yes_ladder_hot`,
+    UUWW `confirmed_bucket_lag` and `yes_ladder_hot`, WMKK `yes_ladder_hot`,
+    and ZUUU `confirmed_bucket_lag`; 7 are `paper_loss` and 1 is `paper_win`,
+    but none are money-lane or supported scoring permission;
+  - `weather_brain_supported_closeout_diagnostic_board` stayed empty for the
+    real scoring lane: `all_supported_closed_rows=0`,
+    `all_supported_pending_rows=0`, `soft_supported_rows=0`,
+    `strict_supported_rows=0`, and `ready_to_score_rows=0`;
+  - operator meaning: this is useful trial/research evidence about old YES
+    paths, not TG/live permission and not a reason to weaken gates.
 
 For docs-only changes:
 
