@@ -46,6 +46,8 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
     assert 'step_timeout_sec="${POLYMETEO_THERMAL_CORE_STEP_TIMEOUT_SEC:-180}"' in text
     assert 'herbie_step_timeout_sec="${POLYMETEO_THERMAL_CORE_HERBIE_STEP_TIMEOUT_SEC:-900}"' in text
     assert 'herbie_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_HERBIE_REFRESH_INTERVAL_SEC:-7200}"' in text
+    assert 'herbie_load_wait_attempts="${POLYMETEO_THERMAL_CORE_HERBIE_LOAD_WAIT_ATTEMPTS:-3}"' in text
+    assert 'herbie_load_wait_sleep_sec="${POLYMETEO_THERMAL_CORE_HERBIE_LOAD_WAIT_SLEEP_SEC:-60}"' in text
     assert 'printed_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRINTED_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"' in text
     assert 'upper_no_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_UPPER_NO_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"' in text
     assert 'bucket_flip_quote_capture_repair_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_BUCKET_FLIP_QUOTE_CAPTURE_REPAIR_REFRESH_INTERVAL_SEC:-3600}"' in text
@@ -67,6 +69,8 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
     assert "run_runtime_artifact_rotation_if_due()" in text
     assert "run_herbie_py()" in text
     assert "herbie_shadow_load_ok()" in text
+    assert "herbie_shadow_wait_for_load_ok()" in text
+    assert "herbie_shadow_load_wait attempt=${attempt}/${herbie_load_wait_attempts}" in text
     assert "herbie_shadow_active_cities()" in text
     assert 'timeout "$step_timeout_sec" "$python_bin" "$script_path" "$@" 9>&-' in text
     assert 'sleep "$interval" 9>&-' in text
@@ -211,7 +215,7 @@ def test_live_micro_runner_attempts_herbie_shadow_refresh_by_default() -> None:
     assert 'if [[ "$POLYMETEO_THERMAL_CORE_RUN_HERBIE_SHADOW" == "1" ]]; then' in text
     assert "herbie_shadow_refresh_due()" in text
     assert "if herbie_shadow_refresh_due; then" in text
-    assert "if herbie_shadow_load_ok; then" in text
+    assert "if herbie_shadow_wait_for_load_ok; then" in text
     assert "herbie_shadow_load_deferred" in text
     assert "herbie_shadow_runtime_unavailable" in text
     assert "herbie_shadow_refresh_throttled" in text

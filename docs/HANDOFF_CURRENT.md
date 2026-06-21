@@ -527,6 +527,16 @@ bash scripts/money_weather_brain_smoke.sh
   `21600`). The patched runner was synced to the VPS and restarted at a safe
   sleep point after a full cycle completed. Live/TG/risk/order gates stayed
   closed.
+- A follow-up VPS cycle still deferred Herbie on the load gate before the new
+  frequency setting could take effect in the already-running shell. The runner
+  now waits for the existing Herbie load gate instead of bypassing it:
+  `POLYMETEO_THERMAL_CORE_HERBIE_LOAD_WAIT_ATTEMPTS` defaults to `3` and
+  `POLYMETEO_THERMAL_CORE_HERBIE_LOAD_WAIT_SLEEP_SEC` defaults to `60`. The
+  load ceiling itself remains unchanged at `max_load_per_cpu=1.75`. The updated
+  runner was synced and restarted after the old cycle reached sleep. Post-checks
+  still showed strict Telegram `selected=0 sent=0 failed=0`, go/no-go
+  `wait_supported_rows`, `strict_paper_signal_candidates=0`, and
+  `real_orders_sent=0`.
 - On 2026-06-18/2026-06-19, the paper-only trial lane was widened only for
   cheap current `printed_bucket_market_lag_v2` probes. The change is paper
   simulator only: strict signal gates, Telegram gates, live flags, risk limits,

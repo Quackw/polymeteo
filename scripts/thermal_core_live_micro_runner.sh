@@ -64,6 +64,8 @@ herbie_step_timeout_sec="${POLYMETEO_THERMAL_CORE_HERBIE_STEP_TIMEOUT_SEC:-900}"
 # Refresh it no more than every 2 hours by default so it remains available
 # without competing with the main paper/brain/control cycle every hour.
 herbie_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_HERBIE_REFRESH_INTERVAL_SEC:-7200}"
+herbie_load_wait_attempts="${POLYMETEO_THERMAL_CORE_HERBIE_LOAD_WAIT_ATTEMPTS:-3}"
+herbie_load_wait_sleep_sec="${POLYMETEO_THERMAL_CORE_HERBIE_LOAD_WAIT_SLEEP_SEC:-60}"
 printed_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_PRINTED_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"
 upper_no_exit_monitor_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_UPPER_NO_EXIT_MONITOR_REFRESH_INTERVAL_SEC:-300}"
 bucket_flip_quote_capture_repair_refresh_interval_sec="${POLYMETEO_THERMAL_CORE_BUCKET_FLIP_QUOTE_CAPTURE_REPAIR_REFRESH_INTERVAL_SEC:-3600}"
@@ -211,6 +213,22 @@ cpu_count = max(1, os.cpu_count() or 1)
 load_per_cpu = load1 / cpu_count
 raise SystemExit(0 if load_per_cpu <= max_load_per_cpu else 1)
 ' "$herbie_max_load_per_cpu"
+}
+
+herbie_shadow_wait_for_load_ok() {
+  if herbie_shadow_load_ok; then
+    return 0
+  fi
+  local attempt=1
+  while (( attempt <= herbie_load_wait_attempts )); do
+    echo "$(date -u '+%Y-%m-%dT%H:%M:%SZ') herbie_shadow_load_wait attempt=${attempt}/${herbie_load_wait_attempts} sleep_sec=${herbie_load_wait_sleep_sec} max_load_per_cpu=${herbie_max_load_per_cpu}"
+    sleep "$herbie_load_wait_sleep_sec" 9>&-
+    if herbie_shadow_load_ok; then
+      return 0
+    fi
+    attempt=$((attempt + 1))
+  done
+  return 1
 }
 
 herbie_shadow_active_cities() {
@@ -457,7 +475,7 @@ while true; do
     run_py scripts/source_weak_grade_evidence_board.py
     if [[ "$POLYMETEO_THERMAL_CORE_RUN_HERBIE_SHADOW" == "1" ]]; then
       if herbie_shadow_refresh_due; then
-        if herbie_shadow_load_ok; then
+        if herbie_shadow_wait_for_load_ok; then
           if herbie_shadow_runtime_ready; then
             herbie_city_args=()
             herbie_shadow_cities="$(herbie_shadow_active_cities || true)"
