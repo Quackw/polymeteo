@@ -357,6 +357,147 @@ def test_quote_enricher_uses_connection_hub_price_before_runtime_fallback(tmp_pa
     assert rows[0]["thermal_core_review_reason"] == "fresh_confirmed_bucket_lag_review"
 
 
+def test_quote_enricher_uses_connection_hub_cache_before_live_fetch(tmp_path) -> None:
+    runtime_path = tmp_path / "polytrade_signals.json"
+    topology_path = tmp_path / "topology.json"
+    hub_cache_path = tmp_path / "hub_quote_cache.json"
+    runtime_path.write_text(json.dumps({"cities": []}), encoding="utf-8")
+    topology_path.write_text(json.dumps({"rows": []}), encoding="utf-8")
+    hub_cache_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "NZWN",
+                        "local_date": "2026-05-28",
+                        "side": "YES",
+                        "bucket_c": 14,
+                        "price": 0.08,
+                        "yes_price": 0.08,
+                        "no_price": 0.92,
+                        "yes_token_id": "hub-yes-14",
+                        "no_token_id": "hub-no-14",
+                        "condition_id": "hub-cond-14",
+                        "event_url": "https://polymarket.com/event/wellington",
+                        "market_slug": "wellington-14c",
+                    },
+                    {
+                        "icao": "NZWN",
+                        "local_date": "2026-05-28",
+                        "side": "NO",
+                        "bucket_c": 14,
+                        "price": 0.92,
+                        "yes_price": 0.08,
+                        "no_price": 0.92,
+                        "yes_token_id": "hub-yes-14",
+                        "no_token_id": "hub-no-14",
+                        "condition_id": "hub-cond-14",
+                        "event_url": "https://polymarket.com/event/wellington",
+                        "market_slug": "wellington-14c",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    async def live_fetch_should_not_run(**_kwargs):
+        raise AssertionError("live fetch should not run when the connection hub cache has the quote")
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    icao="NZWN",
+                    city="Wellington",
+                    local_date="2026-05-28",
+                    bucket_c=14,
+                    side="YES",
+                    thermal_core_label="confirmed_bucket_lag",
+                    actual_market_bucket=14,
+                    current_market_bucket=14,
+                    thermal_core_upper_neighbor_yes_probability=0.35,
+                )
+            ],
+            quote_fetcher=live_fetch_should_not_run,
+            runtime_json=runtime_path,
+            topology_json=topology_path,
+            connection_quote_cache_json=hub_cache_path,
+        )
+    )
+
+    assert rows[0]["quote_status"] == "connection_hub_quote_cache"
+    assert rows[0]["quote_source"] == "polymarket_connection_hub"
+    assert rows[0]["fresh_price"] == 0.08
+    assert rows[0]["thermal_core_review_reason"] == "fresh_confirmed_bucket_lag_review"
+
+
+def test_quote_enricher_uses_runtime_live_odds_before_live_fetch(tmp_path) -> None:
+    runtime_path = tmp_path / "polytrade_signals.json"
+    topology_path = tmp_path / "topology.json"
+    hub_cache_path = tmp_path / "hub_quote_cache.json"
+    runtime_path.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-05-21T12:00:00+00:00",
+                "cities": [{"icao": "KSEA", "live_odds": {"66-67°F": 0.92}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    topology_path.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "icao": "KSEA",
+                        "local_date": "2026-05-21",
+                        "event_slug": "highest-temperature-in-seattle-on-may-21-2026",
+                        "issues": [],
+                        "child_markets": [
+                            {
+                                "label": "66-67°F",
+                                "condition_id": "condition-66-67",
+                                "yes_token_id": "yes-66-67",
+                                "no_token_id": "no-66-67",
+                            }
+                        ],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    hub_cache_path.write_text(json.dumps({"rows": []}), encoding="utf-8")
+
+    async def live_fetch_should_not_run(**_kwargs):
+        raise AssertionError("live fetch should not run when runtime live odds have the quote")
+
+    rows = asyncio.run(
+        enrich_candidates(
+            [
+                base_candidate(
+                    icao="KSEA",
+                    city="Seattle",
+                    local_date="2026-05-21",
+                    bucket_c=67,
+                    side="NO",
+                    thermal_core_label="post_peak_upper_NO",
+                )
+            ],
+            quote_fetcher=live_fetch_should_not_run,
+            runtime_json=runtime_path,
+            topology_json=topology_path,
+            connection_quote_cache_json=hub_cache_path,
+        )
+    )
+
+    assert rows[0]["quote_status"] == "runtime_live_odds"
+    assert rows[0]["fresh_price"] == 0.08
+    assert rows[0]["yes_token_id"] == "yes-66-67"
+    assert rows[0]["thermal_core_review_reason"] == "fresh_post_peak_upper_no_review"
+
+
 def test_quote_enricher_uses_connection_hub_report_when_cache_missing(tmp_path, monkeypatch) -> None:
     runtime_path = tmp_path / "polytrade_signals.json"
     topology_path = tmp_path / "topology.json"
@@ -433,5 +574,3 @@ def test_quote_enricher_uses_connection_hub_report_when_cache_missing(tmp_path, 
     assert rows[0]["fresh_price"] == 0.075
     assert rows[0]["no_token_id"] == "report-no-30"
     assert rows[0]["thermal_core_review_eligible"] is True
-
-

@@ -4046,6 +4046,49 @@ bash scripts/money_weather_brain_smoke.sh
     still only one `ssh_noise` journal line with `critical_count=0`.
     Operator meaning: there is still nothing to trade or promote; the system
     is waiting for a fresh supported in-window paper row.
+- Fresh runtime follow-up on 2026-06-21T20:16Z found and repaired a narrow
+  quote-enrichment timeout without changing model, paper, Telegram, live, or
+  risk gates:
+  - the 20:04Z runner cycle reached
+    `scripts/thermal_core_quote_enricher.py` at `2026-06-21T20:05:58Z` and
+    hit the runner's 180-second step timeout at `2026-06-21T20:08:58Z`;
+    the runner did not die and continued to later read-only boards;
+  - root cause was runtime weight: the quote enricher tried per-row live quote
+    fetches even though the just-refreshed connection hub/runtime quote caches
+    already held usable local quote data for many rows;
+  - `scripts/thermal_core_quote_enricher.py` now checks the connection-hub
+    quote cache first, then local runtime live odds, and only falls back to
+    the live fetcher if both caches miss. The row-population logic was
+    factored into `apply_quote_to_row` to avoid duplicating the update block;
+  - tests added in `tests/test_thermal_core_quote_enricher.py` prove that a
+    connection-hub cache hit and a runtime-live-odds hit both bypass the live
+    fetcher;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_thermal_core_quote_enricher.py
+    tests/test_thermal_core_quote_enricher_review_paths.py` (`25 passed`),
+    `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/thermal_core_quote_enricher.py`, `git diff --check`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the patched file was copied to the VPS after backup
+    `scripts/thermal_core_quote_enricher.py.bak_20260621_cache_first`; the
+    local/server hash matched
+    `e13810e5e97756eb0655e28cd52823c85facef9bd364f789a08167e709809457`;
+  - a safe one-shot server run of
+    `.venv/bin/python scripts/thermal_core_quote_enricher.py` completed in
+    roughly 6 seconds and refreshed `thermal_core_quote_enricher.json` at
+    `2026-06-21T20:16:37+00:00` with `rows=48`,
+    `review_eligible=0`, `quote_errors=12`,
+    `token_bridge_attached=0`, and `missing_token_id=36`;
+  - post-repair safety remained closed: strict paper still had
+    `strict_paper_signal_candidates=0`, strict Telegram stayed
+    `selected=0`, `sent=0`, `failed=0`, watcher stayed
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and all reports still had
+    `real_orders_sent=0`, `live_flags_changed=false`, and
+    `risk_limits_changed=false`.
+    Operator meaning: the current repair removes a runtime timeout risk only;
+    it does not promote or loosen any trade path.
 
 For docs-only changes:
 

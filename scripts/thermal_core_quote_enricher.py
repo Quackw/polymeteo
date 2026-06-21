@@ -475,6 +475,71 @@ def review_gate(candidate: Mapping[str, Any], price: Optional[float], quote: Any
     return False, f"side_not_reviewable:{side or 'missing'}"
 
 
+def apply_quote_to_row(
+    row: Dict[str, Any],
+    quote: Any,
+    *,
+    connection_quote_cache_json: Path = CONNECTION_QUOTE_CACHE_JSON,
+) -> Dict[str, Any]:
+    price = price_for_side(row, quote)
+    reviewable, reason = review_gate(row, price, quote)
+    market_shape = bucket_quote_shape(row, quote_cache_path=connection_quote_cache_json)
+    market_shape_blocker = strategy_shape_blocker(row, market_shape)
+    if market_shape_blocker:
+        reviewable = False
+        reason = market_shape_blocker
+    row.update(
+        {
+            "quote_status": quote_field(quote, "status"),
+            "quote_error": quote_error(quote),
+            "quote_updated_at_utc": quote_field(quote, "updated_at_utc"),
+            "polymarket_url": quote_field(quote, "event_url") or row.get("polymarket_url"),
+            "condition_id": quote_field(quote, "condition_id"),
+            "yes_token_id": quote_field(quote, "yes_token_id"),
+            "no_token_id": quote_field(quote, "no_token_id"),
+            "fresh_yes_price": quote_field(quote, "best_yes_ask") or quote_field(quote, "yes_price"),
+            "fresh_no_price": quote_field(quote, "best_no_ask") or quote_field(quote, "no_price"),
+            "fresh_price": price,
+            "candidate_side_price": row.get("candidate_side_price"),
+            "candidate_yes_price": row.get("candidate_yes_price"),
+            "candidate_no_price": row.get("candidate_no_price"),
+            "candidate_market_price_timestamp_utc": row.get("candidate_market_price_timestamp_utc"),
+            "price": price if price is not None else row.get("price"),
+            "yes_probability": (
+                quote_field(quote, "best_yes_ask")
+                or quote_field(quote, "yes_price")
+                or row.get("yes_probability")
+            ),
+            "no_price": (
+                quote_field(quote, "best_no_ask")
+                or quote_field(quote, "no_price")
+                or row.get("no_price")
+            ),
+            "liquidity": quote_field(quote, "liquidity"),
+            "pool_size": quote_field(quote, "pool_size"),
+            "no_pool_size": quote_field(quote, "no_pool_size"),
+            "quote_source": quote_field(quote, "source"),
+            "token_bridge_status": quote_field(quote, "token_bridge_status"),
+            "token_bridge_error": quote_field(quote, "token_bridge_error"),
+            "token_bridge_label": quote_field(quote, "token_bridge_label"),
+            "token_bridge_market_slug": quote_field(quote, "token_bridge_market_slug"),
+            "scanner_live_eligible": False,
+            "thermal_core_review_eligible": reviewable,
+            "thermal_core_review_reason": reason,
+            "scanner_block_reason": (
+                "thermal_core_requires_manual_live_promotion"
+                if reviewable
+                else reason
+            ),
+            **market_shape,
+            "market_shape_blocker": market_shape_blocker,
+            "source": "thermal_core_quote_enricher",
+        }
+    )
+    row.update(build_trade_verdict(row))
+    return row
+
+
 async def enrich_candidates(
     candidates: Sequence[Mapping[str, Any]],
     *,
@@ -501,6 +566,19 @@ async def enrich_candidates(
             )
             enriched.append(row)
             continue
+        quote = (
+            connection_hub_quote(row, quote_cache_path=connection_quote_cache_json)
+            or runtime_live_odds_quote(row, runtime_path=runtime_json)
+        )
+        if quote is not None:
+            quote = attach_topology_tokens(
+                row,
+                quote,
+                topology_path=topology_json,
+                connection_quote_cache_path=connection_quote_cache_json,
+            )
+            enriched.append(apply_quote_to_row(row, quote, connection_quote_cache_json=connection_quote_cache_json))
+            continue
         try:
             quote = await quote_fetcher(
                 icao=icao,
@@ -522,63 +600,7 @@ async def enrich_candidates(
                 or quote
             )
         quote = attach_topology_tokens(row, quote, topology_path=topology_json, connection_quote_cache_path=connection_quote_cache_json)
-        price = price_for_side(row, quote)
-        reviewable, reason = review_gate(row, price, quote)
-        market_shape = bucket_quote_shape(row, quote_cache_path=connection_quote_cache_json)
-        market_shape_blocker = strategy_shape_blocker(row, market_shape)
-        if market_shape_blocker:
-            reviewable = False
-            reason = market_shape_blocker
-        row.update(
-            {
-                "quote_status": quote_field(quote, "status"),
-                "quote_error": quote_error(quote),
-                "quote_updated_at_utc": quote_field(quote, "updated_at_utc"),
-                "polymarket_url": quote_field(quote, "event_url") or row.get("polymarket_url"),
-                "condition_id": quote_field(quote, "condition_id"),
-                "yes_token_id": quote_field(quote, "yes_token_id"),
-                "no_token_id": quote_field(quote, "no_token_id"),
-                "fresh_yes_price": quote_field(quote, "best_yes_ask") or quote_field(quote, "yes_price"),
-                "fresh_no_price": quote_field(quote, "best_no_ask") or quote_field(quote, "no_price"),
-                "fresh_price": price,
-                "candidate_side_price": row.get("candidate_side_price"),
-                "candidate_yes_price": row.get("candidate_yes_price"),
-                "candidate_no_price": row.get("candidate_no_price"),
-                "candidate_market_price_timestamp_utc": row.get("candidate_market_price_timestamp_utc"),
-                "price": price if price is not None else row.get("price"),
-                "yes_probability": (
-                    quote_field(quote, "best_yes_ask")
-                    or quote_field(quote, "yes_price")
-                    or row.get("yes_probability")
-                ),
-                "no_price": (
-                    quote_field(quote, "best_no_ask")
-                    or quote_field(quote, "no_price")
-                    or row.get("no_price")
-                ),
-                "liquidity": quote_field(quote, "liquidity"),
-                "pool_size": quote_field(quote, "pool_size"),
-                "no_pool_size": quote_field(quote, "no_pool_size"),
-                "quote_source": quote_field(quote, "source"),
-                "token_bridge_status": quote_field(quote, "token_bridge_status"),
-                "token_bridge_error": quote_field(quote, "token_bridge_error"),
-                "token_bridge_label": quote_field(quote, "token_bridge_label"),
-                "token_bridge_market_slug": quote_field(quote, "token_bridge_market_slug"),
-                "scanner_live_eligible": False,
-                "thermal_core_review_eligible": reviewable,
-                "thermal_core_review_reason": reason,
-                "scanner_block_reason": (
-                    "thermal_core_requires_manual_live_promotion"
-                    if reviewable
-                    else reason
-                ),
-                **market_shape,
-                "market_shape_blocker": market_shape_blocker,
-                "source": "thermal_core_quote_enricher",
-            }
-        )
-        row.update(build_trade_verdict(row))
-        enriched.append(row)
+        enriched.append(apply_quote_to_row(row, quote, connection_quote_cache_json=connection_quote_cache_json))
     return enriched
 
 
