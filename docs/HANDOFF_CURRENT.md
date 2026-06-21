@@ -4711,6 +4711,36 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: this was report hygiene only. It makes the current wait
     state visible at a glance, while paper, Telegram, live, risk, and order
     gates remain closed.
+- Fresh VPS health cleanup on 2026-06-21T21:37Z removed the remaining health
+  warning without changing model, paper, Telegram, live, risk, or orders:
+  - before touching anything, the handoff was re-read, the local branch was
+    clean and synced, and the VPS process check showed the main bot, paper
+    outcome watcher, and `thermal_core_live_micro_runner.sh` alive;
+  - the only VPS health warning was `watched_files`, caused by stale
+    `tooling_readiness`; all other checks were already ok:
+    services, journal, artifact dependencies, disk, memory, swap, load, and
+    Herbie shadow runtime;
+  - the stale report was not a critical runtime failure:
+    `polymeteo_2_0_tooling_readiness.json` was about `25.6` hours old,
+    `verdict=usable_with_gaps`, and `critical_missing=[]`;
+  - the read-only `scripts/polymeteo_2_0_tooling_readiness.py` report was
+    refreshed, then `scripts/vps_health_board.py` was rebuilt;
+  - the refreshed VPS health report became `overall_status=ok`, with
+    `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`,
+    `journal_actionable_warning_lines_30m=0`, and
+    `next_action=no VPS health action needed`;
+  - the post-refresh paper/go-no-go read stayed closed:
+    `paper_generated_at_utc=2026-06-21T21:36:54+00:00`,
+    `paper_rows=167`, `trial_supported_rows=0`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `newly_closed_rows=0`,
+    `paper_pnl_usd=0`, `strict_paper_signal_candidates=0`, and
+    go/no-go remained `collecting_supported_rows` /
+    `wait_supported_rows`.
+    Operator meaning: the server health board is clean again. The system is
+    healthy and honestly waiting for supported paper rows; no filters or gates
+    were loosened.
 
 For docs-only changes:
 
