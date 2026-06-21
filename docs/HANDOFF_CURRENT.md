@@ -3314,6 +3314,48 @@ bash scripts/money_weather_brain_smoke.sh
     Telegram/live gates were changed. Operator meaning: the broad local
     quality gate is green, but the system is still waiting for true money-lane
     paper evidence before any promotion decision.
+- Fresh remote sync and server orphan cleanup on 2026-06-21T14:03Z kept the
+  runtime contour aligned and removed one non-runtime script-directory backup:
+  - local branch `codex/paper-brain-quality-frontier` was clean at
+    `dff8fb10`; `origin/codex/paper-brain-quality-frontier` pointed to the
+    same commit;
+  - PR `https://github.com/Quackw/Wearher/pull/10` stayed open as a draft from
+    `codex/paper-brain-quality-frontier` into `main`, with head
+    `dff8fb10a9ac4248614330c7848c23dc2fd09154` and no status-check rollup
+    entries reported by GitHub;
+  - fresh VPS check before cleanup stayed safe: `vps_health_board status=ok`,
+    go/no-go `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`, supported closeout
+    diagnostic `rows=0`, strict paper `rows=157`, `candidates=0`, and watcher
+    JSON advanced to `2026-06-21T13:59:40+00:00` with
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - local/server SHA-256 hashes matched for the active paper/watch/control
+    files checked: `weather_brain_paper_outcome_watcher.py`,
+    `weather_brain_go_no_go_control_board.py`,
+    `weather_brain_supported_closeout_diagnostic_board.py`,
+    `weather_brain_strict_paper_signal_board.py`,
+    `weather_brain_near_support_blocker_board.py`,
+    `strategy_money_lane_board.py`, `money_blocker_audit_board.py`,
+    `source_core_blocker_reconciliation_board.py`,
+    `weather_brain_strict_window_blocker_board.py`,
+    `weather_brain_telegram_blocker_board.py`, and
+    `weather_brain_probability_repair_board.py`;
+  - the server had an unused backup file in the active script directory:
+    `scripts/weather_brain_paper_outcome_watcher.py.bak_20260621_money_lane_summary`.
+    Targeted grep over runtime control locations found no references; the diff
+    showed it was the pre-money-lane-summary watcher snapshot;
+  - the unused backup was moved out of `scripts/` into
+    `archive/runtime_artifacts/20260621T1400Z_server_orphans/` on the VPS;
+  - post-cleanup VPS health stayed `ok`, go/no-go stayed
+    `wait_supported_rows`, supported closeout diagnostic stayed empty, strict
+    paper stayed `candidates=0`, and the active watcher/control file hashes
+    stayed unchanged;
+  - no live flags, risk, orders, model filters, Telegram/live gates, or active
+    paper-chain code were changed. Operator meaning: the server runtime script
+    directory is cleaner, the active paper chain remains aligned with local,
+    and the system is still waiting for true money-lane paper evidence.
 
 For docs-only changes:
 
