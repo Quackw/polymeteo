@@ -2477,6 +2477,41 @@ bash scripts/money_weather_brain_smoke.sh
   - operator meaning: this is useful negative trial evidence around old
     runner-supported YES rows, but it is not TG/live permission and not a reason
     to weaken gates. Keep collecting the one current soft-supported pending row.
+- Fresh VPS/deployment-inventory follow-up on 2026-06-21T05:52Z found no new
+  paper closeout and mapped the server dirty worktree without deleting
+  anything:
+  - local tree was clean before the check; branch stayed
+    `codex/paper-brain-quality-frontier` at `5f415304`;
+  - VPS health was `ok` before and after the manual watcher pass;
+  - watcher stayed
+    `pending=1 closed=5 newly_closed=0 wins=0 losses=0 pnl=0
+    money_closed=0 money_pnl=0 research_closed=0 strict_candidates=0`;
+  - latest watcher JSON stayed at `all_watcher_supported_rows=6`,
+    `supported_closed_rows=5`, `supported_pending_rows=1`,
+    `trial_supported_rows=5`, and
+    `counter_reconciliation_status=closeout_exists_outside_money_lane_counter`;
+  - supported closeout diagnostic stayed conservative:
+    `all_supported_closed_rows=0`, `all_supported_pending_rows=1`,
+    `soft_supported_rows=1`, `strict_supported_rows=0`, and
+    `ready_to_score_rows=0`;
+  - VPS git worktree inventory showed `dirty_total=400`, with status split
+    `{' D': 2, ' M': 66, '??': 332}`. Most dirty paths are script-side
+    deployment/workbench files: `scripts_dirty=301`, `root_dirty=14`,
+    `archive_dirty=1`, `reports_dirty=0`, and `backup_like=33`;
+  - do not broad-clean or reset the VPS deployment tree. Treat it as a working
+    deployed contour, not a clean checkout;
+  - key paper/live gate files are synchronized between local and VPS by
+    SHA-256: `weather_brain_paper_outcome_watcher.py`,
+    `weather_brain_strict_paper_signal_board.py`,
+    `weather_brain_strict_signal_board_support.py`,
+    `weather_brain_go_no_go_control_board.py`,
+    `weather_brain_supported_closeout_diagnostic_board.py`, and
+    `thermal_core_live_micro_runner.sh`;
+  - local cleanup checks stayed clean: docs inventory had
+    `stale_doc_review_rows=0`, reports inventory had `archive_candidates=0`,
+    and package cleanup had `review_rows=0`;
+  - no model logic, market inputs, strategy inputs, paper permissions,
+    Telegram sends, live flags, risk, orders, or gates were changed.
 
 For docs-only changes:
 
