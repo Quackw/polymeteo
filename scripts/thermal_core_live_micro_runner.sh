@@ -80,6 +80,7 @@ runtime_artifact_rotation_apply="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_APPLY:-1}
 herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"
 herbie_active_window_only="${POLYMETEO_THERMAL_CORE_HERBIE_ACTIVE_WINDOW_ONLY:-1}"
 herbie_quality_focus_max_cities="${POLYMETEO_THERMAL_CORE_HERBIE_QUALITY_FOCUS_MAX_CITIES:-3}"
+herbie_max_active_cities="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_ACTIVE_CITIES:-8}"
 
 run_py() {
   local script_path="$1"
@@ -256,6 +257,10 @@ try:
     quality_focus_limit = int(sys.argv[1])
 except (IndexError, ValueError):
     quality_focus_limit = 3
+try:
+    max_active_cities = int(sys.argv[2])
+except (IndexError, ValueError):
+    max_active_cities = 8
 
 allowed_timing = {"entry_window", "sniper_window_watch"}
 allowed_blockers = {"probability_surface_quality", "bucket_alignment", "strategy_not_selected"}
@@ -330,8 +335,9 @@ if quality_focus_limit > 0 and quality_action_path.exists():
             added += 1
 
 if cities:
-    print(",".join(cities[:20]))
-' "$herbie_quality_focus_max_cities"
+    selected = cities if max_active_cities <= 0 else cities[:max_active_cities]
+    print(",".join(selected))
+' "$herbie_quality_focus_max_cities" "$herbie_max_active_cities"
 }
 
 append_auto_bot_loop_log() {

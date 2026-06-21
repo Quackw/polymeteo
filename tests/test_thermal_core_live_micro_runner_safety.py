@@ -63,6 +63,7 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
         'herbie_quality_focus_max_cities="${POLYMETEO_THERMAL_CORE_HERBIE_QUALITY_FOCUS_MAX_CITIES:-3}"'
         in text
     )
+    assert 'herbie_max_active_cities="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_ACTIVE_CITIES:-8}"' in text
     assert "run_py()" in text
     assert "step_refresh_due()" in text
     assert "run_py_if_due()" in text
@@ -95,6 +96,8 @@ def test_live_micro_runner_refreshes_active_herbie_cities_first() -> None:
     assert 'domain != "current_probability_context" or priority not in {"P0", "P1", "P2"}' in text
     assert 'if "herbie" not in next_action and surface_status != "not_requested_in_active_subset":' in text
     assert 'if added >= quality_focus_limit:' in text
+    assert "max_active_cities = int(sys.argv[2])" in text
+    assert "selected = cities if max_active_cities <= 0 else cities[:max_active_cities]" in text
     assert 'herbie_shadow_active_cities ${herbie_shadow_cities}' in text
     assert 'herbie_city_args=(--cities "$herbie_shadow_cities")' in text
     assert 'run_herbie_py scripts/polymeteo_2_0_herbie_tmax_shadow.py "${herbie_city_args[@]}"' in text

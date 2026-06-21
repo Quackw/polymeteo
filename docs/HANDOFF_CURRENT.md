@@ -3891,6 +3891,68 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the active source/runtime queue is clean again, while
     the paper chain is still honestly waiting for true money-lane supported
     rows and the next scheduled Herbie pass.
+- Fresh Herbie/runtime repair on 2026-06-21T19:54Z found and fixed the next
+  real runtime blocker without opening paper/live gates:
+  - after the expected Herbie window, the runner first reached Herbie at
+    `2026-06-21T18:40:42Z` but still logged
+    `herbie_shadow_refresh_throttled interval_sec=7200`; this was a timing
+    edge, not a paper/filter issue;
+  - the next eligible attempt at `2026-06-21T19:04:51Z` selected 11 cities
+    (`CYYZ,KAUS,KBKF,KDAL,MMMX,SAEZ,SBGR,KSFO,HKO,KATL,KORD`) and timed out
+    at `2026-06-21T19:19:51Z` before writing a fresh Herbie payload;
+  - `scripts/thermal_core_live_micro_runner.sh` now caps the automatic
+    Herbie city list with
+    `POLYMETEO_THERMAL_CORE_HERBIE_MAX_ACTIVE_CITIES`, default `8`. This is a
+    report-runtime cap only; explicit `POLYMETEO_THERMAL_CORE_HERBIE_SHADOW_CITIES`
+    still bypasses the automatic selector, and no paper, Telegram, live,
+    risk, order, model, or strategy gate was loosened;
+  - local verification passed:
+    `bash -n scripts/thermal_core_live_micro_runner.sh`,
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_thermal_core_live_micro_runner_safety.py` (`13 passed`),
+    `bash scripts/runner_safety_smoke.sh` (`40 passed`),
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`), and
+    `git diff --check`;
+  - the patched runner was copied to the VPS with backup
+    `scripts/thermal_core_live_micro_runner.sh.bak_20260621_herbie_city_cap`.
+    The final local/server runner hash matched:
+    `ffb303b25fc9108eb2043230b77f726e4078d7842d786ef6accd2f8658048684`;
+  - the old runner process was restarted before it could launch another
+    11-city Herbie attempt. The normal systemd-managed safe runner came back
+    active, with both `polymeteo-executor.service` and
+    `polymeteo-executor-autobot.service` active;
+  - the next Herbie attempt at `2026-06-21T19:41:48Z` selected exactly 8
+    cities (`CYYZ,KAUS,KBKF,KDAL,MMMX,SAEZ,SBGR,KSFO`) and completed at
+    `2026-06-21T19:49:28Z`. `bucket_probability_core_board` then refreshed at
+    `2026-06-21T19:51:54Z`;
+  - `KSEA` was not in that refreshed Herbie set because by the refreshed
+    timing it was no longer the active-window Herbie repair target. It remains
+    `fallback_forecast_bucket_normal`,
+    `herbie_surface_status=not_requested_in_active_subset`,
+    `weather_trust_verdict=late_weather_context_only`,
+    `core_confidence=core_blocked_late`, and
+    `money_allowed_by_this_report=false`;
+  - `KSFO` did receive a current Herbie surface, but still remained
+    non-money because weather/context confidence stayed weak. `CYYZ` and
+    `KBKF` also had matched current Herbie surfaces after the capped run;
+  - a safe one-shot paper watcher refresh after the new Herbie pass showed
+    `paper_rows=160`, `trial_supported_rows=2`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`, `newly_closed_rows=0`,
+    `paper_pnl_usd=0`, and `go_no_go_verdict=wait_supported_rows`;
+  - strict paper stayed closed with `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`,
+    `real_orders_sent=0`, `live_flags_changed=false`, and
+    `risk_limits_changed=false`;
+  - strict Telegram was refreshed with sending disabled and stayed closed:
+    `selected=0`, `sent=0`, `failed=0`;
+  - latest VPS health was `overall_status=warning` only because of one
+    `ssh_noise` journal line. Artifact dependencies were `ok`, critical
+    count was `0`, orders were `0`, and live/risk flags stayed unchanged.
+    Operator meaning: the concrete blocker fixed here was Herbie runtime
+    weight, not trading permission. The paper chain is still honestly waiting
+    for true money-lane supported rows.
 
 For docs-only changes:
 
