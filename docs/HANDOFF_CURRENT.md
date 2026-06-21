@@ -3263,6 +3263,32 @@ bash scripts/money_weather_brain_smoke.sh
     but the money-lane still has no supported closes. Do not promote based on
     the new trial/research closeouts; keep waiting for true money-lane
     evidence.
+- Fresh canonical local smoke verification on 2026-06-21T13:50Z confirmed the
+  post-cleanup operational test surface is green:
+  - local branch `codex/paper-brain-quality-frontier` was clean at
+    `244f8023` before the smoke run;
+  - fresh VPS check before the local smoke stayed safe: `vps_health_board
+    status=ok`, go/no-go `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`, supported closeout
+    diagnostic `rows=0`, strict paper `rows=158`, `candidates=0`, and latest
+    watcher JSON still had `money_lane_supported_closed_rows=0`;
+  - canonical smoke list used:
+    `docs/CANONICAL_SMOKE_LIST.md`;
+  - `bash scripts/runner_safety_smoke.sh` passed with `40 passed`, covering
+    runner live-disabled defaults and Telegram/pre-flip/strict paper watcher
+    safety gates;
+  - `bash scripts/money_weather_brain_smoke.sh` passed with `240 passed`,
+    covering board IO, VPS health, city timing, strict signal gates, paper
+    simulator lanes/outcomes, closeout diagnostics, go/no-go, and soft-support
+    control;
+  - post-smoke local checks stayed clean: working tree clean,
+    `docs_inventory governance_missing=[]`, and
+    `repo_hygiene_status_board overall_status=clean`,
+    `blocker_surfaces=0`, `review_surfaces=0`, `total_review_rows=0`;
+  - no code, server files, live flags, risk, orders, model filters, or
+    Telegram/live gates were changed. Operator meaning: the cleaned local
+    branch now has green canonical safety smokes while the server continues to
+    wait for true money-lane paper evidence.
 
 For docs-only changes:
 
