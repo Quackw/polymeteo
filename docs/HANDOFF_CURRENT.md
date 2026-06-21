@@ -4991,6 +4991,39 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: this was local workspace hygiene only. No model data,
     reports, live flags, risk settings, Telegram gates, paper permissions, or
     orders were changed.
+- Fresh paper-chain resync on 2026-06-21T22:10Z aligned the watcher with the
+  latest simulator after the old LTAC trial closeouts aged out of the current
+  supported set:
+  - the handoff was re-read and the local branch was clean/synced before
+    inspection;
+  - fresh VPS read showed a temporary mismatch: the simulator had already
+    moved to `trial_supported_rows=0`, while the watcher still showed the
+    previous `trial_supported_rows=3` / `supported_closed_rows=3` snapshot;
+  - a safe one-shot `weather_brain_paper_outcome_watcher --once` was run.
+    This only refreshed truth/paper/strict/go-no-go reports and did not send
+    Telegram, place orders, change live flags, change risk settings, or loosen
+    any gate;
+  - after the refresh, watcher and simulator were aligned:
+    `paper_generated_at_utc=2026-06-21T22:09:39+00:00`,
+    `paper_rows=160`, `trial_supported_rows=0`,
+    `all_watcher_supported_rows=0`, `supported_closed_rows=0`,
+    `supported_pending_rows=0`, `newly_closed_rows=0`,
+    `watcher_supported_losses=0`, `watcher_supported_pnl_usd=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, `paper_pnl_usd=0`,
+    and `strict_paper_signal_candidates=0`;
+  - go/no-go stayed closed:
+    `collecting_supported_rows` / `wait_supported_rows`,
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `active_p0_icaos=[]`, and `active_p1_icaos=[]`;
+  - `vps_health_board` stayed `overall_status=ok`;
+  - local artifact follow-up found no remaining `__pycache__` or
+    `.pytest_cache` directories, and `repo_hygiene_status_board` stayed
+    `overall_status=clean`, `blocker_surfaces=0`, `review_surfaces=0`,
+    `total_blockers=0`, and `total_review_rows=0`.
+    Operator meaning: the paper chain is now internally aligned again and has
+    zero current supported paper rows. The system is healthy and waiting; do
+    not loosen filters to manufacture a paper trade.
 
 For docs-only changes:
 
