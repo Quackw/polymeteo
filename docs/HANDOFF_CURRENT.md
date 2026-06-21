@@ -3211,6 +3211,33 @@ bash scripts/money_weather_brain_smoke.sh
     filtering, not a lost closeout join. Do not use historical
     `supported_closeout=13` as permission to promote; it is a diagnostic
     history counter.
+- Fresh current money-lane blocker audit on 2026-06-21T13:45Z narrowed the
+  active wait to concrete cities without changing gates:
+  - current money-lane watchlist had `45` rows, but only `3` were currently
+    in an entry window/current repair scope: `CYYZ`, `KLGA`, and `SBGR`;
+  - all three current rows had `current_brain_verdict=brain_uncertain`;
+  - `CYYZ` and `SBGR` were blocked by `core_probability_low` /
+    `watch_only_brain_uncertain`; both had `source_advisory_conflict`,
+    `current_source_trust=low_or_watch_weather_trust`, and next action
+    `improve core/market confirmation before strict review; do not weaken TG
+    gate`;
+  - `KLGA` was blocked by `candidate_bucket_mismatch_current` /
+    `no_strategy_bucket_alignment`, with clean source but
+    `weather_brain_gate=strategy_contradicts_weather_brain`;
+  - `weather_brain_source_reliability_drilldown_board` had `rows=0` and no
+    active source/runtime repair queues, so this is not a live source-runtime
+    blocker;
+  - `weather_brain_core_quality_board` showed city-level `core_trust` for
+    `CYYZ`, `KLGA`, and `SBGR`, including exact historical rates of `1.0` in
+    the sampled city segments. This argues against changing the core broadly;
+  - `weather_brain_probability_repair_board` still showed probability-bin
+    calibration repairs in shadow, especially overconfidence in `30-39` and
+    `60-79` bins. This supports the current cautious gate behavior rather
+    than weakening probability thresholds;
+  - operator meaning: the next real work is not repo cleanup or join repair.
+    The system is correctly keeping these three current money-lane rows out
+    of paper/live because the present setup lacks strong core/market/bucket
+    confirmation. Keep collecting evidence; do not weaken TG/live gates.
 
 For docs-only changes:
 
