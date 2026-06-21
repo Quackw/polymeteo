@@ -4271,6 +4271,44 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the paper watcher now tells the truth in two layers:
     old supported trial rows are `0/2` for `-2.0`, but there is still no true
     money-lane supported paper close and no strict paper candidate.
+- Fresh promotion-report wording hardening on 2026-06-21T20:44Z made the
+  `pre_peak_stall_upper_NO` promotion audit explicit that operator review is
+  not auto-live enablement:
+  - before editing, the VPS/runtime state was checked again: the paper watcher
+    was alive, the main runner cycle was progressing, the paper watcher showed
+    old supported trial rows at `0/2` for `-2.0`, while money-lane supported
+    paper stayed `0`, strict candidates stayed `0`, and no Telegram/live/risk
+    gates changed;
+  - `scripts/thermal_core_pre_peak_stall_promotion_audit.py` keeps the
+    existing compatible verdict `eligible_for_operator_live_review`, but now
+    adds explicit summary/policy fields:
+    `promotion_scope=operator_review_not_live_enablement`,
+    `manual_review_only=true`, `auto_live_allowed_by_this_report=false`,
+    `live_enablement_changed=false`, and `orders_placed=false`;
+  - the Markdown summary now also prints the scope and states that auto-live is
+    false for this report;
+  - local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_thermal_core_pre_peak_stall_promotion_audit.py
+    tests/test_thermal_core_strategy_promotion_audit.py
+    tests/test_thermal_core_upper_no_micro_live_review_package.py`
+    (`20 passed`), `/Users/mac/miniforge3/bin/python3 -m py_compile
+    scripts/thermal_core_pre_peak_stall_promotion_audit.py`, and
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`);
+  - the patched report was copied narrowly to the VPS after backup
+    `scripts/thermal_core_pre_peak_stall_promotion_audit.py.bak_20260621_manual_review_scope`;
+    local/server SHA-256 matched
+    `c5227177025ad011c06ac5474d0b647aa4f0913c09548c6b9ee6e10e2f377993`;
+  - a safe one-shot server run rebuilt
+    `thermal_core_pre_peak_stall_promotion_audit` at
+    `2026-06-21T20:44:24+00:00` with `closed=2908`, `wins=2150`,
+    `losses=758`, and `paper_pnl_usd=1874.135`; the verdict remained
+    `eligible_for_operator_live_review`, but the report now explicitly says
+    `auto_live_allowed_by_this_report=false`, `live_enablement_changed=false`,
+    and `orders_placed=false`.
+    Operator meaning: strong historical shadow evidence can be reviewed by a
+    human, but this report alone still cannot open live, risk, Telegram, or
+    order flow.
 
 For docs-only changes:
 

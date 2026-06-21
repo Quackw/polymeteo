@@ -62,6 +62,10 @@ def test_pre_peak_stall_promotion_can_become_live_review_eligible(tmp_path: Path
     assert summary["win_rate"] == 0.875
     assert summary["paper_pnl_usd"] == 6.0
     assert summary["promotion_verdict"] == "eligible_for_operator_live_review"
+    assert summary["promotion_scope"] == "operator_review_not_live_enablement"
+    assert summary["manual_review_only"] is True
+    assert summary["auto_live_allowed_by_this_report"] is False
+    assert summary["live_enablement_changed"] is False
 
 
 def test_pre_peak_stall_promotion_keeps_shadow_on_low_win_rate(tmp_path: Path) -> None:
