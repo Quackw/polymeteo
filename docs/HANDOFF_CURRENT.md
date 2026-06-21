@@ -3532,6 +3532,56 @@ bash scripts/money_weather_brain_smoke.sh
     Telegram/live gates, strategy membership, or paper permissions were
     changed. Operator meaning: the cleanup is holding, the watcher is alive,
     and the project still has zero true money-lane paper closes.
+- Fresh watcher reconciliation and server git/runtime map on 2026-06-21T15:55Z
+  clarified that the earlier Seoul research closeout was not stable evidence
+  after the next simulator refresh:
+  - local branch `codex/paper-brain-quality-frontier` was clean and synced
+    with `origin/codex/paper-brain-quality-frontier` at `300384c4`;
+  - fresh VPS health stayed `ok`; initial fresh board check showed go/no-go
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`, supported closeout scope
+    `money_lane_supported_closed_rows=0`,
+    `research_supported_closed_rows=0`, and strict paper `candidates=0`;
+  - the watcher tail still had older entries from
+    `2026-06-21T15:33:40+00:00` and `2026-06-21T15:49:18+00:00` showing
+    `research_supported_closed_rows=1` and `paper_pnl_usd=249.0`, while the
+    latest direct paper simulator output at `2026-06-21T15:49:57+00:00` had
+    `rows=158`, `strict_supported_rows=0`, `supported_closed_rows=0`, and
+    only four closed trial rows. The Seoul/RKSI `post_peak_upper_NO` closeout
+    was no longer present in the fresh supported lane;
+  - a one-shot safe watcher refresh was run with
+    `python3 scripts/weather_brain_paper_outcome_watcher.py --once`. The
+    watcher script is read-only and declares `sends_telegram=false`,
+    `places_orders=false`, `changes_live_flags=false`, and
+    `changes_risk_limits=false`;
+  - the new watcher row at `2026-06-21T15:54:31+00:00` reconciled with the
+    fresh boards: `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `research_supported_closed_rows=0`, `paper_pnl_usd=0`, `paper_rows=158`,
+    `trial_supported_rows=4`, and `strict_paper_signal_candidates=0`;
+  - operator meaning: the previous Seoul `+249` should be treated as a
+    transient research/diagnostic snapshot, not as durable research edge and
+    absolutely not as money-lane evidence;
+  - server git audit confirmed the VPS is not a clean git checkout. It is on
+    branch `codex/server-autopower-checkpoint-2026-05-28` at `e6b0d96` with
+    `66` modified tracked files, `2` deleted tracked backup files, and `301`
+    untracked paths. This is expected runtime accumulation/legacy server
+    state and should not be treated as a clean deploy branch;
+  - despite the dirty server git state, local/server SHA-256 hashes matched
+    for the active safety-critical files checked:
+    `weather_brain_paper_outcome_watcher.py`,
+    `weather_brain_go_no_go_control_board.py`,
+    `weather_brain_supported_closeout_diagnostic_board.py`,
+    `weather_brain_strict_paper_signal_board.py`,
+    `weather_brain_telegram_gate_audit.py`,
+    `weather_brain_telegram_blocker_board.py`,
+    `polymeteo_2_0_live_readiness.py`, and
+    `thermal_core_live_micro_runner.sh`;
+  - no live flags, risk, orders, model filters, Telegram/live gates, strategy
+    membership, or paper permissions were changed. Operator meaning: trust the
+    fresh watcher/boards over stale tail rows; the protected runtime gates are
+    aligned, but the VPS should continue to be documented as a dirty runtime
+    worktree rather than a clean git deployment.
 
 For docs-only changes:
 
