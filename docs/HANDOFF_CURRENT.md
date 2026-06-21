@@ -3705,6 +3705,66 @@ bash scripts/money_weather_brain_smoke.sh
     changed. Operator meaning: the watcher and boards are alive and honest,
     but there are still zero true money-lane paper closes and zero strict
     paper candidates.
+- Fresh KSEA/KLAX quality-frontier repair on 2026-06-21T17:09Z:
+  - `KLAX` is no longer blocked by a missing current-day Herbie/model surface:
+    `bucket_probability_core_board` showed
+    `herbie_surface_status=matched_current_local_date` and
+    `herbie_surface_local_date=2026-06-21`. It remains correctly blocked
+    because the current weather-brain context says
+    `weather_warns_against_bucket_chase`, core/market is unconfirmed, and
+    core confidence is only watch-only. This is a real quality block, not a
+    stale-surface bug.
+  - `KSEA` is different: resolved truth rows from
+    `weather_brain_truth_audit` show the historical core often hit exactly,
+    but the current `2026-06-21` row is pending truth, has
+    `brain_uncertain`, `fragile_heating_path_weather_risk`, low/watch source
+    trust, and still uses a fallback probability surface. Strict paper rows
+    are also bucket-mismatched (`strategy_bucket` far from the current
+    preflip candidate), so KSEA still must remain review-only.
+  - A narrow runner repair was made so the report-only Herbie shadow city
+    selection now also looks at current strict-paper rows in
+    `weather_brain_strict_paper_signal_board.json` when they are in
+    `entry_window`/`sniper_window_watch` and depend on
+    `fallback_forecast_bucket_normal` or `fallback_probability_surface`.
+    This makes active-window rows such as `KSEA` eligible for the next
+    scheduled Herbie/model surface refresh without granting paper, Telegram,
+    live, risk, or order permission.
+  - The same runner selection now allows `P2` `current_probability_context`
+    rows into the limited quality-focus Herbie add-on queue when they already
+    ask for Herbie or still show `not_requested_in_active_subset`.
+  - A dry server-side selection check on the live reports showed the next
+    Herbie city list would include both `KSEA` and `KLAX`
+    (`contains_KSEA=True`, `contains_KLAX=True`). The actual heavy Herbie
+    refresh was not forced; the active cycle correctly logged
+    `herbie_shadow_refresh_throttled interval_sec=7200`.
+  - Local verification passed:
+    `bash -n scripts/thermal_core_live_micro_runner.sh`,
+    `/Users/mac/miniforge3/bin/python3 -m pytest
+    tests/test_thermal_core_live_micro_runner_safety.py` (`13 passed`),
+    `bash scripts/runner_safety_smoke.sh` (`40 passed`),
+    `bash scripts/money_weather_brain_smoke.sh` (`241 passed`), and
+    `git diff --check`.
+  - The patched runner was copied to the VPS with server backups
+    `scripts/thermal_core_live_micro_runner.sh.bak_20260621_p2_herbie_focus`
+    and
+    `scripts/thermal_core_live_micro_runner.sh.bak_20260621_strict_signal_herbie_focus`.
+    The final local/server runner hash matched:
+    `ba636b256428a3305ee32735e4e9b720520c28138b7c610758b7ebc0c3482102`.
+  - During restart, a temporary manual screen runner held the runtime lock,
+    which made `polymeteo-executor-autobot.service` briefly appear down in
+    `vps_health_board`. The manual screen was removed and the normal systemd
+    service was allowed to start the same safe runner. Fresh health then
+    returned to `overall_status=ok`, `warning_count=0`, `critical_count=0`,
+    with services active:
+    `polymeteo-executor.service` and `polymeteo-executor-autobot.service`.
+  - Post-sync safety stayed closed: strict paper had
+    `strict_paper_signal_candidates=0`, go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `strict_supported_rows=0`, `supported_closed_rows=0`,
+    `research_supported_closed_rows=0`, and `real_orders_sent=0`;
+    live flags and risk remained unchanged/closed. Operator meaning: this was
+    a current-weather-surface coverage repair for honest paper/brain quality,
+    not a filter loosening or promotion.
 
 For docs-only changes:
 

@@ -82,6 +82,7 @@ def test_live_micro_runner_refreshes_active_herbie_cities_first() -> None:
 
     assert 'POLYMETEO_THERMAL_CORE_HERBIE_SHADOW_CITIES' in text
     assert 'reports/analysis/weather_brain_strict_window_blocker_board.json' in text
+    assert 'reports/analysis/weather_brain_strict_paper_signal_board.json' in text
     assert 'reports/analysis/weather_brain_quality_repair_action_board.json' in text
     assert "from scripts.polymeteo_2_0_herbie_probe import PILOT_CITIES" in text
     assert 'allowed_timing = {"entry_window", "sniper_window_watch"}' in text
@@ -89,7 +90,9 @@ def test_live_micro_runner_refreshes_active_herbie_cities_first() -> None:
     assert "known_cities = set(PILOT_CITIES)" in text
     assert "def add_city(icao: str) -> None:" in text
     assert "if icao and icao in known_cities and icao not in cities:" in text
-    assert 'domain != "current_probability_context" or priority not in {"P0", "P1"}' in text
+    assert 'probability_method != "fallback_forecast_bucket_normal"' in text
+    assert '"fallback_probability_surface" not in blocker_text' in text
+    assert 'domain != "current_probability_context" or priority not in {"P0", "P1", "P2"}' in text
     assert 'if "herbie" not in next_action and surface_status != "not_requested_in_active_subset":' in text
     assert 'if added >= quality_focus_limit:' in text
     assert 'herbie_shadow_active_cities ${herbie_shadow_cities}' in text

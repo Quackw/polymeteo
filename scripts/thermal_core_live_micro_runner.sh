@@ -249,6 +249,7 @@ from pathlib import Path
 from scripts.polymeteo_2_0_herbie_probe import PILOT_CITIES
 
 strict_window_path = Path("reports/analysis/weather_brain_strict_window_blocker_board.json")
+strict_signal_path = Path("reports/analysis/weather_brain_strict_paper_signal_board.json")
 quality_action_path = Path("reports/analysis/weather_brain_quality_repair_action_board.json")
 
 try:
@@ -281,6 +282,29 @@ if strict_window_path.exists():
             continue
         add_city(str(row.get("icao") or ""))
 
+if strict_signal_path.exists():
+    try:
+        rows = json.loads(strict_signal_path.read_text(encoding="utf-8")).get("rows") or []
+    except Exception:
+        rows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        timing = str(row.get("city_timing_status") or row.get("paper_timing_label") or "")
+        next_action = str(row.get("telegram_primary_next_action") or row.get("effective_next_action") or "").lower()
+        probability_method = str(row.get("preflip_candidate_probability_method") or "")
+        telegram_blockers = row.get("telegram_blockers") or []
+        blocker_text = " ".join(str(item) for item in telegram_blockers) if isinstance(telegram_blockers, list) else str(telegram_blockers)
+        if timing not in allowed_timing:
+            continue
+        if (
+            "herbie" not in next_action
+            and probability_method != "fallback_forecast_bucket_normal"
+            and "fallback_probability_surface" not in blocker_text
+        ):
+            continue
+        add_city(str(row.get("icao") or ""))
+
 if quality_focus_limit > 0 and quality_action_path.exists():
     try:
         quality_rows = json.loads(quality_action_path.read_text(encoding="utf-8")).get("rows") or []
@@ -296,7 +320,7 @@ if quality_focus_limit > 0 and quality_action_path.exists():
         priority = str(row.get("priority") or "")
         next_action = str(row.get("next_action") or "").lower()
         surface_status = str(row.get("herbie_surface_status") or "")
-        if domain != "current_probability_context" or priority not in {"P0", "P1"}:
+        if domain != "current_probability_context" or priority not in {"P0", "P1", "P2"}:
             continue
         if "herbie" not in next_action and surface_status != "not_requested_in_active_subset":
             continue
