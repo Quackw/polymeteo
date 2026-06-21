@@ -481,6 +481,31 @@ bash scripts/money_weather_brain_smoke.sh
 
 ## Latest Paper Watch State
 
+- On 2026-06-21, after a fresh VPS re-check, the active frontier was still
+  runtime/quality rather than repo cleanup:
+  - `vps_health_board` refreshed;
+  - `source_runtime_blocking_rows=0`;
+  - `source_runtime_sampling_rows=1`;
+  - `strict_paper_signal_candidates=0`;
+  - strict paper Telegram watcher stayed `selected=0`, `sent=0`, `failed=0`;
+  - go/no-go stayed `stage=collecting_supported_rows`,
+    `go_no_go_verdict=wait_supported_rows`;
+  - money-lane supported closeout stayed `0`, with `paper_pnl_usd=0`.
+- The concrete quality blocker was `KLAX current_probability_context`: the
+  board asked to refresh the current-day Herbie/model probability surface, but
+  `bucket_probability_core_board` showed `herbie_surface_status=
+  not_requested_in_active_subset`. The runner was patched so the report-only
+  Herbie shadow city list still prioritizes active window cities but can add up
+  to `POLYMETEO_THERMAL_CORE_HERBIE_QUALITY_FOCUS_MAX_CITIES` high-priority
+  `current_probability_context` cities that explicitly request a Herbie refresh.
+  This does not grant paper, Telegram, risk, or live permission; it only feeds
+  the weather-brain quality surface.
+- The patched `scripts/thermal_core_live_micro_runner.sh` was synced to the VPS
+  and the server runner was softly restarted in screen session
+  `thermal_core_live_micro_runner`. The read-only `paper_outcome_watcher`
+  session was left running. Post-restart checks still showed strict paper
+  Telegram `selected=0 sent=0 failed=0`, go/no-go `wait_supported_rows`,
+  `strict_paper_signal_candidates=0`, and `real_orders_sent=0`.
 - On 2026-06-18/2026-06-19, the paper-only trial lane was widened only for
   cheap current `printed_bucket_market_lag_v2` probes. The change is paper
   simulator only: strict signal gates, Telegram gates, live flags, risk limits,

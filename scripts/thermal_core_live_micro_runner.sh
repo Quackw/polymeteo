@@ -75,6 +75,7 @@ runtime_artifact_rotation_refresh_interval_sec="${POLYMETEO_RUNTIME_ARTIFACT_ROT
 runtime_artifact_rotation_apply="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_APPLY:-1}"
 herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"
 herbie_active_window_only="${POLYMETEO_THERMAL_CORE_HERBIE_ACTIVE_WINDOW_ONLY:-1}"
+herbie_quality_focus_max_cities="${POLYMETEO_THERMAL_CORE_HERBIE_QUALITY_FOCUS_MAX_CITIES:-3}"
 
 run_py() {
   local script_path="$1"
@@ -222,38 +223,71 @@ herbie_shadow_active_cities() {
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from scripts.polymeteo_2_0_herbie_probe import PILOT_CITIES
 
-path = Path("reports/analysis/weather_brain_strict_window_blocker_board.json")
-if not path.exists():
-    raise SystemExit(0)
+strict_window_path = Path("reports/analysis/weather_brain_strict_window_blocker_board.json")
+quality_action_path = Path("reports/analysis/weather_brain_quality_repair_action_board.json")
 
 try:
-    rows = json.loads(path.read_text(encoding="utf-8")).get("rows") or []
-except Exception:
-    raise SystemExit(0)
+    quality_focus_limit = int(sys.argv[1])
+except (IndexError, ValueError):
+    quality_focus_limit = 3
 
 allowed_timing = {"entry_window", "sniper_window_watch"}
 allowed_blockers = {"probability_surface_quality", "bucket_alignment", "strategy_not_selected"}
 cities: list[str] = []
 known_cities = set(PILOT_CITIES)
-for row in rows:
-    if not isinstance(row, dict):
-        continue
-    timing = str(row.get("city_timing_status") or row.get("paper_timing_label") or "")
-    blocker = str(row.get("window_blocker_class") or "")
-    next_action = str(row.get("next_action") or "").lower()
-    if timing not in allowed_timing and blocker not in allowed_blockers and "herbie" not in next_action:
-        continue
-    icao = str(row.get("icao") or "").strip().upper()
+
+def add_city(icao: str) -> None:
+    icao = str(icao or "").strip().upper()
     if icao and icao in known_cities and icao not in cities:
         cities.append(icao)
 
+if strict_window_path.exists():
+    try:
+        rows = json.loads(strict_window_path.read_text(encoding="utf-8")).get("rows") or []
+    except Exception:
+        rows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        timing = str(row.get("city_timing_status") or row.get("paper_timing_label") or "")
+        blocker = str(row.get("window_blocker_class") or "")
+        next_action = str(row.get("next_action") or "").lower()
+        if timing not in allowed_timing and blocker not in allowed_blockers and "herbie" not in next_action:
+            continue
+        add_city(str(row.get("icao") or ""))
+
+if quality_focus_limit > 0 and quality_action_path.exists():
+    try:
+        quality_rows = json.loads(quality_action_path.read_text(encoding="utf-8")).get("rows") or []
+    except Exception:
+        quality_rows = []
+    added = 0
+    for row in quality_rows:
+        if added >= quality_focus_limit:
+            break
+        if not isinstance(row, dict):
+            continue
+        domain = str(row.get("domain") or "")
+        priority = str(row.get("priority") or "")
+        next_action = str(row.get("next_action") or "").lower()
+        surface_status = str(row.get("herbie_surface_status") or "")
+        if domain != "current_probability_context" or priority not in {"P0", "P1"}:
+            continue
+        if "herbie" not in next_action and surface_status != "not_requested_in_active_subset":
+            continue
+        before = len(cities)
+        add_city(str(row.get("icao") or ""))
+        if len(cities) > before:
+            added += 1
+
 if cities:
     print(",".join(cities[:20]))
-'
+' "$herbie_quality_focus_max_cities"
 }
 
 append_auto_bot_loop_log() {

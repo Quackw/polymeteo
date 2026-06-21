@@ -57,6 +57,10 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
     assert 'runtime_artifact_rotation_apply="${POLYMETEO_RUNTIME_ARTIFACT_ROTATION_APPLY:-1}"' in text
     assert 'herbie_max_load_per_cpu="${POLYMETEO_THERMAL_CORE_HERBIE_MAX_LOAD_PER_CPU:-1.75}"' in text
     assert 'herbie_active_window_only="${POLYMETEO_THERMAL_CORE_HERBIE_ACTIVE_WINDOW_ONLY:-1}"' in text
+    assert (
+        'herbie_quality_focus_max_cities="${POLYMETEO_THERMAL_CORE_HERBIE_QUALITY_FOCUS_MAX_CITIES:-3}"'
+        in text
+    )
     assert "run_py()" in text
     assert "step_refresh_due()" in text
     assert "run_py_if_due()" in text
@@ -74,11 +78,16 @@ def test_live_micro_runner_refreshes_active_herbie_cities_first() -> None:
 
     assert 'POLYMETEO_THERMAL_CORE_HERBIE_SHADOW_CITIES' in text
     assert 'reports/analysis/weather_brain_strict_window_blocker_board.json' in text
+    assert 'reports/analysis/weather_brain_quality_repair_action_board.json' in text
     assert "from scripts.polymeteo_2_0_herbie_probe import PILOT_CITIES" in text
     assert 'allowed_timing = {"entry_window", "sniper_window_watch"}' in text
     assert 'allowed_blockers = {"probability_surface_quality", "bucket_alignment", "strategy_not_selected"}' in text
     assert "known_cities = set(PILOT_CITIES)" in text
+    assert "def add_city(icao: str) -> None:" in text
     assert "if icao and icao in known_cities and icao not in cities:" in text
+    assert 'domain != "current_probability_context" or priority not in {"P0", "P1"}' in text
+    assert 'if "herbie" not in next_action and surface_status != "not_requested_in_active_subset":' in text
+    assert 'if added >= quality_focus_limit:' in text
     assert 'herbie_shadow_active_cities ${herbie_shadow_cities}' in text
     assert 'herbie_city_args=(--cities "$herbie_shadow_cities")' in text
     assert 'run_herbie_py scripts/polymeteo_2_0_herbie_tmax_shadow.py "${herbie_city_args[@]}"' in text
