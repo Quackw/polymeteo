@@ -5263,6 +5263,51 @@ bash scripts/money_weather_brain_smoke.sh
     problem. The system has one soft-supported current row pending, zero
     money-lane rows, zero strict candidates, and all live/TG/risk/order gates
     still closed.
+- Fresh local/VPS follow-up on 2026-06-22T06:34Z found no material state
+  change, and refreshed the last stale source/health edge:
+  - the handoff was re-read first and the local branch was clean/synced;
+  - VPS processes were alive: main `polymeteo_unified.py`, read-only
+    `paper_outcome_watcher`, and the thermal core runner;
+  - paper watcher and simulator remained aligned around
+    `paper_generated_at_utc=2026-06-22T06:28:29+00:00`:
+    `paper_rows=162`, `trial_supported_rows=4`,
+    `all_watcher_supported_rows=5`, `supported_closed_rows=4`,
+    `supported_pending_rows=1`, `newly_closed_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and `paper_pnl_usd=0`;
+  - simulator counters stayed the same:
+    `paper_trial_supported_rows=4`, `paper_trial_closed_rows=4`,
+    `paper_trial_wins=3`, `paper_trial_losses=1`,
+    `paper_trial_pnl_usd=5996.0`,
+    `paper_soft_supported_rows=1`, `strict_supported_rows=0`,
+    `soft_supported_rows=1`, and `paper_pnl_usd=0`;
+  - go/no-go stayed closed:
+    `collecting_supported_rows` / `wait_supported_rows`,
+    `strict_supported_rows=0`, `soft_supported_rows=1`,
+    `supported_closed_rows=0`, `strict_paper_signal_candidates=0`,
+    `active_p0_icaos=[]`, and `active_p1_icaos=[]`;
+  - strict board and Telegram stayed closed:
+    `strict_paper_signal_candidates=0`,
+    `telegram_auto_send_allowed_by_this_board=false`,
+    Telegram `selected=0`, `sent=0`, `failed=0`;
+  - strict window observer remained `entry_window_open_but_blocked`, with
+    `entry_window_rows=24`, `active_entry_rows=12`,
+    `timing_masked_rows=56`, and strict candidates still `0`;
+  - refreshed source execution stayed clean:
+    `source_quality_execution_board rows=0`, `still_blocked=0`,
+    `ready_to_clear=0`, and `runtime_repair_execution_rows=0`;
+  - refreshed `vps_health_board` stayed `overall_status=ok`,
+    `warning_count=0`, `critical_count=0`,
+    `artifact_dependency_warnings=[]`,
+    `journal_actionable_warning_lines_30m=0`,
+    `real_orders_sent=0`, and `live_flags_changed=false`;
+  - local docs inventory still had `governance_missing=[]`, the safe runtime
+    artifact archiver dry run found `candidates=0`, `candidate_bytes=0`, no
+    Python cache directories were present, and the local git worktree stayed
+    clean before this documentation note.
+    Operator meaning: this was a stability check, not a repair. The one
+    soft-supported current row is still pending, money-lane remains zero, and
+    all live/TG/risk/order gates remain closed.
 
 For docs-only changes:
 
