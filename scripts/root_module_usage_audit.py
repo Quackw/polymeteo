@@ -16,6 +16,7 @@ import subprocess
 from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -92,10 +93,22 @@ def tracked_root_project_modules(root: Path = ROOT, *, tracked_files: Sequence[s
     return sorted(path for path in files if re.match(r"^project_[^/]+\.py$", path))
 
 
-def imported_modules_from_python(path: Path) -> set[str]:
+@lru_cache(maxsize=None)
+def _read_text(path: Path) -> str | None:
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (SyntaxError, UnicodeDecodeError):
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+@lru_cache(maxsize=None)
+def imported_modules_from_python(path: Path) -> set[str]:
+    text = _read_text(path)
+    if not text or "project_" not in text:
+        return set()
+    try:
+        tree = ast.parse(text, filename=str(path))
+    except SyntaxError:
         return set()
     imported: set[str] = set()
     for node in ast.walk(tree):
@@ -108,9 +121,8 @@ def imported_modules_from_python(path: Path) -> set[str]:
 
 
 def has_main_guard(path: Path) -> bool:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
+    text = _read_text(path)
+    if text is None:
         return False
     return 'if __name__ == "__main__"' in text or "if __name__ == '__main__'" in text
 
@@ -142,9 +154,8 @@ def reference_maps(
             continue
         if path.suffix == ".py" or relative_path == "docs/module-status.md":
             continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
+        text = _read_text(path)
+        if text is None:
             continue
         if "project_" not in text:
             continue

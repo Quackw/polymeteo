@@ -18,6 +18,7 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
@@ -39,6 +40,11 @@ PACKAGE_LAYERS = {
     "legacy": "legacy_implementation",
     "experiments": "experiment_implementation",
 }
+PACKAGE_IMPORT_HINTS = tuple(
+    token
+    for package in PACKAGE_LAYERS
+    for token in (f"import {package}", f"from {package}", f"{package}.")
+)
 PACKAGE_ROOTS = tuple(PACKAGE_LAYERS)
 LARGE_MODULE_LINES = 800
 HUGE_MODULE_LINES = 1500
@@ -101,14 +107,31 @@ def module_name_for(path: str) -> str:
     return ".".join(Path(path).with_suffix("").parts)
 
 
-def _parse_ast(path: Path) -> ast.AST | None:
+@lru_cache(maxsize=None)
+def _read_text(path: Path) -> str | None:
     try:
-        return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    except (OSError, SyntaxError, UnicodeDecodeError):
+        return path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+
+
+@lru_cache(maxsize=None)
+def _parse_ast(path: Path) -> ast.AST | None:
+    text = _read_text(path)
+    if text is None:
+        return None
+    try:
+        return ast.parse(text, filename=str(path))
+    except SyntaxError:
         return None
 
 
 def imported_modules_for_file(path: Path) -> set[str]:
+    text = _read_text(path)
+    if not text:
+        return set()
+    if not any(token in text for token in PACKAGE_IMPORT_HINTS):
+        return set()
     tree = _parse_ast(path)
     if tree is None:
         return set()
@@ -160,7 +183,7 @@ def path_reference_map(root: Path, tracked_files: Sequence[str], module_paths: S
 
 
 def module_stats(path: Path) -> tuple[int, int, int, int, int, int]:
-    text = path.read_text(encoding="utf-8", errors="ignore")
+    text = _read_text(path) or ""
     lines = text.splitlines()
     loc = len(lines)
     blank = sum(1 for line in lines if not line.strip())
@@ -169,18 +192,20 @@ def module_stats(path: Path) -> tuple[int, int, int, int, int, int]:
     tree = _parse_ast(path)
     if tree is None:
         return loc, code, comments, blank, 0, 0
-    functions = sum(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in ast.walk(tree))
-    classes = sum(isinstance(node, ast.ClassDef) for node in ast.walk(tree))
+    functions = 0
+    classes = 0
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions += 1
+        elif isinstance(node, ast.ClassDef):
+            classes += 1
     return loc, code, comments, blank, functions, classes
 
 
 def architecture_metadata(path: Path) -> tuple[str, str]:
     tag = ""
     role = ""
-    try:
-        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()[:40]
-    except OSError:
-        return tag, role
+    lines = (_read_text(path) or "").splitlines()[:40]
     for line in lines:
         clean = line.strip().lstrip("#").strip()
         if clean.startswith("ARCH_TAG:"):

@@ -5353,6 +5353,30 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the paper chain is still honest. The system is waiting
     on one real soft-supported open day, not hiding or losing rows; there are
     still zero strict candidates, zero live/risk changes, and zero orders.
+- Fresh local hygiene tooling follow-up on 2026-06-22 confirmed the local
+  inventory guardrail path is usable again without touching live/risk/TG
+  behavior:
+  - the local branch was clean before the code-only hygiene-tool changes;
+  - `scripts/package_module_inventory.py` was narrowed so package import
+    reference scans reuse cached file text / AST state and skip Python files
+    that do not even mention tracked package imports;
+  - `scripts/root_module_usage_audit.py` was likewise narrowed so root wrapper
+    import scans reuse cached file text and skip Python files that do not
+    mention any `project_` symbol at all;
+  - after those code-only audit-path changes, the expensive package import map
+    timing dropped from roughly `34.7s` to `11.2s`, while package module stats
+    and path-reference scans stayed around `1-2s`;
+  - the full local `python3 scripts/repo_hygiene_status_board.py` run now
+    completes again instead of being manually interrupted, returning
+    `overall_status=clean`, `blocker_surfaces=0`, `review_surfaces=0`,
+    `total_blockers=0`, and `total_review_rows=0` in about `45s`;
+  - `python3 scripts/docs_inventory.py --no-write --fail-on-governance-gap`
+    still returned `governance_missing=[]`;
+  - Python cache created by the local verification runs should still be
+    removed before commit.
+    Operator meaning: this was a maintenance improvement to the local hygiene
+    audit path only. It did not touch model logic, runtime gates, paper/live
+    permissions, risk, Telegram, or server execution.
 
 For docs-only changes:
 
