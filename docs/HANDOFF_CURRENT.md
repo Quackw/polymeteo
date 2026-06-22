@@ -5151,6 +5151,61 @@ bash scripts/money_weather_brain_smoke.sh
     blockers are quality/evidence blockers (`brain_uncertain`, weak primary
     vs runner separation, source validation), not permission to weaken paper,
     Telegram, live, or risk gates.
+- Fresh paper-chain and VPS health resync on 2026-06-22T06:28Z kept the
+  runtime safe and clarified the supported paper layer:
+  - the handoff was re-read first and the local branch was clean/synced;
+  - VPS processes were alive: main `polymeteo_unified.py`, read-only
+    `paper_outcome_watcher`, and the thermal core runner;
+  - a temporary `vps_health_board` warning was investigated. It first came
+    from load (`load_per_cpu=2.99`) and then from stale artifact dependency
+    state (`go_no_go` lagging newer upstream reports). Read-only rebuilds of
+    `weather_brain_go_no_go_control_board.py`, the paper watcher, and
+    `vps_health_board.py` cleared it;
+  - final VPS health was `overall_status=ok`, `warning_count=0`,
+    `critical_count=0`, `artifact_dependency_warnings=[]`,
+    `journal_actionable_warning_lines_30m=0`, `real_orders_sent=0`, and
+    `live_flags_changed=false`;
+  - the refreshed watcher and simulator aligned at
+    `paper_generated_at_utc=2026-06-22T06:27:43+00:00`:
+    `paper_rows=162`, `trial_supported_rows=4`,
+    `all_watcher_supported_rows=5`, `supported_closed_rows=4`,
+    `supported_pending_rows=1`, `newly_closed_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and `paper_pnl_usd=0`;
+  - the simulator showed `paper_trial_supported_rows=4`,
+    `paper_trial_closed_rows=4`, `paper_trial_wins=3`,
+    `paper_trial_losses=1`, `paper_trial_pnl_usd=5996.0`,
+    `paper_soft_supported_rows=1`, `strict_supported_rows=0`, and
+    `soft_supported_rows=1`;
+  - supported-row detail is research/soft context, not money-lane promotion:
+    three old `WMKK` 2026-06-08 trial wins at `entry_price=0.0005`, one old
+    `LTAC` 2026-06-08 trial loss at `entry_price=0.0005`, and one current
+    `LTAC` 2026-06-22 soft/pending row
+    (`pre_peak_stall_upper_NO`, `NO`, bucket `27`, entry `0.695`) blocked as
+    `core_market_not_confirming_strategy_paper_soft`;
+  - go/no-go stayed closed:
+    `collecting_supported_rows` / `wait_supported_rows`,
+    `strict_supported_rows=0`, `soft_supported_rows=1`,
+    `supported_closed_rows=0`, `strict_paper_signal_candidates=0`,
+    `active_p0_icaos=[]`, and `active_p1_icaos=[]`;
+  - strict Telegram stayed closed:
+    `selected=0`, `sent=0`, `failed=0`, with no live/risk/order changes;
+  - refreshed near-support attribution had `paper_rows=160`,
+    `supported_rows_all=8`, `blocked_rows=152`, `near_rows=47`,
+    `medium_rows=34`, `far_rows=71`, and nearest blockers still led by
+    `timing_or_signal_state=34` and `timing_preheat_wait=13`;
+  - refreshed quality frontier: top P2 money repair is now `EFHK`
+    `surface_too_broad` with `next_action=separate_or_concentrate_probability_surface`;
+    top quality focus is `KLAX brain_gap_repair` with
+    `next_action=repair_weather_variable_weighting_or_heating_path`;
+    `weather_brain_parallel_hardening_board` still says
+    `operational_phase=wait_strict_effective_flow_window`,
+    `strict_supported_rows=0`, and `soft_supported_rows=0` before the soft
+    watcher closeout path.
+    Operator meaning: paper accounting is honest again. The visible `5996`
+    trial PnL is inflated old research context from `0.0005` entries and must
+    not be used for promotion. The only current pending supported row is soft
+    `LTAC`, while the money-lane counter remains zero.
 
 For docs-only changes:
 
