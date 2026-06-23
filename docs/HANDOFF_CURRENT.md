@@ -5435,6 +5435,54 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the remaining reports-analysis review is a real
     referenced artifact question, not silent inventory drift, and the wrapper
     audit path is materially faster than before while staying read-only.
+- Fresh local hygiene follow-up later on 2026-06-23 converted that last
+  reports-analysis review surface into an explicit governed keep decision:
+  - `reports/analysis/manifest.csv` now marks
+    `polymeteo_2_0_yes_lr_replay.json` as `keep`, because active runtime and
+    analysis consumers read it directly;
+  - focused archive-plan tests passed after the consumer-detection change:
+    `tests/test_reports_analysis_archive_plan.py` and
+    `tests/test_reports_analysis_inventory.py`;
+  - after the manifest update, the report inventory now classifies
+    `polymeteo_2_0_yes_lr_replay.json` as
+    `retention_class=keep` / `recommended_action=keep_in_place`;
+  - `repo_hygiene_status_board.row_for_reports(...)` became clean with
+    `large=0` and `archive_candidates=0`;
+  - the full local
+    `python3 scripts/repo_hygiene_status_board.py` run then returned
+    `overall_status=clean`, `blocker_surfaces=0`, `review_surfaces=0`,
+    `total_blockers=0`, and `total_review_rows=0`;
+  - local docs inventory still had `governance_missing=[]`, and Python cache
+    created by the verification runs was removed before this documentation
+    note.
+    Operator meaning: the last local review surface was resolved by governance,
+    not by hiding or deleting a live artifact. The local hygiene board is now
+    fully clean while keeping the active replay artifact in place on purpose.
+- Fresh local hygiene follow-up later on 2026-06-23 also resolved the only
+  remaining untracked operational blocker:
+  - the read-only research lane files
+    `scripts/weather_market_inertia_candidate_board.py`,
+    `tests/test_weather_market_inertia_candidate_board.py`, and
+    `docs/WEATHER_MARKET_INERTIA_LANE.md` were added to git instead of being
+    left as untracked operational-looking files;
+  - the lane is explicitly research-only and does not change live/risk/TG
+    permissions; its board reads existing paper/history artifacts and writes
+    JSON/MD/CSV only;
+  - focused tests passed with the lane tracked:
+    `tests/test_weather_market_inertia_candidate_board.py`,
+    `tests/test_reports_analysis_archive_plan.py`, and
+    `tests/test_reports_analysis_inventory.py`;
+  - after the lane files were tracked and the replay artifact was governed in
+    `reports/analysis/manifest.csv`, the full local
+    `python3 scripts/repo_hygiene_status_board.py` run returned
+    `overall_status=clean`, `blocker_surfaces=0`, `review_surfaces=0`,
+    `total_blockers=0`, and `total_review_rows=0`;
+  - local docs inventory still had `governance_missing=[]`, and Python cache
+    created by verification runs was removed before this documentation note.
+    Operator meaning: the local repo is no longer blocked by untracked
+    operational files, and the market-inertia lane now exists as an explicit
+    read-only research surface under version control rather than hidden worktree
+    drift.
 
 For docs-only changes:
 
