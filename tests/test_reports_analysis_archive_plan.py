@@ -90,6 +90,29 @@ def test_plan_row_blocks_move_ready_when_report_has_tracked_consumer(tmp_path: P
     assert archive_row.reason == "tracked code/docs reference this report path"
 
 
+def test_plan_row_detects_top_level_analysis_file_referenced_by_basename(tmp_path: Path) -> None:
+    consumer = tmp_path / "scripts" / "consumer.py"
+    consumer.parent.mkdir(parents=True)
+    consumer.write_text('REPORT = ANALYSIS_DIR / "old_report.md"\n', encoding="utf-8")
+
+    archive_row = archive_plan.plan_row(
+        {
+            "path": "old_report.md",
+            "size_bytes": 10,
+            "age_days": 100,
+            "retention_class": "archive",
+            "recommended_action": "archive_candidate",
+        },
+        root=tmp_path,
+        reference_files=["scripts/consumer.py"],
+    )
+
+    assert archive_row is not None
+    assert archive_row.move_ready is False
+    assert archive_row.consumer_reference_count == 1
+    assert archive_row.consumer_reference_samples == "scripts/consumer.py"
+
+
 def test_plan_row_ignores_reports_audit_references_for_archive_pressure(tmp_path: Path) -> None:
     audit_doc = tmp_path / "reports" / "audit" / "01_file_inventory.md"
     audit_doc.parent.mkdir(parents=True)

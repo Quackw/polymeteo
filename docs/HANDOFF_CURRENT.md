@@ -5409,6 +5409,32 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the warning was operational dust, not a trade/model
     issue. The server is back to clean health, and the paper chain is still
     honestly waiting with zero strict candidates and zero active soft rows.
+- Fresh local hygiene follow-up on 2026-06-23 improved two remaining control
+  surfaces without touching model logic or runtime gates:
+  - `scripts/root_module_usage_audit.py` was narrowed again so Python files are
+    only AST-parsed for root wrapper import mapping when they contain a real
+    `import project_` or `from project_` form, rather than any incidental
+    `project_` token;
+  - that reduced `reference_maps` from about `23.8s` to about `10.0s`, and
+    reduced `root_module_wrapper_lifecycle_plan` from about `26.9s` to about
+    `20.1s`;
+  - the full `python3 scripts/repo_hygiene_status_board.py` run still
+    completed successfully after the change;
+  - the current non-blocker review surface is now honestly concentrated in
+    `reports_analysis`, not in wrappers/packages/docs/tests;
+  - `scripts/reports_analysis_archive_plan.py` was tightened so top-level
+    `reports/analysis` files referenced as `ANALYSIS_DIR / "file.ext"` are
+    counted as active consumers, not only literal `reports/analysis/...`
+    strings;
+  - focused test coverage was added in
+    `tests/test_reports_analysis_archive_plan.py`, and that test file passed;
+  - with that change, the large review row
+    `polymeteo_2_0_yes_lr_replay.json` is now correctly classified as
+    `consumer_reference_review_required`, with active references visible in
+    local scripts/docs instead of looking like a bare oversized artifact.
+    Operator meaning: the remaining reports-analysis review is a real
+    referenced artifact question, not silent inventory drift, and the wrapper
+    audit path is materially faster than before while staying read-only.
 
 For docs-only changes:
 

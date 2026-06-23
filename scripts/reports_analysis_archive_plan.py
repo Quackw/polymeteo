@@ -94,10 +94,16 @@ def candidate_reference_files(root: Path) -> list[str]:
 def report_reference_samples(root: Path, relative_path: str, *, files: Sequence[str] | None = None) -> list[str]:
     if not relative_path:
         return []
+    relative = Path(relative_path)
     needles = {
         f"reports/analysis/{relative_path}",
         str(Path("reports") / "analysis" / relative_path),
     }
+    # Many runtime scripts construct analysis paths as ANALYSIS_DIR / "file.ext"
+    # rather than embedding the full reports/analysis prefix. For top-level
+    # artifacts, also treat the bare filename as a consumer hint.
+    if len(relative.parts) == 1:
+        needles.add(relative.name)
     samples: list[str] = []
     for file_path in files if files is not None else candidate_reference_files(root):
         if file_path.startswith("reports/"):

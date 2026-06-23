@@ -42,6 +42,7 @@ TEXT_EXTENSIONS = {
 }
 
 PROJECT_TOKEN_PATTERN = re.compile(r"\b(project_[A-Za-z0-9_]+)(?:\.py)?\b")
+PROJECT_IMPORT_HINTS = ("import project_", "from project_")
 
 
 @dataclass(frozen=True)
@@ -104,7 +105,7 @@ def _read_text(path: Path) -> str | None:
 @lru_cache(maxsize=None)
 def imported_modules_from_python(path: Path) -> set[str]:
     text = _read_text(path)
-    if not text or "project_" not in text:
+    if not text or not any(token in text for token in PROJECT_IMPORT_HINTS):
         return set()
     try:
         tree = ast.parse(text, filename=str(path))
