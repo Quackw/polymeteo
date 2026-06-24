@@ -450,6 +450,18 @@ def test_preflip_cancelled_signal_blocks_paper_support(tmp_path: Path) -> None:
     assert payload["summary"]["paper_money_lane_actionable_blocked_rows"] == 1
     assert payload["summary"]["paper_money_lane_current_actionable_blocked_rows"] == 1
     assert payload["summary"]["by_money_lane_actionable_blocker_class"] == {"timing": 1}
+    assert payload["summary"]["by_money_lane_strategy_actionable_blocker_class"] == {
+        "pre_peak_stall_upper_NO": {"timing": 1}
+    }
+    assert payload["summary"]["by_money_lane_strategy_actionable_reason_group"] == {
+        "pre_peak_stall_upper_NO": {"timing_too_early_preheat:cancelled": 1}
+    }
+    assert payload["summary"]["by_money_lane_strategy_preflip_bucket_link_status"] == {
+        "pre_peak_stall_upper_NO": {"primary_fallback_mismatch": 1}
+    }
+    assert payload["summary"]["by_money_lane_strategy_candidate_bucket_source"] == {
+        "pre_peak_stall_upper_NO": {"primary_fallback": 1}
+    }
     assert payload["summary"]["by_money_lane_actionable_reason_group"] == {
         "timing_too_early_preheat:cancelled": 1
     }

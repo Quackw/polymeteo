@@ -182,6 +182,18 @@ def test_summary_separates_money_lane_actionable_blockers_from_research_blockers
     assert summary["paper_money_lane_rows"] == 1
     assert summary["paper_money_lane_blocked_rows"] == 1
     assert summary["paper_money_lane_actionable_blocked_rows"] == 1
+    assert summary["by_money_lane_strategy_actionable_blocker_class"] == {
+        "pre_peak_stall_upper_NO": {"timing": 1}
+    }
+    assert summary["by_money_lane_strategy_actionable_reason_group"] == {
+        "pre_peak_stall_upper_NO": {"late_context_core_blocked": 1}
+    }
+    assert summary["by_money_lane_strategy_preflip_bucket_link_status"] == {
+        "pre_peak_stall_upper_NO": {"candidate_aligned": 1}
+    }
+    assert summary["by_money_lane_strategy_candidate_bucket_source"] == {
+        "pre_peak_stall_upper_NO": {"candidate_next_bucket": 1}
+    }
     assert summary["paper_research_rows"] == 1
     assert summary["paper_research_actionable_blocked_rows"] == 1
 
@@ -225,8 +237,16 @@ def test_summary_explains_when_alignment_has_no_money_lane_rows(tmp_path: Path) 
     assert summary["paper_money_lane_zero_reason"] == "no_money_lane_strategy_rows_in_alignment_output"
     assert summary["by_strategy_all_rows"] == {"post_peak_upper_NO": 1}
     assert summary["by_money_lane_strategy"] == {}
+    assert summary["by_money_lane_strategy_actionable_blocker_class"] == {}
+    assert summary["by_money_lane_strategy_actionable_reason_group"] == {}
+    assert summary["by_money_lane_strategy_preflip_bucket_link_status"] == {}
+    assert summary["by_money_lane_strategy_candidate_bucket_source"] == {}
 
     markdown = sim.render_markdown(payload)
     assert "Money-lane zero reason: `no_money_lane_strategy_rows_in_alignment_output`" in markdown
     assert "All strategy rows: `{'post_peak_upper_NO': 1}`" in markdown
     assert "Money-lane strategy rows: `{}`" in markdown
+    assert "Money-lane strategy vs blocker classes: `{}`" in markdown
+    assert "Money-lane strategy vs reason groups: `{}`" in markdown
+    assert "Money-lane strategy vs preflip link status: `{}`" in markdown
+    assert "Money-lane strategy vs candidate source: `{}`" in markdown

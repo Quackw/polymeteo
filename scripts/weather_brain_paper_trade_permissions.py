@@ -250,8 +250,6 @@ def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: 
         return ""
     if is_waiting_near_peak(preflip) or is_side_after_fact_market_moved(row, preflip):
         return ""
-    if strategy == "confirmed_bucket_lag" and gate in SUPPORTED_GATES and brain not in {"brain_late_context", "brain_blocked_source"}:
-        return f"paper_trial_confirmed_bucket_lag:{gate}"
     if strategy == "fast_warm_breakout" and gate in {"weather_brain_runner_supported", "runner_visible_but_brain_uncertain"} and brain not in {"brain_late_context", "brain_blocked_source"}:
         return f"paper_trial_fast_warm_breakout:{gate}"
     if strategy == "yes_ladder_hot" and gate in WATCH_ONLY_GATES:

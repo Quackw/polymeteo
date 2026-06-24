@@ -5483,6 +5483,173 @@ bash scripts/money_weather_brain_smoke.sh
     operational files, and the market-inertia lane now exists as an explicit
     read-only research surface under version control rather than hidden worktree
     drift.
+- Fresh paper-chain truth follow-up on 2026-06-23 clarified the current
+  supported-paper discrepancy without changing any gates or model logic:
+  - fresh VPS health stayed clean with `vps_health_board status=ok`;
+  - the paper watcher still showed
+    `paper_generated_at_utc=2026-06-23T10:11:51+00:00`,
+    `paper_rows=159`, `trial_supported_rows=2`,
+    `all_watcher_supported_rows=2`, `supported_closed_rows=2`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`, and
+    `counter_reconciliation_status=no_money_lane_supported_rows_yet`;
+  - the dedicated supported-closeout diagnostic still showed
+    `rows=0`, `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `supported_closed_rows=0`, `money_lane_supported_closed_rows=0`, and
+    `research_supported_closed_rows=0`;
+  - the reason is now verified from
+    `weather_brain_paper_trade_simulator.json`: the only two currently closed
+    supported watcher rows are both `paper_trial_weather_supported`, not strict
+    or soft supported rows;
+  - those two rows are:
+    - `WMKK` / `2026-06-08` / `yes_ladder_hot` / `YES` /
+      `paper_win` / `paper_pnl_usd=1999.0` /
+      `paper_trial_yes_ladder_hot_watch:runner_visible_but_brain_uncertain`;
+    - `RJTT` / `2026-06-08` / `yes_ladder_hot` / `YES` /
+      `paper_win` / `paper_pnl_usd=999.0` /
+      `paper_trial_yes_ladder_hot_watch:primary_visible_but_brain_uncertain`;
+  - both rows carried `brain_verdict=brain_late_context`, and
+    `yes_ladder_hot` is still outside the current money-lane strategy set
+    (`pre_peak_stall_upper_NO`, `confirmed_bucket_lag`), so these wins do not
+    contradict go/no-go staying at `strict_supported_rows=0` /
+    `supported_closed_rows=0`.
+  - the local watcher summary was then clarified so it now also exposes
+    `trial_closed_rows`, `paper_trial_wins`, `paper_trial_losses`, and
+    `paper_trial_pnl_usd` directly from the paper simulator summary, making
+    trial-only closeouts visible without changing paper/live gates or money
+    lane rules;
+  - focused tests passed after that reporting-only change:
+    `tests/test_weather_brain_paper_outcome_watcher.py` and
+    `tests/test_weather_brain_supported_closeout_diagnostic_board.py`.
+    Operator meaning: the watcher is not lying, but its broad
+    `strict_soft_and_trial_supported_rows` scope includes trial-only shadow
+    wins. The real money-support lane still has zero accepted closed rows, so
+    the correct next focus remains brain-quality review and money-lane evidence
+    collection, not live expansion.
+- Fresh money-lane blockage follow-up on 2026-06-23 narrowed the current
+  bottleneck to concrete blocker classes instead of a generic “no paper
+  closes” story:
+  - the paper simulator still showed a live money lane, not an empty one:
+    `paper_money_lane_rows=55`, but also `paper_money_lane_blocked_rows=55`,
+    `paper_money_lane_actionable_blocked_rows=54`, and
+    `paper_money_lane_current_actionable_blocked_rows=11`;
+  - the blocker split is currently:
+    `by_money_lane_actionable_blocker_class={'brain': 11, 'bucket_alignment': 3, 'timing': 40}`;
+  - by strategy, the money lane is heavily concentrated in
+    `pre_peak_stall_upper_NO=47` with only `confirmed_bucket_lag=8`;
+  - the dominant current-day money-lane failure mode for
+    `pre_peak_stall_upper_NO` is timing, not model death:
+    `timing_late_hold:cancelled`, `timing_watch_only:cancelled`,
+    `after_fact_market_already_moved`, and
+    `timing_too_early_preheat:cancelled` dominate the queue;
+  - the main non-timing `pre_peak_stall_upper_NO` misses are bucket/core
+    confirmation failures such as
+    `no_strategy_bucket_alignment_and_core_market_not_confirming`;
+  - `confirmed_bucket_lag` is a different problem: all 8 rows were blocked by
+    the brain layer, with no timing wins to inspect. Its split was:
+    `strategy_bucket_not_primary_or_runner=4`,
+    `watch_only_brain_uncertain=3`, and
+    `bucket_hold_supported_not_strict_paper=1`;
+  - this contrasts with the current trial-only `yes_ladder_hot` shadow wins:
+    those wins were allowed as `paper_trial_weather_supported` even with
+    `brain_late_context`, which is exactly why they appear in the broad watcher
+    while the money lane stays closed.
+  - the local paper simulator summary was then clarified so it now exposes
+    `by_money_lane_strategy_actionable_blocker_class`, and the markdown output
+    prints that map directly; this makes the current split visible without
+    another manual VPS drilldown;
+  - the local paper simulator summary was then narrowed one level deeper so it
+    also exposes `by_money_lane_strategy_actionable_reason_group`; this
+    immediately showed that some apparently “timing” money-lane rows are
+    actually rooted in deeper causes like `late_context_core_blocked`;
+  - focused lane tests now also lock the current `confirmed_bucket_lag`
+    runner-supported behavior: it presently enters the generic
+    `paper_trial_runner_supported_review:confirmed_bucket_lag` path rather than
+    exposing a special confirmed-only trial reason in the output;
+  - after that behavior was locked by test, the dead
+    `paper_trial_confirmed_bucket_lag:*` branch was removed from
+    `weather_brain_paper_trade_permissions.py`; no behavior changed because the
+    branch was unreachable under the current rule ordering
+    (`STRICT_SUPPORTED_GATES` return strict first and `RUNNER_REVIEW_GATES`
+    return the generic trial-review path first);
+  - fresh VPS row inspection of the current
+    `confirmed_bucket_lag` / `strategy_bucket_not_primary_or_runner` cases
+    showed the present failures are not subtle near-misses: all four current
+    rows had `preflip_bucket_link_status=missing_candidate` with
+    `candidate_next_bucket=null`, while the strategy bucket also sat outside
+    the current brain primary/runner band;
+  - to keep that kind of truth visible without another server drilldown, the
+    local paper simulator summary now also exposes
+    `by_money_lane_strategy_preflip_bucket_link_status`, and the markdown
+    output prints it directly;
+  - the local paper simulator summary now also exposes
+    `by_money_lane_strategy_candidate_bucket_source`, which showed another
+    useful distinction:
+    - a blocked row can still carry a technical fallback source like
+      `primary_fallback` even when its strategy/link status is a mismatch;
+    - a different blocked row can still carry a real candidate source like
+      `candidate_next_bucket` while its deeper blocker remains
+      `late_context_core_blocked`;
+  - focused tests showed the new link-status split is useful in practice: one
+    money-lane blocked test row that looked like a plain timing case still
+    carried `primary_fallback_mismatch` at the bucket-link layer.
+  - focused tests passed after that reporting-only addition:
+    `tests/test_weather_brain_paper_trade_simulator_lanes.py`,
+    `tests/test_weather_brain_paper_trade_simulator_outcomes.py`, and
+    `tests/test_weather_brain_paper_trade_simulator_summary_diagnostics.py`.
+    Operator meaning: the money lane is not empty because the repo/runtime are
+    broken. It is mostly blocked by timing on `pre_peak_stall_upper_NO` and by
+    brain selection discipline on `confirmed_bucket_lag`. The next safe repair
+    target is therefore not live expansion, but sharper diagnosis of timing
+    cancellation and brain primary/runner selection inside those two money-lane
+    strategies.
+- Fresh VPS/paper follow-up on 2026-06-24 clarified the current paper state
+  before any further local/server change:
+  - `weather_brain_paper_trade_simulator.json` was freshly generated at
+    `2026-06-24T09:37:18+00:00`;
+  - trial-only paper support now has `trial_supported_rows=4`,
+    `paper_trial_closed_rows=4`, `paper_trial_wins=1`,
+    `paper_trial_losses=3`, and `paper_trial_pnl_usd=1996.0`;
+  - the four closed trial rows are:
+    - `WMKK` / `2026-06-08` / `yes_ladder_hot` / `YES` /
+      `paper_win` / `paper_pnl_usd=1999.0` /
+      `brain_verdict=brain_late_context`;
+    - `VILK` / `2026-06-08` / `post_peak_upper_NO` / `NO` /
+      `paper_loss` / `paper_pnl_usd=-1.0` /
+      `brain_verdict=brain_bucket_hold_market_catchup`;
+    - `WSSS` / `2026-06-08` / `confirmed_bucket_lag` / `YES` /
+      `paper_loss` / `paper_pnl_usd=-1.0` /
+      `brain_verdict=brain_bucket_hold_market_catchup`;
+    - `WSSS` / `2026-06-08` / `printed_bucket_market_lag` / `YES` /
+      `paper_loss` / `paper_pnl_usd=-1.0` /
+      `brain_verdict=brain_bucket_hold_market_catchup`;
+  - money-lane supported rows are still zero:
+    `strict_supported_rows=0`, `soft_supported_closed_rows=0`,
+    `money_lane_supported_closed_rows=0`, and
+    `money_lane_supported_pending_rows=0`;
+  - current money-lane blockage remains visible but correctly gated:
+    `paper_money_lane_rows=55`,
+    `paper_money_lane_actionable_blocked_rows=54`, and
+    `paper_money_lane_current_actionable_blocked_rows=11`;
+  - the current actionable blocker split improved from the previous brain-heavy
+    view to `{'bucket_alignment': 2, 'timing': 9}`:
+    seven rows are `timing_too_early_preheat:cancelled`, one is
+    `timing_too_early_preheat:not_active`, one is
+    `after_fact_market_already_moved`, and two are bucket-alignment/core
+    confirmation problems;
+  - go/no-go remains `go_no_go_verdict=wait_supported_rows` /
+    `stage=collecting_supported_rows`, with `strict_paper_signal_candidates=0`;
+  - live/risk/order invariants remained closed:
+    `live_flags_changed=False`, `risk_limits_changed=False`, and
+    `real_orders_sent=0`;
+  - `vps_health_board` was `overall_status=warning`, but the warning was
+    isolated to `watched_files=warning` with stale
+    `tooling_readiness`; journal warnings, artifact dependency warnings,
+    services, disk, memory, and source health were clean.
+    Operator meaning: the paper chain is active and now has closed
+    trial-only outcomes, but the money lane is still correctly waiting. The
+    current safe work is to finish local reporting verification and then review
+    the two bucket-alignment/core confirmation blocks before any consideration
+    of loosening filters.
 
 For docs-only changes:
 

@@ -31,7 +31,11 @@ def test_watcher_reports_own_supported_closeout_counts(tmp_path: Path, monkeypat
             "summary": {
                 "rows": 1,
                 "trial_supported_rows": 1,
+                "paper_trial_closed_rows": 1,
                 "paper_trial_pending_truth_rows": 0,
+                "paper_trial_wins": 0,
+                "paper_trial_losses": 1,
+                "paper_trial_pnl_usd": -1.0,
                 "paper_wins": 0,
                 "paper_losses": 0,
                 "paper_pnl_usd": 0,
@@ -73,6 +77,10 @@ def test_watcher_reports_own_supported_closeout_counts(tmp_path: Path, monkeypat
     summary = payload["summary"]
 
     assert summary["supported_closed_rows"] == 1
+    assert summary["trial_closed_rows"] == 1
+    assert summary["paper_trial_wins"] == 0
+    assert summary["paper_trial_losses"] == 1
+    assert summary["paper_trial_pnl_usd"] == -1.0
     assert summary["watcher_supported_wins"] == 0
     assert summary["watcher_supported_losses"] == 1
     assert summary["watcher_supported_pnl_usd"] == -1.0

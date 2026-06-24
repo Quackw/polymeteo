@@ -509,6 +509,20 @@ def summarize(
     simulated_paper_permissions: set[str],
     money_lane_strategies: set[str] | None = None,
 ) -> dict[str, Any]:
+    def nested_counter_by_strategy(
+        rows_in: list[Mapping[str, Any]],
+        field: str,
+    ) -> dict[str, dict[str, int]]:
+        grouped: dict[str, Counter[str]] = {}
+        for row in rows_in:
+            strategy = str(row.get("strategy") or "unknown")
+            if field == "candidate_bucket_source":
+                value = str(row.get("candidate_bucket_source") or row.get("preflip_bucket_used_source") or "unknown")
+            else:
+                value = str(row.get(field) or "unknown")
+            grouped.setdefault(strategy, Counter())[value] += 1
+        return {strategy: dict(counter) for strategy, counter in sorted(grouped.items())}
+
     currentish_timing_labels = {"entry_window", "too_early_preheat", "waiting_near_peak_confirmation"}
     money_lane = {str(item).strip() for item in (money_lane_strategies or set()) if str(item).strip()}
     supported = [row for row in rows_to_score if row.get("paper_permission") == strict_supported_permission]
@@ -624,9 +638,25 @@ def summarize(
         str(row.get("diagnostic_blocker_class") or "unknown")
         for row in money_lane_actionable_blocked_rows
     )
+    by_money_lane_strategy_actionable_blocker_class = nested_counter_by_strategy(
+        money_lane_actionable_blocked_rows,
+        "diagnostic_blocker_class",
+    )
     by_money_lane_actionable_reason_group = Counter(
         str(row.get("diagnostic_blocker_reason_group") or "unknown")
         for row in money_lane_actionable_blocked_rows
+    )
+    by_money_lane_strategy_actionable_reason_group = nested_counter_by_strategy(
+        money_lane_actionable_blocked_rows,
+        "diagnostic_blocker_reason_group",
+    )
+    by_money_lane_strategy_preflip_bucket_link_status = nested_counter_by_strategy(
+        money_lane_actionable_blocked_rows,
+        "preflip_bucket_link_status",
+    )
+    by_money_lane_strategy_candidate_bucket_source = nested_counter_by_strategy(
+        money_lane_actionable_blocked_rows,
+        "candidate_bucket_source",
     )
     by_money_lane_actionable_timing = Counter(
         str(row.get("paper_timing_label") or "unknown")
@@ -858,7 +888,11 @@ def summarize(
         "by_money_lane_strategy": dict(by_money_lane_strategy),
         "by_actionable_blocker_class": dict(by_actionable_blocker_class),
         "by_money_lane_actionable_blocker_class": dict(by_money_lane_actionable_blocker_class),
+        "by_money_lane_strategy_actionable_blocker_class": by_money_lane_strategy_actionable_blocker_class,
         "by_money_lane_actionable_reason_group": dict(by_money_lane_actionable_reason_group),
+        "by_money_lane_strategy_actionable_reason_group": by_money_lane_strategy_actionable_reason_group,
+        "by_money_lane_strategy_preflip_bucket_link_status": by_money_lane_strategy_preflip_bucket_link_status,
+        "by_money_lane_strategy_candidate_bucket_source": by_money_lane_strategy_candidate_bucket_source,
         "by_money_lane_actionable_timing": dict(by_money_lane_actionable_timing),
         "by_money_lane_current_actionable_blocker_class": dict(by_money_lane_current_actionable_blocker_class),
         "by_money_lane_current_actionable_reason_group": dict(by_money_lane_current_actionable_reason_group),

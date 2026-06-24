@@ -84,6 +84,40 @@ def test_confirmed_bucket_lag_uncertain_runner_stays_watch_only(tmp_path: Path) 
     assert payload["summary"]["paper_trial_pending_truth_rows"] == 0
 
 
+def test_confirmed_bucket_lag_runner_supported_uses_generic_trial_review_path(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="RKSI",
+                strategy="confirmed_bucket_lag",
+                strategy_bucket=23,
+                strategy_price=0.19,
+                weather_brain_gate="weather_brain_runner_supported",
+                brain_verdict="brain_bucket_hold_market_catchup",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="RKSI",
+                primary_bucket=23,
+                candidate_next_bucket=23,
+                alert_status="bucket_hold_strong",
+                entry_timing_state="entry_window",
+                telegram_alert_candidate=True,
+                signal_state={"status": "active", "reasons": ["model_holds_primary_bucket"]},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["paper_trial_reason"] == "paper_trial_runner_supported_review:confirmed_bucket_lag"
+    assert row["paper_outcome"] == "paper_pending_truth"
+    assert payload["summary"]["paper_trial_supported_rows"] == 1
+
+
 def test_fast_warm_breakout_runner_uncertain_stays_watch_only(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
