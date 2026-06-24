@@ -6188,6 +6188,34 @@ bash scripts/money_weather_brain_smoke.sh
     Telegram probability-repair block to apply now. Operator meaning: do not
     patch or loosen; wait for a fresh supported row, while keeping probability
     calibration repair as a model-quality workstream.
+- Fresh VPS/paper follow-up on 2026-06-24T11:56Z kept the same paper wait
+  state:
+  - paper simulator generated at `2026-06-24T11:56:14+00:00` with `rows=162`,
+    `paper_trial_supported_rows=5`, `paper_trial_closed_rows=0`,
+    `paper_trial_pnl_usd=0`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, and `paper_supported_rows=0`;
+  - one-shot paper watcher generated at `2026-06-24T11:56:30+00:00` and
+    printed `pending=0`, `closed=0`, `newly_closed=0`, `money_closed=0`,
+    `money_pnl=0`, and `strict_candidates=0`;
+  - go/no-go generated at `2026-06-24T11:56:30+00:00` and stayed
+    `go_no_go_verdict=wait_supported_rows`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, `supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - strict Telegram stayed closed with `selected=0`, `sent=0`, and
+    `failed=0`;
+  - source runtime stayed clean with `source_quality_execution_board rows=0`,
+    `source_runtime_sampling_rows=0`, `source_runtime_blocking_rows=0`, and
+    `source_watch_followup_rows=0`;
+  - immediate frontier stayed unchanged: `EFHK` timing/quote-coverage wait,
+    `KDAL` current probability review, and `SAEZ runner_up_too_close` P2
+    review;
+  - VPS health remained `overall_status=warning` only on the `load` check
+    after repeated board rebuilds. Journal, services, watched files, disks,
+    memory, swap, Herbie runtime, and artifact dependencies were all `ok`.
+    Top CPU was the main `polymeteo_unified.py` runner plus
+    `weather_brain_lesson_engine.py`. Operator meaning: this is not a paper
+    chain or safety-gate failure, but the next follow-up should re-check load
+    after the active lesson/runtime cycle cools down.
 
 For docs-only changes:
 
