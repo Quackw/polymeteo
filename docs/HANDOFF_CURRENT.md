@@ -6247,6 +6247,25 @@ bash scripts/money_weather_brain_smoke.sh
     chain remains synchronized and guarded; the only current VPS concern is
     runtime load during active evidence/lesson board work, not a trading-gate
     or model-integrity failure.
+- Light VPS follow-up after cooldown on 2026-06-24 confirmed the load warning
+  normalized without code or runtime policy changes:
+  - `vps_health_board` returned `overall_status=ok`,
+    `journal_actionable_warning_lines_30m=0`,
+    `artifact_dependency_warnings=[]`, `load_per_cpu=2.14`, and
+    `load_warning_suppressed_by_active_cycle=True`;
+  - all health checks were `ok`: app/root disk, artifact dependencies, Herbie
+    shadow runtime, journal, load, memory, services, swap, and watched files;
+  - existing paper/go/no-go/strict/TG reports still showed the same guarded
+    state: `paper_trial_supported_rows=5`, `paper_trial_closed_rows=0`,
+    `paper_trial_pnl_usd=0`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, `paper_supported_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `strict_paper_signal_candidates=0`, and Telegram `selected=0`,
+    `sent=0`, `failed=0`;
+  - immediate frontier remained unchanged: wait on `EFHK`, review `KDAL`, and
+    keep `SAEZ` as P2 runner-gap review. Operator meaning: the earlier health
+    warning was active-cycle load, not a broken server or paper-chain blocker.
 
 For docs-only changes:
 
