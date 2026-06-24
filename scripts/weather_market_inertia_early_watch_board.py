@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Early watch board for fresh weather market-inertia upper-NO candidates.
+
+This board is intentionally narrow: it reads the existing market-inertia
+candidate board and keeps only rows that still look early enough to watch
+before they become late/cancelled/after-fact artifacts.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+CANDIDATE_JSON = ANALYSIS_DIR / "weather_market_inertia_candidate_board.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
+OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.md"
+OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.csv"
+
+EARLY_TIMING_LABELS = {"entry_window", "too_early_preheat", "watch_only", "unknown", ""}
+BLOCKED_SIGNAL_STATUSES = {"cancelled", "not_active"}
+BLOCKED_PERMISSIONS = {"paper_blocked_after_fact_market_moved"}
+MAX_BUCKET_GAP_FOR_CLEAN_WATCH = 2
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    value = payload.get("rows")
+    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def safe_int(value: Any, default: int | None = None) -> int | None:
+    parsed = safe_float(value)
+    return int(round(parsed)) if parsed is not None else default
+
+
+def as_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item)]
+    return []
+
+
+def watch_status(row: Mapping[str, Any]) -> tuple[str, str, str]:
+    if str(row.get("outcome_class") or "") not in {"pending_truth", "open_or_unscored"}:
+        return "not_watch", "already_closed_or_replay_scored", "keep in closeout/drilldown, not early watch"
+    if as_list(row.get("blocker_flags")):
+        return "blocked", "explicit_safety_flag", "wait for safety/source flags to clear upstream"
+    permission = str(row.get("paper_permission") or "")
+    if permission in BLOCKED_PERMISSIONS:
+        return "not_watch", "after_fact_market_moved", "too late for early watch; keep as replay evidence"
+    timing = str(row.get("timing_label") or "")
+    signal = str(row.get("preflip_signal_status") or "")
+    if timing not in EARLY_TIMING_LABELS:
+        return "not_watch", f"timing_not_early:{timing or 'missing'}", "wait for a fresh entry/preheat/watch-only row"
+    if signal in BLOCKED_SIGNAL_STATUSES:
+        return "not_watch", f"signal_{signal}", "wait for active or watchable signal state"
+    bucket_gap = safe_int(row.get("bucket_gap_above_primary"), 999) or 999
+    if bucket_gap > MAX_BUCKET_GAP_FOR_CLEAN_WATCH:
+        return "not_watch", f"bucket_gap_too_wide:{bucket_gap}", "keep only one/two bucket upper-NO gaps in early watch"
+    return "watch", "clean_early_upper_no_watch", "track until truth/closeout; do not promote"
+
+
+def early_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    status, reason, next_action = watch_status(row)
+    if status != "watch":
+        return None
+    return {
+        "watch_status": status,
+        "watch_reason": reason,
+        "next_action": next_action,
+        "icao": row.get("icao"),
+        "city": row.get("city"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "bucket_gap_above_primary": row.get("bucket_gap_above_primary"),
+        "entry_no_price": row.get("entry_no_price"),
+        "lane": row.get("lane"),
+        "paper_permission": row.get("paper_permission"),
+        "timing_label": row.get("timing_label"),
+        "preflip_signal_status": row.get("preflip_signal_status"),
+        "preflip_bucket_link_status": row.get("preflip_bucket_link_status"),
+        "weather_brain_gate": row.get("weather_brain_gate"),
+        "paper_case_history_key": row.get("paper_case_history_key"),
+        "read_only": True,
+    }
+
+
+def build_rows(candidate_payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    out = [watch for row in rows(candidate_payload) if (watch := early_row(row))]
+    out.sort(key=lambda row: (str(row.get("icao")), str(row.get("local_date")), str(row.get("strategy"))))
+    return out
+
+
+def summarize(out_rows: Sequence[Mapping[str, Any]], candidate_payload: Mapping[str, Any]) -> dict[str, Any]:
+    candidate_rows = rows(candidate_payload)
+    status_counts = Counter(watch_status(row)[0] for row in candidate_rows)
+    reason_counts = Counter(watch_status(row)[1] for row in candidate_rows)
+    return {
+        "watch_rows": len(out_rows),
+        "candidate_board_rows": len(candidate_rows),
+        "by_watch_status_all_candidates": dict(sorted(status_counts.items())),
+        "top_non_watch_reasons": dict(reason_counts.most_common(10)),
+        "top_watch_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
+        "next_action": "if watch_rows stays 0, improve earlier capture before late/cancelled states dominate",
+    }
+
+
+def build_payload(
+    *,
+    candidate_json: Path = CANDIDATE_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    candidate_payload = read_json(candidate_json)
+    out_rows = build_rows(candidate_payload)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "weather_market_inertia_early_watch_board",
+        "read_only": True,
+        "paper_only": True,
+        "orders_sent": 0,
+        "live_flags_changed": False,
+        "risk_limits_changed": False,
+        "summary": summarize(out_rows, candidate_payload),
+        "rows": out_rows,
+        "policy": {
+            "diagnostic_only": True,
+            "promotion_allowed_by_this_board": False,
+            "tg_eligible_by_this_board": False,
+            "money_lane_counter_changed": False,
+        },
+        "source_paths": {"candidate_json": str(candidate_json)},
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Weather Market Inertia Early Watch Board",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only early watch**. No promotion, no Telegram/live eligibility.",
+        "",
+        f"- Watch rows: **{summary.get('watch_rows')}**",
+        f"- Candidate board rows: **{summary.get('candidate_board_rows')}**",
+        f"- By status: `{summary.get('by_watch_status_all_candidates')}`",
+        f"- Top non-watch reasons: `{summary.get('top_non_watch_reasons')}`",
+        f"- Next action: **{summary.get('next_action')}**",
+        "",
+        "| ICAO | Date | Strategy | Bucket | Primary | NO entry | Lane | Reason |",
+        "|---:|---:|---|---:|---:|---:|---|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            f"| `{row.get('icao')}` | {row.get('local_date')} | {row.get('strategy')} | "
+            f"{row.get('strategy_bucket')} | {row.get('weather_primary_bucket')} | "
+            f"{row.get('entry_no_price')} | {row.get('lane')} | {row.get('watch_reason')} |"
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+CSV_FIELDS = [
+    "watch_status",
+    "watch_reason",
+    "next_action",
+    "icao",
+    "city",
+    "local_date",
+    "strategy",
+    "strategy_bucket",
+    "weather_primary_bucket",
+    "bucket_gap_above_primary",
+    "entry_no_price",
+    "lane",
+    "paper_permission",
+    "timing_label",
+    "preflip_signal_status",
+    "preflip_bucket_link_status",
+    "weather_brain_gate",
+    "paper_case_history_key",
+]
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_csv(path: Path, out_rows: Sequence[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in out_rows:
+            writer.writerow(dict(row))
+
+
+def run_weather_market_inertia_early_watch_board(
+    *,
+    candidate_json: Path = CANDIDATE_JSON,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> dict[str, Any]:
+    payload = build_payload(candidate_json=candidate_json)
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(output_csv, [row for row in payload.get("rows") or [] if isinstance(row, Mapping)])
+    return payload
+
+
+def main() -> int:
+    payload = run_weather_market_inertia_early_watch_board()
+    summary = payload.get("summary") or {}
+    print(
+        "weather_market_inertia_early_watch_board "
+        f"watch_rows={summary.get('watch_rows')} "
+        f"candidate_rows={summary.get('candidate_board_rows')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

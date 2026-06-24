@@ -6035,6 +6035,37 @@ bash scripts/money_weather_brain_smoke.sh
     chain now reports it honestly. There is still no justified paper entry
     because the remaining blockers are timing/preflip/core, not source
     cleanup.
+- Fresh local hygiene follow-up on 2026-06-24 classified and formalized two
+  previously untracked market-inertia diagnostics instead of leaving them as
+  loose workspace files.
+  - Added `scripts/weather_market_inertia_blocker_drilldown_board.py`, a
+    read-only drilldown for blocked market-inertia would-win rows;
+  - added `scripts/weather_market_inertia_early_watch_board.py`, a read-only
+    early-watch filter for fresh market-inertia upper-NO candidates;
+  - added focused tests for both boards and cataloged both scripts in
+    `docs/script-catalog.md` as read-only diagnostics with no Telegram, live,
+    risk, order, or promotion side effects;
+  - local tests passed for the market-inertia chain:
+    `tests/test_weather_market_inertia_candidate_board.py`,
+    `tests/test_weather_market_inertia_blocker_drilldown_board.py`, and
+    `tests/test_weather_market_inertia_early_watch_board.py` (`9 passed`);
+  - `repo_hygiene_audit.py` returned `issues=0`, and
+    `repo_hygiene_status_board.py` returned `blocker_surfaces=0` with only
+    the pre-existing large-test review surface remaining;
+  - server paper state was rechecked after the local cleanup:
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `paper_trial_supported_rows=4`, `paper_trial_closed_rows=0`,
+    `paper_trial_pnl_usd=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `strict_paper_signal_candidates=0`, go/no-go remained
+    `wait_supported_rows`, Telegram remained `selected=0/sent=0/failed=0`,
+    and VPS health remained `ok`;
+  - non-venv local and server `__pycache__` directories created by inspection
+    were removed.
+    Operator meaning: the local workspace is no longer carrying loose
+    untracked diagnostic scripts. The new boards are research/read-only
+    support for understanding market inertia, not permission to loosen paper,
+    Telegram, live, or risk gates.
 
 For docs-only changes:
 

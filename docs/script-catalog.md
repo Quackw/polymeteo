@@ -173,6 +173,8 @@ split, relocation, or deletion.
 | `scripts/weather_core_pre_signal_evidence_journal.py` | active_board | weather-core/ops | yes | yes | Read-only proof journal for first pre-helicopter signals versus later quote path; runner-refreshed evidence layer, no live/risk/order changes. |
 | `scripts/live_trade_autopsy.py` | account_learning_report | ops/review | yes | no | Read-only autopsy of live/micro outcomes into no-go lessons. |
 | `scripts/market_scanner.py` | market_data_scanner | research | no, operator only | no | Shadow-only Polymarket anomaly scanner; fetches market data, never orders. |
+| `scripts/weather_market_inertia_blocker_drilldown_board.py` | diagnostic_board | weather-brain/research | yes, read-only | no | Read-only drilldown for blocked market-inertia would-win rows; classifies safety blocks, timing artifacts, and future paper-research candidates without promoting rows, sending Telegram, placing orders, changing risk, or toggling live flags. |
+| `scripts/weather_market_inertia_early_watch_board.py` | diagnostic_board | weather-brain/research | yes, read-only | no | Read-only early-watch board for fresh market-inertia upper-NO candidates; filters the existing candidate board and never promotes rows, sends Telegram, places orders, changes risk, or toggles live flags. |
 | `scripts/micro_live_closeout_resolver.py` | closeout_diagnostic | ops/review | yes | no | Read-only resolver for micro-live pending/missing closeouts from local weather facts. |
 | `scripts/operator_daily_market_report.py` | operator_report | ops/review | yes | no | Daily operator casebook/report builder from snapshots. |
 | `scripts/pnl_grader.py` | paper_pnl_grader | ops/review | no, operator only | no | End-of-day virtual PnL grader; may fetch WU history. |
