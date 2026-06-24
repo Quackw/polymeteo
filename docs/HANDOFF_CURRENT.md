@@ -5827,6 +5827,32 @@ bash scripts/money_weather_brain_smoke.sh
     now shows the pre-flip activation blockers directly, so the next valid
     paper entry should come from a row where timing, core probability, and
     candidate context all improve together.
+- The pre-flip blocker summary was committed locally as
+  `ebd60c9d Expose current preflip blocker summary` and pushed to
+  `codex/paper-brain-quality-frontier`.
+  - the VPS was updated narrowly, not with `git pull`;
+  - only these two reporting files were copied after backups with suffix
+    `.bak_20260624_1042_preflip_blocker_summary`:
+    - `scripts/weather_brain_paper_trade_summary.py`;
+    - `scripts/weather_brain_paper_trade_outputs.py`;
+  - server `python3 -m py_compile` passed for those files;
+  - rebuilding the paper simulator stayed read-only and kept `supported=0`;
+  - the server summary now exposes
+    `by_money_lane_current_preflip_signal_reason`,
+    `by_money_lane_current_telegram_blocker`, and
+    `paper_money_lane_current_before_peak_hours`;
+  - the current server counts confirm the main activation blockers:
+    `strategy_core_not_ready=11`, `core_probability_too_low=11`,
+    `signal_state_not_active=10`, `not_in_entry_window=9`,
+    `fragile_weather_context=8`, `missing_candidate_bucket=5`, and
+    `fallback_probability_surface=5`;
+  - live/risk/order invariants stayed closed:
+    `live_flags_changed=False`, `risk_limits_changed=False`, and
+    `real_orders_sent=0`;
+  - server `scripts/__pycache__` created by the compile check was removed.
+    Operator meaning: the current lack of money-lane paper entries is now
+    explained by visible pre-flip activation blockers, not by a silent report
+    gap.
 
 For docs-only changes:
 
