@@ -6216,6 +6216,37 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_brain_lesson_engine.py`. Operator meaning: this is not a paper
     chain or safety-gate failure, but the next follow-up should re-check load
     after the active lesson/runtime cycle cools down.
+- Fresh VPS/runtime follow-up on 2026-06-24T12:01Z kept the same guarded
+  paper wait state:
+  - paper simulator generated at `2026-06-24T12:01:23+00:00` with `rows=162`,
+    `paper_trial_supported_rows=5`, `paper_trial_closed_rows=0`,
+    `paper_trial_pending_truth_rows=0`, `paper_trial_pnl_usd=0`,
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `paper_supported_rows=0`, and `supported_closed_rows=0`;
+  - go/no-go generated at `2026-06-24T12:01:02+00:00` and stayed
+    `go_no_go_stage=collecting_supported_rows`,
+    `go_no_go_verdict=wait_supported_rows`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, `supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - strict paper generated at `2026-06-24T12:00:43+00:00` with
+    `rows=162`, `strict_paper_signal_candidates=0`;
+  - strict Telegram generated at `2026-06-24T12:00:56+00:00` and stayed
+    `selected=0`, `sent=0`, `failed=0`;
+  - source runtime stayed clean: `source_quality_execution_board rows=0`,
+    `source_runtime_sampling_rows=0`, `source_runtime_blocking_rows=0`, and
+    `source_watch_followup_rows=0`;
+  - immediate actions stayed unchanged: wait on `EFHK`
+    `timing_masked_watch:strategy_above_candidate_quote_missing_after_window`,
+    review `KDAL current_probability_context`, repair/review `SAEZ
+    runner_up_too_close`, and keep Telegram strict;
+  - VPS health generated at `2026-06-24T12:00:42+00:00` still showed
+    `overall_status=warning` only for load (`load_per_cpu=2.53`). Journal,
+    services, watched files, disks, memory, swap, Herbie runtime, and artifact
+    dependencies were all `ok`; top CPU was the main `polymeteo_unified.py`
+    runner plus `forward_core_evidence_board.py`. Operator meaning: the paper
+    chain remains synchronized and guarded; the only current VPS concern is
+    runtime load during active evidence/lesson board work, not a trading-gate
+    or model-integrity failure.
 
 For docs-only changes:
 
