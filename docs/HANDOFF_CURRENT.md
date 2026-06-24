@@ -5887,6 +5887,30 @@ bash scripts/money_weather_brain_smoke.sh
   - server `scripts/__pycache__` created by the refresh was removed.
     Operator meaning: the VPS health warning was operational freshness dust,
     not a model, paper-chain, Telegram, risk, or live trading issue.
+- Server workspace dust follow-up on 2026-06-24 cleaned up artifacts created
+  by the narrow paper/reporting syncs:
+  - today's script backup files with suffixes
+    `.bak_20260624_0948_paper_diag`,
+    `.bak_20260624_1015_bucket_alignment_details`,
+    `.bak_20260624_1028_timing_price_guard`, and
+    `.bak_20260624_1042_preflip_blocker_summary` were moved out of
+    `scripts/` into
+    `archive/runtime_artifacts/20260624T_paper_server_backups/scripts/`;
+  - no `scripts/*.bak_20260624_*` files remain in the active script folder;
+  - runtime `__pycache__` folders outside `.venv` and `.venv-herbie` were
+    removed; virtual-environment caches were intentionally left alone;
+  - after rerunning the watcher, `weather_brain_paper_outcome_watcher.json`
+    again exposed the trial accounting fields:
+    `trial_supported_rows=2`, `trial_closed_rows=0`,
+    `paper_trial_wins=0`, `paper_trial_losses=0`,
+    `paper_trial_pnl_usd=0`, `money_lane_supported_closed_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - live/risk/order invariants stayed closed:
+    `live_flags_changed=False`, `risk_limits_changed=False`, and
+    `real_orders_sent=0`.
+    Operator meaning: the active server script folder is cleaner, the backups
+    are preserved in archive, and the current watcher JSON again carries the
+    expected trial fields.
 
 For docs-only changes:
 
