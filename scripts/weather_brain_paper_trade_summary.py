@@ -195,6 +195,46 @@ def _current_bucket_alignment_details(rows: list[Mapping[str, Any]]) -> list[dic
     return details
 
 
+def _current_timing_details(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    details: list[dict[str, Any]] = []
+    for row in sorted(
+        rows,
+        key=lambda item: (
+            str(item.get("paper_timing_label") or ""),
+            str(item.get("icao") or "").strip().upper(),
+            str(item.get("local_date") or ""),
+            str(item.get("strategy") or ""),
+        ),
+    ):
+        if str(row.get("diagnostic_blocker_class") or "").strip() != "timing":
+            continue
+        details.append(
+            {
+                "icao": str(row.get("icao") or "").strip().upper(),
+                "local_date": row.get("local_date"),
+                "strategy": row.get("strategy"),
+                "side": row.get("side"),
+                "diagnostic_blocker_reason_group": str(row.get("diagnostic_blocker_reason_group") or "unknown"),
+                "paper_timing_label": str(row.get("paper_timing_label") or "unknown"),
+                "preflip_signal_status": row.get("preflip_signal_status"),
+                "preflip_signal_reasons": row.get("preflip_signal_reasons"),
+                "city_timing_status": row.get("city_timing_status"),
+                "city_timing_recommended_action": row.get("city_timing_recommended_action"),
+                "city_timing_tg_allowed": row.get("city_timing_tg_allowed"),
+                "telegram_row_state": row.get("telegram_row_state"),
+                "strategy_bucket": row.get("strategy_bucket"),
+                "brain_primary_bucket": row.get("brain_primary_bucket"),
+                "brain_runner_buckets": row.get("brain_runner_buckets"),
+                "brain_verdict": row.get("brain_verdict"),
+                "weather_brain_gate": row.get("weather_brain_gate"),
+                "preflip_bucket_link_status": row.get("preflip_bucket_link_status"),
+                "preflip_candidate_core_probability": row.get("preflip_candidate_core_probability"),
+                "preflip_candidate_market_verdict": row.get("preflip_candidate_market_verdict"),
+            }
+        )
+    return details
+
+
 def _signal_reasons(row: Mapping[str, Any]) -> set[str]:
     return {
         str(item).strip()
@@ -713,6 +753,9 @@ def summarize(
     money_lane_current_bucket_alignment_details = _current_bucket_alignment_details(
         money_lane_current_actionable_blocked_rows
     )
+    money_lane_current_timing_details = _current_timing_details(
+        money_lane_current_actionable_blocked_rows
+    )
     by_money_lane_current_repair_focus_blocker_class = Counter(
         str(row.get("diagnostic_blocker_class") or "unknown")
         for row in money_lane_current_repair_focus_rows
@@ -937,6 +980,7 @@ def summarize(
         "by_money_lane_current_actionable_reason_group": dict(by_money_lane_current_actionable_reason_group),
         "by_money_lane_current_actionable_timing": dict(by_money_lane_current_actionable_timing),
         "paper_money_lane_current_bucket_alignment_details": money_lane_current_bucket_alignment_details,
+        "paper_money_lane_current_timing_details": money_lane_current_timing_details,
         "by_money_lane_current_repair_focus_blocker_class": dict(by_money_lane_current_repair_focus_blocker_class),
         "by_money_lane_current_repair_focus_reason_group": dict(by_money_lane_current_repair_focus_reason_group),
         "by_money_lane_current_repair_focus_timing": dict(by_money_lane_current_repair_focus_timing),

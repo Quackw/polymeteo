@@ -125,6 +125,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Money-lane strategy vs preflip link status: `{s.get('by_money_lane_strategy_preflip_bucket_link_status')}`",
         f"- Money-lane strategy vs candidate source: `{s.get('by_money_lane_strategy_candidate_bucket_source')}`",
         f"- Money-lane current bucket-alignment details: `{s.get('paper_money_lane_current_bucket_alignment_details')}`",
+        f"- Money-lane current timing details: `{s.get('paper_money_lane_current_timing_details')}`",
         f"- Strategy bucket missing classes: `{s.get('by_strategy_bucket_missing_class')}`",
         f"- Preflip bucket sources: `{s.get('by_preflip_bucket_used_source')}`",
         f"- Preflip bucket link status: `{s.get('by_preflip_bucket_link_status')}`",

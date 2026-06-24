@@ -5736,6 +5736,41 @@ bash scripts/money_weather_brain_smoke.sh
   - server `scripts/__pycache__` created by the compile check was removed.
     Operator meaning: the server report now contains the concrete bucket
     evidence needed for future review, while all trading gates remain closed.
+- Fresh money-lane timing review on 2026-06-24 inspected the current timing
+  blockers directly from the VPS paper simulator before changing anything:
+  - there were nine current money-lane timing blockers, all in
+    `pre_peak_stall_upper_NO`;
+  - eight of the nine were `too_early_preheat` rows with pre-flip still
+    cancelled or not active, Telegram timing not allowed, and city timing in
+    preheat/watch-only mode;
+  - the dominant reason was `bucket_hold_too_early_before_peak`, with examples
+    around `1.01h` to `4.11h` before the relevant peak;
+  - one row (`LEMD`) was additionally classified as
+    `after_fact_market_already_moved`, so it is not a clean fresh entry either;
+  - several timing rows still had extra quality blockers such as
+    `brain_uncertain`, `fragile_weather_context`,
+    `missing_candidate_bucket`, or `core_probability_too_low`;
+  - the review conclusion is that the timing blocks are mostly honest waiting
+    states, not evidence that the filters should be loosened.
+  - locally, a reporting-only helper now exposes
+    `paper_money_lane_current_timing_details` in the paper simulator summary
+    and markdown, so future timing blocks can be reviewed from the report
+    without another manual server drilldown.
+    Operator meaning: the next safe action is to keep waiting for a real entry
+    window with active pre-flip support instead of forcing the current preheat
+    rows into paper support.
+- During the same local review, the paper simulator also gained a safety
+  guard for extreme thermal-core strategy prices:
+  - thermal-core generated strategy prices at or below `0.01`, or at or above
+    `0.99`, are now marked as
+    `price_untrusted_reason=untrusted_extreme_thermal_core_strategy_price`;
+  - such rows keep their permission context but do not score paper win/loss or
+    PnL, and their outcome becomes `paper_untrusted_price`;
+  - focused coverage was added using the old `WMKK` style case with
+    `strategy_price=0.0005`, which previously could create a misleading
+    oversized paper win.
+    Operator meaning: this tightens paper accounting quality. It does not
+    enable live, change risk, place orders, or loosen Telegram/live gates.
 
 For docs-only changes:
 

@@ -37,6 +37,47 @@ def test_supported_yes_bucket_scores_paper_win(tmp_path: Path) -> None:
     assert payload["supported_pnl_usd"] == 3.0
 
 
+def test_extreme_thermal_core_strategy_price_does_not_score_pnl(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="WMKK",
+                city="Kuala Lumpur",
+                local_date="2026-06-08",
+                source_board="thermal_core_candidate_generator",
+                strategy="yes_ladder_hot",
+                side="YES",
+                strategy_bucket=33,
+                strategy_price=0.0005,
+                weather_brain_gate="runner_visible_but_brain_uncertain",
+                brain_verdict="brain_late_context",
+                brain_primary_bucket=32,
+                brain_runner_buckets=[31, 33, 34],
+            )
+        ],
+        truth_rows=[
+            truth_row(
+                icao="WMKK",
+                local_date="2026-06-08",
+                truth_bucket=33,
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_trial_weather_supported"
+    assert row["entry_price"] == 0.0005
+    assert row["price_trust_status"] == "untrusted"
+    assert row["price_untrusted_reason"] == "untrusted_extreme_thermal_core_strategy_price"
+    assert row["paper_outcome"] == "paper_untrusted_price"
+    assert row["paper_win"] is None
+    assert row["paper_pnl_usd"] is None
+    assert payload["summary"]["paper_trial_supported_rows"] == 1
+    assert payload["summary"]["paper_trial_closed_rows"] == 0
+    assert payload["summary"]["paper_trial_pnl_usd"] == 0
+
+
 def test_strategy_decision_lineage_is_preserved_from_alignment(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
@@ -471,6 +512,30 @@ def test_preflip_cancelled_signal_blocks_paper_support(tmp_path: Path) -> None:
         "timing_too_early_preheat:cancelled": 1
     }
     assert payload["summary"]["by_money_lane_current_actionable_timing"] == {"too_early_preheat": 1}
+    assert payload["summary"]["paper_money_lane_current_timing_details"] == [
+        {
+            "icao": "LTAC",
+            "local_date": "2026-06-04",
+            "strategy": "pre_peak_stall_upper_NO",
+            "side": "NO",
+            "diagnostic_blocker_reason_group": "timing_too_early_preheat:cancelled",
+            "paper_timing_label": "too_early_preheat",
+            "preflip_signal_status": "cancelled",
+            "preflip_signal_reasons": ["bucket_hold_too_early_before_peak:1.75h"],
+            "city_timing_status": None,
+            "city_timing_recommended_action": None,
+            "city_timing_tg_allowed": None,
+            "telegram_row_state": None,
+            "strategy_bucket": 26,
+            "brain_primary_bucket": 82,
+            "brain_runner_buckets": [83, 81],
+            "brain_verdict": "brain_primary_bucket_focus",
+            "weather_brain_gate": "weather_brain_runner_supported",
+            "preflip_bucket_link_status": "primary_fallback_mismatch",
+            "preflip_candidate_core_probability": None,
+            "preflip_candidate_market_verdict": None,
+        }
+    ]
     assert payload["summary"]["paper_money_lane_current_repair_focus_rows"] == 0
     assert payload["summary"]["paper_money_lane_current_repair_focus_icaos"] == []
     assert payload["summary"]["paper_money_lane_current_repair_focus_details"] == []

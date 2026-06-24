@@ -11,6 +11,8 @@ from typing import Any, Mapping
 
 
 DEFAULT_ENTRY_PRICE = 0.50
+EXTREME_STRATEGY_PRICE_FLOOR = 0.01
+EXTREME_STRATEGY_PRICE_CEIL = 0.99
 
 
 def _safe_float(value: Any, default: float | None = None) -> float | None:
@@ -47,6 +49,25 @@ def raw_strategy_price(row: Mapping[str, Any]) -> float | None:
     if price is None or price <= 0 or price >= 1:
         return None
     return price
+
+
+def untrusted_strategy_price_reason(row: Mapping[str, Any]) -> str | None:
+    price = raw_strategy_price(row)
+    if price is None:
+        return None
+    source_board = str(row.get("source_board") or row.get("source") or "")
+    strategy_code = str(row.get("strategy_code") or "")
+    thermal_label = str(row.get("thermal_core_label") or "")
+    is_thermal_candidate = (
+        source_board == "thermal_core_candidate_generator"
+        or strategy_code.startswith("THERMAL_CORE_")
+        or bool(thermal_label)
+    )
+    if not is_thermal_candidate:
+        return None
+    if price <= EXTREME_STRATEGY_PRICE_FLOOR or price >= EXTREME_STRATEGY_PRICE_CEIL:
+        return "untrusted_extreme_thermal_core_strategy_price"
+    return None
 
 
 def preflip_market(preflip: Mapping[str, Any]) -> Mapping[str, Any]:

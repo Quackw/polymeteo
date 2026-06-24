@@ -32,6 +32,7 @@ from scripts.weather_brain_paper_trade_price_context import (  # noqa: E402,F401
     raw_entry_price,
     raw_strategy_price,
     strategy_bucket_for_diagnostic,
+    untrusted_strategy_price_reason,
 )
 from scripts.weather_brain_paper_trade_io import (  # noqa: E402,F401
     bucket_int,
@@ -511,6 +512,7 @@ def simulate_row(
     price = entry_price(row, preflip)
     raw_price = raw_entry_price(row, preflip)
     price_source = entry_price_source(row, preflip)
+    price_untrusted_reason = untrusted_strategy_price_reason(row)
     permission, policy_reason = operational_policy_override(
         row,
         paper_permission=base_permission,
@@ -547,6 +549,10 @@ def simulate_row(
     trial_reason = None
     if permission == TRIAL_SUPPORTED_PERMISSION:
         trial_reason = policy_reason if str(policy_reason).startswith("paper_trial_") else trial_paper_reason(row, preflip_status=preflip_status, preflip=preflip)
+    scored_win = win if price_untrusted_reason is None else None
+    scored_outcome = outcome
+    if price_untrusted_reason and permission in SIMULATED_PAPER_PERMISSIONS and outcome in {"paper_win", "paper_loss"}:
+        scored_outcome = "paper_untrusted_price"
     simulated_payload = {
         "paper_trade_id": "|".join(
             [
@@ -576,6 +582,8 @@ def simulate_row(
         "entry_price_raw": raw_price,
         "entry_price_defaulted": raw_price is None,
         "entry_price_source": price_source,
+        "price_trust_status": "untrusted" if price_untrusted_reason else "trusted",
+        "price_untrusted_reason": price_untrusted_reason,
         "stake_usd": STAKE_USD,
         "weather_brain_gate": row.get("weather_brain_gate"),
         "brain_verdict": row.get("brain_verdict"),
@@ -655,9 +663,9 @@ def simulate_row(
         "telegram_model_quality_only_upstream": (
             telegram_blocker.get("model_quality_only") if isinstance(telegram_blocker, Mapping) else None
         ),
-        "paper_outcome": outcome,
-        "paper_win": win if permission in SIMULATED_PAPER_PERMISSIONS else None,
-        "paper_pnl_usd": pnl_for(win=win, price=price, side=side, stake_usd=STAKE_USD) if permission in SIMULATED_PAPER_PERMISSIONS else None,
+        "paper_outcome": scored_outcome,
+        "paper_win": scored_win if permission in SIMULATED_PAPER_PERMISSIONS else None,
+        "paper_pnl_usd": pnl_for(win=scored_win, price=price, side=side, stake_usd=STAKE_USD) if permission in SIMULATED_PAPER_PERMISSIONS else None,
         "alignment_reason": row.get("alignment_reason"),
         "effective_alignment_reason": effective_alignment_reason,
         "read_only": True,
