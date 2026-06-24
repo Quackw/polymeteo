@@ -5911,6 +5911,22 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the active server script folder is cleaner, the backups
     are preserved in archive, and the current watcher JSON again carries the
     expected trial fields.
+- Fresh local/GitHub follow-up on 2026-06-24 verified the non-server contour
+  after the cleanup:
+  - local worktree was clean before the check;
+  - `docs_inventory.py --no-write --fail-on-governance-gap` returned
+    `governance_missing=[]`;
+  - `repo_hygiene_status_board.py` returned `overall_status=clean`,
+    `blocker_surfaces=0`, `review_surfaces=0`, `total_blockers=0`, and
+    `total_review_rows=0`;
+  - GitHub PR `#10` (`codex/paper-brain-quality-frontier` into `main`) is
+    still open as a draft, with `mergeStateStatus=CLEAN`;
+  - GitHub reported an empty `statusCheckRollup`, so there are no remote CI
+    checks to wait on for this branch at the moment;
+  - local `scripts/__pycache__` created by the hygiene run was removed.
+    Operator meaning: local repo hygiene, governance docs, pushed branch, and
+    PR state are all understood. The remaining wait is for real paper evidence,
+    not for a hidden local/PR cleanup blocker.
 
 For docs-only changes:
 
