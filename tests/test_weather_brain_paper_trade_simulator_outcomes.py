@@ -536,6 +536,16 @@ def test_preflip_cancelled_signal_blocks_paper_support(tmp_path: Path) -> None:
             "preflip_candidate_market_verdict": None,
         }
     ]
+    assert payload["summary"]["by_money_lane_current_preflip_signal_reason"] == {
+        "bucket_hold_too_early_before_peak:1.75h": 1
+    }
+    assert payload["summary"]["by_money_lane_current_telegram_blocker"] == {}
+    assert payload["summary"]["paper_money_lane_current_before_peak_hours"] == {
+        "count": 1,
+        "min": 1.75,
+        "max": 1.75,
+        "values": [1.75],
+    }
     assert payload["summary"]["paper_money_lane_current_repair_focus_rows"] == 0
     assert payload["summary"]["paper_money_lane_current_repair_focus_icaos"] == []
     assert payload["summary"]["paper_money_lane_current_repair_focus_details"] == []

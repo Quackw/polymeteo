@@ -5803,6 +5803,30 @@ bash scripts/money_weather_brain_smoke.sh
   - server `scripts/__pycache__` created by the compile check was removed.
     Operator meaning: the previous apparent trial profit was not trustworthy
     enough to count. The paper chain is now stricter and cleaner, not looser.
+- Fresh current pre-flip blocker review on 2026-06-24 inspected why the
+  current money-lane rows are not becoming active:
+  - current money-lane actionable rows still split as `timing=9` and
+    `bucket_alignment=2`;
+  - all 11 current rows had `brain_verdict=brain_uncertain`;
+  - all 11 had Telegram/pre-flip blocker `strategy_core_not_ready` and
+    `core_probability_too_low`;
+  - 10 rows had `signal_state_not_active`, nine had `not_in_entry_window`,
+    eight had `fragile_weather_context`, five had `missing_candidate_bucket`,
+    five had `fallback_probability_surface`, and three had
+    `candidate_core_not_ready`;
+  - the extracted `before_peak` offsets from timing reasons were
+    `[1.01, 1.56, 2.07, 2.5, 2.93, 3.53, 3.8, 4.11]` hours;
+  - this confirms the current blocker is not a single broken switch. It is the
+    combination of early timing, uncertain brain context, low core
+    probability, and missing/fallback candidate context.
+  - locally, the paper simulator summary/markdown now also exposes:
+    `by_money_lane_current_preflip_signal_reason`,
+    `by_money_lane_current_telegram_blocker`, and
+    `paper_money_lane_current_before_peak_hours`.
+    Operator meaning: do not force these rows into paper support. The report
+    now shows the pre-flip activation blockers directly, so the next valid
+    paper entry should come from a row where timing, core probability, and
+    candidate context all improve together.
 
 For docs-only changes:
 

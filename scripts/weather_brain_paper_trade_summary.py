@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Mapping
@@ -233,6 +234,35 @@ def _current_timing_details(rows: list[Mapping[str, Any]]) -> list[dict[str, Any
             }
         )
     return details
+
+
+def _counter_from_list_field(rows: list[Mapping[str, Any]], field: str) -> dict[str, int]:
+    counter: Counter[str] = Counter()
+    for row in rows:
+        values = row.get(field) or []
+        if not isinstance(values, list):
+            values = [values]
+        for value in values:
+            text = str(value).strip()
+            if text:
+                counter[text] += 1
+    return dict(counter)
+
+
+def _before_peak_hours_summary(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
+    values: list[float] = []
+    for row in rows:
+        for reason in row.get("preflip_signal_reasons") or []:
+            match = re.search(r"before_peak:([0-9.]+)h", str(reason))
+            if match:
+                values.append(round(float(match.group(1)), 4))
+    values.sort()
+    return {
+        "count": len(values),
+        "min": values[0] if values else None,
+        "max": values[-1] if values else None,
+        "values": values,
+    }
 
 
 def _signal_reasons(row: Mapping[str, Any]) -> set[str]:
@@ -756,6 +786,17 @@ def summarize(
     money_lane_current_timing_details = _current_timing_details(
         money_lane_current_actionable_blocked_rows
     )
+    by_money_lane_current_preflip_signal_reason = _counter_from_list_field(
+        money_lane_current_actionable_blocked_rows,
+        "preflip_signal_reasons",
+    )
+    by_money_lane_current_telegram_blocker = _counter_from_list_field(
+        money_lane_current_actionable_blocked_rows,
+        "telegram_blockers",
+    )
+    money_lane_current_before_peak_hours = _before_peak_hours_summary(
+        money_lane_current_actionable_blocked_rows
+    )
     by_money_lane_current_repair_focus_blocker_class = Counter(
         str(row.get("diagnostic_blocker_class") or "unknown")
         for row in money_lane_current_repair_focus_rows
@@ -981,6 +1022,9 @@ def summarize(
         "by_money_lane_current_actionable_timing": dict(by_money_lane_current_actionable_timing),
         "paper_money_lane_current_bucket_alignment_details": money_lane_current_bucket_alignment_details,
         "paper_money_lane_current_timing_details": money_lane_current_timing_details,
+        "by_money_lane_current_preflip_signal_reason": by_money_lane_current_preflip_signal_reason,
+        "by_money_lane_current_telegram_blocker": by_money_lane_current_telegram_blocker,
+        "paper_money_lane_current_before_peak_hours": money_lane_current_before_peak_hours,
         "by_money_lane_current_repair_focus_blocker_class": dict(by_money_lane_current_repair_focus_blocker_class),
         "by_money_lane_current_repair_focus_reason_group": dict(by_money_lane_current_repair_focus_reason_group),
         "by_money_lane_current_repair_focus_timing": dict(by_money_lane_current_repair_focus_timing),
