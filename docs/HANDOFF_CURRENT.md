@@ -5715,6 +5715,27 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: do not loosen filters from these two rows. The current
     safe action is to keep the gate closed and let the report surface future
     bucket/core mismatches with concrete strategy-vs-brain bucket evidence.
+- The bucket-alignment detail report was committed locally as
+  `40c0d992 Expose current money lane bucket alignment details` and pushed to
+  `codex/paper-brain-quality-frontier`.
+  - the VPS was again updated narrowly, not with `git pull`;
+  - only these two reporting files were copied after backups with suffix
+    `.bak_20260624_1015_bucket_alignment_details`:
+    - `scripts/weather_brain_paper_trade_summary.py`;
+    - `scripts/weather_brain_paper_trade_outputs.py`;
+  - server `python3 -m py_compile` passed for both files;
+  - rebuilding `weather_brain_paper_trade_simulator.py` stayed read-only and
+    kept `supported=0`, `money_lane_blocked_actionable=54`,
+    `research_blocked_actionable=90`, `closed=0`, and `pnl=0`;
+  - the server summary now exposes
+    `paper_money_lane_current_bucket_alignment_details` with the current
+    `EHAM` and `LIMC` bucket/core mismatch rows;
+  - live/risk/order invariants stayed closed:
+    `live_flags_changed=False`, `risk_limits_changed=False`, and
+    `real_orders_sent=0`;
+  - server `scripts/__pycache__` created by the compile check was removed.
+    Operator meaning: the server report now contains the concrete bucket
+    evidence needed for future review, while all trading gates remain closed.
 
 For docs-only changes:
 
