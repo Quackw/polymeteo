@@ -6066,6 +6066,38 @@ bash scripts/money_weather_brain_smoke.sh
     untracked diagnostic scripts. The new boards are research/read-only
     support for understanding market inertia, not permission to loosen paper,
     Telegram, live, or risk gates.
+- Fresh server paper-chain reconciliation on 2026-06-24T11:35Z refreshed the
+  watcher/go-no-go layer after the paper simulator had advanced from four to
+  five trial rows.
+  - `weather_brain_paper_outcome_watcher.py --once` regenerated paper at
+    `2026-06-24T11:35:13+00:00`, go/no-go at
+    `2026-06-24T11:35:28+00:00`, and watcher at
+    `2026-06-24T11:35:29+00:00`;
+  - current paper accounting is now `paper_trial_supported_rows=5`,
+    `paper_trial_closed_rows=0`, `paper_trial_pnl_usd=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the five trial rows are `EFHK` (`confirmed_bucket_lag`,
+    `printed_bucket_market_lag`, `yes_ladder_hot`), `OEJN`
+    (`yes_ladder_hot`), and `WMKK` (`yes_ladder_hot`);
+  - all five trial rows remain `paper_untrusted_price` with
+    `price_untrusted_reason=untrusted_extreme_thermal_core_strategy_price`
+    and `preflip_signal_status=not_linked`, so they are not scored paper PnL
+    and not money-lane evidence;
+  - go/no-go remains `stage=collecting_supported_rows` and
+    `go_no_go_verdict=wait_supported_rows`;
+  - watcher safety remains closed:
+    `changes_live_flags=False`, `changes_risk_limits=False`,
+    `places_orders=False`, and `sends_telegram=False`;
+  - VPS health stayed `ok`, source runtime sampling/blocking stayed `0/0`,
+    and Telegram stayed `selected=0`, `sent=0`, `failed=0`;
+  - the refreshed runtime frontier is still wait/review-only:
+    strict effective-flow wait at `EDDM`, quality review at `KDAL`, and P2
+    money gap review at `SAEZ runner_up_too_close`.
+    Operator meaning: the paper chain is synchronized again, but there is
+    still no honest money-lane paper entry. The extra trial row is useful only
+    as unscored historical/research context.
 
 For docs-only changes:
 
