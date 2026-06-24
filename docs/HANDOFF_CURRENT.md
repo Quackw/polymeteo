@@ -5927,6 +5927,19 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: local repo hygiene, governance docs, pushed branch, and
     PR state are all understood. The remaining wait is for real paper evidence,
     not for a hidden local/PR cleanup blocker.
+- Fresh paper-entry readiness checklist on 2026-06-24 captured the current
+  wait criteria in `docs/PAPER_ENTRY_READINESS_CHECKLIST_2026-06-24.md`.
+  - the checklist is documentation only;
+  - it defines what must be true before a paper entry counts as real evidence:
+    trusted price, active pre-flip, aligned bucket evidence, improved core
+    blockers, money-lane support, clean server health, and closed live/risk
+    invariants;
+  - it also records what not to do: do not count trial-only rows as money-lane
+    evidence, do not score untrusted extreme-price rows, do not force preheat
+    rows into support, and do not enable live/risk/TG/order paths from these
+    diagnostics.
+    Operator meaning: the next wait/review cycle has an explicit readiness
+    checklist instead of relying on memory or broad filter tweaking.
 
 For docs-only changes:
 
