@@ -5969,6 +5969,31 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: there are still no real money-lane paper trades to
     score. The next useful wait is for a trusted, active, bucket-aligned
     money-lane paper row, not another broad cleanup pass.
+- Fresh VPS frontier refresh on 2026-06-24T10:48Z rebuilt the requested
+  runtime/quality boards from the Next Objective list without changing live,
+  risk, Telegram gates, or order paths.
+  - `source_quality_execution_board`: `rows=1`, `still_blocked=0`,
+    `ready_to_clear=0`;
+  - `weather_brain_parallel_hardening_board` generated at
+    `2026-06-24T10:48:07+00:00`: `rows=66`,
+    `source_runtime_sampling_rows=1`, `source_runtime_sampling_icaos=[KBKF]`,
+    `source_runtime_blocking_rows=0`, `source_watch_followup_rows=0`,
+    `strict_supported_rows=0`, and `soft_supported_rows=0`;
+  - the next source sampling step is `KBKF` at `5/6` clean samples, with the
+    next eligible clean-sample window at `2026-06-24T11:03:07+00:00`;
+  - top strict frontier remains a wait-state:
+    `EDDM timing_masked_watch:strategy_above_candidate_quote_missing_after_window`;
+  - top quality review focus is `KDAL current_probability_context`;
+  - top P2 money gap is `EHAM runner_up_too_close`, but it remains
+    review-only until the strategy bucket matches the current preflip
+    candidate bucket;
+  - strict Telegram watcher stayed closed: `selected=0`, `sent=0`,
+    `failed=0`, `enabled=False`;
+  - `vps_health_board` after the refresh returned `status=ok`;
+  - non-venv `__pycache__` directories created by inspection were removed.
+    Operator meaning: the next concrete move is to wait for the `KBKF`
+    clean-sample window or a trusted active money-lane paper row. There is no
+    justified broad cleanup or filter loosening in the current evidence.
 
 For docs-only changes:
 
