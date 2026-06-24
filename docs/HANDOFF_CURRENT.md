@@ -5682,6 +5682,39 @@ bash scripts/money_weather_brain_smoke.sh
     contour now agree on the paper diagnostic truth. This was a reporting
     sync only; it did not enable live, change risk, place orders, or loosen
     Telegram/live gates.
+- Fresh money-lane bucket-alignment review on 2026-06-24 inspected the current
+  non-timing blockers directly from the VPS paper simulator before changing
+  anything:
+  - the broad bucket/core inspection returned five rows, but only two belonged
+    to the configured money-lane strategy set; the other rows were diagnostic
+    or research strategies;
+  - the two money-lane rows were:
+    - `EHAM` / `2026-06-24` / `pre_peak_stall_upper_NO` / `NO`, with
+      `strategy_bucket=25`, `brain_primary_bucket=35`,
+      `brain_runner_buckets=[33, 34, 36]`,
+      `weather_brain_gate=strategy_contradicts_weather_brain`,
+      `preflip_bucket_link_status=primary_fallback_mismatch`, and
+      `preflip_candidate_market_verdict=core_probability_too_low`;
+    - `LIMC` / `2026-06-24` / `pre_peak_stall_upper_NO` / `NO`, with
+      `strategy_bucket=27`, `brain_primary_bucket=33`,
+      `brain_runner_buckets=[31, 32, 34]`,
+      `weather_brain_gate=strategy_contradicts_weather_brain`,
+      `preflip_bucket_link_status=primary_fallback_mismatch`,
+      `preflip_candidate_market_verdict=core_probability_too_low`, and
+      `core_market_not_confirming_strategy`;
+  - both rows were in `entry_window`, but Telegram/pre-flip remained
+    `blocked_pre_flip` because strategy/core was not ready and core
+    probability was too low;
+  - this looks like a correct safety block, not evidence that the weather
+    brain is broken: the strategy bucket was materially below the brain
+    primary/runner band in both rows.
+  - locally, a reporting-only helper now exposes
+    `paper_money_lane_current_bucket_alignment_details` in the paper simulator
+    summary and markdown, so the next bucket/core mismatch can be reviewed from
+    the report without another manual server drilldown.
+    Operator meaning: do not loosen filters from these two rows. The current
+    safe action is to keep the gate closed and let the report surface future
+    bucket/core mismatches with concrete strategy-vs-brain bucket evidence.
 
 For docs-only changes:
 

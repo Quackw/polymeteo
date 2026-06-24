@@ -485,6 +485,75 @@ def test_preflip_cancelled_signal_blocks_paper_support(tmp_path: Path) -> None:
     assert payload["summary"]["by_money_lane_current_live_repair_focus_timing"] == {}
 
 
+def test_current_money_lane_bucket_alignment_details_explain_core_mismatch(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="EHAM",
+                city="Amsterdam",
+                local_date="2026-06-24",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=25,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_uncertain",
+                brain_primary_bucket=35,
+                brain_runner_buckets=[33, 34, 36],
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="EHAM",
+                local_date="2026-06-24",
+                primary_bucket=35,
+                candidate_next_bucket=36,
+                alert_status="pre_flip_strong",
+                entry_timing_state="entry_window",
+                telegram_alert_candidate=False,
+                signal_state={
+                    "status": "cancelled",
+                    "reasons": [
+                        "no_strategy_bucket_alignment",
+                        "strategy_core_not_ready",
+                        "core_probability_too_low",
+                    ],
+                },
+                strategy_core_blockers=["no_strategy_bucket_alignment", "core_probability_too_low"],
+                candidate_bucket_market_comparison={
+                    "candidate_core_probability": 0.243735,
+                    "candidate_market_verdict": "core_probability_too_low",
+                },
+            )
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["paper_money_lane_current_actionable_blocked_rows"] == 1
+    assert summary["by_money_lane_current_actionable_blocker_class"] == {"bucket_alignment": 1}
+    assert summary["paper_money_lane_current_bucket_alignment_details"] == [
+        {
+            "icao": "EHAM",
+            "local_date": "2026-06-24",
+            "strategy": "pre_peak_stall_upper_NO",
+            "side": "NO",
+            "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment",
+            "paper_timing_label": "entry_window",
+            "strategy_bucket": 25,
+            "brain_primary_bucket": 35,
+            "brain_runner_buckets": [33, 34, 36],
+            "brain_verdict": "brain_uncertain",
+            "weather_brain_gate": "strategy_contradicts_weather_brain",
+            "preflip_bucket_link_status": "primary_fallback_mismatch",
+            "preflip_bucket_used_for_link": 36,
+            "preflip_candidate_core_probability": None,
+            "preflip_candidate_market_verdict": None,
+            "price_context_market_status": None,
+        }
+    ]
+
+
 def test_bucket_hold_waiting_near_peak_does_not_enter_paper_lane(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
