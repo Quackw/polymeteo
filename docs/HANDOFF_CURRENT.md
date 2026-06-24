@@ -6150,6 +6150,44 @@ bash scripts/money_weather_brain_smoke.sh
   - non-venv Python cache directories created by read-only server checks were
     removed again. Operator meaning: the server is healthy and synchronized,
     but there is still no current money-lane paper evidence to promote.
+- Fresh runtime/quality follow-up on 2026-06-24T11:48Z re-ran the Next
+  Objective board set plus the focused probability/core/P2 money repair boards.
+  - paper simulator generated at `2026-06-24T11:47:58+00:00` with `rows=162`,
+    `paper_trial_supported_rows=5`, `paper_trial_closed_rows=0`,
+    `paper_trial_pnl_usd=0`, `strict_supported_rows=0`, and
+    `soft_supported_rows=0`;
+  - watcher summary stayed aligned: `all_watcher_supported_rows=5`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - source runtime remained clean: `source_quality_execution_board rows=0`,
+    `source_runtime_sampling_rows=0`, `source_runtime_blocking_rows=0`, and
+    `source_watch_followup_rows=0`;
+  - `vps_health_board` briefly showed `overall_status=warning` only because of
+    load during active runtime/board work; after a short cooldown it returned
+    `overall_status=ok`, `journal_actionable_warning_lines_30m=0`, and
+    `artifact_dependency_warnings=[]`;
+  - current immediate actions remained unchanged: wait on `EFHK`
+    `timing_masked_watch:strategy_above_candidate_quote_missing_after_window`,
+    review `KDAL current_probability_context`, repair/review `SAEZ
+    runner_up_too_close`, and keep Telegram strict;
+  - focused row inspection showed no diagnostic lie to patch: `EFHK` is
+    timing-late/not-active with source `clear_to_watch`, `KDAL` is
+    preheat/watch or after-fact with `brain_uncertain`, and `SAEZ` is in the
+    entry window but still blocked by `strategy_bucket_not_primary_or_runner`,
+    low core probability (`0.167966`), fragile context, and missing strategy
+    bucket quote coverage;
+  - `weather_brain_core_quality_board` still rates the city-level core as
+    trustworthy for `SAEZ`/`EFHK` and watch-quality for `KDAL` in the
+    `brain_uncertain` slice, so the evidence points to current-context gating,
+    not a broken core model;
+  - `weather_brain_probability_repair_board` still reports global
+    overconfidence repair segments (`60-69`, `70-79`, `30-39`) as
+    shadow-only safety evidence. With no strict candidates, there is no active
+    Telegram probability-repair block to apply now. Operator meaning: do not
+    patch or loosen; wait for a fresh supported row, while keeping probability
+    calibration repair as a model-quality workstream.
 
 For docs-only changes:
 
