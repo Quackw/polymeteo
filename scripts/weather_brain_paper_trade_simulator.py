@@ -113,6 +113,7 @@ PREFLIP_JSON = ANALYSIS_DIR / "weather_brain_pre_flip_alert_board.json"
 DECISION_JSON = ANALYSIS_DIR / "weather_brain_decision_board.json"
 TELEGRAM_BLOCKER_JSON = ANALYSIS_DIR / "weather_brain_telegram_blocker_board.json"
 SOURCE_DRILLDOWN_JSON = ANALYSIS_DIR / "weather_brain_source_reliability_drilldown_board.json"
+SOURCE_CLEARANCE_JSON = ANALYSIS_DIR / "source_runtime_repair_clearance_review.json"
 CITY_TIMING_JSON = ANALYSIS_DIR / "weather_brain_city_entry_timing_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
@@ -476,13 +477,23 @@ def simulate_row(
     telegram_blockers_by_icao_date: Mapping[tuple[str, str], list[Mapping[str, Any]]],
     decision_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
     source_drilldown_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
+    source_clearance_by_icao: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     icao = str(row.get("icao") or "").upper()
     local_date = str(row.get("local_date") or "").strip()
     current_decision = (decision_by_icao or {}).get(icao, {})
     source_drilldown = (source_drilldown_by_icao or {}).get(icao, {})
+    source_clearance = (source_clearance_by_icao or {}).get(icao, {})
+    source_clear_to_watch = (
+        str(source_clearance.get("clearance_verdict") or "").strip()
+        in {"clear_to_watch", "clear_to_watch_with_evidence_note"}
+        and str(source_clearance.get("repair_status") or "").strip()
+        in {"repair_ready_to_clear_to_watch", "evidence_ready_for_review", "cleared_persisted"}
+    )
     current_brain_verdict = current_decision.get("brain_verdict") if isinstance(current_decision, Mapping) else None
     current_source_trust = current_decision.get("source_trust") if isinstance(current_decision, Mapping) else None
+    if source_clear_to_watch and current_source_trust == "source_repair_required":
+        current_source_trust = "source_repair_cleared_to_watch"
     decision_snapshot_mismatch = bool(current_brain_verdict and current_brain_verdict != row.get("brain_verdict"))
     current_decision_repair_cleared = current_decision_clears_source_repair(row, current_decision)
     historical_repair_snapshot_cleared = bool(
@@ -533,6 +544,8 @@ def simulate_row(
         for item in (telegram_blocker.get("blockers") or [])
         if isinstance(item, Mapping) and str(item.get("blocker") or "").strip()
     ]
+    if source_clear_to_watch:
+        telegram_blockers = [blocker for blocker in telegram_blockers if blocker != "source_repair_required"]
     telegram_blocker_codes = set(telegram_blockers)
     if permission not in SIMULATED_PAPER_PERMISSIONS and outcome in {"paper_win", "paper_loss"}:
         outcome = "paper_blocked_replay_" + ("would_win" if win else "would_lose")
@@ -590,19 +603,35 @@ def simulate_row(
         "current_brain_verdict": current_brain_verdict,
         "current_source_trust": current_source_trust,
         "source_runtime_flow_block_type": (
-            source_drilldown.get("current_flow_block_type") if isinstance(source_drilldown, Mapping) else None
+            None
+            if source_clear_to_watch
+            else source_drilldown.get("current_flow_block_type") if isinstance(source_drilldown, Mapping) else None
         ),
         "source_runtime_resolution_class": (
-            source_drilldown.get("resolution_class") if isinstance(source_drilldown, Mapping) else None
+            "clear_to_watch"
+            if source_clear_to_watch
+            else source_drilldown.get("resolution_class") if isinstance(source_drilldown, Mapping) else None
         ),
         "source_hard_repair_required": (
-            source_drilldown.get("source_hard_repair_required") if isinstance(source_drilldown, Mapping) else None
+            False
+            if source_clear_to_watch
+            else source_drilldown.get("source_hard_repair_required") if isinstance(source_drilldown, Mapping) else None
         ),
         "source_next_evidence_gate": (
-            source_drilldown.get("next_evidence_gate") if isinstance(source_drilldown, Mapping) else None
+            None
+            if source_clear_to_watch
+            else source_drilldown.get("next_evidence_gate") if isinstance(source_drilldown, Mapping) else None
         ),
         "source_runtime_repair_next_action": (
-            source_drilldown.get("runtime_repair_next_action") if isinstance(source_drilldown, Mapping) else None
+            source_clearance.get("next_action")
+            if source_clear_to_watch
+            else source_drilldown.get("runtime_repair_next_action") if isinstance(source_drilldown, Mapping) else None
+        ),
+        "source_runtime_clearance_verdict": (
+            source_clearance.get("clearance_verdict") if isinstance(source_clearance, Mapping) else None
+        ),
+        "source_runtime_repair_status": (
+            source_clearance.get("repair_status") if isinstance(source_clearance, Mapping) else None
         ),
         "decision_snapshot_mismatch": decision_snapshot_mismatch,
         "current_decision_repair_cleared": current_decision_repair_cleared,
@@ -700,6 +729,7 @@ def build_payload(
     decision_json: Path = DECISION_JSON,
     telegram_blocker_json: Path = TELEGRAM_BLOCKER_JSON,
     source_drilldown_json: Path = SOURCE_DRILLDOWN_JSON,
+    source_clearance_json: Path = SOURCE_CLEARANCE_JSON,
     city_timing_json: Path = CITY_TIMING_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
@@ -728,6 +758,11 @@ def build_payload(
         icao = str(source_row.get("icao") or "").strip().upper()
         if icao:
             source_drilldown_by_icao[icao] = source_row
+    source_clearance_by_icao: dict[str, Mapping[str, Any]] = {}
+    for source_row in rows(read_json(source_clearance_json)):
+        icao = str(source_row.get("icao") or "").strip().upper()
+        if icao:
+            source_clearance_by_icao[icao] = source_row
     out_rows = [
         simulate_row(
             row,
@@ -739,6 +774,7 @@ def build_payload(
             telegram_blockers_by_icao_date,
             decision_by_icao,
             source_drilldown_by_icao,
+            source_clearance_by_icao,
         )
         for row in rows(alignment)
     ]
@@ -800,6 +836,7 @@ def build_payload(
             "decision_json": str(decision_json),
             "telegram_blocker_json": str(telegram_blocker_json),
             "source_drilldown_json": str(source_drilldown_json),
+            "source_clearance_json": str(source_clearance_json),
             "city_timing_json": str(city_timing_json),
         },
     }

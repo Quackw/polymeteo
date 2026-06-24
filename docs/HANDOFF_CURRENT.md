@@ -5994,6 +5994,47 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the next concrete move is to wait for the `KBKF`
     clean-sample window or a trusted active money-lane paper row. There is no
     justified broad cleanup or filter loosening in the current evidence.
+- Fresh `KBKF` source-window follow-up on 2026-06-24T11:19Z waited for the
+  clean-sample window and then rebuilt the source and paper chains without
+  changing live, risk, Telegram gates, or order paths.
+  - `KBKF` reached `6/6` clean samples in
+    `source_runtime_repair_progress.json`;
+  - `source_runtime_repair_clearance_review.json` marked `KBKF` as
+    `clear_to_watch`, and `source_quality_execution_board` returned
+    `rows=0`, `still_blocked=0`, `ready_to_clear=0`;
+  - a narrow reporting fix made
+    `scripts/weather_brain_paper_trade_simulator.py` read
+    `source_runtime_repair_clearance_review.json` so cleared source tails no
+    longer appear in paper rows as stale "keep collecting clean samples"
+    source repairs;
+  - server backup before the sync:
+    `archive/runtime_artifacts/20260624T_source_clearance_sync/scripts/weather_brain_paper_trade_simulator.py.bak_20260624_source_clearance`;
+  - after syncing and rebuilding through
+    `weather_brain_paper_outcome_watcher.py --once`, `KBKF` paper rows show
+    `source_runtime_resolution_class=clear_to_watch`,
+    `source_hard_repair_required=False`,
+    `source_runtime_clearance_verdict=clear_to_watch`, and
+    `source_runtime_repair_status=cleared_persisted`;
+  - `KBKF` still does **not** become a supported paper row: it remains
+    `paper_blocked_by_signal_state` / `paper_pending_truth` with timing and
+    preflip/core blockers;
+  - current paper state after rebuild:
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `paper_trial_supported_rows=4`, `paper_trial_closed_rows=0`,
+    `paper_trial_pnl_usd=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - strict Telegram stayed closed: `selected=0`, `sent=0`, `failed=0`;
+  - local focused regression tests passed:
+    `57 passed` across the paper simulator, supported closeout diagnostic,
+    and watcher tests;
+  - `vps_health_board` briefly warned on load immediately after report
+    rebuilds, then returned `status=ok` after a short pause;
+  - non-venv `__pycache__` directories created by inspection were removed.
+    Operator meaning: a real source-tail cleanup was completed and the paper
+    chain now reports it honestly. There is still no justified paper entry
+    because the remaining blockers are timing/preflip/core, not source
+    cleanup.
 
 For docs-only changes:
 

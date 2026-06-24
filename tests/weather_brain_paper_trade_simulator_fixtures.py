@@ -80,6 +80,7 @@ def build(
     decision_rows: list[dict] | None = None,
     telegram_blocker_rows: list[dict] | None = None,
     source_drilldown_rows: list[dict] | None = None,
+    source_clearance_rows: list[dict] | None = None,
     city_timing_rows: list[dict] | None = None,
 ) -> dict:
     alignment = tmp_path / "alignment.json"
@@ -88,6 +89,7 @@ def build(
     decision = tmp_path / "decision.json"
     telegram_blocker = tmp_path / "telegram_blocker.json"
     source_drilldown = tmp_path / "source_drilldown.json"
+    source_clearance = tmp_path / "source_clearance.json"
     city_timing = tmp_path / "city_timing.json"
     write_json(alignment, {"rows": alignment_rows})
     write_json(truth, {"rows": truth_rows})
@@ -95,6 +97,7 @@ def build(
     write_json(decision, {"rows": decision_rows or []})
     write_json(telegram_blocker, {"rows": telegram_blocker_rows or []})
     write_json(source_drilldown, {"rows": source_drilldown_rows or []})
+    write_json(source_clearance, {"rows": source_clearance_rows or []})
     write_json(city_timing, {"rows": city_timing_rows or []})
     return sim.build_payload(
         alignment_json=alignment,
@@ -103,6 +106,7 @@ def build(
         decision_json=decision,
         telegram_blocker_json=telegram_blocker,
         source_drilldown_json=source_drilldown,
+        source_clearance_json=source_clearance,
         city_timing_json=city_timing,
         generated_at_utc="2026-06-04T12:00:00+00:00",
     )

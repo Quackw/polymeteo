@@ -455,6 +455,92 @@ def test_summary_excludes_watch_only_rows_from_source_shadowed_quality_focus(tmp
     assert summary["paper_money_lane_source_shadowed_quality_focus_details"] == []
 
 
+def test_source_clearance_removes_stale_source_repair_display_without_supporting_row(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KBKF",
+                city="Denver",
+                local_date="2026-06-24",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=85,
+                strategy_price=0.42,
+                weather_brain_gate="blocked_by_weather_brain_repair",
+                brain_verdict="brain_uncertain",
+                alignment_reason="source_repair_required",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="KBKF",
+                local_date="2026-06-24",
+                primary_bucket=85,
+                candidate_next_bucket=85,
+                alert_status="observe_only",
+                entry_timing_state="watch_only",
+                telegram_alert_candidate=False,
+                signal_state={"status": "cancelled", "reasons": ["source_repair_required"]},
+                strategy_core_blockers=["strategy_core_not_ready"],
+            )
+        ],
+        decision_rows=[
+            decision_row(
+                icao="KBKF",
+                local_date="2026-06-24",
+                brain_verdict="brain_uncertain",
+                source_trust="source_repair_required",
+            )
+        ],
+        telegram_blocker_rows=[
+            {
+                "icao": "KBKF",
+                "local_date": "2026-06-24",
+                "strategy": "pre_peak_stall_upper_NO",
+                "row_state": "observe_blocked",
+                "blockers": [
+                    {"blocker": "source_repair_required"},
+                    {"blocker": "not_active_pre_flip_shape"},
+                    {"blocker": "strategy_core_not_ready"},
+                ],
+            }
+        ],
+        source_drilldown_rows=[
+            {
+                "icao": "KBKF",
+                "resolution_class": "nocturnal_daymax_replay_required",
+                "runtime_repair_next_action": "keep collecting clean samples until required threshold",
+                "source_hard_repair_required": True,
+            }
+        ],
+        source_clearance_rows=[
+            {
+                "icao": "KBKF",
+                "repair_lane": "advisory_conflict_validation",
+                "repair_status": "cleared_persisted",
+                "clearance_verdict": "clear_to_watch",
+                "next_action": "move from repair queue to normal watch/shadow review",
+            }
+        ],
+    )
+
+    row = payload["rows"][0]
+
+    assert row["paper_permission"] == "paper_blocked_by_signal_state"
+    assert row["current_source_trust"] == "source_repair_cleared_to_watch"
+    assert row["source_runtime_resolution_class"] == "clear_to_watch"
+    assert row["source_hard_repair_required"] is False
+    assert row["source_runtime_repair_next_action"] == "move from repair queue to normal watch/shadow review"
+    assert row["source_runtime_clearance_verdict"] == "clear_to_watch"
+    assert row["source_runtime_repair_status"] == "cleared_persisted"
+    assert row["telegram_blockers"] == ["not_active_pre_flip_shape", "strategy_core_not_ready"]
+    assert payload["summary"]["paper_supported_rows"] == 0
+
+
 def test_summary_prefers_quote_gap_over_shadow_source_repair_without_runtime_evidence(
     tmp_path: Path,
 ) -> None:
