@@ -5650,6 +5650,38 @@ bash scripts/money_weather_brain_smoke.sh
     current safe work is to finish local reporting verification and then review
     the two bucket-alignment/core confirmation blocks before any consideration
     of loosening filters.
+- The reporting-only paper diagnostic update was committed locally as
+  `adc69286 Clarify paper trial and money lane diagnostics` and pushed to
+  `codex/paper-brain-quality-frontier`.
+  - the local worktree was clean after the push;
+  - the VPS was not updated with `git pull`; only these four reporting/helper
+    scripts were copied narrowly after timestamped backups:
+    - `scripts/weather_brain_paper_outcome_watcher.py`;
+    - `scripts/weather_brain_paper_trade_outputs.py`;
+    - `scripts/weather_brain_paper_trade_permissions.py`;
+    - `scripts/weather_brain_paper_trade_summary.py`;
+  - backups were created on the VPS with suffix
+    `.bak_20260624_0948_paper_diag`;
+  - server SHA256 hashes for the four copied scripts matched the local
+    versions, and `python3 -m py_compile` passed for those files;
+  - the server paper simulator was rebuilt and remained read-only:
+    `supported=0`, `money_lane_blocked_actionable=54`,
+    `research_blocked_actionable=90`, `closed=0`, and `pnl=0`;
+  - the server paper watcher then exposed the new trial fields:
+    `trial_closed_rows=4`, `paper_trial_wins=1`,
+    `paper_trial_losses=3`, `paper_trial_pnl_usd=1996.0`;
+  - money/live gates stayed closed after the sync:
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`,
+    `strict_paper_signal_candidates=0`,
+    `go_no_go_verdict=wait_supported_rows`, `strict_supported_rows=0`,
+    `live_flags_changed=False`, `risk_limits_changed=False`, and
+    `real_orders_sent=0`;
+  - `scripts/__pycache__` created by the server compile check was removed.
+    Operator meaning: the local branch, pushed branch, and server reporting
+    contour now agree on the paper diagnostic truth. This was a reporting
+    sync only; it did not enable live, change risk, place orders, or loosen
+    Telegram/live gates.
 
 For docs-only changes:
 
