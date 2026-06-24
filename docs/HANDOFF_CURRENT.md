@@ -6266,6 +6266,29 @@ bash scripts/money_weather_brain_smoke.sh
   - immediate frontier remained unchanged: wait on `EFHK`, review `KDAL`, and
     keep `SAEZ` as P2 runner-gap review. Operator meaning: the earlier health
     warning was active-cycle load, not a broken server or paper-chain blocker.
+- Light VPS/paper watcher follow-up on 2026-06-24T12:08Z confirmed the clean
+  cooldown state and re-synchronized the paper watcher/go-no-go layer:
+  - `vps_health_board` generated at `2026-06-24T12:07:40+00:00` with
+    `overall_status=ok`, `load_per_cpu=1.89`,
+    `journal_actionable_warning_lines_30m=0`, and
+    `artifact_dependency_warnings=[]`;
+  - paper simulator generated at `2026-06-24T12:08:36+00:00` with `rows=162`,
+    `paper_trial_supported_rows=5`, `paper_trial_closed_rows=0`,
+    `paper_trial_pnl_usd=0`, `strict_supported_rows=0`,
+    `soft_supported_rows=0`, and `paper_supported_rows=0`;
+  - one-shot paper watcher and go/no-go both generated at
+    `2026-06-24T12:08:51+00:00`; watcher reported
+    `all_watcher_supported_rows=5`, `supported_closed_rows=0`,
+    `supported_pending_rows=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - go/no-go stayed `go_no_go_verdict=wait_supported_rows` with
+    `strict_supported_rows=0`, `soft_supported_rows=0`,
+    `supported_closed_rows=0`, and `strict_paper_signal_candidates=0`;
+  - strict paper stayed `rows=162`, `strict_paper_signal_candidates=0`, and
+    strict Telegram stayed `selected=0`, `sent=0`, `failed=0`.
+    Operator meaning: the server is healthy again and the paper accounting is
+    synchronized, but there is still no current money-lane paper evidence.
 
 For docs-only changes:
 
