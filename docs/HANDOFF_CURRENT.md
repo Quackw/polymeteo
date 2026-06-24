@@ -5940,6 +5940,35 @@ bash scripts/money_weather_brain_smoke.sh
     diagnostics.
     Operator meaning: the next wait/review cycle has an explicit readiness
     checklist instead of relying on memory or broad filter tweaking.
+- Fresh paper watcher runtime follow-up on 2026-06-24 verified the current
+  paper state and refreshed the long-running watcher process without changing
+  paper gates, Telegram gates, risk, live mode, or order paths.
+  - the local branch was clean before the follow-up;
+  - the server copy of `scripts/weather_brain_paper_outcome_watcher.py`
+    matched the local SHA-256:
+    `9de175c11c9430c2d7730efd0b5ebbb79614655650cda3aa19ac312c233f49f6`;
+  - the stale watcher process that had been running since 2026-06-21 was
+    replaced with a fresh `screen` process using the same safe command:
+    `python3 scripts/weather_brain_paper_outcome_watcher.py --interval-sec 900`;
+  - after the refreshed pass, `weather_brain_paper_outcome_watcher.json`
+    was generated at `2026-06-24T10:42:20+00:00` from paper data generated at
+    `2026-06-24T10:42:04+00:00`;
+  - current paper accounting remains:
+    `trial_supported_rows=2`, `trial_closed_rows=0`,
+    `paper_trial_wins=0`, `paper_trial_losses=0`,
+    `paper_trial_pnl_usd=0`, `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - go/no-go remains `stage=collecting_supported_rows` and
+    `go_no_go_verdict=wait_supported_rows`;
+  - VPS health remains `ok`, Telegram selected/sent/failed remains `0/0/0`,
+    and the watcher safety block remains
+    `changes_live_flags=False`, `changes_risk_limits=False`,
+    `places_orders=False`, `sends_telegram=False`;
+  - non-venv `__pycache__` directories created by inspection were removed.
+    Operator meaning: there are still no real money-lane paper trades to
+    score. The next useful wait is for a trusted, active, bucket-aligned
+    money-lane paper row, not another broad cleanup pass.
 
 For docs-only changes:
 
