@@ -5771,6 +5771,38 @@ bash scripts/money_weather_brain_smoke.sh
     oversized paper win.
     Operator meaning: this tightens paper accounting quality. It does not
     enable live, change risk, place orders, or loosen Telegram/live gates.
+- The timing-detail and extreme-price paper guard update was committed locally
+  as `74e4096a Expose timing blocks and guard extreme paper prices` and
+  pushed to `codex/paper-brain-quality-frontier`.
+  - the VPS was updated narrowly, not with `git pull`;
+  - only these four paper/reporting files were copied after backups with
+    suffix `.bak_20260624_1028_timing_price_guard`:
+    - `scripts/weather_brain_paper_trade_summary.py`;
+    - `scripts/weather_brain_paper_trade_outputs.py`;
+    - `scripts/weather_brain_paper_trade_price_context.py`;
+    - `scripts/weather_brain_paper_trade_simulator.py`;
+  - server `python3 -m py_compile` passed for those files;
+  - rebuilding the paper simulator stayed read-only and kept
+    `supported=0`, `money_lane_blocked_actionable=54`,
+    `research_blocked_actionable=90`, `closed=0`, and `pnl=0`;
+  - rebuilding the paper watcher changed the trial accounting truth:
+    `trial_supported_rows` stayed `4`, but `trial_closed_rows`,
+    `paper_trial_wins`, `paper_trial_losses`, and `paper_trial_pnl_usd` are
+    now all `0` because the old `WMKK` paper win is now
+    `paper_untrusted_price`;
+  - the `WMKK` row now explicitly shows `entry_price=0.0005`,
+    `price_trust_status=untrusted`,
+    `price_untrusted_reason=untrusted_extreme_thermal_core_strategy_price`,
+    `paper_outcome=paper_untrusted_price`, and no scored win/PnL;
+  - the server report now exposes `paper_money_lane_current_timing_details`
+    with nine current timing rows and still exposes two bucket-alignment
+    details;
+  - live/risk/order invariants stayed closed:
+    `live_flags_changed=False`, `risk_limits_changed=False`, and
+    `real_orders_sent=0`;
+  - server `scripts/__pycache__` created by the compile check was removed.
+    Operator meaning: the previous apparent trial profit was not trustworthy
+    enough to count. The paper chain is now stricter and cleaner, not looser.
 
 For docs-only changes:
 
