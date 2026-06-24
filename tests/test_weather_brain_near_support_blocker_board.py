@@ -23,13 +23,25 @@ def test_near_support_board_ranks_signal_state_row_without_side_effects(tmp_path
         paper,
         {
             "summary": {
-                "rows": 2,
+                "rows": 3,
                 "money_lane_strategies": ["pre_peak_stall_upper_NO"],
                 "by_permission": {
                     "paper_blocked_by_signal_state": 1,
                     "paper_blocked_by_weather_brain": 1,
+                    "paper_trial_weather_supported": 1,
                 },
                 "by_diagnostic_blocker_class": {"timing": 1, "brain": 1},
+                "paper_supported_rows": 0,
+                "paper_soft_supported_rows": 0,
+                "paper_trial_supported_rows": 1,
+                "paper_money_lane_current_actionable_blocked_rows": 1,
+                "paper_money_lane_current_timing_details": [
+                    {
+                        "icao": "EGLC",
+                        "strategy": "pre_peak_stall_upper_NO",
+                        "paper_timing_label": "too_early_preheat",
+                    }
+                ],
             },
             "rows": [
                 {
@@ -51,6 +63,16 @@ def test_near_support_board_ranks_signal_state_row_without_side_effects(tmp_path
                     "diagnostic_blocker_reason_group": "strategy_bucket_not_primary_or_runner",
                     "strategy_bucket": 19,
                     "brain_primary_bucket": 24,
+                },
+                {
+                    "icao": "LFPG",
+                    "strategy": "yes_ladder_hot",
+                    "paper_permission": "paper_trial_weather_supported",
+                    "paper_outcome": "paper_untrusted_price",
+                    "effective_flow_blocker_class": "passed",
+                    "diagnostic_blocker_reason_group": "passed",
+                    "strategy_bucket": 19,
+                    "brain_primary_bucket": 19,
                 },
             ],
         },
@@ -75,8 +97,15 @@ def test_near_support_board_ranks_signal_state_row_without_side_effects(tmp_path
     assert payload["risk_limits_changed"] is False
     assert payload["trading_logic_changed"] is False
     assert payload["summary"]["supported_rows_all"] == 0
+    assert payload["summary"]["strict_supported_rows"] == 0
+    assert payload["summary"]["soft_supported_rows"] == 0
+    assert payload["summary"]["trial_supported_rows"] == 1
+    assert payload["summary"]["trial_supported_rows_excluded_from_support"] == 1
+    assert payload["summary"]["money_lane_current_timing_icaos"] == ["EGLC"]
+    assert payload["summary"]["safe_paper_only_levers"][0].startswith("paper_only_wait_for_entry_window:EGLC")
     assert payload["rows"][0]["icao"] == "EGLC"
     assert payload["rows"][0]["primary_blocker"] == "timing_preheat_wait"
+    assert all(row["icao"] != "LFPG" for row in payload["rows"])
     assert out_json.exists()
     assert out_md.exists()
     assert out_csv.exists()

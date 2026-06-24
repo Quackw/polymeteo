@@ -33,11 +33,10 @@ OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_near_support_blocker_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_near_support_blocker_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_near_support_blocker_board.csv"
 
-SUPPORTED_PERMISSIONS = {
-    "paper_sim_weather_supported",
-    "paper_sim_weather_supported_soft",
-    "paper_trial_weather_supported",
-}
+STRICT_SUPPORTED_PERMISSIONS = {"paper_sim_weather_supported"}
+SOFT_SUPPORTED_PERMISSIONS = {"paper_sim_weather_supported_soft"}
+TRIAL_SUPPORTED_PERMISSIONS = {"paper_trial_weather_supported"}
+SUPPORTED_PERMISSIONS = STRICT_SUPPORTED_PERMISSIONS | SOFT_SUPPORTED_PERMISSIONS
 MONEY_LANE_FALLBACK = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag", "printed_bucket_market_lag_v2"}
 
 CSV_FIELDS = [
@@ -100,6 +99,58 @@ def money_lane_strategies(paper_summary: Mapping[str, Any]) -> set[str]:
 
 def is_supported(row: Mapping[str, Any]) -> bool:
     return str(row.get("paper_permission") or "") in SUPPORTED_PERMISSIONS
+
+
+def is_trial_supported(row: Mapping[str, Any]) -> bool:
+    return str(row.get("paper_permission") or "") in TRIAL_SUPPORTED_PERMISSIONS
+
+
+def top_values(rows_: list[Mapping[str, Any]], key: str, *, limit: int = 10) -> dict[str, int]:
+    return dict(Counter(str(row.get(key) or "missing") for row in rows_).most_common(limit))
+
+
+def first_present(mapping: Mapping[str, Any], *keys: str) -> Any:
+    for key in keys:
+        if key in mapping:
+            return mapping.get(key)
+    return None
+
+
+def safe_levers(
+    *,
+    paper_summary: Mapping[str, Any],
+    near_rows: list[Mapping[str, Any]],
+    money_lane_current_rows: list[Mapping[str, Any]],
+) -> list[str]:
+    levers: list[str] = []
+    current_icaos = sorted({str(row.get("icao") or "") for row in money_lane_current_rows if row.get("icao")})
+    if current_icaos:
+        levers.append(
+            "paper_only_wait_for_entry_window:"
+            + ",".join(current_icaos)
+            + " - keep live/TG closed; re-check when preheat becomes entry window"
+        )
+
+    nearest_blockers = Counter(str(row.get("primary_blocker") or "") for row in near_rows)
+    if nearest_blockers.get("timing_preheat_wait") or nearest_blockers.get("timing_or_signal_state"):
+        levers.append(
+            "paper_only_timing_observer - refresh board during local entry windows before changing any gate"
+        )
+
+    reason_counts = paper_summary.get("by_diagnostic_blocker_reason_group")
+    if isinstance(reason_counts, Mapping) and int(reason_counts.get("watch_only_brain_uncertain") or 0) > 0:
+        levers.append(
+            "brain_uncertain_drilldown - repair weather-brain certainty upstream; do not promote uncertain rows"
+        )
+
+    if isinstance(reason_counts, Mapping) and int(reason_counts.get("strategy_bucket_not_primary_or_runner") or 0) > 0:
+        levers.append(
+            "bucket_alignment_drilldown - require primary/runner alignment before supported paper"
+        )
+
+    return levers or [
+        "no_safe_paper_lever_found - keep waiting; the board found no narrow paper-only opening"
+    ]
 
 
 def primary_blocker(row: Mapping[str, Any]) -> tuple[str, str]:
@@ -217,7 +268,10 @@ def build_payload() -> dict[str, Any]:
     go_summary = summary(go_no_go)
     money_lanes = money_lane_strategies(paper_summary)
 
-    blocked_rows = [row for row in rows(paper) if not is_supported(row)]
+    paper_rows = rows(paper)
+    true_supported_rows = [row for row in paper_rows if is_supported(row)]
+    trial_supported_rows = [row for row in paper_rows if is_trial_supported(row)]
+    blocked_rows = [row for row in paper_rows if not is_supported(row) and not is_trial_supported(row)]
     scored = sorted(
         ((score_row(row, money_lanes), row) for row in blocked_rows),
         key=lambda item: (
@@ -227,6 +281,9 @@ def build_payload() -> dict[str, Any]:
         ),
     )
     near_rows = [compact_row(row, rank=idx + 1, score=score) for idx, (score, row) in enumerate(scored[:25])]
+    money_lane_current_rows = [
+        item for item in paper_summary.get("paper_money_lane_current_timing_details") or [] if isinstance(item, Mapping)
+    ]
 
     all_nearest_counts = Counter(
         primary_blocker(row)[0]
@@ -238,7 +295,11 @@ def build_payload() -> dict[str, Any]:
 
     summary_payload = {
         "paper_rows": paper_summary.get("rows"),
-        "supported_rows_all": sum(1 for row in rows(paper) if is_supported(row)),
+        "supported_rows_all": len(true_supported_rows),
+        "strict_supported_rows": first_present(paper_summary, "paper_supported_rows", "strict_supported_rows"),
+        "soft_supported_rows": first_present(paper_summary, "paper_soft_supported_rows", "soft_supported_rows"),
+        "trial_supported_rows": len(trial_supported_rows),
+        "trial_supported_rows_excluded_from_support": len(trial_supported_rows),
         "blocked_rows": len(blocked_rows),
         "near_rows": sum(1 for score, _row in scored if score <= 4),
         "medium_rows": sum(1 for score, _row in scored if 4 < score <= 8),
@@ -246,6 +307,13 @@ def build_payload() -> dict[str, Any]:
         "top_nearest_primary_blockers": dict(all_nearest_counts.most_common(10)),
         "top_displayed_primary_blockers": dict(displayed_counts.most_common(10)),
         "top_near_support_bands": dict(band_counts.most_common()),
+        "top_near_support_icaos": top_values(near_rows, "icao"),
+        "top_near_support_cities": top_values(near_rows, "city"),
+        "money_lane_current_actionable_rows": paper_summary.get("paper_money_lane_current_actionable_blocked_rows"),
+        "money_lane_current_timing_icaos": [
+            str(row.get("icao")) for row in money_lane_current_rows if row.get("icao")
+        ],
+        "money_lane_current_timing_details": money_lane_current_rows,
         "by_permission": paper_summary.get("by_permission"),
         "by_diagnostic_blocker_class": paper_summary.get("by_diagnostic_blocker_class"),
         "by_diagnostic_blocker_reason_group": paper_summary.get("by_diagnostic_blocker_reason_group"),
@@ -259,6 +327,11 @@ def build_payload() -> dict[str, Any]:
         "telegram_auto_send_allowed_by_this_board": strict_summary.get("telegram_auto_send_allowed_by_this_board"),
         "go_no_go_stage": go_summary.get("go_no_go_stage") or go_summary.get("stage"),
         "go_no_go_verdict": go_summary.get("go_no_go_verdict") or go_summary.get("automation_verdict"),
+        "safe_paper_only_levers": safe_levers(
+            paper_summary=paper_summary,
+            near_rows=near_rows,
+            money_lane_current_rows=money_lane_current_rows,
+        ),
         "next_action": (
             "inspect the nearest blocked rows; do not weaken gates or tune risk until a near row shows one concrete repair"
         ),
@@ -293,16 +366,21 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "Read-only: no Telegram sends, no orders, no live flags, no risk changes.",
         "",
         f"- Paper rows: **{s.get('paper_rows')}**",
-        f"- Supported rows: **{s.get('supported_rows_all')}**",
+        f"- True supported rows: **{s.get('supported_rows_all')}**",
+        f"- Strict / soft / trial: **{s.get('strict_supported_rows')} / {s.get('soft_supported_rows')} / {s.get('trial_supported_rows')}**",
+        f"- Trial rows excluded from true support: **{s.get('trial_supported_rows_excluded_from_support')}**",
         f"- Blocked rows: **{s.get('blocked_rows')}**",
         f"- Near / medium / far: **{s.get('near_rows')} / {s.get('medium_rows')} / {s.get('far_rows')}**",
         f"- Top primary blockers in near rows: `{s.get('top_nearest_primary_blockers')}`",
+        f"- Top near-support ICAOs: `{s.get('top_near_support_icaos')}`",
+        f"- Money-lane current timing ICAOs: `{s.get('money_lane_current_timing_icaos')}`",
         f"- Top primary blockers in displayed rows: `{s.get('top_displayed_primary_blockers')}`",
         f"- Permissions: `{s.get('by_permission')}`",
         f"- Diagnostic blocker classes: `{s.get('by_diagnostic_blocker_class')}`",
         f"- Money-lane current actionable blockers: `{s.get('by_money_lane_current_actionable_blocker_class')}`",
         f"- Strict candidates: **{s.get('strict_paper_signal_candidates')}**",
         f"- Go/no-go: **{s.get('go_no_go_verdict')}**",
+        f"- Safe paper-only levers: `{s.get('safe_paper_only_levers')}`",
         f"- Next action: {s.get('next_action')}",
         "",
         "| Rank | Band | Blocker | ICAO | Strategy | Permission | Flow | Action |",
@@ -343,7 +421,8 @@ def main() -> int:
     s = payload["summary"]
     print(
         "weather_brain_near_support_blocker_board "
-        f"rows={s['paper_rows']} supported={s['supported_rows_all']} "
+        f"rows={s['paper_rows']} true_supported={s['supported_rows_all']} "
+        f"trial_excluded={s['trial_supported_rows_excluded_from_support']} "
         f"near={s['near_rows']} medium={s['medium_rows']}"
     )
     return 0
