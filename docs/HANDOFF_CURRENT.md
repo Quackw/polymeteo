@@ -6098,6 +6098,58 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the paper chain is synchronized again, but there is
     still no honest money-lane paper entry. The extra trial row is useful only
     as unscored historical/research context.
+- Fresh runtime frontier check on 2026-06-24T11:38Z rebuilt
+  `source_quality_execution_board`, `weather_brain_parallel_hardening_board`,
+  and `vps_health_board` after the paper-chain reconciliation.
+  - `source_quality_execution_board` returned `rows=0`, `still_blocked=0`,
+    and `ready=0`; no source runtime sampling, blocking, or watch-follow-up
+    rows remain active;
+  - `weather_brain_parallel_hardening_board` generated at
+    `2026-06-24T11:38:24+00:00` with `strict_supported_rows=0`,
+    `soft_supported_rows=0`, `source_runtime_sampling_rows=0`,
+    `source_runtime_blocking_rows=0`, and `source_watch_followup_rows=0`;
+  - `vps_health_board` returned `status=ok`;
+  - the current strict effective-flow frontier is now `EFHK`:
+    `timing_masked_watch:strategy_above_candidate_quote_missing_after_window`
+    with bucket context `20->17`, delta `-3`;
+  - `EFHK` current paper rows are blocked by late/not-active timing and
+    core/market uncertainty, not by source cleanup;
+  - the current quality review focus remains `KDAL
+    current_probability_context`, but its current rows are watch/preheat or
+    after-fact learning with `brain_uncertain`, not supported paper evidence;
+  - the current P2 money-gap review is `SAEZ runner_up_too_close`; the row is
+    active in timing, but still blocked by low core probability, fragile
+    weather context, strategy/core not ready, and strategy bucket not being
+    primary/runner-supported.
+    Operator meaning: there is no reporting bug to patch in this frontier
+    snapshot. The next honest move is to wait for a fresh in-window `EFHK` or
+    a materially cleaner `SAEZ`/`KDAL` core-market context, not to loosen paper
+    or Telegram gates.
+- Fresh paper/watch/health follow-up on 2026-06-24T11:42Z-11:44Z confirmed
+  the same safe wait state after a one-shot watcher refresh and VPS health
+  rebuild:
+  - paper simulator generated at `2026-06-24T11:42:00+00:00` with `rows=162`,
+    `paper_trial_supported_rows=5`, `paper_trial_closed_rows=0`,
+    `paper_trial_wins=0`, `paper_trial_losses=0`, and
+    `paper_trial_pnl_usd=0`;
+  - watcher summary reported `all_watcher_supported_rows=5`,
+    `supported_closed_rows=0`, `supported_pending_rows=0`,
+    `money_lane_supported_closed_rows=0`,
+    `money_lane_supported_pending_rows=0`, and
+    `strict_paper_signal_candidates=0`;
+  - the five trial rows remained historical/research-only:
+    `EFHK` x3, `OEJN` x1, and `WMKK` x1, all with `paper_untrusted_price`
+    due `untrusted_extreme_thermal_core_strategy_price`;
+  - strict paper Telegram watcher stayed closed: `selected=0`, `sent=0`,
+    `failed=0`;
+  - background `paper_outcome_watcher` was alive under the
+    `paper_outcome_watcher` screen session;
+  - `vps_health_board` generated at `2026-06-24T11:44:35+00:00` with
+    `overall_status=ok`, `journal_actionable_warning_lines_30m=0`, and
+    `artifact_dependency_warnings=[]`;
+  - non-venv Python cache directories created by read-only server checks were
+    removed again. Operator meaning: the server is healthy and synchronized,
+    but there is still no current money-lane paper evidence to promote.
 
 For docs-only changes:
 
