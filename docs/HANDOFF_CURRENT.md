@@ -5853,6 +5853,23 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the current lack of money-lane paper entries is now
     explained by visible pre-flip activation blockers, not by a silent report
     gap.
+- A final watcher refresh on 2026-06-24 rebuilt the paper simulator again from
+  the latest runtime inputs:
+  - `paper_generated_at_utc=2026-06-24T10:15:56+00:00`;
+  - current trial support moved from `4` rows to `2` rows as the live input
+    window changed;
+  - scored trial closeouts stayed clean: `trial_closed_rows=0` and
+    `paper_trial_pnl_usd=0`;
+  - money-lane support stayed closed:
+    `money_lane_supported_closed_rows=0` and
+    `strict_paper_signal_candidates=0`;
+  - live/risk/order invariants stayed closed:
+    `live_flags_changed=False`, `risk_limits_changed=False`, and
+    `real_orders_sent=0`;
+  - server `scripts/__pycache__` created by the refresh was removed.
+    Operator meaning: the current paper truth is not “waiting on an old
+    snapshot”. The latest refresh still shows no scored trial closeout and no
+    money-lane supported entry.
 
 For docs-only changes:
 
