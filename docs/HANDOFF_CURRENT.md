@@ -5870,6 +5870,23 @@ bash scripts/money_weather_brain_smoke.sh
     Operator meaning: the current paper truth is not “waiting on an old
     snapshot”. The latest refresh still shows no scored trial closeout and no
     money-lane supported entry.
+- Fresh VPS health follow-up on 2026-06-24 handled the remaining server
+  warning without touching trading logic:
+  - before the refresh, `vps_health_board` was `overall_status=warning` only
+    because `watched_files=warning` and `stale_or_missing_files=['tooling_readiness']`;
+  - services, journal, artifact dependencies, disk, memory, load, swap, and
+    Herbie shadow runtime were already `ok`;
+  - the read-only `scripts/polymeteo_2_0_tooling_readiness.py` report was
+    refreshed, then `scripts/vps_health_board.py` was rebuilt;
+  - fresh health returned `overall_status=ok`, all checks `ok`,
+    `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`, and
+    `journal_actionable_warning_lines_30m=0`;
+  - live/risk/order invariants stayed closed:
+    `live_flags_changed=False`, `risk_limits_changed=False`, and
+    `real_orders_sent=0`;
+  - server `scripts/__pycache__` created by the refresh was removed.
+    Operator meaning: the VPS health warning was operational freshness dust,
+    not a model, paper-chain, Telegram, risk, or live trading issue.
 
 For docs-only changes:
 
