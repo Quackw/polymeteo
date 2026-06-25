@@ -27,6 +27,7 @@ from scripts.weather_brain_paper_trade_io import now_utc, read_json, safe_float
 BASE_DIR = ROOT
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PAPER_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
+PRE_FLIP_JSON = ANALYSIS_DIR / "weather_brain_pre_flip_alert_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_no_paper_conveyor_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_no_paper_conveyor_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_no_paper_conveyor_board.csv"
@@ -56,6 +57,7 @@ CSV_FIELDS = [
     "paper_outcome",
     "paper_timing_label",
     "preflip_signal_status",
+    "raw_preflip_signal_status",
     "preflip_alert_status",
     "diagnostic_blocker_class",
     "diagnostic_blocker_reason_group",
@@ -78,12 +80,34 @@ def _price(row: Mapping[str, Any]) -> float | None:
     return safe_float(row.get("entry_price"))
 
 
+def _key(row: Mapping[str, Any]) -> tuple[str, str]:
+    return (str(row.get("icao") or "").strip().upper(), str(row.get("local_date") or "").strip())
+
+
+def _preflip_by_key(preflip_json: Path) -> dict[tuple[str, str], Mapping[str, Any]]:
+    if not preflip_json.exists():
+        return {}
+    payload = read_json(preflip_json)
+    out: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for row in _rows(payload):
+        key = _key(row)
+        if key[0] and key[1]:
+            out[key] = row
+    return out
+
+
+def _raw_preflip_signal_status(preflip: Mapping[str, Any]) -> str:
+    state = preflip.get("signal_state") if isinstance(preflip.get("signal_state"), Mapping) else {}
+    return str(state.get("status") or "")
+
+
 def classify(row: Mapping[str, Any]) -> tuple[str, str]:
     permission = str(row.get("paper_permission") or "")
     outcome = str(row.get("paper_outcome") or "")
     timing = str(row.get("paper_timing_label") or "")
     blocker = str(row.get("diagnostic_blocker_class") or "")
     reason = str(row.get("diagnostic_blocker_reason_group") or "")
+    raw_status = str(row.get("raw_preflip_signal_status") or "")
     price = _price(row)
 
     if permission in SIMULATED_PERMISSIONS:
@@ -98,6 +122,8 @@ def classify(row: Mapping[str, Any]) -> tuple[str, str]:
         return "blocked_price_too_tiny", "unrealistic_tiny_price"
     if price > MAX_NO_CONVEYOR_PRICE:
         return "blocked_price_too_expensive", "no_price_above_conveyor_cap"
+    if raw_status == "active" and str(row.get("preflip_signal_status") or "") != "active":
+        return "watch_preflip_active_suppressed", "raw_signal_active_without_tg_review_candidate"
     if timing in CONVEYOR_TIMING and blocker in {"timing", "core_market", "bucket_alignment", "brain", "signal_state"}:
         if "cancelled" in reason or str(row.get("preflip_signal_status") or "") in {"cancelled", "weakened", "not_active"}:
             return "watch_next_window", reason or "signal_not_active"
@@ -111,8 +137,14 @@ def classify(row: Mapping[str, Any]) -> tuple[str, str]:
     return "blocked_other", reason or permission or blocker or "unknown"
 
 
-def build_payload(*, paper_json: Path = PAPER_JSON, generated_at_utc: str | None = None) -> dict[str, Any]:
+def build_payload(
+    *,
+    paper_json: Path = PAPER_JSON,
+    preflip_json: Path = PRE_FLIP_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
     payload = read_json(paper_json)
+    preflip_rows = _preflip_by_key(preflip_json)
     generated = generated_at_utc or str(payload.get("generated_at_utc") or now_utc())
     out_rows: list[dict[str, Any]] = []
     for row in _rows(payload):
@@ -121,6 +153,8 @@ def build_payload(*, paper_json: Path = PAPER_JSON, generated_at_utc: str | None
         if str(row.get("strategy") or "") not in NO_CONVEYOR_STRATEGIES:
             continue
         current = dict(row)
+        preflip = preflip_rows.get(_key(current), {})
+        current["raw_preflip_signal_status"] = _raw_preflip_signal_status(preflip)
         status, reason = classify(current)
         current["conveyor_status"] = status
         current["conveyor_reason"] = reason
@@ -140,6 +174,9 @@ def build_payload(*, paper_json: Path = PAPER_JSON, generated_at_utc: str | None
         "collecting_paper_rows": sum(1 for row in out_rows if row.get("conveyor_status") == "collecting_paper"),
         "paper_conveyor_candidate_rows": sum(1 for row in out_rows if row.get("conveyor_status") == "paper_conveyor_candidate"),
         "watch_next_window_rows": sum(1 for row in out_rows if row.get("conveyor_status") == "watch_next_window"),
+        "watch_preflip_active_suppressed_rows": sum(
+            1 for row in out_rows if row.get("conveyor_status") == "watch_preflip_active_suppressed"
+        ),
         "blocked_after_fact_rows": sum(1 for row in out_rows if row.get("conveyor_status") == "blocked_after_fact"),
         "blocked_late_rows": sum(1 for row in out_rows if row.get("conveyor_status") == "blocked_late"),
         "by_status": dict(Counter(str(row.get("conveyor_status") or "") for row in out_rows)),
@@ -155,7 +192,7 @@ def build_payload(*, paper_json: Path = PAPER_JSON, generated_at_utc: str | None
         "paper_only": True,
         "summary": summary,
         "rows": out_rows,
-        "source_paths": {"paper_snapshot": str(paper_json)},
+        "source_paths": {"paper_snapshot": str(paper_json), "preflip_snapshot": str(preflip_json)},
     }
 
 
@@ -169,7 +206,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "Mode: **read-only NO paper conveyor diagnostics**. No Telegram, live flags, risk changes, or orders.",
         "",
         f"- Rows: **{s.get('rows')}**",
-        f"- Collecting / candidates / next-window: **{s.get('collecting_paper_rows')} / {s.get('paper_conveyor_candidate_rows')} / {s.get('watch_next_window_rows')}**",
+        f"- Collecting / candidates / next-window / suppressed-active: **{s.get('collecting_paper_rows')} / {s.get('paper_conveyor_candidate_rows')} / {s.get('watch_next_window_rows')} / {s.get('watch_preflip_active_suppressed_rows')}**",
         f"- After-fact / late: **{s.get('blocked_after_fact_rows')} / {s.get('blocked_late_rows')}**",
         f"- By status: `{s.get('by_status')}`",
         f"- By strategy: `{s.get('by_strategy')}`",
@@ -210,17 +247,19 @@ def write_outputs(payload: Mapping[str, Any], *, output_json: Path = OUTPUT_JSON
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--paper-json", type=Path, default=PAPER_JSON)
+    parser.add_argument("--preflip-json", type=Path, default=PRE_FLIP_JSON)
     parser.add_argument("--output-json", type=Path, default=OUTPUT_JSON)
     parser.add_argument("--output-md", type=Path, default=OUTPUT_MD)
     parser.add_argument("--output-csv", type=Path, default=OUTPUT_CSV)
     args = parser.parse_args()
-    payload = build_payload(paper_json=args.paper_json)
+    payload = build_payload(paper_json=args.paper_json, preflip_json=args.preflip_json)
     write_outputs(payload, output_json=args.output_json, output_md=args.output_md, output_csv=args.output_csv)
     s = payload["summary"]
     print(
         "weather_brain_no_paper_conveyor_board "
         f"rows={s['rows']} collecting={s['collecting_paper_rows']} "
         f"candidates={s['paper_conveyor_candidate_rows']} next_window={s['watch_next_window_rows']} "
+        f"suppressed={s['watch_preflip_active_suppressed_rows']} "
         f"after_fact={s['blocked_after_fact_rows']} late={s['blocked_late_rows']}"
     )
     return 0

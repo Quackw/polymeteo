@@ -46,7 +46,11 @@ def test_no_paper_conveyor_classifies_current_no_rows(tmp_path: Path) -> None:
         },
     )
 
-    payload = board.build_payload(paper_json=paper, generated_at_utc="2026-06-25T12:00:00+00:00")
+    payload = board.build_payload(
+        paper_json=paper,
+        preflip_json=tmp_path / "missing_preflip.json",
+        generated_at_utc="2026-06-25T12:00:00+00:00",
+    )
 
     assert payload["summary"]["rows"] == 4
     assert payload["summary"]["collecting_paper_rows"] == 1
@@ -77,7 +81,52 @@ def test_no_paper_conveyor_keeps_historical_replay_out_of_current_candidates(tmp
         },
     )
 
-    payload = board.build_payload(paper_json=paper, generated_at_utc="2026-06-25T12:00:00+00:00")
+    payload = board.build_payload(
+        paper_json=paper,
+        preflip_json=tmp_path / "missing_preflip.json",
+        generated_at_utc="2026-06-25T12:00:00+00:00",
+    )
 
     assert payload["summary"]["rows"] == 1
     assert payload["rows"][0]["conveyor_status"] == "historical_replay_only"
+
+
+def test_no_paper_conveyor_separates_raw_active_preflip_suppression(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    preflip = tmp_path / "preflip.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                row(
+                    icao="RPLL",
+                    preflip_signal_status="not_active",
+                    paper_timing_label="too_early_preheat",
+                    diagnostic_blocker_reason_group="timing_too_early_preheat:not_active",
+                )
+            ]
+        },
+    )
+    write_json(
+        preflip,
+        {
+            "rows": [
+                {
+                    "icao": "RPLL",
+                    "local_date": "2026-06-25",
+                    "signal_state": {"status": "active", "reasons": ["model_strategy_core_agree"]},
+                }
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        paper_json=paper,
+        preflip_json=preflip,
+        generated_at_utc="2026-06-25T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["rows"] == 1
+    assert payload["rows"][0]["raw_preflip_signal_status"] == "active"
+    assert payload["rows"][0]["conveyor_status"] == "watch_preflip_active_suppressed"
+    assert payload["rows"][0]["conveyor_reason"] == "raw_signal_active_without_tg_review_candidate"
