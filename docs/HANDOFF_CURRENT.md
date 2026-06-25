@@ -6289,6 +6289,38 @@ bash scripts/money_weather_brain_smoke.sh
     strict Telegram stayed `selected=0`, `sent=0`, `failed=0`.
     Operator meaning: the server is healthy again and the paper accounting is
     synchronized, but there is still no current money-lane paper evidence.
+- Targeted YES observation update on 2026-06-25 added a guarded
+  `paper_observation_candidate` path for cheap early YES cases only. This is
+  not strict/soft/trial support, not a Telegram/live/risk/order path, and does
+  not weaken existing TG/live gates. The lane requires fresh bucket/price, no
+  source/P0/P1 block, early timing, not after-fact market movement, cheap YES
+  price, and positive heating/weather context.
+  - Commit: `8ef6d8ce Add yes paper observation lane`.
+  - Required local checks passed before server sync:
+    focused paper simulator tests `65 passed`; `runner_safety_smoke.sh`
+    `40 passed`; `money_weather_brain_smoke.sh` `247 passed`;
+    `git diff --check` clean; `docs_inventory governance_missing=[]`;
+    `repo_hygiene_status_board blocker_surfaces=0`.
+  - VPS was updated narrowly by copying only
+    `scripts/weather_brain_paper_trade_permissions.py` after creating
+    `scripts/weather_brain_paper_trade_permissions.py.bak_20260625_yes_observation_lane`.
+  - Fresh VPS paper rebuild after sync showed `rows=159`, `supported=0`,
+    `closed=0`, `pnl=0`, strict signal `candidates=0`, go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows`, and strict
+    Telegram `selected=0 sent=0 failed=0 enabled=False`.
+  - The new lane produced 3 current YES observations, all pending truth and all
+    `printed_bucket_market_lag_v2`:
+    `EDDM/Munich bucket=24 price=0.122`,
+    `EGLC/London bucket=27 price=0.185`, and
+    `LFPB/Paris bucket=27 price=0.0445`. All used
+    `paper_observation_yes_bucket_alignment`.
+  - VPS health after sync stayed operationally safe: services, journal,
+    artifact dependencies, Herbie runtime, disks, memory, swap, and fresh paper
+    files were ok. Overall health was `warning` only because the old
+    `tooling_readiness` watched artifact was stale; this is not caused by the
+    YES observation patch and is not a paper/TG/live blocker.
+  - Next practical step: wait for those YES observation rows to resolve, then
+    compare them with NO observation/trial rows before promoting any YES rule.
 
 For docs-only changes:
 
