@@ -6354,6 +6354,64 @@ bash scripts/money_weather_brain_smoke.sh
   - VPS health stayed operationally safe with only `watched_files=warning`;
     services, journal, artifact dependencies, Herbie runtime, disks, memory,
     swap, and load were ok.
+- Targeted YES-noise quarantine and NO paper conveyor update on 2026-06-25
+  reversed the prior broad YES observation direction and narrowed the money
+  paper focus back to NO strategies.
+  - Commit: `6c3db8d2 Quarantine noisy yes paper lanes`.
+  - The noisy YES strategies `fast_warm_breakout`,
+    `printed_bucket_market_lag`, `printed_bucket_market_lag_v2`, and
+    `yes_ladder_hot` now return `paper_blocked_yes_noise_quarantine` when
+    they have a strategy bucket. They no longer enter trial, observation, or
+    watch-only paper lanes. `confirmed_bucket_lag` remains available as the
+    separate guarded YES path.
+  - Cancelled/weakened/not-active NO rows can no longer be promoted to strict
+    supported paper solely by a broad strict gate. Bucket-hold strict support
+    still requires an active pre-flip signal and `bucket_hold_strong`.
+  - Added `scripts/weather_brain_no_paper_conveyor_board.py`, a read-only
+    NO-only board for `pre_peak_stall_upper_NO` and `post_peak_upper_NO`.
+    It classifies rows as current paper collection, next-window watch,
+    after-fact, late, price-blocked, replay-only, or other blockers. It does
+    not send Telegram, change live/risk, place orders, or change permissions.
+  - Local checks passed before VPS sync:
+    focused NO/paper tests `57 passed`; `runner_safety_smoke.sh`
+    `40 passed`; `money_weather_brain_smoke.sh` `247 passed`;
+    `git diff --check` clean; `docs_inventory governance_missing=[]`;
+    `script_catalog_inventory uncataloged=0`; `repo_hygiene_audit issues=0`;
+    `repo_hygiene_status_board blocker_surfaces=0`.
+  - VPS was updated narrowly by copying only
+    `scripts/weather_brain_paper_trade_permissions.py` and
+    `scripts/weather_brain_no_paper_conveyor_board.py` after backing up
+    `scripts/weather_brain_paper_trade_permissions.py` to
+    `.bak_20260625_yes_noise_no_conveyor`.
+  - Fresh VPS rebuild after sync:
+    `weather_brain_paper_trade_simulator rows=160 supported=0
+    blocked_actionable=145 money_lane_blocked_actionable=55
+    research_blocked_actionable=90 blocked_no_bucket=15 closed=0 pnl=0`;
+    `weather_brain_strict_paper_signal_board rows=160 candidates=0`;
+    go/no-go stayed `stage=collecting_supported_rows
+    verdict=wait_supported_rows closed=0 pnl=0`;
+    strict Telegram stayed `selected=0 sent=0 failed=0 enabled=False`.
+  - Fresh VPS permission breakdown after quarantine:
+    `paper_blocked_yes_noise_quarantine=79`,
+    `paper_blocked_by_signal_state=49`,
+    `paper_blocked_after_fact_market_moved=16`,
+    `paper_blocked_by_weather_brain=13`,
+    `paper_watch_only_brain_uncertain=3`.
+  - Fresh VPS NO conveyor showed `rows=52`, `collecting=0`,
+    `candidates=0`, `next_window=14`, `after_fact=9`, `late=16`.
+    Current practical NO watchlist for 2026-06-26:
+    `HKO`, `NZWN`, `OPKC` (`price=0.06`), `RCSS`, `RKPK`, `RKSI`,
+    `RPLL`, `WMKK`, `WSSS`, `ZBAA`, `ZGSZ`, `ZHHH`, `ZSPD`, and `ZUCK`.
+  - VPS health after sync remained operationally safe with
+    `vps_health_board status=warning` only because `watched_files=warning`;
+    root/app disk, memory, swap, load, services, journal, artifact
+    dependencies, and Herbie shadow runtime were ok.
+  - Important local hygiene note: pre-existing uncommitted
+    `weather_market_inertia...` files were intentionally not touched,
+    staged, reverted, or included in this commit.
+  - Next objective: monitor the NO conveyor around the 2026-06-26 windows and
+    investigate why the 14 next-window rows are cancelled/not-active before
+    changing any filters. Do not loosen Telegram/live gates.
 
 For docs-only changes:
 
