@@ -59,6 +59,12 @@ TRIAL_STRATEGIES = {
     "yes_ladder_hot",
 }
 OBSERVATION_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
+YES_OBSERVATION_STRATEGIES = {
+    "fast_warm_breakout",
+    "printed_bucket_market_lag",
+    "printed_bucket_market_lag_v2",
+    "yes_ladder_hot",
+}
 OBSERVATION_GATES = WATCH_ONLY_GATES | {
     "strategy_contradicts_weather_brain",
     "weather_brain_bucket_hold_supported",
@@ -66,6 +72,14 @@ OBSERVATION_GATES = WATCH_ONLY_GATES | {
 OBSERVATION_BLOCKED_BRAINS = {"brain_late_context", "brain_blocked_source"}
 OBSERVATION_BLOCKED_WEATHER = {"late_weather_context_only"}
 OBSERVATION_MAX_NO_PRICE = 0.70
+YES_OBSERVATION_MAX_PRICE = 0.35
+YES_OBSERVATION_WEATHER_SUPPORT = SUPPORTED_WEATHER_FOR_EARLY_NO | {"dry_air_heating_support"}
+YES_OBSERVATION_HEATING_PATHS = {"building", "accelerating"}
+YES_OBSERVATION_BLOCKED_WEATHER = OBSERVATION_BLOCKED_WEATHER | {
+    "fragile_heating_path_weather_risk",
+    "insufficient_weather_variables",
+    "weather_warns_against_bucket_chase",
+}
 
 
 def preflip_signal_status(
@@ -295,11 +309,13 @@ def observation_paper_reason(
     timing = paper_timing_label(preflip)
     reasons = set(preflip_reasons(preflip))
     price = raw_entry_price(row, preflip)
-    if strategy not in OBSERVATION_STRATEGIES:
+    side = str(row.get("side") or "").upper()
+    if strategy not in OBSERVATION_STRATEGIES and strategy not in YES_OBSERVATION_STRATEGIES:
         return ""
     if str(row.get("brain_verdict") or "") in OBSERVATION_BLOCKED_BRAINS:
         return ""
-    if str(preflip.get("weather_trust_verdict") or "") in OBSERVATION_BLOCKED_WEATHER:
+    weather_trust = str(preflip.get("weather_trust_verdict") or "")
+    if weather_trust in OBSERVATION_BLOCKED_WEATHER:
         return ""
     if closeout_evidence_only(row):
         return ""
@@ -307,7 +323,7 @@ def observation_paper_reason(
         return ""
     if not has_fresh_bucket_and_price(row, preflip):
         return ""
-    if str(row.get("side") or "").upper() == "NO" and price is not None and price > OBSERVATION_MAX_NO_PRICE:
+    if side == "NO" and price is not None and price > OBSERVATION_MAX_NO_PRICE:
         return ""
     if has_source_block(row) or has_active_p0_p1(row):
         return ""
@@ -316,6 +332,29 @@ def observation_paper_reason(
     if gate not in OBSERVATION_GATES:
         return ""
     if preflip_status not in {"active", "cancelled", "weakened", "not_active"}:
+        return ""
+    if side == "YES":
+        heating_path = str(preflip.get("heating_path") or "")
+        if strategy not in YES_OBSERVATION_STRATEGIES:
+            return ""
+        if weather_trust in YES_OBSERVATION_BLOCKED_WEATHER:
+            return ""
+        if price is None or price > YES_OBSERVATION_MAX_PRICE:
+            return ""
+        if not (weather_trust in YES_OBSERVATION_WEATHER_SUPPORT or heating_path in YES_OBSERVATION_HEATING_PATHS):
+            return ""
+        if set(signal_reasons(preflip)) & PRINTED_BUCKET_BAD_YES_REASONS:
+            return ""
+        if timing == "too_early_preheat":
+            return "paper_observation_yes_preheat_timing"
+        if "no_strategy_bucket_alignment" in reasons:
+            return "paper_observation_yes_bucket_alignment"
+        if has_core_market_blocker(preflip):
+            return "paper_observation_yes_core_market_unconfirmed"
+        if "brain_context:brain_uncertain" in reasons or str(row.get("brain_verdict") or "") == "brain_uncertain":
+            return "paper_observation_yes_brain_uncertain"
+        return f"paper_observation_yes_near_support:{gate or 'unknown_gate'}"
+    if side != "NO":
         return ""
     if "no_strategy_bucket_alignment" in reasons:
         return "paper_observation_bucket_alignment"

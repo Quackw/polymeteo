@@ -220,6 +220,107 @@ def test_yes_ladder_hot_watch_gate_stays_watch_only(tmp_path: Path) -> None:
     assert row["paper_trial_reason"] is None
 
 
+def test_yes_ladder_hot_early_uncertain_gets_observation_not_trial(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KLAX",
+                city="Los Angeles",
+                strategy="yes_ladder_hot",
+                side="YES",
+                strategy_bucket=72,
+                strategy_price=0.21,
+                weather_brain_gate="primary_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+                brain_primary_bucket=71,
+                brain_runner_buckets=[72, 73],
+            )
+        ],
+        truth_rows=[truth_row(icao="KLAX", truth_bucket=72)],
+        preflip_rows=[
+            preflip_row(
+                icao="KLAX",
+                primary_bucket=71,
+                candidate_next_bucket=72,
+                alert_status="observe_only",
+                entry_timing_state="too_early_preheat",
+                telegram_alert_candidate=False,
+                heating_path="accelerating",
+                weather_trust_verdict="supports_early_heating_path",
+                signal_state={
+                    "status": "cancelled",
+                    "reasons": [
+                        "brain_context:brain_uncertain",
+                        "core_market_not_confirming_strategy",
+                    ],
+                },
+                strategy_core_blockers=["core_market_not_confirming_strategy"],
+                market_comparison={
+                    "candidate_market_yes_price": 0.21,
+                    "candidate_market_no_price": 0.79,
+                    "candidate_core_probability": 0.32,
+                    "candidate_market_verdict": "core_market_edge_unconfirmed",
+                },
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["paper_observation_reason"] == "paper_observation_yes_preheat_timing"
+    assert row["paper_trial_reason"] is None
+    assert row["paper_outcome"] == "paper_win"
+    assert row["diagnostic_blocker_class"] == "observation"
+    assert payload["summary"]["paper_observation_candidate_rows"] == 1
+    assert payload["summary"]["paper_trial_supported_rows"] == 0
+    assert payload["summary"]["by_observation_reason"] == {"paper_observation_yes_preheat_timing": 1}
+
+
+def test_yes_observation_rejects_expensive_or_weather_blocked_chase(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="KLAX",
+                city="Los Angeles",
+                strategy="yes_ladder_hot",
+                side="YES",
+                strategy_bucket=72,
+                strategy_price=0.44,
+                weather_brain_gate="primary_visible_but_brain_uncertain",
+                brain_verdict="brain_uncertain",
+            )
+        ],
+        truth_rows=[],
+        preflip_rows=[
+            preflip_row(
+                icao="KLAX",
+                primary_bucket=71,
+                candidate_next_bucket=72,
+                alert_status="observe_only",
+                entry_timing_state="too_early_preheat",
+                telegram_alert_candidate=False,
+                heating_path="accelerating",
+                weather_trust_verdict="weather_warns_against_bucket_chase",
+                signal_state={
+                    "status": "cancelled",
+                    "reasons": [
+                        "brain_context:brain_uncertain",
+                        "weather_not_supportive:weather_warns_against_bucket_chase",
+                    ],
+                },
+                market_comparison={"candidate_market_yes_price": 0.44},
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_blocked_by_signal_state"
+    assert row["paper_observation_reason"] is None
+    assert payload["summary"]["paper_observation_candidate_rows"] == 0
+
+
 def test_trial_lane_blocks_after_fact_market_moved(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
