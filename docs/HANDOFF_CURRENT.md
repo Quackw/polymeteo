@@ -6412,6 +6412,40 @@ bash scripts/money_weather_brain_smoke.sh
   - Next objective: monitor the NO conveyor around the 2026-06-26 windows and
     investigate why the 14 next-window rows are cancelled/not-active before
     changing any filters. Do not loosen Telegram/live gates.
+- Follow-up NO conveyor inspection on 2026-06-25 found that the 14
+  next-window rows were not one uniform blocker. A read-only conveyor
+  diagnostic update now joins the raw pre-flip alert board and separates rows
+  whose raw `signal_state.status` is `active` while the paper simulator status
+  is still `not_active` because the row was not a Telegram/review candidate.
+  - Commit: `7f6fd3f6 Flag suppressed active no paper rows`.
+  - This is diagnostic-only. It does not change paper permissions, strict
+    signal gates, Telegram, live, risk, or orders.
+  - Local checks passed: `tests/test_weather_brain_no_paper_conveyor_board.py`
+    `3 passed`; `money_weather_brain_smoke.sh` `247 passed`;
+    `runner_safety_smoke.sh` `40 passed`; `git diff --check` clean;
+    `docs_inventory governance_missing=[]`.
+  - VPS was updated narrowly by copying only
+    `scripts/weather_brain_no_paper_conveyor_board.py`.
+  - Fresh VPS after sync:
+    `weather_brain_no_paper_conveyor_board rows=52 collecting=0
+    candidates=0 next_window=13 suppressed=4 after_fact=9 late=13`;
+    strict paper remained `candidates=0`; go/no-go stayed
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`; strict Telegram stayed `selected=0 sent=0 failed=0
+    enabled=False`.
+  - Suppressed-active rows were:
+    `KATL`, `KBKF`, and `KLAX` for `2026-06-25` with `late_hold`, plus
+    `RPLL` for `2026-06-26` with `too_early_preheat`.
+    Operator meaning: `RPLL` is the only future-window row worth watching
+    from this suppressed-active class; the three US rows are late diagnostics,
+    not current entry candidates.
+  - VPS health remained operationally safe with only `watched_files=warning`;
+    disks, memory, swap, load, services, journal, artifact dependencies, and
+    Herbie shadow runtime were ok.
+  - Next objective: inspect `RPLL` specifically before the local entry window:
+    it has raw active pre-flip agreement but is still not a paper candidate
+    because the selected NO strategy bucket is above the quoted candidate and
+    the context remains `brain_uncertain` / `fragile_heating_path_weather_risk`.
 
 For docs-only changes:
 
