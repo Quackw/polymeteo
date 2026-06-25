@@ -123,6 +123,11 @@ def classify(row: Mapping[str, Any]) -> tuple[str, str]:
     if price > MAX_NO_CONVEYOR_PRICE:
         return "blocked_price_too_expensive", "no_price_above_conveyor_cap"
     if raw_status == "active" and str(row.get("preflip_signal_status") or "") != "active":
+        if (
+            row.get("entry_price_defaulted") is True
+            and str(row.get("price_context_diagnostic_class") or "") == "strategy_above_candidate_quote_missing"
+        ):
+            return "watch_preflip_active_suppressed", "raw_active_but_selected_strategy_bucket_quote_missing"
         return "watch_preflip_active_suppressed", "raw_signal_active_without_tg_review_candidate"
     if timing in CONVEYOR_TIMING and blocker in {"timing", "core_market", "bucket_alignment", "brain", "signal_state"}:
         if "cancelled" in reason or str(row.get("preflip_signal_status") or "") in {"cancelled", "weakened", "not_active"}:

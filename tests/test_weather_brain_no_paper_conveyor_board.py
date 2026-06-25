@@ -130,3 +130,46 @@ def test_no_paper_conveyor_separates_raw_active_preflip_suppression(tmp_path: Pa
     assert payload["rows"][0]["raw_preflip_signal_status"] == "active"
     assert payload["rows"][0]["conveyor_status"] == "watch_preflip_active_suppressed"
     assert payload["rows"][0]["conveyor_reason"] == "raw_signal_active_without_tg_review_candidate"
+
+
+def test_no_paper_conveyor_explains_raw_active_missing_strategy_quote(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    preflip = tmp_path / "preflip.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                row(
+                    icao="RPLL",
+                    entry_price=0.5,
+                    entry_price_defaulted=True,
+                    preflip_signal_status="not_active",
+                    price_context_diagnostic_class="strategy_above_candidate_quote_missing",
+                    paper_timing_label="too_early_preheat",
+                    diagnostic_blocker_reason_group="timing_too_early_preheat:not_active",
+                )
+            ]
+        },
+    )
+    write_json(
+        preflip,
+        {
+            "rows": [
+                {
+                    "icao": "RPLL",
+                    "local_date": "2026-06-25",
+                    "signal_state": {"status": "active", "reasons": ["model_strategy_core_agree"]},
+                }
+            ]
+        },
+    )
+
+    payload = board.build_payload(
+        paper_json=paper,
+        preflip_json=preflip,
+        generated_at_utc="2026-06-25T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["rows"] == 1
+    assert payload["rows"][0]["conveyor_status"] == "watch_preflip_active_suppressed"
+    assert payload["rows"][0]["conveyor_reason"] == "raw_active_but_selected_strategy_bucket_quote_missing"
