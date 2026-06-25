@@ -250,6 +250,61 @@ def test_generator_creates_yes_ladder_hot_for_touched_bucket_lag(tmp_path: Path)
     assert ladder["hold_to_settlement_allowed"] is False
 
 
+def test_generator_rejects_previous_day_market_price_for_hot_lag(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state, icao="WMKK")
+    rows = [
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T05:00:00Z",
+            current_temp_c=32,
+            day_max_c=32,
+            strike_c=33,
+            market_prob=0.0005,
+            polymarket_url="https://polymarket.com/event/highest-temperature-in-kuala-lumpur-on-june-7-2026",
+            odds_updated_at="2026-06-07T13:08:21Z",
+        ),
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T06:48:37Z",
+            current_temp_c=33,
+            day_max_c=33,
+            strike_c=33,
+            market_prob=0.0005,
+            polymarket_url="https://polymarket.com/event/highest-temperature-in-kuala-lumpur-on-june-7-2026",
+            odds_updated_at="2026-06-07T13:08:21Z",
+        ),
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T07:10:00Z",
+            current_temp_c=33,
+            day_max_c=33,
+            strike_c=33,
+            market_prob=0.0005,
+            polymarket_url="https://polymarket.com/event/highest-temperature-in-kuala-lumpur-on-june-7-2026",
+            odds_updated_at="2026-06-07T13:08:21Z",
+        ),
+    ]
+
+    candidates = build_candidates(
+        feature_rows=rows,
+        day_state_json=day_state,
+        current=datetime(2026, 6, 8, 7, 15, tzinfo=timezone.utc),
+    )
+
+    assert not any(row["candidate_side_price"] == 0.0005 for row in candidates)
+    assert not any(row["thermal_core_label"] == "yes_ladder_hot" for row in candidates)
+    forced = next(row for row in candidates if row.get("thermal_core_forced_actual_bucket_quote_scan"))
+    assert forced["bucket_c"] == 33.0
+    assert forced["candidate_side_price"] == 0.5
+
+
 def test_generator_creates_printed_bucket_market_lag_for_cheap_printed_bucket(tmp_path: Path) -> None:
     day_state = tmp_path / "day_state.json"
     write_day_state(day_state)

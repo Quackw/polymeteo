@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -27,6 +27,7 @@ from project_thermal_core import (  # noqa: E402
     build_thermal_core_snapshot_from_rows,
     infer_market_unit,
     market_bucket_for_c,
+    parse_utc,
     read_json,
     settlement_source_rows_by_key,
     safe_float,
@@ -71,6 +72,81 @@ OUTPUT_MD = BASE_DIR / "reports" / "analysis" / "thermal_core_candidate_generato
 SOURCE_THERMAL_MOVEMENT_JSON = BASE_DIR / "reports" / "analysis" / "source_thermal_movement_audit.json"
 DEFAULT_MAX_ROWS_PER_CLASS = 16
 DEFAULT_MAX_FEATURE_LOG_ROWS = 12000
+MAX_MARKET_ODDS_STALENESS = timedelta(hours=2)
+MONTH_SLUGS = {
+    "january": "01",
+    "february": "02",
+    "march": "03",
+    "april": "04",
+    "may": "05",
+    "june": "06",
+    "july": "07",
+    "august": "08",
+    "september": "09",
+    "october": "10",
+    "november": "11",
+    "december": "12",
+}
+
+
+def event_url_local_date(url: Any) -> str | None:
+    text = str(url or "").strip().lower()
+    if not text:
+        return None
+    marker = "-on-"
+    if marker not in text:
+        return None
+    tail = text.rsplit(marker, 1)[-1].strip("/")
+    parts = tail.split("-")
+    if len(parts) < 3:
+        return None
+    month = MONTH_SLUGS.get(parts[0])
+    day = parts[1]
+    year = parts[2]
+    if month is None or not day.isdigit() or not year.isdigit() or len(year) != 4:
+        return None
+    return f"{year}-{month}-{int(day):02d}"
+
+
+def row_market_local_date(row: Mapping[str, Any]) -> str | None:
+    for key in ("target_local_date", "local_date", "market_local_date"):
+        value = str(row.get(key) or "").strip()
+        if value:
+            return value
+    for key in ("polymarket_url", "event_url", "market_url"):
+        parsed = event_url_local_date(row.get(key))
+        if parsed:
+            return parsed
+    return None
+
+
+def odds_updated_at(row: Mapping[str, Any]) -> datetime | None:
+    for key in ("market_odds_updated_at", "odds_updated_at", "quote_updated_at_utc", "cache_timestamp_utc"):
+        parsed = parse_utc(row.get(key))
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def market_row_is_current_for_candidate(row: Mapping[str, Any], *, local_date: str) -> bool:
+    row_date = row_market_local_date(row)
+    if row_date and row_date != local_date:
+        return False
+    event_date = None
+    for key in ("polymarket_url", "event_url", "market_url"):
+        event_date = event_url_local_date(row.get(key))
+        if event_date:
+            break
+    if event_date and event_date != local_date:
+        return False
+    quote_time = row_time(row)
+    updated_at = odds_updated_at(row)
+    if updated_at is not None and quote_time != datetime.min.replace(tzinfo=timezone.utc):
+        if quote_time - updated_at > MAX_MARKET_ODDS_STALENESS:
+            return False
+    return True
+
+
 def candidate_common(
     *,
     icao: str,
@@ -293,7 +369,11 @@ def build_city_candidates(
     if not snapshot.get("thermal_core_available") or source_blocked(snapshot):
         return []
 
-    market_rows = latest_market_rows(rows)
+    market_rows = [
+        row
+        for row in latest_market_rows(rows)
+        if market_row_is_current_for_candidate(row, local_date=local_date)
+    ]
     if not market_rows:
         unit = infer_market_unit(icao, None)
         actual_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_day_max_c")), unit)

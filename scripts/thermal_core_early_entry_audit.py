@@ -36,6 +36,8 @@ POST_PEAK_NO_LIVE_CAP = 0.22
 CONFIRMED_LAG_SHADOW_YES_CAP = 0.40
 FAST_WARM_TOUCH_YES_CAP = 0.12
 PRE_PEAK_STALL_SHADOW_NO_CAP = 0.35
+MAX_CORRIDOR_SNAPSHOT_AGE_H = 24.0
+MAX_ROW_LOCAL_DATE_LAG_DAYS = 1
 
 STATION_ALIASES = {
     "LFPG": "LFPB",
@@ -44,6 +46,45 @@ STATION_ALIASES = {
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def parse_utc(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def source_age_hours(source_generated_at: Any, audit_generated_at: Any) -> Optional[float]:
+    source_dt = parse_utc(source_generated_at)
+    audit_dt = parse_utc(audit_generated_at)
+    if source_dt is None or audit_dt is None:
+        return None
+    return max(0.0, (audit_dt - source_dt).total_seconds() / 3600.0)
+
+
+def row_local_date_lag_days(row: Mapping[str, Any], audit_generated_at: Any) -> Optional[int]:
+    audit_dt = parse_utc(audit_generated_at)
+    if audit_dt is None:
+        return None
+    value = str(row.get("local_date") or row.get("target_local_date") or "").strip()
+    if not value:
+        return None
+    try:
+        row_date = datetime.fromisoformat(value).date()
+    except ValueError:
+        return None
+    return (audit_dt.date() - row_date).days
 
 
 def read_json(path: Path, default: Any) -> Any:
@@ -209,6 +250,8 @@ def audit_rows(
     corridor_rows: Sequence[Mapping[str, Any]],
     *,
     closeouts: Mapping[tuple[str, str, Optional[float], str, str], Mapping[str, Any]],
+    source_stale: bool = False,
+    generated_at_utc: Optional[str] = None,
 ) -> list[Dict[str, Any]]:
     output: list[Dict[str, Any]] = []
     for row in corridor_rows:
@@ -217,6 +260,16 @@ def audit_rows(
         price = side_price(row)
         timing = infer_timing(row, price)
         rec, reason = recommendation_for(row, price, timing)
+        if source_stale:
+            timing = "historical_source_snapshot"
+            rec = "historical_learn_only"
+            reason = "thermal-core corridor snapshot is stale; keep row for history, not active early-entry repair"
+        else:
+            local_date_lag_days = row_local_date_lag_days(row, generated_at_utc)
+            if local_date_lag_days is not None and local_date_lag_days > MAX_ROW_LOCAL_DATE_LAG_DAYS:
+                timing = "historical_local_date"
+                rec = "historical_learn_only"
+                reason = "thermal-core row local_date is historical; keep row for history, not active early-entry repair"
         key = row_key(row)
         closeout = closeouts.get(key) or {}
         output.append(
@@ -281,8 +334,11 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "pre_peak_stall_shadow_review": recommendations.get("pre_peak_stall_shadow_review", 0),
         "wait_for_cheaper_pre_peak_no": recommendations.get("wait_for_cheaper_pre_peak_no", 0),
         "missed_opportunity_learn_only": recommendations.get("missed_opportunity_learn_only", 0),
+        "historical_learn_only": recommendations.get("historical_learn_only", 0),
         "tradable_now": timings.get("tradable_now", 0),
         "missed_repricing_too_late": timings.get("missed_repricing_too_late", 0),
+        "historical_source_snapshot": timings.get("historical_source_snapshot", 0),
+        "historical_local_date": timings.get("historical_local_date", 0),
         "too_expensive_now": timings.get("too_expensive_now", 0),
         "by_recommendation": dict(recommendations),
         "by_opportunity_timing": dict(timings),
@@ -293,10 +349,14 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 def render_markdown(payload: Mapping[str, Any]) -> str:
     summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    source_status = payload.get("source_status") if isinstance(payload.get("source_status"), Mapping) else {}
     lines = [
         "# Thermal Core Early Entry Audit",
         "",
         f"Generated: `{payload.get('generated_at_utc')}`",
+        f"Corridor source: `{source_status.get('thermal_core_live_corridor_generated_at')}` "
+        f"(age_h={source_status.get('thermal_core_live_corridor_age_h')}, "
+        f"stale={source_status.get('thermal_core_live_corridor_stale')})",
         "",
         "Mode: **read-only operator audit**. No orders, no live flags.",
         "",
@@ -309,6 +369,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Mechanics fixes: **{summary.get('fix_mechanics_before_live')}**",
         f"- Pre-peak stall shadow reviews: **{summary.get('pre_peak_stall_shadow_review')}**",
         f"- Missed because repriced too late: **{summary.get('missed_opportunity_learn_only')}**",
+        f"- Historical/source-stale learn-only rows: **{summary.get('historical_learn_only')}**",
         f"- Timing: `{summary.get('by_opportunity_timing')}`",
         "",
         "## Rows",
@@ -383,14 +444,23 @@ def build_payload(
     closeout_json: Path = CLOSEOUT_JSON,
     generated_at_utc: Optional[str] = None,
 ) -> Dict[str, Any]:
+    generated_at = generated_at_utc or now_utc()
     corridor = read_json(corridor_json, {})
     closeout = read_json(closeout_json, {})
     corridor_rows = corridor.get("rows") if isinstance(corridor.get("rows"), list) else []
     closeouts = closeout_index(closeout)
-    rows = audit_rows(corridor_rows, closeouts=closeouts)
+    corridor_generated_at = corridor.get("generated_at_utc") or corridor.get("generated_at")
+    corridor_age_h = source_age_hours(corridor_generated_at, generated_at)
+    source_stale = corridor_age_h is not None and corridor_age_h > MAX_CORRIDOR_SNAPSHOT_AGE_H
+    rows = audit_rows(
+        corridor_rows,
+        closeouts=closeouts,
+        source_stale=source_stale,
+        generated_at_utc=generated_at if corridor_generated_at else None,
+    )
     return {
         "schema_version": 1,
-        "generated_at_utc": generated_at_utc or now_utc(),
+        "generated_at_utc": generated_at,
         "mode": "thermal_core_early_entry_audit_read_only",
         "policy": {
             "min_price": MIN_PRICE,
@@ -398,6 +468,13 @@ def build_payload(
             "confirmed_lag_shadow_yes_cap": CONFIRMED_LAG_SHADOW_YES_CAP,
             "fast_warm_touch_yes_cap": FAST_WARM_TOUCH_YES_CAP,
             "pre_peak_stall_shadow_no_cap": PRE_PEAK_STALL_SHADOW_NO_CAP,
+            "max_corridor_snapshot_age_h": MAX_CORRIDOR_SNAPSHOT_AGE_H,
+            "max_row_local_date_lag_days": MAX_ROW_LOCAL_DATE_LAG_DAYS,
+        },
+        "source_status": {
+            "thermal_core_live_corridor_generated_at": corridor_generated_at,
+            "thermal_core_live_corridor_age_h": round(corridor_age_h, 3) if corridor_age_h is not None else None,
+            "thermal_core_live_corridor_stale": source_stale,
         },
         "source_paths": {
             "thermal_core_live_corridor": str(corridor_json),

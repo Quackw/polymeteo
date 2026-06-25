@@ -175,6 +175,88 @@ def test_too_late_fast_warm_is_also_counted_as_missed_opportunity(tmp_path: Path
     assert payload["rows"][0]["recommendation"] == "missed_opportunity_learn_only"
 
 
+def test_stale_corridor_snapshot_is_historical_not_active_missed(tmp_path: Path) -> None:
+    corridor_json = tmp_path / "corridor.json"
+    closeout_json = tmp_path / "closeout.json"
+    write_json(
+        corridor_json,
+        """
+        {
+          "generated_at_utc": "2026-05-21T06:00:00+00:00",
+          "rows": [
+            {
+              "icao": "RKSI",
+              "city": "Seoul",
+              "local_date": "2026-05-21",
+              "side": "NO",
+              "bucket_c": 21,
+              "thermal_core_label": "post_peak_upper_NO",
+              "thermal_core_corridor_decision": "block",
+              "thermal_core_corridor_score": 85,
+              "thermal_core_corridor_price": 0.001,
+              "opportunity_timing": "missed_repricing_too_late",
+              "thermal_core_corridor_blockers": ["price_below_tick:0.001<0.010"]
+            }
+          ]
+        }
+        """,
+    )
+    write_json(closeout_json, '{"rows": []}')
+
+    payload = build_payload(
+        corridor_json=corridor_json,
+        closeout_json=closeout_json,
+        generated_at_utc="2026-05-23T07:00:00+00:00",
+    )
+
+    assert payload["source_status"]["thermal_core_live_corridor_stale"] is True
+    assert payload["summary"]["missed_opportunity_learn_only"] == 0
+    assert payload["summary"]["historical_learn_only"] == 1
+    assert payload["rows"][0]["opportunity_timing"] == "historical_source_snapshot"
+    assert payload["rows"][0]["recommendation"] == "historical_learn_only"
+
+
+def test_historical_row_date_is_not_active_missed_even_with_fresh_corridor(tmp_path: Path) -> None:
+    corridor_json = tmp_path / "corridor.json"
+    closeout_json = tmp_path / "closeout.json"
+    write_json(
+        corridor_json,
+        """
+        {
+          "generated_at_utc": "2026-06-24T06:00:00+00:00",
+          "rows": [
+            {
+              "icao": "RJTT",
+              "city": "Tokyo",
+              "local_date": "2026-05-28",
+              "side": "YES",
+              "bucket_c": 24,
+              "thermal_core_label": "yes_ladder_hot",
+              "thermal_core_corridor_decision": "block",
+              "thermal_core_corridor_score": 80,
+              "thermal_core_corridor_price": 0.0005,
+              "opportunity_timing": "missed_repricing_too_late",
+              "thermal_core_corridor_blockers": ["price_below_tick:0.001<0.010"]
+            }
+          ]
+        }
+        """,
+    )
+    write_json(closeout_json, '{"rows": []}')
+
+    payload = build_payload(
+        corridor_json=corridor_json,
+        closeout_json=closeout_json,
+        generated_at_utc="2026-06-24T07:00:00+00:00",
+    )
+
+    assert payload["source_status"]["thermal_core_live_corridor_stale"] is False
+    assert payload["summary"]["missed_opportunity_learn_only"] == 0
+    assert payload["summary"]["historical_learn_only"] == 1
+    assert payload["summary"]["historical_local_date"] == 1
+    assert payload["rows"][0]["opportunity_timing"] == "historical_local_date"
+
+
 def test_pre_peak_stall_no_gets_shadow_review_not_live(tmp_path: Path) -> None:
     corridor_json = tmp_path / "corridor.json"
     closeout_json = tmp_path / "closeout.json"

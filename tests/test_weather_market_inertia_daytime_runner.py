@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Mapping
+
+from scripts.weather_market_inertia_daytime_runner import (
+    build_payload,
+    run_weather_market_inertia_daytime_runner,
+)
+
+
+def runner(payload: Mapping[str, Any], calls: list[str], name: str):
+    def _run() -> Mapping[str, Any]:
+        calls.append(name)
+        return payload
+
+    return _run
+
+
+def test_daytime_runner_executes_boards_in_order() -> None:
+    calls: list[str] = []
+    payload = build_payload(
+        board_runners=[
+            ("candidate", runner({"mode": "candidate", "read_only": True, "paper_only": True, "summary": {"rows": 2}}, calls, "candidate")),
+            ("blocker_drilldown", runner({"mode": "drilldown", "read_only": True, "paper_only": True, "summary": {}}, calls, "blocker_drilldown")),
+            ("early_watch", runner({"mode": "early", "read_only": True, "paper_only": True, "summary": {"watch_rows": 1}}, calls, "early_watch")),
+            ("early_capture_gap", runner({"mode": "gap", "read_only": True, "paper_only": True, "summary": {}}, calls, "early_capture_gap")),
+            ("evening_summary", runner({"mode": "summary", "read_only": True, "paper_only": True, "summary": {"verdict": "watch_fresh_candidates"}}, calls, "evening_summary")),
+        ],
+        generated_at_utc="2026-06-24T00:00:00+00:00",
+    )
+
+    assert calls == ["candidate", "blocker_drilldown", "early_watch", "early_capture_gap", "evening_summary"]
+    assert payload["summary"]["verdict"] == "early_watch_visible"
+    assert payload["summary"]["early_watch_rows"] == 1
+    assert payload["policy"]["scheduling_changed_by_this_runner"] is False
+
+
+def test_daytime_runner_marks_earlier_capture_needed_when_watch_is_empty() -> None:
+    payload = build_payload(
+        board_runners=[
+            ("candidate", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 46, "blocked_would_win_rows": 23}}),
+            ("early_watch", lambda: {"read_only": True, "paper_only": True, "summary": {"watch_rows": 0}}),
+            ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {"priority_fix": "capture_quotes_before_after_fact_move"}}),
+            ("evening_summary", lambda: {"read_only": True, "paper_only": True, "summary": {"verdict": "improve_early_capture"}}),
+        ],
+        generated_at_utc="2026-06-24T00:00:00+00:00",
+    )
+
+    assert payload["summary"]["verdict"] == "needs_earlier_intraday_capture"
+    assert payload["summary"]["candidate_rows"] == 46
+    assert payload["summary"]["early_watch_rows"] == 0
+
+
+def test_daytime_runner_writes_json_and_markdown(tmp_path: Path) -> None:
+    output_json = tmp_path / "runner.json"
+    output_md = tmp_path / "runner.md"
+
+    payload = run_weather_market_inertia_daytime_runner(
+        output_json=output_json,
+        output_md=output_md,
+        board_runners=[
+            ("candidate", lambda: {"mode": "candidate", "read_only": True, "paper_only": True, "summary": {"rows": 3}}),
+            ("early_watch", lambda: {"mode": "early", "read_only": True, "paper_only": True, "summary": {"watch_rows": 2}}),
+            ("early_capture_gap", lambda: {"mode": "gap", "read_only": True, "paper_only": True, "summary": {}}),
+            ("evening_summary", lambda: {"mode": "summary", "read_only": True, "paper_only": True, "summary": {"verdict": "watch_fresh_candidates"}}),
+        ],
+    )
+
+    saved = json.loads(output_json.read_text(encoding="utf-8"))
+    assert saved["summary"]["verdict"] == payload["summary"]["verdict"]
+    assert "Weather Market Inertia Daytime Runner" in output_md.read_text(encoding="utf-8")
