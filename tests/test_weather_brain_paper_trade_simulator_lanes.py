@@ -6,7 +6,7 @@ sys.path.append(str(Path(__file__).resolve().parent))
 from weather_brain_paper_trade_simulator_fixtures import alignment_row, build, preflip_row, truth_row
 
 
-def test_printed_bucket_market_lag_v2_gets_trial_lane_not_strict(tmp_path: Path) -> None:
+def test_printed_bucket_market_lag_v2_is_quarantined_from_trial_lane(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -23,13 +23,13 @@ def test_printed_bucket_market_lag_v2_gets_trial_lane_not_strict(tmp_path: Path)
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_trial_weather_supported"
-    assert row["paper_trial_reason"] == "paper_trial_runner_supported_review:printed_bucket_market_lag_v2"
-    assert row["paper_outcome"] == "paper_win"
-    assert row["paper_pnl_usd"] is not None
-    assert payload["summary"]["paper_trial_supported_rows"] == 1
+    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_trial_reason"] is None
+    assert row["paper_outcome"] == "paper_blocked_replay_would_win"
+    assert row["paper_pnl_usd"] is None
+    assert payload["summary"]["paper_trial_supported_rows"] == 0
     assert payload["summary"]["paper_supported_rows"] == 0
-    assert payload["summary"]["by_strategy_trial_supported"] == {"printed_bucket_market_lag_v2": 1}
+    assert payload["summary"]["by_strategy_trial_supported"] == {}
 
 
 def test_runner_supported_money_lane_strategy_is_trial_review_not_strict(tmp_path: Path) -> None:
@@ -178,7 +178,7 @@ def test_confirmed_bucket_lag_runner_supported_uses_generic_trial_review_path(tm
     assert payload["summary"]["paper_trial_supported_rows"] == 1
 
 
-def test_fast_warm_breakout_runner_uncertain_stays_watch_only(tmp_path: Path) -> None:
+def test_fast_warm_breakout_is_quarantined_from_watch_only_lane(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -195,11 +195,11 @@ def test_fast_warm_breakout_runner_uncertain_stays_watch_only(tmp_path: Path) ->
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
     assert row["paper_trial_reason"] is None
 
 
-def test_yes_ladder_hot_watch_gate_stays_watch_only(tmp_path: Path) -> None:
+def test_yes_ladder_hot_is_quarantined_from_watch_only_lane(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -216,11 +216,11 @@ def test_yes_ladder_hot_watch_gate_stays_watch_only(tmp_path: Path) -> None:
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_watch_only_brain_uncertain"
+    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
     assert row["paper_trial_reason"] is None
 
 
-def test_yes_ladder_hot_early_uncertain_gets_observation_not_trial(tmp_path: Path) -> None:
+def test_yes_ladder_hot_early_uncertain_is_quarantined_not_observation(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
         alignment_rows=[
@@ -267,14 +267,14 @@ def test_yes_ladder_hot_early_uncertain_gets_observation_not_trial(tmp_path: Pat
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_observation_candidate"
-    assert row["paper_observation_reason"] == "paper_observation_yes_preheat_timing"
+    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_observation_reason"] is None
     assert row["paper_trial_reason"] is None
-    assert row["paper_outcome"] == "paper_win"
-    assert row["diagnostic_blocker_class"] == "observation"
-    assert payload["summary"]["paper_observation_candidate_rows"] == 1
+    assert row["paper_outcome"] == "paper_blocked_replay_would_win"
+    assert row["diagnostic_blocker_class"] == "yes_noise"
+    assert payload["summary"]["paper_observation_candidate_rows"] == 0
     assert payload["summary"]["paper_trial_supported_rows"] == 0
-    assert payload["summary"]["by_observation_reason"] == {"paper_observation_yes_preheat_timing": 1}
+    assert payload["summary"]["by_observation_reason"] == {}
 
 
 def test_yes_observation_rejects_expensive_or_weather_blocked_chase(tmp_path: Path) -> None:
@@ -316,7 +316,7 @@ def test_yes_observation_rejects_expensive_or_weather_blocked_chase(tmp_path: Pa
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_by_signal_state"
+    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
     assert row["paper_observation_reason"] is None
     assert payload["summary"]["paper_observation_candidate_rows"] == 0
 
@@ -361,6 +361,8 @@ def test_active_bucket_hold_strong_enters_paper_lane(tmp_path: Path) -> None:
             alignment_row(
                 icao="LTFM",
                 city="Istanbul",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
                 weather_brain_gate="weather_brain_bucket_hold_supported",
                 strategy_bucket=22,
             )
@@ -397,6 +399,8 @@ def test_review_only_preflip_signal_stays_active_for_paper_lane(tmp_path: Path) 
             alignment_row(
                 icao="KATL",
                 city="Atlanta",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
                 weather_brain_gate="weather_brain_bucket_hold_supported",
                 strategy_bucket=22,
             )

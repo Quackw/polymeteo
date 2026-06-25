@@ -25,6 +25,12 @@ SUPPORTED_GATES = STRICT_SUPPORTED_GATES | RUNNER_REVIEW_GATES
 WATCH_ONLY_GATES = {"primary_visible_but_brain_uncertain", "runner_visible_but_brain_uncertain"}
 CITY_LEVEL_QUARANTINE_ICAOS = {"EDDM", "HKO", "ZUUU"}
 SHADOW_ONLY_STRATEGIES = {"printed_bucket_market_lag_v2"}
+YES_NOISE_QUARANTINE_STRATEGIES = {
+    "fast_warm_breakout",
+    "printed_bucket_market_lag",
+    "printed_bucket_market_lag_v2",
+    "yes_ladder_hot",
+}
 PAPER_BUCKET_HOLD_ALERTS = {"bucket_hold_strong"}
 EARLY_PAPER_TIMING_STATES = {"entry_window", "too_early_preheat"}
 PRICE_PROBE_TIMING_STATES = EARLY_PAPER_TIMING_STATES | {"watch_only"}
@@ -60,10 +66,6 @@ TRIAL_STRATEGIES = {
 }
 OBSERVATION_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
 YES_OBSERVATION_STRATEGIES = {
-    "fast_warm_breakout",
-    "printed_bucket_market_lag",
-    "printed_bucket_market_lag_v2",
-    "yes_ladder_hot",
 }
 OBSERVATION_GATES = WATCH_ONLY_GATES | {
     "strategy_contradicts_weather_brain",
@@ -203,6 +205,14 @@ def closeout_evidence_only(row: Mapping[str, Any]) -> bool:
     return decision == "lesson_only" or "keep closeout evidence only" in reason
 
 
+def is_yes_noise_quarantined(row: Mapping[str, Any]) -> bool:
+    return (
+        str(row.get("side") or "").upper() == "YES"
+        and str(row.get("strategy") or "") in YES_NOISE_QUARANTINE_STRATEGIES
+        and bucket_int(row.get("strategy_bucket")) is not None
+    )
+
+
 def strategy_primary_bucket_distance(row: Mapping[str, Any]) -> int | None:
     strategy_bucket = bucket_int(row.get("strategy_bucket"))
     primary_bucket = bucket_int(row.get("brain_primary_bucket"))
@@ -262,6 +272,8 @@ def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: 
     timing = paper_timing_label(preflip)
     price = raw_entry_price(row, preflip)
     if brain == "brain_uncertain":
+        return ""
+    if is_yes_noise_quarantined(row):
         return ""
     if gate in RUNNER_REVIEW_GATES:
         return f"paper_trial_runner_supported_review:{strategy or 'unknown_strategy'}"
@@ -385,6 +397,8 @@ def diagnostic_blocker_class(
         return "timing"
     if permission == "paper_blocked_after_fact_market_moved":
         return "timing"
+    if permission == "paper_blocked_yes_noise_quarantine":
+        return "yes_noise"
     if preflip_status in {"cancelled", "weakened", "not_active"} and timing not in {"entry_window", "unknown"}:
         return "timing"
     if has_source_block(row) and not stale_source_repair_cleared:
@@ -541,6 +555,8 @@ def sim_permission(
         return "paper_blocked_waiting_near_peak", preflip_status, city_preflip
     if is_side_after_fact_market_moved(row, city_preflip):
         return "paper_blocked_after_fact_market_moved", preflip_status, city_preflip
+    if is_yes_noise_quarantined(row):
+        return "paper_blocked_yes_noise_quarantine", preflip_status, city_preflip
     if exploratory_soft_support(row, preflip_status=preflip_status, preflip=city_preflip):
         return SOFT_SUPPORTED_PERMISSION, preflip_status, city_preflip
     trial_reason = trial_paper_reason(row, preflip_status=preflip_status, preflip=city_preflip)
@@ -549,12 +565,12 @@ def sim_permission(
         and trial_reason.startswith("paper_trial_printed_bucket_current_price_probe:")
     ):
         return TRIAL_SUPPORTED_PERMISSION, preflip_status, city_preflip
+    if bucket_hold_paper_supported(row, preflip_status=preflip_status, preflip=preflip):
+        return STRICT_SUPPORTED_PERMISSION, preflip_status, preflip
     if observation_paper_reason(row, preflip_status=preflip_status, preflip=city_preflip):
         return OBSERVATION_PERMISSION, preflip_status, city_preflip
     if preflip_status in {"cancelled", "weakened", "not_active"}:
         return "paper_blocked_by_signal_state", preflip_status, city_preflip
-    if bucket_hold_paper_supported(row, preflip_status=preflip_status, preflip=preflip):
-        return STRICT_SUPPORTED_PERMISSION, preflip_status, preflip
     if gate in STRICT_SUPPORTED_GATES:
         return STRICT_SUPPORTED_PERMISSION, preflip_status, preflip
     if gate in RUNNER_REVIEW_GATES:

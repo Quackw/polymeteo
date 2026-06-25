@@ -1,0 +1,83 @@
+import json
+from pathlib import Path
+
+from scripts import weather_brain_no_paper_conveyor_board as board
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def row(**overrides: object) -> dict:
+    base = {
+        "icao": "KSEA",
+        "city": "Seattle",
+        "local_date": "2026-06-25",
+        "strategy": "pre_peak_stall_upper_NO",
+        "side": "NO",
+        "strategy_bucket": 68,
+        "entry_price": 0.5,
+        "paper_permission": "paper_blocked_by_signal_state",
+        "paper_outcome": "paper_pending_truth",
+        "paper_timing_label": "too_early_preheat",
+        "preflip_signal_status": "cancelled",
+        "preflip_alert_status": "observe_only",
+        "diagnostic_blocker_class": "timing",
+        "diagnostic_blocker_reason_group": "timing_too_early_preheat:cancelled",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_no_paper_conveyor_classifies_current_no_rows(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(
+        paper,
+        {
+            "generated_at_utc": "2026-06-25T12:00:00+00:00",
+            "rows": [
+                row(icao="KSEA"),
+                row(icao="KORD", paper_permission="paper_observation_candidate", paper_timing_label="entry_window"),
+                row(icao="KLGA", paper_permission="paper_blocked_after_fact_market_moved", diagnostic_blocker_reason_group="after_fact_market_already_moved"),
+                row(icao="CYYZ", entry_price=0.95),
+                row(icao="RJTT", side="YES", strategy="yes_ladder_hot"),
+                row(icao="WMKK", strategy="confirmed_bucket_lag", side="YES"),
+            ],
+        },
+    )
+
+    payload = board.build_payload(paper_json=paper, generated_at_utc="2026-06-25T12:00:00+00:00")
+
+    assert payload["summary"]["rows"] == 4
+    assert payload["summary"]["collecting_paper_rows"] == 1
+    assert payload["summary"]["watch_next_window_rows"] == 1
+    assert payload["summary"]["blocked_after_fact_rows"] == 1
+    assert payload["summary"]["by_status"]["blocked_price_too_expensive"] == 1
+    by_icao = {item["icao"]: item for item in payload["rows"]}
+    assert by_icao["KSEA"]["conveyor_status"] == "watch_next_window"
+    assert by_icao["KORD"]["conveyor_status"] == "collecting_paper"
+    assert by_icao["KLGA"]["conveyor_status"] == "blocked_after_fact"
+    assert by_icao["CYYZ"]["conveyor_status"] == "blocked_price_too_expensive"
+
+
+def test_no_paper_conveyor_keeps_historical_replay_out_of_current_candidates(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                row(
+                    icao="EFHK",
+                    paper_outcome="paper_blocked_replay_would_win",
+                    paper_timing_label="unknown",
+                    preflip_signal_status="not_linked",
+                    diagnostic_blocker_class="brain",
+                )
+            ]
+        },
+    )
+
+    payload = board.build_payload(paper_json=paper, generated_at_utc="2026-06-25T12:00:00+00:00")
+
+    assert payload["summary"]["rows"] == 1
+    assert payload["rows"][0]["conveyor_status"] == "historical_replay_only"
