@@ -6321,6 +6321,39 @@ bash scripts/money_weather_brain_smoke.sh
     YES observation patch and is not a paper/TG/live blocker.
   - Next practical step: wait for those YES observation rows to resolve, then
     compare them with NO observation/trial rows before promoting any YES rule.
+- Targeted observation fate board update on 2026-06-25 added
+  `scripts/weather_brain_observation_fate_board.py`, a read-only board that
+  explains what happened to rows that were ever
+  `paper_observation_candidate`. It does not assign permissions, send
+  Telegram, touch live/risk, or place orders.
+  - Commit: `1fdbc16e Add observation fate board`.
+  - Local checks passed before VPS sync:
+    `tests/test_weather_brain_observation_fate_board.py` `2 passed`;
+    focused paper tests `39 passed`; `runner_safety_smoke.sh` `40 passed`;
+    `money_weather_brain_smoke.sh` `247 passed`; `git diff --check` clean;
+    `docs_inventory governance_missing=[]`; `repo_hygiene_status_board`
+    `blocker_surfaces=0`.
+  - VPS was updated narrowly by copying only the new script, then running it
+    against the current server paper simulator/history artifacts.
+  - Fresh VPS fate board showed `rows=10`, `active=1`, `reclassified=9`,
+    `closed=0`, `pending_truth=10`, `pnl=0`.
+  - Fate breakdown:
+    `active_observation_pending=1`,
+    `reclassified_signal_state=7`,
+    `reclassified_after_fact_market_moved=2`.
+    Side breakdown: `NO=3`, `YES=7`.
+  - Active current observation was `KORD/Chicago pre_peak_stall_upper_NO`
+    bucket `78` at price `0.535`; all YES observations were still pending
+    truth and were no longer active observations: most had signal-state
+    reclassification, while `EDDM` and `SAEZ` were reclassified after the
+    market had already moved.
+  - Post-board safety check stayed closed:
+    strict paper `candidates=0`, go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`, and strict Telegram `selected=0 sent=0 failed=0 enabled=False`.
+  - VPS health stayed operationally safe with only `watched_files=warning`;
+    services, journal, artifact dependencies, Herbie runtime, disks, memory,
+    swap, and load were ok.
 
 For docs-only changes:
 
