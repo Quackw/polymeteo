@@ -18,6 +18,7 @@ CSV_FIELDS = [
     "base_paper_permission",
     "paper_soft_reason",
     "paper_trial_reason",
+    "paper_observation_reason",
     "paper_timing_label",
     "preflip_bucket_used_for_link",
     "preflip_bucket_used_source",
@@ -95,6 +96,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Weather-supported paper rows: **{s.get('paper_supported_rows')}**",
         f"- Soft-supported paper rows: **{s.get('paper_soft_supported_rows')}**",
         f"- Trial-supported paper rows: **{s.get('paper_trial_supported_rows')}**",
+        f"- Observation candidate rows: **{s.get('paper_observation_candidate_rows')}**",
         f"- All tradable paper rows: **{s.get('paper_supported_rows_all')}**",
         f"- All simulated paper rows: **{s.get('paper_simulated_rows_all')}**",
         f"- Blocked rows / actionable blocked / strategy-without-bucket: **{s.get('paper_blocked_rows')} / {s.get('paper_actionable_blocked_rows')} / {s.get('paper_blocked_strategy_without_bucket_rows')}**",
@@ -113,10 +115,12 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Pending truth rows: **{s.get('paper_pending_truth_rows')}**",
         f"- Soft pending truth rows: **{s.get('paper_soft_pending_truth_rows')}**",
         f"- Trial pending truth rows: **{s.get('paper_trial_pending_truth_rows')}**",
+        f"- Observation pending truth rows: **{s.get('paper_observation_pending_truth_rows')}**",
         f"- Paper wins/losses: **{s.get('paper_wins')} / {s.get('paper_losses')}**",
         f"- Paper PnL: **{s.get('paper_pnl_usd')}**",
         f"- Soft paper PnL: **{s.get('paper_soft_pnl_usd')}**",
         f"- Trial paper PnL: **{s.get('paper_trial_pnl_usd')}**",
+        f"- Observation paper PnL: **{s.get('paper_observation_pnl_usd')}**",
         f"- Actionable blocker classes: `{s.get('by_actionable_blocker_class')}`",
         f"- All strategy rows: `{s.get('by_strategy_all_rows')}`",
         f"- Money-lane strategy rows: `{s.get('by_money_lane_strategy')}`",
@@ -160,6 +164,11 @@ def render_history_markdown(payload: Mapping[str, Any]) -> str:
     strict = s.get("history_strict_performance") if isinstance(s.get("history_strict_performance"), Mapping) else {}
     soft = s.get("history_soft_performance") if isinstance(s.get("history_soft_performance"), Mapping) else {}
     trial = s.get("history_trial_performance") if isinstance(s.get("history_trial_performance"), Mapping) else {}
+    observation = (
+        s.get("history_observation_performance")
+        if isinstance(s.get("history_observation_performance"), Mapping)
+        else {}
+    )
     lines = [
         "# Weather Brain Paper Trade Simulator History",
         "",
@@ -168,11 +177,12 @@ def render_history_markdown(payload: Mapping[str, Any]) -> str:
         "Mode: **persistent paper simulation history**. This accumulates paper cases across snapshot rebuilds. No real orders, no live flags.",
         "",
         f"- History rows: **{s.get('history_rows')}**",
-        f"- Ever strict / soft / trial: **{s.get('history_ever_strict_supported_rows')} / {s.get('history_ever_soft_supported_rows')} / {s.get('history_ever_trial_supported_rows')}**",
+        f"- Ever strict / soft / trial / observation: **{s.get('history_ever_strict_supported_rows')} / {s.get('history_ever_soft_supported_rows')} / {s.get('history_ever_trial_supported_rows')} / {s.get('history_ever_observation_candidate_rows')}**",
         f"- Ever closed rows: **{s.get('history_ever_closed_rows')}**",
         f"- Strict closed W/L/PnL: **{strict.get('wins')} / {strict.get('losses')} / {strict.get('pnl_usd')}**",
         f"- Soft closed W/L/PnL: **{soft.get('wins')} / {soft.get('losses')} / {soft.get('pnl_usd')}**",
         f"- Trial closed W/L/PnL: **{trial.get('wins')} / {trial.get('losses')} / {trial.get('pnl_usd')}**",
+        f"- Observation closed W/L/PnL: **{observation.get('wins')} / {observation.get('losses')} / {observation.get('pnl_usd')}**",
         "",
         "| First seen | Last seen | ICAO | Strategy | Side | Bucket | Current permission | Historical outcome | PnL |",
         "|---|---|---:|---|---:|---:|---|---|---:|",

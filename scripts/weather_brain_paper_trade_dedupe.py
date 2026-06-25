@@ -12,6 +12,7 @@ from scripts.weather_brain_paper_trade_io import safe_float
 STRICT_SUPPORTED_PERMISSION = "paper_sim_weather_supported"
 SOFT_SUPPORTED_PERMISSION = "paper_sim_weather_supported_soft"
 TRIAL_SUPPORTED_PERMISSION = "paper_trial_weather_supported"
+OBSERVATION_PERMISSION = "paper_observation_candidate"
 
 PERMISSION_RANK = {
     "paper_blocked_missing_local_date": 0,
@@ -22,9 +23,10 @@ PERMISSION_RANK = {
     "paper_blocked_by_weather_brain": 3,
     "paper_shadow_only_strategy_policy": 4,
     "paper_watch_only_brain_uncertain": 5,
-    TRIAL_SUPPORTED_PERMISSION: 6,
-    SOFT_SUPPORTED_PERMISSION: 6,
-    STRICT_SUPPORTED_PERMISSION: 7,
+    OBSERVATION_PERMISSION: 6,
+    TRIAL_SUPPORTED_PERMISSION: 7,
+    SOFT_SUPPORTED_PERMISSION: 7,
+    STRICT_SUPPORTED_PERMISSION: 8,
 }
 
 SOURCE_BOARD_RANK = {

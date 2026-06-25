@@ -613,6 +613,7 @@ def summarize(
     trial_supported_permission: str,
     tradable_paper_permissions: set[str],
     simulated_paper_permissions: set[str],
+    observation_permission: str = "paper_observation_candidate",
     money_lane_strategies: set[str] | None = None,
 ) -> dict[str, Any]:
     def nested_counter_by_strategy(
@@ -634,6 +635,7 @@ def summarize(
     supported = [row for row in rows_to_score if row.get("paper_permission") == strict_supported_permission]
     soft_supported = [row for row in rows_to_score if row.get("paper_permission") == soft_supported_permission]
     trial_supported = [row for row in rows_to_score if row.get("paper_permission") == trial_supported_permission]
+    observation_candidates = [row for row in rows_to_score if row.get("paper_permission") == observation_permission]
     all_supported = [row for row in rows_to_score if row.get("paper_permission") in tradable_paper_permissions]
     all_simulated = [row for row in rows_to_score if row.get("paper_permission") in simulated_paper_permissions]
     blocked_rows = [row for row in rows_to_score if row.get("paper_permission") not in simulated_paper_permissions]
@@ -713,6 +715,7 @@ def summarize(
     closed = [row for row in supported if row.get("paper_pnl_usd") is not None]
     soft_closed = [row for row in soft_supported if row.get("paper_pnl_usd") is not None]
     trial_closed = [row for row in trial_supported if row.get("paper_pnl_usd") is not None]
+    observation_closed = [row for row in observation_candidates if row.get("paper_pnl_usd") is not None]
     all_closed = [row for row in all_supported if row.get("paper_pnl_usd") is not None]
     all_simulated_closed = [row for row in all_simulated if row.get("paper_pnl_usd") is not None]
     wins = sum(1 for row in closed if row.get("paper_win") is True)
@@ -724,6 +727,12 @@ def summarize(
     trial_wins = sum(1 for row in trial_closed if row.get("paper_win") is True)
     trial_losses = sum(1 for row in trial_closed if row.get("paper_win") is False)
     trial_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in trial_closed), 4)
+    observation_wins = sum(1 for row in observation_closed if row.get("paper_win") is True)
+    observation_losses = sum(1 for row in observation_closed if row.get("paper_win") is False)
+    observation_pnl = round(
+        sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in observation_closed),
+        4,
+    )
     all_wins = sum(1 for row in all_closed if row.get("paper_win") is True)
     all_losses = sum(1 for row in all_closed if row.get("paper_win") is False)
     all_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in all_closed), 4)
@@ -929,9 +938,11 @@ def summarize(
         "paper_supported_rows": len(supported),
         "paper_soft_supported_rows": len(soft_supported),
         "paper_trial_supported_rows": len(trial_supported),
+        "paper_observation_candidate_rows": len(observation_candidates),
         "strict_supported_rows": len(supported),
         "soft_supported_rows": len(soft_supported),
         "trial_supported_rows": len(trial_supported),
+        "observation_candidate_rows": len(observation_candidates),
         "paper_supported_rows_all": len(all_supported),
         "paper_simulated_rows_all": len(all_simulated),
         "paper_blocked_rows": len(blocked_rows),
@@ -965,9 +976,11 @@ def summarize(
         "paper_closed_rows": len(closed),
         "paper_soft_closed_rows": len(soft_closed),
         "paper_trial_closed_rows": len(trial_closed),
+        "paper_observation_closed_rows": len(observation_closed),
         "strict_closed_rows": len(closed),
         "soft_closed_rows": len(soft_closed),
         "trial_closed_rows": len(trial_closed),
+        "observation_closed_rows": len(observation_closed),
         "supported_closed_rows": len(closed),
         "all_supported_closed_rows": len(all_closed),
         "paper_closed_rows_all": len(all_closed),
@@ -975,9 +988,15 @@ def summarize(
         "paper_pending_truth_rows": sum(1 for row in supported if row.get("paper_outcome") == "paper_pending_truth"),
         "paper_soft_pending_truth_rows": sum(1 for row in soft_supported if row.get("paper_outcome") == "paper_pending_truth"),
         "paper_trial_pending_truth_rows": sum(1 for row in trial_supported if row.get("paper_outcome") == "paper_pending_truth"),
+        "paper_observation_pending_truth_rows": sum(
+            1 for row in observation_candidates if row.get("paper_outcome") == "paper_pending_truth"
+        ),
         "strict_pending_truth_rows": sum(1 for row in supported if row.get("paper_outcome") == "paper_pending_truth"),
         "soft_pending_truth_rows": sum(1 for row in soft_supported if row.get("paper_outcome") == "paper_pending_truth"),
         "trial_pending_truth_rows": sum(1 for row in trial_supported if row.get("paper_outcome") == "paper_pending_truth"),
+        "observation_pending_truth_rows": sum(
+            1 for row in observation_candidates if row.get("paper_outcome") == "paper_pending_truth"
+        ),
         "supported_pending_truth_rows": sum(1 for row in supported if row.get("paper_outcome") == "paper_pending_truth"),
         "paper_pending_truth_rows_all": sum(1 for row in all_supported if row.get("paper_outcome") == "paper_pending_truth"),
         "paper_simulated_pending_truth_rows_all": sum(1 for row in all_simulated if row.get("paper_outcome") == "paper_pending_truth"),
@@ -995,6 +1014,12 @@ def summarize(
         "paper_trial_losses": trial_losses,
         "paper_trial_win_rate": round(trial_wins / len(trial_closed), 4) if trial_closed else None,
         "paper_trial_pnl_usd": trial_pnl,
+        "paper_observation_wins": observation_wins,
+        "paper_observation_losses": observation_losses,
+        "paper_observation_win_rate": (
+            round(observation_wins / len(observation_closed), 4) if observation_closed else None
+        ),
+        "paper_observation_pnl_usd": observation_pnl,
         "paper_wins_all": all_wins,
         "paper_losses_all": all_losses,
         "paper_win_rate_all": round(all_wins / len(all_closed), 4) if all_closed else None,
@@ -1051,9 +1076,19 @@ def summarize(
         "by_strategy": dict(Counter(str(row.get("strategy")) for row in supported)),
         "by_strategy_all_supported": dict(Counter(str(row.get("strategy")) for row in all_supported)),
         "by_strategy_trial_supported": dict(Counter(str(row.get("strategy")) for row in trial_supported)),
+        "by_strategy_observation_candidate": dict(
+            Counter(str(row.get("strategy")) for row in observation_candidates)
+        ),
         "by_strategy_all_simulated": dict(Counter(str(row.get("strategy")) for row in all_simulated)),
         "by_soft_reason": dict(Counter(str(row.get("paper_soft_reason")) for row in soft_supported if row.get("paper_soft_reason"))),
         "by_trial_reason": dict(Counter(str(row.get("paper_trial_reason")) for row in trial_supported if row.get("paper_trial_reason"))),
+        "by_observation_reason": dict(
+            Counter(
+                str(row.get("paper_observation_reason"))
+                for row in observation_candidates
+                if row.get("paper_observation_reason")
+            )
+        ),
         "by_timing_label": dict(Counter(str(row.get("paper_timing_label")) for row in rows_to_score)),
         "by_diagnostic_blocker_class": dict(Counter(str(row.get("diagnostic_blocker_class")) for row in rows_to_score)),
         "by_diagnostic_blocker_subclass": dict(Counter(str(row.get("diagnostic_blocker_subclass")) for row in rows_to_score)),

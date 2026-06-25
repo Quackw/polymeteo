@@ -84,6 +84,66 @@ def test_confirmed_bucket_lag_uncertain_runner_stays_watch_only(tmp_path: Path) 
     assert payload["summary"]["paper_trial_pending_truth_rows"] == 0
 
 
+def test_money_lane_near_support_gets_observation_not_supported(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="EPWA",
+                city="Warsaw",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+                strategy_bucket=25,
+                strategy_price=0.18,
+                weather_brain_gate="strategy_contradicts_weather_brain",
+                brain_verdict="brain_uncertain",
+                brain_primary_bucket=28,
+                brain_runner_buckets=[30, 31, 32],
+            )
+        ],
+        truth_rows=[truth_row(icao="EPWA", truth_bucket=24)],
+        preflip_rows=[
+            preflip_row(
+                icao="EPWA",
+                primary_bucket=28,
+                candidate_next_bucket=30,
+                alert_status="observe_only",
+                entry_timing_state="too_early_preheat",
+                telegram_alert_candidate=False,
+                signal_state={
+                    "status": "cancelled",
+                    "reasons": [
+                        "brain_context:brain_uncertain",
+                        "no_strategy_bucket_alignment",
+                        "core_market_not_confirming_strategy",
+                    ],
+                },
+                strategy_core_blockers=["core_market_not_confirming_strategy"],
+                market_comparison={
+                    "candidate_market_yes_price": 0.62,
+                    "candidate_market_no_price": 0.38,
+                    "candidate_core_probability": 0.19,
+                    "candidate_market_verdict": "core_market_edge_unconfirmed",
+                },
+            )
+        ],
+    )
+
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["paper_observation_reason"] == "paper_observation_bucket_alignment"
+    assert row["paper_outcome"] == "paper_win"
+    assert row["paper_pnl_usd"] is not None
+    assert row["diagnostic_blocker_class"] == "observation"
+    assert payload["summary"]["paper_observation_candidate_rows"] == 1
+    assert payload["summary"]["paper_supported_rows"] == 0
+    assert payload["summary"]["paper_soft_supported_rows"] == 0
+    assert payload["summary"]["paper_trial_supported_rows"] == 0
+    assert payload["summary"]["paper_observation_closed_rows"] == 1
+    assert payload["summary"]["paper_observation_wins"] == 1
+    assert payload["summary"]["by_observation_reason"] == {"paper_observation_bucket_alignment": 1}
+
+
 def test_confirmed_bucket_lag_runner_supported_uses_generic_trial_review_path(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

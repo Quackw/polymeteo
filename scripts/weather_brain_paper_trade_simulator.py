@@ -72,6 +72,7 @@ from scripts.weather_brain_paper_trade_permissions import (  # noqa: E402,F401
     diagnostic_blocker_class,
     diagnostic_blocker_reason_group,
     diagnostic_blocker_subclass,
+    observation_paper_reason,
     operational_policy_override,
     sim_permission,
     soft_paper_reason,
@@ -137,8 +138,9 @@ CHEAP_EARLY_NO_YES_MAX = 0.05
 STRICT_SUPPORTED_PERMISSION = "paper_sim_weather_supported"
 SOFT_SUPPORTED_PERMISSION = "paper_sim_weather_supported_soft"
 TRIAL_SUPPORTED_PERMISSION = "paper_trial_weather_supported"
+OBSERVATION_PERMISSION = "paper_observation_candidate"
 TRADABLE_PAPER_PERMISSIONS = {STRICT_SUPPORTED_PERMISSION, SOFT_SUPPORTED_PERMISSION}
-SIMULATED_PAPER_PERMISSIONS = TRADABLE_PAPER_PERMISSIONS | {TRIAL_SUPPORTED_PERMISSION}
+SIMULATED_PAPER_PERMISSIONS = TRADABLE_PAPER_PERMISSIONS | {TRIAL_SUPPORTED_PERMISSION, OBSERVATION_PERMISSION}
 MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
 TRIAL_STRATEGIES = {
     "confirmed_bucket_lag",
@@ -647,6 +649,11 @@ def simulate_row(
         "base_paper_permission": base_permission,
         "paper_soft_reason": soft_paper_reason(row, preflip_status, preflip) if permission == SOFT_SUPPORTED_PERMISSION else None,
         "paper_trial_reason": trial_reason,
+        "paper_observation_reason": (
+            observation_paper_reason(row, preflip_status=preflip_status, preflip=preflip)
+            if permission == OBSERVATION_PERMISSION
+            else None
+        ),
         "paper_timing_label": paper_timing_label(preflip),
         "city_timing_status": city_timing.get("timing_status") if isinstance(city_timing, Mapping) else None,
         "city_timing_local_date": (
@@ -797,6 +804,7 @@ def build_payload(
         strict_supported_permission=STRICT_SUPPORTED_PERMISSION,
         soft_supported_permission=SOFT_SUPPORTED_PERMISSION,
         trial_supported_permission=TRIAL_SUPPORTED_PERMISSION,
+        observation_permission=OBSERVATION_PERMISSION,
         tradable_paper_permissions=TRADABLE_PAPER_PERMISSIONS,
         simulated_paper_permissions=SIMULATED_PAPER_PERMISSIONS,
         money_lane_strategies=MONEY_LANE_STRATEGIES,
@@ -816,9 +824,11 @@ def build_payload(
         "strict_supported_rows": summary.get("strict_supported_rows"),
         "soft_supported_rows": summary.get("soft_supported_rows"),
         "trial_supported_rows": summary.get("trial_supported_rows"),
+        "observation_candidate_rows": summary.get("paper_observation_candidate_rows"),
         "strict_closed_rows": summary.get("strict_closed_rows"),
         "soft_closed_rows": summary.get("soft_closed_rows"),
         "trial_closed_rows": summary.get("trial_closed_rows"),
+        "observation_closed_rows": summary.get("paper_observation_closed_rows"),
         "supported_closed_rows": summary.get("supported_closed_rows"),
         "supported_pnl_usd": summary.get("supported_pnl_usd"),
         "supported_win_rate": summary.get("supported_win_rate"),

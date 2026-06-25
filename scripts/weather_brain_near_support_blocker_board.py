@@ -36,6 +36,7 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_brain_near_support_blocker_board.csv"
 STRICT_SUPPORTED_PERMISSIONS = {"paper_sim_weather_supported"}
 SOFT_SUPPORTED_PERMISSIONS = {"paper_sim_weather_supported_soft"}
 TRIAL_SUPPORTED_PERMISSIONS = {"paper_trial_weather_supported"}
+OBSERVATION_PERMISSIONS = {"paper_observation_candidate"}
 SUPPORTED_PERMISSIONS = STRICT_SUPPORTED_PERMISSIONS | SOFT_SUPPORTED_PERMISSIONS
 MONEY_LANE_FALLBACK = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag", "printed_bucket_market_lag_v2"}
 
@@ -103,6 +104,10 @@ def is_supported(row: Mapping[str, Any]) -> bool:
 
 def is_trial_supported(row: Mapping[str, Any]) -> bool:
     return str(row.get("paper_permission") or "") in TRIAL_SUPPORTED_PERMISSIONS
+
+
+def is_observation_candidate(row: Mapping[str, Any]) -> bool:
+    return str(row.get("paper_permission") or "") in OBSERVATION_PERMISSIONS
 
 
 def top_values(rows_: list[Mapping[str, Any]], key: str, *, limit: int = 10) -> dict[str, int]:
@@ -271,7 +276,12 @@ def build_payload() -> dict[str, Any]:
     paper_rows = rows(paper)
     true_supported_rows = [row for row in paper_rows if is_supported(row)]
     trial_supported_rows = [row for row in paper_rows if is_trial_supported(row)]
-    blocked_rows = [row for row in paper_rows if not is_supported(row) and not is_trial_supported(row)]
+    observation_rows = [row for row in paper_rows if is_observation_candidate(row)]
+    blocked_rows = [
+        row
+        for row in paper_rows
+        if not is_supported(row) and not is_trial_supported(row) and not is_observation_candidate(row)
+    ]
     scored = sorted(
         ((score_row(row, money_lanes), row) for row in blocked_rows),
         key=lambda item: (
@@ -300,6 +310,8 @@ def build_payload() -> dict[str, Any]:
         "soft_supported_rows": first_present(paper_summary, "paper_soft_supported_rows", "soft_supported_rows"),
         "trial_supported_rows": len(trial_supported_rows),
         "trial_supported_rows_excluded_from_support": len(trial_supported_rows),
+        "observation_candidate_rows": len(observation_rows),
+        "observation_candidate_rows_excluded_from_support": len(observation_rows),
         "blocked_rows": len(blocked_rows),
         "near_rows": sum(1 for score, _row in scored if score <= 4),
         "medium_rows": sum(1 for score, _row in scored if 4 < score <= 8),
@@ -369,6 +381,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- True supported rows: **{s.get('supported_rows_all')}**",
         f"- Strict / soft / trial: **{s.get('strict_supported_rows')} / {s.get('soft_supported_rows')} / {s.get('trial_supported_rows')}**",
         f"- Trial rows excluded from true support: **{s.get('trial_supported_rows_excluded_from_support')}**",
+        f"- Observation rows excluded from true support: **{s.get('observation_candidate_rows_excluded_from_support')}**",
         f"- Blocked rows: **{s.get('blocked_rows')}**",
         f"- Near / medium / far: **{s.get('near_rows')} / {s.get('medium_rows')} / {s.get('far_rows')}**",
         f"- Top primary blockers in near rows: `{s.get('top_nearest_primary_blockers')}`",

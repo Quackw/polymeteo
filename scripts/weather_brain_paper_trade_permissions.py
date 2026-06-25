@@ -49,14 +49,23 @@ PRINTED_BUCKET_PRICE_PROBE_MAX_PRIMARY_DISTANCE = 2
 STRICT_SUPPORTED_PERMISSION = "paper_sim_weather_supported"
 SOFT_SUPPORTED_PERMISSION = "paper_sim_weather_supported_soft"
 TRIAL_SUPPORTED_PERMISSION = "paper_trial_weather_supported"
+OBSERVATION_PERMISSION = "paper_observation_candidate"
 TRADABLE_PAPER_PERMISSIONS = {STRICT_SUPPORTED_PERMISSION, SOFT_SUPPORTED_PERMISSION}
-SIMULATED_PAPER_PERMISSIONS = TRADABLE_PAPER_PERMISSIONS | {TRIAL_SUPPORTED_PERMISSION}
+SIMULATED_PAPER_PERMISSIONS = TRADABLE_PAPER_PERMISSIONS | {TRIAL_SUPPORTED_PERMISSION, OBSERVATION_PERMISSION}
 TRIAL_STRATEGIES = {
     "confirmed_bucket_lag",
     "fast_warm_breakout",
     "printed_bucket_market_lag_v2",
     "yes_ladder_hot",
 }
+OBSERVATION_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
+OBSERVATION_GATES = WATCH_ONLY_GATES | {
+    "strategy_contradicts_weather_brain",
+    "weather_brain_bucket_hold_supported",
+}
+OBSERVATION_BLOCKED_BRAINS = {"brain_late_context", "brain_blocked_source"}
+OBSERVATION_BLOCKED_WEATHER = {"late_weather_context_only"}
+OBSERVATION_MAX_NO_PRICE = 0.70
 
 
 def preflip_signal_status(
@@ -275,6 +284,50 @@ def trial_paper_reason(row: Mapping[str, Any], *, preflip_status: str, preflip: 
     return ""
 
 
+def observation_paper_reason(
+    row: Mapping[str, Any],
+    *,
+    preflip_status: str,
+    preflip: Mapping[str, Any],
+) -> str:
+    strategy = str(row.get("strategy") or "")
+    gate = str(row.get("weather_brain_gate") or "")
+    timing = paper_timing_label(preflip)
+    reasons = set(preflip_reasons(preflip))
+    price = raw_entry_price(row, preflip)
+    if strategy not in OBSERVATION_STRATEGIES:
+        return ""
+    if str(row.get("brain_verdict") or "") in OBSERVATION_BLOCKED_BRAINS:
+        return ""
+    if str(preflip.get("weather_trust_verdict") or "") in OBSERVATION_BLOCKED_WEATHER:
+        return ""
+    if closeout_evidence_only(row):
+        return ""
+    if timing not in EARLY_PAPER_TIMING_STATES:
+        return ""
+    if not has_fresh_bucket_and_price(row, preflip):
+        return ""
+    if str(row.get("side") or "").upper() == "NO" and price is not None and price > OBSERVATION_MAX_NO_PRICE:
+        return ""
+    if has_source_block(row) or has_active_p0_p1(row):
+        return ""
+    if is_waiting_near_peak(preflip) or is_side_after_fact_market_moved(row, preflip):
+        return ""
+    if gate not in OBSERVATION_GATES:
+        return ""
+    if preflip_status not in {"active", "cancelled", "weakened", "not_active"}:
+        return ""
+    if "no_strategy_bucket_alignment" in reasons:
+        return "paper_observation_bucket_alignment"
+    if has_core_market_blocker(preflip):
+        return "paper_observation_core_market_unconfirmed"
+    if "brain_context:brain_uncertain" in reasons or str(row.get("brain_verdict") or "") == "brain_uncertain":
+        return "paper_observation_brain_uncertain"
+    if timing == "too_early_preheat":
+        return "paper_observation_preheat_timing"
+    return f"paper_observation_near_support:{gate or 'unknown_gate'}"
+
+
 def diagnostic_blocker_class(
     row: Mapping[str, Any],
     *,
@@ -283,6 +336,8 @@ def diagnostic_blocker_class(
     preflip: Mapping[str, Any],
     current_decision: Mapping[str, Any] | None = None,
 ) -> str:
+    if permission == OBSERVATION_PERMISSION:
+        return "observation"
     if permission in SIMULATED_PAPER_PERMISSIONS:
         return "passed"
     timing = paper_timing_label(preflip)
@@ -333,6 +388,8 @@ def diagnostic_blocker_subclass(
     )
     if blocker == "passed":
         return "passed"
+    if blocker == "observation":
+        return observation_paper_reason(row, preflip_status=preflip_status, preflip=preflip) or "paper_observation"
     gate = str(row.get("weather_brain_gate") or "")
     timing = paper_timing_label(preflip)
     if blocker == "timing":
@@ -402,6 +459,8 @@ def diagnostic_blocker_reason_group(
     reasons = set(preflip_reasons(preflip))
     if subclass == "passed":
         return "passed"
+    if subclass.startswith("paper_observation"):
+        return subclass
     if subclass == "timing_after_fact_market_moved" or "market_already_moved" in reasons:
         return "after_fact_market_already_moved"
     if subclass == "timing_waiting_near_peak_confirmation":
@@ -451,6 +510,8 @@ def sim_permission(
         and trial_reason.startswith("paper_trial_printed_bucket_current_price_probe:")
     ):
         return TRIAL_SUPPORTED_PERMISSION, preflip_status, city_preflip
+    if observation_paper_reason(row, preflip_status=preflip_status, preflip=city_preflip):
+        return OBSERVATION_PERMISSION, preflip_status, city_preflip
     if preflip_status in {"cancelled", "weakened", "not_active"}:
         return "paper_blocked_by_signal_state", preflip_status, city_preflip
     if bucket_hold_paper_supported(row, preflip_status=preflip_status, preflip=preflip):

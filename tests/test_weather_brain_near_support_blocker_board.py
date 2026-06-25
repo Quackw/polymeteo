@@ -23,12 +23,13 @@ def test_near_support_board_ranks_signal_state_row_without_side_effects(tmp_path
         paper,
         {
             "summary": {
-                "rows": 3,
+                "rows": 4,
                 "money_lane_strategies": ["pre_peak_stall_upper_NO"],
                 "by_permission": {
                     "paper_blocked_by_signal_state": 1,
                     "paper_blocked_by_weather_brain": 1,
                     "paper_trial_weather_supported": 1,
+                    "paper_observation_candidate": 1,
                 },
                 "by_diagnostic_blocker_class": {"timing": 1, "brain": 1},
                 "paper_supported_rows": 0,
@@ -74,6 +75,16 @@ def test_near_support_board_ranks_signal_state_row_without_side_effects(tmp_path
                     "strategy_bucket": 19,
                     "brain_primary_bucket": 19,
                 },
+                {
+                    "icao": "EPWA",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "paper_permission": "paper_observation_candidate",
+                    "paper_outcome": "paper_pending_truth",
+                    "effective_flow_blocker_class": "observation",
+                    "diagnostic_blocker_reason_group": "paper_observation_bucket_alignment",
+                    "strategy_bucket": 25,
+                    "brain_primary_bucket": 28,
+                },
             ],
         },
     )
@@ -101,11 +112,15 @@ def test_near_support_board_ranks_signal_state_row_without_side_effects(tmp_path
     assert payload["summary"]["soft_supported_rows"] == 0
     assert payload["summary"]["trial_supported_rows"] == 1
     assert payload["summary"]["trial_supported_rows_excluded_from_support"] == 1
+    assert payload["summary"]["observation_candidate_rows"] == 1
+    assert payload["summary"]["observation_candidate_rows_excluded_from_support"] == 1
+    assert payload["summary"]["blocked_rows"] == 2
     assert payload["summary"]["money_lane_current_timing_icaos"] == ["EGLC"]
     assert payload["summary"]["safe_paper_only_levers"][0].startswith("paper_only_wait_for_entry_window:EGLC")
     assert payload["rows"][0]["icao"] == "EGLC"
     assert payload["rows"][0]["primary_blocker"] == "timing_preheat_wait"
     assert all(row["icao"] != "LFPG" for row in payload["rows"])
+    assert all(row["icao"] != "EPWA" for row in payload["rows"])
     assert out_json.exists()
     assert out_md.exists()
     assert out_csv.exists()

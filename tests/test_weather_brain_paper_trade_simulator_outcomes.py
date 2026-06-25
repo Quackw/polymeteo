@@ -605,28 +605,12 @@ def test_current_money_lane_bucket_alignment_details_explain_core_mismatch(tmp_p
     )
 
     summary = payload["summary"]
-    assert summary["paper_money_lane_current_actionable_blocked_rows"] == 1
-    assert summary["by_money_lane_current_actionable_blocker_class"] == {"bucket_alignment": 1}
-    assert summary["paper_money_lane_current_bucket_alignment_details"] == [
-        {
-            "icao": "EHAM",
-            "local_date": "2026-06-24",
-            "strategy": "pre_peak_stall_upper_NO",
-            "side": "NO",
-            "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment",
-            "paper_timing_label": "entry_window",
-            "strategy_bucket": 25,
-            "brain_primary_bucket": 35,
-            "brain_runner_buckets": [33, 34, 36],
-            "brain_verdict": "brain_uncertain",
-            "weather_brain_gate": "strategy_contradicts_weather_brain",
-            "preflip_bucket_link_status": "primary_fallback_mismatch",
-            "preflip_bucket_used_for_link": 36,
-            "preflip_candidate_core_probability": None,
-            "preflip_candidate_market_verdict": None,
-            "price_context_market_status": None,
-        }
-    ]
+    row = payload["rows"][0]
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["paper_observation_reason"] == "paper_observation_bucket_alignment"
+    assert summary["paper_money_lane_current_actionable_blocked_rows"] == 0
+    assert summary["paper_observation_candidate_rows"] == 1
+    assert summary["by_observation_reason"] == {"paper_observation_bucket_alignment": 1}
 
 
 def test_bucket_hold_waiting_near_peak_does_not_enter_paper_lane(tmp_path: Path) -> None:

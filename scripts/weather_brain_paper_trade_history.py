@@ -112,12 +112,15 @@ def merge_history_rows(
                 "ever_strict_supported": previous.get("ever_strict_supported") is True or current_permission == "paper_sim_weather_supported",
                 "ever_soft_supported": previous.get("ever_soft_supported") is True or current_permission == "paper_sim_weather_supported_soft",
                 "ever_trial_supported": previous.get("ever_trial_supported") is True or current_permission == "paper_trial_weather_supported",
+                "ever_observation_candidate": previous.get("ever_observation_candidate") is True
+                or current_permission == "paper_observation_candidate",
                 "ever_simulated": previous.get("ever_simulated") is True
                 or current_permission
                 in {
                     "paper_sim_weather_supported",
                     "paper_sim_weather_supported_soft",
                     "paper_trial_weather_supported",
+                    "paper_observation_candidate",
                 },
                 "ever_closed": previous_closed or current_closed,
                 "historical_paper_outcome": historical_outcome,
@@ -146,9 +149,11 @@ def summarize_history(history_rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     strict = [row for row in history_rows if row.get("ever_strict_supported") is True]
     soft = [row for row in history_rows if row.get("ever_soft_supported") is True]
     trial = [row for row in history_rows if row.get("ever_trial_supported") is True]
+    observation = [row for row in history_rows if row.get("ever_observation_candidate") is True]
     strict_closed = [row for row in strict if row.get("ever_closed") is True]
     soft_closed = [row for row in soft if row.get("ever_closed") is True]
     trial_closed = [row for row in trial if row.get("ever_closed") is True]
+    observation_closed = [row for row in observation if row.get("ever_closed") is True]
 
     def perf(rows_in: list[Mapping[str, Any]]) -> dict[str, Any]:
         wins = sum(1 for row in rows_in if row.get("historical_paper_win") is True)
@@ -168,10 +173,12 @@ def summarize_history(history_rows: list[Mapping[str, Any]]) -> dict[str, Any]:
         "history_ever_strict_supported_rows": len(strict),
         "history_ever_soft_supported_rows": len(soft),
         "history_ever_trial_supported_rows": len(trial),
+        "history_ever_observation_candidate_rows": len(observation),
         "history_ever_closed_rows": len(closed),
         "history_strict_performance": perf(strict_closed),
         "history_soft_performance": perf(soft_closed),
         "history_trial_performance": perf(trial_closed),
+        "history_observation_performance": perf(observation_closed),
         "history_by_current_permission": dict(Counter(str(row.get("current_paper_permission")) for row in history_rows)),
         "history_by_permission_seen": dict(
             Counter(
