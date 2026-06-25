@@ -6446,6 +6446,38 @@ bash scripts/money_weather_brain_smoke.sh
     it has raw active pre-flip agreement but is still not a paper candidate
     because the selected NO strategy bucket is above the quoted candidate and
     the context remains `brain_uncertain` / `fragile_heating_path_weather_risk`.
+- RPLL-focused follow-up on 2026-06-25 completed the first layer of that
+  inspection and did not justify opening a new paper lane yet.
+  - Commit: `faa0ff3e Explain suppressed no quote gaps`.
+  - The NO conveyor now names the RPLL blocker precisely as
+    `raw_active_but_selected_strategy_bucket_quote_missing` instead of only
+    `raw_signal_active_without_tg_review_candidate`.
+  - Current RPLL state on VPS:
+    strategy `pre_peak_stall_upper_NO`, side `NO`, selected bucket `33`,
+    defaulted entry price `0.5`, `price_context_diagnostic_class=
+    strategy_above_candidate_quote_missing`, `price_context_market_status=
+    candidate_not_quoted`.
+  - The quoted pre-flip candidate is bucket `31`, not selected bucket `33`:
+    candidate YES `0.355`, candidate NO `0.645`, candidate core probability
+    `0.240343`; brain primary bucket is `30`, runners are `[28, 29, 31]`,
+    verdict is `brain_uncertain`, and weather gate is
+    `strategy_contradicts_weather_brain`.
+  - Telegram/go-live blockers remain valid:
+    `fallback_probability_surface`, `not_in_entry_window`,
+    `strategy_core_not_ready`, `core_market_not_confirming_strategy`,
+    `core_probability_too_low`, and `fragile_weather_context`.
+  - Operator decision: do not create a paper observation on selected bucket
+    `33` while that bucket has no quote and is not primary/runner for the
+    weather brain. The next practical watch is whether a fresh in-window row
+    appears with a quoted selected bucket or a strategy that selects the
+    quoted candidate bucket directly. Do not weaken TG/live gates.
+  - Local checks passed before VPS sync: NO conveyor tests `4 passed`,
+    `runner_safety_smoke.sh` `40 passed`, `money_weather_brain_smoke.sh`
+    `247 passed`, `git diff --check` clean, and
+    `docs_inventory governance_missing=[]`. VPS sync copied only the
+    read-only NO conveyor board. Server gates after sync remained closed:
+    strict candidates `0`, go/no-go `wait_supported_rows`, Telegram
+    `selected=0 sent=0 failed=0 enabled=False`.
 
 For docs-only changes:
 
