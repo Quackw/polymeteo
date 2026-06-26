@@ -6478,6 +6478,52 @@ bash scripts/money_weather_brain_smoke.sh
     read-only NO conveyor board. Server gates after sync remained closed:
     strict candidates `0`, go/no-go `wait_supported_rows`, Telegram
     `selected=0 sent=0 failed=0 enabled=False`.
+- Morning VPS/runtime review on 2026-06-26T06:56Z found real NO paper
+  movement, but no strict/TG/live opening.
+  - Fresh board rebuild showed:
+    `weather_brain_paper_trade_simulator rows=162 supported=0
+    blocked_actionable=143 money_lane_blocked_actionable=52
+    research_blocked_actionable=91 blocked_no_bucket=16 closed=0 pnl=0`;
+    `weather_brain_no_paper_conveyor_board rows=52 collecting=3
+    candidates=1 next_window=17 suppressed=1 after_fact=10 late=5`;
+    `weather_brain_observation_fate_board rows=13 active=1 reclassified=12
+    closed=0 pending_truth=13 pnl=0`; strict paper stayed `candidates=0`;
+    go/no-go stayed `stage=collecting_supported_rows
+    verdict=wait_supported_rows`; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`.
+  - Current NO collection rows:
+    `LTAC/Ankara pre_peak_stall_upper_NO NO bucket=29 price=0.565`
+    with `paper_sim_weather_supported_soft`, pending truth, entry window,
+    candidate aligned, but signal cancelled and TG blocked by fallback
+    probability surface, inactive signal state, strategy core not ready,
+    core-market not confirming, and low core probability. Treat as useful
+    soft paper evidence only.
+    `OEJN/Jeddah pre_peak_stall_upper_NO NO bucket=38 price=0.03`
+    with `paper_observation_candidate`, pending truth, entry window, but
+    bucket alignment mismatch and the same model-quality/core-market blockers.
+    Treat as cheap observation evidence only.
+    Historical `RKSI post_peak_upper_NO` appears in collection output only as
+    an old trial/untrusted-price row, not a current opportunity.
+  - Current NO conveyor candidate:
+    `UUWW/Moscow pre_peak_stall_upper_NO NO bucket=17` is not ready for a
+    new paper lane. Raw pre-flip is active, but pre-flip selected/quoted
+    bucket `21` while the paper strategy selected bucket `17`; entry price is
+    defaulted `0.5`, diagnostic is
+    `strategy_not_selected_by_preflip_alignment`, and blockers are
+    fallback probability surface, strategy core not ready, core-market not
+    confirming, and low core probability. Operator decision: do not promote
+    `UUWW`; wait for a row where the strategy selects the quoted pre-flip
+    candidate directly or the selected bucket has a real quote.
+  - VPS load investigation:
+    initial health was `critical` only on load, with disks, memory, swap,
+    services, journal, artifact dependencies, and Herbie runtime ok. Top
+    load was the main `polymeteo_unified.py` runner plus transient board/
+    system jobs (`unattended-upgrade`, calibration/proof/source boards, and
+    paper outcome truth/settlement checks after pending paper appeared).
+    After a short cooldown, health improved to `warning` with load check ok
+    and only `watched_files=warning`; `paper_outcome_watcher` was idle again.
+    Operator decision: no kill/restart needed now; monitor if sustained
+    `critical` load returns outside transient board cycles.
 
 For docs-only changes:
 
