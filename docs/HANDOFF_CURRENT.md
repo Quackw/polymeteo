@@ -6561,6 +6561,45 @@ bash scripts/money_weather_brain_smoke.sh
     the selected strategy bucket is not the quoted/pre-flip bucket, or the
     selected bucket has only a default price. This blocks honest paper entries
     and should be repaired before any gate changes.
+- Market-inertia raw quote watch work on 2026-06-27 added a read-only
+  earlier-capture evidence lane for cheap upper-NO opportunities.
+  - Commit: `ca5f0494 Add market inertia raw quote watch boards`.
+  - Added `scripts/weather_market_inertia_quote_capture_board.py`, which
+    surfaces fresh cheap upper-NO quote shapes even when the main paper
+    simulator blocks them as after-fact, late, or signal-state artifacts.
+  - Added `scripts/weather_market_inertia_raw_watch_closeout_board.py`, which
+    preserves those raw after-fact watch rows, joins truth when available, and
+    computes paper-only PnL. It stays separate from strict, Telegram, live,
+    risk, and order paths.
+  - Updated the market-inertia daytime runner, early-watch board, and evening
+    summary so they show clean early-watch rows separately from raw after-fact
+    watch rows. These changes are diagnostic-only and do not promote rows.
+  - Local checks passed before server sync: targeted market-inertia tests
+    `21 passed`; `runner_safety_smoke.sh` `40 passed`;
+    `money_weather_brain_smoke.sh` `247 passed`; `py_compile` clean;
+    `docs_inventory governance_missing=[]`; `script_catalog_inventory
+    uncataloged=0 stale_direct_catalog_entries=0`; `git diff --check` clean.
+  - VPS was updated narrowly by copying only the five market-inertia read-only
+    scripts. Server run after sync printed:
+    `weather_market_inertia_daytime_runner verdict=raw_after_fact_watch_visible
+    candidates=56 early_watch=0 priority_fix=capture_quotes_before_after_fact_move`.
+  - Server summary after sync:
+    quote capture found `rows=1`, `blocked_after_fact_rows=1`,
+    `top_icaos=['MMMX']`; early watch stayed `watch_rows=0` but added
+    `raw_after_fact_watch_rows=1`; raw-watch closeout has `rows=3`,
+    `closed_rows=1`, `pending_truth_rows=2`, `wins=1`, `losses=0`,
+    `paper_pnl_usd=199.0`; evening summary verdict is
+    `watch_raw_after_fact_quotes`.
+  - VPS health briefly showed load `warning` during the manual board run, then
+    returned to `status=ok` with all checks ok. Strict paper stayed
+    `candidates=0`, go/no-go stayed `stage=collecting_supported_rows
+    verdict=wait_supported_rows closed=0 pnl=0`, and strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`.
+  - Operator decision: this is useful PnL evidence but not a trading gate. The
+    next practical improvement is to run/capture this lane earlier in the day
+    before `after_fact_market_moved` dominates, then judge whether the pending
+    raw-watch rows close in profit. Do not loosen filters, live gates, or TG
+    gates from this board.
 
 For docs-only changes:
 
