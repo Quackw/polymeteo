@@ -6524,6 +6524,43 @@ bash scripts/money_weather_brain_smoke.sh
     and only `watched_files=warning`; `paper_outcome_watcher` was idle again.
     Operator decision: no kill/restart needed now; monitor if sustained
     `critical` load returns outside transient board cycles.
+- Daily PnL/no-entry improvement on 2026-06-27 added a read-only daily
+  operator board and refreshed stale VPS tooling health.
+  - Commit: `188880c3 Add no entry PnL frontier board`.
+  - Added `scripts/weather_brain_no_entry_pnl_frontier_board.py`, a read-only
+    board that explains why there is no current paper entry and ranks safe
+    PnL improvement levers. It joins existing paper, NO conveyor, observation
+    fate, strict, and go/no-go reports. It does not change paper permissions,
+    Telegram, live, risk, or orders.
+  - Local checks passed before server sync:
+    `tests/test_weather_brain_no_entry_pnl_frontier_board.py` `2 passed`;
+    `runner_safety_smoke.sh` `40 passed`; `money_weather_brain_smoke.sh`
+    `247 passed`; `docs_inventory governance_missing=[]`;
+    `script_catalog_inventory uncataloged=0`; `git diff --check` clean.
+  - VPS `critical` health was caused by stale `tooling_readiness` only. The
+    read-only `scripts/polymeteo_2_0_tooling_readiness.py` report was
+    refreshed, then `vps_health_board` returned `status=ok` with all checks
+    ok. This was not a trading/live issue.
+  - VPS was updated narrowly by copying only the new
+    `weather_brain_no_entry_pnl_frontier_board.py`. Server checks after sync:
+    no-entry board printed `state=no_current_paper_entry supported=0
+    collecting=0 candidates=0 top_blocker=bucket_or_quote_mismatch`;
+    `vps_health_board status=ok`; strict paper `candidates=0`; go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`; strict Telegram `selected=0 sent=0 failed=0 enabled=False`.
+  - Current daily PnL blockers from the no-entry board:
+    `bucket_or_quote_mismatch=11`, `signal_cancelled_or_not_active=5`,
+    `price_too_tiny=4`, `price_too_expensive=2`, and
+    `selected_strategy_bucket_quote_missing=1`.
+  - Safe daily levers are:
+    `repair_bucket_quote_alignment_before_any_filter_change`,
+    `audit_cancelled_preflip_reasons_by_city_before_opening_paper`, and
+    `separate_price_quality_from_model_quality`.
+  - Operator decision: do not loosen filters today. The top PnL repair lane is
+    bucket/quote alignment: the system often sees a weather/market shape but
+    the selected strategy bucket is not the quoted/pre-flip bucket, or the
+    selected bucket has only a default price. This blocks honest paper entries
+    and should be repaired before any gate changes.
 
 For docs-only changes:
 
