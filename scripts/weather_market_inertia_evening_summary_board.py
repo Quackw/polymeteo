@@ -20,6 +20,7 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 CANDIDATE_JSON = ANALYSIS_DIR / "weather_market_inertia_candidate_board.json"
 DRILLDOWN_JSON = ANALYSIS_DIR / "weather_market_inertia_blocker_drilldown_board.json"
 EARLY_WATCH_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
+RAW_WATCH_CLOSEOUT_JSON = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_evening_summary_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_evening_summary_board.md"
@@ -44,11 +45,22 @@ def summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def verdict_for(*, early_watch_rows: int, recoverable_rows: int, timing_artifacts: int) -> tuple[str, str]:
+def verdict_for(
+    *,
+    early_watch_rows: int,
+    raw_after_fact_watch_rows: int,
+    recoverable_rows: int,
+    timing_artifacts: int,
+) -> tuple[str, str]:
     if early_watch_rows > 0:
         return (
             "watch_fresh_candidates",
             "fresh early-watch candidates exist; keep read-only and track closeout, no promotion",
+        )
+    if raw_after_fact_watch_rows > 0:
+        return (
+            "watch_raw_after_fact_quotes",
+            "fresh raw after-fact upper-NO quote shapes exist; track separately, no promotion",
         )
     if recoverable_rows > 0:
         return (
@@ -71,21 +83,26 @@ def build_payload(
     candidate_json: Path = CANDIDATE_JSON,
     drilldown_json: Path = DRILLDOWN_JSON,
     early_watch_json: Path = EARLY_WATCH_JSON,
+    raw_watch_closeout_json: Path = RAW_WATCH_CLOSEOUT_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     candidate_payload = read_json(candidate_json)
     drilldown_payload = read_json(drilldown_json)
     early_payload = read_json(early_watch_json)
+    raw_closeout_payload = read_json(raw_watch_closeout_json)
 
     candidate = summary(candidate_payload)
     drilldown = summary(drilldown_payload)
     early = summary(early_payload)
+    raw_closeout = summary(raw_closeout_payload)
 
     early_watch_rows = int(early.get("watch_rows") or 0)
+    raw_after_fact_watch_rows = int(early.get("raw_after_fact_watch_rows") or 0)
     recoverable_rows = int(drilldown.get("recoverable_edge_candidates") or 0)
     timing_artifacts = int(drilldown.get("timing_or_after_fact_artifacts") or 0)
     verdict, next_action = verdict_for(
         early_watch_rows=early_watch_rows,
+        raw_after_fact_watch_rows=raw_after_fact_watch_rows,
         recoverable_rows=recoverable_rows,
         timing_artifacts=timing_artifacts,
     )
@@ -104,6 +121,15 @@ def build_payload(
         "timing_or_after_fact_artifacts": timing_artifacts,
         "legitimate_safety_blocks": drilldown.get("legitimate_safety_blocks", 0),
         "early_watch_rows": early_watch_rows,
+        "raw_after_fact_watch_rows": raw_after_fact_watch_rows,
+        "total_watch_rows": early.get("total_watch_rows", early_watch_rows + raw_after_fact_watch_rows),
+        "raw_watch_closeout_rows": raw_closeout.get("rows", 0),
+        "raw_watch_closed_rows": raw_closeout.get("closed_rows", 0),
+        "raw_watch_pending_truth_rows": raw_closeout.get("pending_truth_rows", 0),
+        "raw_watch_wins": raw_closeout.get("wins", 0),
+        "raw_watch_losses": raw_closeout.get("losses", 0),
+        "raw_watch_win_rate": raw_closeout.get("win_rate"),
+        "raw_watch_pnl_usd": raw_closeout.get("paper_pnl_usd", 0),
         "top_icaos": candidate.get("top_icaos", []),
         "top_non_watch_reasons": early.get("top_non_watch_reasons", {}),
         "top_blocker_reasons": drilldown.get("by_classification_reason", {}),
@@ -128,6 +154,7 @@ def build_payload(
             "candidate_json": str(candidate_json),
             "drilldown_json": str(drilldown_json),
             "early_watch_json": str(early_watch_json),
+            "raw_watch_closeout_json": str(raw_watch_closeout_json),
         },
     }
 
@@ -149,6 +176,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Blocked would-win / would-lose: **{s.get('blocked_would_win_rows')}/{s.get('blocked_would_lose_rows')}**",
             f"- Pending truth: **{s.get('pending_truth_rows')}**",
             f"- Early watch rows: **{s.get('early_watch_rows')}**",
+            f"- Raw after-fact watch rows: **{s.get('raw_after_fact_watch_rows')}**",
+            f"- Raw watch closeout closed/pending: **{s.get('raw_watch_closed_rows')}/{s.get('raw_watch_pending_truth_rows')}**",
+            f"- Raw watch wins/losses/PnL: **{s.get('raw_watch_wins')}/{s.get('raw_watch_losses')}/{s.get('raw_watch_pnl_usd')}**",
             f"- Recoverable edge candidates: **{s.get('recoverable_edge_candidates')}**",
             f"- Timing/after-fact artifacts: **{s.get('timing_or_after_fact_artifacts')}**",
             f"- Avg entry NO: **{s.get('avg_entry_no_price')}**",
@@ -169,6 +199,7 @@ def run_weather_market_inertia_evening_summary_board(
     candidate_json: Path = CANDIDATE_JSON,
     drilldown_json: Path = DRILLDOWN_JSON,
     early_watch_json: Path = EARLY_WATCH_JSON,
+    raw_watch_closeout_json: Path = RAW_WATCH_CLOSEOUT_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
 ) -> dict[str, Any]:
@@ -176,6 +207,7 @@ def run_weather_market_inertia_evening_summary_board(
         candidate_json=candidate_json,
         drilldown_json=drilldown_json,
         early_watch_json=early_watch_json,
+        raw_watch_closeout_json=raw_watch_closeout_json,
     )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)

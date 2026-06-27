@@ -35,6 +35,29 @@ def pending_candidate(**overrides: object) -> dict:
     return row
 
 
+def raw_quote_capture(**overrides: object) -> dict:
+    row = {
+        "capture_status": "blocked_after_fact",
+        "capture_blocker_reason": "after_fact_market_moved",
+        "icao": "HKO",
+        "city": "Hong Kong",
+        "local_date": "2026-06-26",
+        "strategy": "pre_peak_stall_upper_NO",
+        "side": "NO",
+        "strategy_bucket": 32,
+        "weather_primary_bucket": 31,
+        "bucket_gap_above_primary": 1,
+        "entry_no_price": 0.0185,
+        "paper_permission": "paper_blocked_after_fact_market_moved",
+        "paper_timing_label": "late_hold",
+        "preflip_signal_status": "cancelled",
+        "preflip_bucket_link_status": "candidate_aligned",
+        "weather_brain_gate": "weather_brain_runner_supported",
+    }
+    row.update(overrides)
+    return row
+
+
 def test_early_watch_keeps_clean_pending_candidate(tmp_path: Path) -> None:
     candidate = tmp_path / "candidate.json"
     write_json(candidate, {"rows": [pending_candidate()]})
@@ -42,6 +65,7 @@ def test_early_watch_keeps_clean_pending_candidate(tmp_path: Path) -> None:
     payload = build_payload(candidate_json=candidate, generated_at_utc="2026-06-24T00:00:00+00:00")
 
     assert payload["summary"]["watch_rows"] == 1
+    assert payload["summary"]["total_watch_rows"] == 1
     assert payload["rows"][0]["watch_reason"] == "clean_early_upper_no_watch"
 
 
@@ -63,3 +87,73 @@ def test_early_watch_filters_after_fact_rows(tmp_path: Path) -> None:
 
     assert payload["summary"]["watch_rows"] == 0
     assert payload["summary"]["top_non_watch_reasons"]["after_fact_market_moved"] == 1
+
+
+def test_early_watch_filters_stale_open_rows(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.json"
+    write_json(
+        candidate,
+        {
+            "rows": [
+                pending_candidate(
+                    outcome_class="open_or_unscored",
+                    icao="VILK",
+                    local_date="2026-06-08",
+                    paper_permission="paper_trial_weather_supported",
+                    timing_label="unknown",
+                    preflip_signal_status="not_linked",
+                    preflip_bucket_link_status="missing_candidate",
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(candidate_json=candidate, generated_at_utc="2026-06-25T13:20:04+00:00")
+
+    assert payload["summary"]["watch_rows"] == 0
+    assert payload["summary"]["top_non_watch_reasons"]["stale_local_date:2026-06-08"] == 1
+
+
+def test_early_watch_allows_nearby_local_date_for_timezone_edges(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.json"
+    write_json(candidate, {"rows": [pending_candidate(local_date="2026-06-24")]})
+
+    payload = build_payload(candidate_json=candidate, generated_at_utc="2026-06-25T05:20:03+00:00")
+
+    assert payload["summary"]["watch_rows"] == 1
+    assert payload["summary"]["freshness_window_days"] == {"max_stale": 1, "max_future": 1}
+
+
+def test_early_watch_adds_raw_after_fact_watch_from_quote_capture(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.json"
+    quote_capture = tmp_path / "quote_capture.json"
+    write_json(candidate, {"rows": []})
+    write_json(quote_capture, {"rows": [raw_quote_capture()]})
+
+    payload = build_payload(
+        candidate_json=candidate,
+        quote_capture_json=quote_capture,
+        generated_at_utc="2026-06-26T06:57:54+00:00",
+    )
+
+    assert payload["summary"]["watch_rows"] == 0
+    assert payload["summary"]["raw_after_fact_watch_rows"] == 1
+    assert payload["summary"]["total_watch_rows"] == 1
+    assert payload["rows"][0]["watch_status"] == "raw_after_fact_watch"
+    assert payload["rows"][0]["watch_reason"] == "market_inertia_raw_after_fact_upper_no"
+
+
+def test_early_watch_filters_stale_raw_after_fact_quote_capture(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.json"
+    quote_capture = tmp_path / "quote_capture.json"
+    write_json(candidate, {"rows": []})
+    write_json(quote_capture, {"rows": [raw_quote_capture(local_date="2026-06-08")]})
+
+    payload = build_payload(
+        candidate_json=candidate,
+        quote_capture_json=quote_capture,
+        generated_at_utc="2026-06-26T06:57:54+00:00",
+    )
+
+    assert payload["summary"]["raw_after_fact_watch_rows"] == 0
+    assert payload["summary"]["total_watch_rows"] == 0

@@ -13,7 +13,7 @@ import json
 import math
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -26,6 +26,7 @@ from project_paths import BASE_DIR  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 CANDIDATE_JSON = ANALYSIS_DIR / "weather_market_inertia_candidate_board.json"
+QUOTE_CAPTURE_JSON = ANALYSIS_DIR / "weather_market_inertia_quote_capture_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.md"
@@ -35,6 +36,9 @@ EARLY_TIMING_LABELS = {"entry_window", "too_early_preheat", "watch_only", "unkno
 BLOCKED_SIGNAL_STATUSES = {"cancelled", "not_active"}
 BLOCKED_PERMISSIONS = {"paper_blocked_after_fact_market_moved"}
 MAX_BUCKET_GAP_FOR_CLEAN_WATCH = 2
+MAX_STALE_LOCAL_DATE_DAYS = 1
+MAX_FUTURE_LOCAL_DATE_DAYS = 1
+RAW_AFTER_FACT_CAPTURE_STATUSES = {"blocked_after_fact"}
 
 
 def now_utc() -> str:
@@ -77,9 +81,41 @@ def as_list(value: Any) -> list[str]:
     return []
 
 
-def watch_status(row: Mapping[str, Any]) -> tuple[str, str, str]:
+def parse_date(value: Any) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def generated_date(generated_at_utc: str | None) -> date:
+    value = generated_at_utc or now_utc()
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+    except ValueError:
+        return datetime.now(timezone.utc).date()
+
+
+def local_date_freshness_reason(row: Mapping[str, Any], generated_at_utc: str | None) -> str | None:
+    row_date = parse_date(row.get("local_date"))
+    if row_date is None:
+        return "missing_local_date"
+    delta_days = (row_date - generated_date(generated_at_utc)).days
+    if delta_days < -MAX_STALE_LOCAL_DATE_DAYS:
+        return f"stale_local_date:{row_date.isoformat()}"
+    if delta_days > MAX_FUTURE_LOCAL_DATE_DAYS:
+        return f"future_local_date:{row_date.isoformat()}"
+    return None
+
+
+def watch_status(row: Mapping[str, Any], generated_at_utc: str | None = None) -> tuple[str, str, str]:
     if str(row.get("outcome_class") or "") not in {"pending_truth", "open_or_unscored"}:
         return "not_watch", "already_closed_or_replay_scored", "keep in closeout/drilldown, not early watch"
+    freshness_reason = local_date_freshness_reason(row, generated_at_utc)
+    if freshness_reason is not None:
+        return "not_watch", freshness_reason, "wait for a current local-date candidate"
     if as_list(row.get("blocker_flags")):
         return "blocked", "explicit_safety_flag", "wait for safety/source flags to clear upstream"
     permission = str(row.get("paper_permission") or "")
@@ -97,8 +133,8 @@ def watch_status(row: Mapping[str, Any]) -> tuple[str, str, str]:
     return "watch", "clean_early_upper_no_watch", "track until truth/closeout; do not promote"
 
 
-def early_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
-    status, reason, next_action = watch_status(row)
+def early_row(row: Mapping[str, Any], generated_at_utc: str | None = None) -> dict[str, Any] | None:
+    status, reason, next_action = watch_status(row, generated_at_utc)
     if status != "watch":
         return None
     return {
@@ -124,43 +160,104 @@ def early_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def build_rows(candidate_payload: Mapping[str, Any]) -> list[dict[str, Any]]:
-    out = [watch for row in rows(candidate_payload) if (watch := early_row(row))]
+def raw_after_fact_row(row: Mapping[str, Any], generated_at_utc: str | None = None) -> dict[str, Any] | None:
+    if str(row.get("capture_status") or "") not in RAW_AFTER_FACT_CAPTURE_STATUSES:
+        return None
+    freshness_reason = local_date_freshness_reason(row, generated_at_utc)
+    if freshness_reason is not None:
+        return None
+    return {
+        "watch_status": "raw_after_fact_watch",
+        "watch_reason": "market_inertia_raw_after_fact_upper_no",
+        "next_action": "track raw quote until truth/closeout; do not promote",
+        "icao": row.get("icao"),
+        "city": row.get("city"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "bucket_gap_above_primary": row.get("bucket_gap_above_primary"),
+        "entry_no_price": row.get("entry_no_price"),
+        "lane": "quote_capture_raw_after_fact",
+        "paper_permission": row.get("paper_permission"),
+        "timing_label": row.get("paper_timing_label"),
+        "preflip_signal_status": row.get("preflip_signal_status"),
+        "preflip_bucket_link_status": row.get("preflip_bucket_link_status"),
+        "weather_brain_gate": row.get("weather_brain_gate"),
+        "paper_case_history_key": None,
+        "quote_capture_status": row.get("capture_status"),
+        "quote_capture_blocker_reason": row.get("capture_blocker_reason"),
+        "read_only": True,
+    }
+
+
+def build_rows(
+    candidate_payload: Mapping[str, Any],
+    generated_at_utc: str | None = None,
+    quote_capture_payload: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    out = [watch for row in rows(candidate_payload) if (watch := early_row(row, generated_at_utc))]
+    if quote_capture_payload is not None:
+        out.extend(
+            raw_watch
+            for row in rows(quote_capture_payload)
+            if (raw_watch := raw_after_fact_row(row, generated_at_utc))
+        )
     out.sort(key=lambda row: (str(row.get("icao")), str(row.get("local_date")), str(row.get("strategy"))))
     return out
 
 
-def summarize(out_rows: Sequence[Mapping[str, Any]], candidate_payload: Mapping[str, Any]) -> dict[str, Any]:
+def summarize(
+    out_rows: Sequence[Mapping[str, Any]],
+    candidate_payload: Mapping[str, Any],
+    generated_at_utc: str | None = None,
+    quote_capture_payload: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     candidate_rows = rows(candidate_payload)
-    status_counts = Counter(watch_status(row)[0] for row in candidate_rows)
-    reason_counts = Counter(watch_status(row)[1] for row in candidate_rows)
+    status_counts = Counter(watch_status(row, generated_at_utc)[0] for row in candidate_rows)
+    reason_counts = Counter(watch_status(row, generated_at_utc)[1] for row in candidate_rows)
+    watch_counts = Counter(str(row.get("watch_status")) for row in out_rows)
+    quote_capture_rows = rows(quote_capture_payload or {})
+    raw_quote_capture_status_counts = Counter(str(row.get("capture_status")) for row in quote_capture_rows)
     return {
-        "watch_rows": len(out_rows),
+        "watch_rows": watch_counts["watch"],
+        "raw_after_fact_watch_rows": watch_counts["raw_after_fact_watch"],
+        "total_watch_rows": len(out_rows),
         "candidate_board_rows": len(candidate_rows),
+        "quote_capture_board_rows": len(quote_capture_rows),
+        "by_raw_quote_capture_status": dict(sorted(raw_quote_capture_status_counts.items())),
+        "freshness_window_days": {
+            "max_stale": MAX_STALE_LOCAL_DATE_DAYS,
+            "max_future": MAX_FUTURE_LOCAL_DATE_DAYS,
+        },
         "by_watch_status_all_candidates": dict(sorted(status_counts.items())),
         "top_non_watch_reasons": dict(reason_counts.most_common(10)),
+        "by_output_watch_status": dict(sorted(watch_counts.items())),
         "top_watch_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
-        "next_action": "if watch_rows stays 0, improve earlier capture before late/cancelled states dominate",
+        "next_action": "track clean watch and raw after-fact watch separately; do not promote either from this board",
     }
 
 
 def build_payload(
     *,
     candidate_json: Path = CANDIDATE_JSON,
+    quote_capture_json: Path = QUOTE_CAPTURE_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
+    generated = generated_at_utc or now_utc()
     candidate_payload = read_json(candidate_json)
-    out_rows = build_rows(candidate_payload)
+    quote_capture_payload = read_json(quote_capture_json)
+    out_rows = build_rows(candidate_payload, generated, quote_capture_payload)
     return {
         "schema_version": 1,
-        "generated_at_utc": generated_at_utc or now_utc(),
+        "generated_at_utc": generated,
         "mode": "weather_market_inertia_early_watch_board",
         "read_only": True,
         "paper_only": True,
         "orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": summarize(out_rows, candidate_payload),
+        "summary": summarize(out_rows, candidate_payload, generated, quote_capture_payload),
         "rows": out_rows,
         "policy": {
             "diagnostic_only": True,
@@ -168,7 +265,7 @@ def build_payload(
             "tg_eligible_by_this_board": False,
             "money_lane_counter_changed": False,
         },
-        "source_paths": {"candidate_json": str(candidate_json)},
+        "source_paths": {"candidate_json": str(candidate_json), "quote_capture_json": str(quote_capture_json)},
     }
 
 
@@ -182,19 +279,23 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "Mode: **read-only early watch**. No promotion, no Telegram/live eligibility.",
         "",
         f"- Watch rows: **{summary.get('watch_rows')}**",
+        f"- Raw after-fact watch rows: **{summary.get('raw_after_fact_watch_rows')}**",
+        f"- Total watch rows: **{summary.get('total_watch_rows')}**",
         f"- Candidate board rows: **{summary.get('candidate_board_rows')}**",
+        f"- Quote capture board rows: **{summary.get('quote_capture_board_rows')}**",
         f"- By status: `{summary.get('by_watch_status_all_candidates')}`",
+        f"- By output watch status: `{summary.get('by_output_watch_status')}`",
         f"- Top non-watch reasons: `{summary.get('top_non_watch_reasons')}`",
         f"- Next action: **{summary.get('next_action')}**",
         "",
-        "| ICAO | Date | Strategy | Bucket | Primary | NO entry | Lane | Reason |",
-        "|---:|---:|---|---:|---:|---:|---|---|",
+        "| Status | ICAO | Date | Strategy | Bucket | Primary | NO entry | Lane | Reason |",
+        "|---|---:|---:|---|---:|---:|---:|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            f"| `{row.get('icao')}` | {row.get('local_date')} | {row.get('strategy')} | "
+            f"| {row.get('watch_status')} | `{row.get('icao')}` | {row.get('local_date')} | {row.get('strategy')} | "
             f"{row.get('strategy_bucket')} | {row.get('weather_primary_bucket')} | "
             f"{row.get('entry_no_price')} | {row.get('lane')} | {row.get('watch_reason')} |"
         )
@@ -220,6 +321,8 @@ CSV_FIELDS = [
     "preflip_bucket_link_status",
     "weather_brain_gate",
     "paper_case_history_key",
+    "quote_capture_status",
+    "quote_capture_blocker_reason",
 ]
 
 
@@ -240,11 +343,12 @@ def write_csv(path: Path, out_rows: Sequence[Mapping[str, Any]]) -> None:
 def run_weather_market_inertia_early_watch_board(
     *,
     candidate_json: Path = CANDIDATE_JSON,
+    quote_capture_json: Path = QUOTE_CAPTURE_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> dict[str, Any]:
-    payload = build_payload(candidate_json=candidate_json)
+    payload = build_payload(candidate_json=candidate_json, quote_capture_json=quote_capture_json)
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")

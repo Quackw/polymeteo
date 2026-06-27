@@ -19,6 +19,15 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.weather_brain_paper_trade_simulator import (  # noqa: E402
+    OUTPUT_JSON as PAPER_SIMULATOR_JSON,
+    run_weather_brain_paper_trade_simulator,
+)
+from scripts.weather_brain_pre_flip_alert_board import (  # noqa: E402
+    OUTPUT_JSON as PREFLIP_ALERT_JSON,
+    build_payload as build_pre_flip_alert_payload,
+    write_outputs as write_pre_flip_alert_outputs,
+)
 from scripts.weather_market_inertia_blocker_drilldown_board import (  # noqa: E402
     OUTPUT_JSON as DRILLDOWN_JSON,
     run_weather_market_inertia_blocker_drilldown_board,
@@ -39,6 +48,14 @@ from scripts.weather_market_inertia_evening_summary_board import (  # noqa: E402
     OUTPUT_JSON as EVENING_SUMMARY_JSON,
     run_weather_market_inertia_evening_summary_board,
 )
+from scripts.weather_market_inertia_quote_capture_board import (  # noqa: E402
+    OUTPUT_JSON as QUOTE_CAPTURE_JSON,
+    run_weather_market_inertia_quote_capture_board,
+)
+from scripts.weather_market_inertia_raw_watch_closeout_board import (  # noqa: E402
+    OUTPUT_JSON as RAW_WATCH_CLOSEOUT_JSON,
+    run_weather_market_inertia_raw_watch_closeout_board,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -57,19 +74,37 @@ def summary(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def run_weather_brain_pre_flip_alert_board() -> dict[str, Any]:
+    payload = build_pre_flip_alert_payload()
+    write_pre_flip_alert_outputs(payload)
+    return payload
+
+
 def default_board_runners() -> list[tuple[str, BoardRunner]]:
     return [
+        ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
+        ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
+        ("quote_capture", run_weather_market_inertia_quote_capture_board),
         ("candidate", run_weather_market_inertia_candidate_board),
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
         ("early_watch", run_weather_market_inertia_early_watch_board),
+        ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
         ("early_capture_gap", run_weather_market_inertia_early_capture_gap_board),
         ("evening_summary", run_weather_market_inertia_evening_summary_board),
     ]
 
 
-def verdict_for(*, early_watch_rows: int, priority_fix: str | None, evening_verdict: str | None) -> tuple[str, str]:
+def verdict_for(
+    *,
+    early_watch_rows: int,
+    raw_after_fact_watch_rows: int,
+    priority_fix: str | None,
+    evening_verdict: str | None,
+) -> tuple[str, str]:
     if early_watch_rows > 0:
         return "early_watch_visible", "fresh early-watch rows exist; keep read-only and track closeout"
+    if raw_after_fact_watch_rows > 0:
+        return "raw_after_fact_watch_visible", "fresh raw after-fact upper-NO quote shapes exist; track separately, no promotion"
     if priority_fix in {"capture_quotes_before_after_fact_move", "run_scan_before_late_hold"}:
         return "needs_earlier_intraday_capture", "run this runner before late/after-fact states dominate"
     if evening_verdict:
@@ -97,14 +132,18 @@ def build_payload(
         )
 
     candidate = summary(payloads.get("candidate", {}))
+    quote_capture = summary(payloads.get("quote_capture", {}))
     early = summary(payloads.get("early_watch", {}))
+    raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
     gap = summary(payloads.get("early_capture_gap", {}))
     evening = summary(payloads.get("evening_summary", {}))
 
     early_watch_rows = int(early.get("watch_rows") or 0)
+    raw_after_fact_watch_rows = int(early.get("raw_after_fact_watch_rows") or 0)
     priority_fix = str(gap.get("priority_fix") or "")
     verdict, next_action = verdict_for(
         early_watch_rows=early_watch_rows,
+        raw_after_fact_watch_rows=raw_after_fact_watch_rows,
         priority_fix=priority_fix,
         evening_verdict=str(evening.get("verdict") or ""),
     )
@@ -122,11 +161,27 @@ def build_payload(
             "verdict": verdict,
             "next_action": next_action,
             "candidate_rows": candidate.get("rows", 0),
+            "quote_capture_rows": quote_capture.get("rows", 0),
+            "quote_capture_raw_rows": quote_capture.get("raw_quote_visible_rows", 0),
+            "quote_capture_after_fact_rows": quote_capture.get("blocked_after_fact_rows", 0),
             "blocked_would_win_rows": candidate.get("blocked_would_win_rows", 0),
             "pending_truth_rows": candidate.get("pending_truth_rows", 0),
             "early_watch_rows": early_watch_rows,
+            "raw_after_fact_watch_rows": raw_after_fact_watch_rows,
+            "total_watch_rows": early.get("total_watch_rows", early_watch_rows + raw_after_fact_watch_rows),
+            "raw_watch_closeout_rows": raw_closeout.get("rows", 0),
+            "raw_watch_closed_rows": raw_closeout.get("closed_rows", 0),
+            "raw_watch_pending_truth_rows": raw_closeout.get("pending_truth_rows", 0),
+            "raw_watch_wins": raw_closeout.get("wins", 0),
+            "raw_watch_losses": raw_closeout.get("losses", 0),
+            "raw_watch_pnl_usd": raw_closeout.get("paper_pnl_usd", 0),
             "priority_fix": priority_fix or None,
             "evening_summary_verdict": evening.get("verdict"),
+            "upstream_refresh_boards": [
+                item["name"]
+                for item in executed
+                if item["name"] in {"pre_flip_alert", "paper_trade_simulator"}
+            ],
             "boards_executed": [item["name"] for item in executed],
         },
         "boards": executed,
@@ -138,9 +193,13 @@ def build_payload(
             "scheduling_changed_by_this_runner": False,
         },
         "output_paths": {
+            "preflip_alert_json": str(PREFLIP_ALERT_JSON),
+            "paper_simulator_json": str(PAPER_SIMULATOR_JSON),
+            "quote_capture_json": str(QUOTE_CAPTURE_JSON),
             "candidate_json": str(CANDIDATE_JSON),
             "drilldown_json": str(DRILLDOWN_JSON),
             "early_watch_json": str(EARLY_WATCH_JSON),
+            "raw_watch_closeout_json": str(RAW_WATCH_CLOSEOUT_JSON),
             "early_capture_gap_json": str(GAP_JSON),
             "evening_summary_json": str(EVENING_SUMMARY_JSON),
             "runner_json": str(OUTPUT_JSON),
@@ -162,10 +221,15 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Verdict: **{s.get('verdict')}**",
             f"- Next action: **{s.get('next_action')}**",
             f"- Candidate rows: **{s.get('candidate_rows')}**",
+            f"- Quote capture rows: **{s.get('quote_capture_rows')}**",
             f"- Blocked would-win rows: **{s.get('blocked_would_win_rows')}**",
             f"- Pending truth rows: **{s.get('pending_truth_rows')}**",
             f"- Early watch rows: **{s.get('early_watch_rows')}**",
+            f"- Raw after-fact watch rows: **{s.get('raw_after_fact_watch_rows')}**",
+            f"- Raw watch closeout closed/pending: **{s.get('raw_watch_closed_rows')}/{s.get('raw_watch_pending_truth_rows')}**",
+            f"- Raw watch wins/losses/PnL: **{s.get('raw_watch_wins')}/{s.get('raw_watch_losses')}/{s.get('raw_watch_pnl_usd')}**",
             f"- Priority fix: **{s.get('priority_fix')}**",
+            f"- Upstream refresh boards: `{s.get('upstream_refresh_boards')}`",
             f"- Boards executed: `{s.get('boards_executed')}`",
             "",
         ]
