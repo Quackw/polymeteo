@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""Timing board for market-inertia raw upper-NO capture.
+
+The board explains whether the read-only early-capture loop is seeing cheap
+upper-NO shapes early enough, or only after they become late/after-fact
+artifacts. It does not promote rows, send Telegram, change risk/live flags, or
+place orders.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import re
+import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+RAW_CLOSEOUT_JSON = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.json"
+QUOTE_CAPTURE_JSON = ANALYSIS_DIR / "weather_market_inertia_quote_capture_board.json"
+EARLY_WATCH_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
+
+LOOP_LOG = BASE_DIR / "logs" / "weather_market_inertia_early_capture_loop.log"
+
+OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_capture_timing_board.json"
+OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_capture_timing_board.md"
+OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_capture_timing_board.csv"
+
+EARLIER_AFTER_FACT_MINUTES = 30
+EARLIER_LATE_MINUTES = 15
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    value = payload.get("rows")
+    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def bucket_int(value: Any) -> int | None:
+    parsed = safe_float(value)
+    return int(round(parsed)) if parsed is not None else None
+
+
+def parse_dt(value: Any) -> datetime | None:
+    if not value:
+        return None
+    text = str(value).replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def iso(dt: datetime | None) -> str | None:
+    return dt.replace(microsecond=0).isoformat() if dt else None
+
+
+def case_key(row: Mapping[str, Any]) -> str:
+    return "|".join(
+        [
+            str(row.get("icao") or "").strip().upper(),
+            str(row.get("local_date") or "").strip(),
+            str(row.get("strategy") or "").strip(),
+            "NO",
+            str(bucket_int(row.get("strategy_bucket")) or ""),
+        ]
+    )
+
+
+def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
+    if not path.exists():
+        return {
+            "log_present": False,
+            "trigger_runs": 0,
+            "skipped_high_load": 0,
+            "last_event_at_utc": None,
+        }
+    trigger_runs = 0
+    skipped = 0
+    last_dt: datetime | None = None
+    pattern = re.compile(r"^\[(?P<ts>[^\]]+)\].*(?P<event>trigger_done|skipped_high_load)")
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        match = pattern.search(line)
+        if not match:
+            continue
+        event = match.group("event")
+        trigger_runs += int(event == "trigger_done")
+        skipped += int(event == "skipped_high_load")
+        last_dt = parse_dt(match.group("ts")) or last_dt
+    return {
+        "log_present": True,
+        "trigger_runs": trigger_runs,
+        "skipped_high_load": skipped,
+        "last_event_at_utc": iso(last_dt),
+    }
+
+
+def timing_status(row: Mapping[str, Any]) -> str:
+    capture = str(row.get("capture_status") or row.get("quote_capture_status") or "")
+    permission = str(row.get("paper_permission") or "")
+    closeout = str(row.get("closeout_status") or "")
+    watch = str(row.get("watch_status") or "")
+    if capture == "raw_quote_visible" or watch == "watch":
+        return "early_visible"
+    if capture == "blocked_after_fact" or permission == "paper_blocked_after_fact_market_moved":
+        return "after_fact"
+    if capture == "blocked_late_hold" or "late" in str(row.get("capture_blocker_reason") or ""):
+        return "late"
+    if closeout in {"raw_watch_win", "raw_watch_loss", "pending_truth"}:
+        return "after_fact"
+    if capture == "blocked_signal_state":
+        return "signal_state_blocked"
+    return "unknown"
+
+
+def recommended_start(first_seen: datetime | None, status: str) -> tuple[str, str | None]:
+    if status == "after_fact":
+        target = first_seen - timedelta(minutes=EARLIER_AFTER_FACT_MINUTES) if first_seen else None
+        return "start_at_least_30m_before_first_seen", iso(target)
+    if status == "late":
+        target = first_seen - timedelta(minutes=EARLIER_LATE_MINUTES) if first_seen else None
+        return "start_at_least_15m_before_first_seen", iso(target)
+    if status == "early_visible":
+        return "keep_current_window_and_collect_closeout", iso(first_seen)
+    if status == "signal_state_blocked":
+        target = first_seen - timedelta(minutes=EARLIER_LATE_MINUTES) if first_seen else None
+        return "capture_before_signal_cancels", iso(target)
+    return "collect_more_timing_evidence", iso(first_seen)
+
+
+def next_action_for(status: str, entry_no_price: float | None) -> str:
+    if entry_no_price is not None and entry_no_price < 0.005:
+        return "verify_micro_price_liquidity_before_any_promotion"
+    if status == "after_fact":
+        return "move read-only capture earlier for this city and keep separated from live gates"
+    if status == "late":
+        return "run read-only capture before late_hold/cancelled state dominates"
+    if status == "early_visible":
+        return "track truth closeout; do not promote before sample and liquidity checks"
+    if status == "signal_state_blocked":
+        return "audit why pre-flip signal cancels before paper collection"
+    return "collect more read-only timing samples"
+
+
+def source_rows(
+    raw_closeout_payload: Mapping[str, Any],
+    quote_capture_payload: Mapping[str, Any],
+    early_watch_payload: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    merged: dict[str, dict[str, Any]] = {}
+    for row in rows(raw_closeout_payload):
+        key = case_key(row)
+        if key:
+            merged[key] = dict(row)
+    quote_generated = str(quote_capture_payload.get("generated_at_utc") or "")
+    for row in rows(quote_capture_payload):
+        key = case_key(row)
+        if not key:
+            continue
+        out = merged.setdefault(key, dict(row))
+        out.update({f"quote_{k}": v for k, v in row.items() if k in {"capture_status", "capture_blocker_reason"}})
+        out.setdefault("capture_status", row.get("capture_status"))
+        out.setdefault("capture_blocker_reason", row.get("capture_blocker_reason"))
+        out.setdefault("first_seen_at_utc", quote_generated)
+        out.setdefault("last_seen_at_utc", quote_generated)
+    early_generated = str(early_watch_payload.get("generated_at_utc") or "")
+    for row in rows(early_watch_payload):
+        key = case_key(row)
+        if not key:
+            continue
+        out = merged.setdefault(key, dict(row))
+        out.setdefault("watch_status", row.get("watch_status"))
+        out.setdefault("first_seen_at_utc", early_generated)
+        out.setdefault("last_seen_at_utc", early_generated)
+    return list(merged.values())
+
+
+def build_rows(
+    raw_closeout_payload: Mapping[str, Any],
+    quote_capture_payload: Mapping[str, Any],
+    early_watch_payload: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in source_rows(raw_closeout_payload, quote_capture_payload, early_watch_payload):
+        first_seen = parse_dt(row.get("first_seen_at_utc"))
+        last_seen = parse_dt(row.get("last_seen_at_utc")) or first_seen
+        status = timing_status(row)
+        recommendation, recommended_start_at = recommended_start(first_seen, status)
+        entry_price = safe_float(row.get("entry_no_price"))
+        out.append(
+            {
+                "icao": str(row.get("icao") or "").upper(),
+                "city": row.get("city"),
+                "local_date": row.get("local_date"),
+                "strategy": row.get("strategy"),
+                "side": "NO",
+                "strategy_bucket": bucket_int(row.get("strategy_bucket")),
+                "entry_no_price": entry_price,
+                "first_seen_at_utc": iso(first_seen),
+                "last_seen_at_utc": iso(last_seen),
+                "seen_span_minutes": round((last_seen - first_seen).total_seconds() / 60, 2) if first_seen and last_seen else None,
+                "capture_timing_status": status,
+                "recommended_capture_shift": recommendation,
+                "recommended_start_at_utc": recommended_start_at,
+                "next_action": next_action_for(status, entry_price),
+                "capture_status": row.get("capture_status") or row.get("quote_capture_status"),
+                "capture_blocker_reason": row.get("capture_blocker_reason") or row.get("quote_capture_blocker_reason"),
+                "closeout_status": row.get("closeout_status"),
+                "paper_pnl_usd": safe_float(row.get("paper_pnl_usd")),
+                "truth_bucket": bucket_int(row.get("truth_bucket")),
+                "paper_permission": row.get("paper_permission"),
+                "preflip_signal_status": row.get("preflip_signal_status"),
+                "preflip_bucket_link_status": row.get("preflip_bucket_link_status"),
+                "weather_brain_gate": row.get("weather_brain_gate"),
+                "read_only": True,
+            }
+        )
+    order = {"early_visible": 0, "late": 1, "after_fact": 2, "signal_state_blocked": 3, "unknown": 4}
+    out.sort(key=lambda row: (order.get(str(row.get("capture_timing_status")), 9), str(row.get("icao")), str(row.get("local_date"))))
+    return out
+
+
+def summarize(out_rows: Sequence[Mapping[str, Any]], loop_summary: Mapping[str, Any]) -> dict[str, Any]:
+    statuses = Counter(str(row.get("capture_timing_status")) for row in out_rows)
+    closed = [row for row in out_rows if str(row.get("closeout_status")) in {"raw_watch_win", "raw_watch_loss"}]
+    wins = [row for row in out_rows if str(row.get("closeout_status")) == "raw_watch_win"]
+    losses = [row for row in out_rows if str(row.get("closeout_status")) == "raw_watch_loss"]
+    pending = [row for row in out_rows if str(row.get("closeout_status")) == "pending_truth"]
+    micro = [row for row in out_rows if (safe_float(row.get("entry_no_price")) or 999) < 0.005]
+    return {
+        "rows": len(out_rows),
+        "city_count": len({str(row.get("icao")) for row in out_rows if row.get("icao")}),
+        "by_capture_timing_status": dict(sorted(statuses.items())),
+        "early_visible_rows": statuses["early_visible"],
+        "late_or_after_fact_rows": statuses["late"] + statuses["after_fact"],
+        "closed_rows": len(closed),
+        "pending_truth_rows": len(pending),
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate": round(len(wins) / len(closed), 4) if closed else None,
+        "paper_pnl_usd": round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in out_rows), 4),
+        "micro_price_rows": len(micro),
+        "loop_trigger_runs": loop_summary.get("trigger_runs", 0),
+        "loop_skipped_high_load": loop_summary.get("skipped_high_load", 0),
+        "loop_last_event_at_utc": loop_summary.get("last_event_at_utc"),
+        "top_timing_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
+        "next_action": "shift read-only capture earlier for after-fact/late cities, then verify liquidity before any promotion talk",
+    }
+
+
+def build_payload(
+    *,
+    raw_closeout_json: Path = RAW_CLOSEOUT_JSON,
+    quote_capture_json: Path = QUOTE_CAPTURE_JSON,
+    early_watch_json: Path = EARLY_WATCH_JSON,
+    loop_log: Path = LOOP_LOG,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    raw_payload = read_json(raw_closeout_json)
+    quote_payload = read_json(quote_capture_json)
+    early_payload = read_json(early_watch_json)
+    loop_summary = loop_log_summary(loop_log)
+    out_rows = build_rows(raw_payload, quote_payload, early_payload)
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "weather_market_inertia_capture_timing_board",
+        "read_only": True,
+        "paper_only": True,
+        "orders_sent": 0,
+        "live_flags_changed": False,
+        "risk_limits_changed": False,
+        "summary": summarize(out_rows, loop_summary),
+        "rows": out_rows,
+        "policy": {
+            "diagnostic_only": True,
+            "promotion_allowed_by_this_board": False,
+            "tg_eligible_by_this_board": False,
+            "money_lane_counter_changed": False,
+        },
+        "source_paths": {
+            "raw_closeout_json": str(raw_closeout_json),
+            "quote_capture_json": str(quote_capture_json),
+            "early_watch_json": str(early_watch_json),
+            "loop_log": str(loop_log),
+        },
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Weather Market Inertia Capture Timing Board",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only timing diagnostics**. No promotion, Telegram/live eligibility, risk changes, or orders.",
+        "",
+        f"- Rows: **{summary.get('rows')}**",
+        f"- By timing: `{summary.get('by_capture_timing_status')}`",
+        f"- Early visible / late-or-after-fact: **{summary.get('early_visible_rows')}/{summary.get('late_or_after_fact_rows')}**",
+        f"- Closed / pending / wins / losses: **{summary.get('closed_rows')}/{summary.get('pending_truth_rows')}/{summary.get('wins')}/{summary.get('losses')}**",
+        f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
+        f"- Micro-price rows: **{summary.get('micro_price_rows')}**",
+        f"- Loop trigger/skipped-high-load: **{summary.get('loop_trigger_runs')}/{summary.get('loop_skipped_high_load')}**",
+        f"- Next action: **{summary.get('next_action')}**",
+        "",
+        "| Status | ICAO | Date | First seen UTC | Suggested start UTC | NO | Closeout | PnL | Next action |",
+        "|---|---:|---:|---:|---:|---:|---|---:|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        lines.append(
+            f"| {row.get('capture_timing_status')} | `{row.get('icao')}` | {row.get('local_date')} | "
+            f"{row.get('first_seen_at_utc')} | {row.get('recommended_start_at_utc')} | "
+            f"{row.get('entry_no_price')} | {row.get('closeout_status')} | {row.get('paper_pnl_usd')} | "
+            f"{row.get('next_action')} |"
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+CSV_FIELDS = [
+    "icao",
+    "city",
+    "local_date",
+    "strategy",
+    "side",
+    "strategy_bucket",
+    "entry_no_price",
+    "first_seen_at_utc",
+    "last_seen_at_utc",
+    "seen_span_minutes",
+    "capture_timing_status",
+    "recommended_capture_shift",
+    "recommended_start_at_utc",
+    "next_action",
+    "capture_status",
+    "capture_blocker_reason",
+    "closeout_status",
+    "paper_pnl_usd",
+    "truth_bucket",
+    "paper_permission",
+    "preflip_signal_status",
+    "preflip_bucket_link_status",
+    "weather_brain_gate",
+]
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_csv(path: Path, out_rows: Sequence[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in out_rows:
+            writer.writerow(dict(row))
+
+
+def run_weather_market_inertia_capture_timing_board(
+    *,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> dict[str, Any]:
+    payload = build_payload()
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(output_csv, [row for row in payload.get("rows") or [] if isinstance(row, Mapping)])
+    return payload
+
+
+def main() -> int:
+    payload = run_weather_market_inertia_capture_timing_board()
+    summary = payload.get("summary") or {}
+    print(
+        "weather_market_inertia_capture_timing_board "
+        f"rows={summary.get('rows')} early={summary.get('early_visible_rows')} "
+        f"late_or_after_fact={summary.get('late_or_after_fact_rows')} "
+        f"wins={summary.get('wins')} losses={summary.get('losses')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

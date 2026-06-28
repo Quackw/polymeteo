@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.weather_market_inertia_capture_timing_board import build_payload
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def raw_closeout_row(**overrides: object) -> dict:
+    row = {
+        "raw_watch_case_key": "HKO|2026-06-28|pre_peak_stall_upper_NO|NO|32",
+        "first_seen_at_utc": "2026-06-28T10:52:53+00:00",
+        "last_seen_at_utc": "2026-06-28T14:43:44+00:00",
+        "closeout_status": "pending_truth",
+        "icao": "HKO",
+        "city": "Hong Kong",
+        "local_date": "2026-06-28",
+        "strategy": "pre_peak_stall_upper_NO",
+        "side": "NO",
+        "strategy_bucket": 32,
+        "entry_no_price": 0.002,
+        "paper_permission": "paper_blocked_after_fact_market_moved",
+        "quote_capture_status": "blocked_after_fact",
+        "quote_capture_blocker_reason": "after_fact_market_moved",
+    }
+    row.update(overrides)
+    return row
+
+
+def quote_row(**overrides: object) -> dict:
+    row = {
+        "capture_status": "blocked_late_hold",
+        "capture_blocker_reason": "late_hold:cancelled",
+        "icao": "RJTT",
+        "city": "Tokyo",
+        "local_date": "2026-06-28",
+        "strategy": "pre_peak_stall_upper_NO",
+        "side": "NO",
+        "strategy_bucket": 27,
+        "entry_no_price": 0.01,
+        "paper_permission": "paper_blocked_by_signal_state",
+    }
+    row.update(overrides)
+    return row
+
+
+def test_capture_timing_board_separates_after_fact_and_late_rows(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    quote = tmp_path / "quote.json"
+    early = tmp_path / "early.json"
+    loop = tmp_path / "loop.log"
+    write_json(raw, {"rows": [raw_closeout_row()]})
+    write_json(quote, {"generated_at_utc": "2026-06-28T11:00:00+00:00", "rows": [quote_row()]})
+    write_json(early, {"rows": []})
+    loop.write_text(
+        "\n".join(
+            [
+                "[2026-06-28T10:52:53Z] run=11 trigger_done",
+                "[2026-06-28T11:02:53Z] run=12 skipped_high_load",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        raw_closeout_json=raw,
+        quote_capture_json=quote,
+        early_watch_json=early,
+        loop_log=loop,
+        generated_at_utc="2026-06-28T12:00:00+00:00",
+    )
+
+    assert payload["summary"]["rows"] == 2
+    assert payload["summary"]["by_capture_timing_status"] == {"after_fact": 1, "late": 1}
+    assert payload["summary"]["loop_trigger_runs"] == 1
+    assert payload["summary"]["loop_skipped_high_load"] == 1
+    by_icao = {row["icao"]: row for row in payload["rows"]}
+    assert by_icao["HKO"]["recommended_capture_shift"] == "start_at_least_30m_before_first_seen"
+    assert by_icao["HKO"]["recommended_start_at_utc"] == "2026-06-28T10:22:53+00:00"
+    assert by_icao["RJTT"]["recommended_capture_shift"] == "start_at_least_15m_before_first_seen"
+
+
+def test_capture_timing_board_flags_micro_price_liquidity(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    quote = tmp_path / "quote.json"
+    early = tmp_path / "early.json"
+    loop = tmp_path / "loop.log"
+    write_json(raw, {"rows": [raw_closeout_row(entry_no_price=0.0005, closeout_status="raw_watch_win", paper_pnl_usd=1999.0)]})
+    write_json(quote, {"rows": []})
+    write_json(early, {"rows": []})
+    loop.write_text("", encoding="utf-8")
+
+    payload = build_payload(raw_closeout_json=raw, quote_capture_json=quote, early_watch_json=early, loop_log=loop)
+
+    assert payload["summary"]["micro_price_rows"] == 1
+    assert payload["summary"]["wins"] == 1
+    assert payload["rows"][0]["next_action"] == "verify_micro_price_liquidity_before_any_promotion"
