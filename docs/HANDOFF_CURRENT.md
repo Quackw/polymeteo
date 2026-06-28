@@ -6672,6 +6672,38 @@ bash scripts/money_weather_brain_smoke.sh
     recommended start times and separately verify micro-price liquidity
     (`KBKF`, `LEMD`, `OPKC`, `RPLL`) before treating the large paper PnL as
     realistic.
+- Market-inertia micro-price liquidity board work on 2026-06-28 added a
+  read-only reality check for the raw upper-NO paper PnL.
+  - Commit: `81014089 Add micro price liquidity board`.
+  - Added `scripts/weather_market_inertia_micro_price_liquidity_board.py` and
+    tests. The board reads raw-watch closeout rows, flags entry NO prices at
+    or below `0.005`, and treats their PnL as unverified unless token/order
+    book depth exists. It does not fetch live by default and does not promote
+    rows, send Telegram, place orders, change risk, or toggle live flags.
+  - Local checks passed before server sync: focused tests `6 passed`;
+    `py_compile` clean; `git diff --check` clean; `runner_safety_smoke.sh`
+    `40 passed`; `money_weather_brain_smoke.sh` `247 passed`;
+    `docs_inventory governance_missing=[]`; `script_catalog_inventory
+    uncataloged=0` with one pre-existing stale direct catalog entry.
+  - The server was updated narrowly by copying only
+    `weather_market_inertia_micro_price_liquidity_board.py`.
+  - Fresh VPS run after sync:
+    `weather_market_inertia_micro_price_liquidity_board rows=7 micro=5
+    verified=0 unverified_micro=5 verified_pnl=0.0
+    unverified_pnl=3369.2963`; VPS health returned `status=ok`; strict paper
+    stayed `candidates=0`; go/no-go stayed
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`; strict Telegram stayed `selected=0 sent=0 failed=0 enabled=False`.
+  - Current conclusion: the large raw-watch paper profit is not promotion-grade
+    evidence yet. The five micro-price winners (`HKO 2026-06-26`, `KBKF
+    2026-06-27`, `LEMD 2026-06-27`, `OPKC 2026-06-28`, `RPLL 2026-06-28`)
+    have no captured token/order-book depth, so their paper PnL must be
+    treated as unverified. Two non-micro rows remain visible separately:
+    `HKO 2026-06-28` at `0.0135` and `MMMX 2026-06-27` at `0.0125`.
+  - Next safe objective: add or reuse a read-only order-book snapshot capture
+    before/during future raw NO observations, so future paper PnL has
+    liquidity proof. Do not loosen filters, live gates, risk, or Telegram based
+    on the current unverified micro-price PnL.
 
 For docs-only changes:
 
