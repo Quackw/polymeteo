@@ -6632,6 +6632,46 @@ bash scripts/money_weather_brain_smoke.sh
     observer. Its job is to run only when load cools down and capture the same
     cheap upper-NO shapes before they become `after_fact_market_moved`.
     Do not enable live, risk, orders, or Telegram/live gates from this loop.
+- Market-inertia capture timing board work on 2026-06-28 added a read-only
+  timing board to measure whether cheap upper-NO shapes are seen early enough.
+  - Commit: `15633133 Add market inertia capture timing board`.
+  - Added `scripts/weather_market_inertia_capture_timing_board.py`, which joins
+    raw-watch closeout rows, current quote-capture rows, early-watch rows, and
+    the early-capture loop log. It reports per-city timing status,
+    first-seen UTC, recommended earlier start time, closeout/PnL context, and
+    liquidity cautions for micro prices.
+  - The board is diagnostic-only: no paper permission changes, no Telegram,
+    no live flags, no risk changes, and no orders.
+  - Local checks passed before server sync: timing board tests `2 passed`;
+    timing plus raw-closeout focused tests `5 passed`;
+    `runner_safety_smoke.sh` `40 passed`; `money_weather_brain_smoke.sh`
+    `247 passed`; `docs_inventory governance_missing=[]`;
+    `script_catalog_inventory --no-write uncataloged=0
+    stale_direct_catalog_entries=0`; `git diff --check` clean.
+  - The server was updated narrowly by copying only
+    `weather_market_inertia_capture_timing_board.py`.
+  - Fresh VPS run after sync:
+    `weather_market_inertia_capture_timing_board rows=8 early=0
+    late_or_after_fact=8 wins=4 losses=0`; VPS health returned `status=ok`;
+    strict paper stayed `candidates=0`; go/no-go stayed
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`; strict Telegram stayed `selected=0 sent=0 failed=0 enabled=False`.
+  - Current timing result:
+    `after_fact=7`, `late=1`, `early_visible=0`, `closed_rows=4`,
+    `wins=4`, `losses=0`, `pending_truth=3`, `paper_pnl_usd=2676.0`,
+    `micro_price_rows=4`, loop `trigger_runs=4`, loop high-load skips `32`.
+  - City timing targets from the board:
+    `HKO 2026-06-28` first seen `05:20:12Z`, recommended read-only start
+    `04:50:12Z`; `RPLL` first seen `09:20:13Z`, start `08:50:13Z`;
+    `OPKC` first seen `12:43:06Z`, start `12:13:06Z`;
+    `RJTT` late row first seen `14:43:38Z`, start `14:28:38Z`;
+    historical wins: `HKO 2026-06-26`, `KBKF 2026-06-27`,
+    `LEMD 2026-06-27`, `MMMX 2026-06-27`.
+  - Operator decision: do not loosen filters or promote this lane. The next
+    safe repair is scheduling/read-only capture timing: target the board's
+    recommended start times and separately verify micro-price liquidity
+    (`KBKF`, `LEMD`, `OPKC`, `RPLL`) before treating the large paper PnL as
+    realistic.
 
 For docs-only changes:
 
