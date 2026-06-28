@@ -6600,6 +6600,38 @@ bash scripts/money_weather_brain_smoke.sh
     before `after_fact_market_moved` dominates, then judge whether the pending
     raw-watch rows close in profit. Do not loosen filters, live gates, or TG
     gates from this board.
+- Early market-inertia capture loop work on 2026-06-28 added a bounded
+  read-only server loop to catch cheap upper-NO quotes earlier without
+  touching trading gates.
+  - Commit: `dec3d457 Add market inertia early capture loop`.
+  - Added `scripts/weather_market_inertia_early_capture_loop.sh`, a small
+    operator/server loop around the existing
+    `weather_market_inertia_daytime_trigger.sh`.
+  - The loop is not cron/systemd-installed. It has finite default
+    `MAX_RUNS=36`, default interval `600s`, and a 1-minute load guard. It
+    logs to `logs/weather_market_inertia_early_capture_loop.log`.
+  - Local checks passed before server sync: new loop tests `3 passed`;
+    market-inertia focused tests `20 passed`; `runner_safety_smoke.sh`
+    `40 passed`; `money_weather_brain_smoke.sh` `247 passed`;
+    `docs_inventory governance_missing=[]`; `script_catalog_inventory
+    uncataloged=0 stale_direct_catalog_entries=0`; `git diff --check` clean.
+  - Server was updated narrowly by copying only
+    `scripts/weather_market_inertia_early_capture_loop.sh`.
+  - Started screen:
+    `market_inertia_early_capture` with `interval=600`,
+    `max_runs=36`, and stricter `max_load_1m=1.75`.
+  - First loop cycle correctly skipped because VPS load was high:
+    `load_skip load1=2.95 max=1.75`; `vps_health_board` showed `warning`
+    only on load, with disks, memory, swap, services, watched files, journal,
+    artifact dependencies, and Herbie shadow runtime ok.
+  - Safety state after start: strict paper still `candidates=0`, go/no-go
+    still `stage=collecting_supported_rows verdict=wait_supported_rows
+    closed=0 pnl=0`, and strict Telegram still `selected=0 sent=0 failed=0
+    enabled=False`.
+  - Operator decision: leave the screen running as a low-impact read-only
+    observer. Its job is to run only when load cools down and capture the same
+    cheap upper-NO shapes before they become `after_fact_market_moved`.
+    Do not enable live, risk, orders, or Telegram/live gates from this loop.
 
 For docs-only changes:
 
