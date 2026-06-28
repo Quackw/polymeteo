@@ -67,6 +67,10 @@ def test_raw_watch_closeout_scores_no_win(tmp_path: Path) -> None:
     assert payload["summary"]["wins"] == 1
     assert payload["summary"]["losses"] == 0
     assert payload["summary"]["paper_pnl_usd"] == 199.0
+    assert payload["summary"]["sample_stage"] == "collect_to_10"
+    assert payload["summary"]["rows_to_10"] == 9
+    assert payload["summary"]["rows_to_25"] == 24
+    assert payload["summary"]["rows_to_40"] == 39
     assert payload["rows"][0]["closeout_status"] == "raw_watch_win"
 
 

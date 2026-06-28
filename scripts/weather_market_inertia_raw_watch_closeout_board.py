@@ -34,6 +34,7 @@ OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.csv"
 
 STAKE_USD = 1.0
+SAMPLE_MILESTONES = (10, 25, 40)
 
 
 def now_utc() -> str:
@@ -206,6 +207,13 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     statuses = Counter(str(row.get("closeout_status")) for row in out_rows)
     closed = statuses["raw_watch_win"] + statuses["raw_watch_loss"]
     pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in out_rows), 4)
+    sample_stage = "collect_to_10"
+    if closed >= 40:
+        sample_stage = "review_40_closed"
+    elif closed >= 25:
+        sample_stage = "collect_to_40"
+    elif closed >= 10:
+        sample_stage = "collect_to_25"
     avg_entry = None
     if out_rows:
         prices = [safe_float(row.get("entry_no_price")) for row in out_rows]
@@ -219,6 +227,11 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "losses": statuses["raw_watch_loss"],
         "win_rate": round(statuses["raw_watch_win"] / closed, 4) if closed else None,
         "paper_pnl_usd": pnl,
+        "sample_stage": sample_stage,
+        "rows_to_10": max(10 - closed, 0),
+        "rows_to_25": max(25 - closed, 0),
+        "rows_to_40": max(40 - closed, 0),
+        "sample_milestones": list(SAMPLE_MILESTONES),
         "avg_entry_no_price": avg_entry,
         "by_closeout_status": dict(sorted(statuses.items())),
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
@@ -283,6 +296,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Wins / losses: **{s.get('wins')}/{s.get('losses')}**",
         f"- Win rate: **{s.get('win_rate')}**",
         f"- Paper PnL: **{s.get('paper_pnl_usd')}**",
+        f"- Sample stage: **{s.get('sample_stage')}**",
+        f"- Rows to 10/25/40: **{s.get('rows_to_10')}/{s.get('rows_to_25')}/{s.get('rows_to_40')}**",
         f"- Avg entry NO: **{s.get('avg_entry_no_price')}**",
         f"- By status: `{s.get('by_closeout_status')}`",
         "",
