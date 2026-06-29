@@ -6789,6 +6789,36 @@ bash scripts/money_weather_brain_smoke.sh
     bounded observer running for more fill-plausible rows. Only a later
     `proven_direction_and_fill` row should be treated as strong paper evidence;
     do not loosen gates or promote current rows.
+- Market-inertia daytime trigger truth-refresh work on 2026-06-29 made the
+  manual/server trigger refresh truth before rebuilding the daytime
+  market-inertia boards.
+  - Commit: `0c3a2864 Refresh truth before market inertia trigger`.
+  - `scripts/weather_market_inertia_daytime_trigger.sh` now runs
+    `weather_brain_truth_audit.py` under the same `flock` before
+    `weather_market_inertia_daytime_runner.py`. This keeps closeout/truth
+    fresher for rows like `ZGSZ` without changing live, Telegram, risk, or
+    order paths.
+  - Added `tests/test_weather_market_inertia_daytime_trigger.py` to verify the
+    truth-audit-before-runner sequence and that the trigger has no live/order
+    control actions.
+  - Local checks passed: `bash -n` clean; trigger/loop tests `5 passed`;
+    `runner_safety_smoke.sh` `40 passed`; `money_weather_brain_smoke.sh`
+    `247 passed`. VPS direct truth audit also ran safely:
+    `weather_brain_truth_audit current=47 scored=34551 quality=brain_truth_watch`,
+    with VPS health ok and strict Telegram still `enabled=False`.
+  - Server was updated narrowly by copying only
+    `weather_market_inertia_daytime_trigger.sh`. A manual trigger run completed
+    and rebuilt the boards. After the fresh run,
+    `weather_market_inertia_realistic_fill_board rows=14 proven=0
+    wait_truth=0 win_unproven=7`.
+  - Important interpretation: the earlier `ZGSZ 2026-06-29` fill-plausible row
+    did not become proof. The fresh snapshot now has no usable NO depth for
+    ZGSZ, so there is still no `proven_direction_and_fill` row. Keep observing;
+    do not promote or loosen gates.
+  - VPS final state after manual trigger: services and watched files ok,
+    artifact dependencies ok, strict Telegram `selected=0 sent=0 failed=0
+    enabled=False`. VPS health showed a temporary load warning from the active
+    runner cycle, not a gate/live/risk change.
 
 For docs-only changes:
 
