@@ -6751,6 +6751,44 @@ bash scripts/money_weather_brain_smoke.sh
     direction and realistic fill depth. Do not promote historical micro-price
     PnL, do not loosen gates, and do not strengthen YES while YES noise remains
     quarantined.
+- Market-inertia realistic-fill board work on 2026-06-29 added a direct
+  read-only answer to the next objective: direction proof plus realistic book
+  depth in the same row.
+  - Commit: `ae847ab2 Add market inertia realistic fill board`.
+  - Added `scripts/weather_market_inertia_realistic_fill_board.py`, joining
+    quote-capture rows and raw closeout rows. It classifies rows into:
+    `proven_direction_and_fill`, `fill_plausible_wait_truth`,
+    `direction_win_fill_unproven`, and rejected/waiting fill states. The board
+    is diagnostic-only: no live, no Telegram, no risk, no orders, and no
+    promotion permission.
+  - Local checks passed: focused realistic-fill/liquidity/quote/closeout tests
+    `12 passed`; `py_compile` clean; `git diff --check` clean;
+    `runner_safety_smoke.sh` `40 passed`; `money_weather_brain_smoke.sh`
+    `247 passed`; `script_catalog_inventory uncataloged=0
+    stale_direct_catalog_entries=0`; `docs_inventory governance_missing=[]`.
+  - Server was updated narrowly by copying only the new realistic-fill board.
+    Fresh VPS result:
+    `weather_market_inertia_realistic_fill_board rows=12 proven=0
+    wait_truth=1 win_unproven=7`.
+  - Current key row: `ZGSZ 2026-06-29`, strategy bucket `32`, entry NO
+    `0.004`, current/captured best NO ask `0.003`, NO depth `21382.62578`,
+    capture status `blocked_late_hold`, evidence status
+    `fill_plausible_wait_truth`. This is not a trade and not proof of PnL yet;
+    it is the first row where the book looks realistic and the system is now
+    waiting for truth/direction closeout.
+  - Current non-promotable groups: 7 historical direction wins still have
+    unproven fill because no book snapshot was captured; RJTT/RKPK are
+    rejected by current book (`best_no_ask` near `0.996`/`0.998` or missing
+    depth); WMKK/ZUCK still lack usable book proof.
+  - After refreshing `go_no_go`, final VPS health returned `status=ok`; strict
+    paper stayed `candidates=0`; go/no-go stayed
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`; strict Telegram stayed `selected=0 sent=0 failed=0
+    enabled=False`.
+  - Next safe objective: monitor `ZGSZ 2026-06-29` truth closeout and keep the
+    bounded observer running for more fill-plausible rows. Only a later
+    `proven_direction_and_fill` row should be treated as strong paper evidence;
+    do not loosen gates or promote current rows.
 
 For docs-only changes:
 
