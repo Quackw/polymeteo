@@ -8,6 +8,7 @@ ROOT_DIR="/opt/polymeteo_executor"
 LOG_DIR="${ROOT_DIR}/logs"
 LOCK_FILE="/tmp/weather_market_inertia_daytime_runner.lock"
 RUNNER="${ROOT_DIR}/scripts/weather_market_inertia_daytime_runner.py"
+TRUTH_AUDIT="${ROOT_DIR}/scripts/weather_brain_truth_audit.py"
 LOG_FILE="${LOG_DIR}/weather_market_inertia_daytime_runner.log"
 
 mkdir -p "${LOG_DIR}"
@@ -15,6 +16,6 @@ mkdir -p "${LOG_DIR}"
 {
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) weather_market_inertia_daytime_trigger start ==="
   cd "${ROOT_DIR}"
-  flock -n "${LOCK_FILE}" python3 "${RUNNER}"
+  flock -n "${LOCK_FILE}" bash -c "python3 '${TRUTH_AUDIT}' && python3 '${RUNNER}'"
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) weather_market_inertia_daytime_trigger done ==="
 } >> "${LOG_FILE}" 2>&1
