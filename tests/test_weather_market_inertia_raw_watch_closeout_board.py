@@ -23,6 +23,15 @@ def raw_watch(**overrides: object) -> dict:
         "weather_primary_bucket": 31,
         "bucket_gap_above_primary": 1,
         "entry_no_price": 0.005,
+        "liquidity_snapshot_status": "ok",
+        "liquidity_snapshot_at_utc": "2026-06-26T06:50:03+00:00",
+        "event_url": "https://polymarket.com/event/test",
+        "yes_token_id": "yes-1",
+        "no_token_id": "no-1",
+        "best_yes_ask": 0.982,
+        "best_no_ask": 0.004,
+        "yes_pool_size": 10.0,
+        "no_pool_size": 2.5,
         "paper_permission": "paper_blocked_after_fact_market_moved",
         "timing_label": "late_hold",
         "preflip_signal_status": "cancelled",
@@ -72,6 +81,9 @@ def test_raw_watch_closeout_scores_no_win(tmp_path: Path) -> None:
     assert payload["summary"]["rows_to_25"] == 24
     assert payload["summary"]["rows_to_40"] == 39
     assert payload["rows"][0]["closeout_status"] == "raw_watch_win"
+    assert payload["rows"][0]["no_token_id"] == "no-1"
+    assert payload["rows"][0]["best_no_ask"] == 0.004
+    assert payload["rows"][0]["no_pool_size"] == 2.5
 
 
 def test_raw_watch_closeout_scores_no_loss(tmp_path: Path) -> None:

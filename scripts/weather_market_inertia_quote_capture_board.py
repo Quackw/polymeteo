@@ -9,19 +9,22 @@ the paper simulator blocks them as after-fact/cancelled/late.
 from __future__ import annotations
 
 import csv
+import asyncio
 import json
 import math
 import sys
 from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Awaitable, Callable, Mapping, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.quant_intel.liquidity_market_quotes import fetch_live_market_quote  # noqa: E402
+from scripts.quant_intel.liquidity_universe import CITY_SLUGS  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -35,6 +38,8 @@ UPPER_NO_STRATEGIES = {"pre_peak_stall_upper_NO", "post_peak_upper_NO"}
 CHEAP_NO_MAX_PRICE = 0.02
 MAX_STALE_LOCAL_DATE_DAYS = 1
 MAX_FUTURE_LOCAL_DATE_DAYS = 1
+
+QuoteFetcher = Callable[..., Awaitable[Any]]
 
 
 def now_utc() -> str:
@@ -160,6 +165,16 @@ def quote_capture_row(row: Mapping[str, Any], generated_at_utc: str | None) -> d
         "entry_no_price": round(no_price, 6),
         "preflip_candidate_market_yes_price": safe_float(row.get("preflip_candidate_market_yes_price")),
         "preflip_candidate_market_no_price": safe_float(row.get("preflip_candidate_market_no_price")),
+        "liquidity_snapshot_status": "not_requested",
+        "liquidity_snapshot_error": None,
+        "liquidity_snapshot_at_utc": None,
+        "event_url": row.get("event_url") or row.get("polymarket_url"),
+        "yes_token_id": row.get("yes_token_id"),
+        "no_token_id": row.get("no_token_id"),
+        "best_yes_ask": safe_float(row.get("best_yes_ask")),
+        "best_no_ask": safe_float(row.get("best_no_ask")),
+        "yes_pool_size": safe_float(row.get("pool_size")),
+        "no_pool_size": safe_float(row.get("no_pool_size")),
         "paper_permission": row.get("paper_permission"),
         "paper_outcome": row.get("paper_outcome"),
         "paper_timing_label": row.get("paper_timing_label"),
@@ -174,8 +189,62 @@ def quote_capture_row(row: Mapping[str, Any], generated_at_utc: str | None) -> d
     }
 
 
-def build_rows(paper_payload: Mapping[str, Any], generated_at_utc: str | None) -> list[dict[str, Any]]:
+async def enrich_rows_with_liquidity(
+    out_rows: Sequence[Mapping[str, Any]],
+    *,
+    quote_fetcher: QuoteFetcher = fetch_live_market_quote,
+) -> list[dict[str, Any]]:
+    enriched: list[dict[str, Any]] = []
+    for row in out_rows:
+        item = dict(row)
+        icao = str(item.get("icao") or "").upper()
+        city_slug = CITY_SLUGS.get(icao)
+        if not city_slug:
+            item["liquidity_snapshot_status"] = "blocked_unknown_city_slug"
+            item["liquidity_snapshot_error"] = "unknown_city_slug"
+            enriched.append(item)
+            continue
+        try:
+            quote = await quote_fetcher(
+                icao=icao,
+                city_slug=city_slug,
+                target_local_date=item.get("local_date"),
+                target_strike=item.get("strategy_bucket"),
+                market_kind="tmax",
+            )
+        except Exception as exc:  # pragma: no cover - network guard.
+            item["liquidity_snapshot_status"] = "fetch_error"
+            item["liquidity_snapshot_error"] = f"{type(exc).__name__}: {exc}"
+            enriched.append(item)
+            continue
+        item.update(
+            {
+                "liquidity_snapshot_status": getattr(quote, "status", None) or "unavailable",
+                "liquidity_snapshot_error": getattr(quote, "error", None),
+                "liquidity_snapshot_at_utc": getattr(quote, "updated_at_utc", None),
+                "event_url": getattr(quote, "event_url", None) or item.get("event_url"),
+                "yes_token_id": getattr(quote, "yes_token_id", None),
+                "no_token_id": getattr(quote, "no_token_id", None),
+                "best_yes_ask": safe_float(getattr(quote, "best_yes_ask", None) or getattr(quote, "yes_price", None)),
+                "best_no_ask": safe_float(getattr(quote, "best_no_ask", None) or getattr(quote, "no_price", None)),
+                "yes_pool_size": safe_float(getattr(quote, "pool_size", None) or getattr(quote, "liquidity", None)),
+                "no_pool_size": safe_float(getattr(quote, "no_pool_size", None)),
+            }
+        )
+        enriched.append(item)
+    return enriched
+
+
+def build_rows(
+    paper_payload: Mapping[str, Any],
+    generated_at_utc: str | None,
+    *,
+    enrich_liquidity: bool = False,
+    quote_fetcher: QuoteFetcher = fetch_live_market_quote,
+) -> list[dict[str, Any]]:
     out = [capture for row in rows(paper_payload) if (capture := quote_capture_row(row, generated_at_utc))]
+    if enrich_liquidity and out:
+        out = asyncio.run(enrich_rows_with_liquidity(out, quote_fetcher=quote_fetcher))
     order = {"raw_quote_visible": 0, "blocked_signal_state": 1, "blocked_late_hold": 2, "blocked_after_fact": 3}
     out.sort(key=lambda row: (order.get(str(row.get("capture_status")), 9), str(row.get("icao")), str(row.get("local_date"))))
     return out
@@ -184,6 +253,8 @@ def build_rows(paper_payload: Mapping[str, Any], generated_at_utc: str | None) -
 def summarize(out_rows: Sequence[Mapping[str, Any]], paper_payload: Mapping[str, Any]) -> dict[str, Any]:
     statuses = Counter(str(row.get("capture_status")) for row in out_rows)
     reasons = Counter(str(row.get("capture_blocker_reason")) for row in out_rows)
+    liquidity_statuses = Counter(str(row.get("liquidity_snapshot_status")) for row in out_rows)
+    rows_with_no_depth = sum(1 for row in out_rows if safe_float(row.get("no_pool_size")) is not None)
     return {
         "rows": len(out_rows),
         "raw_quote_visible_rows": statuses["raw_quote_visible"],
@@ -192,9 +263,13 @@ def summarize(out_rows: Sequence[Mapping[str, Any]], paper_payload: Mapping[str,
         "blocked_signal_state_rows": statuses["blocked_signal_state"],
         "by_capture_status": dict(sorted(statuses.items())),
         "by_blocker_reason": dict(reasons.most_common(12)),
+        "by_liquidity_snapshot_status": dict(sorted(liquidity_statuses.items())),
+        "liquidity_snapshot_rows": sum(1 for row in out_rows if str(row.get("liquidity_snapshot_status")) != "not_requested"),
+        "rows_with_no_token": sum(1 for row in out_rows if row.get("no_token_id")),
+        "rows_with_no_depth": rows_with_no_depth,
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "paper_rows_seen": len(rows(paper_payload)),
-        "next_action": "use raw quote rows to repair capture timing; do not promote permissions from this board",
+        "next_action": "use raw quote rows and read-only liquidity snapshots to repair capture timing; do not promote permissions from this board",
     }
 
 
@@ -202,10 +277,17 @@ def build_payload(
     *,
     paper_json: Path = PAPER_JSON,
     generated_at_utc: str | None = None,
+    enrich_liquidity: bool = False,
+    quote_fetcher: QuoteFetcher = fetch_live_market_quote,
 ) -> dict[str, Any]:
     generated = generated_at_utc or now_utc()
     paper_payload = read_json(paper_json)
-    out_rows = build_rows(paper_payload, generated)
+    out_rows = build_rows(
+        paper_payload,
+        generated,
+        enrich_liquidity=enrich_liquidity,
+        quote_fetcher=quote_fetcher,
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -218,6 +300,7 @@ def build_payload(
         "thresholds": {
             "cheap_no_max_price": CHEAP_NO_MAX_PRICE,
             "freshness_window_days": {"max_stale": MAX_STALE_LOCAL_DATE_DAYS, "max_future": MAX_FUTURE_LOCAL_DATE_DAYS},
+            "liquidity_snapshot_enabled": enrich_liquidity,
         },
         "summary": summarize(out_rows, paper_payload),
         "rows": out_rows,
@@ -226,6 +309,8 @@ def build_payload(
             "promotion_allowed_by_this_board": False,
             "tg_eligible_by_this_board": False,
             "money_lane_counter_changed": False,
+            "orders_sent_by_liquidity_snapshot": 0,
+            "live_fetch_read_only": bool(enrich_liquidity),
         },
         "source_paths": {"paper_json": str(paper_json)},
     }
@@ -245,10 +330,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Blocked after-fact / late / signal: **{s.get('blocked_after_fact_rows')}/{s.get('blocked_late_hold_rows')}/{s.get('blocked_signal_state_rows')}**",
         f"- By status: `{s.get('by_capture_status')}`",
         f"- Top reasons: `{s.get('by_blocker_reason')}`",
+        f"- Liquidity snapshots / rows with NO depth: **{s.get('liquidity_snapshot_rows')}/{s.get('rows_with_no_depth')}**",
         f"- Next action: **{s.get('next_action')}**",
         "",
-        "| Status | Reason | ICAO | Date | Bucket | Primary | NO | Timing | Signal | Permission |",
-        "|---|---|---:|---:|---:|---:|---:|---|---|---|",
+        "| Status | Reason | ICAO | Date | Bucket | Primary | NO | Best NO | NO depth | Timing | Signal | Permission |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
@@ -256,7 +342,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         lines.append(
             f"| {row.get('capture_status')} | {row.get('capture_blocker_reason')} | `{row.get('icao')}` | "
             f"{row.get('local_date')} | {row.get('strategy_bucket')} | {row.get('weather_primary_bucket')} | "
-            f"{row.get('entry_no_price')} | {row.get('paper_timing_label')} | {row.get('preflip_signal_status')} | {row.get('paper_permission')} |"
+            f"{row.get('entry_no_price')} | {row.get('best_no_ask')} | {row.get('no_pool_size')} | "
+            f"{row.get('paper_timing_label')} | {row.get('preflip_signal_status')} | {row.get('paper_permission')} |"
         )
     return "\n".join(lines).rstrip() + "\n"
 
@@ -276,6 +363,16 @@ CSV_FIELDS = [
     "entry_no_price",
     "preflip_candidate_market_yes_price",
     "preflip_candidate_market_no_price",
+    "liquidity_snapshot_status",
+    "liquidity_snapshot_error",
+    "liquidity_snapshot_at_utc",
+    "event_url",
+    "yes_token_id",
+    "no_token_id",
+    "best_yes_ask",
+    "best_no_ask",
+    "yes_pool_size",
+    "no_pool_size",
     "paper_permission",
     "paper_outcome",
     "paper_timing_label",
@@ -309,8 +406,9 @@ def run_weather_market_inertia_quote_capture_board(
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
+    enrich_liquidity: bool = False,
 ) -> dict[str, Any]:
-    payload = build_payload(paper_json=paper_json)
+    payload = build_payload(paper_json=paper_json, enrich_liquidity=enrich_liquidity)
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")

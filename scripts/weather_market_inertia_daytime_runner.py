@@ -80,11 +80,15 @@ def run_weather_brain_pre_flip_alert_board() -> dict[str, Any]:
     return payload
 
 
+def run_weather_market_inertia_quote_capture_with_liquidity() -> dict[str, Any]:
+    return run_weather_market_inertia_quote_capture_board(enrich_liquidity=True)
+
+
 def default_board_runners() -> list[tuple[str, BoardRunner]]:
     return [
         ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
         ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
-        ("quote_capture", run_weather_market_inertia_quote_capture_board),
+        ("quote_capture", run_weather_market_inertia_quote_capture_with_liquidity),
         ("candidate", run_weather_market_inertia_candidate_board),
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
         ("early_watch", run_weather_market_inertia_early_watch_board),
@@ -164,6 +168,8 @@ def build_payload(
             "quote_capture_rows": quote_capture.get("rows", 0),
             "quote_capture_raw_rows": quote_capture.get("raw_quote_visible_rows", 0),
             "quote_capture_after_fact_rows": quote_capture.get("blocked_after_fact_rows", 0),
+            "quote_capture_liquidity_snapshot_rows": quote_capture.get("liquidity_snapshot_rows", 0),
+            "quote_capture_rows_with_no_depth": quote_capture.get("rows_with_no_depth", 0),
             "blocked_would_win_rows": candidate.get("blocked_would_win_rows", 0),
             "pending_truth_rows": candidate.get("pending_truth_rows", 0),
             "early_watch_rows": early_watch_rows,
@@ -222,6 +228,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Next action: **{s.get('next_action')}**",
             f"- Candidate rows: **{s.get('candidate_rows')}**",
             f"- Quote capture rows: **{s.get('quote_capture_rows')}**",
+            f"- Quote liquidity snapshots / rows with NO depth: **{s.get('quote_capture_liquidity_snapshot_rows')}/{s.get('quote_capture_rows_with_no_depth')}**",
             f"- Blocked would-win rows: **{s.get('blocked_would_win_rows')}**",
             f"- Pending truth rows: **{s.get('pending_truth_rows')}**",
             f"- Early watch rows: **{s.get('early_watch_rows')}**",
