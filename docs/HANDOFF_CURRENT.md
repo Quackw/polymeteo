@@ -6704,6 +6704,53 @@ bash scripts/money_weather_brain_smoke.sh
     before/during future raw NO observations, so future paper PnL has
     liquidity proof. Do not loosen filters, live gates, risk, or Telegram based
     on the current unverified micro-price PnL.
+- Raw NO liquidity snapshot capture work on 2026-06-29 wired read-only
+  order-book proof into the market-inertia raw NO chain.
+  - Commit: `93192586 Capture raw NO liquidity snapshots`.
+  - `weather_market_inertia_quote_capture_board.py` can now optionally enrich
+    raw NO rows with `event_url`, side token ids, best YES/NO ask, and YES/NO
+    depth. The enrichment is read-only and defaults off for direct fast board
+    runs; `weather_market_inertia_daytime_runner.py` enables it for the
+    bounded daytime observer.
+  - `weather_market_inertia_early_watch_board.py` and
+    `weather_market_inertia_raw_watch_closeout_board.py` now preserve those
+    liquidity fields so `weather_market_inertia_micro_price_liquidity_board.py`
+    can distinguish real paper evidence from unverified micro-price PnL.
+  - Local checks before server sync: focused market-inertia chain tests
+    `20 passed`; changed scripts `py_compile` clean; `git diff --check` clean;
+    `script_catalog_inventory uncataloged=0 stale_direct_catalog_entries=0`;
+    `docs_inventory governance_missing=[]`; `runner_safety_smoke.sh`
+    `40 passed`; `money_weather_brain_smoke.sh` `247 passed`.
+  - Server was updated narrowly with the four changed market-inertia scripts
+    plus missing read-only `scripts/quant_intel/liquidity_*` helper files
+    needed for CLOB/Gamma quote reads.
+  - Fresh VPS run after sync:
+    `weather_market_inertia_daytime_runner verdict=raw_after_fact_watch_visible
+    candidates=60 early_watch=0 priority_fix=capture_quotes_before_after_fact_move`;
+    quote capture produced `rows=1`, `liquidity_snapshot_rows=1`,
+    `rows_with_no_depth=1`, top row `RJTT 2026-06-29 bucket=27`.
+    The row had paper `entry_no_price=0.0115`, but current CLOB best NO ask
+    was `0.999` with NO depth `59.78016`, proving the market had already
+    moved and the after-fact paper entry is not a realistic fill.
+  - Raw closeout is now `rows=8`, `closed=7`, `pending_truth=1`, `wins=7`,
+    `losses=0`, paper PnL still `3369.2963`; micro-liquidity remains
+    `verified_pnl=0.0`, `unverified_pnl=3369.2963` because historical
+    micro-price rows still lack past book snapshots.
+  - Started bounded read-only screen
+    `market_inertia_early_capture_20260629` with `interval=600`,
+    `max_runs=36`, and `max_load_1m=2.00`. First cycle skipped safely because
+    load was `2.08 > 2.00`; this is expected and does not change live/risk/TG.
+  - Refreshed `go_no_go` and read-only `polymeteo_2_0_tooling_readiness.py`;
+    final VPS health returned `status=ok` with watched files and artifact
+    dependencies ok. Strict paper stayed `candidates=0`, go/no-go stayed
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`, and strict Telegram stayed `selected=0 sent=0 failed=0
+    enabled=False`.
+  - Next safe objective: let the bounded observer collect earlier rows with
+    book proof, then review whether any future raw NO row has both correct
+    direction and realistic fill depth. Do not promote historical micro-price
+    PnL, do not loosen gates, and do not strengthen YES while YES noise remains
+    quarantined.
 
 For docs-only changes:
 
