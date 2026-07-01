@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from scripts.weather_market_inertia_fast_quote_radar import build_payload, run_weather_market_inertia_fast_quote_radar
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def paper_row(**overrides: object) -> dict:
+    row = {
+        "icao": "HKO",
+        "city": "Hong Kong",
+        "local_date": "2026-06-29",
+        "strategy": "pre_peak_stall_upper_NO",
+        "side": "NO",
+        "strategy_bucket": 32,
+        "brain_primary_bucket": 31,
+        "preflip_candidate_market_no_price": 0.018,
+        "paper_permission": "paper_blocked_after_fact_market_moved",
+        "paper_timing_label": "late_hold",
+        "preflip_signal_status": "cancelled",
+    }
+    row.update(overrides)
+    return row
+
+
+def test_fast_quote_radar_records_cheap_no_snapshot(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(paper, {"rows": [paper_row()]})
+
+    async def fake_quote_fetcher(**_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            yes_token_id="yes-1",
+            no_token_id="no-1",
+            yes_price=0.982,
+            no_price=0.018,
+            best_yes_ask=0.983,
+            best_no_ask=0.0185,
+            pool_size=11.0,
+            no_pool_size=4.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        generated_at_utc="2026-06-29T06:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+    )
+
+    assert payload["summary"]["rows"] == 1
+    assert payload["summary"]["cheap_no_visible_rows"] == 1
+    assert payload["summary"]["rows_with_no_token"] == 1
+    assert payload["summary"]["rows_with_no_depth"] == 1
+    assert payload["rows"][0]["radar_status"] == "cheap_no_visible"
+    assert payload["rows"][0]["entry_no_price"] == 0.0185
+
+
+def test_fast_quote_radar_filters_unknown_city_and_expensive_seed(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                paper_row(icao="XXXX"),
+                paper_row(preflip_candidate_market_no_price=0.2),
+                paper_row(strategy_bucket=31),
+            ]
+        },
+    )
+
+    payload = build_payload(paper_json=paper, generated_at_utc="2026-06-29T06:00:00+00:00")
+
+    assert payload["summary"]["targets"] == 0
+    assert payload["summary"]["rows"] == 0
+
+
+def test_fast_quote_radar_rolls_stale_seed_to_current_run_date(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(paper, {"rows": [paper_row(local_date="2026-06-29")]})
+    calls: list[dict[str, object]] = []
+
+    async def fake_quote_fetcher(**kwargs: object) -> SimpleNamespace:
+        calls.append(dict(kwargs))
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            no_token_id="no-1",
+            no_price=0.018,
+            best_no_ask=0.018,
+            no_pool_size=4.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        generated_at_utc="2026-06-30T07:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+    )
+
+    assert calls[0]["target_local_date"] == "2026-06-30"
+    assert payload["rows"][0]["seed_local_date"] == "2026-06-29"
+    assert payload["rows"][0]["local_date"] == "2026-06-30"
+    assert payload["rows"][0]["radar_date_adjustment"] == "rolled_forward_from_stale_seed"
+
+
+def test_fast_quote_radar_appends_jsonl(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    out_json = tmp_path / "radar.json"
+    out_md = tmp_path / "radar.md"
+    out_csv = tmp_path / "radar.csv"
+    out_jsonl = tmp_path / "radar.jsonl"
+    write_json(paper, {"rows": [paper_row()]})
+
+    async def fake_quote_fetcher(**_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            yes_token_id="yes-1",
+            no_token_id="no-1",
+            no_price=0.018,
+            best_no_ask=0.018,
+            no_pool_size=4.0,
+        )
+
+    payload = run_weather_market_inertia_fast_quote_radar(
+        paper_json=paper,
+        output_json=out_json,
+        output_md=out_md,
+        output_csv=out_csv,
+        output_jsonl=out_jsonl,
+        max_targets=1,
+        generated_at_utc="2026-06-29T06:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+    )
+
+    assert out_json.exists()
+    assert out_md.exists()
+    assert out_csv.exists()
+    assert payload["summary"]["rows"] == 1
+    assert out_jsonl.exists()
+    assert len(out_jsonl.read_text(encoding="utf-8").splitlines()) == 1

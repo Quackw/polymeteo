@@ -6819,6 +6819,63 @@ bash scripts/money_weather_brain_smoke.sh
     artifact dependencies ok, strict Telegram `selected=0 sent=0 failed=0
     enabled=False`. VPS health showed a temporary load warning from the active
     runner cycle, not a gate/live/risk change.
+- Market-inertia fast quote radar and execution-readiness work on 2026-07-01
+  added the next safe proof layer for the "direction exists but no book proof"
+  gap.
+  - Added `scripts/weather_market_inertia_fast_quote_radar.py`, a read-only
+    sensor that targets fresh upper-NO rows from the paper simulator and
+    captures current NO ask, token, and depth. It does not promote rows, send
+    Telegram, change live flags, change risk, or place orders.
+  - Added `scripts/weather_market_inertia_execution_readiness_board.py`, a
+    read-only audit that checks raw-watch rows for minimum execution proof:
+    NO token, live best NO ask, order-book depth, price drift, timing, and
+    cancelled-signal blockers.
+  - Wired both boards into `weather_market_inertia_daytime_runner.py`; fast
+    radar snapshots can feed `weather_market_inertia_early_watch_board.py`,
+    and `weather_market_inertia_raw_watch_closeout_board.py` now reports
+    closeout by watch lane. Added missing liquidity slugs for `RPLL`, `OPKC`,
+    `WMKK`, and `ZUCK`.
+  - Local checks passed before server sync: focused market-inertia tests
+    `23 passed`; `py_compile` clean; `git diff --check` clean;
+    `script_catalog_inventory uncataloged=0 stale_direct_catalog_entries=0`;
+    `docs_inventory governance_missing=[]`; `runner_safety_smoke.sh`
+    `40 passed`; `money_weather_brain_smoke.sh` `247 passed`.
+  - The VPS was updated narrowly with the changed market-inertia scripts and
+    the liquidity universe. A mistaken temporary copy of
+    `scripts/liquidity_universe.py` was immediately removed; the correct file
+    is `scripts/quant_intel/liquidity_universe.py`.
+  - The bounded read-only early capture screen
+    `market_inertia_early_capture_20260701` was restarted with `interval=600`,
+    `max_runs=36`, `max_load_1m=1.75`. First cycle skipped safely because
+    load was `2.24 > 1.75`.
+  - The stale `tooling_readiness` report was refreshed read-only. Watched files
+    are now ok.
+  - Fresh VPS result after sync:
+    `weather_market_inertia_fast_quote_radar rows=1 cheap=0 token=1 depth=1`;
+    the only radar row was `OPKC 2026-07-01 bucket=36` with best NO ask
+    `0.997`, so it is not a cheap entry.
+  - Execution readiness result:
+    `weather_market_inertia_execution_readiness_board rows=17 ready=0
+    not_ready=17`. Top blockers are after-fact timing and cancelled signal
+    on all 17 rows, plus missing NO token on 13, missing live best NO ask on
+    13, missing order-book depth on 15, live NO ask worse than paper entry on
+    4, and thin NO depth on 1.
+  - Daytime runner now reports the proof gap directly:
+    `candidates=66`, `raw_watch_wins=17`, `raw_watch_losses=0`,
+    `raw_watch_pnl_usd=5167.8259`, but `execution_ready_rows=0` and
+    `proven_direction_and_fill=0`.
+  - Safety state after sync: strict paper still `candidates=0`, go/no-go still
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`, and strict Telegram still `selected=0 sent=0 failed=0
+    enabled=False`.
+  - VPS health after the active run was `warning` on load and one journal
+    warning, with disks, memory, swap, services, watched files, artifact
+    dependencies, and Herbie shadow runtime ok. This does not indicate a
+    live/risk/TG change.
+  - Next safe objective: let the bounded observer run when load cools down and
+    look for a fast-radar row where cheap NO is visible before the move with
+    token and depth. Do not use historical raw PnL for promotion until
+    `execution_ready_rows > 0` and later closeout confirms direction.
 
 For docs-only changes:
 

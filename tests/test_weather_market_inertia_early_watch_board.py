@@ -169,3 +169,49 @@ def test_early_watch_filters_stale_raw_after_fact_quote_capture(tmp_path: Path) 
 
     assert payload["summary"]["raw_after_fact_watch_rows"] == 0
     assert payload["summary"]["total_watch_rows"] == 0
+
+
+def test_early_watch_adds_fast_quote_radar_watch(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.json"
+    quote_capture = tmp_path / "quote_capture.json"
+    radar = tmp_path / "radar.json"
+    write_json(candidate, {"rows": []})
+    write_json(quote_capture, {"rows": []})
+    write_json(
+        radar,
+        {
+            "rows": [
+                {
+                    "radar_status": "cheap_no_visible",
+                    "radar_reason": "fresh cheap NO ask visible before closeout scoring",
+                    "radar_target_key": "HKO|2026-06-26|pre_peak_stall_upper_NO|NO|32",
+                    "snapshot_at_utc": "2026-06-26T06:30:00+00:00",
+                    "icao": "HKO",
+                    "city": "Hong Kong",
+                    "local_date": "2026-06-26",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "strategy_bucket": 32,
+                    "weather_primary_bucket": 31,
+                    "bucket_gap_above_primary": 1,
+                    "entry_no_price": 0.018,
+                    "best_no_ask": 0.018,
+                    "no_pool_size": 5.0,
+                    "no_token_id": "no-1",
+                    "quote_status": "ok",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        candidate_json=candidate,
+        quote_capture_json=quote_capture,
+        fast_quote_radar_json=radar,
+        generated_at_utc="2026-06-26T06:57:54+00:00",
+    )
+
+    assert payload["summary"]["fast_quote_radar_watch_rows"] == 1
+    assert payload["summary"]["total_watch_rows"] == 1
+    assert payload["rows"][0]["watch_status"] == "fast_quote_radar_watch"
+    assert payload["rows"][0]["lane"] == "fast_quote_radar"
+    assert payload["rows"][0]["no_token_id"] == "no-1"

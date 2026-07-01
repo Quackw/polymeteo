@@ -1,0 +1,453 @@
+#!/usr/bin/env python3
+"""Fast read-only quote radar for weather market-inertia upper-NO targets.
+
+The radar is a small sensor in front of the heavier paper simulator boards. It
+polls only known upper-NO targets, records live NO ask/token/depth snapshots,
+and never promotes rows, sends alerts, changes live flags, or places orders.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import csv
+import json
+import math
+import sys
+from collections import Counter
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+from scripts.quant_intel.liquidity_market_quotes import fetch_live_market_quote  # noqa: E402
+from scripts.quant_intel.liquidity_universe import CITY_SLUGS  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+PAPER_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.json"
+OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.md"
+OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.csv"
+OUTPUT_JSONL = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.jsonl"
+
+UPPER_NO_STRATEGIES = {"pre_peak_stall_upper_NO", "post_peak_upper_NO"}
+DEFAULT_MAX_TARGETS = 16
+CHEAP_NO_MAX_PRICE = 0.02
+SEED_NO_MAX_PRICE = 0.08
+MAX_STALE_LOCAL_DATE_DAYS = 1
+MAX_FUTURE_LOCAL_DATE_DAYS = 1
+
+QuoteFetcher = Callable[..., Awaitable[Any]]
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    value = payload.get("rows")
+    return [row for row in value if isinstance(row, Mapping)] if isinstance(value, list) else []
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def bucket_int(value: Any) -> int | None:
+    parsed = safe_float(value)
+    return int(round(parsed)) if parsed is not None else None
+
+
+def parse_date(value: Any) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def generated_date(generated_at_utc: str | None) -> date:
+    value = generated_at_utc or now_utc()
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+    except ValueError:
+        return datetime.now(timezone.utc).date()
+
+
+def local_date_fresh(row: Mapping[str, Any], generated_at_utc: str | None) -> bool:
+    row_date = parse_date(row.get("local_date"))
+    if row_date is None:
+        return False
+    delta = (row_date - generated_date(generated_at_utc)).days
+    return -MAX_STALE_LOCAL_DATE_DAYS <= delta <= MAX_FUTURE_LOCAL_DATE_DAYS
+
+
+def entry_no_price(row: Mapping[str, Any]) -> float | None:
+    for field in ("preflip_candidate_market_no_price", "entry_no_price", "entry_price_raw", "entry_price"):
+        price = safe_float(row.get(field))
+        if price is not None:
+            return price
+    yes_price = safe_float(row.get("preflip_candidate_market_yes_price"))
+    if yes_price is not None:
+        return round(max(0.0, 1.0 - yes_price), 6)
+    return None
+
+
+def primary_bucket(row: Mapping[str, Any]) -> int | None:
+    return bucket_int(row.get("brain_primary_bucket") or row.get("weather_primary_bucket") or row.get("primary_bucket"))
+
+
+def target_key(row: Mapping[str, Any]) -> str:
+    return "|".join(
+        [
+            str(row.get("icao") or "").strip().upper(),
+            str(row.get("local_date") or "").strip(),
+            str(row.get("strategy") or "").strip(),
+            "NO",
+            str(bucket_int(row.get("strategy_bucket")) or ""),
+        ]
+    )
+
+
+def seed_target(row: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any] | None:
+    icao = str(row.get("icao") or "").strip().upper()
+    strategy = str(row.get("strategy") or "")
+    side = str(row.get("side") or "").upper()
+    strategy_bucket = bucket_int(row.get("strategy_bucket"))
+    primary = primary_bucket(row)
+    no_price = entry_no_price(row)
+    row_date = parse_date(row.get("local_date"))
+    run_date = generated_date(generated_at_utc)
+    if strategy not in UPPER_NO_STRATEGIES or side != "NO":
+        return None
+    if not icao or icao not in CITY_SLUGS:
+        return None
+    if not local_date_fresh(row, generated_at_utc):
+        return None
+    if strategy_bucket is None or primary is None or strategy_bucket <= primary:
+        return None
+    if no_price is not None and no_price > SEED_NO_MAX_PRICE:
+        return None
+    target_local_date = str(row.get("local_date") or "")
+    date_adjustment = "seed_date"
+    if row_date is not None and row_date < run_date:
+        target_local_date = run_date.isoformat()
+        date_adjustment = "rolled_forward_from_stale_seed"
+    return {
+        "radar_target_key": "|".join([icao, target_local_date, strategy, "NO", str(strategy_bucket)]),
+        "icao": icao,
+        "city": row.get("city"),
+        "city_slug": CITY_SLUGS[icao],
+        "local_date": target_local_date,
+        "seed_local_date": row.get("local_date"),
+        "radar_date_adjustment": date_adjustment,
+        "strategy": strategy,
+        "side": "NO",
+        "strategy_bucket": strategy_bucket,
+        "weather_primary_bucket": primary,
+        "bucket_gap_above_primary": strategy_bucket - primary,
+        "seed_no_price": None if no_price is None else round(no_price, 6),
+        "seed_paper_permission": row.get("paper_permission"),
+        "seed_timing_label": row.get("paper_timing_label") or row.get("timing_label"),
+        "seed_signal_status": row.get("preflip_signal_status"),
+        "seed_source": "weather_brain_paper_trade_simulator",
+    }
+
+
+def build_targets(
+    paper_payload: Mapping[str, Any],
+    generated_at_utc: str | None,
+    *,
+    max_targets: int = DEFAULT_MAX_TARGETS,
+) -> list[dict[str, Any]]:
+    targets: dict[str, dict[str, Any]] = {}
+    for row in rows(paper_payload):
+        target = seed_target(row, generated_at_utc)
+        if target is None:
+            continue
+        targets.setdefault(str(target["radar_target_key"]), target)
+    ordered = sorted(
+        targets.values(),
+        key=lambda item: (
+            safe_float(item.get("seed_no_price"), 999.0) or 999.0,
+            -int(item.get("bucket_gap_above_primary") or 0),
+            str(item.get("icao")),
+        ),
+    )
+    return ordered[:max_targets]
+
+
+def quote_field(quote: Any, name: str) -> Any:
+    return quote.get(name) if isinstance(quote, Mapping) else getattr(quote, name, None)
+
+
+def quote_no_price(quote: Any) -> float | None:
+    for field in ("best_no_ask", "no_price"):
+        parsed = safe_float(quote_field(quote, field))
+        if parsed is not None and 0.0 < parsed < 1.0:
+            return parsed
+    return None
+
+
+def radar_status(no_price: float | None, quote_status: Any, quote_error: Any) -> tuple[str, str]:
+    if no_price is None:
+        return "quote_missing", str(quote_error or quote_status or "no_price_unavailable")
+    if no_price <= CHEAP_NO_MAX_PRICE:
+        return "cheap_no_visible", "fresh cheap NO ask visible before closeout scoring"
+    return "no_not_cheap_now", f"NO ask {no_price:.4f} above radar cheap threshold {CHEAP_NO_MAX_PRICE:.4f}"
+
+
+async def snapshot_target(target: Mapping[str, Any], *, quote_fetcher: QuoteFetcher) -> dict[str, Any]:
+    quote = None
+    quote_error = None
+    try:
+        quote = await quote_fetcher(
+            icao=target.get("icao"),
+            city_slug=target.get("city_slug"),
+            target_local_date=target.get("local_date"),
+            target_strike=target.get("strategy_bucket"),
+            market_kind="tmax",
+        )
+    except Exception as exc:  # pragma: no cover - network guard.
+        quote_error = f"{type(exc).__name__}: {exc}"
+    no_price = quote_no_price(quote) if quote is not None else None
+    status, reason = radar_status(no_price, quote_field(quote, "status") if quote is not None else None, quote_error or (quote_field(quote, "error") if quote is not None else None))
+    return {
+        **dict(target),
+        "snapshot_at_utc": now_utc(),
+        "radar_status": status,
+        "radar_reason": reason,
+        "entry_no_price": None if no_price is None else round(no_price, 6),
+        "best_no_ask": safe_float(quote_field(quote, "best_no_ask")) if quote is not None else None,
+        "no_price": safe_float(quote_field(quote, "no_price")) if quote is not None else None,
+        "no_pool_size": safe_float(quote_field(quote, "no_pool_size")) if quote is not None else None,
+        "no_token_id": quote_field(quote, "no_token_id") if quote is not None else None,
+        "best_yes_ask": safe_float(quote_field(quote, "best_yes_ask")) if quote is not None else None,
+        "yes_price": safe_float(quote_field(quote, "yes_price")) if quote is not None else None,
+        "yes_pool_size": safe_float(quote_field(quote, "pool_size")) if quote is not None else None,
+        "yes_token_id": quote_field(quote, "yes_token_id") if quote is not None else None,
+        "event_url": quote_field(quote, "event_url") if quote is not None else None,
+        "quote_status": quote_field(quote, "status") if quote is not None else None,
+        "quote_error": quote_error or (quote_field(quote, "error") if quote is not None else None),
+        "read_only": True,
+    }
+
+
+async def build_snapshots(
+    targets: Sequence[Mapping[str, Any]],
+    *,
+    quote_fetcher: QuoteFetcher = fetch_live_market_quote,
+) -> list[dict[str, Any]]:
+    return [await snapshot_target(target, quote_fetcher=quote_fetcher) for target in targets]
+
+
+def summarize(snapshots: Sequence[Mapping[str, Any]], targets: Sequence[Mapping[str, Any]], paper_payload: Mapping[str, Any]) -> dict[str, Any]:
+    statuses = Counter(str(row.get("radar_status")) for row in snapshots)
+    return {
+        "targets": len(targets),
+        "rows": len(snapshots),
+        "cheap_no_visible_rows": statuses["cheap_no_visible"],
+        "quote_missing_rows": statuses["quote_missing"],
+        "no_not_cheap_now_rows": statuses["no_not_cheap_now"],
+        "rows_with_no_token": sum(1 for row in snapshots if row.get("no_token_id")),
+        "rows_with_no_depth": sum(1 for row in snapshots if safe_float(row.get("no_pool_size")) is not None),
+        "by_radar_status": dict(sorted(statuses.items())),
+        "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in snapshots).most_common(10)],
+        "paper_rows_seen": len(rows(paper_payload)),
+        "next_action": "feed cheap radar snapshots into raw-watch closeout; keep read-only and separate from live",
+    }
+
+
+def build_payload(
+    *,
+    paper_json: Path = PAPER_JSON,
+    generated_at_utc: str | None = None,
+    max_targets: int = DEFAULT_MAX_TARGETS,
+    quote_fetcher: QuoteFetcher = fetch_live_market_quote,
+) -> dict[str, Any]:
+    generated = generated_at_utc or now_utc()
+    paper_payload = read_json(paper_json)
+    targets = build_targets(paper_payload, generated, max_targets=max_targets)
+    snapshots = asyncio.run(build_snapshots(targets, quote_fetcher=quote_fetcher)) if targets else []
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated,
+        "mode": "weather_market_inertia_fast_quote_radar",
+        "read_only": True,
+        "paper_only": True,
+        "orders_sent": 0,
+        "live_flags_changed": False,
+        "risk_limits_changed": False,
+        "thresholds": {
+            "cheap_no_max_price": CHEAP_NO_MAX_PRICE,
+            "seed_no_max_price": SEED_NO_MAX_PRICE,
+            "max_targets": max_targets,
+            "freshness_window_days": {"max_stale": MAX_STALE_LOCAL_DATE_DAYS, "max_future": MAX_FUTURE_LOCAL_DATE_DAYS},
+        },
+        "summary": summarize(snapshots, targets, paper_payload),
+        "rows": snapshots,
+        "policy": {
+            "diagnostic_only": True,
+            "promotion_allowed_by_this_radar": False,
+            "tg_eligible_by_this_radar": False,
+            "money_lane_counter_changed": False,
+            "orders_sent_by_quote_fetch": 0,
+            "live_fetch_read_only": True,
+        },
+        "source_paths": {"paper_json": str(paper_json)},
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    s = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Weather Market Inertia Fast Quote Radar",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only fast quote sensor**. No live flags, no TG, no risk changes, no orders.",
+        "",
+        f"- Targets / rows: **{s.get('targets')}/{s.get('rows')}**",
+        f"- Cheap NO visible: **{s.get('cheap_no_visible_rows')}**",
+        f"- Rows with NO token / depth: **{s.get('rows_with_no_token')}/{s.get('rows_with_no_depth')}**",
+        f"- By status: `{s.get('by_radar_status')}`",
+        "",
+        "| Status | ICAO | Date | Bucket | Primary | Seed NO | Live NO | NO depth | Token |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        token = "yes" if row.get("no_token_id") else ""
+        lines.append(
+            f"| {row.get('radar_status')} | `{row.get('icao')}` | {row.get('local_date')} | "
+            f"{row.get('strategy_bucket')} | {row.get('weather_primary_bucket')} | {row.get('seed_no_price')} | "
+            f"{row.get('entry_no_price')} | {row.get('no_pool_size')} | {token} |"
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+CSV_FIELDS = [
+    "radar_target_key",
+    "snapshot_at_utc",
+    "radar_status",
+    "radar_reason",
+    "icao",
+    "city",
+    "city_slug",
+    "local_date",
+    "seed_local_date",
+    "radar_date_adjustment",
+    "strategy",
+    "side",
+    "strategy_bucket",
+    "weather_primary_bucket",
+    "bucket_gap_above_primary",
+    "seed_no_price",
+    "entry_no_price",
+    "best_no_ask",
+    "no_price",
+    "no_pool_size",
+    "no_token_id",
+    "best_yes_ask",
+    "yes_price",
+    "yes_pool_size",
+    "yes_token_id",
+    "event_url",
+    "quote_status",
+    "quote_error",
+    "seed_paper_permission",
+    "seed_timing_label",
+    "seed_signal_status",
+]
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_csv(path: Path, out_rows: Sequence[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in out_rows:
+            writer.writerow(dict(row))
+
+
+def append_jsonl(path: Path, out_rows: Sequence[Mapping[str, Any]]) -> None:
+    if not out_rows:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in out_rows:
+            handle.write(json.dumps(dict(row), ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def run_weather_market_inertia_fast_quote_radar(
+    *,
+    paper_json: Path = PAPER_JSON,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+    output_jsonl: Path = OUTPUT_JSONL,
+    max_targets: int = DEFAULT_MAX_TARGETS,
+    generated_at_utc: str | None = None,
+    quote_fetcher: QuoteFetcher = fetch_live_market_quote,
+) -> dict[str, Any]:
+    payload = build_payload(
+        paper_json=paper_json,
+        generated_at_utc=generated_at_utc,
+        max_targets=max_targets,
+        quote_fetcher=quote_fetcher,
+    )
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    out_rows = [row for row in payload.get("rows") or [] if isinstance(row, Mapping)]
+    write_csv(output_csv, out_rows)
+    append_jsonl(output_jsonl, out_rows)
+    return payload
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run read-only market-inertia fast quote radar.")
+    parser.add_argument("--max-targets", type=int, default=DEFAULT_MAX_TARGETS)
+    args = parser.parse_args()
+    payload = run_weather_market_inertia_fast_quote_radar(max_targets=max(args.max_targets, 1))
+    s = payload.get("summary") or {}
+    print(
+        "weather_market_inertia_fast_quote_radar "
+        f"rows={s.get('rows')} cheap={s.get('cheap_no_visible_rows')} "
+        f"token={s.get('rows_with_no_token')} depth={s.get('rows_with_no_depth')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

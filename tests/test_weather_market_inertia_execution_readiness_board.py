@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from scripts.weather_market_inertia_execution_readiness_board import build_payload
+
+
+def write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def raw_row(**overrides: object) -> dict:
+    row = {
+        "raw_watch_case_key": "HKO|2026-06-28|pre_peak_stall_upper_NO|NO|32",
+        "closeout_status": "raw_watch_win",
+        "icao": "HKO",
+        "local_date": "2026-06-28",
+        "strategy": "pre_peak_stall_upper_NO",
+        "side": "NO",
+        "strategy_bucket": 32,
+        "truth_bucket": 30,
+        "entry_no_price": 0.0135,
+        "best_no_ask": 0.014,
+        "no_pool_size": 5.0,
+        "no_token_id": "no-1",
+        "liquidity_snapshot_status": "ok",
+        "liquidity_snapshot_at_utc": "2026-06-28T05:20:13+00:00",
+        "paper_permission": "paper_watch_only_review",
+        "timing_label": "entry_window",
+        "preflip_signal_status": "watch",
+        "paper_pnl_usd": 73.0741,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_execution_readiness_marks_full_liquidity_proof_ready(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    write_json(raw, {"rows": [raw_row()]})
+
+    payload = build_payload(raw_closeout_json=raw, generated_at_utc="2026-06-29T00:00:00+00:00")
+
+    assert payload["summary"]["execution_evidence_present_rows"] == 1
+    assert payload["summary"]["not_execution_ready_rows"] == 0
+    assert payload["rows"][0]["execution_blockers"] == []
+
+
+def test_execution_readiness_blocks_paper_only_after_fact_rows(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    write_json(
+        raw,
+        {
+            "rows": [
+                raw_row(
+                    no_token_id=None,
+                    best_no_ask=None,
+                    no_pool_size=None,
+                    paper_permission="paper_blocked_after_fact_market_moved",
+                    preflip_signal_status="cancelled",
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(raw_closeout_json=raw, generated_at_utc="2026-06-29T00:00:00+00:00")
+
+    assert payload["summary"]["execution_evidence_present_rows"] == 0
+    assert payload["summary"]["not_execution_ready_rows"] == 1
+    blockers = payload["rows"][0]["execution_blockers"]
+    assert "missing_no_token_id" in blockers
+    assert "missing_live_best_no_ask" in blockers
+    assert "after_fact_timing_not_live_eligible" in blockers
+
+
+def test_execution_readiness_does_not_inherit_after_fact_blockers_for_fast_radar(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    write_json(
+        raw,
+        {
+            "rows": [
+                raw_row(
+                    raw_watch_case_key="RJTT|2026-06-30|pre_peak_stall_upper_NO|NO|27",
+                    closeout_status="pending_truth",
+                    icao="RJTT",
+                    local_date="2026-06-30",
+                    strategy_bucket=27,
+                    truth_bucket=None,
+                    entry_no_price=0.015,
+                    best_no_ask=0.015,
+                    no_pool_size=28690.93948,
+                    no_token_id="no-rjtt",
+                    watch_status="fast_quote_radar_watch",
+                    lane="fast_quote_radar",
+                    fast_quote_radar_target_key="RJTT|2026-06-30|pre_peak_stall_upper_NO|NO|27",
+                    paper_permission="paper_blocked_after_fact_market_moved",
+                    preflip_signal_status="cancelled",
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(raw_closeout_json=raw, generated_at_utc="2026-06-30T07:30:00+00:00")
+
+    assert payload["summary"]["execution_evidence_present_rows"] == 1
+    assert payload["summary"]["by_watch_status_readiness"]["fast_quote_radar_watch:execution_evidence_present"] == 1
+    assert payload["rows"][0]["execution_blockers"] == []

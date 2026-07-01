@@ -44,6 +44,22 @@ def raw_watch(**overrides: object) -> dict:
     return row
 
 
+def fast_radar_watch(**overrides: object) -> dict:
+    row = raw_watch(
+        watch_status="fast_quote_radar_watch",
+        watch_reason="market_inertia_fast_quote_upper_no",
+        lane="fast_quote_radar",
+        quote_capture_status="cheap_no_visible",
+        quote_capture_blocker_reason="fresh cheap NO ask visible before closeout scoring",
+        fast_quote_radar_target_key="HKO|2026-06-26|pre_peak_stall_upper_NO|NO|32",
+        paper_permission=None,
+        timing_label=None,
+        preflip_signal_status=None,
+    )
+    row.update(overrides)
+    return row
+
+
 def truth(**overrides: object) -> dict:
     row = {
         "icao": "HKO",
@@ -104,6 +120,28 @@ def test_raw_watch_closeout_scores_no_loss(tmp_path: Path) -> None:
     assert payload["summary"]["losses"] == 1
     assert payload["summary"]["paper_pnl_usd"] == -1.0
     assert payload["rows"][0]["closeout_status"] == "raw_watch_loss"
+
+
+def test_raw_watch_closeout_scores_fast_radar_watch(tmp_path: Path) -> None:
+    early = tmp_path / "early.json"
+    truth_path = tmp_path / "truth.json"
+    previous = tmp_path / "previous.json"
+    write_json(early, {"rows": [fast_radar_watch()]})
+    write_json(truth_path, {"rows": [truth()]})
+
+    payload = build_payload(
+        early_watch_json=early,
+        truth_json=truth_path,
+        previous_json=previous,
+        generated_at_utc="2026-06-27T00:30:00+00:00",
+    )
+
+    assert payload["summary"]["wins"] == 1
+    assert payload["summary"]["by_watch_status"]["fast_quote_radar_watch"] == 1
+    assert payload["summary"]["by_watch_status_closeout"]["fast_quote_radar_watch"]["wins"] == 1
+    assert payload["summary"]["by_watch_status_closeout"]["fast_quote_radar_watch"]["paper_pnl_usd"] == 199.0
+    assert payload["rows"][0]["watch_status"] == "fast_quote_radar_watch"
+    assert payload["rows"][0]["fast_quote_radar_target_key"] == "HKO|2026-06-26|pre_peak_stall_upper_NO|NO|32"
 
 
 def test_raw_watch_closeout_preserves_previous_rows_when_current_empty(tmp_path: Path) -> None:

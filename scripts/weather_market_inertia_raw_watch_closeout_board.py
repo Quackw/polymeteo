@@ -35,6 +35,7 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.csv
 
 STAKE_USD = 1.0
 SAMPLE_MILESTONES = (10, 25, 40)
+RAW_WATCH_STATUSES = {"raw_after_fact_watch", "fast_quote_radar_watch"}
 
 
 def now_utc() -> str:
@@ -92,7 +93,7 @@ def pnl_for_no(*, win: bool | None, entry_no_price: float | None, stake_usd: flo
 
 
 def raw_watch_seed(row: Mapping[str, Any], generated_at_utc: str) -> dict[str, Any] | None:
-    if str(row.get("watch_status") or "") != "raw_after_fact_watch":
+    if str(row.get("watch_status") or "") not in RAW_WATCH_STATUSES:
         return None
     key = case_key(row)
     if not key.strip("|"):
@@ -128,8 +129,11 @@ def raw_watch_seed(row: Mapping[str, Any], generated_at_utc: str) -> dict[str, A
         "preflip_bucket_link_status": row.get("preflip_bucket_link_status"),
         "weather_brain_gate": row.get("weather_brain_gate"),
         "watch_reason": row.get("watch_reason"),
+        "watch_status": row.get("watch_status"),
+        "lane": row.get("lane"),
         "quote_capture_status": row.get("quote_capture_status"),
         "quote_capture_blocker_reason": row.get("quote_capture_blocker_reason"),
+        "fast_quote_radar_target_key": row.get("fast_quote_radar_target_key"),
         "read_only": True,
     }
 
@@ -153,6 +157,9 @@ def merge_history(current_rows: Sequence[Mapping[str, Any]], previous_payload: M
                 "preflip_bucket_link_status",
                 "quote_capture_status",
                 "quote_capture_blocker_reason",
+                "watch_status",
+                "lane",
+                "fast_quote_radar_target_key",
                 "liquidity_snapshot_status",
                 "liquidity_snapshot_error",
                 "liquidity_snapshot_at_utc",
@@ -225,6 +232,7 @@ def build_scored_rows(
 
 def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     statuses = Counter(str(row.get("closeout_status")) for row in out_rows)
+    lanes = Counter(str(row.get("watch_status") or row.get("lane") or "unknown") for row in out_rows)
     closed = statuses["raw_watch_win"] + statuses["raw_watch_loss"]
     pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in out_rows), 4)
     sample_stage = "collect_to_10"
@@ -239,6 +247,21 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         prices = [safe_float(row.get("entry_no_price")) for row in out_rows]
         valid = [price for price in prices if price is not None]
         avg_entry = round(sum(valid) / len(valid), 6) if valid else None
+    by_watch_status_closeout: dict[str, dict[str, Any]] = {}
+    for watch_status in sorted(lanes):
+        lane_rows = [row for row in out_rows if str(row.get("watch_status") or row.get("lane") or "unknown") == watch_status]
+        lane_statuses = Counter(str(row.get("closeout_status")) for row in lane_rows)
+        lane_closed = lane_statuses["raw_watch_win"] + lane_statuses["raw_watch_loss"]
+        lane_pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in lane_rows), 4)
+        by_watch_status_closeout[watch_status] = {
+            "rows": len(lane_rows),
+            "closed_rows": lane_closed,
+            "pending_truth_rows": lane_statuses["pending_truth"],
+            "wins": lane_statuses["raw_watch_win"],
+            "losses": lane_statuses["raw_watch_loss"],
+            "win_rate": round(lane_statuses["raw_watch_win"] / lane_closed, 4) if lane_closed else None,
+            "paper_pnl_usd": lane_pnl,
+        }
     return {
         "rows": len(out_rows),
         "closed_rows": closed,
@@ -254,6 +277,8 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "sample_milestones": list(SAMPLE_MILESTONES),
         "avg_entry_no_price": avg_entry,
         "by_closeout_status": dict(sorted(statuses.items())),
+        "by_watch_status": dict(sorted(lanes.items())),
+        "by_watch_status_closeout": by_watch_status_closeout,
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "next_action": "wait for truth on pending raw-watch rows; keep separate from strict/soft/live",
     }
@@ -320,6 +345,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Rows to 10/25/40: **{s.get('rows_to_10')}/{s.get('rows_to_25')}/{s.get('rows_to_40')}**",
         f"- Avg entry NO: **{s.get('avg_entry_no_price')}**",
         f"- By status: `{s.get('by_closeout_status')}`",
+        f"- By watch status: `{s.get('by_watch_status')}`",
+        f"- By watch status closeout: `{s.get('by_watch_status_closeout')}`",
         "",
         "| Status | ICAO | Date | Bucket | Primary | Truth | NO entry | PnL | First seen |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---|",
@@ -372,8 +399,11 @@ CSV_FIELDS = [
     "preflip_bucket_link_status",
     "weather_brain_gate",
     "watch_reason",
+    "watch_status",
+    "lane",
     "quote_capture_status",
     "quote_capture_blocker_reason",
+    "fast_quote_radar_target_key",
 ]
 
 

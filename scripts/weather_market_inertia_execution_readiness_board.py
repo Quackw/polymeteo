@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Execution-readiness audit for market-inertia raw-watch rows.
+
+This board does not trade. It checks whether paper raw-watch evidence has the
+minimum liquidity proof needed before anyone can treat it as real-money ready.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+RAW_CLOSEOUT_JSON = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.json"
+
+OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_execution_readiness_board.json"
+OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_execution_readiness_board.md"
+OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_execution_readiness_board.csv"
+
+MAX_PRICE_DRIFT = 0.0025
+MIN_NO_DEPTH_USD = 1.0
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    data = payload.get("rows")
+    return [row for row in data if isinstance(row, Mapping)] if isinstance(data, list) else []
+
+
+def safe_float(value: Any, default: float | None = None) -> float | None:
+    if value in (None, "", "—", "n/a"):
+        return default
+    try:
+        parsed = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
+def readiness_for(row: Mapping[str, Any]) -> tuple[str, list[str]]:
+    blockers: list[str] = []
+    watch_status = str(row.get("watch_status") or "")
+    is_fast_radar = watch_status == "fast_quote_radar_watch" or str(row.get("lane") or "") == "fast_quote_radar"
+    entry = safe_float(row.get("entry_no_price"))
+    best_no = safe_float(row.get("best_no_ask"))
+    no_depth = safe_float(row.get("no_pool_size"))
+    if not row.get("no_token_id"):
+        blockers.append("missing_no_token_id")
+    if best_no is None:
+        blockers.append("missing_live_best_no_ask")
+    if no_depth is None:
+        blockers.append("missing_no_orderbook_depth")
+    elif no_depth < MIN_NO_DEPTH_USD:
+        blockers.append("thin_no_orderbook_depth")
+    if entry is not None and best_no is not None and best_no > entry + MAX_PRICE_DRIFT:
+        blockers.append("live_no_ask_worse_than_paper_entry")
+    if not is_fast_radar and str(row.get("paper_permission") or "") == "paper_blocked_after_fact_market_moved":
+        blockers.append("after_fact_timing_not_live_eligible")
+    if not is_fast_radar and str(row.get("preflip_signal_status") or "") == "cancelled":
+        blockers.append("cancelled_signal_not_live_eligible")
+    if blockers:
+        return "not_execution_ready", blockers
+    return "execution_evidence_present", []
+
+
+def build_rows(raw_payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in rows(raw_payload):
+        status, blockers = readiness_for(row)
+        entry = safe_float(row.get("entry_no_price"))
+        best_no = safe_float(row.get("best_no_ask"))
+        out.append(
+            {
+                "execution_readiness": status,
+                "execution_blockers": blockers,
+                "raw_watch_case_key": row.get("raw_watch_case_key"),
+                "closeout_status": row.get("closeout_status"),
+                "icao": row.get("icao"),
+                "local_date": row.get("local_date"),
+                "strategy": row.get("strategy"),
+                "side": row.get("side"),
+                "strategy_bucket": row.get("strategy_bucket"),
+                "truth_bucket": row.get("truth_bucket"),
+                "entry_no_price": entry,
+                "best_no_ask": best_no,
+                "no_price_drift": round(best_no - entry, 6) if best_no is not None and entry is not None else None,
+                "no_pool_size": safe_float(row.get("no_pool_size")),
+                "no_token_id": row.get("no_token_id"),
+                "event_url": row.get("event_url"),
+                "liquidity_snapshot_status": row.get("liquidity_snapshot_status"),
+                "liquidity_snapshot_at_utc": row.get("liquidity_snapshot_at_utc"),
+                "paper_permission": row.get("paper_permission"),
+                "timing_label": row.get("timing_label"),
+                "preflip_signal_status": row.get("preflip_signal_status"),
+                "watch_status": row.get("watch_status"),
+                "lane": row.get("lane"),
+                "fast_quote_radar_target_key": row.get("fast_quote_radar_target_key"),
+                "paper_pnl_usd": row.get("paper_pnl_usd"),
+            }
+        )
+    out.sort(key=lambda row: (str(row.get("execution_readiness")), str(row.get("icao")), str(row.get("local_date"))))
+    return out
+
+
+def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    statuses = Counter(str(row.get("execution_readiness")) for row in out_rows)
+    readiness_by_watch_status: Counter[str] = Counter()
+    blocker_counts: Counter[str] = Counter()
+    for row in out_rows:
+        watch_status = str(row.get("watch_status") or row.get("lane") or "unknown")
+        readiness_by_watch_status[f"{watch_status}:{row.get('execution_readiness')}"] += 1
+        for blocker in row.get("execution_blockers") or []:
+            blocker_counts[str(blocker)] += 1
+    return {
+        "rows": len(out_rows),
+        "execution_evidence_present_rows": statuses["execution_evidence_present"],
+        "not_execution_ready_rows": statuses["not_execution_ready"],
+        "rows_with_no_token": sum(1 for row in out_rows if row.get("no_token_id")),
+        "rows_with_live_best_no_ask": sum(1 for row in out_rows if safe_float(row.get("best_no_ask")) is not None),
+        "rows_with_no_depth": sum(1 for row in out_rows if safe_float(row.get("no_pool_size")) is not None),
+        "by_execution_readiness": dict(sorted(statuses.items())),
+        "by_watch_status_readiness": dict(sorted(readiness_by_watch_status.items())),
+        "top_execution_blockers": dict(blocker_counts.most_common(12)),
+        "next_action": "collect token/orderbook/depth proof before treating paper edge as real-money ready",
+    }
+
+
+def build_payload(
+    *,
+    raw_closeout_json: Path = RAW_CLOSEOUT_JSON,
+    generated_at_utc: str | None = None,
+) -> dict[str, Any]:
+    out_rows = build_rows(read_json(raw_closeout_json))
+    return {
+        "schema_version": 1,
+        "generated_at_utc": generated_at_utc or now_utc(),
+        "mode": "weather_market_inertia_execution_readiness_board",
+        "read_only": True,
+        "paper_only": True,
+        "orders_sent": 0,
+        "live_flags_changed": False,
+        "risk_limits_changed": False,
+        "thresholds": {"max_price_drift": MAX_PRICE_DRIFT, "min_no_depth_usd": MIN_NO_DEPTH_USD},
+        "summary": summarize(out_rows),
+        "rows": out_rows,
+        "policy": {
+            "diagnostic_only": True,
+            "promotion_allowed_by_this_board": False,
+            "orders_sent_by_this_board": 0,
+            "real_money_ready_if_blocked": False,
+        },
+        "source_paths": {"raw_closeout_json": str(raw_closeout_json)},
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    s = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    lines = [
+        "# Weather Market Inertia Execution Readiness",
+        "",
+        f"Generated: `{payload.get('generated_at_utc')}`",
+        "",
+        "Mode: **read-only execution proof audit**. No orders, no live enablement.",
+        "",
+        f"- Rows: **{s.get('rows')}**",
+        f"- Evidence present / not ready: **{s.get('execution_evidence_present_rows')}/{s.get('not_execution_ready_rows')}**",
+        f"- Token / best NO / depth rows: **{s.get('rows_with_no_token')}/{s.get('rows_with_live_best_no_ask')}/{s.get('rows_with_no_depth')}**",
+        f"- Top blockers: `{s.get('top_execution_blockers')}`",
+        "",
+        "| Status | ICAO | Date | Bucket | Entry NO | Best NO | NO depth | Blockers |",
+        "|---|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for row in payload.get("rows") or []:
+        if isinstance(row, Mapping):
+            lines.append(
+                f"| {row.get('execution_readiness')} | `{row.get('icao')}` | {row.get('local_date')} | "
+                f"{row.get('strategy_bucket')} | {row.get('entry_no_price')} | {row.get('best_no_ask')} | "
+                f"{row.get('no_pool_size')} | `{row.get('execution_blockers')}` |"
+            )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+CSV_FIELDS = [
+    "execution_readiness",
+    "execution_blockers",
+    "raw_watch_case_key",
+    "closeout_status",
+    "icao",
+    "local_date",
+    "strategy",
+    "side",
+    "strategy_bucket",
+    "truth_bucket",
+    "entry_no_price",
+    "best_no_ask",
+    "no_price_drift",
+    "no_pool_size",
+    "no_token_id",
+    "event_url",
+    "liquidity_snapshot_status",
+    "liquidity_snapshot_at_utc",
+    "paper_permission",
+    "timing_label",
+    "preflip_signal_status",
+    "watch_status",
+    "lane",
+    "fast_quote_radar_target_key",
+    "paper_pnl_usd",
+]
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def write_csv(path: Path, out_rows: Sequence[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in out_rows:
+            writer.writerow(dict(row))
+
+
+def run_weather_market_inertia_execution_readiness_board(
+    *,
+    raw_closeout_json: Path = RAW_CLOSEOUT_JSON,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+    output_csv: Path = OUTPUT_CSV,
+) -> dict[str, Any]:
+    payload = build_payload(raw_closeout_json=raw_closeout_json)
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    write_csv(output_csv, [row for row in payload.get("rows") or [] if isinstance(row, Mapping)])
+    return payload
+
+
+def main() -> int:
+    payload = run_weather_market_inertia_execution_readiness_board()
+    s = payload.get("summary") or {}
+    print(
+        "weather_market_inertia_execution_readiness_board "
+        f"rows={s.get('rows')} ready={s.get('execution_evidence_present_rows')} "
+        f"not_ready={s.get('not_execution_ready_rows')} report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

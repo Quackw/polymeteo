@@ -48,6 +48,14 @@ from scripts.weather_market_inertia_evening_summary_board import (  # noqa: E402
     OUTPUT_JSON as EVENING_SUMMARY_JSON,
     run_weather_market_inertia_evening_summary_board,
 )
+from scripts.weather_market_inertia_execution_readiness_board import (  # noqa: E402
+    OUTPUT_JSON as EXECUTION_READINESS_JSON,
+    run_weather_market_inertia_execution_readiness_board,
+)
+from scripts.weather_market_inertia_fast_quote_radar import (  # noqa: E402
+    OUTPUT_JSON as FAST_QUOTE_RADAR_JSON,
+    run_weather_market_inertia_fast_quote_radar,
+)
 from scripts.weather_market_inertia_quote_capture_board import (  # noqa: E402
     OUTPUT_JSON as QUOTE_CAPTURE_JSON,
     run_weather_market_inertia_quote_capture_board,
@@ -88,11 +96,13 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
     return [
         ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
         ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
+        ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
         ("quote_capture", run_weather_market_inertia_quote_capture_with_liquidity),
         ("candidate", run_weather_market_inertia_candidate_board),
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
         ("early_watch", run_weather_market_inertia_early_watch_board),
         ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
+        ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
         ("early_capture_gap", run_weather_market_inertia_early_capture_gap_board),
         ("evening_summary", run_weather_market_inertia_evening_summary_board),
     ]
@@ -137,8 +147,10 @@ def build_payload(
 
     candidate = summary(payloads.get("candidate", {}))
     quote_capture = summary(payloads.get("quote_capture", {}))
+    fast_quote_radar = summary(payloads.get("fast_quote_radar", {}))
     early = summary(payloads.get("early_watch", {}))
     raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
+    execution = summary(payloads.get("execution_readiness", {}))
     gap = summary(payloads.get("early_capture_gap", {}))
     evening = summary(payloads.get("evening_summary", {}))
 
@@ -165,6 +177,10 @@ def build_payload(
             "verdict": verdict,
             "next_action": next_action,
             "candidate_rows": candidate.get("rows", 0),
+            "fast_quote_radar_rows": fast_quote_radar.get("rows", 0),
+            "fast_quote_radar_cheap_no_rows": fast_quote_radar.get("cheap_no_visible_rows", 0),
+            "fast_quote_radar_rows_with_no_token": fast_quote_radar.get("rows_with_no_token", 0),
+            "fast_quote_radar_rows_with_no_depth": fast_quote_radar.get("rows_with_no_depth", 0),
             "quote_capture_rows": quote_capture.get("rows", 0),
             "quote_capture_raw_rows": quote_capture.get("raw_quote_visible_rows", 0),
             "quote_capture_after_fact_rows": quote_capture.get("blocked_after_fact_rows", 0),
@@ -174,6 +190,7 @@ def build_payload(
             "pending_truth_rows": candidate.get("pending_truth_rows", 0),
             "early_watch_rows": early_watch_rows,
             "raw_after_fact_watch_rows": raw_after_fact_watch_rows,
+            "fast_quote_radar_watch_rows": early.get("fast_quote_radar_watch_rows", 0),
             "total_watch_rows": early.get("total_watch_rows", early_watch_rows + raw_after_fact_watch_rows),
             "raw_watch_closeout_rows": raw_closeout.get("rows", 0),
             "raw_watch_closed_rows": raw_closeout.get("closed_rows", 0),
@@ -181,6 +198,11 @@ def build_payload(
             "raw_watch_wins": raw_closeout.get("wins", 0),
             "raw_watch_losses": raw_closeout.get("losses", 0),
             "raw_watch_pnl_usd": raw_closeout.get("paper_pnl_usd", 0),
+            "execution_ready_rows": execution.get("execution_evidence_present_rows", 0),
+            "execution_not_ready_rows": execution.get("not_execution_ready_rows", 0),
+            "execution_rows_with_no_token": execution.get("rows_with_no_token", 0),
+            "execution_rows_with_no_depth": execution.get("rows_with_no_depth", 0),
+            "top_execution_blockers": execution.get("top_execution_blockers", {}),
             "priority_fix": priority_fix or None,
             "evening_summary_verdict": evening.get("verdict"),
             "upstream_refresh_boards": [
@@ -201,11 +223,13 @@ def build_payload(
         "output_paths": {
             "preflip_alert_json": str(PREFLIP_ALERT_JSON),
             "paper_simulator_json": str(PAPER_SIMULATOR_JSON),
+            "fast_quote_radar_json": str(FAST_QUOTE_RADAR_JSON),
             "quote_capture_json": str(QUOTE_CAPTURE_JSON),
             "candidate_json": str(CANDIDATE_JSON),
             "drilldown_json": str(DRILLDOWN_JSON),
             "early_watch_json": str(EARLY_WATCH_JSON),
             "raw_watch_closeout_json": str(RAW_WATCH_CLOSEOUT_JSON),
+            "execution_readiness_json": str(EXECUTION_READINESS_JSON),
             "early_capture_gap_json": str(GAP_JSON),
             "evening_summary_json": str(EVENING_SUMMARY_JSON),
             "runner_json": str(OUTPUT_JSON),
@@ -235,6 +259,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Raw after-fact watch rows: **{s.get('raw_after_fact_watch_rows')}**",
             f"- Raw watch closeout closed/pending: **{s.get('raw_watch_closed_rows')}/{s.get('raw_watch_pending_truth_rows')}**",
             f"- Raw watch wins/losses/PnL: **{s.get('raw_watch_wins')}/{s.get('raw_watch_losses')}/{s.get('raw_watch_pnl_usd')}**",
+            f"- Execution ready/not ready: **{s.get('execution_ready_rows')}/{s.get('execution_not_ready_rows')}**",
+            f"- Execution blockers: `{s.get('top_execution_blockers')}`",
             f"- Priority fix: **{s.get('priority_fix')}**",
             f"- Upstream refresh boards: `{s.get('upstream_refresh_boards')}`",
             f"- Boards executed: `{s.get('boards_executed')}`",

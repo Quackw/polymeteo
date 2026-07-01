@@ -27,6 +27,7 @@ from project_paths import BASE_DIR  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 CANDIDATE_JSON = ANALYSIS_DIR / "weather_market_inertia_candidate_board.json"
 QUOTE_CAPTURE_JSON = ANALYSIS_DIR / "weather_market_inertia_quote_capture_board.json"
+FAST_QUOTE_RADAR_JSON = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.md"
@@ -39,6 +40,7 @@ MAX_BUCKET_GAP_FOR_CLEAN_WATCH = 2
 MAX_STALE_LOCAL_DATE_DAYS = 1
 MAX_FUTURE_LOCAL_DATE_DAYS = 1
 RAW_AFTER_FACT_CAPTURE_STATUSES = {"blocked_after_fact"}
+FAST_RADAR_WATCH_STATUSES = {"cheap_no_visible"}
 
 
 def now_utc() -> str:
@@ -201,10 +203,53 @@ def raw_after_fact_row(row: Mapping[str, Any], generated_at_utc: str | None = No
     }
 
 
+def fast_quote_radar_row(row: Mapping[str, Any], generated_at_utc: str | None = None) -> dict[str, Any] | None:
+    if str(row.get("radar_status") or "") not in FAST_RADAR_WATCH_STATUSES:
+        return None
+    freshness_reason = local_date_freshness_reason(row, generated_at_utc)
+    if freshness_reason is not None:
+        return None
+    return {
+        "watch_status": "fast_quote_radar_watch",
+        "watch_reason": "market_inertia_fast_quote_upper_no",
+        "next_action": "track fast quote snapshot until truth/closeout; do not promote",
+        "icao": row.get("icao"),
+        "city": row.get("city"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "bucket_gap_above_primary": row.get("bucket_gap_above_primary"),
+        "entry_no_price": row.get("entry_no_price"),
+        "liquidity_snapshot_status": row.get("quote_status"),
+        "liquidity_snapshot_error": row.get("quote_error"),
+        "liquidity_snapshot_at_utc": row.get("snapshot_at_utc"),
+        "event_url": row.get("event_url"),
+        "yes_token_id": row.get("yes_token_id"),
+        "no_token_id": row.get("no_token_id"),
+        "best_yes_ask": row.get("best_yes_ask"),
+        "best_no_ask": row.get("best_no_ask") or row.get("no_price"),
+        "yes_pool_size": row.get("yes_pool_size"),
+        "no_pool_size": row.get("no_pool_size"),
+        "lane": "fast_quote_radar",
+        "paper_permission": row.get("seed_paper_permission"),
+        "timing_label": row.get("seed_timing_label"),
+        "preflip_signal_status": row.get("seed_signal_status"),
+        "preflip_bucket_link_status": None,
+        "weather_brain_gate": "fast_quote_radar_sensor",
+        "paper_case_history_key": None,
+        "quote_capture_status": row.get("radar_status"),
+        "quote_capture_blocker_reason": row.get("radar_reason"),
+        "fast_quote_radar_target_key": row.get("radar_target_key"),
+        "read_only": True,
+    }
+
+
 def build_rows(
     candidate_payload: Mapping[str, Any],
     generated_at_utc: str | None = None,
     quote_capture_payload: Mapping[str, Any] | None = None,
+    fast_quote_radar_payload: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     out = [watch for row in rows(candidate_payload) if (watch := early_row(row, generated_at_utc))]
     if quote_capture_payload is not None:
@@ -212,6 +257,12 @@ def build_rows(
             raw_watch
             for row in rows(quote_capture_payload)
             if (raw_watch := raw_after_fact_row(row, generated_at_utc))
+        )
+    if fast_quote_radar_payload is not None:
+        out.extend(
+            radar_watch
+            for row in rows(fast_quote_radar_payload)
+            if (radar_watch := fast_quote_radar_row(row, generated_at_utc))
         )
     out.sort(key=lambda row: (str(row.get("icao")), str(row.get("local_date")), str(row.get("strategy"))))
     return out
@@ -222,20 +273,26 @@ def summarize(
     candidate_payload: Mapping[str, Any],
     generated_at_utc: str | None = None,
     quote_capture_payload: Mapping[str, Any] | None = None,
+    fast_quote_radar_payload: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     candidate_rows = rows(candidate_payload)
     status_counts = Counter(watch_status(row, generated_at_utc)[0] for row in candidate_rows)
     reason_counts = Counter(watch_status(row, generated_at_utc)[1] for row in candidate_rows)
     watch_counts = Counter(str(row.get("watch_status")) for row in out_rows)
     quote_capture_rows = rows(quote_capture_payload or {})
+    fast_quote_radar_rows = rows(fast_quote_radar_payload or {})
     raw_quote_capture_status_counts = Counter(str(row.get("capture_status")) for row in quote_capture_rows)
+    fast_quote_radar_status_counts = Counter(str(row.get("radar_status")) for row in fast_quote_radar_rows)
     return {
         "watch_rows": watch_counts["watch"],
         "raw_after_fact_watch_rows": watch_counts["raw_after_fact_watch"],
+        "fast_quote_radar_watch_rows": watch_counts["fast_quote_radar_watch"],
         "total_watch_rows": len(out_rows),
         "candidate_board_rows": len(candidate_rows),
         "quote_capture_board_rows": len(quote_capture_rows),
+        "fast_quote_radar_board_rows": len(fast_quote_radar_rows),
         "by_raw_quote_capture_status": dict(sorted(raw_quote_capture_status_counts.items())),
+        "by_fast_quote_radar_status": dict(sorted(fast_quote_radar_status_counts.items())),
         "freshness_window_days": {
             "max_stale": MAX_STALE_LOCAL_DATE_DAYS,
             "max_future": MAX_FUTURE_LOCAL_DATE_DAYS,
@@ -252,12 +309,14 @@ def build_payload(
     *,
     candidate_json: Path = CANDIDATE_JSON,
     quote_capture_json: Path = QUOTE_CAPTURE_JSON,
+    fast_quote_radar_json: Path = FAST_QUOTE_RADAR_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     generated = generated_at_utc or now_utc()
     candidate_payload = read_json(candidate_json)
     quote_capture_payload = read_json(quote_capture_json)
-    out_rows = build_rows(candidate_payload, generated, quote_capture_payload)
+    fast_quote_radar_payload = read_json(fast_quote_radar_json)
+    out_rows = build_rows(candidate_payload, generated, quote_capture_payload, fast_quote_radar_payload)
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -267,7 +326,7 @@ def build_payload(
         "orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": summarize(out_rows, candidate_payload, generated, quote_capture_payload),
+        "summary": summarize(out_rows, candidate_payload, generated, quote_capture_payload, fast_quote_radar_payload),
         "rows": out_rows,
         "policy": {
             "diagnostic_only": True,
@@ -275,7 +334,11 @@ def build_payload(
             "tg_eligible_by_this_board": False,
             "money_lane_counter_changed": False,
         },
-        "source_paths": {"candidate_json": str(candidate_json), "quote_capture_json": str(quote_capture_json)},
+        "source_paths": {
+            "candidate_json": str(candidate_json),
+            "quote_capture_json": str(quote_capture_json),
+            "fast_quote_radar_json": str(fast_quote_radar_json),
+        },
     }
 
 
@@ -290,6 +353,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- Watch rows: **{summary.get('watch_rows')}**",
         f"- Raw after-fact watch rows: **{summary.get('raw_after_fact_watch_rows')}**",
+        f"- Fast quote radar watch rows: **{summary.get('fast_quote_radar_watch_rows')}**",
         f"- Total watch rows: **{summary.get('total_watch_rows')}**",
         f"- Candidate board rows: **{summary.get('candidate_board_rows')}**",
         f"- Quote capture board rows: **{summary.get('quote_capture_board_rows')}**",
@@ -343,6 +407,7 @@ CSV_FIELDS = [
     "paper_case_history_key",
     "quote_capture_status",
     "quote_capture_blocker_reason",
+    "fast_quote_radar_target_key",
 ]
 
 
@@ -364,11 +429,16 @@ def run_weather_market_inertia_early_watch_board(
     *,
     candidate_json: Path = CANDIDATE_JSON,
     quote_capture_json: Path = QUOTE_CAPTURE_JSON,
+    fast_quote_radar_json: Path = FAST_QUOTE_RADAR_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
 ) -> dict[str, Any]:
-    payload = build_payload(candidate_json=candidate_json, quote_capture_json=quote_capture_json)
+    payload = build_payload(
+        candidate_json=candidate_json,
+        quote_capture_json=quote_capture_json,
+        fast_quote_radar_json=fast_quote_radar_json,
+    )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")
