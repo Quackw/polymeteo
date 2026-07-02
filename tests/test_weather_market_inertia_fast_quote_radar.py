@@ -76,10 +76,40 @@ def test_fast_quote_radar_filters_unknown_city_and_expensive_seed(tmp_path: Path
         },
     )
 
-    payload = build_payload(paper_json=paper, generated_at_utc="2026-06-29T06:00:00+00:00")
+    async def fake_quote_fetcher(**_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(status="missing", error="not fetched in unit test")
+
+    payload = build_payload(
+        paper_json=paper,
+        generated_at_utc="2026-06-29T06:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+    )
 
     assert payload["summary"]["targets"] == 0
     assert payload["summary"]["rows"] == 0
+
+
+def test_fast_quote_radar_does_not_treat_default_entry_as_market_price(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                paper_row(
+                    preflip_candidate_market_no_price=None,
+                    entry_price=0.5,
+                    entry_price_raw=None,
+                    entry_price_defaulted=True,
+                    entry_price_source="default_entry_price",
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(paper_json=paper, generated_at_utc="2026-06-29T06:00:00+00:00")
+
+    assert payload["summary"]["targets"] == 1
+    assert payload["rows"][0]["seed_no_price"] is None
 
 
 def test_fast_quote_radar_rolls_stale_seed_to_current_run_date(tmp_path: Path) -> None:

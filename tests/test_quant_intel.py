@@ -158,6 +158,31 @@ def test_qingdao_is_tracked_as_asia_market():
     assert offset == 6
 
 
+def test_market_inertia_no_radar_city_slugs_cover_active_targets():
+    from scripts.quant_intel.liquidity_profiler import CITY_SLUGS
+
+    expected = {
+        "CYYZ": "toronto",
+        "KBKF": "denver",
+        "KSFO": "san-francisco",
+        "MMMX": "mexico-city",
+        "OEJN": "jeddah",
+        "SAEZ": "buenos-aires",
+        "SBGR": "sao-paulo",
+        "VILK": "lucknow",
+        "WSSS": "singapore",
+        "ZBAA": "beijing",
+        "ZHHH": "wuhan",
+    }
+
+    for icao, slug in expected.items():
+        assert CITY_SLUGS[icao] == slug
+
+    assert group_for_icao("CYYZ")[0] == "US_EAST"
+    assert group_for_icao("KBKF")[0] == "US_MOUNTAIN"
+    assert group_for_icao("KSFO")[0] == "US_PACIFIC"
+
+
 def test_current_open_market_can_prioritize_station_local_date():
     seen = []
 

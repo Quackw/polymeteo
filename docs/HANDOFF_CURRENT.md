@@ -6876,6 +6876,52 @@ bash scripts/money_weather_brain_smoke.sh
     look for a fast-radar row where cheap NO is visible before the move with
     token and depth. Do not use historical raw PnL for promotion until
     `execution_ready_rows > 0` and later closeout confirms direction.
+- Market-inertia no-entry/root-cause repair on 2026-07-02 fixed the first
+  concrete "19/0 without book" cause.
+  - Root cause: `weather_market_inertia_fast_quote_radar.py` treated
+    simulator fallback `entry_price=0.5` with
+    `entry_price_source=default_entry_price` as a real market seed price.
+    That caused many fresh upper-NO rows to be rejected as
+    `seed_price_too_high` before the radar ever checked the live book.
+  - The radar now ignores defaulted `entry_price` values and only uses real
+    market fields (`preflip_candidate_market_no_price`, `entry_no_price`,
+    `entry_price_raw`, or YES-derived NO) as seed price. Missing real price
+    no longer blocks a read-only book lookup.
+  - Added missing read-only liquidity slugs/timezone coverage for active
+    radar targets: `CYYZ`, `KBKF`, `KSFO`, `MMMX`, `OEJN`, `SAEZ`, `SBGR`,
+    `VILK`, `WSSS`, `ZBAA`, and `ZHHH`. This is market-data coverage only;
+    it does not change paper/live gates or risk.
+  - Added tests for active target slug coverage and for ignoring default
+    entry prices in the radar. Local checks passed:
+    `tests/test_weather_market_inertia_fast_quote_radar.py` plus
+    `tests/test_quant_intel.py` -> `22 passed`; `py_compile` clean;
+    `git diff --check` clean; `runner_safety_smoke.sh` `40 passed`;
+    `money_weather_brain_smoke.sh` `247 passed`;
+    `docs_inventory governance_missing=[]`.
+  - Added `weather_market_inertia_fast_quote_radar.py` to
+    `docs/script-catalog.md` as a read-only diagnostic board.
+  - VPS was updated narrowly with the fixed radar and liquidity universe.
+    Before the fix the radar saw only one target; after the fix it saw
+    `targets=11` and produced `rows=11 cheap=1 token=11 depth=10`.
+  - First real fill-plausible row after the fix:
+    `LEMD 2026-07-02`, strategy `pre_peak_stall_upper_NO`, bucket `35`,
+    best NO ask/entry `0.002`, NO depth about `5582.75512`, token captured,
+    `execution_readiness=execution_evidence_present`,
+    `evidence_status=fill_plausible_wait_truth`, and `closeout_status`
+    still `pending_truth`.
+  - Fresh VPS board state after the fix:
+    `weather_market_inertia_execution_readiness_board rows=20 ready=1
+    not_ready=19`; `weather_market_inertia_realistic_fill_board rows=21
+    proven=0 wait_truth=1 win_unproven=19`. This is still not a proven PnL
+    trade until truth closes, but it is the first repaired entry-quality
+    paper observation with live book proof.
+  - Safety state remained intact: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go remained
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`; no live, risk, orders, or Telegram/live gates changed.
+  - Next safe objective: monitor the LEMD closeout. If it wins, it becomes the
+    first `proven_direction_and_fill` evidence row; if it loses, treat it as
+    the first honest fill-ready learning sample and do not promote.
 
 For docs-only changes:
 

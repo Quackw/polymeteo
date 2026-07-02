@@ -106,8 +106,12 @@ def local_date_fresh(row: Mapping[str, Any], generated_at_utc: str | None) -> bo
 
 
 def entry_no_price(row: Mapping[str, Any]) -> float | None:
-    for field in ("preflip_candidate_market_no_price", "entry_no_price", "entry_price_raw", "entry_price"):
+    for field in ("preflip_candidate_market_no_price", "entry_no_price", "entry_price_raw"):
         price = safe_float(row.get(field))
+        if price is not None:
+            return price
+    if not row.get("entry_price_defaulted") and row.get("entry_price_source") != "default_entry_price":
+        price = safe_float(row.get("entry_price"))
         if price is not None:
             return price
     yes_price = safe_float(row.get("preflip_candidate_market_yes_price"))
