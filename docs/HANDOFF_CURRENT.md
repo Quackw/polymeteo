@@ -7055,6 +7055,45 @@ bash scripts/money_weather_brain_smoke.sh
   - Local checks passed: radar/quote tests `25 passed`;
     `runner_safety_smoke.sh` `40 passed`; `money_weather_brain_smoke.sh`
     `247 passed`; `py_compile` clean; `git diff --check` clean.
+- Market-inertia expensive-seed board on 2026-07-04 made the `20`
+  `seed_no_price_too_high` rows actionable without weakening any filter.
+  - Added `scripts/weather_market_inertia_expensive_seed_board.py`, a
+    read-only board that explains fresh upper-NO rows rejected before radar
+    polling because seed NO is already above `SEED_NO_MAX_PRICE=0.08`.
+    It writes JSON/Markdown/CSV only and does not fetch markets, promote rows,
+    send Telegram, change live flags, change risk, or place orders.
+  - Wired the board into `scripts/weather_market_inertia_daytime_runner.py`
+    in both `full` and `fast_quote` modes, so the lightweight observer now
+    also reports expensive-seed causes while keeping the same safety gates.
+  - Added the script to `docs/script-catalog.md` and test coverage in
+    `tests/test_weather_market_inertia_expensive_seed_board.py`.
+  - Fresh VPS result:
+    `weather_market_inertia_expensive_seed_board rows=20 late=6`.
+    Summary:
+    `by_likely_cause={arrived_late_or_after_reprice: 6,
+    market_already_prices_no_as_safe: 7,
+    wide_upper_bucket_market_not_disputed: 4,
+    signal_cancelled_before_tradeable_watch: 3}`;
+    `by_timing_group={after_fact_market_moved: 5, entry_window: 1,
+    late_hold: 1, watch_only: 13}`;
+    `by_seed_price_band={repriced_extreme: 11, expensive_mid: 5,
+    expensive_high: 4}`.
+  - Top late/repriced one-bucket cases to inspect next: `SBGR`, `CYYZ`,
+    `MMMX`, `KORD`, `KDAL`, `KBKF`. These are the most promising repair lane
+    because the bucket gap is small but the system arrived after the market
+    had already priced NO as expensive.
+  - VPS safety after sync: strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`. A manual full check briefly pushed VPS health to load `critical`,
+    but a follow-up one minute later returned `vps_health_board status=ok`
+    with the same three screens: `market_inertia_early_capture_20260704_fast_quote`,
+    `paper_outcome_watcher`, and `strict_window_observer`.
+  - Interpretation: the missing second fill-ready row is not a generic model
+    or order-book failure. It is now split into clear lanes: fix late/reprice
+    capture for one-bucket rows first; keep market-already-safe and wide-gap
+    rows as observation-only; do not loosen price, live, risk, or Telegram
+    gates.
 
 For docs-only changes:
 
