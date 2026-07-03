@@ -60,8 +60,11 @@ def test_capture_timing_board_separates_after_fact_and_late_rows(tmp_path: Path)
     loop.write_text(
         "\n".join(
             [
+                "[2026-06-28T10:40:00Z] market_inertia_early_capture_loop start interval=300s max_runs=72 max_load_1m=1.75",
                 "[2026-06-28T10:52:53Z] run=11 trigger_done",
                 "[2026-06-28T11:02:53Z] run=12 skipped_high_load",
+                "[2026-06-28T11:20:00Z] market_inertia_early_capture_loop start interval=180s max_runs=120 max_load_1m=2.75",
+                "[2026-06-28T11:22:53Z] run=1 trigger_done",
             ]
         ),
         encoding="utf-8",
@@ -77,8 +80,13 @@ def test_capture_timing_board_separates_after_fact_and_late_rows(tmp_path: Path)
 
     assert payload["summary"]["rows"] == 2
     assert payload["summary"]["by_capture_timing_status"] == {"after_fact": 1, "late": 1}
-    assert payload["summary"]["loop_trigger_runs"] == 1
+    assert payload["summary"]["loop_trigger_runs"] == 2
     assert payload["summary"]["loop_skipped_high_load"] == 1
+    assert payload["summary"]["latest_session_started_at_utc"] == "2026-06-28T11:20:00+00:00"
+    assert payload["summary"]["latest_session_interval_seconds"] == 180
+    assert payload["summary"]["latest_session_max_load_1m"] == 2.75
+    assert payload["summary"]["latest_session_trigger_runs"] == 1
+    assert payload["summary"]["latest_session_skipped_high_load"] == 0
     by_icao = {row["icao"]: row for row in payload["rows"]}
     assert by_icao["HKO"]["recommended_capture_shift"] == "start_at_least_30m_before_first_seen"
     assert by_icao["HKO"]["recommended_start_at_utc"] == "2026-06-28T10:22:53+00:00"

@@ -7181,6 +7181,30 @@ bash scripts/money_weather_brain_smoke.sh
     the same three screens:
     `market_inertia_early_capture_20260704_fast_quote`,
     `paper_outcome_watcher`, and `strict_window_observer`.
+- Market-inertia latest-session timing diagnostics on 2026-07-04 separated
+  old observer skips from the current fast_quote observer session.
+  - `scripts/weather_market_inertia_capture_timing_board.py` now reports both
+    whole-log loop counts and latest-session loop counts parsed from the
+    early-capture log. `scripts/weather_market_inertia_daytime_runner.py`
+    surfaces those latest-session fields in the fast_quote summary.
+  - Fresh VPS result after narrow sync:
+    whole log `loop_trigger_runs=11`, `loop_skipped_high_load=12`; latest
+    session `started_at=2026-07-03T22:37:26+00:00`, `interval=180s`,
+    `max_load_1m=2.75`, `latest_session_trigger_runs=10`,
+    `latest_session_skipped_high_load=0`.
+  - Interpretation: the old `12` high-load skips mostly came from the prior
+    stricter observer session (`max_load_1m=1.75`). The current bounded
+    `fast_quote` session is not skipping windows due to load so far, but it
+    still has `early_visible_rows=0` and `late_or_after_fact_rows=22`.
+  - Fresh runner still shows `execution_ready_rows=1`,
+    `execution_not_ready_rows=21`, `raw_watch_wins=22`,
+    `raw_watch_losses=0`, `raw_watch_pnl_usd=6278.5667`.
+  - Safety stayed closed: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`. VPS health remained `warning` on load after manual read-only
+    checks, with disk/memory/services/watched-files/journal all `ok` and the
+    same three screens only.
 
 For docs-only changes:
 

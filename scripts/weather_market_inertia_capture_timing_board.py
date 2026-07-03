@@ -111,28 +111,67 @@ def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
             "trigger_runs": 0,
             "skipped_high_load": 0,
             "last_event_at_utc": None,
+            "latest_session_started_at_utc": None,
+            "latest_session_interval_seconds": None,
+            "latest_session_max_runs": None,
+            "latest_session_max_load_1m": None,
+            "latest_session_trigger_runs": 0,
+            "latest_session_skipped_high_load": 0,
+            "latest_session_last_event_at_utc": None,
         }
     trigger_runs = 0
     skipped = 0
     last_dt: datetime | None = None
-    pattern = re.compile(r"^\[(?P<ts>[^\]]+)\].*(?P<event>trigger_done|skipped_high_load)")
+    latest_session_started_at: datetime | None = None
+    latest_session_interval_seconds: int | None = None
+    latest_session_max_runs: int | None = None
+    latest_session_max_load_1m: float | None = None
+    latest_session_trigger_runs = 0
+    latest_session_skipped = 0
+    latest_session_last_dt: datetime | None = None
+    event_pattern = re.compile(r"^\[(?P<ts>[^\]]+)\].*(?P<event>trigger_done|skipped_high_load)")
+    start_pattern = re.compile(
+        r"^\[(?P<ts>[^\]]+)\].*market_inertia_early_capture_loop start "
+        r"interval=(?P<interval>\d+)s max_runs=(?P<max_runs>\d+) max_load_1m=(?P<max_load>[0-9.]+)"
+    )
     try:
         lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
     except OSError:
         lines = []
     for line in lines:
-        match = pattern.search(line)
+        start_match = start_pattern.search(line)
+        if start_match:
+            latest_session_started_at = parse_dt(start_match.group("ts"))
+            latest_session_interval_seconds = int(start_match.group("interval"))
+            latest_session_max_runs = int(start_match.group("max_runs"))
+            latest_session_max_load_1m = safe_float(start_match.group("max_load"))
+            latest_session_trigger_runs = 0
+            latest_session_skipped = 0
+            latest_session_last_dt = latest_session_started_at
+            continue
+        match = event_pattern.search(line)
         if not match:
             continue
         event = match.group("event")
         trigger_runs += int(event == "trigger_done")
         skipped += int(event == "skipped_high_load")
         last_dt = parse_dt(match.group("ts")) or last_dt
+        if latest_session_started_at:
+            latest_session_trigger_runs += int(event == "trigger_done")
+            latest_session_skipped += int(event == "skipped_high_load")
+            latest_session_last_dt = parse_dt(match.group("ts")) or latest_session_last_dt
     return {
         "log_present": True,
         "trigger_runs": trigger_runs,
         "skipped_high_load": skipped,
         "last_event_at_utc": iso(last_dt),
+        "latest_session_started_at_utc": iso(latest_session_started_at),
+        "latest_session_interval_seconds": latest_session_interval_seconds,
+        "latest_session_max_runs": latest_session_max_runs,
+        "latest_session_max_load_1m": latest_session_max_load_1m,
+        "latest_session_trigger_runs": latest_session_trigger_runs,
+        "latest_session_skipped_high_load": latest_session_skipped,
+        "latest_session_last_event_at_utc": iso(latest_session_last_dt),
     }
 
 
@@ -284,6 +323,13 @@ def summarize(out_rows: Sequence[Mapping[str, Any]], loop_summary: Mapping[str, 
         "loop_trigger_runs": loop_summary.get("trigger_runs", 0),
         "loop_skipped_high_load": loop_summary.get("skipped_high_load", 0),
         "loop_last_event_at_utc": loop_summary.get("last_event_at_utc"),
+        "latest_session_started_at_utc": loop_summary.get("latest_session_started_at_utc"),
+        "latest_session_interval_seconds": loop_summary.get("latest_session_interval_seconds"),
+        "latest_session_max_runs": loop_summary.get("latest_session_max_runs"),
+        "latest_session_max_load_1m": loop_summary.get("latest_session_max_load_1m"),
+        "latest_session_trigger_runs": loop_summary.get("latest_session_trigger_runs", 0),
+        "latest_session_skipped_high_load": loop_summary.get("latest_session_skipped_high_load", 0),
+        "latest_session_last_event_at_utc": loop_summary.get("latest_session_last_event_at_utc"),
         "top_timing_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "next_action": "shift read-only capture earlier for after-fact/late cities, then verify liquidity before any promotion talk",
     }
@@ -344,6 +390,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
         f"- Micro-price rows: **{summary.get('micro_price_rows')}**",
         f"- Loop trigger/skipped-high-load: **{summary.get('loop_trigger_runs')}/{summary.get('loop_skipped_high_load')}**",
+        f"- Latest session start / interval / max load: **{summary.get('latest_session_started_at_utc')} / {summary.get('latest_session_interval_seconds')}s / {summary.get('latest_session_max_load_1m')}**",
+        f"- Latest session trigger/skipped-high-load: **{summary.get('latest_session_trigger_runs')}/{summary.get('latest_session_skipped_high_load')}**",
         f"- Next action: **{summary.get('next_action')}**",
         "",
         "| Status | ICAO | Date | First seen UTC | Suggested start UTC | NO | Closeout | PnL | Next action |",
