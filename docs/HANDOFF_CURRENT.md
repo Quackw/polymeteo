@@ -7230,6 +7230,29 @@ bash scripts/money_weather_brain_smoke.sh
     focus on earlier quote/depth capture, while VPS load warnings should be
     attributed to the active core runtime when this process-pressure board says
     so.
+- VPS active-file parity check on 2026-07-04 verified the narrow server sync
+  contour without reopening broad VPS cleanup.
+  - Fresh VPS read-only state before the parity check:
+    `vps_health_board status=ok`; strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`.
+  - Local SHA-256 hashes matched VPS SHA-256 hashes for the currently touched
+    active diagnostic/market-inertia files:
+    `scripts/vps_health_board.py`, `scripts/vps_health_outputs.py`,
+    `scripts/vps_process_pressure.py`,
+    `scripts/weather_market_inertia_daytime_runner.py`,
+    `scripts/weather_market_inertia_capture_timing_board.py`,
+    `scripts/weather_market_inertia_early_focus_board.py`,
+    `scripts/weather_market_inertia_fast_quote_radar.py`,
+    `scripts/weather_market_inertia_late_reprice_board.py`,
+    `scripts/weather_market_inertia_expensive_seed_board.py`,
+    `scripts/quant_intel/liquidity_market_quotes.py`, and
+    `scripts/quant_intel/liquidity_universe.py`.
+  - VPS `git status --short` is still broadly dirty with many historical
+    tracked and untracked runtime files. Do not use broad `git pull` or broad
+    cleanup on the VPS. Continue narrow copy/sync plus SHA verification for
+    active files only.
 
 For docs-only changes:
 
