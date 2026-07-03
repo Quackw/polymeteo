@@ -364,6 +364,45 @@ def test_live_quote_matches_open_ended_fahrenheit_bucket():
     assert quote.yes_token_id == "yes-80"
 
 
+def test_live_quote_reports_closed_target_strike_instead_of_not_found():
+    gamma_raw = json.dumps(
+        [
+            {
+                "slug": "highest-temperature-in-warsaw-on-july-3-2026",
+                "title": "Highest temperature in Warsaw on July 3?",
+                "active": True,
+                "closed": False,
+                "markets": [
+                    {
+                        "conditionId": "condition-25",
+                        "groupItemTitle": "25°C",
+                        "active": True,
+                        "closed": True,
+                        "acceptingOrders": False,
+                        "outcomes": json.dumps(["Yes", "No"]),
+                        "outcomePrices": json.dumps(["0", "1"]),
+                        "clobTokenIds": json.dumps(["yes-25", "no-25"]),
+                    }
+                ],
+            }
+        ]
+    )
+
+    quote = asyncio.run(
+        fetch_live_market_quote(
+            icao="EPWA",
+            city_slug="warsaw",
+            target_local_date="2026-07-03",
+            target_strike=25.0,
+            fetcher=lambda url: gamma_raw,
+            clob_fetcher=lambda url: json.dumps({"asks": [{"price": "0.99", "size": "100"}]}),
+        )
+    )
+
+    assert quote.ok is False
+    assert quote.error == "target_strike_market_closed"
+
+
 def test_market_quote_polling_populates_cache():
     gamma_raw = _gamma_payload(liquidity="4200", volume_24h="900", yes_price="0.76")
 

@@ -322,13 +322,22 @@ def extract_target_quote_from_event(
     markets = event.get("markets") or []
     if not isinstance(markets, list):
         markets = []
+    blocked_match_reason: Optional[str] = None
     for market in markets:
         if not isinstance(market, dict):
             continue
-        if not child_market_accepts_orders(market):
-            continue
         matches, _ = _market_matches_target_strike(market, target_strike)
         if not matches:
+            continue
+        if not child_market_accepts_orders(market):
+            if market.get("closed") is True:
+                blocked_match_reason = "target_strike_market_closed"
+            elif market.get("active") is False:
+                blocked_match_reason = "target_strike_market_inactive"
+            elif market.get("acceptingOrders") is False or market.get("accepting_orders") is False:
+                blocked_match_reason = "target_strike_market_not_accepting_orders"
+            else:
+                blocked_match_reason = "target_strike_market_not_tradeable"
             continue
 
         outcomes = _json_list(market.get("outcomes"))
@@ -371,7 +380,7 @@ def extract_target_quote_from_event(
         slug=slug,
         event_url=f"https://polymarket.com/event/{slug}",
         status="unavailable",
-        error="target_strike_market_not_found",
+        error=blocked_match_reason or "target_strike_market_not_found",
         updated_at_utc=_utc_now_iso(),
     )
 

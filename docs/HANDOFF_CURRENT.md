@@ -6951,6 +6951,54 @@ bash scripts/money_weather_brain_smoke.sh
     changed.
   - Next safe objective: collect more `execution_evidence_present` rows and
     track whether proven fill-ready rows remain positive beyond one sample.
+- Market-inertia no-entry diagnostic repair on 2026-07-04 narrowed the current
+  `ready=1 / not_ready=21` gap without changing live, risk, orders, or
+  Telegram/live gates.
+  - Root cause split after fresh VPS inspection: most non-ready rows are
+    honestly late (`after_fact_timing_not_live_eligible`,
+    `cancelled_signal_not_live_eligible`, or current NO ask near `0.999`);
+    some fresh radar rows were misleadingly reported as
+    `target_strike_market_not_found` even though the target strike existed but
+    was already closed or not accepting orders.
+  - `scripts/quant_intel/liquidity_market_quotes.py` now distinguishes closed,
+    inactive, and not-accepting target markets from true target-strike-missing
+    cases. Fresh VPS radar now reports `EPWA`, `FACT`, and `LEMD` July 3 rows
+    as `target_strike_market_closed`, which means the system arrived too late
+    for that strike rather than failing to find the contract.
+  - `scripts/weather_market_inertia_daytime_runner.py` now supports a
+    read-only `--mode fast_quote` path. The default `full` mode is unchanged.
+    `fast_quote` runs only the lightweight proof-capture chain:
+    pre-flip refresh, paper simulator, fast quote radar, early watch,
+    raw-watch closeout, and execution readiness.
+  - `scripts/weather_market_inertia_daytime_trigger.sh` now passes
+    `POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE` through to the runner,
+    defaulting to `full`. This keeps existing behavior stable unless the
+    observer explicitly opts into `fast_quote`.
+  - Local checks passed: focused tests `30 passed`; `runner_safety_smoke.sh`
+    `40 passed`; `money_weather_brain_smoke.sh` `247 passed`; `py_compile`
+    clean; `git diff --check` clean.
+  - VPS was updated narrowly with only the quote loader, daytime runner, and
+    trigger. Server py_compile and `--mode fast_quote` completed. Safety stayed
+    closed: strict Telegram `selected=0 sent=0 failed=0 enabled=False`;
+    go/no-go `stage=collecting_supported_rows verdict=wait_supported_rows
+    closed=0 pnl=0`.
+  - Replaced the stale/full early-capture observer with
+    `market_inertia_early_capture_20260704_fast_quote`, using
+    `POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE=fast_quote`,
+    `interval=180`, `max_runs=120`, and `max_load_1m=2.75`. The old observer
+    was stopped so there is only one market-inertia early-capture screen.
+    First new cycle ran when load was `2.37 <= 2.75` and completed in about
+    79 seconds.
+  - Current VPS result after the repair: no new cheap NO entry yet;
+    `weather_market_inertia_execution_readiness_board rows=22 ready=1
+    not_ready=21`; `weather_market_inertia_realistic_fill_board rows=23
+    proven=1 wait_truth=0 win_unproven=21`. VPS health is `warning` on load,
+    not on gates/services/artifacts.
+  - Interpretation: the project no longer has a pure "19/0 with no clue"
+    problem. It has one proven fill-ready sample and a clearer no-entry
+    frontier: catch upper-NO earlier before close/rewriting, or reject it as
+    already too late/too expensive. Do not promote live from this; keep
+    collecting more proven fill-ready samples.
 
 For docs-only changes:
 

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from scripts.weather_market_inertia_daytime_runner import (
+    board_runners_for_mode,
     build_payload,
     run_weather_market_inertia_daytime_runner,
 )
@@ -99,3 +100,20 @@ def test_daytime_runner_writes_json_and_markdown(tmp_path: Path) -> None:
     saved = json.loads(output_json.read_text(encoding="utf-8"))
     assert saved["summary"]["verdict"] == payload["summary"]["verdict"]
     assert "Weather Market Inertia Daytime Runner" in output_md.read_text(encoding="utf-8")
+
+
+def test_daytime_runner_fast_quote_mode_keeps_lightweight_capture_path() -> None:
+    names = [name for name, _runner in board_runners_for_mode("fast_quote")]
+
+    assert names == [
+        "pre_flip_alert",
+        "paper_trade_simulator",
+        "fast_quote_radar",
+        "early_watch",
+        "raw_watch_closeout",
+        "execution_readiness",
+    ]
+    assert "quote_capture" not in names
+    assert "candidate" not in names
+    assert "blocker_drilldown" not in names
+    assert "evening_summary" not in names

@@ -14,8 +14,9 @@ def test_daytime_trigger_refreshes_truth_before_runner() -> None:
     text = script_text()
 
     assert 'TRUTH_AUDIT="${ROOT_DIR}/scripts/weather_brain_truth_audit.py"' in text
-    assert "python3 '${TRUTH_AUDIT}' && python3 '${RUNNER}'" in text
+    assert "python3 '${TRUTH_AUDIT}' && python3 '${RUNNER}' --mode '${RUNNER_MODE}'" in text
     assert "flock -n" in text
+    assert 'RUNNER_MODE="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-full}"' in text
 
 
 def test_daytime_trigger_does_not_touch_live_or_orders() -> None:

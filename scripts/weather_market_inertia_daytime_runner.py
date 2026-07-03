@@ -9,7 +9,9 @@ touch live/TG/risk settings.
 from __future__ import annotations
 
 import json
+import os
 import sys
+import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -71,6 +73,7 @@ OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_daytime_runner.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_daytime_runner.md"
 
 BoardRunner = Callable[[], Mapping[str, Any]]
+DEFAULT_RUNNER_MODE = "full"
 
 
 def now_utc() -> str:
@@ -108,6 +111,22 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
     ]
 
 
+def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
+    normalized = str(mode or DEFAULT_RUNNER_MODE).strip().lower()
+    if normalized in {"", DEFAULT_RUNNER_MODE}:
+        return default_board_runners()
+    if normalized == "fast_quote":
+        return [
+            ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
+            ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
+            ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
+            ("early_watch", run_weather_market_inertia_early_watch_board),
+            ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
+            ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
+        ]
+    raise ValueError(f"unknown market-inertia daytime runner mode: {mode}")
+
+
 def verdict_for(
     *,
     early_watch_rows: int,
@@ -129,11 +148,13 @@ def verdict_for(
 def build_payload(
     *,
     board_runners: list[tuple[str, BoardRunner]] | None = None,
+    runner_mode: str = DEFAULT_RUNNER_MODE,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     executed: list[dict[str, Any]] = []
     payloads: dict[str, Mapping[str, Any]] = {}
-    for name, runner in board_runners or default_board_runners():
+    resolved_runners = board_runners or board_runners_for_mode(runner_mode)
+    for name, runner in resolved_runners:
         board_payload = runner()
         payloads[name] = board_payload
         executed.append(
@@ -174,6 +195,7 @@ def build_payload(
         "live_flags_changed": False,
         "risk_limits_changed": False,
         "summary": {
+            "runner_mode": runner_mode,
             "verdict": verdict,
             "next_action": next_action,
             "candidate_rows": candidate.get("rows", 0),
@@ -248,6 +270,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             "",
             "Mode: **read-only one-shot daytime runner**. No scheduler, no promotion, no Telegram/live eligibility.",
             "",
+            f"- Runner mode: **{s.get('runner_mode')}**",
             f"- Verdict: **{s.get('verdict')}**",
             f"- Next action: **{s.get('next_action')}**",
             f"- Candidate rows: **{s.get('candidate_rows')}**",
@@ -279,8 +302,10 @@ def run_weather_market_inertia_daytime_runner(
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     board_runners: list[tuple[str, BoardRunner]] | None = None,
+    runner_mode: str | None = None,
 ) -> dict[str, Any]:
-    payload = build_payload(board_runners=board_runners)
+    mode = runner_mode or os.getenv("POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE") or DEFAULT_RUNNER_MODE
+    payload = build_payload(board_runners=board_runners, runner_mode=mode)
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(render_markdown(payload), encoding="utf-8")
@@ -288,7 +313,15 @@ def run_weather_market_inertia_daytime_runner(
 
 
 def main() -> int:
-    payload = run_weather_market_inertia_daytime_runner()
+    parser = argparse.ArgumentParser(description="Run read-only weather market-inertia daytime boards.")
+    parser.add_argument(
+        "--mode",
+        choices=[DEFAULT_RUNNER_MODE, "fast_quote"],
+        default=os.getenv("POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE") or DEFAULT_RUNNER_MODE,
+        help="full runs every board; fast_quote runs only the lightweight quote-capture proof path.",
+    )
+    args = parser.parse_args()
+    payload = run_weather_market_inertia_daytime_runner(runner_mode=args.mode)
     s = payload.get("summary") or {}
     print(
         "weather_market_inertia_daytime_runner "
