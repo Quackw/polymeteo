@@ -7374,6 +7374,37 @@ bash scripts/money_weather_brain_smoke.sh
     `live_flags_changed=False`; `risk_limits_changed=False`. VPS health
     briefly warned on load after manual read-only runs, then returned to
     `vps_health_board status=ok`; pressure source remained `core_runtime`.
+- Market-inertia target snapshot examples on 2026-07-04 made the final
+  `targetable -> no entry` step visible.
+  - `scripts/weather_market_inertia_fast_quote_radar.py` now adds
+    `target_snapshot_examples` to the read-only radar summary for rows that
+    actually reached live quote lookup. `scripts/weather_market_inertia_daytime_runner.py`
+    renders those examples in the main `fast_quote` report.
+  - Fresh VPS fast_quote result after narrow sync:
+    `fresh/targetable/rows=45/3/3`, `cheap/missing/not-cheap=0/0/3`,
+    `token/depth=3/1`.
+  - The three current target snapshots were:
+    `EFHK 2026-07-04 bucket 20 primary 16 live NO 0.57 depth 2255.6584`,
+    `NZWN 2026-07-04 bucket 17 primary 13 live NO 0.9985`, and
+    `SAEZ 2026-07-03 bucket 16 primary 10 live NO 0.9995`. All are above
+    the cheap-NO threshold, so the correct state remains no entry.
+  - This is diagnostic only. It does not change target thresholds, price
+    filters, paper permission, live flags, risk, Telegram gates, or order
+    paths.
+  - VPS copies matched local SHA-256:
+    `scripts/weather_market_inertia_fast_quote_radar.py`
+    `d950403dbdf7ca912ac63b46ba3d29fc997fba0d268d4739d7e450f9482055fe`;
+    `scripts/weather_market_inertia_daytime_runner.py`
+    `6bf0a1dd8ec7868958ed93c68bac77aed2aed12c38b8d47a59618a7b602bc59d`.
+  - Safety stayed closed: strict Telegram
+    `selected=0 sent=0 failed=0`; `orders_sent=0`;
+    `live_flags_changed=False`; `risk_limits_changed=False`.
+  - VPS load became `critical` after manual read-only runs. Detailed `ps`
+    showed the pressure came from the long-running `polymeteo_unified.py` plus
+    transient lesson/go-no-go/probability scripts, not from the market-inertia
+    observer itself. Services, watched files, journal, artifacts, disk, memory,
+    and swap stayed otherwise clean. Avoid additional heavy manual full-board
+    runs until load settles; prefer narrow/lightweight checks.
 
 For docs-only changes:
 

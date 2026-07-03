@@ -59,6 +59,9 @@ def test_fast_quote_radar_records_cheap_no_snapshot(tmp_path: Path) -> None:
     assert payload["summary"]["cheap_no_visible_rows"] == 1
     assert payload["summary"]["rows_with_no_token"] == 1
     assert payload["summary"]["rows_with_no_depth"] == 1
+    assert payload["summary"]["target_snapshot_examples"][0]["icao"] == "HKO"
+    assert payload["summary"]["target_snapshot_examples"][0]["live_no_price"] == 0.0185
+    assert payload["summary"]["target_snapshot_examples"][0]["has_no_token"] is True
     assert payload["rows"][0]["radar_status"] == "cheap_no_visible"
     assert payload["rows"][0]["entry_no_price"] == 0.0185
 

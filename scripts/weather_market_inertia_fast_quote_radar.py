@@ -287,6 +287,26 @@ def radar_status(no_price: float | None, quote_status: Any, quote_error: Any) ->
     return "no_not_cheap_now", f"NO ask {no_price:.4f} above radar cheap threshold {CHEAP_NO_MAX_PRICE:.4f}"
 
 
+def snapshot_example(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "radar_status": row.get("radar_status"),
+        "icao": row.get("icao"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "bucket_gap_above_primary": row.get("bucket_gap_above_primary"),
+        "seed_no_price": row.get("seed_no_price"),
+        "live_no_price": row.get("entry_no_price"),
+        "best_no_ask": row.get("best_no_ask"),
+        "no_depth_usd": row.get("no_pool_size"),
+        "has_no_token": bool(row.get("no_token_id")),
+        "seed_timing_label": row.get("seed_timing_label"),
+        "seed_signal_status": row.get("seed_signal_status"),
+        "radar_reason": row.get("radar_reason"),
+    }
+
+
 async def snapshot_target(target: Mapping[str, Any], *, quote_fetcher: QuoteFetcher) -> dict[str, Any]:
     quote = None
     quote_error = None
@@ -349,6 +369,7 @@ def summarize(
         "rows_with_no_depth": sum(1 for row in snapshots if safe_float(row.get("no_pool_size")) is not None),
         "by_radar_status": dict(sorted(statuses.items())),
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in snapshots).most_common(10)],
+        "target_snapshot_examples": [snapshot_example(row) for row in snapshots[:6]],
         "paper_rows_seen": len(rows(paper_payload)),
         **dict(diagnostics or {}),
         "next_action": "feed cheap radar snapshots into raw-watch closeout; keep read-only and separate from live",

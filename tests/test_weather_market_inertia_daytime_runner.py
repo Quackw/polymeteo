@@ -125,6 +125,16 @@ def test_daytime_runner_surfaces_fast_quote_radar_reject_diagnostics() -> None:
                         "no_not_cheap_now_rows": 0,
                         "rows_with_no_token": 1,
                         "rows_with_no_depth": 1,
+                        "target_snapshot_examples": [
+                            {
+                                "radar_status": "no_not_cheap_now",
+                                "icao": "EFHK",
+                                "local_date": "2026-07-04",
+                                "strategy_bucket": 20,
+                                "weather_primary_bucket": 16,
+                                "live_no_price": 0.57,
+                            }
+                        ],
                         "target_reject_reasons": {"seed_no_price_too_high": 3, "unknown_city_slug": 2},
                         "target_reject_examples": {
                             "seed_no_price_too_high": [
@@ -156,8 +166,11 @@ def test_daytime_runner_surfaces_fast_quote_radar_reject_diagnostics() -> None:
         "seed_no_price_too_high": 3,
         "unknown_city_slug": 2,
     }
+    assert payload["summary"]["fast_quote_radar_target_snapshot_examples"][0]["icao"] == "EFHK"
     assert payload["summary"]["fast_quote_radar_target_reject_examples"]["seed_no_price_too_high"][0]["icao"] == "CYYZ"
     assert "Fast quote fresh/targetable/rows" in rendered
+    assert "Fast quote target snapshots" in rendered
+    assert "EFHK" in rendered
     assert "seed_no_price_too_high" in rendered
     assert "CYYZ" in rendered
 
