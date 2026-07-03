@@ -24,6 +24,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from project_paths import BASE_DIR  # noqa: E402
 from scripts.board_io import read_json, safe_float  # noqa: E402
+from scripts.vps_process_pressure import process_pressure_summary  # noqa: E402
 from scripts.vps_health_outputs import (  # noqa: E402
     board_statuses as _board_statuses,
     merge_live_status_cycle_state,
@@ -643,6 +644,7 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
     app_disk = disk_usage(BASE_DIR)
     service_rows = [service_status(service) for service in services]
     top_process_rows = top_processes()
+    process_pressure = process_pressure_summary(top_process_rows)
     files = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_FILES.items()}
     logs = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_LOGS.items()}
     cycle_state = active_runner_cycle_state(WATCH_LOGS["thermal_core_live_micro_runner"])
@@ -748,6 +750,11 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             "load_warning_suppressed_by_active_cycle": load_warning_suppressed,
             "cpu_count": cpu_count,
             "top_cpu_processes": top_process_rows[:5],
+            "process_pressure_by_role": process_pressure.get("by_role", {}),
+            "process_pressure_high_rows": process_pressure.get("high_pressure_rows", []),
+            "process_pressure_dominant_cpu_role": process_pressure.get("dominant_cpu_role"),
+            "process_pressure_dominant_memory_role": process_pressure.get("dominant_memory_role"),
+            "process_pressure_likely_source": process_pressure.get("likely_pressure_source"),
             "services_active": [row["service"] for row in service_rows if row.get("active") is True],
             "services_down": [row["service"] for row in service_rows if row.get("active") is False],
             "services_unsupported": [
@@ -767,6 +774,7 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             "memory": mem,
             "load": {"load1": round(load1, 2), "load5": round(load5, 2), "load15": round(load15, 2), "cpu_count": cpu_count},
             "top_processes": top_process_rows,
+            "process_pressure": process_pressure,
             "disk": {"root": root_disk, "app": app_disk},
         },
         "services": service_rows,

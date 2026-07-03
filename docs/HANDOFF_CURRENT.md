@@ -7205,6 +7205,31 @@ bash scripts/money_weather_brain_smoke.sh
     pnl=0`. VPS health remained `warning` on load after manual read-only
     checks, with disk/memory/services/watched-files/journal all `ok` and the
     same three screens only.
+- VPS process-pressure diagnostics on 2026-07-04 made the remaining health
+  warning attributable instead of vague.
+  - Added `scripts/vps_process_pressure.py`, a read-only helper used by
+    `scripts/vps_health_board.py` to classify top CPU/memory processes by
+    runtime role (`core_runtime`, `lesson_engine`, `market_inertia_observer`,
+    `script_runner`, etc.). `scripts/vps_health_outputs.py` now renders the
+    likely process-pressure source in Markdown.
+  - Fresh VPS read-only result after narrow sync:
+    `vps_health_board status=warning`, with only `load=warning`; root/app
+    disk, memory, swap, services, watched files, journal,
+    artifact-dependencies, and Herbie shadow runtime were all `ok`.
+  - The pressure source was `core_runtime`: top CPU was
+    `/opt/polymeteo_executor/.venv/bin/python
+    /opt/polymeteo_executor/polymeteo_unified.py` at about `77.7% CPU` and
+    `33.6% memory`. The observer was not the likely pressure source in that
+    snapshot.
+  - Safety stayed closed: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`.
+  - Interpretation: do not resize or weaken observer gates solely because of
+    the old high-load skip count. Current no-entry work should continue to
+    focus on earlier quote/depth capture, while VPS load warnings should be
+    attributed to the active core runtime when this process-pressure board says
+    so.
 
 For docs-only changes:
 

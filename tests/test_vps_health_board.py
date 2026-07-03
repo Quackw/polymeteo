@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 
 from scripts import vps_health_board as board
+from scripts.vps_process_pressure import process_pressure_summary
 
 
 def test_parse_meminfo_computes_memory_and_swap_usage() -> None:
@@ -88,6 +89,35 @@ def test_top_processes_skips_observer_noise_rows(monkeypatch) -> None:
     assert all("ps -eo pid,ppid,etime,pcpu,pmem,args --sort=-pcpu" not in row["command"] for row in rows)
     assert all("systemd --user" not in row["command"] for row in rows)
     assert all("sshd: [accepted]" not in row["command"] for row in rows)
+
+
+def test_process_pressure_classifies_core_and_lesson_engine() -> None:
+    summary = process_pressure_summary(
+        [
+            {
+                "pid": 934148,
+                "ppid": 1,
+                "etime": "17-02:59:28",
+                "pcpu": 77.7,
+                "pmem": 33.5,
+                "command": "/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/polymeteo_unified.py",
+            },
+            {
+                "pid": 2074794,
+                "ppid": 2074793,
+                "etime": "00:52",
+                "pcpu": 29.1,
+                "pmem": 36.4,
+                "command": "/opt/polymeteo_executor/.venv/bin/python scripts/weather_brain_lesson_engine.py",
+            },
+        ]
+    )
+
+    assert summary["dominant_cpu_role"] == "core_runtime"
+    assert summary["dominant_memory_role"] == "lesson_engine"
+    assert summary["likely_pressure_source"] == "core_runtime_cpu_and_lesson_engine_memory"
+    assert summary["by_role"]["core_runtime"]["high_pressure_rows"] == 1
+    assert summary["by_role"]["lesson_engine"]["high_pressure_rows"] == 1
 
 
 def test_journal_summary_ignores_no_entries_placeholder(monkeypatch) -> None:
