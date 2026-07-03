@@ -6922,6 +6922,35 @@ bash scripts/money_weather_brain_smoke.sh
   - Next safe objective: monitor the LEMD closeout. If it wins, it becomes the
     first `proven_direction_and_fill` evidence row; if it loses, treat it as
     the first honest fill-ready learning sample and do not promote.
+- Market-inertia proof closeout on 2026-07-04 confirmed the first repaired
+  fill-ready row.
+  - Fresh VPS run showed `weather_market_inertia_realistic_fill_board rows=22
+    proven=1 wait_truth=0 win_unproven=21`.
+  - The proven row is `LEMD 2026-07-02`, strategy
+    `pre_peak_stall_upper_NO`, bucket `35`, truth bucket `34`, captured best
+    NO ask/entry `0.002`, NO depth about `5582.75512`, token captured, and
+    `closeout_status=raw_watch_win`.
+  - `weather_market_inertia_execution_readiness_board` now reports
+    `rows=22 ready=1 not_ready=21`; the ready row is the same LEMD
+    `fast_quote_radar_watch` row with no execution blockers and paper PnL
+    `499.0`.
+  - `weather_market_inertia_raw_watch_closeout_board` now reports
+    `rows=22 wins=22 losses=0 paper_pnl_usd=6278.5667`; specifically,
+    `fast_quote_radar_watch rows=1 wins=1 losses=0 paper_pnl_usd=499.0`.
+  - This is the first row that has both correct direction and live book proof.
+    It is still paper-only evidence and does not authorize live trading, risk
+    changes, Telegram, or gate weakening by itself.
+  - Refreshed stale `tooling_readiness`; watched files returned ok. Started a
+    new bounded read-only observer screen
+    `market_inertia_early_capture_20260704_fast` with `interval=300`,
+    `max_runs=72`, and `max_load_1m=1.75` so future windows continue to be
+    sampled only when load permits.
+  - Safety state after the refresh: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`; VPS health returned `ok`
+    after the observer start; no live, risk, orders, or Telegram/live gates
+    changed.
+  - Next safe objective: collect more `execution_evidence_present` rows and
+    track whether proven fill-ready rows remain positive beyond one sample.
 
 For docs-only changes:
 
