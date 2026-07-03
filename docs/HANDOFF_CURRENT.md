@@ -7029,6 +7029,32 @@ bash scripts/money_weather_brain_smoke.sh
     whether new near-boundary targets appear. If the next cycles still show
     no cheap NO, inspect why the simulator is producing only wide-gap current
     targets instead of boundary targets.
+- Market-inertia radar rejection diagnostics on 2026-07-04 made the current
+  no-entry state measurable instead of hidden behind `targets=4`.
+  - Fresh VPS after multiple `fast_quote` cycles was healthy:
+    `vps_health_board status=ok`; strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`.
+  - The radar still showed `rows=4 cheap=0 token=4 depth=3`; execution
+    readiness stayed `rows=22 ready=1 not_ready=21`.
+  - Added read-only summary diagnostics to
+    `scripts/weather_market_inertia_fast_quote_radar.py`: fresh upper-NO row
+    count, targetable row count, and target reject reasons. This does not
+    loosen thresholds, change risk, enable live, send Telegram, or place
+    orders.
+  - Fresh VPS diagnostic result:
+    `fresh_upper_no_rows=45`, `targetable_upper_no_rows=4`,
+    `target_reject_reasons={local_date_not_fresh: 7,
+    seed_no_price_too_high: 20, strategy_bucket_not_above_primary: 21}`.
+  - Interpretation: the current lack of a second fill-ready paper row is not
+    a generic order-book bug. Most fresh upper-NO simulator rows are either
+    already too expensive, not actually above the brain primary bucket, or not
+    fresh. The next safe work is to inspect the 20 `seed_no_price_too_high`
+    rows by city/timing and find whether the system is arriving late, or
+    whether the model is selecting upper-NO buckets that the market already
+    fully prices.
+  - Local checks passed: radar/quote tests `25 passed`;
+    `runner_safety_smoke.sh` `40 passed`; `money_weather_brain_smoke.sh`
+    `247 passed`; `py_compile` clean; `git diff --check` clean.
 
 For docs-only changes:
 

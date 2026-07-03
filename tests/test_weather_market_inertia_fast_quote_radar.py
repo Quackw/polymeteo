@@ -156,6 +156,47 @@ def test_fast_quote_radar_prefers_near_upper_bucket_when_seed_price_missing() ->
     assert [target["bucket_gap_above_primary"] for target in targets] == [1, 4, 8]
 
 
+def test_fast_quote_radar_summarizes_target_reject_reasons(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                paper_row(icao="HKO", brain_primary_bucket=31, strategy_bucket=32, preflip_candidate_market_no_price=None),
+                paper_row(icao="CYYZ", brain_primary_bucket=36, strategy_bucket=37, preflip_candidate_market_no_price=0.9985),
+                paper_row(icao="FACT", brain_primary_bucket=17, strategy_bucket=17, preflip_candidate_market_no_price=0.01),
+                paper_row(icao="XXXX", brain_primary_bucket=10, strategy_bucket=11, preflip_candidate_market_no_price=0.01),
+            ]
+        },
+    )
+
+    async def fake_quote_fetcher(**_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            no_token_id="no-1",
+            no_price=0.5,
+            best_no_ask=0.5,
+            no_pool_size=4.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        generated_at_utc="2026-06-29T06:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+    )
+
+    summary = payload["summary"]
+    assert summary["fresh_upper_no_rows"] == 4
+    assert summary["targetable_upper_no_rows"] == 1
+    assert summary["target_reject_reasons"] == {
+        "seed_no_price_too_high": 1,
+        "strategy_bucket_not_above_primary": 1,
+        "unknown_city_slug": 1,
+    }
+
+
 def test_fast_quote_radar_appends_jsonl(tmp_path: Path) -> None:
     paper = tmp_path / "paper.json"
     out_json = tmp_path / "radar.json"

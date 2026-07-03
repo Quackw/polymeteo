@@ -136,25 +136,40 @@ def target_key(row: Mapping[str, Any]) -> str:
     )
 
 
-def seed_target(row: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any] | None:
+def target_reject_reason(row: Mapping[str, Any], generated_at_utc: str | None) -> str | None:
     icao = str(row.get("icao") or "").strip().upper()
     strategy = str(row.get("strategy") or "")
     side = str(row.get("side") or "").upper()
     strategy_bucket = bucket_int(row.get("strategy_bucket"))
     primary = primary_bucket(row)
     no_price = entry_no_price(row)
+    if strategy not in UPPER_NO_STRATEGIES or side != "NO":
+        return "not_upper_no_strategy"
+    if not icao or icao not in CITY_SLUGS:
+        return "unknown_city_slug"
+    if not local_date_fresh(row, generated_at_utc):
+        return "local_date_not_fresh"
+    if strategy_bucket is None:
+        return "missing_strategy_bucket"
+    if primary is None:
+        return "missing_primary_bucket"
+    if strategy_bucket <= primary:
+        return "strategy_bucket_not_above_primary"
+    if no_price is not None and no_price > SEED_NO_MAX_PRICE:
+        return "seed_no_price_too_high"
+    return None
+
+
+def seed_target(row: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any] | None:
+    if target_reject_reason(row, generated_at_utc) is not None:
+        return None
+    icao = str(row.get("icao") or "").strip().upper()
+    strategy = str(row.get("strategy") or "")
+    strategy_bucket = bucket_int(row.get("strategy_bucket"))
+    primary = primary_bucket(row)
+    no_price = entry_no_price(row)
     row_date = parse_date(row.get("local_date"))
     run_date = generated_date(generated_at_utc)
-    if strategy not in UPPER_NO_STRATEGIES or side != "NO":
-        return None
-    if not icao or icao not in CITY_SLUGS:
-        return None
-    if not local_date_fresh(row, generated_at_utc):
-        return None
-    if strategy_bucket is None or primary is None or strategy_bucket <= primary:
-        return None
-    if no_price is not None and no_price > SEED_NO_MAX_PRICE:
-        return None
     target_local_date = str(row.get("local_date") or "")
     date_adjustment = "seed_date"
     if row_date is not None and row_date < run_date:
@@ -202,6 +217,27 @@ def build_targets(
         ),
     )
     return ordered[:max_targets]
+
+
+def target_diagnostics(paper_payload: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any]:
+    reject_reasons: Counter[str] = Counter()
+    fresh_upper_no_rows = 0
+    targetable_rows = 0
+    for row in rows(paper_payload):
+        strategy = str(row.get("strategy") or "")
+        side = str(row.get("side") or "").upper()
+        if strategy in UPPER_NO_STRATEGIES and side == "NO" and local_date_fresh(row, generated_at_utc):
+            fresh_upper_no_rows += 1
+        reason = target_reject_reason(row, generated_at_utc)
+        if reason is None:
+            targetable_rows += 1
+        elif reason != "not_upper_no_strategy":
+            reject_reasons[reason] += 1
+    return {
+        "fresh_upper_no_rows": fresh_upper_no_rows,
+        "targetable_upper_no_rows": targetable_rows,
+        "target_reject_reasons": dict(reject_reasons.most_common(12)),
+    }
 
 
 def quote_field(quote: Any, name: str) -> Any:
@@ -268,7 +304,13 @@ async def build_snapshots(
     return [await snapshot_target(target, quote_fetcher=quote_fetcher) for target in targets]
 
 
-def summarize(snapshots: Sequence[Mapping[str, Any]], targets: Sequence[Mapping[str, Any]], paper_payload: Mapping[str, Any]) -> dict[str, Any]:
+def summarize(
+    snapshots: Sequence[Mapping[str, Any]],
+    targets: Sequence[Mapping[str, Any]],
+    paper_payload: Mapping[str, Any],
+    *,
+    diagnostics: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     statuses = Counter(str(row.get("radar_status")) for row in snapshots)
     return {
         "targets": len(targets),
@@ -281,6 +323,7 @@ def summarize(snapshots: Sequence[Mapping[str, Any]], targets: Sequence[Mapping[
         "by_radar_status": dict(sorted(statuses.items())),
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in snapshots).most_common(10)],
         "paper_rows_seen": len(rows(paper_payload)),
+        **dict(diagnostics or {}),
         "next_action": "feed cheap radar snapshots into raw-watch closeout; keep read-only and separate from live",
     }
 
@@ -296,6 +339,7 @@ def build_payload(
     paper_payload = read_json(paper_json)
     targets = build_targets(paper_payload, generated, max_targets=max_targets)
     snapshots = asyncio.run(build_snapshots(targets, quote_fetcher=quote_fetcher)) if targets else []
+    diagnostics = target_diagnostics(paper_payload, generated)
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -311,7 +355,7 @@ def build_payload(
             "max_targets": max_targets,
             "freshness_window_days": {"max_stale": MAX_STALE_LOCAL_DATE_DAYS, "max_future": MAX_FUTURE_LOCAL_DATE_DAYS},
         },
-        "summary": summarize(snapshots, targets, paper_payload),
+        "summary": summarize(snapshots, targets, paper_payload, diagnostics=diagnostics),
         "rows": snapshots,
         "policy": {
             "diagnostic_only": True,
