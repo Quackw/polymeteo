@@ -6999,6 +6999,36 @@ bash scripts/money_weather_brain_smoke.sh
     frontier: catch upper-NO earlier before close/rewriting, or reject it as
     already too late/too expensive. Do not promote live from this; keep
     collecting more proven fill-ready samples.
+- Market-inertia radar target-order repair on 2026-07-04 tightened the next
+  no-entry frontier without changing any price threshold, live flag, risk
+  limit, order path, or Telegram/live gate.
+  - Fresh VPS after the `fast_quote` observer showed healthy runtime and
+    `fast_quote_radar rows=4 cheap=0 token=4 depth=3`, with targets
+    `RKPK`, `SAEZ`, `EFHK`, and `ZGSZ`. All were real quotes, but NO was
+    expensive (`0.56` to `0.9995`), so there was still no new fill-ready row.
+  - Root cause for this cycle: when simulator seed price was missing, the
+    radar sorted larger bucket gaps first. That pushed obviously far-above
+    upper-NO buckets like `+8` ahead of more realistic near-upper buckets.
+    Since cheap NO evidence is more likely near the disputed boundary, this
+    was a bad observation priority even though it did not alter gates.
+  - `scripts/weather_market_inertia_fast_quote_radar.py` now sorts missing
+    seed-price targets by smaller `bucket_gap_above_primary` first. Existing
+    real seed-price ordering still wins when a real price exists.
+  - Added a regression test so the radar prefers near upper buckets when seed
+    price is missing.
+  - Local checks passed: focused tests `31 passed`; `runner_safety_smoke.sh`
+    `40 passed`; `money_weather_brain_smoke.sh` `247 passed`; `py_compile`
+    clean; `git diff --check` clean.
+  - VPS was updated narrowly with only the radar. Fresh read-only run now
+    orders the same four rows as `EFHK +4`, `ZGSZ +4`, `SAEZ +6`, `RKPK +8`.
+    It still found no cheap NO, but it is now looking in the more plausible
+    order. VPS health was `ok`; strict Telegram remained
+    `selected=0 sent=0 failed=0 enabled=False`; execution readiness remained
+    `rows=22 ready=1 not_ready=21`.
+  - Next safe objective: keep the `fast_quote` observer running and review
+    whether new near-boundary targets appear. If the next cycles still show
+    no cheap NO, inspect why the simulator is producing only wide-gap current
+    targets instead of boundary targets.
 
 For docs-only changes:
 

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from scripts.weather_market_inertia_fast_quote_radar import build_payload, run_weather_market_inertia_fast_quote_radar
+from scripts.weather_market_inertia_fast_quote_radar import build_payload, build_targets, run_weather_market_inertia_fast_quote_radar
 
 
 def write_json(path: Path, payload: dict) -> None:
@@ -139,6 +139,21 @@ def test_fast_quote_radar_rolls_stale_seed_to_current_run_date(tmp_path: Path) -
     assert payload["rows"][0]["seed_local_date"] == "2026-06-29"
     assert payload["rows"][0]["local_date"] == "2026-06-30"
     assert payload["rows"][0]["radar_date_adjustment"] == "rolled_forward_from_stale_seed"
+
+
+def test_fast_quote_radar_prefers_near_upper_bucket_when_seed_price_missing() -> None:
+    payload = {
+        "rows": [
+            paper_row(icao="RKPK", brain_primary_bucket=23, strategy_bucket=31, preflip_candidate_market_no_price=None),
+            paper_row(icao="HKO", brain_primary_bucket=31, strategy_bucket=32, preflip_candidate_market_no_price=None),
+            paper_row(icao="EFHK", brain_primary_bucket=16, strategy_bucket=20, preflip_candidate_market_no_price=None),
+        ]
+    }
+
+    targets = build_targets(payload, "2026-06-29T06:00:00+00:00", max_targets=3)
+
+    assert [target["icao"] for target in targets] == ["HKO", "EFHK", "RKPK"]
+    assert [target["bucket_gap_above_primary"] for target in targets] == [1, 4, 8]
 
 
 def test_fast_quote_radar_appends_jsonl(tmp_path: Path) -> None:

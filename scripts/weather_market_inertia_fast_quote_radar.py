@@ -197,7 +197,7 @@ def build_targets(
         targets.values(),
         key=lambda item: (
             safe_float(item.get("seed_no_price"), 999.0) or 999.0,
-            -int(item.get("bucket_gap_above_primary") or 0),
+            int(item.get("bucket_gap_above_primary") or 999),
             str(item.get("icao")),
         ),
     )
