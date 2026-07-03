@@ -195,6 +195,9 @@ def test_fast_quote_radar_summarizes_target_reject_reasons(tmp_path: Path) -> No
         "strategy_bucket_not_above_primary": 1,
         "unknown_city_slug": 1,
     }
+    assert summary["target_reject_examples"]["seed_no_price_too_high"][0]["icao"] == "CYYZ"
+    assert summary["target_reject_examples"]["seed_no_price_too_high"][0]["seed_no_price"] == 0.9985
+    assert summary["target_reject_examples"]["strategy_bucket_not_above_primary"][0]["icao"] == "FACT"
 
 
 def test_fast_quote_radar_appends_jsonl(tmp_path: Path) -> None:

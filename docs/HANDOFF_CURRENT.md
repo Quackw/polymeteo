@@ -7338,6 +7338,42 @@ bash scripts/money_weather_brain_smoke.sh
   - Interpretation: the immediate no-entry problem is currently price/timing
     and targetability, not a broken order path. Continue earlier bounded
     quote/depth capture and do not weaken price, live, risk, or Telegram gates.
+- Market-inertia radar reject examples on 2026-07-04 made the `45 -> 2 -> 0`
+  funnel concrete.
+  - `scripts/weather_market_inertia_fast_quote_radar.py` now adds
+    `target_reject_examples` to the read-only radar summary: up to three
+    sample rows per top reject reason with ICAO, date, strategy bucket,
+    weather primary bucket, bucket gap, seed NO price, timing label, signal
+    status, and paper permission.
+  - `scripts/weather_market_inertia_daytime_runner.py` now renders those
+    examples in the main `fast_quote` Markdown report. This is diagnostic
+    only; it does not change target thresholds, live flags, risk, Telegram
+    gates, paper permissions, or order paths.
+  - Fresh VPS fast_quote result after narrow sync still showed:
+    `fresh/targetable/rows=45/2/2`,
+    `cheap/missing/not-cheap=0/0/2`,
+    reject reasons `{seed_no_price_too_high: 22,
+    strategy_bucket_not_above_primary: 21, local_date_not_fresh: 7}`.
+  - Top concrete examples were:
+    `CYYZ 2026-07-03 bucket 37 primary 36 seed NO 0.997`,
+    `EDDM 2026-07-04 bucket 22 primary 21 seed NO 0.997`, and
+    `EHAM 2026-07-04 bucket 25 primary 22 seed NO 0.605` for
+    `seed_no_price_too_high`; `EGLC`, `FACT`, and `KATL` for
+    `strategy_bucket_not_above_primary`.
+  - Interpretation: these rows should not be forced through by loosening
+    filters. Expensive examples need earlier bounded quote capture; rows
+    where the strategy bucket is not above the weather primary bucket should
+    mostly be skipped or treated as non-entry diagnostics.
+  - VPS copies matched local SHA-256:
+    `scripts/weather_market_inertia_fast_quote_radar.py`
+    `ec24f22b6cc6810746bb8c0084d11963f5ccb3b8099dda7022a04a0622b1e443`;
+    `scripts/weather_market_inertia_daytime_runner.py`
+    `7e27f9aba7cf5c82420d4e79f6a802684494204d866e59cadef34c618dbe43bd`.
+  - Safety stayed closed: strict Telegram
+    `selected=0 sent=0 failed=0`; `orders_sent=0`;
+    `live_flags_changed=False`; `risk_limits_changed=False`. VPS health
+    briefly warned on load after manual read-only runs, then returned to
+    `vps_health_board status=ok`; pressure source remained `core_runtime`.
 
 For docs-only changes:
 

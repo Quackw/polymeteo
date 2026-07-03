@@ -219,8 +219,28 @@ def build_targets(
     return ordered[:max_targets]
 
 
+def reject_example(row: Mapping[str, Any], reason: str) -> dict[str, Any]:
+    strategy_bucket = bucket_int(row.get("strategy_bucket"))
+    primary = primary_bucket(row)
+    seed_no = entry_no_price(row)
+    return {
+        "reason": reason,
+        "icao": str(row.get("icao") or "").strip().upper(),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": strategy_bucket,
+        "weather_primary_bucket": primary,
+        "bucket_gap_above_primary": strategy_bucket - primary if strategy_bucket is not None and primary is not None else None,
+        "seed_no_price": None if seed_no is None else round(seed_no, 6),
+        "paper_timing_label": row.get("paper_timing_label") or row.get("timing_label"),
+        "preflip_signal_status": row.get("preflip_signal_status"),
+        "paper_permission": row.get("paper_permission"),
+    }
+
+
 def target_diagnostics(paper_payload: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any]:
     reject_reasons: Counter[str] = Counter()
+    reject_examples: dict[str, list[dict[str, Any]]] = {}
     fresh_upper_no_rows = 0
     targetable_rows = 0
     for row in rows(paper_payload):
@@ -233,10 +253,17 @@ def target_diagnostics(paper_payload: Mapping[str, Any], generated_at_utc: str |
             targetable_rows += 1
         elif reason != "not_upper_no_strategy":
             reject_reasons[reason] += 1
+            examples = reject_examples.setdefault(reason, [])
+            if len(examples) < 3:
+                examples.append(reject_example(row, reason))
     return {
         "fresh_upper_no_rows": fresh_upper_no_rows,
         "targetable_upper_no_rows": targetable_rows,
         "target_reject_reasons": dict(reject_reasons.most_common(12)),
+        "target_reject_examples": {
+            reason: reject_examples.get(reason, [])
+            for reason, _count in reject_reasons.most_common(6)
+        },
     }
 
 
@@ -382,6 +409,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Cheap NO visible: **{s.get('cheap_no_visible_rows')}**",
         f"- Rows with NO token / depth: **{s.get('rows_with_no_token')}/{s.get('rows_with_no_depth')}**",
         f"- By status: `{s.get('by_radar_status')}`",
+        f"- Target reject reasons: `{s.get('target_reject_reasons')}`",
+        f"- Target reject examples: `{s.get('target_reject_examples')}`",
         "",
         "| Status | ICAO | Date | Bucket | Primary | Seed NO | Live NO | NO depth | Token |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---|",
