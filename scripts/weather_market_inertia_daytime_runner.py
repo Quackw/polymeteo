@@ -78,6 +78,10 @@ from scripts.weather_market_inertia_raw_watch_closeout_board import (  # noqa: E
     OUTPUT_JSON as RAW_WATCH_CLOSEOUT_JSON,
     run_weather_market_inertia_raw_watch_closeout_board,
 )
+from scripts.weather_market_inertia_realistic_fill_board import (  # noqa: E402
+    OUTPUT_JSON as REALISTIC_FILL_JSON,
+    run_weather_market_inertia_realistic_fill_board,
+)
 from scripts.weather_market_inertia_capture_timing_board import (  # noqa: E402
     OUTPUT_JSON as CAPTURE_TIMING_JSON,
     run_weather_market_inertia_capture_timing_board,
@@ -124,6 +128,7 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
         ("early_watch", run_weather_market_inertia_early_watch_board),
         ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
+        ("realistic_fill", run_weather_market_inertia_realistic_fill_board),
         ("capture_timing", run_weather_market_inertia_capture_timing_board),
         ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
         ("early_capture_gap", run_weather_market_inertia_early_capture_gap_board),
@@ -145,6 +150,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
             ("early_focus", run_weather_market_inertia_early_focus_board),
             ("early_watch", run_weather_market_inertia_early_watch_board),
             ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
+            ("realistic_fill", run_weather_market_inertia_realistic_fill_board),
             ("capture_timing", run_weather_market_inertia_capture_timing_board),
             ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
         ]
@@ -198,6 +204,7 @@ def build_payload(
     early_focus = summary(payloads.get("early_focus", {}))
     early = summary(payloads.get("early_watch", {}))
     raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
+    realistic_fill = summary(payloads.get("realistic_fill", {}))
     capture_timing = summary(payloads.get("capture_timing", {}))
     execution = summary(payloads.get("execution_readiness", {}))
     gap = summary(payloads.get("early_capture_gap", {}))
@@ -259,6 +266,11 @@ def build_payload(
             "raw_watch_wins": raw_closeout.get("wins", 0),
             "raw_watch_losses": raw_closeout.get("losses", 0),
             "raw_watch_pnl_usd": raw_closeout.get("paper_pnl_usd", 0),
+            "realistic_fill_rows": realistic_fill.get("rows", 0),
+            "realistic_fill_proven_rows": realistic_fill.get("proven_direction_and_fill_rows", 0),
+            "realistic_fill_wait_truth_rows": realistic_fill.get("fill_plausible_wait_truth_rows", 0),
+            "realistic_fill_unproven_win_rows": realistic_fill.get("direction_win_fill_unproven_rows", 0),
+            "realistic_fill_by_evidence_status": realistic_fill.get("by_evidence_status", {}),
             "capture_timing_rows": capture_timing.get("rows", 0),
             "capture_timing_early_visible_rows": capture_timing.get("early_visible_rows", 0),
             "capture_timing_late_or_after_fact_rows": capture_timing.get("late_or_after_fact_rows", 0),
@@ -304,6 +316,7 @@ def build_payload(
             "drilldown_json": str(DRILLDOWN_JSON),
             "early_watch_json": str(EARLY_WATCH_JSON),
             "raw_watch_closeout_json": str(RAW_WATCH_CLOSEOUT_JSON),
+            "realistic_fill_json": str(REALISTIC_FILL_JSON),
             "capture_timing_json": str(CAPTURE_TIMING_JSON),
             "execution_readiness_json": str(EXECUTION_READINESS_JSON),
             "early_capture_gap_json": str(GAP_JSON),
@@ -342,6 +355,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Raw after-fact watch rows: **{s.get('raw_after_fact_watch_rows')}**",
             f"- Raw watch closeout closed/pending: **{s.get('raw_watch_closed_rows')}/{s.get('raw_watch_pending_truth_rows')}**",
             f"- Raw watch wins/losses/PnL: **{s.get('raw_watch_wins')}/{s.get('raw_watch_losses')}/{s.get('raw_watch_pnl_usd')}**",
+            f"- Realistic fill proven/wait/unproven-win: **{s.get('realistic_fill_proven_rows')}/{s.get('realistic_fill_wait_truth_rows')}/{s.get('realistic_fill_unproven_win_rows')}**",
+            f"- Realistic fill evidence: `{s.get('realistic_fill_by_evidence_status')}`",
             f"- Capture timing early/late-or-after-fact: **{s.get('capture_timing_early_visible_rows')}/{s.get('capture_timing_late_or_after_fact_rows')}**",
             f"- Capture timing loop trigger/skipped-load: **{s.get('capture_timing_loop_trigger_runs')}/{s.get('capture_timing_loop_skipped_high_load')}**",
             f"- Capture timing latest session trigger/skipped-load: **{s.get('capture_timing_latest_session_trigger_runs')}/{s.get('capture_timing_latest_session_skipped_high_load')}**",

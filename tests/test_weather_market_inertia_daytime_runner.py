@@ -27,6 +27,7 @@ def test_daytime_runner_executes_boards_in_order() -> None:
             ("blocker_drilldown", runner({"mode": "drilldown", "read_only": True, "paper_only": True, "summary": {}}, calls, "blocker_drilldown")),
             ("early_watch", runner({"mode": "early", "read_only": True, "paper_only": True, "summary": {"watch_rows": 1}}, calls, "early_watch")),
             ("raw_watch_closeout", runner({"mode": "raw_closeout", "read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1}}, calls, "raw_watch_closeout")),
+            ("realistic_fill", runner({"mode": "fill", "read_only": True, "paper_only": True, "summary": {"rows": 1, "proven_direction_and_fill_rows": 1, "fill_plausible_wait_truth_rows": 0, "direction_win_fill_unproven_rows": 0, "by_evidence_status": {"proven_direction_and_fill": 1}}}, calls, "realistic_fill")),
             ("capture_timing", runner({"mode": "timing", "read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 1, "late_or_after_fact_rows": 0, "loop_trigger_runs": 3, "loop_skipped_high_load": 1, "latest_session_trigger_runs": 2, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "next_action": "keep watching"}}, calls, "capture_timing")),
             ("execution_readiness", runner({"mode": "execution", "read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "top_execution_blockers": {"missing_no_token_id": 1}}}, calls, "execution_readiness")),
             ("early_capture_gap", runner({"mode": "gap", "read_only": True, "paper_only": True, "summary": {}}, calls, "early_capture_gap")),
@@ -35,11 +36,12 @@ def test_daytime_runner_executes_boards_in_order() -> None:
         generated_at_utc="2026-06-24T00:00:00+00:00",
     )
 
-    assert calls == ["candidate", "blocker_drilldown", "early_watch", "raw_watch_closeout", "capture_timing", "execution_readiness", "early_capture_gap", "evening_summary"]
+    assert calls == ["candidate", "blocker_drilldown", "early_watch", "raw_watch_closeout", "realistic_fill", "capture_timing", "execution_readiness", "early_capture_gap", "evening_summary"]
     assert payload["summary"]["verdict"] == "early_watch_visible"
     assert payload["summary"]["early_watch_rows"] == 1
     assert payload["summary"]["raw_watch_closeout_rows"] == 1
     assert payload["summary"]["raw_watch_pending_truth_rows"] == 1
+    assert payload["summary"]["realistic_fill_proven_rows"] == 1
     assert payload["summary"]["capture_timing_early_visible_rows"] == 1
     assert payload["summary"]["capture_timing_loop_trigger_runs"] == 3
     assert payload["summary"]["capture_timing_latest_session_trigger_runs"] == 2
@@ -74,6 +76,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("candidate", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 52, "blocked_would_win_rows": 31}}),
             ("early_watch", lambda: {"read_only": True, "paper_only": True, "summary": {"watch_rows": 0, "raw_after_fact_watch_rows": 1, "total_watch_rows": 1}}),
             ("raw_watch_closeout", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1, "wins": 0, "losses": 0, "paper_pnl_usd": 0}}),
+            ("realistic_fill", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 2, "proven_direction_and_fill_rows": 1, "fill_plausible_wait_truth_rows": 0, "direction_win_fill_unproven_rows": 1, "by_evidence_status": {"direction_win_fill_unproven": 1, "proven_direction_and_fill": 1}}}),
             ("capture_timing", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 0, "late_or_after_fact_rows": 1, "loop_trigger_runs": 4, "loop_skipped_high_load": 0, "latest_session_trigger_runs": 4, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "next_action": "shift earlier"}}),
             ("execution_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "execution_evidence_present_rows": 0, "top_execution_blockers": {"missing_no_token_id": 1}}}),
             ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {"priority_fix": "capture_quotes_before_after_fact_move"}}),
@@ -87,6 +90,8 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["total_watch_rows"] == 1
     assert payload["summary"]["raw_watch_closeout_rows"] == 1
     assert payload["summary"]["raw_watch_pending_truth_rows"] == 1
+    assert payload["summary"]["realistic_fill_proven_rows"] == 1
+    assert payload["summary"]["realistic_fill_unproven_win_rows"] == 1
     assert payload["summary"]["execution_ready_rows"] == 0
     assert payload["summary"]["execution_not_ready_rows"] == 1
     assert payload["summary"]["expensive_seed_rows"] == 2
@@ -132,6 +137,7 @@ def test_daytime_runner_fast_quote_mode_keeps_lightweight_capture_path() -> None
         "early_focus",
         "early_watch",
         "raw_watch_closeout",
+        "realistic_fill",
         "capture_timing",
         "execution_readiness",
     ]

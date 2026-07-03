@@ -7253,6 +7253,29 @@ bash scripts/money_weather_brain_smoke.sh
     tracked and untracked runtime files. Do not use broad `git pull` or broad
     cleanup on the VPS. Continue narrow copy/sync plus SHA verification for
     active files only.
+- Market-inertia runner honesty update on 2026-07-04 surfaced realistic-fill
+  evidence in the main `fast_quote` runner summary.
+  - `scripts/weather_market_inertia_daytime_runner.py` now runs
+    `weather_market_inertia_realistic_fill_board` in both `full` and
+    `fast_quote` modes and renders proven/wait/unproven-win counts. This is
+    read-only reporting only; it does not change schedules, live flags, risk,
+    Telegram gates, paper permissions, or order paths.
+  - Fresh VPS fast_quote result after narrow sync:
+    `raw_watch_wins=22`, `raw_watch_losses=0`,
+    `raw_watch_pnl_usd=6278.5667`, but
+    `realistic_fill_proven_rows=1`,
+    `realistic_fill_wait_truth_rows=0`, and
+    `realistic_fill_unproven_win_rows=21`.
+  - Interpretation: the paper direction evidence is strong historically in
+    this raw-watch sample, but the honest execution-grade proof is still only
+    one row. Do not treat the `22` wins or `6278.5667` paper PnL as live
+    permission. The next productive work remains earlier quote/depth capture
+    so more wins become `proven_direction_and_fill`.
+  - Safety stayed closed after the sync: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`. VPS health was `warning` on load after the manual read-only run,
+    with other checks `ok`.
 
 For docs-only changes:
 
