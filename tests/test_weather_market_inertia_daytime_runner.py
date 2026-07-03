@@ -7,6 +7,7 @@ from typing import Any, Mapping
 from scripts.weather_market_inertia_daytime_runner import (
     board_runners_for_mode,
     build_payload,
+    render_markdown,
     run_weather_market_inertia_daytime_runner,
 )
 
@@ -105,6 +106,46 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["capture_timing_late_or_after_fact_rows"] == 1
     assert payload["summary"]["capture_timing_latest_session_max_load_1m"] == 2.75
     assert payload["summary"]["capture_timing_next_action"] == "shift earlier"
+
+
+def test_daytime_runner_surfaces_fast_quote_radar_reject_diagnostics() -> None:
+    payload = build_payload(
+        board_runners=[
+            (
+                "fast_quote_radar",
+                lambda: {
+                    "read_only": True,
+                    "paper_only": True,
+                    "summary": {
+                        "rows": 2,
+                        "fresh_upper_no_rows": 7,
+                        "targetable_upper_no_rows": 2,
+                        "cheap_no_visible_rows": 1,
+                        "quote_missing_rows": 1,
+                        "no_not_cheap_now_rows": 0,
+                        "rows_with_no_token": 1,
+                        "rows_with_no_depth": 1,
+                        "target_reject_reasons": {"seed_no_price_too_high": 3, "unknown_city_slug": 2},
+                    },
+                },
+            ),
+            ("early_watch", lambda: {"read_only": True, "paper_only": True, "summary": {"watch_rows": 0}}),
+            ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {}}),
+            ("evening_summary", lambda: {"read_only": True, "paper_only": True, "summary": {}}),
+        ],
+        generated_at_utc="2026-07-04T00:00:00+00:00",
+    )
+    rendered = render_markdown(payload)
+
+    assert payload["summary"]["fast_quote_radar_fresh_upper_no_rows"] == 7
+    assert payload["summary"]["fast_quote_radar_targetable_upper_no_rows"] == 2
+    assert payload["summary"]["fast_quote_radar_cheap_no_rows"] == 1
+    assert payload["summary"]["fast_quote_radar_target_reject_reasons"] == {
+        "seed_no_price_too_high": 3,
+        "unknown_city_slug": 2,
+    }
+    assert "Fast quote fresh/targetable/rows" in rendered
+    assert "seed_no_price_too_high" in rendered
 
 
 def test_daytime_runner_writes_json_and_markdown(tmp_path: Path) -> None:

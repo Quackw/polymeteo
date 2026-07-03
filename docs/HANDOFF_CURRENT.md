@@ -7300,6 +7300,44 @@ bash scripts/money_weather_brain_smoke.sh
     (`load=3.57` on 1 CPU), while disk/memory/swap/services/watched-files,
     journal, artifacts, and Herbie shadow runtime were `ok`. Process pressure
     attributed the load to `core_runtime`, not the market-inertia observer.
+- Market-inertia fast runner no-entry diagnostics on 2026-07-04 made the
+  current `0` entry state explainable instead of opaque.
+  - `scripts/weather_market_inertia_daytime_runner.py` now surfaces
+    fast-quote radar freshness, targetability, cheap-NO visibility, quote
+    missing/not-cheap counts, token/depth counts, and target reject reasons in
+    the main Markdown summary.
+  - The `fast_quote` mode also includes the read-only `quote_capture` board
+    with liquidity enrichment before realistic-fill review. This collects
+    price/token/depth proof when a future cheap row appears, but it does not
+    promote paper rows, send Telegram, change live flags, change risk, or
+    place orders.
+  - Fresh VPS result after narrow sync:
+    `fast_quote_fresh/targetable/rows=45/2/2`,
+    `cheap/missing/not-cheap=0/0/2`,
+    `token/depth=2/1`, with reject reasons
+    `{seed_no_price_too_high: 22, strategy_bucket_not_above_primary: 21,
+    local_date_not_fresh: 7}`.
+  - The two current radar targets were `EFHK` and `SAEZ`, but neither was a
+    cheap entry: `EFHK` had NO ask about `0.57`, and `SAEZ` had NO ask about
+    `0.9995`. Therefore the current correct state is still no entry, not a
+    filter-loosening case.
+  - Fresh VPS paper/execution truth stayed:
+    `raw_watch_wins=22`, `raw_watch_losses=0`,
+    `raw_watch_pnl_usd=6278.5667`, but only
+    `realistic_fill_proven_rows=1` and
+    `realistic_fill_unproven_win_rows=21`. Repair lanes remain
+    `{capture_full_book_snapshot: 13, capture_no_depth: 4,
+    capture_before_market_reprices: 3,
+    avoid_thin_depth_or_capture_deeper_book: 1}`.
+  - Safety stayed closed: strict Telegram
+    `selected=0 sent=0 failed=0`; `orders_sent=0`;
+    `live_flags_changed=False`; `risk_limits_changed=False`;
+    `vps_health_board status=ok`. The VPS copy of
+    `scripts/weather_market_inertia_daytime_runner.py` matched local SHA-256
+    `95177c475b49501bd85a5dcf1ff90c84dfe94326a989402f934bc20386352f1e`.
+  - Interpretation: the immediate no-entry problem is currently price/timing
+    and targetability, not a broken order path. Continue earlier bounded
+    quote/depth capture and do not weaken price, live, risk, or Telegram gates.
 
 For docs-only changes:
 
