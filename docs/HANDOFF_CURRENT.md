@@ -7124,6 +7124,37 @@ bash scripts/money_weather_brain_smoke.sh
     `LATAM_CENTRAL` and `US_CENTRAL` windows first, because those are
     runner-supported one-bucket rows that are currently detected after NO has
     already repriced.
+- Market-inertia early-focus board on 2026-07-04 made the `19/0` no-entry
+  problem operational instead of broad.
+  - Added `scripts/weather_market_inertia_early_focus_board.py`, a read-only
+    board that ranks late/reprice upper-NO rows by timezone group and
+    weather-brain support. It writes JSON/Markdown/CSV only and does not
+    change schedules, live flags, risk, Telegram gates, or order paths.
+  - Wired the board into `scripts/weather_market_inertia_daytime_runner.py`
+    in both `full` and `fast_quote` modes, so the bounded fast_quote observer
+    now reports not only "no entry", but which timing groups should be
+    captured earlier.
+  - Fresh VPS result after narrow sync:
+    `weather_market_inertia_early_focus_board rows=9 primary=2
+    groups=['LATAM_CENTRAL', 'US_CENTRAL']`.
+  - Primary focus rows are `MMMX` (`LATAM_CENTRAL`, seed NO `0.995`,
+    `weather_brain_runner_supported`) and `KDAL` (`US_CENTRAL`, seed NO
+    `0.95`, `weather_brain_runner_supported`). Secondary rows are `KORD`,
+    `ZUUU`, `EDDM`, `LEMD`, `SBGR`, `CYYZ`, and `KBKF`.
+  - Fresh fast_quote runner result:
+    `expensive_seed_rows=22`, `late_reprice_rows=9`,
+    `early_focus_primary_rows=2`, `raw_watch_wins=22`,
+    `raw_watch_losses=0`, `raw_watch_pnl_usd=6278.5667`,
+    `execution_ready_rows=1`, `execution_not_ready_rows=21`.
+  - The remaining no-entry blockers are still honest late/cancelled evidence:
+    `after_fact_timing_not_live_eligible=21`,
+    `cancelled_signal_not_live_eligible=21`, plus missing/thin order-book
+    proof on many rows. This points to earlier bounded observation, not
+    weaker price/live/TG gates.
+  - VPS safety after sync stayed closed and healthy:
+    strict Telegram `selected=0 sent=0 failed=0 enabled=False`; go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`; `vps_health_board status=ok`.
 
 For docs-only changes:
 

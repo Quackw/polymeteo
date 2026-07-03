@@ -58,6 +58,10 @@ from scripts.weather_market_inertia_expensive_seed_board import (  # noqa: E402
     OUTPUT_JSON as EXPENSIVE_SEED_JSON,
     run_weather_market_inertia_expensive_seed_board,
 )
+from scripts.weather_market_inertia_early_focus_board import (  # noqa: E402
+    OUTPUT_JSON as EARLY_FOCUS_JSON,
+    run_weather_market_inertia_early_focus_board,
+)
 from scripts.weather_market_inertia_fast_quote_radar import (  # noqa: E402
     OUTPUT_JSON as FAST_QUOTE_RADAR_JSON,
     run_weather_market_inertia_fast_quote_radar,
@@ -110,6 +114,7 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
         ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
         ("expensive_seed", run_weather_market_inertia_expensive_seed_board),
         ("late_reprice", run_weather_market_inertia_late_reprice_board),
+        ("early_focus", run_weather_market_inertia_early_focus_board),
         ("quote_capture", run_weather_market_inertia_quote_capture_with_liquidity),
         ("candidate", run_weather_market_inertia_candidate_board),
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
@@ -132,6 +137,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
             ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
             ("expensive_seed", run_weather_market_inertia_expensive_seed_board),
             ("late_reprice", run_weather_market_inertia_late_reprice_board),
+            ("early_focus", run_weather_market_inertia_early_focus_board),
             ("early_watch", run_weather_market_inertia_early_watch_board),
             ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
             ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
@@ -183,6 +189,7 @@ def build_payload(
     fast_quote_radar = summary(payloads.get("fast_quote_radar", {}))
     expensive_seed = summary(payloads.get("expensive_seed", {}))
     late_reprice = summary(payloads.get("late_reprice", {}))
+    early_focus = summary(payloads.get("early_focus", {}))
     early = summary(payloads.get("early_watch", {}))
     raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
     execution = summary(payloads.get("execution_readiness", {}))
@@ -223,6 +230,11 @@ def build_payload(
             "late_reprice_rows": late_reprice.get("rows", 0),
             "late_reprice_by_lane": late_reprice.get("by_capture_lane", {}),
             "late_reprice_by_timezone_group": late_reprice.get("by_timezone_group", {}),
+            "early_focus_rows": early_focus.get("rows", 0),
+            "early_focus_primary_rows": early_focus.get("primary_focus_rows", 0),
+            "early_focus_primary_groups": early_focus.get("primary_focus_groups", []),
+            "early_focus_groups": early_focus.get("focus_groups", []),
+            "early_focus_next_action": early_focus.get("next_action"),
             "quote_capture_rows": quote_capture.get("rows", 0),
             "quote_capture_raw_rows": quote_capture.get("raw_quote_visible_rows", 0),
             "quote_capture_after_fact_rows": quote_capture.get("blocked_after_fact_rows", 0),
@@ -268,6 +280,7 @@ def build_payload(
             "fast_quote_radar_json": str(FAST_QUOTE_RADAR_JSON),
             "expensive_seed_json": str(EXPENSIVE_SEED_JSON),
             "late_reprice_json": str(LATE_REPRICE_JSON),
+            "early_focus_json": str(EARLY_FOCUS_JSON),
             "quote_capture_json": str(QUOTE_CAPTURE_JSON),
             "candidate_json": str(CANDIDATE_JSON),
             "drilldown_json": str(DRILLDOWN_JSON),
@@ -301,6 +314,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Expensive seed causes: `{s.get('expensive_seed_by_cause')}`",
             f"- Late reprice rows: **{s.get('late_reprice_rows')}**",
             f"- Late reprice lanes: `{s.get('late_reprice_by_lane')}`",
+            f"- Early focus primary rows/groups: **{s.get('early_focus_primary_rows')}** / `{s.get('early_focus_primary_groups')}`",
+            f"- Early focus next action: **{s.get('early_focus_next_action')}**",
             f"- Quote liquidity snapshots / rows with NO depth: **{s.get('quote_capture_liquidity_snapshot_rows')}/{s.get('quote_capture_rows_with_no_depth')}**",
             f"- Blocked would-win rows: **{s.get('blocked_would_win_rows')}**",
             f"- Pending truth rows: **{s.get('pending_truth_rows')}**",
