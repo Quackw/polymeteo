@@ -111,5 +111,7 @@ def test_realistic_fill_keeps_direction_win_unproven_without_book(tmp_path: Path
     )
 
     assert payload["summary"]["direction_win_fill_unproven_rows"] == 1
+    assert payload["summary"]["unproven_win_repair_lanes"] == {"capture_full_book_snapshot": 1}
     assert payload["rows"][0]["evidence_status"] == "direction_win_fill_unproven"
     assert payload["rows"][0]["fill_status"] == "missing_book_snapshot"
+    assert payload["rows"][0]["repair_lane"] == "capture_full_book_snapshot"

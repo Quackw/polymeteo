@@ -152,6 +152,20 @@ def evidence_status(*, fill_status: str, direction: str) -> str:
     return "wait_or_reject_by_fill"
 
 
+def repair_lane(fill_status: str) -> str:
+    if fill_status == "missing_book_snapshot":
+        return "capture_full_book_snapshot"
+    if fill_status == "missing_no_depth":
+        return "capture_no_depth"
+    if fill_status == "insufficient_no_depth":
+        return "avoid_thin_depth_or_capture_deeper_book"
+    if fill_status in {"ask_too_expensive_now", "ask_too_far_from_entry"}:
+        return "capture_before_market_reprices"
+    if fill_status == "fill_plausible":
+        return "no_repair_needed_for_fill"
+    return "review_fill_evidence"
+
+
 def audit_row(row: Mapping[str, Any]) -> dict[str, Any]:
     fill_status, fill_reason = classify_fill(row)
     direction = direction_status(row)
@@ -180,6 +194,7 @@ def audit_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "direction_status": direction,
         "fill_status": fill_status,
         "fill_reason": fill_reason,
+        "repair_lane": repair_lane(fill_status),
         "evidence_status": evidence_status(fill_status=fill_status, direction=direction),
         "next_action": next_action(fill_status=fill_status, direction=direction),
         "read_only": True,
@@ -202,11 +217,29 @@ def next_action(*, fill_status: str, direction: str) -> str:
 def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     evidence_counts = Counter(str(row.get("evidence_status")) for row in out_rows)
     fill_counts = Counter(str(row.get("fill_status")) for row in out_rows)
+    repair_counts = Counter(
+        str(row.get("repair_lane"))
+        for row in out_rows
+        if str(row.get("evidence_status")) == "direction_win_fill_unproven"
+    )
     strongest = [
         row
         for row in out_rows
         if row.get("evidence_status") in {"proven_direction_and_fill", "fill_plausible_wait_truth"}
     ]
+    repair_examples = [
+        {
+            "repair_lane": row.get("repair_lane"),
+            "icao": row.get("icao"),
+            "local_date": row.get("local_date"),
+            "entry_no_price": row.get("entry_no_price"),
+            "best_no_ask": row.get("best_no_ask"),
+            "no_depth_usd": row.get("no_depth_usd"),
+            "fill_status": row.get("fill_status"),
+        }
+        for row in out_rows
+        if str(row.get("evidence_status")) == "direction_win_fill_unproven"
+    ][:8]
     return {
         "rows": len(out_rows),
         "proven_direction_and_fill_rows": evidence_counts["proven_direction_and_fill"],
@@ -214,6 +247,8 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "direction_win_fill_unproven_rows": evidence_counts["direction_win_fill_unproven"],
         "by_evidence_status": dict(sorted(evidence_counts.items())),
         "by_fill_status": dict(sorted(fill_counts.items())),
+        "unproven_win_repair_lanes": dict(repair_counts.most_common(12)),
+        "top_unproven_win_repair_examples": repair_examples,
         "strongest_rows": [
             {
                 "icao": row.get("icao"),
@@ -227,7 +262,7 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             }
             for row in strongest[:8]
         ],
-        "next_action": "wait for fill-plausible rows to close; only proven_direction_and_fill can become promotion-grade evidence",
+        "next_action": "turn unproven direction wins into proven fill evidence by fixing the largest repair lane first",
     }
 
 
@@ -292,15 +327,16 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Direction win but fill unproven: **{summary.get('direction_win_fill_unproven_rows')}**",
         f"- By evidence: `{summary.get('by_evidence_status')}`",
         f"- By fill: `{summary.get('by_fill_status')}`",
+        f"- Unproven win repair lanes: `{summary.get('unproven_win_repair_lanes')}`",
         "",
-        "| Evidence | Fill | Direction | ICAO | Date | Bucket | Entry NO | Best NO | Depth | Reason |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---|",
+        "| Evidence | Fill | Repair | Direction | ICAO | Date | Bucket | Entry NO | Best NO | Depth | Reason |",
+        "|---|---|---|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            f"| {row.get('evidence_status')} | {row.get('fill_status')} | {row.get('direction_status')} | "
+            f"| {row.get('evidence_status')} | {row.get('fill_status')} | {row.get('repair_lane')} | {row.get('direction_status')} | "
             f"`{row.get('icao')}` | {row.get('local_date')} | {row.get('strategy_bucket')} | "
             f"{row.get('entry_no_price')} | {row.get('best_no_ask')} | {row.get('no_depth_usd')} | {row.get('fill_reason')} |"
         )

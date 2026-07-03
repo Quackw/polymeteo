@@ -7276,6 +7276,30 @@ bash scripts/money_weather_brain_smoke.sh
     `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
     pnl=0`. VPS health was `warning` on load after the manual read-only run,
     with other checks `ok`.
+- Market-inertia realistic-fill repair lanes on 2026-07-04 made the
+  `21` unproven paper wins actionable.
+  - `scripts/weather_market_inertia_realistic_fill_board.py` now assigns a
+    read-only `repair_lane` to each fill gap and summarizes repair lanes for
+    `direction_win_fill_unproven` rows. This does not change PnL, live flags,
+    risk, Telegram gates, paper permissions, or order paths.
+  - Fresh VPS realistic-fill result:
+    `proven_direction_and_fill=1`, `fill_plausible_wait_truth=0`,
+    `direction_win_fill_unproven=21`, with repair lanes
+    `{capture_full_book_snapshot: 13, capture_no_depth: 4,
+    capture_before_market_reprices: 3,
+    avoid_thin_depth_or_capture_deeper_book: 1}`.
+  - Interpretation: the biggest proof gap is not model direction; it is lack
+    of a full book snapshot at observation time. The next productive repair is
+    to increase capture of token + best NO ask + NO depth for candidate rows
+    before market reprices, still read-only.
+  - Safety stayed closed: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`.
+  - VPS health after manual read-only checks was `critical` on load only
+    (`load=3.57` on 1 CPU), while disk/memory/swap/services/watched-files,
+    journal, artifacts, and Herbie shadow runtime were `ok`. Process pressure
+    attributed the load to `core_runtime`, not the market-inertia observer.
 
 For docs-only changes:
 
