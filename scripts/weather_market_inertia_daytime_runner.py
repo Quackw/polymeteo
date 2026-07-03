@@ -78,6 +78,10 @@ from scripts.weather_market_inertia_raw_watch_closeout_board import (  # noqa: E
     OUTPUT_JSON as RAW_WATCH_CLOSEOUT_JSON,
     run_weather_market_inertia_raw_watch_closeout_board,
 )
+from scripts.weather_market_inertia_capture_timing_board import (  # noqa: E402
+    OUTPUT_JSON as CAPTURE_TIMING_JSON,
+    run_weather_market_inertia_capture_timing_board,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -120,6 +124,7 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
         ("early_watch", run_weather_market_inertia_early_watch_board),
         ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
+        ("capture_timing", run_weather_market_inertia_capture_timing_board),
         ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
         ("early_capture_gap", run_weather_market_inertia_early_capture_gap_board),
         ("evening_summary", run_weather_market_inertia_evening_summary_board),
@@ -140,6 +145,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
             ("early_focus", run_weather_market_inertia_early_focus_board),
             ("early_watch", run_weather_market_inertia_early_watch_board),
             ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
+            ("capture_timing", run_weather_market_inertia_capture_timing_board),
             ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
         ]
     raise ValueError(f"unknown market-inertia daytime runner mode: {mode}")
@@ -192,6 +198,7 @@ def build_payload(
     early_focus = summary(payloads.get("early_focus", {}))
     early = summary(payloads.get("early_watch", {}))
     raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
+    capture_timing = summary(payloads.get("capture_timing", {}))
     execution = summary(payloads.get("execution_readiness", {}))
     gap = summary(payloads.get("early_capture_gap", {}))
     evening = summary(payloads.get("evening_summary", {}))
@@ -252,6 +259,12 @@ def build_payload(
             "raw_watch_wins": raw_closeout.get("wins", 0),
             "raw_watch_losses": raw_closeout.get("losses", 0),
             "raw_watch_pnl_usd": raw_closeout.get("paper_pnl_usd", 0),
+            "capture_timing_rows": capture_timing.get("rows", 0),
+            "capture_timing_early_visible_rows": capture_timing.get("early_visible_rows", 0),
+            "capture_timing_late_or_after_fact_rows": capture_timing.get("late_or_after_fact_rows", 0),
+            "capture_timing_loop_trigger_runs": capture_timing.get("loop_trigger_runs", 0),
+            "capture_timing_loop_skipped_high_load": capture_timing.get("loop_skipped_high_load", 0),
+            "capture_timing_next_action": capture_timing.get("next_action"),
             "execution_ready_rows": execution.get("execution_evidence_present_rows", 0),
             "execution_not_ready_rows": execution.get("not_execution_ready_rows", 0),
             "execution_rows_with_no_token": execution.get("rows_with_no_token", 0),
@@ -286,6 +299,7 @@ def build_payload(
             "drilldown_json": str(DRILLDOWN_JSON),
             "early_watch_json": str(EARLY_WATCH_JSON),
             "raw_watch_closeout_json": str(RAW_WATCH_CLOSEOUT_JSON),
+            "capture_timing_json": str(CAPTURE_TIMING_JSON),
             "execution_readiness_json": str(EXECUTION_READINESS_JSON),
             "early_capture_gap_json": str(GAP_JSON),
             "evening_summary_json": str(EVENING_SUMMARY_JSON),
@@ -323,6 +337,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Raw after-fact watch rows: **{s.get('raw_after_fact_watch_rows')}**",
             f"- Raw watch closeout closed/pending: **{s.get('raw_watch_closed_rows')}/{s.get('raw_watch_pending_truth_rows')}**",
             f"- Raw watch wins/losses/PnL: **{s.get('raw_watch_wins')}/{s.get('raw_watch_losses')}/{s.get('raw_watch_pnl_usd')}**",
+            f"- Capture timing early/late-or-after-fact: **{s.get('capture_timing_early_visible_rows')}/{s.get('capture_timing_late_or_after_fact_rows')}**",
+            f"- Capture timing loop trigger/skipped-load: **{s.get('capture_timing_loop_trigger_runs')}/{s.get('capture_timing_loop_skipped_high_load')}**",
+            f"- Capture timing next action: **{s.get('capture_timing_next_action')}**",
             f"- Execution ready/not ready: **{s.get('execution_ready_rows')}/{s.get('execution_not_ready_rows')}**",
             f"- Execution blockers: `{s.get('top_execution_blockers')}`",
             f"- Priority fix: **{s.get('priority_fix')}**",

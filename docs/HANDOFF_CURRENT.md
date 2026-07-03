@@ -7155,6 +7155,32 @@ bash scripts/money_weather_brain_smoke.sh
     strict Telegram `selected=0 sent=0 failed=0 enabled=False`; go/no-go
     `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
     pnl=0`; `vps_health_board status=ok`.
+- Market-inertia capture-timing runner integration on 2026-07-04 made the
+  no-entry timing failure visible in every bounded `fast_quote` run.
+  - `scripts/weather_market_inertia_daytime_runner.py` now runs the existing
+    `weather_market_inertia_capture_timing_board` in both `full` and
+    `fast_quote` modes. This is read-only reporting only; it does not change
+    schedules, live flags, risk limits, Telegram gates, or order paths.
+  - Fresh VPS fast_quote runner result after narrow sync:
+    `capture_timing_early_visible_rows=0`,
+    `capture_timing_late_or_after_fact_rows=22`,
+    `capture_timing_loop_trigger_runs=10`,
+    `capture_timing_loop_skipped_high_load=12`.
+  - Interpretation: the current no-entry problem is now proven as an
+    observation-timing problem, not a reason to weaken price/live/TG gates.
+    The observer has found profitable paper direction after the fact, but has
+    not yet captured those shapes early enough with usable quote/depth proof.
+  - Fresh runner still shows `execution_ready_rows=1`,
+    `execution_not_ready_rows=21`, `raw_watch_wins=22`,
+    `raw_watch_losses=0`, `raw_watch_pnl_usd=6278.5667`.
+  - VPS safety after the sync stayed closed:
+    strict Telegram `selected=0 sent=0 failed=0 enabled=False`; go/no-go
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`. A manual read-only runner briefly made VPS health `warning` on
+    load, then a follow-up check returned `vps_health_board status=ok` with
+    the same three screens:
+    `market_inertia_early_capture_20260704_fast_quote`,
+    `paper_outcome_watcher`, and `strict_window_observer`.
 
 For docs-only changes:
 

@@ -27,6 +27,7 @@ def test_daytime_runner_executes_boards_in_order() -> None:
             ("blocker_drilldown", runner({"mode": "drilldown", "read_only": True, "paper_only": True, "summary": {}}, calls, "blocker_drilldown")),
             ("early_watch", runner({"mode": "early", "read_only": True, "paper_only": True, "summary": {"watch_rows": 1}}, calls, "early_watch")),
             ("raw_watch_closeout", runner({"mode": "raw_closeout", "read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1}}, calls, "raw_watch_closeout")),
+            ("capture_timing", runner({"mode": "timing", "read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 1, "late_or_after_fact_rows": 0, "loop_trigger_runs": 3, "loop_skipped_high_load": 1, "next_action": "keep watching"}}, calls, "capture_timing")),
             ("execution_readiness", runner({"mode": "execution", "read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "top_execution_blockers": {"missing_no_token_id": 1}}}, calls, "execution_readiness")),
             ("early_capture_gap", runner({"mode": "gap", "read_only": True, "paper_only": True, "summary": {}}, calls, "early_capture_gap")),
             ("evening_summary", runner({"mode": "summary", "read_only": True, "paper_only": True, "summary": {"verdict": "watch_fresh_candidates"}}, calls, "evening_summary")),
@@ -34,11 +35,13 @@ def test_daytime_runner_executes_boards_in_order() -> None:
         generated_at_utc="2026-06-24T00:00:00+00:00",
     )
 
-    assert calls == ["candidate", "blocker_drilldown", "early_watch", "raw_watch_closeout", "execution_readiness", "early_capture_gap", "evening_summary"]
+    assert calls == ["candidate", "blocker_drilldown", "early_watch", "raw_watch_closeout", "capture_timing", "execution_readiness", "early_capture_gap", "evening_summary"]
     assert payload["summary"]["verdict"] == "early_watch_visible"
     assert payload["summary"]["early_watch_rows"] == 1
     assert payload["summary"]["raw_watch_closeout_rows"] == 1
     assert payload["summary"]["raw_watch_pending_truth_rows"] == 1
+    assert payload["summary"]["capture_timing_early_visible_rows"] == 1
+    assert payload["summary"]["capture_timing_loop_trigger_runs"] == 3
     assert payload["summary"]["execution_not_ready_rows"] == 1
     assert payload["policy"]["scheduling_changed_by_this_runner"] is False
 
@@ -69,6 +72,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("candidate", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 52, "blocked_would_win_rows": 31}}),
             ("early_watch", lambda: {"read_only": True, "paper_only": True, "summary": {"watch_rows": 0, "raw_after_fact_watch_rows": 1, "total_watch_rows": 1}}),
             ("raw_watch_closeout", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1, "wins": 0, "losses": 0, "paper_pnl_usd": 0}}),
+            ("capture_timing", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 0, "late_or_after_fact_rows": 1, "loop_trigger_runs": 4, "loop_skipped_high_load": 0, "next_action": "shift earlier"}}),
             ("execution_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "execution_evidence_present_rows": 0, "top_execution_blockers": {"missing_no_token_id": 1}}}),
             ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {"priority_fix": "capture_quotes_before_after_fact_move"}}),
             ("evening_summary", lambda: {"read_only": True, "paper_only": True, "summary": {"verdict": "watch_raw_after_fact_quotes"}}),
@@ -89,6 +93,8 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["late_reprice_by_lane"] == {"pre_after_fact_capture": 1}
     assert payload["summary"]["early_focus_primary_rows"] == 1
     assert payload["summary"]["early_focus_primary_groups"] == ["US_CENTRAL"]
+    assert payload["summary"]["capture_timing_late_or_after_fact_rows"] == 1
+    assert payload["summary"]["capture_timing_next_action"] == "shift earlier"
 
 
 def test_daytime_runner_writes_json_and_markdown(tmp_path: Path) -> None:
@@ -123,6 +129,7 @@ def test_daytime_runner_fast_quote_mode_keeps_lightweight_capture_path() -> None
         "early_focus",
         "early_watch",
         "raw_watch_closeout",
+        "capture_timing",
         "execution_readiness",
     ]
     assert "quote_capture" not in names
