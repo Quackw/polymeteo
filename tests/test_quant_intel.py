@@ -426,6 +426,12 @@ def test_market_quote_polling_populates_cache():
     assert cached.best_yes_ask == 0.11
 
 
+def test_latam_weather_cities_have_timezone_groups():
+    assert group_for_icao("SBGR") == ("LATAM_EAST", -6)
+    assert group_for_icao("SAEZ") == ("LATAM_EAST", -6)
+    assert group_for_icao("MMMX") == ("LATAM_CENTRAL", -9)
+
+
 def test_market_snapshot_rows_have_exact_oracle_schema():
     gamma_raw = _gamma_payload(liquidity="4200", volume_24h="900", yes_price="0.76")
     quote = asyncio.run(

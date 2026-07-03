@@ -7094,6 +7094,36 @@ bash scripts/money_weather_brain_smoke.sh
     capture for one-bucket rows first; keep market-already-safe and wide-gap
     rows as observation-only; do not loosen price, live, risk, or Telegram
     gates.
+- Market-inertia late/reprice board on 2026-07-04 turned the late one-bucket
+  lane into a timezone/action worklist.
+  - Added `scripts/weather_market_inertia_late_reprice_board.py`, a
+    read-only board for upper-NO rows where the strategy bucket is only one
+    bucket above the brain primary bucket but the seed NO price is already
+    too expensive because the system arrived after market repricing. The
+    board writes JSON/Markdown/CSV only and does not fetch markets, promote
+    rows, send Telegram, change live flags, change risk, or place orders.
+  - Wired the board into `scripts/weather_market_inertia_daytime_runner.py`
+    in both `full` and `fast_quote` modes.
+  - Added LATAM timezone groups to `scripts/quant_intel/liquidity_universe.py`
+    so `SBGR`, `SAEZ`, and `MMMX` no longer appear as `UNKNOWN` for timing
+    repair. This is market-data/timezone metadata only.
+  - Fresh VPS late/reprice result after sync:
+    `weather_market_inertia_late_reprice_board rows=9
+    lanes={pre_after_fact_capture: 9}` with timezone groups
+    `{ASIAN_MORNING: 1, EURO_LAG: 2, LATAM_CENTRAL: 1, LATAM_EAST: 1,
+    US_CENTRAL: 2, US_EAST: 1, US_MOUNTAIN: 1}`.
+  - Top priority rows are now:
+    `MMMX` (`LATAM_CENTRAL`, runner-supported, seed NO `0.995`) and `KDAL`
+    (`US_CENTRAL`, runner-supported, seed NO `0.95`). Secondary rows include
+    `ZUUU`, `EDDM`, `LEMD`, `SBGR`, `KORD`, `CYYZ`, and `KBKF`, all
+    `pre_after_fact_capture`.
+  - VPS safety after sync: strict Telegram remained
+    `selected=0 sent=0 failed=0 enabled=False`; `vps_health_board status=ok`.
+  - Interpretation: the next safe operational improvement is not loosening
+    price filters. It is to target fast-quote capture earlier for
+    `LATAM_CENTRAL` and `US_CENTRAL` windows first, because those are
+    runner-supported one-bucket rows that are currently detected after NO has
+    already repriced.
 
 For docs-only changes:
 

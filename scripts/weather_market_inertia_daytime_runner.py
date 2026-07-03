@@ -62,6 +62,10 @@ from scripts.weather_market_inertia_fast_quote_radar import (  # noqa: E402
     OUTPUT_JSON as FAST_QUOTE_RADAR_JSON,
     run_weather_market_inertia_fast_quote_radar,
 )
+from scripts.weather_market_inertia_late_reprice_board import (  # noqa: E402
+    OUTPUT_JSON as LATE_REPRICE_JSON,
+    run_weather_market_inertia_late_reprice_board,
+)
 from scripts.weather_market_inertia_quote_capture_board import (  # noqa: E402
     OUTPUT_JSON as QUOTE_CAPTURE_JSON,
     run_weather_market_inertia_quote_capture_board,
@@ -105,6 +109,7 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
         ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
         ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
         ("expensive_seed", run_weather_market_inertia_expensive_seed_board),
+        ("late_reprice", run_weather_market_inertia_late_reprice_board),
         ("quote_capture", run_weather_market_inertia_quote_capture_with_liquidity),
         ("candidate", run_weather_market_inertia_candidate_board),
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
@@ -126,6 +131,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
             ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
             ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
             ("expensive_seed", run_weather_market_inertia_expensive_seed_board),
+            ("late_reprice", run_weather_market_inertia_late_reprice_board),
             ("early_watch", run_weather_market_inertia_early_watch_board),
             ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
             ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
@@ -176,6 +182,7 @@ def build_payload(
     quote_capture = summary(payloads.get("quote_capture", {}))
     fast_quote_radar = summary(payloads.get("fast_quote_radar", {}))
     expensive_seed = summary(payloads.get("expensive_seed", {}))
+    late_reprice = summary(payloads.get("late_reprice", {}))
     early = summary(payloads.get("early_watch", {}))
     raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
     execution = summary(payloads.get("execution_readiness", {}))
@@ -213,6 +220,9 @@ def build_payload(
             "expensive_seed_rows": expensive_seed.get("rows", 0),
             "expensive_seed_by_cause": expensive_seed.get("by_likely_cause", {}),
             "expensive_seed_by_timing": expensive_seed.get("by_timing_group", {}),
+            "late_reprice_rows": late_reprice.get("rows", 0),
+            "late_reprice_by_lane": late_reprice.get("by_capture_lane", {}),
+            "late_reprice_by_timezone_group": late_reprice.get("by_timezone_group", {}),
             "quote_capture_rows": quote_capture.get("rows", 0),
             "quote_capture_raw_rows": quote_capture.get("raw_quote_visible_rows", 0),
             "quote_capture_after_fact_rows": quote_capture.get("blocked_after_fact_rows", 0),
@@ -257,6 +267,7 @@ def build_payload(
             "paper_simulator_json": str(PAPER_SIMULATOR_JSON),
             "fast_quote_radar_json": str(FAST_QUOTE_RADAR_JSON),
             "expensive_seed_json": str(EXPENSIVE_SEED_JSON),
+            "late_reprice_json": str(LATE_REPRICE_JSON),
             "quote_capture_json": str(QUOTE_CAPTURE_JSON),
             "candidate_json": str(CANDIDATE_JSON),
             "drilldown_json": str(DRILLDOWN_JSON),
@@ -288,6 +299,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Quote capture rows: **{s.get('quote_capture_rows')}**",
             f"- Expensive seed rows: **{s.get('expensive_seed_rows')}**",
             f"- Expensive seed causes: `{s.get('expensive_seed_by_cause')}`",
+            f"- Late reprice rows: **{s.get('late_reprice_rows')}**",
+            f"- Late reprice lanes: `{s.get('late_reprice_by_lane')}`",
             f"- Quote liquidity snapshots / rows with NO depth: **{s.get('quote_capture_liquidity_snapshot_rows')}/{s.get('quote_capture_rows_with_no_depth')}**",
             f"- Blocked would-win rows: **{s.get('blocked_would_win_rows')}**",
             f"- Pending truth rows: **{s.get('pending_truth_rows')}**",

@@ -17,6 +17,8 @@ TIMEZONE_GROUPS: Dict[str, Tuple[int, Tuple[str, ...]]] = {
     "US_CENTRAL": (-8, ("KAUS", "KDAL", "KHOU", "KORD")),
     "US_MOUNTAIN": (-9, ("KBKF",)),
     "US_PACIFIC": (-10, ("KLAX", "KSEA", "KSFO")),
+    "LATAM_EAST": (-6, ("SAEZ", "SBGR")),
+    "LATAM_CENTRAL": (-9, ("MMMX",)),
     "SOUTHERN_AFRICA": (-1, ("FACT",)),
 }
 
