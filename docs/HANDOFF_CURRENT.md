@@ -9583,6 +9583,32 @@ bash scripts/money_weather_brain_smoke.sh
     live flags, risk limits, Telegram gates, paper permissions, price
     thresholds, schedules, or order paths were changed.
 
+- Live-readiness gate recheck on 2026-07-04T07:53Z confirmed that live remains
+  intentionally closed locally and on the VPS.
+  - Fresh VPS/runtime was checked first: wait observer
+    `market_inertia_asian_preopen_wait` was alive and logging five-minute
+    `too_early_wait` checks through `2026-07-04T07:50:27Z`;
+    `vps_health_board status=ok`; pre-open readiness stayed
+    `launch_guard_status=too_early_wait`, `real_run_allowed_now=False`,
+    `focus_rows=0`; `weather_market_inertia_daytime_runner` stayed
+    `verdict=wait_for_signal`, `candidates=2`, `early_watch=0`,
+    `priority_fix=review_cancelled_signal_timing`; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Local `python3 scripts/polymeteo_2_0_live_readiness.py` returned
+    `status=not_ready`, `blockers=5`, with missing live Polymarket credentials:
+    private key, API key, API secret, API passphrase, and funder address.
+    Safe public config stayed bounded (`max_stake_usd=1.0`, `max_price=0.95`,
+    `min_price=0.01`, `min_size=5.0`), and the SDK was available locally.
+  - VPS `python3 scripts/polymeteo_2_0_live_readiness.py` returned
+    `status=not_ready`, `blockers=6`: the same five missing live credentials
+    plus missing `py-clob-client-v2 or py-clob-client package`.
+  - The readiness checks were read-only. Working tree remained clean after the
+    local check. No VPS code was changed. No live flags, risk limits, Telegram
+    gates, paper permissions, price thresholds, schedules, or order paths were
+    changed.
+
 For docs-only changes:
 
 ```bash
