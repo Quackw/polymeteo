@@ -106,9 +106,15 @@ def readiness_for(row: Mapping[str, Any], *, run_date: date) -> tuple[str, list[
             else:
                 blockers.append("missing_no_orderbook_depth")
     if no_depth is not None and no_depth < MIN_NO_DEPTH_USD:
-        blockers.append("thin_no_orderbook_depth")
+        if historical_local_date(row, run_date):
+            blockers.append("historical_thin_orderbook_depth_unrecoverable")
+        else:
+            blockers.append("thin_no_orderbook_depth")
     if entry is not None and best_no is not None and best_no > entry + MAX_PRICE_DRIFT:
-        blockers.append("live_no_ask_worse_than_paper_entry")
+        if historical_local_date(row, run_date):
+            blockers.append("historical_live_no_ask_worse_than_entry")
+        else:
+            blockers.append("live_no_ask_worse_than_paper_entry")
     if not is_fast_radar and str(row.get("paper_permission") or "") == "paper_blocked_after_fact_market_moved":
         blockers.append("after_fact_timing_not_live_eligible")
     if not is_fast_radar and str(row.get("preflip_signal_status") or "") == "cancelled":
@@ -182,6 +188,12 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "historical_orderbook_depth_unrecoverable_rows": sum(
             1 for row in out_rows if "historical_orderbook_depth_unrecoverable" in (row.get("execution_blockers") or [])
         ),
+        "historical_live_no_ask_worse_than_entry_rows": sum(
+            1 for row in out_rows if "historical_live_no_ask_worse_than_entry" in (row.get("execution_blockers") or [])
+        ),
+        "historical_thin_orderbook_depth_unrecoverable_rows": sum(
+            1 for row in out_rows if "historical_thin_orderbook_depth_unrecoverable" in (row.get("execution_blockers") or [])
+        ),
         "active_missing_full_book_rows": sum(
             1
             for row in out_rows
@@ -191,6 +203,12 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         ),
         "active_missing_no_depth_rows": sum(
             1 for row in out_rows if "missing_no_orderbook_depth" in (row.get("execution_blockers") or [])
+        ),
+        "active_live_no_ask_worse_than_entry_rows": sum(
+            1 for row in out_rows if "live_no_ask_worse_than_paper_entry" in (row.get("execution_blockers") or [])
+        ),
+        "active_thin_no_depth_rows": sum(
+            1 for row in out_rows if "thin_no_orderbook_depth" in (row.get("execution_blockers") or [])
         ),
         "next_action": "collect token/orderbook/depth proof before treating paper edge as real-money ready",
     }
@@ -240,6 +258,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Top blockers: `{s.get('top_execution_blockers')}`",
         f"- Historical unrecoverable / active full-book missing: **{s.get('historical_book_snapshot_unrecoverable_rows')}/{s.get('active_missing_full_book_rows')}**",
         f"- Historical depth unrecoverable / active depth missing: **{s.get('historical_orderbook_depth_unrecoverable_rows')}/{s.get('active_missing_no_depth_rows')}**",
+        f"- Historical worse ask / active worse ask: **{s.get('historical_live_no_ask_worse_than_entry_rows')}/{s.get('active_live_no_ask_worse_than_entry_rows')}**",
+        f"- Historical thin depth / active thin depth: **{s.get('historical_thin_orderbook_depth_unrecoverable_rows')}/{s.get('active_thin_no_depth_rows')}**",
         "",
         "| Status | ICAO | Date | Bucket | Entry NO | Best NO | NO depth | Blockers |",
         "|---|---:|---:|---:|---:|---:|---:|---|",

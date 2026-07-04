@@ -8079,6 +8079,74 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_historical_no_depth`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia historical reprice/thin-depth clarification on 2026-07-04
+  finished separating the old no-entry evidence from active repair work.
+  - Fresh VPS/runtime was checked first: health was `ok`, the bounded
+    `fast_quote` observer was active, and `go/no-go` remained
+    `wait_supported_rows` with `strict_supported_rows=0` and
+    `supported_closed_rows=0`.
+  - Root cause: the remaining `capture_before_market_reprices=3` rows
+    (`CYYZ` 2026-07-02, `OPKC` 2026-07-01, `RJTT` 2026-06-29) and the one
+    thin-depth row (`FACT` 2026-06-29) were also historical. They are valid
+    lessons for earlier future capture, but they are not active repairable
+    rows for today's market.
+  - `scripts/weather_market_inertia_realistic_fill_board.py` now classifies
+    those rows as `historical_repriced_unrecoverable` or
+    `historical_thin_depth_unrecoverable`, and reports active counters:
+    `active_capture_before_reprice_rows` and `active_thin_depth_rows`.
+  - `scripts/weather_market_inertia_execution_readiness_board.py` now
+    separates historical worse-ask and historical thin-depth blockers from
+    active `live_no_ask_worse_than_paper_entry` / `thin_no_orderbook_depth`
+    blockers.
+  - `scripts/weather_market_inertia_daytime_runner.py` surfaces those fields
+    in the top `fast_quote` report.
+  - Fresh VPS lower-board proof:
+    `by_fill_status={fill_plausible: 1,
+    historical_missing_book_unrecoverable: 13,
+    historical_missing_depth_unrecoverable: 4,
+    historical_repriced_unrecoverable: 3,
+    historical_thin_depth_unrecoverable: 1}`;
+    `unproven_win_repair_lanes={do_not_recover_historical_no_book: 13,
+    do_not_recover_historical_no_depth: 4,
+    do_not_recover_historical_reprice: 3,
+    do_not_recover_historical_thin_depth: 1}`.
+  - Fresh VPS top-runner proof after natural observer cycle `run=51`:
+    `realistic_fill_historical_repriced_unrecoverable_rows=3`,
+    `realistic_fill_active_capture_before_reprice_rows=0`,
+    `realistic_fill_historical_thin_depth_unrecoverable_rows=1`,
+    `realistic_fill_active_thin_depth_rows=0`,
+    `execution_historical_live_no_ask_worse_than_entry_rows=8`,
+    `execution_active_live_no_ask_worse_than_entry_rows=0`,
+    `execution_historical_thin_orderbook_depth_unrecoverable_rows=1`, and
+    `execution_active_thin_no_depth_rows=0`.
+  - Markdown proof:
+    `Realistic fill historical reprice / active pre-reprice capture: 3/0`,
+    `Realistic fill historical thin depth / active thin depth: 1/0`,
+    `Execution historical worse ask / active worse ask: 8/0`, and
+    `Execution historical thin depth / active thin depth: 1/0`.
+  - Interpretation: the current old no-entry queue is now cleanly explained:
+    one proven direction+fill row, 21 historical direction-only lessons, and
+    zero active missing-book/depth/reprice/thin-depth repair rows. The next
+    productive work is not to recover old rows; it is to let the bounded
+    observer catch a new fresh cheap-NO row with token/depth before repricing.
+  - VPS health after `run=51` was `ok`: root/app disk, memory, swap, load,
+    services, watched files, journal, artifact dependencies, and Herbie shadow
+    runtime all `ok`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_realistic_fill_board.py
+    tests/test_weather_market_inertia_execution_readiness_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `21 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_realistic_fill_board.py
+    scripts/weather_market_inertia_execution_readiness_board.py
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before sync:
+    `weather_market_inertia_realistic_fill_board.py.bak_20260704_historical_reprice_thin`,
+    `weather_market_inertia_execution_readiness_board.py.bak_20260704_historical_reprice_thin`,
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_historical_reprice_thin`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
