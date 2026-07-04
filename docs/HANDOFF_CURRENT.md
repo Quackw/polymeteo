@@ -9511,6 +9511,44 @@ bash scripts/money_weather_brain_smoke.sh
     No live flags, risk limits, Telegram gates, paper permissions, price
     thresholds, schedules, or order paths were changed.
 
+- Reports archive-plan performance cleanup on 2026-07-04T07:40Z fixed a local
+  quality-gate rough edge without changing retention policy.
+  - Fresh VPS/runtime was checked first: wait observer
+    `market_inertia_asian_preopen_wait` was alive and logging five-minute
+    `too_early_wait` checks through `2026-07-04T07:35:26Z`;
+    `vps_health_board status=ok`; pre-open readiness stayed
+    `launch_guard_status=too_early_wait`, `real_run_allowed_now=False`,
+    `focus_rows=0`; `weather_market_inertia_daytime_runner` stayed
+    `verdict=wait_for_signal`, `candidates=2`, `early_watch=0`,
+    `priority_fix=review_cancelled_signal_timing`; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - The local quality gate was not run wholesale because
+    `scripts/reports_analysis_archive_plan.py --no-write --fail-on-move-ready`
+    had previously taken too long. The root cause was repeated rereading of
+    the same tracked reference files for each candidate report row.
+  - `scripts/reports_analysis_archive_plan.py` now loads reference file texts
+    once with `reference_file_texts()` and reuses that cache when finding
+    consumer references. Retention decisions, move-ready logic, and output
+    schema are unchanged.
+  - `tests/test_reports_analysis_archive_plan.py` now verifies the cached
+    reference-text path. Focused verification:
+    `python3 -B -m pytest tests/test_reports_analysis_archive_plan.py
+    tests/test_reports_analysis_inventory.py` -> `17 passed`.
+  - The previously slow command completed successfully after the change:
+    `reports_analysis_archive_plan planned_rows=1223 move_ready_rows=0
+    review_required_rows=1223 consumer_referenced_rows=947
+    unreferenced_rows=276 unreferenced_review_rows=276
+    referenced_review_rows=947 scheduled_unreferenced_review_rows=276
+    next_unreferenced_archive_candidate_days=14.16
+    unreferenced_review_due_within_7d_rows=0`.
+  - `reports_analysis_inventory --no-write --fail-on-governance-gap` stayed
+    clean: `files=2224`, `archive_candidates=0`, `governance_missing=[]`.
+    `docs_inventory` and `git diff --check` also passed.
+  - No VPS file was changed. No live flags, risk limits, Telegram gates, paper
+    permissions, price thresholds, schedules, or order paths were changed.
+
 For docs-only changes:
 
 ```bash

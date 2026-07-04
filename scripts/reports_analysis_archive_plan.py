@@ -91,7 +91,24 @@ def candidate_reference_files(root: Path) -> list[str]:
     ]
 
 
-def report_reference_samples(root: Path, relative_path: str, *, files: Sequence[str] | None = None) -> list[str]:
+def reference_file_texts(root: Path, files: Sequence[str]) -> dict[str, str]:
+    texts: dict[str, str] = {}
+    for file_path in files:
+        path = root / file_path
+        try:
+            texts[file_path] = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+    return texts
+
+
+def report_reference_samples(
+    root: Path,
+    relative_path: str,
+    *,
+    files: Sequence[str] | None = None,
+    file_texts: Mapping[str, str] | None = None,
+) -> list[str]:
     if not relative_path:
         return []
     relative = Path(relative_path)
@@ -105,13 +122,13 @@ def report_reference_samples(root: Path, relative_path: str, *, files: Sequence[
     if len(relative.parts) == 1:
         needles.add(relative.name)
     samples: list[str] = []
-    for file_path in files if files is not None else candidate_reference_files(root):
+    candidate_files = list(files if files is not None else candidate_reference_files(root))
+    texts = file_texts if file_texts is not None else reference_file_texts(root, candidate_files)
+    for file_path in candidate_files:
         if file_path.startswith("reports/"):
             continue
-        path = root / file_path
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+        text = texts.get(file_path)
+        if text is None:
             continue
         if any(needle in text for needle in needles):
             samples.append(file_path)
@@ -206,12 +223,18 @@ def plan_row(
     *,
     root: Path = ROOT,
     reference_files: Sequence[str] | None = None,
+    reference_texts: Mapping[str, str] | None = None,
 ) -> ArchivePlanRow | None:
     action = str(row.get("recommended_action") or "")
     if action not in PLANNED_ACTIONS:
         return None
     source_path = str(row.get("path") or "")
-    references = report_reference_samples(root, source_path, files=reference_files)
+    references = report_reference_samples(
+        root,
+        source_path,
+        files=reference_files,
+        file_texts=reference_texts,
+    )
     archive_risk, review_category, move_ready, reason = review_category_for(
         action,
         reference_count=len(references),
@@ -247,10 +270,19 @@ def build_archive_plan(root: Path = ROOT, *, now: datetime | None = None) -> dic
     inventory_payload = inventory.build_inventory(root, now=now)
     rows = [row for row in inventory_payload.get("rows", []) if isinstance(row, Mapping)]
     reference_files = candidate_reference_files(root)
+    reference_texts = reference_file_texts(root, reference_files)
     plan_rows = [
         planned
         for row in rows
-        if (planned := plan_row(row, root=root, reference_files=reference_files)) is not None
+        if (
+            planned := plan_row(
+                row,
+                root=root,
+                reference_files=reference_files,
+                reference_texts=reference_texts,
+            )
+        )
+        is not None
     ]
     by_action = Counter(row.inventory_action for row in plan_rows)
     by_risk = Counter(row.archive_risk for row in plan_rows)

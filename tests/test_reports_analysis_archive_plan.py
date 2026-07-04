@@ -113,6 +113,27 @@ def test_plan_row_detects_top_level_analysis_file_referenced_by_basename(tmp_pat
     assert archive_row.consumer_reference_samples == "scripts/consumer.py"
 
 
+def test_report_reference_samples_uses_cached_reference_texts(tmp_path: Path) -> None:
+    consumer = tmp_path / "scripts" / "consumer.py"
+    consumer.parent.mkdir(parents=True)
+    consumer.write_text('REPORT = "reports/analysis/old_report.md"\n', encoding="utf-8")
+    reference_files = ["scripts/consumer.py"]
+    cached_texts = archive_plan.reference_file_texts(tmp_path, reference_files)
+    consumer.write_text("REPORT = None\n", encoding="utf-8")
+
+    assert archive_plan.report_reference_samples(
+        tmp_path,
+        "old_report.md",
+        files=reference_files,
+        file_texts=cached_texts,
+    ) == ["scripts/consumer.py"]
+    assert archive_plan.report_reference_samples(
+        tmp_path,
+        "old_report.md",
+        files=reference_files,
+    ) == []
+
+
 def test_plan_row_ignores_reports_audit_references_for_archive_pressure(tmp_path: Path) -> None:
     audit_doc = tmp_path / "reports" / "audit" / "01_file_inventory.md"
     audit_doc.parent.mkdir(parents=True)
