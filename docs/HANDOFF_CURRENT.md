@@ -9378,6 +9378,41 @@ bash scripts/money_weather_brain_smoke.sh
     paths were changed. Until load settles, prefer narrow read-only checks and
     avoid stacking heavy manual report runs.
 
+- Light project/runtime hygiene refresh on 2026-07-04T07:20Z kept the project
+  clean while waiting for the guarded pre-open evidence window.
+  - Fresh VPS/runtime was checked first: `vps_health_board status=ok`,
+    `load1=1.96`, `load_per_cpu=1.96`, `watched_files=ok`; wait observer
+    screen session `2125465.market_inertia_asian_preopen_wait` was alive;
+    strict Telegram stayed `selected=0 sent=0 failed=0 enabled=False`;
+    go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`.
+  - Pre-open readiness stayed safely blocked:
+    `launch_guard_status=too_early_wait`, `real_run_allowed_now=False`,
+    `seconds_until_recommended_start=55509`, `wait_log_blocked_rows=3`,
+    `wait_log_sleep_rows=3`, `wait_log_launch_ok_rows=0`,
+    `wait_log_trigger_done_rows=0`.
+  - The Asian focus rows dropped to `0` because the fresh early-watch report no
+    longer had `pre_cancelled_reprice_focus` rows:
+    `pre_cancelled_reprice_focus_rows=0`, `total_output_rows=0`,
+    `total_watch_rows=0`, `candidate_board_rows=2`,
+    `fast_quote_radar_board_rows=5`. The visible radar examples were not
+    cheap/ready: `KBKF` NO was already `0.983` or `0.62`, `RKPK`/`KATL`/`SAEZ`
+    were around `0.999`, and several rows were `not_linked` or cancelled. This
+    is a wait-for-new-signal state, not a reason to weaken price, TG, live, or
+    paper gates.
+  - Local hygiene/inventory checks were run without changing tracked files:
+    `docs_inventory docs=143 ... governance_missing=[]`;
+    `script_catalog_inventory tracked_scripts=774 ... uncataloged=0
+    stale_direct_catalog_entries=0`;
+    `repo_hygiene_audit issues=0`;
+    `repo_hygiene_status_board overall_status=review blocker_surfaces=0
+    review_surfaces=2 total_blockers=0 total_review_rows=2`;
+    `tests_inventory tests=661 ... large_test_review_rows=1
+    governance_missing=[]`.
+  - Working tree remained clean after the checks. No VPS file was changed. No
+    live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, schedules, or order paths were changed.
+
 For docs-only changes:
 
 ```bash
