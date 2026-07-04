@@ -32,6 +32,7 @@ QUOTE_CAPTURE_JSON = ANALYSIS_DIR / "weather_market_inertia_quote_capture_board.
 EARLY_WATCH_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
 
 LOOP_LOG = BASE_DIR / "logs" / "weather_market_inertia_early_capture_loop.log"
+DAYTIME_TRIGGER_LOG = BASE_DIR / "logs" / "weather_market_inertia_daytime_runner.log"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_capture_timing_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_capture_timing_board.md"
@@ -179,6 +180,48 @@ def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
     }
 
 
+def daytime_trigger_log_summary(path: Path = DAYTIME_TRIGGER_LOG) -> dict[str, Any]:
+    if not path.exists():
+        return {
+            "log_present": False,
+            "trigger_status_done": 0,
+            "trigger_status_lock_busy_skip": 0,
+            "trigger_status_failed": 0,
+            "trigger_status_last_event_at_utc": None,
+        }
+    done = 0
+    lock_busy = 0
+    failed = 0
+    last_dt: datetime | None = None
+    start_pattern = re.compile(r"^=== (?P<ts>\S+) weather_market_inertia_daytime_trigger start ===")
+    status_pattern = re.compile(r"weather_market_inertia_daytime_trigger status=(?P<status>\S+)")
+    current_dt: datetime | None = None
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        start_match = start_pattern.search(line)
+        if start_match:
+            current_dt = parse_dt(start_match.group("ts"))
+            continue
+        status_match = status_pattern.search(line)
+        if not status_match:
+            continue
+        status = status_match.group("status")
+        done += int(status == "done")
+        lock_busy += int(status == "lock_busy_skip")
+        failed += int(status == "failed")
+        last_dt = current_dt or last_dt
+    return {
+        "log_present": True,
+        "trigger_status_done": done,
+        "trigger_status_lock_busy_skip": lock_busy,
+        "trigger_status_failed": failed,
+        "trigger_status_last_event_at_utc": iso(last_dt),
+    }
+
+
 def timing_status(row: Mapping[str, Any]) -> str:
     capture = str(row.get("capture_status") or row.get("quote_capture_status") or "")
     permission = str(row.get("paper_permission") or "")
@@ -304,7 +347,11 @@ def build_rows(
     return out
 
 
-def summarize(out_rows: Sequence[Mapping[str, Any]], loop_summary: Mapping[str, Any]) -> dict[str, Any]:
+def summarize(
+    out_rows: Sequence[Mapping[str, Any]],
+    loop_summary: Mapping[str, Any],
+    trigger_summary: Mapping[str, Any],
+) -> dict[str, Any]:
     statuses = Counter(str(row.get("capture_timing_status")) for row in out_rows)
     closed = [row for row in out_rows if str(row.get("closeout_status")) in {"raw_watch_win", "raw_watch_loss"}]
     wins = [row for row in out_rows if str(row.get("closeout_status")) == "raw_watch_win"]
@@ -327,6 +374,10 @@ def summarize(out_rows: Sequence[Mapping[str, Any]], loop_summary: Mapping[str, 
         "loop_trigger_runs": loop_summary.get("trigger_runs", 0),
         "loop_skipped_high_load": loop_summary.get("skipped_high_load", 0),
         "loop_last_event_at_utc": loop_summary.get("last_event_at_utc"),
+        "trigger_status_done": trigger_summary.get("trigger_status_done", 0),
+        "trigger_status_lock_busy_skip": trigger_summary.get("trigger_status_lock_busy_skip", 0),
+        "trigger_status_failed": trigger_summary.get("trigger_status_failed", 0),
+        "trigger_status_last_event_at_utc": trigger_summary.get("trigger_status_last_event_at_utc"),
         "latest_session_started_at_utc": loop_summary.get("latest_session_started_at_utc"),
         "latest_session_interval_seconds": loop_summary.get("latest_session_interval_seconds"),
         "latest_session_max_runs": loop_summary.get("latest_session_max_runs"),
@@ -345,12 +396,14 @@ def build_payload(
     quote_capture_json: Path = QUOTE_CAPTURE_JSON,
     early_watch_json: Path = EARLY_WATCH_JSON,
     loop_log: Path = LOOP_LOG,
+    daytime_trigger_log: Path = DAYTIME_TRIGGER_LOG,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     raw_payload = read_json(raw_closeout_json)
     quote_payload = read_json(quote_capture_json)
     early_payload = read_json(early_watch_json)
     loop_summary = loop_log_summary(loop_log)
+    trigger_summary = daytime_trigger_log_summary(daytime_trigger_log)
     out_rows = build_rows(raw_payload, quote_payload, early_payload)
     return {
         "schema_version": 1,
@@ -361,7 +414,7 @@ def build_payload(
         "orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": summarize(out_rows, loop_summary),
+        "summary": summarize(out_rows, loop_summary, trigger_summary),
         "rows": out_rows,
         "policy": {
             "diagnostic_only": True,
@@ -374,6 +427,7 @@ def build_payload(
             "quote_capture_json": str(quote_capture_json),
             "early_watch_json": str(early_watch_json),
             "loop_log": str(loop_log),
+            "daytime_trigger_log": str(daytime_trigger_log),
         },
     }
 
@@ -394,6 +448,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
         f"- Micro-price rows: **{summary.get('micro_price_rows')}**",
         f"- Loop trigger/skipped-high-load: **{summary.get('loop_trigger_runs')}/{summary.get('loop_skipped_high_load')}**",
+        f"- Trigger done/lock-busy/failed: **{summary.get('trigger_status_done')}/{summary.get('trigger_status_lock_busy_skip')}/{summary.get('trigger_status_failed')}**",
         f"- Latest session start / interval / max load: **{summary.get('latest_session_started_at_utc')} / {summary.get('latest_session_interval_seconds')}s / {summary.get('latest_session_max_load_1m')}**",
         f"- Latest session trigger/skipped-high-load: **{summary.get('latest_session_trigger_runs')}/{summary.get('latest_session_skipped_high_load')}**",
         f"- Next action: **{summary.get('next_action')}**",

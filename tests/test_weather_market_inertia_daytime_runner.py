@@ -29,7 +29,7 @@ def test_daytime_runner_executes_boards_in_order() -> None:
             ("early_watch", runner({"mode": "early", "read_only": True, "paper_only": True, "summary": {"watch_rows": 1}}, calls, "early_watch")),
             ("raw_watch_closeout", runner({"mode": "raw_closeout", "read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1}}, calls, "raw_watch_closeout")),
             ("realistic_fill", runner({"mode": "fill", "read_only": True, "paper_only": True, "summary": {"rows": 1, "proven_direction_and_fill_rows": 1, "fill_plausible_wait_truth_rows": 0, "direction_win_fill_unproven_rows": 0, "by_evidence_status": {"proven_direction_and_fill": 1}, "unproven_win_repair_lanes": {}}}, calls, "realistic_fill")),
-            ("capture_timing", runner({"mode": "timing", "read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 1, "late_or_after_fact_rows": 0, "loop_trigger_runs": 3, "loop_skipped_high_load": 1, "latest_session_trigger_runs": 2, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "next_action": "keep watching"}}, calls, "capture_timing")),
+            ("capture_timing", runner({"mode": "timing", "read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 1, "late_or_after_fact_rows": 0, "loop_trigger_runs": 3, "loop_skipped_high_load": 1, "trigger_status_done": 2, "trigger_status_lock_busy_skip": 1, "trigger_status_failed": 0, "latest_session_trigger_runs": 2, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "next_action": "keep watching"}}, calls, "capture_timing")),
             ("execution_readiness", runner({"mode": "execution", "read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "top_execution_blockers": {"missing_no_token_id": 1}}}, calls, "execution_readiness")),
             ("early_capture_gap", runner({"mode": "gap", "read_only": True, "paper_only": True, "summary": {}}, calls, "early_capture_gap")),
             ("evening_summary", runner({"mode": "summary", "read_only": True, "paper_only": True, "summary": {"verdict": "watch_fresh_candidates"}}, calls, "evening_summary")),
@@ -46,6 +46,9 @@ def test_daytime_runner_executes_boards_in_order() -> None:
     assert payload["summary"]["realistic_fill_unproven_win_repair_lanes"] == {}
     assert payload["summary"]["capture_timing_early_visible_rows"] == 1
     assert payload["summary"]["capture_timing_loop_trigger_runs"] == 3
+    assert payload["summary"]["capture_timing_trigger_status_done"] == 2
+    assert payload["summary"]["capture_timing_trigger_status_lock_busy_skip"] == 1
+    assert payload["summary"]["capture_timing_trigger_status_failed"] == 0
     assert payload["summary"]["capture_timing_latest_session_trigger_runs"] == 2
     assert payload["summary"]["capture_timing_latest_session_skipped_high_load"] == 0
     assert payload["summary"]["execution_not_ready_rows"] == 1

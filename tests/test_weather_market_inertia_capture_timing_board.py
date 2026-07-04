@@ -137,3 +137,43 @@ def test_capture_timing_board_infers_latest_session_from_truncated_log(tmp_path:
     assert payload["summary"]["latest_session_started_at_utc"] == "2026-07-04T00:05:01+00:00"
     assert payload["summary"]["latest_session_trigger_runs"] == 2
     assert payload["summary"]["latest_session_last_event_at_utc"] == "2026-07-04T00:09:06+00:00"
+
+
+def test_capture_timing_board_summarizes_trigger_lock_busy_status(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    quote = tmp_path / "quote.json"
+    early = tmp_path / "early.json"
+    loop = tmp_path / "loop.log"
+    trigger = tmp_path / "trigger.log"
+    write_json(raw, {"rows": []})
+    write_json(quote, {"rows": []})
+    write_json(early, {"rows": []})
+    loop.write_text("", encoding="utf-8")
+    trigger.write_text(
+        "\n".join(
+            [
+                "=== 2026-07-04T00:19:19Z weather_market_inertia_daytime_trigger start ===",
+                "weather_market_inertia_daytime_trigger status=done mode=fast_quote",
+                "=== 2026-07-04T00:19:59Z weather_market_inertia_daytime_trigger done ===",
+                "=== 2026-07-04T00:22:06Z weather_market_inertia_daytime_trigger start ===",
+                "weather_market_inertia_daytime_trigger status=lock_busy_skip mode=fast_quote",
+                "=== 2026-07-04T00:22:06Z weather_market_inertia_daytime_trigger done ===",
+                "=== 2026-07-04T00:25:00Z weather_market_inertia_daytime_trigger start ===",
+                "weather_market_inertia_daytime_trigger status=failed code=2 mode=fast_quote",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        raw_closeout_json=raw,
+        quote_capture_json=quote,
+        early_watch_json=early,
+        loop_log=loop,
+        daytime_trigger_log=trigger,
+    )
+
+    assert payload["summary"]["trigger_status_done"] == 1
+    assert payload["summary"]["trigger_status_lock_busy_skip"] == 1
+    assert payload["summary"]["trigger_status_failed"] == 1
+    assert payload["summary"]["trigger_status_last_event_at_utc"] == "2026-07-04T00:25:00+00:00"

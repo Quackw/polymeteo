@@ -7568,6 +7568,37 @@ bash scripts/money_weather_brain_smoke.sh
     reviewed_large_rows=8`;
     `repo_hygiene_status_board overall_status=clean blocker_surfaces=0
     review_surfaces=0 total_blockers=0 total_review_rows=0`.
+- Market-inertia trigger status reporting on 2026-07-04 now carries lock
+  contention into the timing boards.
+  - Fresh VPS/runtime check after the previous trigger cleanup showed the
+    bounded `fast_quote` observer still running normally. The old overlap at
+    `00:22:06Z` is now logged as `status=lock_busy_skip`, while the next
+    observer run completed with `status=done`.
+  - `scripts/weather_market_inertia_capture_timing_board.py` now reads both
+    the early-capture loop log and the daytime trigger log. It reports
+    `trigger_status_done`, `trigger_status_lock_busy_skip`, and
+    `trigger_status_failed` separately, so lock contention is no longer mixed
+    with high-load skips or real failures.
+  - `scripts/weather_market_inertia_daytime_runner.py` surfaces those trigger
+    status counts in the main `fast_quote` summary.
+  - Fresh VPS timing-only rebuild after narrow sync showed:
+    `loop_trigger_runs=6`, `loop_skipped_high_load=0`,
+    `trigger_status_done=2`, `trigger_status_lock_busy_skip=1`,
+    `trigger_status_failed=0`, `early_visible_rows=0`,
+    `late_or_after_fact_rows=22`, `wins=22`, `losses=0`.
+  - This is observability only. It does not change observer scheduling, price
+    filters, model behavior, live flags, risk, Telegram gates, paper
+    permissions, or order paths.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_capture_timing_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `10 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_capture_timing_board.py
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before narrow sync:
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_trigger_status_summary`
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_trigger_status_summary`.
 
 For docs-only changes:
 
