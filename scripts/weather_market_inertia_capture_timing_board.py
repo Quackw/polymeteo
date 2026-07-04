@@ -31,6 +31,7 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 RAW_CLOSEOUT_JSON = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.json"
 QUOTE_CAPTURE_JSON = ANALYSIS_DIR / "weather_market_inertia_quote_capture_board.json"
 EARLY_WATCH_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
+FAST_QUOTE_RADAR_JSONL = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.jsonl"
 
 LOOP_LOG = BASE_DIR / "logs" / "weather_market_inertia_early_capture_loop.log"
 DAYTIME_TRIGGER_LOG = BASE_DIR / "logs" / "weather_market_inertia_daytime_runner.log"
@@ -56,6 +57,24 @@ def read_json(path: Path) -> Mapping[str, Any]:
     except (OSError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, Mapping) else {}
+
+
+def read_jsonl(path: Path, *, max_lines: int = 5000) -> list[Mapping[str, Any]]:
+    if not path.exists():
+        return []
+    out: list[Mapping[str, Any]] = []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return []
+    for line in lines[-max_lines:]:
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, Mapping):
+            out.append(payload)
+    return out
 
 
 def rows(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -122,6 +141,69 @@ def window_bounds_for_generated_day(window: str, generated_at_utc: str | None) -
 
 def ranges_overlap(left_start: datetime, left_end: datetime, right_start: datetime, right_end: datetime) -> bool:
     return left_start <= right_end and right_start <= left_end
+
+
+def first_snapshot_for_window(
+    radar_history_rows: Sequence[Mapping[str, Any]],
+    *,
+    top_icaos: Any,
+    window_bounds: tuple[datetime, datetime] | None,
+) -> Mapping[str, Any] | None:
+    icaos = {str(icao).strip().upper() for icao in top_icaos if str(icao).strip()} if isinstance(top_icaos, list) else set()
+    if not icaos or window_bounds is None:
+        return None
+    start, end = window_bounds
+    candidates: list[tuple[datetime, Mapping[str, Any]]] = []
+    for row in radar_history_rows:
+        if str(row.get("icao") or "").strip().upper() not in icaos:
+            continue
+        snapshot_kyiv = kyiv_dt(row.get("snapshot_at_utc"))
+        if snapshot_kyiv is None or not (start <= snapshot_kyiv <= end):
+            continue
+        candidates.append((snapshot_kyiv, row))
+    candidates.sort(key=lambda item: item[0])
+    return candidates[0][1] if candidates else None
+
+
+def first_snapshot_context(
+    row: Mapping[str, Any] | None,
+    window_bounds: tuple[datetime, datetime] | None,
+) -> dict[str, Any]:
+    if row is None:
+        return {
+            "first_radar_snapshot_at_kyiv": None,
+            "first_radar_snapshot_minutes_after_window_start": None,
+            "first_radar_status": None,
+            "first_seed_signal_status": None,
+            "first_seed_timing_label": None,
+            "first_live_no_price": None,
+            "first_snapshot_read": "no_radar_snapshot_inside_window",
+        }
+    snapshot_kyiv = kyiv_dt(row.get("snapshot_at_utc"))
+    minutes_after_start = (
+        round((snapshot_kyiv - window_bounds[0]).total_seconds() / 60, 2)
+        if snapshot_kyiv is not None and window_bounds is not None
+        else None
+    )
+    radar_status = str(row.get("radar_status") or "")
+    signal_status = str(row.get("seed_signal_status") or "")
+    if radar_status == "cheap_no_visible":
+        read = "first_snapshot_still_cheap"
+    elif signal_status in {"cancelled", "not_active"}:
+        read = "first_snapshot_signal_already_blocked"
+    elif radar_status == "no_not_cheap_now":
+        read = "first_snapshot_already_repriced"
+    else:
+        read = "first_snapshot_needs_review"
+    return {
+        "first_radar_snapshot_at_kyiv": iso(snapshot_kyiv),
+        "first_radar_snapshot_minutes_after_window_start": minutes_after_start,
+        "first_radar_status": row.get("radar_status"),
+        "first_seed_signal_status": row.get("seed_signal_status"),
+        "first_seed_timing_label": row.get("seed_timing_label"),
+        "first_live_no_price": row.get("entry_no_price"),
+        "first_snapshot_read": read,
+    }
 
 
 def case_key(row: Mapping[str, Any]) -> str:
@@ -382,6 +464,7 @@ def focus_window_coverage(
     early_watch_payload: Mapping[str, Any],
     loop_summary: Mapping[str, Any],
     generated_at_utc: str | None,
+    radar_history_rows: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
     early_summary = early_watch_payload.get("summary") if isinstance(early_watch_payload.get("summary"), Mapping) else {}
     plan_rows = early_summary.get("pre_cancelled_reprice_focus_window_plan")
@@ -398,10 +481,21 @@ def focus_window_coverage(
             continue
         kyiv_window = str(item.get("recommended_kyiv_watch_window") or "")
         bounds = window_bounds_for_generated_day(kyiv_window, generated_at_utc)
+        first_snapshot = first_snapshot_for_window(
+            radar_history_rows,
+            top_icaos=item.get("top_icaos"),
+            window_bounds=bounds,
+        )
+        snapshot_context = first_snapshot_context(first_snapshot, bounds)
         covered = bool(session_start and session_end and bounds and ranges_overlap(session_start, session_end, bounds[0], bounds[1]))
         if covered:
             status = "covered_by_latest_session"
-            next_action = "review captured rows from this window before widening anything"
+            if snapshot_context.get("first_snapshot_read") == "first_snapshot_signal_already_blocked":
+                next_action = "start bounded read-only capture before this window opens; first radar snapshot was already signal-blocked"
+            elif snapshot_context.get("first_snapshot_read") == "first_snapshot_already_repriced":
+                next_action = "start bounded read-only capture earlier inside this window; first radar snapshot was already repriced"
+            else:
+                next_action = "review captured rows from this window before widening anything"
         elif session_start is None:
             status = "no_recent_loop_session"
             next_action = "start bounded read-only loop inside this window when server load allows"
@@ -431,6 +525,7 @@ def focus_window_coverage(
                 "window_end_at_kyiv": iso(bounds[1]) if bounds else None,
                 "coverage_status": status,
                 "next_action": next_action,
+                **snapshot_context,
             }
         )
     order = {
@@ -502,6 +597,7 @@ def summarize(
     trigger_summary: Mapping[str, Any],
     early_watch_payload: Mapping[str, Any],
     generated_at_utc: str | None,
+    radar_history_rows: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
     statuses = Counter(str(row.get("capture_timing_status")) for row in out_rows)
     closed = [row for row in out_rows if str(row.get("closeout_status")) in {"raw_watch_win", "raw_watch_loss"}]
@@ -509,8 +605,9 @@ def summarize(
     losses = [row for row in out_rows if str(row.get("closeout_status")) == "raw_watch_loss"]
     pending = [row for row in out_rows if str(row.get("closeout_status")) == "pending_truth"]
     micro = [row for row in out_rows if (safe_float(row.get("entry_no_price")) or 999) < 0.005]
-    window_coverage = focus_window_coverage(early_watch_payload, loop_summary, generated_at_utc)
+    window_coverage = focus_window_coverage(early_watch_payload, loop_summary, generated_at_utc, radar_history_rows)
     coverage_statuses = Counter(str(row.get("coverage_status")) for row in window_coverage)
+    first_snapshot_reads = Counter(str(row.get("first_snapshot_read")) for row in window_coverage)
     return {
         "rows": len(out_rows),
         "city_count": len({str(row.get("icao")) for row in out_rows if row.get("icao")}),
@@ -548,6 +645,7 @@ def summarize(
         "latest_completed_trigger_duration_seconds": loop_summary.get("latest_completed_trigger_duration_seconds"),
         "focus_window_coverage_rows": len(window_coverage),
         "focus_window_coverage_by_status": dict(sorted(coverage_statuses.items())),
+        "focus_window_first_snapshot_reads": dict(sorted(first_snapshot_reads.items())),
         "focus_window_coverage": window_coverage[:8],
         "top_timing_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "next_action": (
@@ -561,6 +659,7 @@ def build_payload(
     raw_closeout_json: Path = RAW_CLOSEOUT_JSON,
     quote_capture_json: Path = QUOTE_CAPTURE_JSON,
     early_watch_json: Path = EARLY_WATCH_JSON,
+    fast_quote_radar_jsonl: Path = FAST_QUOTE_RADAR_JSONL,
     loop_log: Path = LOOP_LOG,
     daytime_trigger_log: Path = DAYTIME_TRIGGER_LOG,
     generated_at_utc: str | None = None,
@@ -569,6 +668,7 @@ def build_payload(
     raw_payload = read_json(raw_closeout_json)
     quote_payload = read_json(quote_capture_json)
     early_payload = read_json(early_watch_json)
+    radar_history_rows = read_jsonl(fast_quote_radar_jsonl)
     loop_summary = loop_log_summary(loop_log)
     trigger_summary = daytime_trigger_log_summary(daytime_trigger_log)
     out_rows = build_rows(raw_payload, quote_payload, early_payload)
@@ -581,7 +681,7 @@ def build_payload(
         "orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": summarize(out_rows, loop_summary, trigger_summary, early_payload, generated),
+        "summary": summarize(out_rows, loop_summary, trigger_summary, early_payload, generated, radar_history_rows),
         "rows": out_rows,
         "policy": {
             "diagnostic_only": True,
@@ -593,6 +693,7 @@ def build_payload(
             "raw_closeout_json": str(raw_closeout_json),
             "quote_capture_json": str(quote_capture_json),
             "early_watch_json": str(early_watch_json),
+            "fast_quote_radar_jsonl": str(fast_quote_radar_jsonl),
             "loop_log": str(loop_log),
             "daytime_trigger_log": str(daytime_trigger_log),
         },
@@ -623,6 +724,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Latest completed trigger start/done/duration: **{summary.get('latest_completed_trigger_started_at_utc')} / {summary.get('latest_completed_trigger_done_at_utc')} / {summary.get('latest_completed_trigger_duration_seconds')}s**",
         f"- Focus window coverage rows: **{summary.get('focus_window_coverage_rows')}**",
         f"- Focus window coverage by status: `{summary.get('focus_window_coverage_by_status')}`",
+        f"- Focus window first snapshot reads: `{summary.get('focus_window_first_snapshot_reads')}`",
         f"- Focus window coverage: `{summary.get('focus_window_coverage')}`",
         f"- Next action: **{summary.get('next_action')}**",
         "",

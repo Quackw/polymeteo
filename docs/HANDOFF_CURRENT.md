@@ -8775,6 +8775,47 @@ bash scripts/money_weather_brain_smoke.sh
     `scripts/quant_intel/liquidity_universe.py.bak_20260704_wmkk_asian_group`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia first-radar snapshot diagnostics on 2026-07-04 proved why
+  the covered Asian window still produced no early-visible entry.
+  - Fresh VPS/runtime was checked first. VPS health was `ok`, strict Telegram
+    stayed closed `selected=0 sent=0 failed=0 enabled=False`, and go/no-go
+    stayed `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_capture_timing_board.py` now reads the
+    fast quote radar JSONL history and adds first-snapshot context to each
+    focus window: first radar snapshot time in Kyiv, minutes after window
+    start, first radar status, first seed signal status, first seed timing,
+    first live NO price, and a plain `first_snapshot_read`.
+  - This is still report-only. It does not start loops, change schedules,
+    weaken price filters, send Telegram, create paper/live permission, or
+    place orders.
+  - Fresh server proof after narrow sync and lightweight rebuild:
+    `focus_window_first_snapshot_reads={'first_snapshot_signal_already_blocked': 1,
+    'no_radar_snapshot_inside_window': 3}`.
+    For `ASIAN_MORNING 02:00-08:00 Kyiv` (`WSSS/WSSS/WMKK/WMKK/ZSPD`), the
+    latest loop session had covered the window, but the first relevant radar
+    snapshot was only `2026-07-04T03:46:08+03:00`, `106.13` minutes after
+    window start. That first snapshot already had
+    `first_radar_status=no_not_cheap_now`,
+    `first_seed_signal_status=cancelled`,
+    `first_seed_timing_label=watch_only`, and `first_live_no_price=0.55`.
+  - Interpretation: the current no-entry failure is now narrower again. The
+    Asian observer did not merely need to run sometime inside `02:00-08:00`;
+    it needed to have useful radar coverage before or right at the start of
+    that window. The next safe repair should make the bounded read-only
+    capture start before the Asian window opens, or otherwise eliminate the
+    first useful radar delay, while keeping live/TG/risk gates unchanged.
+  - Local focused checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_capture_timing_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `14 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_capture_timing_board.py
+    scripts/weather_market_inertia_daytime_runner.py`;
+    `git diff --check`.
+  - VPS backup before sync:
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_first_radar_snapshot`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

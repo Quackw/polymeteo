@@ -153,6 +153,7 @@ def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> 
     raw = tmp_path / "raw.json"
     quote = tmp_path / "quote.json"
     early = tmp_path / "early.json"
+    radar_jsonl = tmp_path / "radar.jsonl"
     loop = tmp_path / "loop.log"
     write_json(raw, {"rows": []})
     write_json(quote, {"rows": []})
@@ -192,11 +193,26 @@ def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> 
         ),
         encoding="utf-8",
     )
+    radar_jsonl.write_text(
+        json.dumps(
+            {
+                "icao": "RCSS",
+                "snapshot_at_utc": "2026-07-04T00:05:00+00:00",
+                "radar_status": "no_not_cheap_now",
+                "seed_signal_status": "cancelled",
+                "seed_timing_label": "late_hold",
+                "entry_no_price": 0.41,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
     payload = build_payload(
         raw_closeout_json=raw,
         quote_capture_json=quote,
         early_watch_json=early,
+        fast_quote_radar_jsonl=radar_jsonl,
         loop_log=loop,
         generated_at_utc="2026-07-04T04:00:00+00:00",
     )
@@ -209,8 +225,20 @@ def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> 
     by_group = {row["timezone_group"]: row for row in payload["summary"]["focus_window_coverage"]}
     assert by_group["ASIAN_MORNING"]["coverage_status"] == "covered_by_latest_session"
     assert by_group["ASIAN_MORNING"]["latest_session_started_at_kyiv"] == "2026-07-04T02:30:00+03:00"
+    assert by_group["ASIAN_MORNING"]["first_radar_snapshot_at_kyiv"] == "2026-07-04T03:05:00+03:00"
+    assert by_group["ASIAN_MORNING"]["first_radar_snapshot_minutes_after_window_start"] == 65.0
+    assert by_group["ASIAN_MORNING"]["first_snapshot_read"] == "first_snapshot_signal_already_blocked"
+    assert by_group["ASIAN_MORNING"]["first_live_no_price"] == 0.41
+    assert (
+        by_group["ASIAN_MORNING"]["next_action"]
+        == "start bounded read-only capture before this window opens; first radar snapshot was already signal-blocked"
+    )
     assert by_group["EURO_LAG"]["coverage_status"] == "upcoming_not_covered"
     assert by_group["EURO_LAG"]["next_action"] == "run bounded read-only loop when this window opens"
+    assert payload["summary"]["focus_window_first_snapshot_reads"] == {
+        "first_snapshot_signal_already_blocked": 1,
+        "no_radar_snapshot_inside_window": 1,
+    }
 
 
 def test_capture_timing_board_infers_latest_session_from_truncated_log(tmp_path: Path) -> None:
