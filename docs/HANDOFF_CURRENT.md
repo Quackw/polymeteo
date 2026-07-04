@@ -7405,6 +7405,21 @@ bash scripts/money_weather_brain_smoke.sh
     observer itself. Services, watched files, journal, artifacts, disk, memory,
     and swap stayed otherwise clean. Avoid additional heavy manual full-board
     runs until load settles; prefer narrow/lightweight checks.
+- VPS health next-action wording on 2026-07-04 now distinguishes load-only
+  pressure from broader runtime breakage.
+  - `scripts/vps_health_board.py` now uses `next_action_for_health(...)`: if
+    the only warning/critical check is `load`, the report says to defer heavy
+    manual board runs and use narrow read-only checks until load settles. If
+    services, watched files, journal, dependencies, memory, disk, or other
+    checks are also bad, it keeps the broader investigate action.
+  - This is read-only observability only. It does not restart services, change
+    live flags, change risk, touch Telegram gates, or place orders.
+  - Fresh VPS lightweight health check after narrow sync returned
+    `vps_health_board status=ok`, with services, watched files, journal,
+    dependencies, disk, memory, swap, and load all `ok`. The pressure source
+    remained `core_runtime`.
+  - VPS copy matched local SHA-256 for `scripts/vps_health_board.py`:
+    `1deac028961360809a3bdf145ceca3933923cbb94daaf4698a0e1a7a71151082`.
 
 For docs-only changes:
 

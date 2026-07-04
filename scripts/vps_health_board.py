@@ -634,6 +634,19 @@ def artifact_dependency_health(
     return {"status": overall, "rows": rows}
 
 
+def next_action_for_health(*, overall: str, checks: Mapping[str, str]) -> str:
+    if overall == "ok":
+        return "no VPS health action needed"
+    bad_checks = {
+        str(name): str(status)
+        for name, status in checks.items()
+        if str(status) in {"warning", "critical"}
+    }
+    if bad_checks and set(bad_checks) == {"load"}:
+        return "defer heavy manual board runs; use narrow read-only checks until VPS load settles"
+    return "investigate critical/warning checks"
+
+
 def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, Any]:
     generated = now_utc()
     now_ts = time.time()
@@ -724,6 +737,7 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
     warning_count = sum(1 for value in checks.values() if value == "warning")
     critical_count = sum(1 for value in checks.values() if value == "critical")
     service_status_map = {str(row.get("service") or ""): str(row.get("status") or "unknown") for row in service_rows}
+    next_action = next_action_for_health(overall=overall, checks=checks)
 
     return {
         "schema_version": 1,
@@ -768,7 +782,7 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             "journal_warning_lines_30m": journal.get("warning_lines_30m"),
             "journal_warning_classes_30m": journal.get("by_class") if isinstance(journal.get("by_class"), Mapping) else {},
             "journal_actionable_warning_lines_30m": journal_actionable_warnings,
-            "next_action": "investigate critical/warning checks" if overall != "ok" else "no VPS health action needed",
+            "next_action": next_action,
         },
         "system": {
             "memory": mem,

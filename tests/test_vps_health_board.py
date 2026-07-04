@@ -120,6 +120,18 @@ def test_process_pressure_classifies_core_and_lesson_engine() -> None:
     assert summary["by_role"]["lesson_engine"]["high_pressure_rows"] == 1
 
 
+def test_next_action_defers_heavy_runs_when_only_load_is_bad() -> None:
+    assert board.next_action_for_health(overall="ok", checks={"load": "ok"}) == "no VPS health action needed"
+    assert board.next_action_for_health(
+        overall="critical",
+        checks={"load": "critical", "services": "ok", "journal": "ok", "watched_files": "ok"},
+    ) == "defer heavy manual board runs; use narrow read-only checks until VPS load settles"
+    assert board.next_action_for_health(
+        overall="critical",
+        checks={"load": "critical", "services": "critical", "journal": "ok"},
+    ) == "investigate critical/warning checks"
+
+
 def test_journal_summary_ignores_no_entries_placeholder(monkeypatch) -> None:
     monkeypatch.setattr(
         board.subprocess,
