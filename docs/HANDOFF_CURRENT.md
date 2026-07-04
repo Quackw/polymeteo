@@ -9189,6 +9189,22 @@ bash scripts/money_weather_brain_smoke.sh
   - Test-only change; no VPS files were changed in this step. No live flags,
     risk limits, Telegram gates, schedules, price thresholds, paper
     permissions, loops, or order paths were changed.
+- Script catalog cleanup on 2026-07-04 documented the enforced pre-open
+  readiness guard for the market-inertia early-capture loop.
+  - Fresh local and VPS/runtime state were checked first. VPS health was
+    `warning` only from `watched_files`; load, services, journal, and
+    artifact dependencies were ok. Strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `docs/script-catalog.md` already listed the pre-open contour scripts.
+    Updated only the
+    `scripts/weather_market_inertia_early_capture_loop.sh` row so the
+    operator-facing catalog now says the `asian_preopen` profile has a
+    dry-run check and an enforced pre-open readiness guard for real runs.
+  - Docs-only change; no VPS files were changed in this step. No live flags,
+    risk limits, Telegram gates, schedules, price thresholds, paper
+    permissions, loops, or order paths were changed.
 
 For docs-only changes:
 
