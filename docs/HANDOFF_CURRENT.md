@@ -8816,6 +8816,39 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_capture_timing_board.py.bak_20260704_first_radar_snapshot`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia Asian pre-open operator profile on 2026-07-04 prepared a
+  safe read-only way to remove the first-radar delay without installing any
+  schedule.
+  - Fresh VPS/runtime was checked first. VPS health was `ok`, strict Telegram
+    stayed closed `selected=0 sent=0 failed=0 enabled=False`, and go/no-go
+    stayed `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_early_capture_loop.sh` now supports the
+    explicit operator profile
+    `POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=asian_preopen`. The
+    profile keeps the loop bounded/read-only, sets fast-quote runner mode by
+    default, uses `interval=180s`, `max_runs=130`, and `max_load_1m=2.75`,
+    and logs the profile plus runner mode at session start.
+  - The default loop profile did not change: default interval remains `600s`,
+    default max runs remains `36`, and default load cap remains `2.00`.
+  - This profile does **not** install cron/systemd, does not start itself,
+    does not enable live, does not send Telegram, does not change risk, does
+    not change price thresholds, does not create paper/live permission, and
+    does not place orders. It is a verified operator command surface for
+    starting before the `ASIAN_MORNING 02:00-08:00 Kyiv` window.
+  - VPS sync was narrow. Backup before sync:
+    `weather_market_inertia_early_capture_loop.sh.bak_20260704_asian_preopen_profile`.
+    VPS verification used `bash -n` only; the loop was not started. The last
+    loop log line stayed from the prior session (`run=120 trigger_done`).
+  - Local checks passed:
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`;
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_daytime_trigger.py` -> `6 passed`;
+    `python3 scripts/docs_inventory.py --no-write --fail-on-governance-gap`;
+    `git diff --check`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

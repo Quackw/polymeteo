@@ -7,9 +7,23 @@ set -euo pipefail
 # never places orders.
 
 ROOT_DIR="${POLYMETEO_MARKET_INERTIA_ROOT_DIR:-/opt/polymeteo_executor}"
-INTERVAL_SEC="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_INTERVAL_SEC:-600}"
-MAX_RUNS="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_RUNS:-36}"
-MAX_LOAD_1M="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_LOAD_1M:-2.00}"
+PROFILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE:-default}"
+INTERVAL_DEFAULT="600"
+MAX_RUNS_DEFAULT="36"
+MAX_LOAD_DEFAULT="2.00"
+RUNNER_MODE_DEFAULT="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-full}"
+if [[ "${PROFILE}" == "asian_preopen" ]]; then
+  # Operator-only profile for WSSS/WMKK/ZSPD: start before 02:00 Kyiv,
+  # keep fast_quote mode, and stay bounded/read-only.
+  INTERVAL_DEFAULT="180"
+  MAX_RUNS_DEFAULT="130"
+  MAX_LOAD_DEFAULT="2.75"
+  RUNNER_MODE_DEFAULT="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-fast_quote}"
+fi
+INTERVAL_SEC="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_INTERVAL_SEC:-${INTERVAL_DEFAULT}}"
+MAX_RUNS="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_RUNS:-${MAX_RUNS_DEFAULT}}"
+MAX_LOAD_1M="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_LOAD_1M:-${MAX_LOAD_DEFAULT}}"
+export POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE="${RUNNER_MODE_DEFAULT}"
 LOG_DIR="${ROOT_DIR}/logs"
 LOG_FILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_LOG:-${LOG_DIR}/weather_market_inertia_early_capture_loop.log}"
 TRIGGER="${ROOT_DIR}/scripts/weather_market_inertia_daytime_trigger.sh"
@@ -35,7 +49,7 @@ raise SystemExit(1)
 PY
 }
 
-echo "[$(timestamp_utc)] market_inertia_early_capture_loop start interval=${INTERVAL_SEC}s max_runs=${MAX_RUNS} max_load_1m=${MAX_LOAD_1M}" >> "${LOG_FILE}"
+echo "[$(timestamp_utc)] market_inertia_early_capture_loop start profile=${PROFILE} runner_mode=${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE} interval=${INTERVAL_SEC}s max_runs=${MAX_RUNS} max_load_1m=${MAX_LOAD_1M}" >> "${LOG_FILE}"
 
 run_no=0
 while [[ "${MAX_RUNS}" == "0" || "${run_no}" -lt "${MAX_RUNS}" ]]; do
