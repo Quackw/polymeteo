@@ -9307,6 +9307,38 @@ bash scripts/money_weather_brain_smoke.sh
     capture timing gets an early/cheap NO row instead of another after-fact
     row.
 
+- Market-inertia wait observer runtime alignment on 2026-07-04T07:15Z
+  restarted only the detached read-only wait observer so the active VPS
+  process now uses the timestamped wait-log code already synced in commit
+  `ac4330b7`.
+  - Fresh VPS/runtime was checked immediately before the restart:
+    `vps_health_board status=ok`; `weather_market_inertia_daytime_runner
+    verdict=raw_after_fact_watch_visible`, `candidate_rows=2`,
+    `early_watch_rows=0`,
+    `priority_fix=capture_quotes_before_after_fact_move`; pre-open readiness
+    had `wait_log_blocked_rows=2`, `wait_log_sleep_rows=2`,
+    `launch_guard_status=too_early_wait`; strict Telegram remained
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go remained
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - The only runtime action was replacing the `screen` session
+    `market_inertia_asian_preopen_wait` with the same safe command:
+    `POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=asian_preopen
+    POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN=0
+    POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY=1 bash
+    scripts/weather_market_inertia_early_capture_loop.sh`.
+  - New screen session is
+    `2125465.market_inertia_asian_preopen_wait`. Readiness proof after restart:
+    `launch_guard_status=too_early_wait`, `real_run_allowed_now=False`,
+    `seconds_until_recommended_start=55776`,
+    `wait_log_latest_line=[2026-07-04T07:15:24Z]
+    market_inertia_early_capture_loop wait_until_ready=1 sleep=300s`,
+    `wait_log_blocked_rows=3`, `wait_log_sleep_rows=3`,
+    `wait_log_launch_ok_rows=0`, `wait_log_trigger_done_rows=0`.
+  - Strict Telegram and go/no-go were rechecked after the restart and remained
+    closed/waiting. No live flags, risk limits, Telegram gates, paper
+    permissions, price thresholds, schedules, or order paths were changed.
+
 For docs-only changes:
 
 ```bash
