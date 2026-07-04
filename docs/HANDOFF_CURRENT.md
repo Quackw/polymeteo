@@ -7448,6 +7448,28 @@ bash scripts/money_weather_brain_smoke.sh
     load was elevated but improving, memory available was healthy, active
     screens were unchanged, and the main pressure source remained
     `polymeteo_unified.py`. No heavy server board was run.
+- Local test hygiene reduction on 2026-07-04 marked
+  `tests/test_weather_brain_paper_trade_simulator_runtime_focus_diagnostics.py`
+  as a reviewed large test surface.
+  - Rationale: the file is only slightly above the large-test threshold
+    (`824` lines), contains 10 focused simulator runtime-focus diagnostics,
+    and passed directly (`10 passed`). It protects paper-simulator behavior
+    that keeps source/timing repair noise out of current TG/live focus.
+  - `scripts/tests_inventory.py` now lists this file in
+    `REVIEWED_LARGE_TEST_FILES`; no test path was moved, split, or deleted.
+  - Fresh local inventory results:
+    `tests_inventory large_test_review_rows=0 huge_test_review_rows=0
+    reviewed_large_test_rows=7 governance_missing=[]`;
+    `repo_hygiene_status_board blocker_surfaces=0 total_blockers=0
+    total_review_rows=1`.
+  - Remaining review-only hygiene queue is now just
+    `scripts/thermal_core_candidate_generator.py`. It is not a blocker and
+    should be handled later as a controlled active-runner script review, not by
+    deleting or moving paths blindly.
+  - VPS was again checked only with lightweight commands. Load was elevated,
+    available memory was low but not exhausted, active screens were unchanged,
+    and heavy processes were `polymeteo_unified.py` plus transient replay/truth
+    scripts. No heavy server board was run.
 
 For docs-only changes:
 

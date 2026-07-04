@@ -42,6 +42,7 @@ REVIEWED_LARGE_TEST_FILES = {
     "tests/test_source_runtime_repair_worklist_weather_brain.py",
     "tests/test_source_runtime_tail_drilldown.py",
     "tests/test_vps_health_board.py",
+    "tests/test_weather_brain_paper_trade_simulator_runtime_focus_diagnostics.py",
     "tests/test_weather_brain_quality_repair_action_board_source_focus.py",
     "tests/test_weather_brain_soft_support_control_board_upstream_focus.py",
 }

@@ -76,6 +76,17 @@ def test_reviewed_large_tests_do_not_count_as_active_review(tmp_path: Path) -> N
     assert by_path[unreviewed_path]["recommended_action"] == "review_large_test_file"
 
 
+def test_runtime_focus_diagnostics_is_reviewed_large_test() -> None:
+    action, note = inventory.recommended_action_for(
+        path="tests/test_weather_brain_paper_trade_simulator_runtime_focus_diagnostics.py",
+        category="weather_brain",
+        loc=inventory.LARGE_TEST_LINES,
+    )
+
+    assert action == "keep_reviewed_large_test_file"
+    assert "already reviewed" in note
+
+
 def test_exit_code_can_fail_on_governance_gap() -> None:
     clean_payload = {"summary": {"governance_missing": []}}
     dirty_payload = {"summary": {"governance_missing": ["tests/test_project_quality_gate.py"]}}
