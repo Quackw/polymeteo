@@ -77,6 +77,12 @@ def test_execution_readiness_blocks_paper_only_after_fact_rows(tmp_path: Path) -
     assert "missing_live_best_no_ask" in blockers
     assert "after_fact_timing_not_live_eligible" in blockers
     assert "cancelled_signal_not_live_eligible" in blockers
+    queue = {row["blocker"]: row for row in payload["summary"]["active_execution_repair_queue"]}
+    assert queue["after_fact_timing_not_live_eligible"]["repair"] == "capture earlier before the market move"
+    assert queue["cancelled_signal_not_live_eligible"]["rows"] == 1
+    assert payload["summary"]["active_execution_blocker_rows"] == 1
+    assert payload["summary"]["historical_only_not_ready_rows"] == 0
+    assert payload["summary"]["active_execution_repair_examples"][0]["icao"] == "HKO"
 
 
 def test_execution_readiness_marks_historical_missing_book_as_unrecoverable(tmp_path: Path) -> None:
@@ -106,6 +112,10 @@ def test_execution_readiness_marks_historical_missing_book_as_unrecoverable(tmp_
     assert payload["summary"]["historical_cancelled_signal_not_live_eligible_rows"] == 1
     assert payload["summary"]["active_after_fact_timing_not_live_eligible_rows"] == 0
     assert payload["summary"]["active_cancelled_signal_not_live_eligible_rows"] == 0
+    assert payload["summary"]["active_execution_repair_queue"] == []
+    assert payload["summary"]["active_execution_repair_examples"] == []
+    assert payload["summary"]["active_execution_blocker_rows"] == 0
+    assert payload["summary"]["historical_only_not_ready_rows"] == 1
     blockers = payload["rows"][0]["execution_blockers"]
     assert "historical_book_snapshot_unrecoverable" in blockers
     assert "historical_after_fact_timing_not_live_eligible" in blockers

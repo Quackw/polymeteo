@@ -9712,6 +9712,55 @@ bash scripts/money_weather_brain_smoke.sh
     permissions, price thresholds, schedules, or order paths were loosened or
     enabled.
 
+- Execution-readiness active repair queue on 2026-07-04T08:17Z made the
+  `1 ready / 23 not ready` state actionable instead of noisy.
+  - Fresh handoff/local/VPS state was checked first. Local worktree was clean
+    at `2b1ff7ad`. VPS health was `ok`; same-day and Asian read-only
+    observers were alive; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`.
+  - Fresh no-entry execution state before the change was still:
+    `execution_evidence_present_rows=1`, `not_execution_ready_rows=23`,
+    `closed_rows=22`, `pending_truth_rows=2`, `wins=22`, `losses=0`,
+    `paper_pnl_usd=6278.5667`, `fast_quote_radar_cheap_no_rows=0`,
+    `early_visible_rows=0`. This confirmed the edge is directionally strong
+    but mostly not execution-proven.
+  - `scripts/weather_market_inertia_execution_readiness_board.py` now reports
+    `active_execution_repair_queue`, `active_execution_repair_examples`,
+    `active_execution_blocker_rows`, and `historical_only_not_ready_rows`.
+    This separates repairable current rows from old unrecoverable
+    no-book/no-depth/reprice history. It is report-only and does not change
+    filters, thresholds, paper permissions, Telegram/live gates, risk, or
+    order paths.
+  - Local verification passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_execution_readiness_board.py`
+    -> `7 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_execution_readiness_board.py`;
+    `git diff --check`.
+  - VPS sync was narrow and backed up:
+    `weather_market_inertia_execution_readiness_board.py.bak_20260704_active_queue`.
+    Server `py_compile` passed, then the board rebuilt successfully.
+  - Fresh VPS execution-readiness after the sync:
+    `execution_evidence_present_rows=1`, `not_execution_ready_rows=23`,
+    `active_execution_blocker_rows=2`, `historical_only_not_ready_rows=21`.
+    The active repair queue is:
+    `live_no_ask_worse_than_paper_entry=2`,
+    `after_fact_timing_not_live_eligible=2`,
+    `cancelled_signal_not_live_eligible=2`,
+    `missing_no_orderbook_depth=1`.
+  - The only active examples are:
+    `RKPK` `2026-07-04` (`entry_no_price=0.0055`, `best_no_ask=0.9995`,
+    missing depth, after-fact, cancelled) and `ZSPD` `2026-07-04`
+    (`entry_no_price=0.012`, `best_no_ask=0.9995`, depth present but price
+    far worse, after-fact, cancelled). Practical conclusion: do not chase the
+    21 historical rows; the next no-entry repair is earlier capture before
+    price reprices and before the signal cancels, while keeping the load cap
+    strict.
+  - Follow-up `vps_health_board` stayed `status=ok`; screens stayed alive; no
+    live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, schedules, or order paths were loosened or enabled.
+
 For docs-only changes:
 
 ```bash

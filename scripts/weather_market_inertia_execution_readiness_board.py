@@ -33,6 +33,16 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_execution_readiness_board.cs
 MAX_PRICE_DRIFT = 0.0025
 MIN_NO_DEPTH_USD = 1.0
 
+ACTIVE_REPAIR_LABELS = {
+    "after_fact_timing_not_live_eligible": "capture earlier before the market move",
+    "cancelled_signal_not_live_eligible": "capture before the pre-flip signal cancels",
+    "live_no_ask_worse_than_paper_entry": "wait for a cheaper NO ask or reject the row",
+    "missing_no_orderbook_depth": "capture NO depth with the quote snapshot",
+    "missing_live_best_no_ask": "capture live best NO ask",
+    "missing_no_token_id": "capture NO token id",
+    "thin_no_orderbook_depth": "require deeper NO liquidity",
+}
+
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -173,11 +183,35 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     statuses = Counter(str(row.get("execution_readiness")) for row in out_rows)
     readiness_by_watch_status: Counter[str] = Counter()
     blocker_counts: Counter[str] = Counter()
+    active_blocker_counts: Counter[str] = Counter()
+    active_examples: list[dict[str, Any]] = []
     for row in out_rows:
         watch_status = str(row.get("watch_status") or row.get("lane") or "unknown")
         readiness_by_watch_status[f"{watch_status}:{row.get('execution_readiness')}"] += 1
-        for blocker in row.get("execution_blockers") or []:
-            blocker_counts[str(blocker)] += 1
+        blockers = [str(blocker) for blocker in row.get("execution_blockers") or []]
+        for blocker in blockers:
+            blocker_counts[blocker] += 1
+            if not blocker.startswith("historical_"):
+                active_blocker_counts[blocker] += 1
+        if blockers and any(not blocker.startswith("historical_") for blocker in blockers):
+            active_examples.append(
+                {
+                    "icao": row.get("icao"),
+                    "local_date": row.get("local_date"),
+                    "entry_no_price": row.get("entry_no_price"),
+                    "best_no_ask": row.get("best_no_ask"),
+                    "no_pool_size": row.get("no_pool_size"),
+                    "blockers": blockers,
+                }
+            )
+    active_repair_queue = [
+        {
+            "blocker": blocker,
+            "rows": count,
+            "repair": ACTIVE_REPAIR_LABELS.get(blocker, "review active execution blocker"),
+        }
+        for blocker, count in active_blocker_counts.most_common()
+    ]
     return {
         "rows": len(out_rows),
         "execution_evidence_present_rows": statuses["execution_evidence_present"],
@@ -188,6 +222,19 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "by_execution_readiness": dict(sorted(statuses.items())),
         "by_watch_status_readiness": dict(sorted(readiness_by_watch_status.items())),
         "top_execution_blockers": dict(blocker_counts.most_common(12)),
+        "active_execution_repair_queue": active_repair_queue,
+        "active_execution_repair_examples": active_examples[:8],
+        "active_execution_blocker_rows": sum(
+            1
+            for row in out_rows
+            if any(not str(blocker).startswith("historical_") for blocker in (row.get("execution_blockers") or []))
+        ),
+        "historical_only_not_ready_rows": sum(
+            1
+            for row in out_rows
+            if row.get("execution_readiness") == "not_execution_ready"
+            and all(str(blocker).startswith("historical_") for blocker in (row.get("execution_blockers") or []))
+        ),
         "historical_book_snapshot_unrecoverable_rows": sum(
             1 for row in out_rows if "historical_book_snapshot_unrecoverable" in (row.get("execution_blockers") or [])
         ),
@@ -274,6 +321,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Evidence present / not ready: **{s.get('execution_evidence_present_rows')}/{s.get('not_execution_ready_rows')}**",
         f"- Token / best NO / depth rows: **{s.get('rows_with_no_token')}/{s.get('rows_with_live_best_no_ask')}/{s.get('rows_with_no_depth')}**",
         f"- Top blockers: `{s.get('top_execution_blockers')}`",
+        f"- Active blocker rows / historical-only not-ready rows: **{s.get('active_execution_blocker_rows')}/{s.get('historical_only_not_ready_rows')}**",
+        f"- Active repair queue: `{s.get('active_execution_repair_queue')}`",
+        f"- Active repair examples: `{s.get('active_execution_repair_examples')}`",
         f"- Historical unrecoverable / active full-book missing: **{s.get('historical_book_snapshot_unrecoverable_rows')}/{s.get('active_missing_full_book_rows')}**",
         f"- Historical depth unrecoverable / active depth missing: **{s.get('historical_orderbook_depth_unrecoverable_rows')}/{s.get('active_missing_no_depth_rows')}**",
         f"- Historical worse ask / active worse ask: **{s.get('historical_live_no_ask_worse_than_entry_rows')}/{s.get('active_live_no_ask_worse_than_entry_rows')}**",
