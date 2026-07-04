@@ -7970,6 +7970,53 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_execution_readiness_board.py.bak_20260704_historical_no_book`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia runner no-entry summary on 2026-07-04 now surfaces the
+  historical-vs-active no-book split in the top `fast_quote` report.
+  - Fresh VPS/runtime was checked first: screens were active, the bounded
+    `fast_quote` observer completed through `run=46`, and VPS health was
+    `ok` before the narrow sync.
+  - `scripts/weather_market_inertia_daytime_runner.py` now copies the
+    already-computed child-board fields into the top runner summary:
+    `realistic_fill_historical_no_book_unrecoverable_rows`,
+    `realistic_fill_active_capture_full_book_rows`,
+    `execution_historical_book_snapshot_unrecoverable_rows`, and
+    `execution_active_missing_full_book_rows`.
+  - This is display/reporting only. It does not change target selection,
+    `CHEAP_NO_MAX_PRICE`, live flags, risk, Telegram eligibility, paper
+    permissions, schedules, or order paths.
+  - Fresh VPS `--mode fast_quote` proof after narrow sync:
+    `fast_quote_radar_rows=10`, `fast_quote_radar_cheap_no_rows=0`,
+    `fast_quote_radar_rows_with_no_token=10`,
+    `fast_quote_radar_rows_with_no_depth=10`,
+    `realistic_fill_proven_rows=1`, `realistic_fill_unproven_win_rows=21`,
+    `realistic_fill_historical_no_book_unrecoverable_rows=13`,
+    `realistic_fill_active_capture_full_book_rows=0`,
+    `execution_ready_rows=1`, `execution_not_ready_rows=21`,
+    `execution_historical_book_snapshot_unrecoverable_rows=13`, and
+    `execution_active_missing_full_book_rows=0`.
+  - Fresh Markdown proof:
+    `Realistic fill historical no-book / active full-book capture: 13/0`
+    and
+    `Execution historical unrecoverable / active full-book missing: 13/0`.
+  - Runner policy stayed closed:
+    `promotion_allowed_by_this_runner=false`,
+    `tg_eligible_by_this_runner=false`,
+    `scheduling_changed_by_this_runner=false`,
+    and `money_lane_counter_changed=false`.
+  - Post-run VPS health was `warning` only due to load (`load1` about `2.66`
+    on one CPU); watched files, artifact dependencies, services, and journal
+    warnings were all clean. Defer further manual heavy VPS runs until load
+    settles.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_realistic_fill_board.py
+    tests/test_weather_market_inertia_execution_readiness_board.py` ->
+    `15 passed`; `python3 -B -m py_compile
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backup before sync:
+    `weather_market_inertia_daytime_runner.py.bak_20260704_surface_historical_no_book`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
