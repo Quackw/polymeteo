@@ -9339,6 +9339,45 @@ bash scripts/money_weather_brain_smoke.sh
     closed/waiting. No live flags, risk limits, Telegram gates, paper
     permissions, price thresholds, schedules, or order paths were changed.
 
+- Active pre-open contour parity check on 2026-07-04T07:17Z found no code
+  drift between local branch and the VPS files that currently matter for the
+  paper/no-entry repair.
+  - Fresh VPS/runtime was checked first. The wait observer was alive in screen
+    session `2125465.market_inertia_asian_preopen_wait`; the log contained the
+    new timestamped guard/sleep rows; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - VPS health was `warning` only because of load:
+    `load1=2.52`, `load_per_cpu=2.52`, `next_action=defer heavy manual board
+    runs; use narrow read-only checks until VPS load settles`. The pressure
+    source was the main runtime (`polymeteo_unified.py`, about `77.6%` CPU),
+    not the pre-open wait observer. Watched files, services, journal, memory,
+    swap, disks, artifact dependencies, and Herbie shadow runtime were `ok`.
+  - `weather_market_inertia_daytime_runner` now reported
+    `verdict=wait_for_signal`, `candidates=2`, `early_watch=0`,
+    `priority_fix=review_cancelled_signal_timing`. This is still a wait state,
+    not permission to weaken filters.
+  - Local/VPS SHA-256 parity was confirmed for the active files:
+    `scripts/weather_market_inertia_early_capture_loop.sh`
+    (`4940fcc5154478e2ca3258d86eededbd896ba6bdfaa321556f3f35729c40fb33`),
+    `scripts/weather_market_inertia_preopen_readiness_board.py`
+    (`e29a6c5cfc4af2b099bb4aaba950fc23d0fe04e14fed175a92663d28d1ebb874`),
+    `scripts/weather_market_inertia_daytime_runner.py`
+    (`c13d4ab9437b151752a69b2e35dc735bfaa3d50c9a4c19762f03cadb4ab55d48`),
+    `scripts/weather_market_inertia_capture_timing_board.py`
+    (`4acd82066efa21f378a75855c9bd1cf29751a08e0fdbdbd5b54a3ca321b9bb51`),
+    `scripts/vps_health_board.py`
+    (`e14287e9ff207b278bb294a7ec57d101282d58e056ba02a1a0671df0852d60b9`),
+    `scripts/weather_brain_strict_paper_telegram_watcher.py`
+    (`4af9e07abd599e12e6a304dba69e2e5efb09f677d7afbf148459de2482c2a505`),
+    and `scripts/weather_brain_go_no_go_control_board.py`
+    (`462261511a27af558a630d5eb5b957301e426b446a2308845677b5c15389f086`).
+  - No VPS file was changed in this step. No live flags, risk limits,
+    Telegram gates, paper permissions, price thresholds, schedules, or order
+    paths were changed. Until load settles, prefer narrow read-only checks and
+    avoid stacking heavy manual report runs.
+
 For docs-only changes:
 
 ```bash
