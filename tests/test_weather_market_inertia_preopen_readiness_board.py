@@ -50,9 +50,9 @@ def test_preopen_readiness_rolls_to_next_day_after_asian_window(tmp_path: Path) 
     assert summary["real_run_allowed_now"] is False
     assert summary["dry_run_allowed_now"] is True
     assert summary["runner_mode"] == "fast_quote"
-    assert summary["interval_seconds"] == 180
-    assert summary["max_runs"] == 130
-    assert summary["max_load_1m"] == 2.75
+    assert summary["interval_seconds"] == 300
+    assert summary["max_runs"] == 72
+    assert summary["max_load_1m"] == 1.75
     assert summary["focus_rows"] == 5
     assert summary["focus_top_icaos"] == ["WSSS", "WMKK", "ZSPD"]
     assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN=1" in summary["dry_run_command"]

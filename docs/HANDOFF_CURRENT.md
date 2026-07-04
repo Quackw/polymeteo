@@ -9898,8 +9898,54 @@ bash scripts/money_weather_brain_smoke.sh
     behavior.
   - Practical next objective: research a separate read-only "after-cancel
     repricing" lane for cases like WSSS. Do not treat these as tradeable
-    until closeout proves the pattern and the signal-cancellation logic is
-    audited. Do not weaken Telegram/live/risk gates.
+  until closeout proves the pattern and the signal-cancellation logic is
+  audited. Do not weaken Telegram/live/risk gates.
+
+- Low-load VPS restart on 2026-07-04T11:40Z restored observation after the
+  server had been powered back on without reopening heavy capture.
+  - Fresh handoff/local/VPS state was checked first. Local branch was clean at
+    `c4d18d8f` before this change. VPS was reachable at
+    `root@174.138.0.113:/opt/polymeteo_executor`, but `screen -ls` showed no
+    observer sockets after reboot.
+  - The Asian pre-open capture profile was softened locally and then narrowly
+    synced to VPS: interval `180s -> 300s`, max runs `130 -> 72`, max load
+    `2.75 -> 1.75`. This affects only the guarded read-only
+    `asian_preopen` observer profile; it does not enable live, change risk,
+    send Telegram, place orders, or weaken paper/live gates.
+  - Updated files:
+    `scripts/weather_market_inertia_early_capture_loop.sh`,
+    `scripts/weather_market_inertia_preopen_readiness_board.py`, and their
+    focused tests. Local verification passed:
+    `python3 -B -m pytest
+    tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_preopen_readiness_board.py
+    tests/test_weather_market_inertia_capture_timing_board.py` -> `23 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_preopen_readiness_board.py
+    scripts/weather_market_inertia_capture_timing_board.py` passed; `bash -n`
+    passed for the early-capture and daytime-trigger shell scripts.
+  - VPS backups were created with suffix `.bak_20260704_low_load`, the two
+    softened files were copied into place, and dry-run proof showed
+    `profile=asian_preopen runner_mode=fast_quote interval=300s max_runs=72
+    max_load_1m=1.75`.
+  - Only three minimal observer screens were restarted:
+    `paper_outcome_watcher` (`--interval-sec 900`), `strict_window_observer`
+    (15-minute loop), and `market_inertia_asian_preopen_wait` with the new
+    low-load guard. The same-day fast-quote observer was intentionally not
+    restarted, to avoid adding daytime load before the server settles.
+  - Fresh VPS proof after restart: `vps_health_board status=warning` only
+    because of `journal=warning`; load, memory, services, watched files, and
+    artifacts were `ok`. Strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows verdict=wait_supported_rows closed=0
+    pnl=0`. The main remaining pressure source is
+    `polymeteo_unified.py`, around `57%` CPU and `31%` memory on the
+    one-CPU VPS.
+  - Practical meaning: the project is not "придушен". It is back in safe
+    observation mode, but deliberately lighter. The next decision is whether
+    to keep this one-CPU VPS and run observers selectively, or move to a
+    larger VPS if we want continuous same-day quote capture plus the core
+    runtime at the same time.
 
 For docs-only changes:
 

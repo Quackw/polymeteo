@@ -49,9 +49,9 @@ def test_early_capture_loop_has_operator_asian_preopen_profile() -> None:
 
     assert 'PROFILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE:-default}"' in text
     assert 'if [[ "${PROFILE}" == "asian_preopen" ]]; then' in text
-    assert 'INTERVAL_DEFAULT="180"' in text
-    assert 'MAX_RUNS_DEFAULT="130"' in text
-    assert 'MAX_LOAD_DEFAULT="2.75"' in text
+    assert 'INTERVAL_DEFAULT="300"' in text
+    assert 'MAX_RUNS_DEFAULT="72"' in text
+    assert 'MAX_LOAD_DEFAULT="1.75"' in text
     assert 'RUNNER_MODE_DEFAULT="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-fast_quote}"' in text
     assert 'export POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE="${RUNNER_MODE_DEFAULT}"' in text
     assert "profile=${PROFILE}" in text
