@@ -8877,6 +8877,42 @@ bash scripts/money_weather_brain_smoke.sh
     `git diff --check`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia pre-open readiness board on 2026-07-04 made the next Asian
+  read-only capture window explicit without starting any loop.
+  - Fresh VPS/runtime was checked first. VPS health was initially `warning`
+    from memory, while services, load, journal, and artifact dependencies were
+    ok. Strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Added `scripts/weather_market_inertia_preopen_readiness_board.py`, a
+    read-only readiness board that calculates the next
+    `asian_preopen` start time, target Asian window, planned run end, seconds
+    until start, focus ICAOs, dry-run command, and real run command. It does
+    not start loops, install schedules, promote rows, send Telegram, change
+    live/risk flags, or place orders.
+  - VPS proof after narrow sync and read-only board run:
+    next recommended start was `2026-07-05T01:45:00+03:00`; target window was
+    `2026-07-05T02:00:00+03:00` to `2026-07-05T08:00:00+03:00`;
+    `window_already_passed_for_today=true`; focus rows were `5` with
+    `WSSS/WSSS/WMKK/WMKK/ZSPD`. The board printed both the dry-run command
+    and the real `asian_preopen` read-only command.
+  - Final VPS control after the board stayed safe: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`, go/no-go
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; health was `warning` only from load.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_preopen_readiness_board.py
+    tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_daytime_trigger.py` -> `9 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_preopen_readiness_board.py`;
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`;
+    `python3 scripts/docs_inventory.py --no-write --fail-on-governance-gap`;
+    `git diff --check`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

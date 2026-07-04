@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Read-only readiness board for market-inertia Asian pre-open capture."""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Mapping
+from zoneinfo import ZoneInfo
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from project_paths import BASE_DIR  # noqa: E402
+
+
+ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+EARLY_WATCH_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
+OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_preopen_readiness_board.json"
+OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_preopen_readiness_board.md"
+
+KYIV_TZ = ZoneInfo("Europe/Kyiv")
+PROFILE = "asian_preopen"
+WINDOW_GROUP = "ASIAN_MORNING"
+WINDOW_START_HOUR = 2
+WINDOW_END_HOUR = 8
+PREOPEN_START_HOUR = 1
+PREOPEN_START_MINUTE = 45
+INTERVAL_SECONDS = 180
+MAX_RUNS = 130
+MAX_LOAD_1M = 2.75
+
+
+def now_kyiv() -> datetime:
+    return datetime.now(KYIV_TZ).replace(microsecond=0)
+
+
+def read_json(path: Path) -> Mapping[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, Mapping) else {}
+
+
+def iso(dt: datetime) -> str:
+    return dt.replace(microsecond=0).isoformat()
+
+
+def next_preopen_window(reference_kyiv: datetime) -> dict[str, Any]:
+    candidate_date = reference_kyiv.date()
+    start = datetime.combine(candidate_date, datetime.min.time(), tzinfo=KYIV_TZ).replace(
+        hour=PREOPEN_START_HOUR,
+        minute=PREOPEN_START_MINUTE,
+    )
+    window_start = datetime.combine(candidate_date, datetime.min.time(), tzinfo=KYIV_TZ).replace(
+        hour=WINDOW_START_HOUR
+    )
+    window_end = datetime.combine(candidate_date, datetime.min.time(), tzinfo=KYIV_TZ).replace(
+        hour=WINDOW_END_HOUR
+    )
+    window_already_passed = reference_kyiv >= window_end
+    if window_already_passed:
+        start += timedelta(days=1)
+        window_start += timedelta(days=1)
+        window_end += timedelta(days=1)
+    run_end = start + timedelta(seconds=INTERVAL_SECONDS * MAX_RUNS)
+    return {
+        "recommended_start_at_kyiv": iso(start),
+        "target_window_start_at_kyiv": iso(window_start),
+        "target_window_end_at_kyiv": iso(window_end),
+        "planned_run_end_at_kyiv": iso(run_end),
+        "seconds_until_recommended_start": max(0, int((start - reference_kyiv).total_seconds())),
+        "window_already_passed_for_today": window_already_passed,
+    }
+
+
+def asian_focus_plan(early_watch_payload: Mapping[str, Any]) -> dict[str, Any]:
+    summary = early_watch_payload.get("summary") if isinstance(early_watch_payload.get("summary"), Mapping) else {}
+    plan_rows = summary.get("pre_cancelled_reprice_focus_window_plan")
+    if not isinstance(plan_rows, list):
+        return {"rows": 0, "top_icaos": [], "min_live_no_price": None}
+    for row in plan_rows:
+        if isinstance(row, Mapping) and row.get("timezone_group") == WINDOW_GROUP:
+            return {
+                "rows": row.get("rows", 0),
+                "top_icaos": row.get("top_icaos", []),
+                "min_live_no_price": row.get("min_live_no_price"),
+                "recommended_kyiv_watch_window": row.get("recommended_kyiv_watch_window"),
+            }
+    return {"rows": 0, "top_icaos": [], "min_live_no_price": None}
+
+
+def command(*, dry_run: bool) -> str:
+    dry = "1" if dry_run else "0"
+    return (
+        f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE={PROFILE} "
+        f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN={dry} "
+        "bash scripts/weather_market_inertia_early_capture_loop.sh"
+    )
+
+
+def build_payload(
+    *,
+    early_watch_json: Path = EARLY_WATCH_JSON,
+    generated_at_kyiv: datetime | None = None,
+) -> dict[str, Any]:
+    generated = generated_at_kyiv or now_kyiv()
+    window = next_preopen_window(generated)
+    focus = asian_focus_plan(read_json(early_watch_json))
+    return {
+        "schema_version": 1,
+        "generated_at_kyiv": iso(generated),
+        "mode": "weather_market_inertia_preopen_readiness_board",
+        "read_only": True,
+        "paper_only": True,
+        "orders_sent": 0,
+        "live_flags_changed": False,
+        "risk_limits_changed": False,
+        "summary": {
+            "profile": PROFILE,
+            "timezone_group": WINDOW_GROUP,
+            "recommended_start_at_kyiv": window["recommended_start_at_kyiv"],
+            "target_window_start_at_kyiv": window["target_window_start_at_kyiv"],
+            "target_window_end_at_kyiv": window["target_window_end_at_kyiv"],
+            "planned_run_end_at_kyiv": window["planned_run_end_at_kyiv"],
+            "seconds_until_recommended_start": window["seconds_until_recommended_start"],
+            "window_already_passed_for_today": window["window_already_passed_for_today"],
+            "interval_seconds": INTERVAL_SECONDS,
+            "max_runs": MAX_RUNS,
+            "max_load_1m": MAX_LOAD_1M,
+            "runner_mode": "fast_quote",
+            "dry_run_command": command(dry_run=True),
+            "run_command": command(dry_run=False),
+            "focus_rows": focus.get("rows", 0),
+            "focus_top_icaos": focus.get("top_icaos", []),
+            "focus_min_live_no_price": focus.get("min_live_no_price"),
+            "next_action": "dry-run now; start real bounded read-only profile before recommended_start_at_kyiv",
+        },
+        "policy": {
+            "diagnostic_only": True,
+            "starts_loop": False,
+            "installs_schedule": False,
+            "promotion_allowed_by_this_board": False,
+            "tg_eligible_by_this_board": False,
+            "orders_allowed_by_this_board": False,
+        },
+        "source_paths": {"early_watch_json": str(early_watch_json)},
+    }
+
+
+def render_markdown(payload: Mapping[str, Any]) -> str:
+    s = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    return "\n".join(
+        [
+            "# Weather Market Inertia Preopen Readiness Board",
+            "",
+            f"Generated Kyiv: `{payload.get('generated_at_kyiv')}`",
+            "",
+            "Mode: **read-only readiness**. No loop start, no schedule install, no Telegram/live/risk/order changes.",
+            "",
+            f"- Profile: **{s.get('profile')}**",
+            f"- Group: **{s.get('timezone_group')}**",
+            f"- Recommended start Kyiv: **{s.get('recommended_start_at_kyiv')}**",
+            f"- Target window Kyiv: **{s.get('target_window_start_at_kyiv')} / {s.get('target_window_end_at_kyiv')}**",
+            f"- Planned run end Kyiv: **{s.get('planned_run_end_at_kyiv')}**",
+            f"- Seconds until start: **{s.get('seconds_until_recommended_start')}**",
+            f"- Loop interval/max runs/max load: **{s.get('interval_seconds')}s/{s.get('max_runs')}/{s.get('max_load_1m')}**",
+            f"- Focus rows/top ICAOs/min live NO: **{s.get('focus_rows')} / {s.get('focus_top_icaos')} / {s.get('focus_min_live_no_price')}**",
+            f"- Dry-run command: `{s.get('dry_run_command')}`",
+            f"- Run command: `{s.get('run_command')}`",
+            f"- Next action: **{s.get('next_action')}**",
+            "",
+        ]
+    )
+
+
+def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def run_weather_market_inertia_preopen_readiness_board(
+    *,
+    output_json: Path = OUTPUT_JSON,
+    output_md: Path = OUTPUT_MD,
+) -> dict[str, Any]:
+    payload = build_payload()
+    write_json(output_json, payload)
+    output_md.parent.mkdir(parents=True, exist_ok=True)
+    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    return payload
+
+
+def main() -> int:
+    payload = run_weather_market_inertia_preopen_readiness_board()
+    s = payload.get("summary") or {}
+    print(
+        "weather_market_inertia_preopen_readiness_board "
+        f"profile={s.get('profile')} "
+        f"start={s.get('recommended_start_at_kyiv')} "
+        f"focus_rows={s.get('focus_rows')} "
+        f"report={OUTPUT_MD}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
