@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 from pathlib import Path
 
 
@@ -79,3 +82,36 @@ def test_early_capture_loop_blocks_asian_preopen_real_run_without_readiness() ->
     assert "raise SystemExit(2)" in text
     assert text.index(dry_run) < text.index(guard_call)
     assert text.index(guard_call) < text.index(mkdir)
+
+
+def test_early_capture_loop_runtime_block_happens_before_log_creation(tmp_path: Path) -> None:
+    scripts_dir = tmp_path / "scripts"
+    reports_dir = tmp_path / "reports" / "analysis"
+    scripts_dir.mkdir(parents=True)
+    reports_dir.mkdir(parents=True)
+    readiness_json = reports_dir / "weather_market_inertia_preopen_readiness_board.json"
+    readiness_script = scripts_dir / "weather_market_inertia_preopen_readiness_board.py"
+    readiness_script.write_text(
+        "\n".join(
+            [
+                "import json",
+                "from pathlib import Path",
+                f"path = Path({str(readiness_json)!r})",
+                "path.write_text(json.dumps({'summary': {'launch_guard_status': 'too_early_wait', 'real_run_allowed_now': False}}), encoding='utf-8')",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    env = {
+        **os.environ,
+        "POLYMETEO_MARKET_INERTIA_ROOT_DIR": str(tmp_path),
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE": "asian_preopen",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN": "0",
+    }
+    result = subprocess.run(["bash", str(SCRIPT)], env=env, text=True, capture_output=True, check=False)
+
+    assert result.returncode == 2
+    assert "launch_guard_blocked status=too_early_wait" in result.stdout
+    assert not (tmp_path / "logs").exists()
+    assert json.loads(readiness_json.read_text(encoding="utf-8"))["summary"]["real_run_allowed_now"] is False

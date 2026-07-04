@@ -9135,6 +9135,32 @@ bash scripts/money_weather_brain_smoke.sh
     `closed=0`, `pnl=0`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia pre-open launch guard received a live runtime regression
+  test on 2026-07-04.
+  - Fresh local and VPS/runtime state were checked first. Local worktree was
+    clean at `a828f85e`. VPS health was `warning` only from `watched_files`;
+    load, services, journal, and artifact dependencies were ok. Strict
+    Telegram stayed closed `selected=0 sent=0 failed=0 enabled=False`, and
+    go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`.
+  - `tests/test_weather_market_inertia_early_capture_loop.py` now includes a
+    runtime test with a temporary root and fake readiness board. It executes
+    `weather_market_inertia_early_capture_loop.sh` as a real shell process in
+    `asian_preopen` non-dry-run mode while the fake readiness JSON says
+    `real_run_allowed_now=False`.
+  - The test proves the safety invariant directly: the script exits with
+    code `2`, prints `launch_guard_blocked status=too_early_wait`, and does
+    not create the temporary `logs/` directory. This proves the launch guard
+    blocks before log creation and before any trigger loop.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_preopen_readiness_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `18 passed`;
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`.
+  - Test-only change; no VPS files were changed in this step. No live flags,
+    risk limits, Telegram gates, schedules, price thresholds, paper
+    permissions, loops, or order paths were changed.
 
 For docs-only changes:
 
