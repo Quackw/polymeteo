@@ -42,6 +42,7 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_capture_timing_board.csv"
 
 EARLIER_AFTER_FACT_MINUTES = 30
 EARLIER_LATE_MINUTES = 15
+PREOPEN_SUCCESS_MAX_MINUTES_AFTER_WINDOW_START = 15
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 
 
@@ -178,6 +179,7 @@ def first_snapshot_context(
             "first_seed_timing_label": None,
             "first_live_no_price": None,
             "first_snapshot_read": "no_radar_snapshot_inside_window",
+            "preopen_result": "waiting_for_first_window_snapshot",
         }
     snapshot_kyiv = kyiv_dt(row.get("snapshot_at_utc"))
     minutes_after_start = (
@@ -195,6 +197,18 @@ def first_snapshot_context(
         read = "first_snapshot_already_repriced"
     else:
         read = "first_snapshot_needs_review"
+    if read == "first_snapshot_still_cheap":
+        preopen_result = "preopen_success_cheap_visible"
+    elif (
+        minutes_after_start is not None
+        and minutes_after_start <= PREOPEN_SUCCESS_MAX_MINUTES_AFTER_WINDOW_START
+        and signal_status not in {"cancelled", "not_active"}
+    ):
+        preopen_result = "preopen_timing_improved_wait_signal"
+    elif read in {"first_snapshot_signal_already_blocked", "first_snapshot_already_repriced"}:
+        preopen_result = "preopen_still_late_or_blocked"
+    else:
+        preopen_result = "preopen_needs_review"
     return {
         "first_radar_snapshot_at_kyiv": iso(snapshot_kyiv),
         "first_radar_snapshot_minutes_after_window_start": minutes_after_start,
@@ -203,6 +217,7 @@ def first_snapshot_context(
         "first_seed_timing_label": row.get("seed_timing_label"),
         "first_live_no_price": row.get("entry_no_price"),
         "first_snapshot_read": read,
+        "preopen_result": preopen_result,
     }
 
 
@@ -608,6 +623,7 @@ def summarize(
     window_coverage = focus_window_coverage(early_watch_payload, loop_summary, generated_at_utc, radar_history_rows)
     coverage_statuses = Counter(str(row.get("coverage_status")) for row in window_coverage)
     first_snapshot_reads = Counter(str(row.get("first_snapshot_read")) for row in window_coverage)
+    preopen_results = Counter(str(row.get("preopen_result")) for row in window_coverage)
     return {
         "rows": len(out_rows),
         "city_count": len({str(row.get("icao")) for row in out_rows if row.get("icao")}),
@@ -646,6 +662,8 @@ def summarize(
         "focus_window_coverage_rows": len(window_coverage),
         "focus_window_coverage_by_status": dict(sorted(coverage_statuses.items())),
         "focus_window_first_snapshot_reads": dict(sorted(first_snapshot_reads.items())),
+        "focus_window_preopen_results": dict(sorted(preopen_results.items())),
+        "preopen_success_max_minutes_after_window_start": PREOPEN_SUCCESS_MAX_MINUTES_AFTER_WINDOW_START,
         "focus_window_coverage": window_coverage[:8],
         "top_timing_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "next_action": (
@@ -725,6 +743,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Focus window coverage rows: **{summary.get('focus_window_coverage_rows')}**",
         f"- Focus window coverage by status: `{summary.get('focus_window_coverage_by_status')}`",
         f"- Focus window first snapshot reads: `{summary.get('focus_window_first_snapshot_reads')}`",
+        f"- Focus window preopen results: `{summary.get('focus_window_preopen_results')}`",
         f"- Focus window coverage: `{summary.get('focus_window_coverage')}`",
         f"- Next action: **{summary.get('next_action')}**",
         "",

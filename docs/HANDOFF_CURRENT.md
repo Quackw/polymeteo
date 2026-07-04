@@ -8913,6 +8913,41 @@ bash scripts/money_weather_brain_smoke.sh
     `git diff --check`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia pre-open result verdict on 2026-07-04 made the future
+  `asian_preopen` run measurable against the old delay.
+  - Fresh VPS/runtime was checked first. VPS health was `warning` from load,
+    services and artifact dependencies were ok. Strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_capture_timing_board.py` now adds
+    `preopen_result` for each focus window and a summary
+    `focus_window_preopen_results`. The success threshold is explicit:
+    `preopen_success_max_minutes_after_window_start=15`.
+  - The verdict is report-only. It does not start loops, install schedules,
+    weaken filters, promote rows, send Telegram, change live/risk flags, or
+    place orders.
+  - Fresh server baseline after narrow sync:
+    `focus_window_preopen_results={'preopen_still_late_or_blocked': 1,
+    'waiting_for_first_window_snapshot': 3}`. The old Asian window remains
+    `preopen_still_late_or_blocked` because the first useful snapshot was
+    `106.13` minutes after window start with `seed_signal_status=cancelled`
+    and `live_no_price=0.55`.
+  - Interpretation: after the next real `asian_preopen` run, this same board
+    can tell whether the fix worked. A useful improvement should move the
+    first Asian radar snapshot into the first 15 minutes of the window and/or
+    catch `cheap_no_visible`; otherwise the no-entry blocker remains timing.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_capture_timing_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `15 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_capture_timing_board.py
+    scripts/weather_market_inertia_daytime_runner.py`;
+    `git diff --check`.
+  - VPS backup before sync:
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_preopen_result_verdict`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

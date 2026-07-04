@@ -229,6 +229,7 @@ def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> 
     assert by_group["ASIAN_MORNING"]["first_radar_snapshot_minutes_after_window_start"] == 65.0
     assert by_group["ASIAN_MORNING"]["first_snapshot_read"] == "first_snapshot_signal_already_blocked"
     assert by_group["ASIAN_MORNING"]["first_live_no_price"] == 0.41
+    assert by_group["ASIAN_MORNING"]["preopen_result"] == "preopen_still_late_or_blocked"
     assert (
         by_group["ASIAN_MORNING"]["next_action"]
         == "start bounded read-only capture before this window opens; first radar snapshot was already signal-blocked"
@@ -239,6 +240,76 @@ def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> 
         "first_snapshot_signal_already_blocked": 1,
         "no_radar_snapshot_inside_window": 1,
     }
+    assert payload["summary"]["focus_window_preopen_results"] == {
+        "preopen_still_late_or_blocked": 1,
+        "waiting_for_first_window_snapshot": 1,
+    }
+
+
+def test_capture_timing_board_marks_preopen_success_for_early_cheap_snapshot(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    quote = tmp_path / "quote.json"
+    early = tmp_path / "early.json"
+    radar_jsonl = tmp_path / "radar.jsonl"
+    loop = tmp_path / "loop.log"
+    write_json(raw, {"rows": []})
+    write_json(quote, {"rows": []})
+    write_json(
+        early,
+        {
+            "summary": {
+                "pre_cancelled_reprice_focus_window_plan": [
+                    {
+                        "timezone_group": "ASIAN_MORNING",
+                        "recommended_kyiv_watch_window": "02:00-08:00 Kyiv",
+                        "recommended_local_watch_window": "08:00-14:00 local",
+                        "rows": 1,
+                        "top_icaos": ["WSSS"],
+                        "min_live_no_price": 0.015,
+                    }
+                ]
+            },
+            "rows": [],
+        },
+    )
+    loop.write_text(
+        "\n".join(
+            [
+                "[2026-07-03T22:45:00Z] market_inertia_early_capture_loop start profile=asian_preopen interval=180s max_runs=130 max_load_1m=2.75",
+                "[2026-07-03T23:03:00Z] run=1 trigger_done",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    radar_jsonl.write_text(
+        json.dumps(
+            {
+                "icao": "WSSS",
+                "snapshot_at_utc": "2026-07-03T23:04:00+00:00",
+                "radar_status": "cheap_no_visible",
+                "seed_signal_status": "watch",
+                "seed_timing_label": "entry_window",
+                "entry_no_price": 0.015,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        raw_closeout_json=raw,
+        quote_capture_json=quote,
+        early_watch_json=early,
+        fast_quote_radar_jsonl=radar_jsonl,
+        loop_log=loop,
+        generated_at_utc="2026-07-04T01:00:00+00:00",
+    )
+
+    row = payload["summary"]["focus_window_coverage"][0]
+    assert row["first_radar_snapshot_minutes_after_window_start"] == 4.0
+    assert row["first_snapshot_read"] == "first_snapshot_still_cheap"
+    assert row["preopen_result"] == "preopen_success_cheap_visible"
+    assert payload["summary"]["focus_window_preopen_results"] == {"preopen_success_cheap_visible": 1}
 
 
 def test_capture_timing_board_infers_latest_session_from_truncated_log(tmp_path: Path) -> None:
