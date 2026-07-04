@@ -141,6 +141,8 @@ def classify_fill(row: Mapping[str, Any], *, run_date: date) -> tuple[str, str]:
     if best_no is None:
         return "missing_best_no_ask", "book snapshot lacks best NO ask"
     if depth is None:
+        if historical_local_date(row, run_date):
+            return "historical_missing_depth_unrecoverable", "NO depth was not captured during the historical market window"
         return "missing_no_depth", "book snapshot lacks NO depth"
     if depth < STAKE_USD:
         return "insufficient_no_depth", "NO depth is below the 1 USD paper stake"
@@ -183,6 +185,8 @@ def repair_lane(fill_status: str) -> str:
         return "do_not_recover_historical_no_book"
     if fill_status == "missing_no_depth":
         return "capture_no_depth"
+    if fill_status == "historical_missing_depth_unrecoverable":
+        return "do_not_recover_historical_no_depth"
     if fill_status == "insufficient_no_depth":
         return "avoid_thin_depth_or_capture_deeper_book"
     if fill_status in {"ask_too_expensive_now", "ask_too_far_from_entry"}:
@@ -237,6 +241,8 @@ def next_action(*, fill_status: str, direction: str) -> str:
         return "capture earlier; current book already moved away from paper entry"
     if fill_status == "historical_missing_book_unrecoverable":
         return "treat as direction-only history; do not chase impossible retroactive book proof"
+    if fill_status == "historical_missing_depth_unrecoverable":
+        return "treat as direction-only history; do not chase impossible retroactive depth proof"
     if fill_status.startswith("missing_"):
         return "keep observing until token, ask, and depth are captured"
     return "keep as diagnostic only"
@@ -279,8 +285,14 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "historical_no_book_unrecoverable_rows": sum(
             1 for row in out_rows if row.get("fill_status") == "historical_missing_book_unrecoverable"
         ),
+        "historical_no_depth_unrecoverable_rows": sum(
+            1 for row in out_rows if row.get("fill_status") == "historical_missing_depth_unrecoverable"
+        ),
         "active_capture_full_book_rows": sum(
             1 for row in out_rows if row.get("repair_lane") == "capture_full_book_snapshot"
+        ),
+        "active_capture_no_depth_rows": sum(
+            1 for row in out_rows if row.get("repair_lane") == "capture_no_depth"
         ),
         "top_unproven_win_repair_examples": repair_examples,
         "strongest_rows": [
@@ -368,6 +380,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By fill: `{summary.get('by_fill_status')}`",
         f"- Unproven win repair lanes: `{summary.get('unproven_win_repair_lanes')}`",
         f"- Historical no-book unrecoverable / active full-book capture: **{summary.get('historical_no_book_unrecoverable_rows')}/{summary.get('active_capture_full_book_rows')}**",
+        f"- Historical no-depth unrecoverable / active depth capture: **{summary.get('historical_no_depth_unrecoverable_rows')}/{summary.get('active_capture_no_depth_rows')}**",
         "",
         "| Evidence | Fill | Repair | Direction | ICAO | Date | Bucket | Entry NO | Best NO | Depth | Reason |",
         "|---|---|---|---|---:|---:|---:|---:|---:|---:|---|",

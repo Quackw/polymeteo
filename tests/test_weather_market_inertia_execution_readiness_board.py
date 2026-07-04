@@ -104,6 +104,34 @@ def test_execution_readiness_marks_historical_missing_book_as_unrecoverable(tmp_
     assert "missing_no_orderbook_depth" not in blockers
 
 
+def test_execution_readiness_marks_historical_missing_depth_as_unrecoverable(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    write_json(
+        raw,
+        {
+            "rows": [
+                raw_row(
+                    no_pool_size=None,
+                    best_no_ask=0.999,
+                    no_token_id="no-1",
+                    paper_permission="paper_blocked_after_fact_market_moved",
+                    preflip_signal_status="cancelled",
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(raw_closeout_json=raw, generated_at_utc="2026-06-29T00:00:00+00:00")
+
+    assert payload["summary"]["execution_evidence_present_rows"] == 0
+    assert payload["summary"]["not_execution_ready_rows"] == 1
+    assert payload["summary"]["historical_orderbook_depth_unrecoverable_rows"] == 1
+    assert payload["summary"]["active_missing_no_depth_rows"] == 0
+    blockers = payload["rows"][0]["execution_blockers"]
+    assert "historical_orderbook_depth_unrecoverable" in blockers
+    assert "missing_no_orderbook_depth" not in blockers
+
+
 def test_execution_readiness_does_not_inherit_after_fact_blockers_for_fast_radar(tmp_path: Path) -> None:
     raw = tmp_path / "raw.json"
     write_json(

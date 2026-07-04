@@ -146,3 +146,34 @@ def test_realistic_fill_marks_historical_no_book_as_unrecoverable(tmp_path: Path
     assert payload["summary"]["unproven_win_repair_lanes"] == {"do_not_recover_historical_no_book": 1}
     assert payload["rows"][0]["fill_status"] == "historical_missing_book_unrecoverable"
     assert payload["rows"][0]["repair_lane"] == "do_not_recover_historical_no_book"
+
+
+def test_realistic_fill_marks_historical_missing_depth_as_unrecoverable(tmp_path: Path) -> None:
+    quote = tmp_path / "quote.json"
+    closeout = tmp_path / "closeout.json"
+    write_json(quote, {"rows": []})
+    write_json(
+        closeout,
+        {
+            "rows": [
+                closeout_row(
+                    no_pool_size=None,
+                    best_no_ask=0.999,
+                    no_token_id="no-1",
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(
+        quote_capture_json=quote,
+        raw_closeout_json=closeout,
+        generated_at_utc="2026-06-30T09:00:00+00:00",
+    )
+
+    assert payload["summary"]["direction_win_fill_unproven_rows"] == 1
+    assert payload["summary"]["historical_no_depth_unrecoverable_rows"] == 1
+    assert payload["summary"]["active_capture_no_depth_rows"] == 0
+    assert payload["summary"]["unproven_win_repair_lanes"] == {"do_not_recover_historical_no_depth": 1}
+    assert payload["rows"][0]["fill_status"] == "historical_missing_depth_unrecoverable"
+    assert payload["rows"][0]["repair_lane"] == "do_not_recover_historical_no_depth"

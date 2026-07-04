@@ -296,7 +296,11 @@ def build_payload(
             "realistic_fill_historical_no_book_unrecoverable_rows": realistic_fill.get(
                 "historical_no_book_unrecoverable_rows", 0
             ),
+            "realistic_fill_historical_no_depth_unrecoverable_rows": realistic_fill.get(
+                "historical_no_depth_unrecoverable_rows", 0
+            ),
             "realistic_fill_active_capture_full_book_rows": realistic_fill.get("active_capture_full_book_rows", 0),
+            "realistic_fill_active_capture_no_depth_rows": realistic_fill.get("active_capture_no_depth_rows", 0),
             "realistic_fill_top_unproven_win_repair_examples": realistic_fill.get("top_unproven_win_repair_examples", []),
             "capture_timing_rows": capture_timing.get("rows", 0),
             "capture_timing_early_visible_rows": capture_timing.get("early_visible_rows", 0),
@@ -326,7 +330,11 @@ def build_payload(
             "execution_historical_book_snapshot_unrecoverable_rows": execution.get(
                 "historical_book_snapshot_unrecoverable_rows", 0
             ),
+            "execution_historical_orderbook_depth_unrecoverable_rows": execution.get(
+                "historical_orderbook_depth_unrecoverable_rows", 0
+            ),
             "execution_active_missing_full_book_rows": execution.get("active_missing_full_book_rows", 0),
+            "execution_active_missing_no_depth_rows": execution.get("active_missing_no_depth_rows", 0),
             "top_execution_blockers": execution.get("top_execution_blockers", {}),
             "priority_fix": priority_fix or None,
             "evening_summary_verdict": evening.get("verdict"),
@@ -409,6 +417,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Realistic fill evidence: `{s.get('realistic_fill_by_evidence_status')}`",
             f"- Realistic fill repair lanes: `{s.get('realistic_fill_unproven_win_repair_lanes')}`",
             f"- Realistic fill historical no-book / active full-book capture: **{s.get('realistic_fill_historical_no_book_unrecoverable_rows')}/{s.get('realistic_fill_active_capture_full_book_rows')}**",
+            f"- Realistic fill historical no-depth / active depth capture: **{s.get('realistic_fill_historical_no_depth_unrecoverable_rows')}/{s.get('realistic_fill_active_capture_no_depth_rows')}**",
             f"- Capture timing early/late-or-after-fact: **{s.get('capture_timing_early_visible_rows')}/{s.get('capture_timing_late_or_after_fact_rows')}**",
             f"- Capture timing loop trigger/skipped-load: **{s.get('capture_timing_loop_trigger_runs')}/{s.get('capture_timing_loop_skipped_high_load')}**",
             f"- Capture timing trigger done/lock-busy/failed: **{s.get('capture_timing_trigger_status_done')}/{s.get('capture_timing_trigger_status_lock_busy_skip')}/{s.get('capture_timing_trigger_status_failed')}**",
@@ -419,6 +428,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Capture timing next action: **{s.get('capture_timing_next_action')}**",
             f"- Execution ready/not ready: **{s.get('execution_ready_rows')}/{s.get('execution_not_ready_rows')}**",
             f"- Execution historical unrecoverable / active full-book missing: **{s.get('execution_historical_book_snapshot_unrecoverable_rows')}/{s.get('execution_active_missing_full_book_rows')}**",
+            f"- Execution historical depth unrecoverable / active depth missing: **{s.get('execution_historical_orderbook_depth_unrecoverable_rows')}/{s.get('execution_active_missing_no_depth_rows')}**",
             f"- Execution blockers: `{s.get('top_execution_blockers')}`",
             f"- Priority fix: **{s.get('priority_fix')}**",
             f"- Upstream refresh boards: `{s.get('upstream_refresh_boards')}`",

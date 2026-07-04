@@ -101,7 +101,10 @@ def readiness_for(row: Mapping[str, Any], *, run_date: date) -> tuple[str, list[
         if best_no is None:
             blockers.append("missing_live_best_no_ask")
         if no_depth is None:
-            blockers.append("missing_no_orderbook_depth")
+            if historical_local_date(row, run_date):
+                blockers.append("historical_orderbook_depth_unrecoverable")
+            else:
+                blockers.append("missing_no_orderbook_depth")
     if no_depth is not None and no_depth < MIN_NO_DEPTH_USD:
         blockers.append("thin_no_orderbook_depth")
     if entry is not None and best_no is not None and best_no > entry + MAX_PRICE_DRIFT:
@@ -176,12 +179,18 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "historical_book_snapshot_unrecoverable_rows": sum(
             1 for row in out_rows if "historical_book_snapshot_unrecoverable" in (row.get("execution_blockers") or [])
         ),
+        "historical_orderbook_depth_unrecoverable_rows": sum(
+            1 for row in out_rows if "historical_orderbook_depth_unrecoverable" in (row.get("execution_blockers") or [])
+        ),
         "active_missing_full_book_rows": sum(
             1
             for row in out_rows
             if "missing_no_token_id" in (row.get("execution_blockers") or [])
             and "missing_live_best_no_ask" in (row.get("execution_blockers") or [])
             and "missing_no_orderbook_depth" in (row.get("execution_blockers") or [])
+        ),
+        "active_missing_no_depth_rows": sum(
+            1 for row in out_rows if "missing_no_orderbook_depth" in (row.get("execution_blockers") or [])
         ),
         "next_action": "collect token/orderbook/depth proof before treating paper edge as real-money ready",
     }
@@ -230,6 +239,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Token / best NO / depth rows: **{s.get('rows_with_no_token')}/{s.get('rows_with_live_best_no_ask')}/{s.get('rows_with_no_depth')}**",
         f"- Top blockers: `{s.get('top_execution_blockers')}`",
         f"- Historical unrecoverable / active full-book missing: **{s.get('historical_book_snapshot_unrecoverable_rows')}/{s.get('active_missing_full_book_rows')}**",
+        f"- Historical depth unrecoverable / active depth missing: **{s.get('historical_orderbook_depth_unrecoverable_rows')}/{s.get('active_missing_no_depth_rows')}**",
         "",
         "| Status | ICAO | Date | Bucket | Entry NO | Best NO | NO depth | Blockers |",
         "|---|---:|---:|---:|---:|---:|---:|---|",

@@ -8017,6 +8017,68 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_surface_historical_no_book`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia historical depth clarification on 2026-07-04 removed the last
+  misleading active depth-capture blocker from the no-entry summary.
+  - Fresh VPS/runtime was checked first: the bounded `fast_quote` observer was
+    active, load was managed by the loop, and VPS health only had a temporary
+    artifact freshness warning after the previous manual report refresh.
+  - Root cause: four `missing_no_depth` rows (`RKPK` 2026-06-29/30/07-01 and
+    `SAEZ` 2026-07-02) were already historical. The missing NO depth cannot be
+    recovered after those market windows, so treating them as active
+    `capture_no_depth` work made the no-entry queue look noisier than it is.
+  - `scripts/weather_market_inertia_realistic_fill_board.py` now classifies
+    historical rows with token/best-NO but no NO depth as
+    `historical_missing_depth_unrecoverable` and reports
+    `historical_no_depth_unrecoverable_rows` plus
+    `active_capture_no_depth_rows`.
+  - `scripts/weather_market_inertia_execution_readiness_board.py` now reports
+    `historical_orderbook_depth_unrecoverable` separately from active
+    `missing_no_orderbook_depth`, with
+    `historical_orderbook_depth_unrecoverable_rows` and
+    `active_missing_no_depth_rows`.
+  - `scripts/weather_market_inertia_daytime_runner.py` surfaces those fields
+    in the top `fast_quote` report.
+  - Fresh VPS proof after narrow sync and natural observer cycle `run=49`:
+    `realistic_fill_historical_no_depth_unrecoverable_rows=4`,
+    `realistic_fill_active_capture_no_depth_rows=0`,
+    `execution_historical_orderbook_depth_unrecoverable_rows=4`, and
+    `execution_active_missing_no_depth_rows=0`.
+  - The realistic-fill repair lanes are now:
+    `{do_not_recover_historical_no_book: 13,
+    do_not_recover_historical_no_depth: 4,
+    capture_before_market_reprices: 3,
+    avoid_thin_depth_or_capture_deeper_book: 1}`.
+    Interpretation: active no-entry work is no longer "get missing book/depth";
+    it is "catch cheap NO before repricing" plus avoid thin depth.
+  - The loop correctly skipped one cycle on high load (`run=47`) and completed
+    the next safe cycle (`run=49`) without manual overlapping `fast_quote`
+    pressure.
+  - The temporary VPS health warning was a stale `go_no_go` artifact after the
+    paper simulator refreshed. A read-only
+    `scripts/weather_brain_go_no_go_control_board.py` refresh cleared it:
+    health returned to `ok`, `artifact_dependency_warnings=[]`,
+    `stale_or_missing_files=[]`, `services_down=[]`, and
+    `journal_actionable_warning_lines_30m=0`.
+  - Fresh go/no-go remained closed:
+    `stage=collecting_supported_rows`, `go_no_go_verdict=wait_supported_rows`,
+    `strict_supported_rows=0`, `supported_closed_rows=0`,
+    `real_orders_sent=0`, `live_flags_changed=false`, and
+    `money_allowed_by_this_report=false`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_realistic_fill_board.py
+    tests/test_weather_market_inertia_execution_readiness_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `17 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_realistic_fill_board.py
+    scripts/weather_market_inertia_execution_readiness_board.py
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before sync:
+    `weather_market_inertia_realistic_fill_board.py.bak_20260704_historical_no_depth`,
+    `weather_market_inertia_execution_readiness_board.py.bak_20260704_historical_no_depth`,
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_historical_no_depth`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
