@@ -298,6 +298,23 @@ def fast_quote_pre_cancelled_reprice_row(
     }
 
 
+def focus_example(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "icao": row.get("icao"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "bucket_gap_above_primary": row.get("bucket_gap_above_primary"),
+        "entry_no_price": row.get("entry_no_price"),
+        "best_no_ask": row.get("best_no_ask"),
+        "no_pool_size": row.get("no_pool_size"),
+        "timing_label": row.get("timing_label"),
+        "preflip_signal_status": row.get("preflip_signal_status"),
+        "next_action": row.get("next_action"),
+    }
+
+
 def build_rows(
     candidate_payload: Mapping[str, Any],
     generated_at_utc: str | None = None,
@@ -341,11 +358,31 @@ def summarize(
     fast_quote_radar_rows = rows(fast_quote_radar_payload or {})
     raw_quote_capture_status_counts = Counter(str(row.get("capture_status")) for row in quote_capture_rows)
     fast_quote_radar_status_counts = Counter(str(row.get("radar_status")) for row in fast_quote_radar_rows)
+    pre_cancelled_focus_rows = [
+        row for row in out_rows if str(row.get("watch_status")) == "pre_cancelled_reprice_focus"
+    ]
+    top_pre_cancelled_focus_rows = sorted(
+        pre_cancelled_focus_rows,
+        key=lambda row: (
+            safe_float(row.get("entry_no_price"), 999.0) or 999.0,
+            -(safe_float(row.get("no_pool_size"), 0.0) or 0.0),
+            str(row.get("icao") or ""),
+        ),
+    )
     return {
         "watch_rows": watch_counts["watch"],
         "raw_after_fact_watch_rows": watch_counts["raw_after_fact_watch"],
         "fast_quote_radar_watch_rows": watch_counts["fast_quote_radar_watch"],
         "pre_cancelled_reprice_focus_rows": watch_counts["pre_cancelled_reprice_focus"],
+        "pre_cancelled_reprice_focus_by_timing": dict(
+            Counter(str(row.get("timing_label") or "unknown") for row in pre_cancelled_focus_rows).most_common(12)
+        ),
+        "pre_cancelled_reprice_focus_by_signal_status": dict(
+            Counter(str(row.get("preflip_signal_status") or "unknown") for row in pre_cancelled_focus_rows).most_common(12)
+        ),
+        "pre_cancelled_reprice_focus_examples": [
+            focus_example(row) for row in top_pre_cancelled_focus_rows[:8]
+        ],
         "total_watch_rows": watch_counts["watch"] + watch_counts["raw_after_fact_watch"] + watch_counts["fast_quote_radar_watch"],
         "total_output_rows": len(out_rows),
         "candidate_board_rows": len(candidate_rows),
@@ -417,6 +454,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Raw after-fact watch rows: **{summary.get('raw_after_fact_watch_rows')}**",
         f"- Fast quote radar watch rows: **{summary.get('fast_quote_radar_watch_rows')}**",
         f"- Pre-cancelled reprice focus rows: **{summary.get('pre_cancelled_reprice_focus_rows')}**",
+        f"- Pre-cancelled reprice timing: `{summary.get('pre_cancelled_reprice_focus_by_timing')}`",
+        f"- Pre-cancelled reprice signal states: `{summary.get('pre_cancelled_reprice_focus_by_signal_status')}`",
+        f"- Pre-cancelled reprice examples: `{summary.get('pre_cancelled_reprice_focus_examples')}`",
         f"- Total watch rows: **{summary.get('total_watch_rows')}**",
         f"- Total output rows: **{summary.get('total_output_rows')}**",
         f"- Candidate board rows: **{summary.get('candidate_board_rows')}**",

@@ -8583,6 +8583,54 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_pre_cancelled_reprice_focus`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia pre-cancelled priority examples on 2026-07-04 made the
+  "move capture earlier" queue actionable without changing any schedule or
+  gate.
+  - Fresh VPS/runtime was checked first. Health was `ok` before the change;
+    strict Telegram stayed closed and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - The natural bounded `fast_quote` cycle had already picked up the
+    pre-cancelled focus fields in the top runner:
+    `fast_quote_radar_rows=10`, `fast_quote_radar_cheap_no_rows=0`,
+    `fast_quote_radar_repriced_with_book_rows=10`,
+    `fast_quote_radar_near_bucket_repriced_with_book_rows=8`,
+    `pre_cancelled_reprice_focus_rows=7`, `total_watch_rows=0`,
+    `capture_timing_signal_state_blocked_rows=6`.
+  - `scripts/weather_market_inertia_early_watch_board.py` now reports
+    `pre_cancelled_reprice_focus_by_timing`,
+    `pre_cancelled_reprice_focus_by_signal_status`, and
+    `pre_cancelled_reprice_focus_examples`, sorted by cheapest live NO first
+    and then deeper NO liquidity. These rows remain diagnostic-only and do not
+    increase true watch counts.
+  - `scripts/weather_market_inertia_daytime_runner.py` surfaces those fields
+    in the top daily runner summary.
+  - Fresh server proof after narrow sync and read-only early-watch rebuild:
+    `pre_cancelled_reprice_focus_rows=7`,
+    `pre_cancelled_reprice_focus_by_timing={'entry_window': 1,
+    'late_hold': 2, 'watch_only': 4}`,
+    `pre_cancelled_reprice_focus_by_signal_status={'cancelled': 7}`,
+    `total_watch_rows=0`, `total_output_rows=7`. The top priority examples
+    were `WSSS` (`live NO 0.27`, `watch_only`), `LEMD` (`0.41`,
+    `watch_only`), and `LTAC` (`0.61`, `entry_window`). This gives a concrete
+    next focus list for moving read-only capture earlier.
+  - Local focused checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_watch_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `16 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_early_watch_board.py
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before sync:
+    `weather_market_inertia_early_watch_board.py.bak_20260704_pre_cancelled_priority_examples`
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_pre_cancelled_priority_examples`.
+  - Final VPS control after sync stayed safe: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`, go/no-go
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; health was `warning` only because of load, while
+    services, watched files, journal, and artifact dependencies were `ok`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

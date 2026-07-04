@@ -295,6 +295,11 @@ def build_payload(
             "raw_after_fact_watch_rows": raw_after_fact_watch_rows,
             "fast_quote_radar_watch_rows": early.get("fast_quote_radar_watch_rows", 0),
             "pre_cancelled_reprice_focus_rows": early.get("pre_cancelled_reprice_focus_rows", 0),
+            "pre_cancelled_reprice_focus_by_timing": early.get("pre_cancelled_reprice_focus_by_timing", {}),
+            "pre_cancelled_reprice_focus_by_signal_status": early.get(
+                "pre_cancelled_reprice_focus_by_signal_status", {}
+            ),
+            "pre_cancelled_reprice_focus_examples": early.get("pre_cancelled_reprice_focus_examples", []),
             "total_watch_rows": early.get("total_watch_rows", early_watch_rows + raw_after_fact_watch_rows),
             "early_watch_total_output_rows": early.get("total_output_rows", 0),
             "raw_watch_closeout_rows": raw_closeout.get("rows", 0),
@@ -466,6 +471,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Early watch rows: **{s.get('early_watch_rows')}**",
             f"- Raw after-fact watch rows: **{s.get('raw_after_fact_watch_rows')}**",
             f"- Pre-cancelled reprice focus rows: **{s.get('pre_cancelled_reprice_focus_rows')}**",
+            f"- Pre-cancelled reprice timing: `{s.get('pre_cancelled_reprice_focus_by_timing')}`",
+            f"- Pre-cancelled reprice signal states: `{s.get('pre_cancelled_reprice_focus_by_signal_status')}`",
+            f"- Pre-cancelled reprice examples: `{s.get('pre_cancelled_reprice_focus_examples')}`",
             f"- Early watch total output rows: **{s.get('early_watch_total_output_rows')}**",
             f"- Raw watch closeout closed/pending: **{s.get('raw_watch_closed_rows')}/{s.get('raw_watch_pending_truth_rows')}**",
             f"- Raw watch wins/losses/PnL: **{s.get('raw_watch_wins')}/{s.get('raw_watch_losses')}/{s.get('raw_watch_pnl_usd')}**",
