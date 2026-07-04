@@ -74,4 +74,10 @@ def test_early_focus_prefers_primary_runner_supported_groups(tmp_path: Path) -> 
     assert payload["summary"]["primary_focus_groups"] == ["LATAM_CENTRAL", "US_CENTRAL"]
     assert [row["icao"] for row in payload["rows"][:2]] == ["MMMX", "KDAL"]
     assert payload["rows"][0]["focus_reason"] == "primary_group_runner_supported_late_reprice"
+    assert payload["rows"][0]["recommended_kyiv_watch_window"] == "17:00-23:00 Kyiv"
+    assert payload["rows"][0]["recommended_kyiv_watch_day_shift"] == "same_kyiv_day"
+    assert payload["summary"]["group_watch_plan"][0]["timezone_group"] == "LATAM_CENTRAL"
+    assert payload["summary"]["group_watch_plan"][0]["top_icaos"] == ["MMMX"]
+    assert payload["summary"]["group_watch_plan"][1]["timezone_group"] == "US_CENTRAL"
+    assert payload["summary"]["group_watch_plan"][1]["recommended_kyiv_watch_window"] == "16:00-22:00 Kyiv"
     assert payload["policy"]["scheduling_changed_by_this_board"] is False

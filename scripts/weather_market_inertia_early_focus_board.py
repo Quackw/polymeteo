@@ -34,10 +34,21 @@ OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_early_focus_board.md"
 OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_early_focus_board.csv"
 
 PRIMARY_FOCUS_GROUPS = ("LATAM_CENTRAL", "US_CENTRAL")
+LOCAL_WATCH_START_HOUR = 8
+LOCAL_WATCH_END_HOUR = 14
 
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def safe_float(value: Any) -> float | None:
+    if value in (None, "", "n/a", "—"):
+        return None
+    try:
+        return float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
 
 
 def focus_tier(row: Mapping[str, Any]) -> int:
@@ -64,10 +75,37 @@ def focus_reason(row: Mapping[str, Any]) -> str:
     return "secondary_late_reprice_watch"
 
 
+def kyiv_hour_for_local(hour: int, kyiv_offset_hours: Any) -> tuple[int, str]:
+    try:
+        offset = int(kyiv_offset_hours)
+    except (TypeError, ValueError):
+        offset = 0
+    raw_hour = hour - offset
+    day_shift = "same_kyiv_day"
+    if raw_hour < 0:
+        day_shift = "previous_kyiv_day"
+    elif raw_hour >= 24:
+        day_shift = "next_kyiv_day"
+    return raw_hour % 24, day_shift
+
+
+def watch_window_hint(kyiv_offset_hours: Any) -> dict[str, Any]:
+    start_hour, start_shift = kyiv_hour_for_local(LOCAL_WATCH_START_HOUR, kyiv_offset_hours)
+    end_hour, end_shift = kyiv_hour_for_local(LOCAL_WATCH_END_HOUR, kyiv_offset_hours)
+    return {
+        "recommended_local_watch_window": f"{LOCAL_WATCH_START_HOUR:02d}:00-{LOCAL_WATCH_END_HOUR:02d}:00 local",
+        "recommended_kyiv_watch_window": f"{start_hour:02d}:00-{end_hour:02d}:00 Kyiv",
+        "recommended_kyiv_watch_start_hour": start_hour,
+        "recommended_kyiv_watch_end_hour": end_hour,
+        "recommended_kyiv_watch_day_shift": start_shift if start_shift == end_shift else f"{start_shift}_to_{end_shift}",
+    }
+
+
 def early_focus_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "focus_tier": focus_tier(row),
         "focus_reason": focus_reason(row),
+        **watch_window_hint(row.get("kyiv_offset_hours")),
         "recommended_observer_mode": "fast_quote",
         "recommended_action": (
             "watch this timezone group earlier with bounded fast_quote; "
@@ -111,6 +149,33 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         group = str(row.get("timezone_group") or "")
         if group and group not in focus_groups:
             focus_groups.append(group)
+    group_plan = []
+    for group, _count in by_group.most_common(12):
+        group_rows = [row for row in out_rows if str(row.get("timezone_group")) == group]
+        first = group_rows[0] if group_rows else {}
+        top_icaos = []
+        for row in group_rows:
+            icao = str(row.get("icao") or "")
+            if icao and icao not in top_icaos:
+                top_icaos.append(icao)
+        seed_prices = [price for row in group_rows if (price := safe_float(row.get("seed_no_price"))) is not None]
+        group_plan.append(
+            {
+                "timezone_group": group,
+                "rows": len(group_rows),
+                "runner_supported_rows": sum(
+                    1 for row in group_rows if row.get("weather_brain_gate") == "weather_brain_runner_supported"
+                ),
+                "top_icaos": top_icaos[:6],
+                "max_seed_no_price": round(max(seed_prices), 6) if seed_prices else None,
+                "kyiv_offset_hours": first.get("kyiv_offset_hours"),
+                "recommended_local_watch_window": first.get("recommended_local_watch_window"),
+                "recommended_kyiv_watch_window": first.get("recommended_kyiv_watch_window"),
+                "recommended_kyiv_watch_day_shift": first.get("recommended_kyiv_watch_day_shift"),
+                "recommended_observer_mode": "fast_quote",
+                "why": "late/reprice evidence; capture quote and depth before NO ask moves away",
+            }
+        )
     return {
         "rows": len(out_rows),
         "runner_supported_rows": len(runner_supported),
@@ -120,6 +185,7 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "by_focus_group": dict(by_group.most_common(12)),
         "by_focus_tier": dict(by_tier.most_common(8)),
         "by_focus_reason": dict(by_reason.most_common(12)),
+        "group_watch_plan": group_plan,
         "recommended_observer_mode": "fast_quote",
         "next_action": (
             "start with primary runner-supported groups, then secondary one-bucket late/reprice rows; "
@@ -173,16 +239,18 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Primary focus groups: `{s.get('primary_focus_groups')}`",
         f"- Focus groups: `{s.get('focus_groups')}`",
         f"- By focus group: `{s.get('by_focus_group')}`",
+        f"- Group watch plan: `{s.get('group_watch_plan')}`",
         f"- Next action: **{s.get('next_action')}**",
         "",
-        "| Tier | Reason | Group | ICAO | Date | NO | Gate |",
-        "|---:|---|---|---:|---:|---:|---|",
+        "| Tier | Reason | Group | Kyiv watch | ICAO | Date | NO | Gate |",
+        "|---:|---|---|---|---:|---:|---:|---|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
             f"| {row.get('focus_tier')} | {row.get('focus_reason')} | {row.get('timezone_group')} | "
+            f"{row.get('recommended_kyiv_watch_window')} {row.get('recommended_kyiv_watch_day_shift')} | "
             f"`{row.get('icao')}` | {row.get('local_date')} | {row.get('seed_no_price')} | "
             f"{row.get('weather_brain_gate')} |"
         )
@@ -192,6 +260,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
 CSV_FIELDS = [
     "focus_tier",
     "focus_reason",
+    "recommended_local_watch_window",
+    "recommended_kyiv_watch_window",
+    "recommended_kyiv_watch_start_hour",
+    "recommended_kyiv_watch_end_hour",
+    "recommended_kyiv_watch_day_shift",
     "recommended_observer_mode",
     "recommended_action",
     "repair_priority",

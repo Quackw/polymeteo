@@ -7625,6 +7625,36 @@ bash scripts/money_weather_brain_smoke.sh
     `6a1c872ff5c0703f4ef69b58c2bb5f7797a10365dcd6cdb38c0a163ac1293405`;
     `weather_market_inertia_fast_quote_radar.py`
     `d641d6e602c26766a7c0858505c959c456a338c8ec2d97507de130d62962b1b3`.
+- Market-inertia no-entry timing work on 2026-07-04 made the remaining
+  `19/0`-style no-entry frontier more actionable without weakening any gate.
+  - `scripts/weather_market_inertia_early_focus_board.py` now reports a
+    per-timezone `group_watch_plan` with local and Kyiv watch windows for the
+    existing bounded `fast_quote` observer. This is report-only: it does not
+    change schedules, live flags, risk, Telegram gates, price thresholds, paper
+    permissions, or order paths.
+  - Fresh VPS result after narrow sync and a lightweight board run:
+    `weather_market_inertia_early_focus_board rows=6 primary=0
+    groups=['LATAM_CENTRAL', 'US_CENTRAL']`.
+  - Current actionable watch groups are America-focused:
+    `US_CENTRAL` KORD/KDAL, `16:00-22:00 Kyiv`; `LATAM_CENTRAL` MMMX,
+    `17:00-23:00 Kyiv`; `LATAM_EAST` SBGR, `14:00-20:00 Kyiv`; `US_EAST`
+    CYYZ, `15:00-21:00 Kyiv`; `US_MOUNTAIN` KBKF, `17:00-23:00 Kyiv`.
+  - Interpretation: the current no-entry problem is not unexplained missing
+    liquidity. It is mostly late capture for American local-day windows where
+    the market NO price has already moved to expensive levels by the time the
+    raw/paper win is visible.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_focus_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `7 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_early_focus_board.py`.
+  - VPS backup before narrow sync:
+    `weather_market_inertia_early_focus_board.py.bak_20260704_watch_window_hint`.
+    Local/server SHA-256 matched after sync:
+    `b0a8532cf68b93f6f162ba889f225cc068db223083631fcb60bd2c10ac95b67a`.
+  - VPS load after the lightweight check was still elevated but lower than the
+    previous pass (`load average: 2.20, 2.37, 2.34`), so continue avoiding
+    heavy full-board runs while `polymeteo_unified.py` is the pressure source.
 
 For docs-only changes:
 
