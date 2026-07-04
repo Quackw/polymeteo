@@ -162,6 +162,42 @@ def test_early_capture_loop_runtime_allowed_path_runs_bounded_trigger(tmp_path: 
     assert "market_inertia_early_capture_loop done runs=1" in text
 
 
+def test_early_capture_loop_refreshes_timing_board_after_trigger_done(tmp_path: Path) -> None:
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir(parents=True)
+    trigger_log = tmp_path / "trigger_called.txt"
+    timing_log = tmp_path / "timing_called.txt"
+    trigger = scripts_dir / "weather_market_inertia_daytime_trigger.sh"
+    trigger.write_text(f"#!/usr/bin/env bash\necho trigger_called >> {str(trigger_log)!r}\n", encoding="utf-8")
+    trigger.chmod(0o755)
+    timing = scripts_dir / "weather_market_inertia_capture_timing_board.py"
+    timing.write_text(
+        "\n".join(
+            [
+                "from pathlib import Path",
+                f"Path({str(timing_log)!r}).write_text('timing_called\\n', encoding='utf-8')",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    env = {
+        **os.environ,
+        "POLYMETEO_MARKET_INERTIA_ROOT_DIR": str(tmp_path),
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN": "0",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_RUNS": "1",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_INTERVAL_SEC": "0",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_LOAD_1M": "9999",
+    }
+    result = subprocess.run(["bash", str(SCRIPT)], env=env, text=True, capture_output=True, check=False)
+
+    assert result.returncode == 0
+    assert trigger_log.read_text(encoding="utf-8").strip() == "trigger_called"
+    assert timing_log.read_text(encoding="utf-8").strip() == "timing_called"
+    text = (tmp_path / "logs" / "weather_market_inertia_early_capture_loop.log").read_text(encoding="utf-8")
+    assert text.index("run=1 trigger_done") < text.index("run=1 timing_refresh_done")
+
+
 def test_early_capture_loop_waits_until_guard_allows_run(tmp_path: Path) -> None:
     scripts_dir = tmp_path / "scripts"
     reports_dir = tmp_path / "reports" / "analysis"

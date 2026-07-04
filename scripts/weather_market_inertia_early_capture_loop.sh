@@ -27,6 +27,7 @@ export POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE="${RUNNER_MODE_DEFAULT}"
 LOG_DIR="${ROOT_DIR}/logs"
 LOG_FILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_LOG:-${LOG_DIR}/weather_market_inertia_early_capture_loop.log}"
 TRIGGER="${ROOT_DIR}/scripts/weather_market_inertia_daytime_trigger.sh"
+TIMING_BOARD="${ROOT_DIR}/scripts/weather_market_inertia_capture_timing_board.py"
 DRY_RUN="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN:-0}"
 WAIT_UNTIL_READY="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY:-0}"
 GUARD_CHECK_SEC="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_GUARD_CHECK_SEC:-300}"
@@ -49,6 +50,17 @@ if load1 <= max_load:
 print(f"load_skip load1={load1:.2f} max={max_load:.2f}")
 raise SystemExit(1)
 PY
+}
+
+refresh_timing_board() {
+  if [[ ! -f "${TIMING_BOARD}" ]]; then
+    return 0
+  fi
+  if python3 "${TIMING_BOARD}" >/dev/null 2>&1; then
+    echo "[$(timestamp_utc)] run=${run_no} timing_refresh_done" >> "${LOG_FILE}"
+  else
+    echo "[$(timestamp_utc)] run=${run_no} timing_refresh_failed" >> "${LOG_FILE}"
+  fi
 }
 
 if [[ "${DRY_RUN}" == "1" ]]; then
@@ -114,6 +126,7 @@ while [[ "${MAX_RUNS}" == "0" || "${run_no}" -lt "${MAX_RUNS}" ]]; do
     echo "[$(timestamp_utc)] run=${run_no} trigger_start" >> "${LOG_FILE}"
     if bash "${TRIGGER}" >> "${LOG_FILE}" 2>&1; then
       echo "[$(timestamp_utc)] run=${run_no} trigger_done" >> "${LOG_FILE}"
+      refresh_timing_board
     else
       echo "[$(timestamp_utc)] run=${run_no} trigger_failed" >> "${LOG_FILE}"
     fi

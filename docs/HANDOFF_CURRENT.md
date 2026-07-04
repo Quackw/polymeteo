@@ -9660,6 +9660,58 @@ bash scripts/money_weather_brain_smoke.sh
     lower-frequency capture or a larger VPS; do not weaken trading gates to
     compensate for missing capture.
 
+- No-entry observer timing-board refresh on 2026-07-04T08:13Z fixed a
+  read-only observability rough edge and made the VPS run gentler.
+  - Fresh handoff/local/VPS state was checked first. Local worktree was clean
+    at `39e3a81f`. VPS screens were alive; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`.
+  - The same-day observer completed a soft pass:
+    `run=2 trigger_start` at `2026-07-04T08:07:52Z` and `trigger_done` at
+    `2026-07-04T08:08:28Z`. Fresh boards still showed no usable early entry:
+    `fast_quote_radar_cheap_no_rows=0`, `fast_quote_radar_rows=10`,
+    `early_visible_rows=0`, `late_or_after_fact_rows=26`,
+    `signal_state_blocked_rows=4`, `execution_evidence_present_rows=1`, and
+    `not_execution_ready_rows=23`.
+  - A small diagnostic bug was found: because `capture_timing_board` is built
+    inside the trigger, the report can see the current `trigger_start` before
+    the outer loop appends `trigger_done`. The loop log itself was correct,
+    but the board could remain temporarily misleading until the next cycle.
+  - `scripts/weather_market_inertia_early_capture_loop.sh` now refreshes only
+    `weather_market_inertia_capture_timing_board.py` immediately after a
+    successful `trigger_done`, writing `timing_refresh_done` or
+    `timing_refresh_failed` to the same loop log. This is diagnostics only: it
+    does not change filters, schedules, price thresholds, paper permissions,
+    Telegram/live gates, risk, or order paths.
+  - Local verification passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_capture_timing_board.py` -> `18 passed`;
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`;
+    `docs_inventory --no-write --fail-on-governance-gap`;
+    `git diff --check`.
+  - VPS sync was narrow and backed up:
+    `weather_market_inertia_early_capture_loop.sh.bak_20260704_timing_refresh`.
+    Server syntax check passed, SHA-256 for the synced script was
+    `25ca5427a6583a7d75ae056111bd520a5ccbd2271645d2f8575f098a21d363ed`.
+  - Both read-only observers were restarted with the updated script. The
+    same-day observer first ran at `max_load_1m=2.35`, completed a pass, and
+    wrote `timing_refresh_done`; the refreshed timing board then correctly
+    reported `latest_trigger_in_progress=False` with
+    `latest_trigger_started_at_utc=2026-07-04T08:11:19+00:00`,
+    `latest_trigger_done_at_utc=2026-07-04T08:11:51+00:00`, and duration
+    `32.0s`.
+  - Because the one-CPU VPS still showed load pressure from the core runtime,
+    the same-day observer was restarted more gently:
+    `interval=300s`, `max_runs=140`, `max_load_1m=2.00`. Its first check
+    correctly skipped: `load_skip load1=2.38 max=2.00`. Follow-up
+    `vps_health_board` returned `status=ok`.
+  - The Asian pre-open wait observer remains running with the guarded
+    `asian_preopen` profile, still blocked by `too_early_wait` until the next
+    valid window. No live flags, risk limits, Telegram gates, paper
+    permissions, price thresholds, schedules, or order paths were loosened or
+    enabled.
+
 For docs-only changes:
 
 ```bash
