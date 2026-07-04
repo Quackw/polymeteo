@@ -4347,6 +4347,62 @@ def test_go_no_go_refines_quarantine_wrapper_to_candidate_bucket_mismatch_when_t
     )
 
 
+def test_go_no_go_keeps_quarantine_timing_watch_out_of_active_strict_flow(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_summary={
+            "strict_paper_signal_candidates": 0,
+            "candidate_icaos": [],
+            "by_effective_flow_blocker_class": {"non_actionable_city_quarantine": 1},
+        },
+        strict_signal_rows=[
+            {
+                "icao": "HKO",
+                "city": "Hong Kong",
+                "local_date": "2026-07-04",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 32,
+                "paper_permission": "paper_blocked_by_signal_state",
+                "paper_timing_label": "watch_only",
+                "city_timing_status": "sniper_window_watch",
+                "city_timing_tg_allowed": False,
+                "city_timing_local_date": "2026-07-04",
+                "strategy_decision": "review_only_city_quarantine",
+                "diagnostic_blocker_class": "timing",
+                "effective_flow_blocker_class": "non_actionable_city_quarantine",
+                "diagnostic_blocker_reason_group": "timing_watch_only:cancelled",
+                "weather_brain_gate": "primary_visible_but_brain_uncertain",
+                "price_context_diagnostic_class": "candidate_bucket_mismatch",
+                "price_context_repair_class": "candidate_bucket_mismatch_current",
+                "price_context_market_status": "market_watching_candidate",
+                "preflip_candidate_next_bucket": 33,
+                "preflip_primary_bucket": 32,
+                "price_context_bucket_delta": 1,
+                "timing_allowed_failure_class": None,
+                "timing_allowed_core_repair_class": None,
+                "timing_allowed_next_repair": None,
+                "entry_price_source": "default_entry_price",
+                "entry_price_raw": None,
+                "entry_price_defaulted": True,
+            },
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["strict_effective_flow_status"] == "timing_or_historical_only"
+    assert summary["strict_effective_flow_blocker_classes"] == {
+        "non_actionable_city_quarantine": 1
+    }
+    assert summary["strict_active_effective_flow_blocker_classes"] == {}
+    assert summary["strict_active_effective_flow_repair_classes"] == {}
+    assert summary["strict_active_effective_flow_icaos"] == []
+    assert summary["strict_active_effective_flow_details"] == []
+
+
 def test_go_no_go_uses_timing_factors_as_secondary_context_when_bucket_alignment_has_no_telegram_row(
     tmp_path: Path,
 ) -> None:

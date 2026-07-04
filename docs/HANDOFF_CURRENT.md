@@ -510,6 +510,38 @@ If a fresh chat needs one single starting task, use this:
   `runner_safety_smoke.sh` (`40 passed`) and
   `money_weather_brain_smoke.sh` (`251 passed`).
 
+## Fresh 2026-07-04 Strict-Flow Quarantine Fix
+
+- Fresh VPS/runtime was checked before this change. Health was `ok`, source
+  execution rows were `0`, strict paper signal rows were `175` with
+  `candidates=0`, strict Telegram watcher remained
+  `selected=0 sent=0 failed=0 enabled=False`, and go/no-go was still
+  `stage=collecting_supported_rows`, `go_no_go_verdict=wait_supported_rows`.
+- The next real blocker was diagnostic, not trading logic: go/no-go showed
+  `HKO` as an active strict effective-flow blocker with
+  `effective_flow_blocker_class=non_actionable_city_quarantine`, while the
+  row itself was only `review_only_city_quarantine +
+  timing_watch_only:cancelled`, with no `timing_allowed_*` repair fields and
+  no paper/TG permission.
+- `scripts/weather_brain_go_no_go_reconciliation.py` now keeps those
+  quarantine rows visible in `strict_effective_flow_blocker_classes`, but
+  only treats them as active strict-flow repairs when the row carries a
+  concrete `timing_allowed_*` repair. This preserves the existing useful case
+  where a quarantine wrapper refines to `candidate_bucket_mismatch_current`
+  during an actionable timing window, while preventing watch-only/cancelled
+  quarantine rows from driving the active queue.
+- VPS sync was narrow and diagnostic-only. Backup:
+  `scripts/weather_brain_go_no_go_reconciliation.py.bak_20260704_quarantine_timing_watch`.
+  After sync, VPS go/no-go showed
+  `strict_effective_flow_status=timing_or_historical_only`,
+  `strict_active_effective_flow_blocker_classes={}`,
+  `strict_active_effective_flow_icaos=[]`, while
+  `go_no_go_verdict=wait_supported_rows` stayed unchanged.
+- A transient load warning immediately after report rebuild cleared on the
+  next check. Final VPS health was `ok`, `warning_count=0`,
+  `critical_count=0`, `real_orders_sent=0`, `live_flags_changed=false`, and
+  `risk_limits_changed=false`.
+
 ## Required Verification Before Commit
 
 For code changes that touch boards/diagnostics/runtime-quality:

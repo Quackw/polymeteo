@@ -105,16 +105,41 @@ def strict_effective_flow_detail(
         if _safe_int(count) > 0
     }
     benign_set = set(benign_classes)
-    active_classes = {
+    candidate_active_classes = {
         klass: count
         for klass, count in by_effective.items()
         if klass not in benign_set
     }
-    active_rows = [
+    candidate_active_rows = [
         row
         for row in strict_rows
-        if str(row.get("effective_flow_blocker_class") or "") in active_classes
+        if str(row.get("effective_flow_blocker_class") or "") in candidate_active_classes
     ]
+
+    def row_is_active_effective_flow(row: Mapping[str, Any]) -> bool:
+        effective = str(row.get("effective_flow_blocker_class") or "").strip()
+        if effective != "non_actionable_city_quarantine":
+            return True
+        return any(
+            str(row.get(key) or "").strip()
+            for key in (
+                "timing_allowed_failure_class",
+                "timing_allowed_core_repair_class",
+                "timing_allowed_next_repair",
+            )
+        )
+
+    active_rows = [row for row in candidate_active_rows if row_is_active_effective_flow(row)]
+    active_class_names = {
+        str(row.get("effective_flow_blocker_class") or "").strip()
+        for row in active_rows
+        if str(row.get("effective_flow_blocker_class") or "").strip()
+    }
+    active_classes = {
+        klass: count
+        for klass, count in candidate_active_classes.items()
+        if klass in active_class_names
+    }
 
     def refined_repair_class(row: Mapping[str, Any]) -> str:
         effective = str(row.get("effective_flow_blocker_class") or "").strip() or "unknown"
