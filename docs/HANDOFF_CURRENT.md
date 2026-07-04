@@ -8441,6 +8441,44 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_brain_paper_trade_summary.py.bak_20260704_untrusted_price_summary`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia no-entry target-priority repair on 2026-07-04 tightened the
+  bounded `fast_quote` target list without weakening price or trade gates.
+  - Fresh VPS/runtime was checked first. The server health board reported
+    `status=ok`, go/no-go remained closed to money, and the bounded observer
+    was still read-only.
+  - Root cause: one of the 10 fast-quote slots could be spent on a far
+    upper-NO target with no seed NO price (`SAEZ`, gap `5`) while near
+    one-bucket repriced probes were more useful for learning how to catch cheap
+    NO earlier.
+  - `scripts/weather_market_inertia_fast_quote_radar.py` now labels targetable
+    rows with no seed NO price as `missing_seed_probe` and, when expensive
+    seed probes are enabled, ranks those missing-seed probes together with the
+    secondary probe pool by bucket gap. Cheap/trusted seed targets still stay
+    first. This is read-only target ordering only; it does not change
+    `CHEAP_NO_MAX_PRICE`, live flags, risk, Telegram eligibility, paper
+    permissions, schedules, or order paths.
+  - `scripts/weather_market_inertia_daytime_runner.py` now surfaces
+    `fast_quote_radar_missing_seed_probe_rows` in the top runner summary.
+  - Proof on the current server paper snapshot after sync: the fast-quote
+    target order became `KBKF` targetable seed first, then near one-bucket
+    probes `NZWN`, `WSSS`, `LEMD`, `LTAC`, `ZUCK`, `ZSPD`, `CYYZ`, `SBGR`,
+    and `KBKF`. The previous far missing-seed `SAEZ` target is no longer
+    consuming one of the first 10 bounded slots in this mode.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_fast_quote_radar.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `16 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_fast_quote_radar.py
+    scripts/weather_market_inertia_daytime_runner.py`;
+    `runner_safety_smoke.sh` -> `40 passed`;
+    `money_weather_brain_smoke.sh` -> `253 passed`;
+    `docs_inventory --no-write --fail-on-governance-gap` stayed clean.
+  - VPS backups before sync:
+    `weather_market_inertia_fast_quote_radar.py.bak_20260704_prioritize_near_reprice`
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_missing_seed_probe_summary`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

@@ -135,6 +135,64 @@ def test_fast_quote_radar_can_probe_expensive_seed_diagnostics(tmp_path: Path) -
     assert expensive_row["radar_status"] == "no_not_cheap_now"
 
 
+def test_fast_quote_radar_prioritizes_near_reprice_probe_over_far_missing_seed(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                paper_row(
+                    icao="HKO",
+                    brain_primary_bucket=31,
+                    strategy_bucket=32,
+                    preflip_candidate_market_no_price=0.018,
+                ),
+                paper_row(
+                    icao="SAEZ",
+                    brain_primary_bucket=11,
+                    strategy_bucket=16,
+                    preflip_candidate_market_no_price=None,
+                    entry_no_price=None,
+                    entry_price_raw=None,
+                ),
+                paper_row(
+                    icao="CYYZ",
+                    brain_primary_bucket=36,
+                    strategy_bucket=37,
+                    preflip_candidate_market_no_price=0.84,
+                ),
+            ]
+        },
+    )
+
+    async def fake_quote_fetcher(**kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            no_token_id=f"no-{kwargs['icao']}",
+            no_price=0.99,
+            best_no_ask=0.99,
+            no_pool_size=10.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        generated_at_utc="2026-06-29T06:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+        max_targets=2,
+        include_expensive_seed_probes=True,
+        expensive_probe_limit=1,
+    )
+
+    assert [row["icao"] for row in payload["rows"]] == ["HKO", "CYYZ"]
+    assert payload["summary"]["by_target_source"] == {
+        "expensive_seed_probe": 1,
+        "targetable_seed": 1,
+    }
+    assert payload["summary"]["missing_seed_probe_rows"] == 0
+
+
 def test_fast_quote_radar_does_not_treat_default_entry_as_market_price(tmp_path: Path) -> None:
     paper = tmp_path / "paper.json"
     write_json(

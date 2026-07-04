@@ -176,6 +176,8 @@ def seed_target(
     strategy_bucket = bucket_int(row.get("strategy_bucket"))
     primary = primary_bucket(row)
     no_price = entry_no_price(row)
+    if no_price is None and target_source == "targetable_seed":
+        target_source = "missing_seed_probe"
     row_date = parse_date(row.get("local_date"))
     run_date = generated_date(generated_at_utc)
     target_local_date = str(row.get("local_date") or "")
@@ -220,8 +222,14 @@ def build_targets(
         if target is None:
             continue
         targets.setdefault(str(target["radar_target_key"]), target)
+    priced_targets = [
+        target for target in targets.values() if safe_float(target.get("seed_no_price")) is not None
+    ]
+    missing_seed_targets = [
+        target for target in targets.values() if safe_float(target.get("seed_no_price")) is None
+    ]
     ordered = sorted(
-        targets.values(),
+        priced_targets if include_expensive_seed_probes else targets.values(),
         key=lambda item: (
             safe_float(item.get("seed_no_price"), 999.0) or 999.0,
             int(item.get("bucket_gap_above_primary") or 999),
@@ -243,6 +251,11 @@ def build_targets(
         )
         if target is None:
             continue
+        key = str(target.get("radar_target_key"))
+        if key in existing_keys:
+            continue
+        probe_targets.setdefault(key, target)
+    for target in missing_seed_targets:
         key = str(target.get("radar_target_key"))
         if key in existing_keys:
             continue
@@ -412,6 +425,7 @@ def summarize(
         "by_radar_status": dict(sorted(statuses.items())),
         "by_target_source": dict(sorted(target_sources.items())),
         "expensive_seed_probe_rows": target_sources["expensive_seed_probe"],
+        "missing_seed_probe_rows": target_sources["missing_seed_probe"],
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in snapshots).most_common(10)],
         "target_snapshot_examples": [snapshot_example(row) for row in snapshots[:6]],
         "paper_rows_seen": len(rows(paper_payload)),
