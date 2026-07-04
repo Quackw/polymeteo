@@ -568,6 +568,40 @@ If a fresh chat needs one single starting task, use this:
   `timing_or_historical_only`, strict active effective-flow ICAOs `[]`, and
   strict Telegram `selected=0 sent=0 failed=0`.
 
+## Fresh 2026-07-04 Observation Strict-Flow Cleanup
+
+- Fresh VPS/runtime was checked before the change. Health was `ok`, source
+  execution rows were `0`, strict paper candidates were `0`, strict Telegram
+  remained `selected=0 sent=0 failed=0 enabled=False`, and paper simulator
+  still had `strict_supported_rows=0`, `soft_supported_rows=0`,
+  `trial_supported_rows=0`, `supported_closed_rows=0`, `paper_pnl_usd=0`.
+- A real current strict-flow blocker appeared after the latest board refresh:
+  `VILK` was in an entry window with `candidate_bucket_mismatch`
+  (`strategy_bucket=34`, `preflip_candidate_next_bucket=39`). This remains a
+  real repair/wait item and must not be bypassed.
+- The same refresh also surfaced `ZUUU` as
+  `effective_flow_blocker_class=observation` with
+  `paper_permission=paper_observation_candidate`. That row is observation
+  evidence, not a strict repair. Treating it as
+  `active_effective_flow:observation` made the operator queue look noisier
+  than the true blocker.
+- Local diagnostics now classify `observation` as benign effective-flow
+  context for both go/no-go and strict-flow repair worklists. The row remains
+  visible in `strict_effective_flow_blocker_classes`, but it no longer enters
+  `strict_active_effective_flow_*` or the parallel repair worklist.
+- VPS sync was narrow and diagnostic-only. Backups:
+  `scripts/weather_brain_go_no_go_control_board.py.bak_20260704_observation_context`
+  and
+  `scripts/weather_brain_strict_flow_repair_worklist.py.bak_20260704_observation_context`.
+  After sync, VPS go/no-go showed active strict-flow only for `VILK`:
+  `strict_active_effective_flow_blocker_classes={'bucket_alignment': 1}`,
+  `strict_active_effective_flow_repair_classes={'candidate_bucket_mismatch_current': 1}`,
+  `strict_active_effective_flow_icaos=['VILK']`.
+- Final VPS checks after rebuild: `vps_health_board status=ok`, strict
+  Telegram `selected=0 sent=0 failed=0`, and paper simulator still
+  `strict_supported_rows=0`, `soft_supported_rows=0`,
+  `trial_supported_rows=0`.
+
 ## Required Verification Before Commit
 
 For code changes that touch boards/diagnostics/runtime-quality:

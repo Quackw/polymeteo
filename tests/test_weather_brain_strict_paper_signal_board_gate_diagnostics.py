@@ -96,6 +96,30 @@ def test_active_effective_flow_worklist_refines_current_brain_bucket_mismatch() 
     assert not any(item["repair_class"] == "active_effective_flow:brain" for item in worklist)
 
 
+def test_observation_effective_flow_does_not_emit_active_repair() -> None:
+    worklist = strict_flow_repair_worklist(
+        out_rows=[
+            {
+                "icao": "ZUUU",
+                "effective_flow_blocker_class": "observation",
+                "diagnostic_blocker_class": "observation",
+                "diagnostic_blocker_reason_group": "paper_observation_brain_uncertain",
+                "paper_permission": "paper_observation_candidate",
+                "timing_allowed_failure_class": "candidate_bucket_mismatch",
+                "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+                "timing_allowed_next_repair": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+            }
+        ],
+        timing_allowed_non_candidate_rows=[],
+        candidates=[],
+        city_timing_summary={},
+        price_default_operator={},
+        defaulted_price_rows=[],
+    )
+
+    assert not any(item["repair_class"] == "active_effective_flow:observation" for item in worklist)
+
+
 def test_timing_effective_flow_does_not_emit_underlying_bucket_repair() -> None:
     worklist = strict_flow_repair_worklist(
         out_rows=[

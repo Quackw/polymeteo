@@ -4200,6 +4200,75 @@ def test_go_no_go_reports_active_strict_effective_flow_repair_needed(tmp_path: P
     assert "repair listed active effective flow blockers" in strict_flow_check["note"]
 
 
+def test_go_no_go_treats_observation_effective_flow_as_context_not_active_repair(
+    tmp_path: Path,
+) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[],
+        strict_signal_summary={
+            "strict_paper_signal_candidates": 0,
+            "candidate_icaos": [],
+            "by_effective_flow_blocker_class": {"bucket_alignment": 1, "observation": 1, "timing": 5},
+        },
+        strict_signal_rows=[
+            {
+                "icao": "VILK",
+                "city": "Lucknow",
+                "local_date": "2026-07-04",
+                "strategy": "confirmed_bucket_lag",
+                "side": "YES",
+                "strategy_bucket": 34,
+                "paper_permission": "paper_blocked_by_signal_state",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "entry_window",
+                "city_timing_tg_allowed": True,
+                "city_timing_local_date": "2026-07-04",
+                "diagnostic_blocker_class": "bucket_alignment",
+                "effective_flow_blocker_class": "bucket_alignment",
+                "diagnostic_blocker_reason_group": "no_strategy_bucket_alignment",
+                "weather_brain_gate": "strategy_contradicts_weather_brain",
+                "timing_allowed_failure_class": "candidate_bucket_mismatch",
+                "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+                "timing_allowed_next_repair": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+            },
+            {
+                "icao": "ZUUU",
+                "city": "Chengdu",
+                "local_date": "2026-07-04",
+                "strategy": "pre_peak_stall_upper_NO",
+                "side": "NO",
+                "strategy_bucket": 34,
+                "paper_permission": "paper_observation_candidate",
+                "paper_timing_label": "entry_window",
+                "city_timing_status": "entry_window",
+                "city_timing_tg_allowed": True,
+                "city_timing_local_date": "2026-07-04",
+                "diagnostic_blocker_class": "observation",
+                "effective_flow_blocker_class": "observation",
+                "diagnostic_blocker_reason_group": "paper_observation_brain_uncertain",
+                "weather_brain_gate": "runner_visible_but_brain_uncertain",
+                "timing_allowed_failure_class": "candidate_bucket_mismatch",
+                "timing_allowed_core_repair_class": "repair_bucket_alignment_before_core_confirmation",
+                "timing_allowed_next_repair": "keep review-only until paper strategy bucket matches the current preflip candidate bucket before strict review",
+            },
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["strict_effective_flow_status"] == "active_flow_repair_needed"
+    assert summary["strict_effective_flow_blocker_classes"] == {
+        "bucket_alignment": 1,
+        "observation": 1,
+        "timing": 5,
+    }
+    assert summary["strict_active_effective_flow_blocker_classes"] == {"bucket_alignment": 1}
+    assert summary["strict_active_effective_flow_repair_classes"] == {
+        "candidate_bucket_mismatch_current": 1
+    }
+    assert summary["strict_active_effective_flow_icaos"] == ["VILK"]
+
+
 def test_go_no_go_preserves_refined_bucket_repair_classes_for_active_strict_flow(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

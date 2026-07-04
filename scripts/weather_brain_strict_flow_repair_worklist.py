@@ -31,6 +31,7 @@ BENIGN_EFFECTIVE_FLOW_CLASSES = {
     "passed",
     "timing",
     "historical_local_date",
+    "observation",
     *NON_ACTIONABLE_EFFECTIVE_FLOW_CLASSES,
 }
 
