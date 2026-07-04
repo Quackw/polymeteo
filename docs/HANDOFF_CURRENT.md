@@ -9549,6 +9549,40 @@ bash scripts/money_weather_brain_smoke.sh
   - No VPS file was changed. No live flags, risk limits, Telegram gates, paper
     permissions, price thresholds, schedules, or order paths were changed.
 
+- Full local quick quality gate on 2026-07-04T07:45Z passed after the reports
+  archive-plan cache fix.
+  - Fresh VPS/runtime was checked first: wait observer
+    `market_inertia_asian_preopen_wait` was alive and logging five-minute
+    `too_early_wait` checks through `2026-07-04T07:40:26Z`;
+    `vps_health_board status=ok`; pre-open readiness stayed
+    `launch_guard_status=too_early_wait`, `real_run_allowed_now=False`,
+    `focus_rows=0`; `weather_market_inertia_daytime_runner` stayed
+    `verdict=wait_for_signal`, `candidates=2`, `early_watch=0`,
+    `priority_fix=review_cancelled_signal_timing`; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `bash scripts/project_quality_gate.sh quick` completed successfully:
+    Python compile passed for `1754` tracked Python files; structure/root
+    wrapper checks had no missing/broken guard rows; `repo_hygiene_audit`
+    reported `issues=0`; docs/tests/script/package/report inventories had no
+    governance gaps; script catalog had `uncataloged=0` and
+    `stale_direct_catalog_entries=0`; package cleanup had `review_rows=0`;
+    reports inventory had `archive_candidates=0`; reports archive plan had
+    `move_ready_rows=0`; repo hygiene status remained `overall_status=review`
+    with `blocker_surfaces=0`, `total_blockers=0`, `total_review_rows=2`.
+  - The deploy smoke portion also passed: `73` tests passed across
+    `test_polymarket_live_executor`, `test_auto_trading_bot`,
+    `test_auto_paper_executor`, `test_trade_tickets`,
+    `test_strategy_risk_layer`, `test_trading_integration`, and
+    `test_polymarket_client`.
+  - Live readiness stayed intentionally closed:
+    `live_readiness status=not_ready blockers=5`; deploy smoke ended
+    `[deploy-smoke] OK`; quality gate ended `[quality-gate] OK`.
+  - Working tree remained clean after the gate. No VPS file was changed. No
+    live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, schedules, or order paths were changed.
+
 For docs-only changes:
 
 ```bash
