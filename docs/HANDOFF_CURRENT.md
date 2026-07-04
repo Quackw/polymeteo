@@ -9451,6 +9451,34 @@ bash scripts/money_weather_brain_smoke.sh
   - No VPS file was changed. No live flags, risk limits, Telegram gates, paper
     permissions, price thresholds, schedules, or order paths were changed.
 
+- Source-runtime freshness cleanup on 2026-07-04T07:33Z cleared a fresh VPS
+  health warning without touching live/risk/order paths.
+  - Fresh VPS/runtime was checked first. The pre-open wait observer was alive
+    and still checking every five minutes:
+    `market_inertia_asian_preopen_wait`, with latest guard rows at
+    `2026-07-04T07:30:25Z`; pre-open readiness remained
+    `launch_guard_status=too_early_wait`, `real_run_allowed_now=False`,
+    `focus_rows=0`; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - VPS health before the cleanup was `warning` from three stale watched files:
+    `source_runtime_repair_worklist`, `source_runtime_repair_progress`, and
+    `source_runtime_repair_clearance` (each about `1821` seconds old), plus a
+    transient go/no-go artifact dependency lag. Load was also warning while the
+    main runtime was busy.
+  - After confirming the source-quality chain is read-only (`No orders, no live
+    flags, no risk-limit changes`), `python3 scripts/source_quality_execution_board.py`
+    was run once on the VPS. It rebuilt the source-runtime chain and reported
+    `rows=0`, `still_blocked=0`, `ready=0`.
+  - Follow-up VPS health was fully clean:
+    `vps_health_board status=ok`, all checks `ok`,
+    `stale_or_missing_files=[]`, `artifact_dependency_warnings=[]`,
+    `load1=2.38`, `next_action=no VPS health action needed`.
+  - Strict Telegram and go/no-go were rechecked after the cleanup and remained
+    closed/waiting. No live flags, risk limits, Telegram gates, paper
+    permissions, price thresholds, schedules, or order paths were changed.
+
 For docs-only changes:
 
 ```bash
