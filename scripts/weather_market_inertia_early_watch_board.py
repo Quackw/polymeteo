@@ -350,6 +350,58 @@ def focus_example(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def focus_window_plan(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[tuple[str, str, str, str], list[Mapping[str, Any]]] = {}
+    for row in rows:
+        key = (
+            str(row.get("timezone_group") or "UNKNOWN"),
+            str(row.get("recommended_kyiv_watch_window") or "unknown"),
+            str(row.get("recommended_local_watch_window") or "unknown"),
+            str(row.get("recommended_kyiv_watch_day_shift") or "unknown"),
+        )
+        grouped.setdefault(key, []).append(row)
+
+    plan: list[dict[str, Any]] = []
+    for (group_name, kyiv_window, local_window, day_shift), group_rows in grouped.items():
+        ordered = sorted(
+            group_rows,
+            key=lambda row: (
+                safe_float(row.get("entry_no_price"), 999.0) or 999.0,
+                -(safe_float(row.get("no_pool_size"), 0.0) or 0.0),
+                str(row.get("icao") or ""),
+            ),
+        )
+        timing_counts = Counter(str(row.get("timing_label") or "unknown") for row in group_rows)
+        plan.append(
+            {
+                "timezone_group": group_name,
+                "recommended_kyiv_watch_window": kyiv_window,
+                "recommended_local_watch_window": local_window,
+                "recommended_kyiv_watch_day_shift": day_shift,
+                "rows": len(group_rows),
+                "top_icaos": [str(row.get("icao")) for row in ordered[:6] if row.get("icao")],
+                "min_live_no_price": safe_float(ordered[0].get("entry_no_price")) if ordered else None,
+                "max_no_pool_size": max(
+                    (safe_float(row.get("no_pool_size"), 0.0) or 0.0 for row in group_rows),
+                    default=0.0,
+                ),
+                "timing_counts": dict(timing_counts.most_common(8)),
+                "entry_window_rows": timing_counts["entry_window"],
+                "watch_only_rows": timing_counts["watch_only"],
+                "late_hold_rows": timing_counts["late_hold"],
+                "next_action": "run bounded read-only capture inside this window before signal cancellation",
+            }
+        )
+    return sorted(
+        plan,
+        key=lambda item: (
+            safe_float(item.get("min_live_no_price"), 999.0) or 999.0,
+            -int(item.get("rows") or 0),
+            str(item.get("timezone_group") or ""),
+        ),
+    )
+
+
 def build_rows(
     candidate_payload: Mapping[str, Any],
     generated_at_utc: str | None = None,
@@ -421,6 +473,7 @@ def summarize(
         "pre_cancelled_reprice_focus_examples": [
             focus_example(row) for row in top_pre_cancelled_focus_rows[:8]
         ],
+        "pre_cancelled_reprice_focus_window_plan": focus_window_plan(pre_cancelled_focus_rows),
         "total_watch_rows": watch_counts["watch"] + watch_counts["raw_after_fact_watch"] + watch_counts["fast_quote_radar_watch"],
         "total_output_rows": len(out_rows),
         "candidate_board_rows": len(candidate_rows),
@@ -496,6 +549,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Pre-cancelled reprice signal states: `{summary.get('pre_cancelled_reprice_focus_by_signal_status')}`",
         f"- Pre-cancelled reprice groups: `{summary.get('pre_cancelled_reprice_focus_by_timezone_group')}`",
         f"- Pre-cancelled reprice examples: `{summary.get('pre_cancelled_reprice_focus_examples')}`",
+        f"- Pre-cancelled reprice window plan: `{summary.get('pre_cancelled_reprice_focus_window_plan')}`",
         f"- Total watch rows: **{summary.get('total_watch_rows')}**",
         f"- Total output rows: **{summary.get('total_output_rows')}**",
         f"- Candidate board rows: **{summary.get('candidate_board_rows')}**",

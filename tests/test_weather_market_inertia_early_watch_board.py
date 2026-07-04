@@ -266,6 +266,23 @@ def test_early_watch_surfaces_pre_cancelled_reprice_focus(tmp_path: Path) -> Non
     assert payload["summary"]["pre_cancelled_reprice_focus_examples"][0]["icao"] == "LEMD"
     assert payload["summary"]["pre_cancelled_reprice_focus_examples"][0]["entry_no_price"] == 0.4
     assert payload["summary"]["pre_cancelled_reprice_focus_examples"][0]["recommended_kyiv_watch_window"] == "10:00-16:00 Kyiv"
+    assert payload["summary"]["pre_cancelled_reprice_focus_window_plan"] == [
+        {
+            "timezone_group": "EURO_LAG",
+            "recommended_kyiv_watch_window": "10:00-16:00 Kyiv",
+            "recommended_local_watch_window": "08:00-14:00 local",
+            "recommended_kyiv_watch_day_shift": "same_kyiv_day",
+            "rows": 1,
+            "top_icaos": ["LEMD"],
+            "min_live_no_price": 0.4,
+            "max_no_pool_size": 5000.0,
+            "timing_counts": {"watch_only": 1},
+            "entry_window_rows": 0,
+            "watch_only_rows": 1,
+            "late_hold_rows": 0,
+            "next_action": "run bounded read-only capture inside this window before signal cancellation",
+        }
+    ]
     assert payload["summary"]["total_watch_rows"] == 0
     assert payload["summary"]["total_output_rows"] == 1
     assert payload["rows"][0]["watch_status"] == "pre_cancelled_reprice_focus"

@@ -8673,6 +8673,50 @@ bash scripts/money_weather_brain_smoke.sh
     and `weather_market_inertia_daytime_runner.py.bak_20260704_focus_window_hints`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia focus window plan on 2026-07-04 made the active "book exists
+  but no entry" failure actionable by grouped capture windows, without
+  changing any gate or schedule.
+  - Fresh VPS/runtime was checked first. Strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`. VPS health later showed `critical` load from
+    `polymeteo_unified.py` plus a running `early_entry_control_board.py`, so
+    do not stack heavy manual market-inertia cycles until load cools.
+  - `scripts/weather_market_inertia_early_watch_board.py` now reports
+    `pre_cancelled_reprice_focus_window_plan`: rows grouped by timezone group,
+    Kyiv watch window, local watch window, top ICAOs, cheapest live NO price,
+    depth, and timing counts. This is diagnostic-only and does not increment
+    true watch rows.
+  - `scripts/weather_market_inertia_daytime_runner.py` surfaces that window
+    plan in the top daily summary.
+  - Fresh server proof from the lightweight early-watch rebuild:
+    `watch_rows=0`, `fast_quote_radar_watch_rows=0`,
+    `total_watch_rows=1`, `total_output_rows=9`,
+    `pre_cancelled_reprice_focus_rows=8`,
+    `pre_cancelled_reprice_focus_by_timing={'entry_window': 1,
+    'late_hold': 3, 'too_early_preheat': 1, 'watch_only': 3}`.
+    The priority window plan was:
+    `ASIAN_MORNING 02:00-08:00 Kyiv` with `RCSS/WSSS/ZSPD` and cheapest live
+    NO `0.05`; `EURO_LAG 10:00-16:00 Kyiv` with `LEMD`; `SYNC_ZONE
+    08:00-14:00 Kyiv` with `LTAC`; plus LATAM/US windows later in the day.
+  - Interpretation: the current "невходы" problem is not missing book. It is
+    capture timing: one/two-bucket NO shapes are visible with book, but by the
+    time the current cycle sees them, preflip status is already `cancelled`
+    and live NO has repriced. The next safe operational move is bounded
+    read-only capture inside the listed windows, not weakening live/TG gates.
+  - Local focused checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_watch_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `16 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_early_watch_board.py
+    scripts/weather_market_inertia_daytime_runner.py`;
+    `git diff --check`.
+  - VPS backups before sync:
+    `weather_market_inertia_early_watch_board.py.bak_20260704_focus_window_plan`
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_focus_window_plan`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
