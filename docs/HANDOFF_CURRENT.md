@@ -8849,6 +8849,34 @@ bash scripts/money_weather_brain_smoke.sh
     `git diff --check`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia Asian pre-open dry-run on 2026-07-04 made the pre-window
+  operator command safely verifiable before any loop start.
+  - Fresh VPS/runtime was checked first. VPS health was `ok`, strict Telegram
+    stayed closed `selected=0 sent=0 failed=0 enabled=False`, and go/no-go
+    stayed `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_early_capture_loop.sh` now supports
+    `POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN=1`. Dry-run prints the
+    resolved profile, runner mode, interval, max runs, max load, and trigger
+    path, then exits before creating log directories, entering the loop, or
+    calling the trigger.
+  - Local dry-run proof:
+    `profile=asian_preopen runner_mode=fast_quote interval=180s
+    max_runs=130 max_load_1m=2.75`.
+  - VPS dry-run proof printed the same values and did not append a new loop
+    start to `logs/weather_market_inertia_early_capture_loop.log`; the tail
+    stayed at the prior completed `run=120 trigger_done`.
+  - VPS backup before sync:
+    `weather_market_inertia_early_capture_loop.sh.bak_20260704_asian_preopen_dry_run`.
+  - Local checks passed:
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`;
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_daytime_trigger.py` -> `7 passed`;
+    `python3 scripts/docs_inventory.py --no-write --fail-on-governance-gap`;
+    `git diff --check`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

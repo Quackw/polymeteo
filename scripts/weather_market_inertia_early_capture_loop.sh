@@ -27,8 +27,7 @@ export POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE="${RUNNER_MODE_DEFAULT}"
 LOG_DIR="${ROOT_DIR}/logs"
 LOG_FILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_LOG:-${LOG_DIR}/weather_market_inertia_early_capture_loop.log}"
 TRIGGER="${ROOT_DIR}/scripts/weather_market_inertia_daytime_trigger.sh"
-
-mkdir -p "${LOG_DIR}"
+DRY_RUN="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN:-0}"
 
 timestamp_utc() {
   date -u +%Y-%m-%dT%H:%M:%SZ
@@ -48,6 +47,13 @@ print(f"load_skip load1={load1:.2f} max={max_load:.2f}")
 raise SystemExit(1)
 PY
 }
+
+if [[ "${DRY_RUN}" == "1" ]]; then
+  echo "market_inertia_early_capture_loop dry_run=1 profile=${PROFILE} runner_mode=${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE} interval=${INTERVAL_SEC}s max_runs=${MAX_RUNS} max_load_1m=${MAX_LOAD_1M} trigger=${TRIGGER}"
+  exit 0
+fi
+
+mkdir -p "${LOG_DIR}"
 
 echo "[$(timestamp_utc)] market_inertia_early_capture_loop start profile=${PROFILE} runner_mode=${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE} interval=${INTERVAL_SEC}s max_runs=${MAX_RUNS} max_load_1m=${MAX_LOAD_1M}" >> "${LOG_FILE}"
 

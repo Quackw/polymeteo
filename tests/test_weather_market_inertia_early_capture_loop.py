@@ -52,3 +52,14 @@ def test_early_capture_loop_has_operator_asian_preopen_profile() -> None:
     assert 'RUNNER_MODE_DEFAULT="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-fast_quote}"' in text
     assert 'export POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE="${RUNNER_MODE_DEFAULT}"' in text
     assert "profile=${PROFILE}" in text
+
+
+def test_early_capture_loop_has_dry_run_before_trigger_loop() -> None:
+    text = script_text()
+
+    assert 'DRY_RUN="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN:-0}"' in text
+    assert 'if [[ "${DRY_RUN}" == "1" ]]; then' in text
+    assert "dry_run=1 profile=${PROFILE}" in text
+    assert "exit 0" in text
+    assert text.index('if [[ "${DRY_RUN}" == "1" ]]; then') < text.index('mkdir -p "${LOG_DIR}"')
+    assert text.index('if [[ "${DRY_RUN}" == "1" ]]; then') < text.index("while [[")
