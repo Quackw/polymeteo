@@ -9161,6 +9161,34 @@ bash scripts/money_weather_brain_smoke.sh
   - Test-only change; no VPS files were changed in this step. No live flags,
     risk limits, Telegram gates, schedules, price thresholds, paper
     permissions, loops, or order paths were changed.
+- Market-inertia pre-open launch guard received a paired allowed-path runtime
+  test on 2026-07-04.
+  - Fresh local and VPS/runtime state were checked first. VPS health was
+    `warning` only from `watched_files`; load, services, journal, and
+    artifact dependencies were ok. Strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `tests/test_weather_market_inertia_early_capture_loop.py` now also
+    executes the real shell loop against a temporary root where the fake
+    readiness board returns
+    `launch_guard_status=ready_for_real_read_only_run` and
+    `real_run_allowed_now=True`. The test uses a fake trigger,
+    `MAX_RUNS=1`, `INTERVAL_SEC=0`, and a high test-only load cap.
+  - The test proves the guard does not over-block the future correct window:
+    the shell exits `0`, prints
+    `launch_guard_ok status=ready_for_real_read_only_run`, calls the fake
+    trigger once, writes a temp loop log, records `run=1 trigger_done`, and
+    records `done runs=1`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_preopen_readiness_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `19 passed`;
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`.
+  - Test-only change; no VPS files were changed in this step. No live flags,
+    risk limits, Telegram gates, schedules, price thresholds, paper
+    permissions, loops, or order paths were changed.
 
 For docs-only changes:
 

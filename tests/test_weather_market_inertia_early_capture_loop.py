@@ -115,3 +115,46 @@ def test_early_capture_loop_runtime_block_happens_before_log_creation(tmp_path: 
     assert "launch_guard_blocked status=too_early_wait" in result.stdout
     assert not (tmp_path / "logs").exists()
     assert json.loads(readiness_json.read_text(encoding="utf-8"))["summary"]["real_run_allowed_now"] is False
+
+
+def test_early_capture_loop_runtime_allowed_path_runs_bounded_trigger(tmp_path: Path) -> None:
+    scripts_dir = tmp_path / "scripts"
+    reports_dir = tmp_path / "reports" / "analysis"
+    scripts_dir.mkdir(parents=True)
+    reports_dir.mkdir(parents=True)
+    readiness_json = reports_dir / "weather_market_inertia_preopen_readiness_board.json"
+    (scripts_dir / "weather_market_inertia_preopen_readiness_board.py").write_text(
+        "\n".join(
+            [
+                "import json",
+                "from pathlib import Path",
+                f"path = Path({str(readiness_json)!r})",
+                "path.write_text(json.dumps({'summary': {'launch_guard_status': 'ready_for_real_read_only_run', 'real_run_allowed_now': True}}), encoding='utf-8')",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    trigger_log = tmp_path / "trigger_called.txt"
+    trigger = scripts_dir / "weather_market_inertia_daytime_trigger.sh"
+    trigger.write_text(f"#!/usr/bin/env bash\necho trigger_called >> {str(trigger_log)!r}\n", encoding="utf-8")
+    trigger.chmod(0o755)
+
+    env = {
+        **os.environ,
+        "POLYMETEO_MARKET_INERTIA_ROOT_DIR": str(tmp_path),
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE": "asian_preopen",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN": "0",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_RUNS": "1",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_INTERVAL_SEC": "0",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_LOAD_1M": "9999",
+    }
+    result = subprocess.run(["bash", str(SCRIPT)], env=env, text=True, capture_output=True, check=False)
+
+    assert result.returncode == 0
+    assert "launch_guard_ok status=ready_for_real_read_only_run" in result.stdout
+    assert trigger_log.read_text(encoding="utf-8").strip() == "trigger_called"
+    loop_log = tmp_path / "logs" / "weather_market_inertia_early_capture_loop.log"
+    text = loop_log.read_text(encoding="utf-8")
+    assert "market_inertia_early_capture_loop start profile=asian_preopen" in text
+    assert "run=1 trigger_done" in text
+    assert "market_inertia_early_capture_loop done runs=1" in text
