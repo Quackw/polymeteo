@@ -7889,6 +7889,39 @@ bash scripts/money_weather_brain_smoke.sh
     Final server/local SHA-256 for
     `scripts/weather_market_inertia_daytime_trigger.sh`:
     `1c3fb318eef75de84f6eaa5f1f6f3102b39e6f7e7a2699cc0dad1894f3cf5eba`.
+- Follow-up VPS/source-runtime cleanup on 2026-07-04 confirmed the fast
+  quote load fix held and cleared stale watched-file warnings.
+  - Fresh bounded loop proof:
+    `run=42` started at `2026-07-04T01:33:42Z` and finished at
+    `2026-07-04T01:34:27Z`, about 45 seconds. The trigger log again showed
+    `weather_market_inertia_daytime_trigger truth_audit_skip mode=fast_quote`.
+  - Fresh fast-quote state stayed read-only and unchanged in trading policy:
+    `fast_quote_radar_rows=10`,
+    `fast_quote_radar_rows_with_no_token=10`,
+    `fast_quote_radar_rows_with_no_depth=10`,
+    `fast_quote_radar_cheap_no_rows=0`,
+    `promotion_allowed_by_this_runner=false`,
+    `tg_eligible_by_this_runner=false`, and
+    `scheduling_changed_by_this_runner=false`.
+  - A read-only `scripts/source_quality_execution_board.py` run refreshed the
+    stale source-runtime repair chain:
+    `source_quality_execution_board rows=0 still_blocked=0 ready=0`.
+    Current source-runtime summaries:
+    `source_runtime_repair_worklist true_runtime_repair_rows=0`,
+    `source_runtime_repair_progress still_blocked_icaos=[]`,
+    and `source_runtime_repair_clearance_review active_hold_repair_icaos=[]`.
+    `KMIA` and `RPLL` were cleared from the execution queue.
+  - Fresh VPS health after this cleanup:
+    `overall_status=warning` only because `load=warning`;
+    `watched_files=ok`, `stale_or_missing_files=[]`,
+    `artifact_dependency_warnings=[]`, `services_down=[]`,
+    `journal_actionable_warning_lines_30m=0`.
+    Load evidence was `load1=2.87` on one CPU, with the main pressure still
+    `core_runtime` (`polymeteo_unified.py`). Next action remains:
+    defer heavy manual board runs and use narrow read-only checks until load
+    settles.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
