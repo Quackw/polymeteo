@@ -58,8 +58,24 @@ def test_early_capture_loop_has_dry_run_before_trigger_loop() -> None:
     text = script_text()
 
     assert 'DRY_RUN="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN:-0}"' in text
+    assert 'READINESS_JSON="${ROOT_DIR}/reports/analysis/weather_market_inertia_preopen_readiness_board.json"' in text
     assert 'if [[ "${DRY_RUN}" == "1" ]]; then' in text
     assert "dry_run=1 profile=${PROFILE}" in text
     assert "exit 0" in text
     assert text.index('if [[ "${DRY_RUN}" == "1" ]]; then') < text.index('mkdir -p "${LOG_DIR}"')
     assert text.index('if [[ "${DRY_RUN}" == "1" ]]; then') < text.index("while [[")
+
+
+def test_early_capture_loop_blocks_asian_preopen_real_run_without_readiness() -> None:
+    text = script_text()
+
+    dry_run = 'if [[ "${DRY_RUN}" == "1" ]]; then'
+    guard_call = "weather_market_inertia_preopen_readiness_board.py"
+    mkdir = 'mkdir -p "${LOG_DIR}"'
+
+    assert guard_call in text
+    assert "real_run_allowed_now" in text
+    assert "launch_guard_blocked" in text
+    assert "raise SystemExit(2)" in text
+    assert text.index(dry_run) < text.index(guard_call)
+    assert text.index(guard_call) < text.index(mkdir)

@@ -28,6 +28,7 @@ LOG_DIR="${ROOT_DIR}/logs"
 LOG_FILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_LOG:-${LOG_DIR}/weather_market_inertia_early_capture_loop.log}"
 TRIGGER="${ROOT_DIR}/scripts/weather_market_inertia_daytime_trigger.sh"
 DRY_RUN="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN:-0}"
+READINESS_JSON="${ROOT_DIR}/reports/analysis/weather_market_inertia_preopen_readiness_board.json"
 
 timestamp_utc() {
   date -u +%Y-%m-%dT%H:%M:%SZ
@@ -51,6 +52,25 @@ PY
 if [[ "${DRY_RUN}" == "1" ]]; then
   echo "market_inertia_early_capture_loop dry_run=1 profile=${PROFILE} runner_mode=${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE} interval=${INTERVAL_SEC}s max_runs=${MAX_RUNS} max_load_1m=${MAX_LOAD_1M} trigger=${TRIGGER}"
   exit 0
+fi
+
+if [[ "${PROFILE}" == "asian_preopen" ]]; then
+  python3 "${ROOT_DIR}/scripts/weather_market_inertia_preopen_readiness_board.py" >/dev/null
+  python3 - "${READINESS_JSON}" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+summary = json.loads(path.read_text(encoding="utf-8")).get("summary", {})
+status = summary.get("launch_guard_status")
+allowed = bool(summary.get("real_run_allowed_now"))
+if allowed:
+    print(f"market_inertia_early_capture_loop launch_guard_ok status={status}")
+    raise SystemExit(0)
+print(f"market_inertia_early_capture_loop launch_guard_blocked status={status} real_run_allowed_now={allowed}")
+raise SystemExit(2)
+PY
 fi
 
 mkdir -p "${LOG_DIR}"

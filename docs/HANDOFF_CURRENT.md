@@ -9092,6 +9092,49 @@ bash scripts/money_weather_brain_smoke.sh
     `closed=0`, `pnl=0`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, loops, or order paths were changed.
+- Market-inertia `asian_preopen` launch guard enforcement on 2026-07-04 made
+  the real operator loop refuse unsafe start times by itself.
+  - Fresh local and VPS/runtime state were checked first. Local worktree was
+    clean at `b7a6c559`. VPS health was `ok`, strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_early_capture_loop.sh` now enforces the
+    existing pre-open readiness guard for real `asian_preopen` runs. Dry-run
+    still exits before the guard and before log/loop creation. Real
+    `asian_preopen` runs refresh
+    `weather_market_inertia_preopen_readiness_board.py`, read
+    `real_run_allowed_now`, and exit with code `2` before `mkdir`, before
+    writing the loop log, and before triggering the daytime runner when the
+    guard blocks the start.
+  - Local proof:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_preopen_readiness_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `17 passed`;
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`;
+    local real-run attempt at the current wrong time returned
+    `launch_guard_blocked status=too_early_wait real_run_allowed_now=False`.
+  - VPS backup before sync:
+    `weather_market_inertia_early_capture_loop.sh.bak_20260704_preopen_launch_guard_enforced`.
+  - VPS proof after narrow sync: loop script SHA-256
+    `da58318d3bda558e07a97ec3501ccfc43a6037ddf73100455a7168ac54b9a620`.
+    Server dry-run still printed
+    `dry_run=1 profile=asian_preopen runner_mode=fast_quote interval=180s
+    max_runs=130 max_load_1m=2.75`. Server real-run attempt at the current
+    wrong time returned
+    `launch_guard_blocked status=too_early_wait real_run_allowed_now=False`
+    with `real_run_rc=2`.
+  - The loop log did not change during the blocked server real-run attempt:
+    before and after, `logs/weather_market_inertia_early_capture_loop.log`
+    stayed `size=15590`, `mtime=1783145994`, with the last real line still
+    `[2026-07-04T06:19:54Z] run=120 trigger_done`.
+  - Final controls after the blocked attempt stayed safe: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`, go/no-go
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
