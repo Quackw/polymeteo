@@ -17,6 +17,16 @@ mkdir -p "${LOG_DIR}"
 {
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) weather_market_inertia_daytime_trigger start ==="
   cd "${ROOT_DIR}"
-  flock -n "${LOCK_FILE}" bash -c "python3 '${TRUTH_AUDIT}' && python3 '${RUNNER}' --mode '${RUNNER_MODE}'"
+  if flock -n -E 75 "${LOCK_FILE}" bash -c "python3 '${TRUTH_AUDIT}' && python3 '${RUNNER}' --mode '${RUNNER_MODE}'"; then
+    echo "weather_market_inertia_daytime_trigger status=done mode=${RUNNER_MODE}"
+  else
+    status=$?
+    if [[ "${status}" -eq 75 ]]; then
+      echo "weather_market_inertia_daytime_trigger status=lock_busy_skip mode=${RUNNER_MODE}"
+    else
+      echo "weather_market_inertia_daytime_trigger status=failed code=${status} mode=${RUNNER_MODE}"
+      exit "${status}"
+    fi
+  fi
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) weather_market_inertia_daytime_trigger done ==="
 } >> "${LOG_FILE}" 2>&1

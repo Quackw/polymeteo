@@ -7517,6 +7517,31 @@ bash scripts/money_weather_brain_smoke.sh
     earlier local windows and use the new target-source split to find the first
     row with both cheap NO and depth. Do not loosen price, live, risk, or
     Telegram gates.
+- Market-inertia trigger observability cleanup on 2026-07-04 removed a false
+  failure shape from the bounded observer.
+  - Fresh VPS showed the `fast_quote` observer running and producing the same
+    honest no-entry state: `fast_quote_radar_rows=7`,
+    `fast_quote_radar_cheap_no_rows=0`,
+    `fast_quote_radar_by_target_source={expensive_seed_probe: 4,
+    targetable_seed: 3}`, `raw_watch_wins=22`, `raw_watch_losses=0`,
+    `realistic_fill_proven_rows=1`, `realistic_fill_unproven_win_rows=21`.
+  - The early-capture loop had one `trigger_failed` at `2026-07-04T00:16:19Z`
+    caused by overlap with a manual/active trigger lock, while the next normal
+    observer run completed at `2026-07-04T00:20:41Z`.
+  - `scripts/weather_market_inertia_daytime_trigger.sh` now uses
+    `flock -n -E 75` and logs `status=lock_busy_skip` for lock contention,
+    while preserving non-lock failures as `status=failed code=...`. This is
+    observability only; it does not change scheduling, price filters, live
+    flags, risk, Telegram gates, paper permissions, or order paths.
+  - Server verification intentionally held the lock and ran the trigger:
+    the log printed `weather_market_inertia_daytime_trigger
+    status=lock_busy_skip mode=fast_quote` followed by a normal `done` line.
+  - Local checks passed: `bash -n
+    scripts/weather_market_inertia_daytime_trigger.sh` and
+    `python3 -B -m pytest tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_capture_timing_board.py` -> `9 passed`.
+  - VPS backup before narrow sync:
+    `weather_market_inertia_daytime_trigger.sh.bak_20260704_lock_busy_status`.
 
 For docs-only changes:
 
