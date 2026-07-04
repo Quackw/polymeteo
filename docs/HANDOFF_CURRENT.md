@@ -9061,6 +9061,37 @@ bash scripts/money_weather_brain_smoke.sh
     migration review.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Fresh VPS dry-run proof on 2026-07-04 verified that the guarded
+  `asian_preopen` operator command is safe before the real read-only window.
+  - Fresh local and VPS/runtime state were checked first. Local worktree was
+    clean at `a7b4af06`. VPS health was `ok`, strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Readiness board before dry-run:
+    `launch_guard_status=too_early_wait`,
+    `real_run_allowed_now=False`, `dry_run_allowed_now=True`,
+    `recommended_start_at_kyiv=2026-07-05T01:45:00+03:00`,
+    target window `2026-07-05T02:00:00+03:00` to
+    `2026-07-05T08:00:00+03:00`, focus rows `4` with
+    `WSSS/WSSS/WMKK/WMKK`, and `focus_min_live_no_price=0.9`.
+  - Executed only the dry-run command:
+    `POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=asian_preopen
+    POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN=1
+    bash scripts/weather_market_inertia_early_capture_loop.sh`.
+    Output resolved the intended safe profile:
+    `dry_run=1 profile=asian_preopen runner_mode=fast_quote interval=180s
+    max_runs=130 max_load_1m=2.75`.
+  - The loop log did not change: before and after dry-run,
+    `logs/weather_market_inertia_early_capture_loop.log` stayed
+    `size=15590`, `mtime=1783145994`, with the last real line still
+    `[2026-07-04T06:19:54Z] run=120 trigger_done`.
+  - Final controls after dry-run stayed safe: strict Telegram
+    `selected=0 sent=0 failed=0 enabled=False`, go/no-go
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, loops, or order paths were changed.
 
 For docs-only changes:
 
