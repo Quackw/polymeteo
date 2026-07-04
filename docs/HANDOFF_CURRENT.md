@@ -8529,6 +8529,60 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_repriced_book_summary`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia pre-cancelled reprice focus on 2026-07-04 turned the current
+  "book exists but signal already cancelled" state into a separate read-only
+  timing worklist.
+  - Fresh VPS/runtime was checked first. Health was `ok`, strict Telegram was
+    still closed `selected=0 sent=0 failed=0 enabled=False`, and go/no-go
+    remained `stage=collecting_supported_rows`,
+    `go_no_go_verdict=wait_supported_rows`, `closed=0`, `pnl=0`.
+  - Root cause: the fresh fast-quote radar had `10` rows with book/depth and
+    `no_not_cheap_now`, all already `seed_signal_status=cancelled`. Those
+    rows are not safe watch rows, but they are exactly the evidence needed to
+    move read-only capture earlier.
+  - `scripts/weather_market_inertia_early_watch_board.py` now emits a separate
+    `pre_cancelled_reprice_focus` row for near one/two-bucket fast-quote rows
+    where NO book is present, the live NO price has already repriced, and the
+    seed signal is `cancelled`. These rows do **not** increase
+    `watch_rows`, `fast_quote_radar_watch_rows`, or `total_watch_rows`; they
+    only enter `total_output_rows` as diagnostic timing focus.
+  - `scripts/weather_market_inertia_capture_timing_board.py` classifies that
+    focus status as `signal_state_blocked` with
+    `recommended_capture_shift=capture_before_signal_cancels`.
+  - `scripts/weather_market_inertia_daytime_runner.py` now surfaces
+    `pre_cancelled_reprice_focus_rows`, `early_watch_total_output_rows`, and
+    `capture_timing_signal_state_blocked_rows` in the main summary. The
+    existing bounded observer will pick this up on its next natural cycle; do
+    not stack a manual heavy `fast_quote` run just to refresh the top report.
+  - Fresh server proof after narrow sync and read-only board rebuild:
+    `weather_market_inertia_early_watch_board` had `watch_rows=0`,
+    `fast_quote_radar_watch_rows=0`,
+    `pre_cancelled_reprice_focus_rows=10`, `total_watch_rows=0`,
+    `total_output_rows=10`,
+    `by_output_watch_status={'pre_cancelled_reprice_focus': 10}`.
+    `weather_market_inertia_capture_timing_board` had `rows=33`,
+    `by_capture_timing_status={'after_fact': 24, 'late': 1,
+    'signal_state_blocked': 8}`, `early_visible_rows=0`,
+    `late_or_after_fact_rows=25`, and `signal_state_blocked_rows=8`.
+  - Interpretation: the system still must not paper/watch these rows as
+    entries, but now the operator has a concrete queue for the next safe
+    repair: move read-only capture earlier for the same one/two-bucket shapes
+    before preflip cancellation.
+  - Local focused checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_watch_board.py
+    tests/test_weather_market_inertia_capture_timing_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `22 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_early_watch_board.py
+    scripts/weather_market_inertia_capture_timing_board.py
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before sync:
+    `weather_market_inertia_early_watch_board.py.bak_20260704_pre_cancelled_reprice_focus`,
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_pre_cancelled_reprice_focus`,
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_pre_cancelled_reprice_focus`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

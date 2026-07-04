@@ -110,6 +110,45 @@ def test_capture_timing_board_flags_micro_price_liquidity(tmp_path: Path) -> Non
     assert payload["rows"][0]["next_action"] == "verify_micro_price_liquidity_before_any_promotion"
 
 
+def test_capture_timing_board_classifies_pre_cancelled_reprice_focus(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    quote = tmp_path / "quote.json"
+    early = tmp_path / "early.json"
+    loop = tmp_path / "loop.log"
+    write_json(raw, {"rows": []})
+    write_json(quote, {"rows": []})
+    write_json(
+        early,
+        {
+            "generated_at_utc": "2026-07-04T05:10:00+00:00",
+            "rows": [
+                {
+                    "watch_status": "pre_cancelled_reprice_focus",
+                    "watch_reason": "book_visible_after_signal_cancelled_and_no_repriced",
+                    "icao": "LEMD",
+                    "city": "Madrid",
+                    "local_date": "2026-07-04",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "strategy_bucket": 39,
+                    "entry_no_price": 0.4,
+                    "preflip_signal_status": "cancelled",
+                    "quote_capture_status": "no_not_cheap_now",
+                    "quote_capture_blocker_reason": "NO ask 0.4000 above radar cheap threshold 0.0200",
+                }
+            ],
+        },
+    )
+    loop.write_text("", encoding="utf-8")
+
+    payload = build_payload(raw_closeout_json=raw, quote_capture_json=quote, early_watch_json=early, loop_log=loop)
+
+    assert payload["summary"]["by_capture_timing_status"] == {"signal_state_blocked": 1}
+    assert payload["summary"]["signal_state_blocked_rows"] == 1
+    assert payload["rows"][0]["capture_timing_status"] == "signal_state_blocked"
+    assert payload["rows"][0]["recommended_capture_shift"] == "capture_before_signal_cancels"
+    assert payload["rows"][0]["next_action"] == "audit why pre-flip signal cancels before paper collection"
+
+
 def test_capture_timing_board_infers_latest_session_from_truncated_log(tmp_path: Path) -> None:
     raw = tmp_path / "raw.json"
     quote = tmp_path / "quote.json"

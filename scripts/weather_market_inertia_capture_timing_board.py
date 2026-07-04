@@ -276,6 +276,8 @@ def timing_status(row: Mapping[str, Any]) -> str:
         return "after_fact"
     if capture == "blocked_late_hold" or "late" in str(row.get("capture_blocker_reason") or ""):
         return "late"
+    if watch == "pre_cancelled_reprice_focus":
+        return "signal_state_blocked"
     if closeout in {"raw_watch_win", "raw_watch_loss", "pending_truth"}:
         return "after_fact"
     if capture == "blocked_signal_state":
@@ -407,6 +409,7 @@ def summarize(
         "by_capture_timing_status": dict(sorted(statuses.items())),
         "early_visible_rows": statuses["early_visible"],
         "late_or_after_fact_rows": statuses["late"] + statuses["after_fact"],
+        "signal_state_blocked_rows": statuses["signal_state_blocked"],
         "closed_rows": len(closed),
         "pending_truth_rows": len(pending),
         "wins": len(wins),
@@ -436,7 +439,9 @@ def summarize(
         "latest_completed_trigger_done_at_utc": loop_summary.get("latest_completed_trigger_done_at_utc"),
         "latest_completed_trigger_duration_seconds": loop_summary.get("latest_completed_trigger_duration_seconds"),
         "top_timing_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
-        "next_action": "shift read-only capture earlier for after-fact/late cities, then verify liquidity before any promotion talk",
+        "next_action": (
+            "capture before signal cancels for signal-state blocked rows; shift read-only capture earlier for after-fact/late cities"
+        ),
     }
 
 
@@ -494,6 +499,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Rows: **{summary.get('rows')}**",
         f"- By timing: `{summary.get('by_capture_timing_status')}`",
         f"- Early visible / late-or-after-fact: **{summary.get('early_visible_rows')}/{summary.get('late_or_after_fact_rows')}**",
+        f"- Signal-state blocked rows: **{summary.get('signal_state_blocked_rows')}**",
         f"- Closed / pending / wins / losses: **{summary.get('closed_rows')}/{summary.get('pending_truth_rows')}/{summary.get('wins')}/{summary.get('losses')}**",
         f"- Paper PnL: **{summary.get('paper_pnl_usd')}**",
         f"- Micro-price rows: **{summary.get('micro_price_rows')}**",

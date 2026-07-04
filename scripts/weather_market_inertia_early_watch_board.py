@@ -41,6 +41,7 @@ MAX_STALE_LOCAL_DATE_DAYS = 1
 MAX_FUTURE_LOCAL_DATE_DAYS = 1
 RAW_AFTER_FACT_CAPTURE_STATUSES = {"blocked_after_fact"}
 FAST_RADAR_WATCH_STATUSES = {"cheap_no_visible"}
+FAST_RADAR_PRE_CANCELLED_REPRICE_STATUSES = {"no_not_cheap_now"}
 
 
 def now_utc() -> str:
@@ -245,6 +246,58 @@ def fast_quote_radar_row(row: Mapping[str, Any], generated_at_utc: str | None = 
     }
 
 
+def fast_quote_pre_cancelled_reprice_row(
+    row: Mapping[str, Any],
+    generated_at_utc: str | None = None,
+) -> dict[str, Any] | None:
+    if str(row.get("radar_status") or "") not in FAST_RADAR_PRE_CANCELLED_REPRICE_STATUSES:
+        return None
+    if str(row.get("seed_signal_status") or "") != "cancelled":
+        return None
+    if not row.get("no_token_id") or safe_float(row.get("no_pool_size")) is None:
+        return None
+    bucket_gap = safe_int(row.get("bucket_gap_above_primary"), 999) or 999
+    if bucket_gap > MAX_BUCKET_GAP_FOR_CLEAN_WATCH:
+        return None
+    freshness_reason = local_date_freshness_reason(row, generated_at_utc)
+    if freshness_reason is not None:
+        return None
+    return {
+        "watch_status": "pre_cancelled_reprice_focus",
+        "watch_reason": "book_visible_after_signal_cancelled_and_no_repriced",
+        "next_action": "capture this one/two-bucket shape before preflip signal cancels; do not promote",
+        "icao": row.get("icao"),
+        "city": row.get("city"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "bucket_gap_above_primary": row.get("bucket_gap_above_primary"),
+        "entry_no_price": row.get("entry_no_price"),
+        "liquidity_snapshot_status": row.get("quote_status"),
+        "liquidity_snapshot_error": row.get("quote_error"),
+        "liquidity_snapshot_at_utc": row.get("snapshot_at_utc"),
+        "event_url": row.get("event_url"),
+        "yes_token_id": row.get("yes_token_id"),
+        "no_token_id": row.get("no_token_id"),
+        "best_yes_ask": row.get("best_yes_ask"),
+        "best_no_ask": row.get("best_no_ask") or row.get("no_price"),
+        "yes_pool_size": row.get("yes_pool_size"),
+        "no_pool_size": row.get("no_pool_size"),
+        "lane": "fast_quote_pre_cancelled_reprice_focus",
+        "paper_permission": row.get("seed_paper_permission"),
+        "timing_label": row.get("seed_timing_label"),
+        "preflip_signal_status": row.get("seed_signal_status"),
+        "preflip_bucket_link_status": None,
+        "weather_brain_gate": "fast_quote_radar_sensor",
+        "paper_case_history_key": None,
+        "quote_capture_status": row.get("radar_status"),
+        "quote_capture_blocker_reason": row.get("radar_reason"),
+        "fast_quote_radar_target_key": row.get("radar_target_key"),
+        "read_only": True,
+    }
+
+
 def build_rows(
     candidate_payload: Mapping[str, Any],
     generated_at_utc: str | None = None,
@@ -263,6 +316,11 @@ def build_rows(
             radar_watch
             for row in rows(fast_quote_radar_payload)
             if (radar_watch := fast_quote_radar_row(row, generated_at_utc))
+        )
+        out.extend(
+            reprice_focus
+            for row in rows(fast_quote_radar_payload)
+            if (reprice_focus := fast_quote_pre_cancelled_reprice_row(row, generated_at_utc))
         )
     out.sort(key=lambda row: (str(row.get("icao")), str(row.get("local_date")), str(row.get("strategy"))))
     return out
@@ -287,7 +345,9 @@ def summarize(
         "watch_rows": watch_counts["watch"],
         "raw_after_fact_watch_rows": watch_counts["raw_after_fact_watch"],
         "fast_quote_radar_watch_rows": watch_counts["fast_quote_radar_watch"],
-        "total_watch_rows": len(out_rows),
+        "pre_cancelled_reprice_focus_rows": watch_counts["pre_cancelled_reprice_focus"],
+        "total_watch_rows": watch_counts["watch"] + watch_counts["raw_after_fact_watch"] + watch_counts["fast_quote_radar_watch"],
+        "total_output_rows": len(out_rows),
         "candidate_board_rows": len(candidate_rows),
         "quote_capture_board_rows": len(quote_capture_rows),
         "fast_quote_radar_board_rows": len(fast_quote_radar_rows),
@@ -301,7 +361,9 @@ def summarize(
         "top_non_watch_reasons": dict(reason_counts.most_common(10)),
         "by_output_watch_status": dict(sorted(watch_counts.items())),
         "top_watch_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
-        "next_action": "track clean watch and raw after-fact watch separately; do not promote either from this board",
+        "next_action": (
+            "track clean watch separately; use pre-cancelled reprice focus rows to move read-only capture earlier"
+        ),
     }
 
 
@@ -354,7 +416,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Watch rows: **{summary.get('watch_rows')}**",
         f"- Raw after-fact watch rows: **{summary.get('raw_after_fact_watch_rows')}**",
         f"- Fast quote radar watch rows: **{summary.get('fast_quote_radar_watch_rows')}**",
+        f"- Pre-cancelled reprice focus rows: **{summary.get('pre_cancelled_reprice_focus_rows')}**",
         f"- Total watch rows: **{summary.get('total_watch_rows')}**",
+        f"- Total output rows: **{summary.get('total_output_rows')}**",
         f"- Candidate board rows: **{summary.get('candidate_board_rows')}**",
         f"- Quote capture board rows: **{summary.get('quote_capture_board_rows')}**",
         f"- By status: `{summary.get('by_watch_status_all_candidates')}`",

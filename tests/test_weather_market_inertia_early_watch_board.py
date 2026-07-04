@@ -215,3 +215,53 @@ def test_early_watch_adds_fast_quote_radar_watch(tmp_path: Path) -> None:
     assert payload["rows"][0]["watch_status"] == "fast_quote_radar_watch"
     assert payload["rows"][0]["lane"] == "fast_quote_radar"
     assert payload["rows"][0]["no_token_id"] == "no-1"
+
+
+def test_early_watch_surfaces_pre_cancelled_reprice_focus(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.json"
+    quote_capture = tmp_path / "quote_capture.json"
+    radar = tmp_path / "radar.json"
+    write_json(candidate, {"rows": []})
+    write_json(quote_capture, {"rows": []})
+    write_json(
+        radar,
+        {
+            "rows": [
+                {
+                    "radar_status": "no_not_cheap_now",
+                    "radar_reason": "NO ask 0.4000 above radar cheap threshold 0.0200",
+                    "radar_target_key": "LEMD|2026-07-04|pre_peak_stall_upper_NO|NO|39",
+                    "snapshot_at_utc": "2026-07-04T05:10:00+00:00",
+                    "icao": "LEMD",
+                    "city": "Madrid",
+                    "local_date": "2026-07-04",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "strategy_bucket": 39,
+                    "weather_primary_bucket": 38,
+                    "bucket_gap_above_primary": 1,
+                    "entry_no_price": 0.4,
+                    "best_no_ask": 0.4,
+                    "no_pool_size": 5000.0,
+                    "no_token_id": "no-1",
+                    "seed_signal_status": "cancelled",
+                    "seed_timing_label": "watch_only",
+                    "quote_status": "ok",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        candidate_json=candidate,
+        quote_capture_json=quote_capture,
+        fast_quote_radar_json=radar,
+        generated_at_utc="2026-07-04T05:12:00+00:00",
+    )
+
+    assert payload["summary"]["watch_rows"] == 0
+    assert payload["summary"]["pre_cancelled_reprice_focus_rows"] == 1
+    assert payload["summary"]["total_watch_rows"] == 0
+    assert payload["summary"]["total_output_rows"] == 1
+    assert payload["rows"][0]["watch_status"] == "pre_cancelled_reprice_focus"
+    assert payload["rows"][0]["lane"] == "fast_quote_pre_cancelled_reprice_focus"
+    assert payload["rows"][0]["preflip_signal_status"] == "cancelled"
