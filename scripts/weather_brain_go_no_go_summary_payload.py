@@ -267,6 +267,13 @@ def build_summary_map(
         "active_p0_top_repairs": active_p0_top_repairs,
         "strict_supported_rows": int(closeout_summary.get("strict_supported_rows") or 0),
         "strict_closed_rows": int(closeout_summary.get("strict_closed_rows") or 0),
+        "supported_closeout_ready_to_score_rows": int(closeout_summary.get("ready_to_score_rows") or 0),
+        "supported_closeout_untrusted_price_not_scored_rows": int(
+            closeout_summary.get("untrusted_price_not_scored_rows") or 0
+        ),
+        "supported_closeout_pending_reasons": closeout_summary.get("by_pending_reason")
+        if isinstance(closeout_summary.get("by_pending_reason"), Mapping)
+        else {},
         "soft_supported_rows": int(soft_summary.get("soft_supported_rows") or 0),
         "soft_supported_closed_rows": int(soft_summary.get("soft_supported_closed_rows") or 0),
         "soft_supported_pending_truth_rows": int(soft_summary.get("soft_supported_pending_truth_rows") or 0),

@@ -22,6 +22,35 @@ def test_go_no_go_waits_for_more_supported_closes(tmp_path: Path) -> None:
     assert summary["supported_pending_truth_rows"] == 3
 
 
+def test_go_no_go_surfaces_untrusted_supported_price_before_waiting_closeout(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            paper_row(
+                icao="WMKK",
+                strategy="confirmed_bucket_lag",
+                outcome="paper_untrusted_price",
+                pnl=None,
+            )
+        ],
+        closeout_summary={
+            "strict_supported_rows": 1,
+            "strict_closed_rows": 0,
+            "ready_to_score_rows": 0,
+            "untrusted_price_not_scored_rows": 1,
+            "by_pending_reason": {"untrusted_price_not_scored": 1},
+        },
+    )
+
+    summary = payload["summary"]
+    assert summary["go_no_go_verdict"] == "wait_more_supported_closes"
+    assert summary["supported_rows"] == 1
+    assert summary["supported_closed_rows"] == 0
+    assert summary["supported_closeout_untrusted_price_not_scored_rows"] == 1
+    assert summary["supported_closeout_pending_reasons"] == {"untrusted_price_not_scored": 1}
+    assert "entry price is untrusted" in summary["next_action"]
+
+
 def test_go_no_go_keeps_top_level_compatibility_aliases(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

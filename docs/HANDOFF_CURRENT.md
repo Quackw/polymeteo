@@ -8207,6 +8207,61 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_historical_timing_cancelled`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Supported closeout/go-no-go untrusted-price clarification on 2026-07-04
+  fixed the next paper-chain ambiguity after the no-entry cleanup.
+  - Fresh VPS/runtime was checked first: bounded fast-quote observer was
+    active through `run=53`, VPS health was `ok`, and go/no-go was closed to
+    money before the change.
+  - Root cause: go/no-go showed `strict_supported_rows=1` and
+    `supported_closed_rows=0`; the row was `WMKK 2026-06-08
+    confirmed_bucket_lag YES`. Closeout truth existed (`closeout_status=win`,
+    `truth_bucket=33`), but the paper simulator marked the entry as
+    `paper_untrusted_price` with
+    `price_untrusted_reason=untrusted_extreme_thermal_core_strategy_price` and
+    `paper_pnl_usd=null`.
+  - `scripts/weather_brain_supported_closeout_diagnostic_board.py` now
+    classifies this as `untrusted_price_not_scored`, not `ready_to_score`.
+    This prevents an untrusted entry price from looking like a missing
+    closeout/join repair.
+  - `scripts/weather_brain_go_no_go_control_board.py` and
+    `scripts/weather_brain_go_no_go_summary_payload.py` now surface the same
+    reason in the top go/no-go summary.
+  - Fresh VPS closeout proof:
+    `strict_supported_rows=1`, `supported_closed_rows=0`,
+    `supported_pending_rows=1`, `ready_to_score_rows=0`,
+    `untrusted_price_not_scored_rows=1`, and
+    `by_pending_reason={untrusted_price_not_scored: 1}`.
+  - Fresh VPS go/no-go proof:
+    `stage=collecting_supported_closes`,
+    `go_no_go_verdict=wait_more_supported_closes`,
+    `strict_supported_rows=1`, `supported_closed_rows=0`,
+    `supported_closeout_untrusted_price_not_scored_rows=1`,
+    `supported_closeout_pending_reasons={untrusted_price_not_scored: 1}`,
+    `money_allowed_by_this_report=false`, `real_orders_sent=0`, and
+    `live_flags_changed=false`.
+  - Interpretation: the first current supported row is not usable PnL evidence
+    because the entry price is untrusted. The next real proof still requires a
+    supported paper row with a trusted entry price and an official closeout.
+  - VPS health briefly became `critical` only because load rose after manual
+    diagnostics while the natural observer cycle ran. After a cooldown it
+    returned to `ok`: `artifact_dependency_warnings=[]`,
+    `stale_or_missing_files=[]`, `services_down=[]`, and
+    `journal_actionable_warning_lines_30m=0`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_brain_supported_closeout_diagnostic_board.py
+    tests/test_weather_brain_go_no_go_control_board_basics.py
+    tests/test_weather_brain_go_no_go_control_board_watch_focus.py` ->
+    `23 passed`; `python3 -B -m py_compile
+    scripts/weather_brain_supported_closeout_diagnostic_board.py
+    scripts/weather_brain_go_no_go_control_board.py
+    scripts/weather_brain_go_no_go_summary_payload.py`.
+  - VPS backups before sync:
+    `weather_brain_supported_closeout_diagnostic_board.py.bak_20260704_untrusted_price_closeout`,
+    `weather_brain_go_no_go_control_board.py.bak_20260704_untrusted_price_next_action`,
+    and
+    `weather_brain_go_no_go_summary_payload.py.bak_20260704_untrusted_price_next_action`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

@@ -695,6 +695,15 @@ def build_payload(
             strict_effective_flow,
             strict_s,
         )
+    if (
+        verdict == "wait_more_supported_closes"
+        and len(closed) == 0
+        and safe_int(closeout_s.get("untrusted_price_not_scored_rows")) > 0
+    ):
+        next_action = (
+            "supported row exists but is not scoreable because its entry price is untrusted; "
+            "require trusted paper entry price before counting supported PnL"
+        )
     counter_reconciliation = counter_reconciliation_detail(
         money_supported_rows=len(supported),
         money_closed_rows=len(closed),

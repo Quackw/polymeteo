@@ -123,6 +123,31 @@ def test_diagnostic_finds_ready_to_score_join_break(tmp_path: Path) -> None:
     assert "rerun truth/paper simulator" in payload["summary"]["next_action"]
 
 
+def test_diagnostic_marks_untrusted_price_as_not_scored(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        paper_rows=[
+            paper_row(
+                local_date="2026-06-07",
+                paper_outcome="paper_untrusted_price",
+                price_trust_status="untrusted",
+                price_untrusted_reason="untrusted_extreme_thermal_core_strategy_price",
+            )
+        ],
+        truth_rows=[truth_row(local_date="2026-06-07", truth_bucket=82, audit_verdict="exact_hit")],
+        closeout_rows=[closeout_row(local_date="2026-06-07", status="win", actual_market_bucket=82)],
+        today=date(2026, 6, 8),
+    )
+
+    row = payload["rows"][0]
+    assert row["pending_reason"] == "untrusted_price_not_scored"
+    assert row["pending_detail"] == "untrusted_extreme_thermal_core_strategy_price"
+    assert payload["summary"]["ready_to_score_rows"] == 0
+    assert payload["summary"]["untrusted_price_not_scored_rows"] == 1
+    assert payload["summary"]["strict_pending_reasons"]["untrusted_price_not_scored"] == 1
+    assert "require trusted paper entry price" in payload["summary"]["next_action"]
+
+
 def test_diagnostic_marks_missing_closeout_for_past_day(tmp_path: Path) -> None:
     payload = build(tmp_path, paper_rows=[paper_row(local_date="2026-06-07")], today=date(2026, 6, 8))
 

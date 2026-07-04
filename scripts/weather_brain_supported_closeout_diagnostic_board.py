@@ -212,6 +212,8 @@ def classify_reason(
     closeout_status = str(closeout.get("status") or "")
     closeout_basis = str(closeout.get("resolution_basis") or "")
     policy_reason = str(paper.get("operational_policy_reason") or "")
+    price_trust_status = str(paper.get("price_trust_status") or "")
+    price_untrusted_reason = str(paper.get("price_untrusted_reason") or "")
 
     if permission not in SUPPORTED_PERMISSIONS and base in SUPPORTED_PERMISSIONS:
         if policy_reason:
@@ -223,6 +225,8 @@ def classify_reason(
         return "missing_strategy_bucket", "paper row has no strategy bucket"
     if outcome in CLOSED_OUTCOMES:
         return "closed_scored", f"outcome={outcome}"
+    if outcome == "paper_untrusted_price" or price_trust_status == "untrusted":
+        return "untrusted_price_not_scored", price_untrusted_reason or "untrusted paper entry price"
     if truth_bucket is not None and str(truth.get("audit_verdict") or "") != "pending_truth":
         return "ready_to_score", "truth audit has a usable truth bucket but paper row is still pending"
     if closeout_truth_bucket is not None and closeout_status in CLOSED_CLOSEOUT_STATUSES:
@@ -324,13 +328,14 @@ def build_payload(
     }
     reason_order = {
         "ready_to_score": 0,
-        "missing_local_date": 1,
-        "date_mismatch": 2,
-        "missing_closeout": 3,
-        "missing_truth_bucket": 4,
-        "open_day": 5,
-        "blocked_by_policy": 6,
-        "closed_scored": 7,
+        "untrusted_price_not_scored": 1,
+        "missing_local_date": 2,
+        "date_mismatch": 3,
+        "missing_closeout": 4,
+        "missing_truth_bucket": 5,
+        "open_day": 6,
+        "blocked_by_policy": 7,
+        "closed_scored": 8,
     }
     out_rows.sort(
         key=lambda row: (
@@ -359,6 +364,7 @@ def build_payload(
     money_lane_performance = closed_performance(money_lane_supported)
     research_performance = closed_performance(research_supported)
     ready = [row for row in out_rows if row.get("pending_reason") == "ready_to_score"]
+    untrusted_price = [row for row in out_rows if row.get("pending_reason") == "untrusted_price_not_scored"]
     missing_join = [
         row
         for row in out_rows
@@ -402,6 +408,7 @@ def build_payload(
         "supported_pending_rows": strict_pending_rows,
         "all_supported_pending_rows": strict_pending_rows + soft_pending_rows,
         "ready_to_score_rows": len(ready),
+        "untrusted_price_not_scored_rows": len(untrusted_price),
         "join_repair_rows": len(missing_join),
         "by_lane": dict(by_lane),
         "by_pending_reason": dict(by_reason),
@@ -445,11 +452,33 @@ def build_payload(
             {key: row.get(key) for key in ["lane", "icao", "local_date", "strategy", "side", "strategy_bucket", "pending_detail"]}
             for row in ready[:10]
         ],
+        "top_untrusted_price_not_scored": [
+            {
+                key: row.get(key)
+                for key in [
+                    "lane",
+                    "icao",
+                    "local_date",
+                    "strategy",
+                    "side",
+                    "strategy_bucket",
+                    "paper_outcome",
+                    "pending_detail",
+                ]
+            }
+            for row in untrusted_price[:10]
+        ],
         "top_join_repairs": [
             {key: row.get(key) for key in ["lane", "icao", "local_date", "strategy", "pending_reason", "pending_detail"]}
             for row in missing_join[:12]
         ],
-        "next_action": next_action(ready=ready, missing_join=missing_join, strict=strict, soft=soft),
+        "next_action": next_action(
+            ready=ready,
+            untrusted_price=untrusted_price,
+            missing_join=missing_join,
+            strict=strict,
+            soft=soft,
+        ),
     }
     return {
         "schema_version": 1,
@@ -487,9 +516,18 @@ def build_payload(
     }
 
 
-def next_action(*, ready: list[Mapping[str, Any]], missing_join: list[Mapping[str, Any]], strict: list[Mapping[str, Any]], soft: list[Mapping[str, Any]]) -> str:
+def next_action(
+    *,
+    ready: list[Mapping[str, Any]],
+    untrusted_price: list[Mapping[str, Any]],
+    missing_join: list[Mapping[str, Any]],
+    strict: list[Mapping[str, Any]],
+    soft: list[Mapping[str, Any]],
+) -> str:
     if ready:
         return "rerun truth/paper simulator join; closeout truth is available but paper rows still pending"
+    if untrusted_price:
+        return "do not score untrusted entry prices; require trusted paper entry price before counting supported PnL"
     if missing_join:
         return "repair closeout/truth join for supported rows before evaluating edge"
     if any(row.get("pending_reason") == "open_day" for row in strict):
@@ -518,6 +556,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Soft win-rate/PnL: **{s.get('soft_win_rate')} / {s.get('soft_pnl_usd')}**",
         f"- Soft closed by gate: `{s.get('soft_closed_performance_by_gate')}`",
         f"- Ready-to-score rows: **{s.get('ready_to_score_rows')}**",
+        f"- Untrusted price not scored rows: **{s.get('untrusted_price_not_scored_rows')}**",
         f"- Join repair rows: **{s.get('join_repair_rows')}**",
         f"- By pending reason: `{s.get('by_pending_reason')}`",
         f"- Next action: **{s.get('next_action')}**",
