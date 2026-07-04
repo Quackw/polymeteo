@@ -135,11 +135,13 @@ def asian_focus_plan(early_watch_payload: Mapping[str, Any]) -> dict[str, Any]:
     return {"rows": 0, "top_icaos": [], "min_live_no_price": None}
 
 
-def command(*, dry_run: bool) -> str:
+def command(*, dry_run: bool, wait_until_ready: bool = False) -> str:
     dry = "1" if dry_run else "0"
+    wait = "1" if wait_until_ready else "0"
     return (
         f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE={PROFILE} "
         f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN={dry} "
+        f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY={wait} "
         "bash scripts/weather_market_inertia_early_capture_loop.sh"
     )
 
@@ -181,6 +183,7 @@ def build_payload(
             "runner_mode": "fast_quote",
             "dry_run_command": command(dry_run=True),
             "run_command": command(dry_run=False),
+            "wait_run_command": command(dry_run=False, wait_until_ready=True),
             "focus_rows": focus.get("rows", 0),
             "focus_top_icaos": focus.get("top_icaos", []),
             "focus_min_live_no_price": focus.get("min_live_no_price"),
@@ -221,6 +224,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Focus rows/top ICAOs/min live NO: **{s.get('focus_rows')} / {s.get('focus_top_icaos')} / {s.get('focus_min_live_no_price')}**",
             f"- Dry-run command: `{s.get('dry_run_command')}`",
             f"- Run command: `{s.get('run_command')}`",
+            f"- Wait-run command: `{s.get('wait_run_command')}`",
             f"- Next action: **{s.get('next_action')}**",
             "",
         ]

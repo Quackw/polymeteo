@@ -28,6 +28,8 @@ LOG_DIR="${ROOT_DIR}/logs"
 LOG_FILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_LOG:-${LOG_DIR}/weather_market_inertia_early_capture_loop.log}"
 TRIGGER="${ROOT_DIR}/scripts/weather_market_inertia_daytime_trigger.sh"
 DRY_RUN="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN:-0}"
+WAIT_UNTIL_READY="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY:-0}"
+GUARD_CHECK_SEC="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_GUARD_CHECK_SEC:-300}"
 READINESS_JSON="${ROOT_DIR}/reports/analysis/weather_market_inertia_preopen_readiness_board.json"
 
 timestamp_utc() {
@@ -55,8 +57,10 @@ if [[ "${DRY_RUN}" == "1" ]]; then
 fi
 
 if [[ "${PROFILE}" == "asian_preopen" ]]; then
-  python3 "${ROOT_DIR}/scripts/weather_market_inertia_preopen_readiness_board.py" >/dev/null
-  python3 - "${READINESS_JSON}" <<'PY'
+  while true; do
+    python3 "${ROOT_DIR}/scripts/weather_market_inertia_preopen_readiness_board.py" >/dev/null
+    set +e
+    guard_output="$(python3 - "${READINESS_JSON}" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -65,12 +69,37 @@ path = Path(sys.argv[1])
 summary = json.loads(path.read_text(encoding="utf-8")).get("summary", {})
 status = summary.get("launch_guard_status")
 allowed = bool(summary.get("real_run_allowed_now"))
+seconds_until_start = int(summary.get("seconds_until_recommended_start") or 0)
 if allowed:
     print(f"market_inertia_early_capture_loop launch_guard_ok status={status}")
     raise SystemExit(0)
-print(f"market_inertia_early_capture_loop launch_guard_blocked status={status} real_run_allowed_now={allowed}")
+print(
+    f"market_inertia_early_capture_loop launch_guard_blocked status={status} "
+    f"real_run_allowed_now={allowed} seconds_until_recommended_start={seconds_until_start}"
+)
 raise SystemExit(2)
 PY
+)"
+    guard_rc=$?
+    set -e
+    echo "${guard_output}"
+    if [[ "${guard_rc}" == "0" ]]; then
+      break
+    fi
+    if [[ "${WAIT_UNTIL_READY}" != "1" ]]; then
+      exit "${guard_rc}"
+    fi
+    seconds_until_start="$(printf '%s\n' "${guard_output}" | sed -n 's/.*seconds_until_recommended_start=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+    if [[ -z "${seconds_until_start}" ]]; then
+      seconds_until_start="${GUARD_CHECK_SEC}"
+    fi
+    sleep_for="${GUARD_CHECK_SEC}"
+    if [[ "${seconds_until_start}" -gt 0 && "${seconds_until_start}" -lt "${sleep_for}" ]]; then
+      sleep_for="${seconds_until_start}"
+    fi
+    echo "market_inertia_early_capture_loop wait_until_ready=1 sleep=${sleep_for}s"
+    sleep "${sleep_for}"
+  done
 fi
 
 mkdir -p "${LOG_DIR}"

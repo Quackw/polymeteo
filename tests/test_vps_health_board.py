@@ -447,6 +447,34 @@ def test_active_cycle_grace_clears_evidence_freshness_warning(tmp_path) -> None:
     assert files["evidence_freshness"]["active_cycle_grace_applied"] is True
 
 
+def test_active_cycle_grace_clears_source_reliability_warning(tmp_path) -> None:
+    source_reliability = tmp_path / "weather_brain_source_reliability_drilldown_board.json"
+    source_reliability.write_text("{}", encoding="utf-8")
+    source_reliability.touch()
+    import os
+    os.utime(source_reliability, (0, 0))
+
+    files = {
+        "source_reliability": {
+            "path": str(source_reliability),
+            "exists": True,
+            "age_sec": 3200,
+            "size_mb": 0.0,
+            "status": "warning",
+        }
+    }
+    cycle_state = {
+        "in_progress": True,
+        "last_start_ts": board.datetime.fromtimestamp(600, tz=board.timezone.utc),
+        "last_done_ts": board.datetime.fromtimestamp(300, tz=board.timezone.utc),
+    }
+
+    board.apply_active_cycle_artifact_grace(files=files, cycle_state=cycle_state, now_ts=1200.0)
+
+    assert files["source_reliability"]["status"] == "ok"
+    assert files["source_reliability"]["active_cycle_grace_applied"] is True
+
+
 def test_serialize_cycle_state_converts_datetimes_to_iso_strings() -> None:
     cycle_state = {
         "in_progress": True,

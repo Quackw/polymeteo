@@ -9206,6 +9206,62 @@ bash scripts/money_weather_brain_smoke.sh
     risk limits, Telegram gates, schedules, price thresholds, paper
     permissions, loops, or order paths were changed.
 
+- Market-inertia no-entry follow-up on 2026-07-04T07:08Z made the pre-open
+  capture runnable without a manual 01:45 Kyiv start.
+  - Fresh VPS/runtime was checked first. The active issue was still timing, not
+    live/risk/TG: `weather_market_inertia_daytime_runner` reported
+    `verdict=raw_after_fact_watch_visible`, `candidate_rows=2`,
+    `early_watch=0`, and `priority_fix=capture_quotes_before_after_fact_move`.
+    Strict Telegram stayed closed (`selected=0 sent=0 failed=0 enabled=False`)
+    and go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`.
+  - Current no-entry interpretation: historical winning rows without a usable
+    book/depth are not recoverable; the active repair is to catch the same
+    Asian upper-NO shape before the first snapshot is already
+    cancelled/repriced. Fresh focus rows were `WMKK/WMKK`, with current NO ask
+    already near `0.985`, so this must remain read-only evidence collection.
+  - `scripts/weather_market_inertia_early_capture_loop.sh` now supports
+    `POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY=1`. In the
+    `asian_preopen` profile it refreshes the pre-open readiness board, sleeps
+    and rechecks while the launch guard is too early, and only enters the
+    bounded trigger loop after `real_run_allowed_now=true`.
+  - `scripts/weather_market_inertia_preopen_readiness_board.py` now surfaces a
+    `wait_run_command` so the operator can start the safe waiting process ahead
+    of the window instead of manually timing the real start.
+  - A small VPS health diagnostic cleanup was also applied: `source_reliability`
+    now receives the same active-cycle stale-file grace as the other long-cycle
+    boards. This cleared the watched-file warning without refreshing source
+    reliability manually or touching source split journals.
+  - Local verification:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_preopen_readiness_board.py
+    tests/test_vps_health_board.py` -> `56 passed`;
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_preopen_readiness_board.py
+    scripts/vps_health_board.py`.
+  - VPS sync was narrow and backed up:
+    `weather_market_inertia_early_capture_loop.sh.bak_20260704_wait_until_ready`,
+    `weather_market_inertia_preopen_readiness_board.py.bak_20260704_wait_until_ready`,
+    and `vps_health_board.py.bak_20260704_source_reliability_cycle_grace`.
+  - VPS proof after sync: dry-run printed safe config; a real non-waiting
+    run exited blocked with `launch_guard_blocked status=too_early_wait
+    real_run_allowed_now=False seconds_until_recommended_start=56229` and
+    return code `2`; `vps_health_board status=ok`; strict Telegram still
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go still
+    `wait_supported_rows`.
+  - A detached read-only waiting observer is now running on VPS:
+    `screen` session `market_inertia_asian_preopen_wait`, pid/session
+    `2124860.market_inertia_asian_preopen_wait`. It logged
+    `launch_guard_blocked status=too_early_wait ... seconds_until_recommended_start=56210`
+    then `wait_until_ready=1 sleep=300s`. It should begin the bounded
+    `asian_preopen` fast-quote loop only when the readiness guard permits the
+    next window (`2026-07-05T01:45:00+03:00` recommended start,
+    `2026-07-05T02:00:00+03:00` to `08:00:00+03:00` target window).
+  - No live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, or order paths were loosened or enabled.
+
 For docs-only changes:
 
 ```bash

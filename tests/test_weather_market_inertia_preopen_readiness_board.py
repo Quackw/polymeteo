@@ -56,6 +56,9 @@ def test_preopen_readiness_rolls_to_next_day_after_asian_window(tmp_path: Path) 
     assert summary["focus_top_icaos"] == ["WSSS", "WMKK", "ZSPD"]
     assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN=1" in summary["dry_run_command"]
     assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN=0" in summary["run_command"]
+    assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY=0" in summary["run_command"]
+    assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN=0" in summary["wait_run_command"]
+    assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY=1" in summary["wait_run_command"]
     assert payload["policy"]["starts_loop"] is False
     assert payload["policy"]["installs_schedule"] is False
     assert payload["orders_sent"] == 0

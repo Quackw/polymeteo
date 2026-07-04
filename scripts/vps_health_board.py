@@ -58,6 +58,7 @@ CYCLE_GRACE_ARTIFACTS = {
     "evidence_freshness",
     "paper_trade_simulator",
     "city_entry_timing",
+    "source_reliability",
     "strict_paper_signal",
     "telegram_blocker",
 }
@@ -94,6 +95,9 @@ WATCH_FILE_AGE_THRESHOLDS = {
     # restarts or while a fresh pass is still in progress.
     "paper_trade_simulator": {"warn": 60 * 60, "critical": 120 * 60},
     "city_entry_timing": {"warn": 60 * 60, "critical": 120 * 60},
+    # Source reliability is refreshed inside the same long active cycle and can
+    # trail until the source-repair stage runs. Keep its absolute stale limit,
+    # but allow active-cycle grace like the paper/strict/telegram boards.
     "source_reliability": {"warn": 45 * 60, "critical": 90 * 60},
     "strict_paper_signal": {"warn": 60 * 60, "critical": 120 * 60},
     "telegram_blocker": {"warn": 60 * 60, "critical": 120 * 60},

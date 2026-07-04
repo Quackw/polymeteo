@@ -79,6 +79,8 @@ def test_early_capture_loop_blocks_asian_preopen_real_run_without_readiness() ->
     assert guard_call in text
     assert "real_run_allowed_now" in text
     assert "launch_guard_blocked" in text
+    assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY" in text
+    assert "wait_until_ready=1" in text
     assert "raise SystemExit(2)" in text
     assert text.index(dry_run) < text.index(guard_call)
     assert text.index(guard_call) < text.index(mkdir)
@@ -158,3 +160,51 @@ def test_early_capture_loop_runtime_allowed_path_runs_bounded_trigger(tmp_path: 
     assert "market_inertia_early_capture_loop start profile=asian_preopen" in text
     assert "run=1 trigger_done" in text
     assert "market_inertia_early_capture_loop done runs=1" in text
+
+
+def test_early_capture_loop_waits_until_guard_allows_run(tmp_path: Path) -> None:
+    scripts_dir = tmp_path / "scripts"
+    reports_dir = tmp_path / "reports" / "analysis"
+    scripts_dir.mkdir(parents=True)
+    reports_dir.mkdir(parents=True)
+    readiness_json = reports_dir / "weather_market_inertia_preopen_readiness_board.json"
+    guard_count = tmp_path / "guard_count.txt"
+    (scripts_dir / "weather_market_inertia_preopen_readiness_board.py").write_text(
+        "\n".join(
+            [
+                "import json",
+                "from pathlib import Path",
+                f"path = Path({str(readiness_json)!r})",
+                f"count_path = Path({str(guard_count)!r})",
+                "count = int(count_path.read_text() or '0') if count_path.exists() else 0",
+                "count_path.write_text(str(count + 1))",
+                "allowed = count >= 1",
+                "status = 'ready_for_real_read_only_run' if allowed else 'too_early_wait'",
+                "path.write_text(json.dumps({'summary': {'launch_guard_status': status, 'real_run_allowed_now': allowed, 'seconds_until_recommended_start': 0}}), encoding='utf-8')",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    trigger_log = tmp_path / "trigger_called.txt"
+    trigger = scripts_dir / "weather_market_inertia_daytime_trigger.sh"
+    trigger.write_text(f"#!/usr/bin/env bash\necho trigger_called >> {str(trigger_log)!r}\n", encoding="utf-8")
+    trigger.chmod(0o755)
+
+    env = {
+        **os.environ,
+        "POLYMETEO_MARKET_INERTIA_ROOT_DIR": str(tmp_path),
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE": "asian_preopen",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN": "0",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY": "1",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_GUARD_CHECK_SEC": "0",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_RUNS": "1",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_INTERVAL_SEC": "0",
+        "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_LOAD_1M": "9999",
+    }
+    result = subprocess.run(["bash", str(SCRIPT)], env=env, text=True, capture_output=True, check=False)
+
+    assert result.returncode == 0
+    assert "launch_guard_blocked status=too_early_wait" in result.stdout
+    assert "wait_until_ready=1 sleep=0s" in result.stdout
+    assert "launch_guard_ok status=ready_for_real_read_only_run" in result.stdout
+    assert trigger_log.read_text(encoding="utf-8").strip() == "trigger_called"
