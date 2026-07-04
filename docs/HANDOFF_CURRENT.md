@@ -9609,6 +9609,57 @@ bash scripts/money_weather_brain_smoke.sh
     gates, paper permissions, price thresholds, schedules, or order paths were
     changed.
 
+- No-entry follow-up on 2026-07-04T08:03Z turned the active `19/0 without
+  book/depth` concern into a safer same-day read-only capture run.
+  - Fresh handoff/local/VPS state was checked first. Local worktree was clean
+    at `237085e7`. VPS time was `2026-07-04T07:59Z`; `vps_health_board` was
+    initially `ok`; active screens were `market_inertia_asian_preopen_wait`,
+    `paper_outcome_watcher`, and `strict_window_observer`. Strict Telegram
+    stayed `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Fresh market-inertia boards showed the real blocker is no longer
+    quote/token discovery by itself. `fast_quote_radar` had `rows=10`,
+    `cheap_no_visible=0`, token present for `10/10`, and depth present for
+    `7/10`; every row was `no_not_cheap_now`. The issue is late timing and
+    signal cancellation: current examples such as `LEMD`, `FACT`, `WSSS`,
+    `LTAC`, and `CYYZ` had visible books/depth, but the NO ask was already
+    expensive and `preflip_signal_status=cancelled`.
+  - `realistic_fill` showed `proven_direction_and_fill_rows=1`
+    (`LEMD` on `2026-07-02`, `entry_no_price=0.002`,
+    `best_no_ask=0.002`, `no_depth_usd=5582.75512`), but
+    `direction_win_fill_unproven_rows=21`. The largest unrecoverable repair
+    lanes are historical missing book/depth/reprice rows, so those cannot be
+    fixed retroactively; future proof requires earlier quote capture.
+  - `capture_timing` showed `early_visible_rows=0`,
+    `late_or_after_fact_rows=26`, `signal_state_blocked_rows=4`, and
+    remaining same-day focus windows for `EURO_LAG`, `SOUTHERN_AFRICA`,
+    `SYNC_ZONE`, `US_EAST`, plus tomorrow's guarded `ASIAN_MORNING`.
+  - A default read-only same-day fast-quote observer was started in screen
+    session `market_inertia_same_day_fast_quote`. The first start used
+    `interval=180s`, `max_runs=220`, `max_load_1m=2.75`; after observing VPS
+    load warnings from the core runtime and lesson engine, it was restarted
+    softer as `interval=300s`, `max_runs=140`, `max_load_1m=2.35`. It only runs
+    `scripts/weather_market_inertia_daytime_trigger.sh` in `fast_quote` mode,
+    with no Telegram/live/risk/order permissions.
+  - The softened observer's first check skipped as intended:
+    `load_skip load1=2.42 max=2.35`. This is the desired behavior while the
+    one-CPU VPS is busy; the main pressure source was `polymeteo_unified.py`
+    at about `77.6%` CPU, with transient `weather_brain_lesson_engine.py`
+    pressure after a trigger run.
+  - The existing guarded Asian pre-open wait observer remains running
+    separately for the next `ASIAN_MORNING` window. No live flags, risk limits,
+    Telegram gates, paper permissions, price thresholds, schedules, or order
+    paths were loosened or enabled.
+  - Next check: watch
+    `logs/weather_market_inertia_early_capture_loop.log` and
+    `reports/analysis/weather_market_inertia_capture_timing_board.json` for
+    whether same-day windows produce `early_visible_rows>0` or a
+    `cheap_no_visible` fast-quote row. If the observer keeps skipping because
+    the VPS stays above the load cap, the next operational decision is either
+    lower-frequency capture or a larger VPS; do not weaken trading gates to
+    compensate for missing capture.
+
 For docs-only changes:
 
 ```bash
