@@ -7851,6 +7851,44 @@ bash scripts/money_weather_brain_smoke.sh
     screen loop while VPS load is near the loop cap. The next useful check is
     whether later target windows produce a `cheap_no_visible` row with depth,
     not more manual pressure.
+- Fast-quote load repair on 2026-07-04 reduced VPS pressure while preserving
+  the expanded order-book coverage.
+  - Root cause confirmed from live process checks: the frequent
+    `fast_quote` trigger was still running `weather_brain_truth_audit.py`
+    before every quote snapshot. That audit is useful for full brain-quality
+    checks, but it is too heavy to repeat in every short order-book sensor
+    cycle on the 1-CPU VPS.
+  - `scripts/weather_market_inertia_daytime_trigger.sh` now keeps the truth
+    audit in `full` mode, and in `fast_quote` mode skips it by default with
+    an explicit log line:
+    `weather_market_inertia_daytime_trigger truth_audit_skip mode=fast_quote`.
+    Operators can force the old behavior with
+    `POLYMETEO_MARKET_INERTIA_RUN_TRUTH_AUDIT=1`.
+  - This change does **not** change live, risk, Telegram eligibility,
+    price thresholds, paper permissions, order paths, or the weather model.
+    It only stops re-running a heavy diagnostic before every frequent
+    read-only book snapshot.
+  - Fresh VPS proof after sync:
+    `run=41` started at `2026-07-04T01:30:00Z` and finished at
+    `2026-07-04T01:30:42Z`, about 42 seconds. The log showed the
+    `truth_audit_skip` line, and the runner still reported
+    `fast_quote_radar_rows=10`,
+    `fast_quote_radar_rows_with_no_token=10`,
+    `fast_quote_radar_rows_with_no_depth=10`,
+    `fast_quote_radar_cheap_no_rows=0`.
+  - Safety policy stayed closed:
+    `promotion_allowed_by_this_runner=false`,
+    `tg_eligible_by_this_runner=false`,
+    `scheduling_changed_by_this_runner=false`.
+  - Local checks passed:
+    `bash -n scripts/weather_market_inertia_daytime_trigger.sh`;
+    `python3 -B -m pytest tests/test_weather_market_inertia_daytime_trigger.py
+    tests/test_weather_market_inertia_capture_timing_board.py` -> `7 passed`.
+  - VPS backup before sync:
+    `weather_market_inertia_daytime_trigger.sh.bak_20260704_fast_quote_skip_truth_audit`.
+    Final server/local SHA-256 for
+    `scripts/weather_market_inertia_daytime_trigger.sh`:
+    `1c3fb318eef75de84f6eaa5f1f6f3102b39e6f7e7a2699cc0dad1894f3cf5eba`.
 
 For docs-only changes:
 

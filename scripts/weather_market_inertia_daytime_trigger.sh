@@ -11,13 +11,26 @@ RUNNER="${ROOT_DIR}/scripts/weather_market_inertia_daytime_runner.py"
 TRUTH_AUDIT="${ROOT_DIR}/scripts/weather_brain_truth_audit.py"
 LOG_FILE="${LOG_DIR}/weather_market_inertia_daytime_runner.log"
 RUNNER_MODE="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-full}"
+RUN_TRUTH_AUDIT="${POLYMETEO_MARKET_INERTIA_RUN_TRUTH_AUDIT:-auto}"
 
 mkdir -p "${LOG_DIR}"
 
 {
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) weather_market_inertia_daytime_trigger start ==="
   cd "${ROOT_DIR}"
-  if flock -n -E 75 "${LOCK_FILE}" bash -c "python3 '${TRUTH_AUDIT}' && python3 '${RUNNER}' --mode '${RUNNER_MODE}'"; then
+  if flock -n -E 75 "${LOCK_FILE}" bash -c '
+    set -euo pipefail
+    mode="$1"
+    truth_audit="$2"
+    runner="$3"
+    audit_mode="$4"
+    if [[ "${audit_mode}" == "1" || ( "${audit_mode}" == "auto" && "${mode}" != "fast_quote" ) ]]; then
+      python3 "${truth_audit}"
+    else
+      echo "weather_market_inertia_daytime_trigger truth_audit_skip mode=${mode}"
+    fi
+    python3 "${runner}" --mode "${mode}"
+  ' bash "${RUNNER_MODE}" "${TRUTH_AUDIT}" "${RUNNER}" "${RUN_TRUTH_AUDIT}"; then
     echo "weather_market_inertia_daytime_trigger status=done mode=${RUNNER_MODE}"
   else
     status=$?
