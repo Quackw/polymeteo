@@ -542,6 +542,32 @@ If a fresh chat needs one single starting task, use this:
   `critical_count=0`, `real_orders_sent=0`, `live_flags_changed=false`, and
   `risk_limits_changed=false`.
 
+## Fresh 2026-07-04 Parallel Quality Wording Fix
+
+- Fresh VPS/runtime was checked first. Source execution rows were still `0`,
+  strict paper candidates were `0`, strict Telegram remained
+  `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+  `stage=collecting_supported_rows`, `go_no_go_verdict=wait_supported_rows`.
+- The next diagnostic mismatch was in the parallel hardening board wording:
+  `MMMX` was shown as `repair top quality focus: P0 brain_gap_repair`, while
+  the underlying quality row explicitly said `read-only quality queue, not a
+  promotion gate`. This was not a live/paper permission issue, but it made the
+  operator queue look more urgent/actionable than it really was.
+- Local split helper `scripts/weather_brain_parallel_hardening_support.py`
+  now treats `operator_decision_basis` containing `not a promotion gate` as a
+  review-quality focus, not a promotion repair. The VPS still runs the older
+  monolithic `scripts/weather_brain_parallel_hardening_board.py`, so the same
+  condition was patched there narrowly with backup:
+  `scripts/weather_brain_parallel_hardening_board.py.bak_20260704_quality_review_not_promotion`.
+- After the VPS patch, the parallel board immediate action changed to
+  `review quality focus: P0 brain_gap_repair MMMX - validate_source_advisory_against_next_truth`.
+  The operational phase remained `wait_strict_effective_flow_window`, and the
+  real next gating condition stayed timing/evidence rather than live/risk/TG.
+- Final VPS checks after rebuild: `vps_health_board status=ok`,
+  go/no-go `wait_supported_rows`, strict effective flow
+  `timing_or_historical_only`, strict active effective-flow ICAOs `[]`, and
+  strict Telegram `selected=0 sent=0 failed=0`.
+
 ## Required Verification Before Commit
 
 For code changes that touch boards/diagnostics/runtime-quality:

@@ -165,6 +165,34 @@ def test_shadow_calibration_quality_focus_is_not_worded_as_active_repair(tmp_pat
     )
 
 
+def test_read_only_quality_queue_not_promotion_gate_is_review_focus(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        diagnostic_rows=[],
+        quality_rows=[
+            {
+                "icao": "MMMX",
+                "priority": "P0",
+                "domain": "brain_gap_repair",
+                "issue": "runner_up_too_close;source_advisory_watch;surface_too_broad;truth_miss:wrong_bucket",
+                "next_action": "validate_source_advisory_against_next_truth",
+                "operator_decision_basis": (
+                    "brain_gap_repair; repair=validate_source_advisory_against_next_truth; "
+                    "read-only quality queue, not a promotion gate"
+                ),
+            }
+        ],
+    )
+
+    quality_row = next(row for row in payload["rows"] if row["workstream"] == "quality_operator_focus")
+    assert quality_row["quality_review"] is True
+    assert quality_row["decision"] == "review_quality_focus_before_promotion"
+    assert payload["summary"]["operational_phase"] == "review_quality_focus"
+    assert payload["summary"]["immediate_next_actions"][0].startswith(
+        "review quality focus: P0 brain_gap_repair MMMX"
+    )
+
+
 def test_passive_source_sampling_does_not_block_strict_frontier_phase(tmp_path: Path) -> None:
     payload = build(
         tmp_path,

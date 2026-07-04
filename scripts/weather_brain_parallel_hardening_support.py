@@ -415,7 +415,7 @@ def quality_focus_rows(payload: Mapping[str, Any], *, limit: int = 5) -> list[di
                 or "keep TG strict" in next_action
                 or "keep TG/live strict" in operator_basis
             )
-        ) or late_context_quality_focus
+        ) or late_context_quality_focus or "not a promotion gate" in operator_basis
         current_go_no_go = domain == "go_no_go_watch" and (
             issue.startswith("current:") or str(row.get("go_no_go_blocker_scope") or "") == "current"
         )
