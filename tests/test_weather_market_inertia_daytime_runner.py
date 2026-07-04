@@ -7,6 +7,7 @@ from typing import Any, Mapping
 from scripts.weather_market_inertia_daytime_runner import (
     FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
     FAST_QUOTE_MODE_MAX_TARGETS,
+    FAST_QUOTE_MODE_RAW_WATCH_REPLAY_LIMIT,
     board_runners_for_mode,
     build_payload,
     render_markdown,
@@ -87,7 +88,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("realistic_fill", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 2, "proven_direction_and_fill_rows": 1, "fill_plausible_wait_truth_rows": 0, "direction_win_fill_unproven_rows": 1, "by_evidence_status": {"direction_win_fill_unproven": 1, "proven_direction_and_fill": 1}, "unproven_win_repair_lanes": {"capture_full_book_snapshot": 1}, "historical_no_book_unrecoverable_rows": 13, "historical_no_depth_unrecoverable_rows": 4, "historical_repriced_unrecoverable_rows": 3, "historical_thin_depth_unrecoverable_rows": 1, "active_capture_full_book_rows": 0, "active_capture_no_depth_rows": 0, "active_capture_before_reprice_rows": 0, "active_thin_depth_rows": 0}}),
             ("capture_timing", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 0, "late_or_after_fact_rows": 1, "signal_state_blocked_rows": 2, "loop_trigger_runs": 4, "loop_skipped_high_load": 0, "latest_session_trigger_runs": 4, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "latest_trigger_started_at_utc": "2026-07-04T00:57:53+00:00", "latest_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_trigger_duration_seconds": None, "latest_trigger_in_progress": True, "latest_completed_trigger_started_at_utc": "2026-07-04T00:53:42+00:00", "latest_completed_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_completed_trigger_duration_seconds": 70.0, "next_action": "shift earlier"}}),
             ("preopen_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"profile": "asian_preopen", "timezone_group": "ASIAN_MORNING", "launch_guard_status": "too_early_wait", "real_run_allowed_now": False, "dry_run_allowed_now": True, "recommended_start_at_kyiv": "2026-07-05T01:45:00+03:00", "target_window_start_at_kyiv": "2026-07-05T02:00:00+03:00", "target_window_end_at_kyiv": "2026-07-05T08:00:00+03:00", "minutes_until_recommended_start": 971.5, "focus_rows": 5, "focus_top_icaos": ["WSSS", "WMKK", "ZSPD"], "focus_min_live_no_price": 0.79, "next_action": "wait for readiness window"}}),
-            ("execution_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "execution_evidence_present_rows": 0, "historical_book_snapshot_unrecoverable_rows": 13, "historical_orderbook_depth_unrecoverable_rows": 4, "historical_live_no_ask_worse_than_entry_rows": 3, "historical_thin_orderbook_depth_unrecoverable_rows": 1, "historical_after_fact_timing_not_live_eligible_rows": 21, "historical_cancelled_signal_not_live_eligible_rows": 21, "active_missing_full_book_rows": 0, "active_missing_no_depth_rows": 0, "active_live_no_ask_worse_than_entry_rows": 0, "active_thin_no_depth_rows": 0, "active_after_fact_timing_not_live_eligible_rows": 0, "active_cancelled_signal_not_live_eligible_rows": 0, "top_execution_blockers": {"historical_after_fact_timing_not_live_eligible": 1}}}),
+            ("execution_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "execution_evidence_present_rows": 0, "historical_book_snapshot_unrecoverable_rows": 13, "historical_orderbook_depth_unrecoverable_rows": 4, "historical_live_no_ask_worse_than_entry_rows": 3, "historical_thin_orderbook_depth_unrecoverable_rows": 1, "historical_after_fact_timing_not_live_eligible_rows": 21, "historical_cancelled_signal_not_live_eligible_rows": 21, "active_missing_full_book_rows": 0, "active_missing_no_depth_rows": 1, "active_live_no_ask_worse_than_entry_rows": 2, "active_thin_no_depth_rows": 0, "active_after_fact_timing_not_live_eligible_rows": 2, "active_cancelled_signal_not_live_eligible_rows": 2, "active_execution_blocker_rows": 2, "historical_only_not_ready_rows": 21, "active_execution_repair_queue": [{"blocker": "live_no_ask_worse_than_paper_entry", "rows": 2, "repair": "wait for a cheaper NO ask or reject the row"}], "active_execution_repair_examples": [{"icao": "RKPK", "entry_no_price": 0.0055, "best_no_ask": 0.9995}], "top_execution_blockers": {"historical_after_fact_timing_not_live_eligible": 1}}}),
             ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {"priority_fix": "capture_quotes_before_after_fact_move"}}),
             ("evening_summary", lambda: {"read_only": True, "paper_only": True, "summary": {"verdict": "watch_raw_after_fact_quotes"}}),
         ],
@@ -131,11 +132,15 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["execution_historical_after_fact_timing_not_live_eligible_rows"] == 21
     assert payload["summary"]["execution_historical_cancelled_signal_not_live_eligible_rows"] == 21
     assert payload["summary"]["execution_active_missing_full_book_rows"] == 0
-    assert payload["summary"]["execution_active_missing_no_depth_rows"] == 0
-    assert payload["summary"]["execution_active_live_no_ask_worse_than_entry_rows"] == 0
+    assert payload["summary"]["execution_active_missing_no_depth_rows"] == 1
+    assert payload["summary"]["execution_active_live_no_ask_worse_than_entry_rows"] == 2
     assert payload["summary"]["execution_active_thin_no_depth_rows"] == 0
-    assert payload["summary"]["execution_active_after_fact_timing_not_live_eligible_rows"] == 0
-    assert payload["summary"]["execution_active_cancelled_signal_not_live_eligible_rows"] == 0
+    assert payload["summary"]["execution_active_after_fact_timing_not_live_eligible_rows"] == 2
+    assert payload["summary"]["execution_active_cancelled_signal_not_live_eligible_rows"] == 2
+    assert payload["summary"]["execution_active_blocker_rows"] == 2
+    assert payload["summary"]["execution_historical_only_not_ready_rows"] == 21
+    assert payload["summary"]["execution_active_repair_queue"][0]["blocker"] == "live_no_ask_worse_than_paper_entry"
+    assert payload["summary"]["execution_active_repair_examples"][0]["icao"] == "RKPK"
     assert payload["summary"]["expensive_seed_rows"] == 2
     assert payload["summary"]["expensive_seed_by_cause"] == {"arrived_late_or_after_reprice": 2}
     assert payload["summary"]["late_reprice_rows"] == 1
@@ -164,6 +169,9 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert "Realistic fill historical reprice / active pre-reprice capture" in rendered
     assert "Realistic fill historical thin depth / active thin depth" in rendered
     assert "Execution historical unrecoverable / active full-book missing" in rendered
+    assert "Execution active blocker / historical-only not-ready rows" in rendered
+    assert "live_no_ask_worse_than_paper_entry" in rendered
+    assert "RKPK" in rendered
     assert "Execution historical depth unrecoverable / active depth missing" in rendered
     assert "Execution historical worse ask / active worse ask" in rendered
     assert "Execution historical thin depth / active thin depth" in rendered
@@ -316,6 +324,8 @@ def test_fast_quote_mode_expands_read_only_book_probes(monkeypatch) -> None:
     assert calls == [
         {
             "max_targets": FAST_QUOTE_MODE_MAX_TARGETS,
+            "include_raw_watch_replay": True,
+            "raw_watch_replay_limit": FAST_QUOTE_MODE_RAW_WATCH_REPLAY_LIMIT,
             "include_expensive_seed_probes": True,
             "expensive_probe_limit": FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
         }

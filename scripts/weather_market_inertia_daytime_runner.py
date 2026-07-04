@@ -100,6 +100,7 @@ BoardRunner = Callable[[], Mapping[str, Any]]
 DEFAULT_RUNNER_MODE = "full"
 FAST_QUOTE_MODE_MAX_TARGETS = 10
 FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT = 9
+FAST_QUOTE_MODE_RAW_WATCH_REPLAY_LIMIT = 4
 
 
 def now_utc() -> str:
@@ -124,6 +125,8 @@ def run_weather_market_inertia_quote_capture_with_liquidity() -> dict[str, Any]:
 def run_weather_market_inertia_fast_quote_radar_with_expensive_probes() -> dict[str, Any]:
     return run_weather_market_inertia_fast_quote_radar(
         max_targets=FAST_QUOTE_MODE_MAX_TARGETS,
+        include_raw_watch_replay=True,
+        raw_watch_replay_limit=FAST_QUOTE_MODE_RAW_WATCH_REPLAY_LIMIT,
         include_expensive_seed_probes=True,
         expensive_probe_limit=FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
     )
@@ -414,6 +417,10 @@ def build_payload(
             "execution_active_cancelled_signal_not_live_eligible_rows": execution.get(
                 "active_cancelled_signal_not_live_eligible_rows", 0
             ),
+            "execution_active_blocker_rows": execution.get("active_execution_blocker_rows", 0),
+            "execution_historical_only_not_ready_rows": execution.get("historical_only_not_ready_rows", 0),
+            "execution_active_repair_queue": execution.get("active_execution_repair_queue", []),
+            "execution_active_repair_examples": execution.get("active_execution_repair_examples", []),
             "top_execution_blockers": execution.get("top_execution_blockers", {}),
             "priority_fix": priority_fix or None,
             "evening_summary_verdict": evening.get("verdict"),
@@ -525,6 +532,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Preopen readiness focus rows/top/min NO: **{s.get('preopen_readiness_focus_rows')} / {s.get('preopen_readiness_focus_top_icaos')} / {s.get('preopen_readiness_focus_min_live_no_price')}**",
             f"- Preopen readiness next action: **{s.get('preopen_readiness_next_action')}**",
             f"- Execution ready/not ready: **{s.get('execution_ready_rows')}/{s.get('execution_not_ready_rows')}**",
+            f"- Execution active blocker / historical-only not-ready rows: **{s.get('execution_active_blocker_rows')}/{s.get('execution_historical_only_not_ready_rows')}**",
+            f"- Execution active repair queue: `{s.get('execution_active_repair_queue')}`",
+            f"- Execution active repair examples: `{s.get('execution_active_repair_examples')}`",
             f"- Execution historical unrecoverable / active full-book missing: **{s.get('execution_historical_book_snapshot_unrecoverable_rows')}/{s.get('execution_active_missing_full_book_rows')}**",
             f"- Execution historical depth unrecoverable / active depth missing: **{s.get('execution_historical_orderbook_depth_unrecoverable_rows')}/{s.get('execution_active_missing_no_depth_rows')}**",
             f"- Execution historical worse ask / active worse ask: **{s.get('execution_historical_live_no_ask_worse_than_entry_rows')}/{s.get('execution_active_live_no_ask_worse_than_entry_rows')}**",

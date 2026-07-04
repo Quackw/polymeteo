@@ -30,6 +30,7 @@ from scripts.quant_intel.liquidity_universe import CITY_SLUGS  # noqa: E402
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PAPER_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
+RAW_CLOSEOUT_JSON = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.md"
@@ -39,6 +40,7 @@ OUTPUT_JSONL = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.jsonl"
 UPPER_NO_STRATEGIES = {"pre_peak_stall_upper_NO", "post_peak_upper_NO"}
 DEFAULT_MAX_TARGETS = 16
 DEFAULT_EXPENSIVE_PROBE_LIMIT = 4
+DEFAULT_RAW_WATCH_REPLAY_LIMIT = 4
 CHEAP_NO_MAX_PRICE = 0.02
 SEED_NO_MAX_PRICE = 0.08
 MAX_STALE_LOCAL_DATE_DAYS = 1
@@ -208,15 +210,98 @@ def seed_target(
     }
 
 
+def raw_watch_replay_target(row: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any] | None:
+    closeout_status = str(row.get("closeout_status") or "")
+    no_price = entry_no_price(row)
+    if closeout_status == "pending_truth":
+        if no_price is None or no_price > CHEAP_NO_MAX_PRICE or not local_date_fresh(row, generated_at_utc):
+            return None
+        target_source = "raw_watch_pending_recheck"
+        date_adjustment = "raw_watch_pending_same_day_recheck"
+        target_date = str(row.get("local_date") or generated_date(generated_at_utc).isoformat())
+    elif closeout_status == "raw_watch_win":
+        target_source = "raw_watch_win_replay"
+        date_adjustment = "raw_watch_win_replayed_to_run_date"
+        target_date = generated_date(generated_at_utc).isoformat()
+    else:
+        return None
+    if str(row.get("strategy") or "") not in UPPER_NO_STRATEGIES or str(row.get("side") or "NO").upper() != "NO":
+        return None
+    icao = str(row.get("icao") or "").strip().upper()
+    if not icao or icao not in CITY_SLUGS:
+        return None
+    strategy_bucket = bucket_int(row.get("strategy_bucket"))
+    primary = primary_bucket(row)
+    if strategy_bucket is None or primary is None or strategy_bucket <= primary:
+        return None
+    return {
+        "radar_target_key": "|".join([icao, target_date, str(row.get("strategy") or ""), "NO", str(strategy_bucket)]),
+        "icao": icao,
+        "city": row.get("city"),
+        "city_slug": CITY_SLUGS[icao],
+        "local_date": target_date,
+        "seed_local_date": row.get("local_date"),
+        "radar_date_adjustment": date_adjustment,
+        "strategy": row.get("strategy"),
+        "side": "NO",
+        "strategy_bucket": strategy_bucket,
+        "weather_primary_bucket": primary,
+        "bucket_gap_above_primary": strategy_bucket - primary,
+        "seed_no_price": None if no_price is None else round(no_price, 6),
+        "seed_paper_permission": row.get("paper_permission"),
+        "seed_timing_label": row.get("paper_timing_label") or row.get("timing_label"),
+        "seed_signal_status": row.get("preflip_signal_status"),
+        "seed_source": "weather_market_inertia_raw_watch_closeout_board",
+        "radar_target_source": target_source,
+        "seed_reject_reason": None,
+        "raw_watch_closeout_status": row.get("closeout_status"),
+        "raw_watch_paper_pnl_usd": safe_float(row.get("paper_pnl_usd")),
+    }
+
+
+def raw_watch_replay_targets(
+    raw_watch_payload: Mapping[str, Any],
+    generated_at_utc: str | None,
+    *,
+    replay_limit: int = DEFAULT_RAW_WATCH_REPLAY_LIMIT,
+) -> list[dict[str, Any]]:
+    candidates: dict[str, dict[str, Any]] = {}
+    for row in rows(raw_watch_payload):
+        target = raw_watch_replay_target(row, generated_at_utc)
+        if target is None:
+            continue
+        candidates.setdefault(str(target["radar_target_key"]), target)
+    ordered = sorted(
+        candidates.values(),
+        key=lambda item: (
+            0 if item.get("radar_target_source") == "raw_watch_pending_recheck" else 1,
+            int(item.get("bucket_gap_above_primary") or 999),
+            safe_float(item.get("seed_no_price"), 999.0) or 999.0,
+            str(item.get("icao")),
+        ),
+    )
+    return ordered[: max(replay_limit, 0)]
+
+
 def build_targets(
     paper_payload: Mapping[str, Any],
     generated_at_utc: str | None,
     *,
+    raw_watch_payload: Mapping[str, Any] | None = None,
     max_targets: int = DEFAULT_MAX_TARGETS,
     include_expensive_seed_probes: bool = False,
     expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
+    include_raw_watch_replay: bool = False,
+    raw_watch_replay_limit: int = DEFAULT_RAW_WATCH_REPLAY_LIMIT,
 ) -> list[dict[str, Any]]:
     targets: dict[str, dict[str, Any]] = {}
+    if include_raw_watch_replay and raw_watch_payload:
+        for target in raw_watch_replay_targets(
+            raw_watch_payload,
+            generated_at_utc,
+            replay_limit=raw_watch_replay_limit,
+        ):
+            targets.setdefault(str(target["radar_target_key"]), target)
     for row in rows(paper_payload):
         target = seed_target(row, generated_at_utc)
         if target is None:
@@ -231,6 +316,7 @@ def build_targets(
     ordered = sorted(
         priced_targets if include_expensive_seed_probes else targets.values(),
         key=lambda item: (
+            0 if item.get("radar_target_source") == "raw_watch_pending_recheck" else 1,
             safe_float(item.get("seed_no_price"), 999.0) or 999.0,
             int(item.get("bucket_gap_above_primary") or 999),
             str(item.get("icao")),
@@ -462,6 +548,8 @@ def summarize(
         "by_target_source": dict(sorted(target_sources.items())),
         "expensive_seed_probe_rows": target_sources["expensive_seed_probe"],
         "missing_seed_probe_rows": target_sources["missing_seed_probe"],
+        "raw_watch_win_replay_rows": target_sources["raw_watch_win_replay"],
+        "raw_watch_pending_recheck_rows": target_sources["raw_watch_pending_recheck"],
         "repriced_with_book_rows": len(repriced_rows),
         "near_bucket_repriced_with_book_rows": len(near_repriced_rows),
         "repriced_with_book_by_timing": dict(
@@ -482,20 +570,27 @@ def summarize(
 def build_payload(
     *,
     paper_json: Path = PAPER_JSON,
+    raw_watch_json: Path = RAW_CLOSEOUT_JSON,
     generated_at_utc: str | None = None,
     max_targets: int = DEFAULT_MAX_TARGETS,
     include_expensive_seed_probes: bool = False,
     expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
+    include_raw_watch_replay: bool = False,
+    raw_watch_replay_limit: int = DEFAULT_RAW_WATCH_REPLAY_LIMIT,
     quote_fetcher: QuoteFetcher = fetch_live_market_quote,
 ) -> dict[str, Any]:
     generated = generated_at_utc or now_utc()
     paper_payload = read_json(paper_json)
+    raw_watch_payload = read_json(raw_watch_json) if include_raw_watch_replay else {}
     targets = build_targets(
         paper_payload,
         generated,
+        raw_watch_payload=raw_watch_payload,
         max_targets=max_targets,
         include_expensive_seed_probes=include_expensive_seed_probes,
         expensive_probe_limit=expensive_probe_limit,
+        include_raw_watch_replay=include_raw_watch_replay,
+        raw_watch_replay_limit=raw_watch_replay_limit,
     )
     snapshots = asyncio.run(build_snapshots(targets, quote_fetcher=quote_fetcher)) if targets else []
     diagnostics = target_diagnostics(paper_payload, generated)
@@ -514,6 +609,8 @@ def build_payload(
             "max_targets": max_targets,
             "include_expensive_seed_probes": include_expensive_seed_probes,
             "expensive_probe_limit": expensive_probe_limit,
+            "include_raw_watch_replay": include_raw_watch_replay,
+            "raw_watch_replay_limit": raw_watch_replay_limit,
             "freshness_window_days": {"max_stale": MAX_STALE_LOCAL_DATE_DAYS, "max_future": MAX_FUTURE_LOCAL_DATE_DAYS},
         },
         "summary": summarize(snapshots, targets, paper_payload, diagnostics=diagnostics),
@@ -526,7 +623,7 @@ def build_payload(
             "orders_sent_by_quote_fetch": 0,
             "live_fetch_read_only": True,
         },
-        "source_paths": {"paper_json": str(paper_json)},
+        "source_paths": {"paper_json": str(paper_json), "raw_watch_json": str(raw_watch_json)},
     }
 
 
@@ -545,6 +642,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By status: `{s.get('by_radar_status')}`",
         f"- By target source: `{s.get('by_target_source')}`",
         f"- Expensive-seed probe rows: **{s.get('expensive_seed_probe_rows')}**",
+        f"- Raw-watch pending recheck rows: **{s.get('raw_watch_pending_recheck_rows')}**",
+        f"- Raw-watch win replay rows: **{s.get('raw_watch_win_replay_rows')}**",
         f"- Target reject reasons: `{s.get('target_reject_reasons')}`",
         f"- Target reject examples: `{s.get('target_reject_examples')}`",
         "",
@@ -626,6 +725,7 @@ def append_jsonl(path: Path, out_rows: Sequence[Mapping[str, Any]]) -> None:
 def run_weather_market_inertia_fast_quote_radar(
     *,
     paper_json: Path = PAPER_JSON,
+    raw_watch_json: Path = RAW_CLOSEOUT_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -634,14 +734,19 @@ def run_weather_market_inertia_fast_quote_radar(
     generated_at_utc: str | None = None,
     include_expensive_seed_probes: bool = False,
     expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
+    include_raw_watch_replay: bool = False,
+    raw_watch_replay_limit: int = DEFAULT_RAW_WATCH_REPLAY_LIMIT,
     quote_fetcher: QuoteFetcher = fetch_live_market_quote,
 ) -> dict[str, Any]:
     payload = build_payload(
         paper_json=paper_json,
+        raw_watch_json=raw_watch_json,
         generated_at_utc=generated_at_utc,
         max_targets=max_targets,
         include_expensive_seed_probes=include_expensive_seed_probes,
         expensive_probe_limit=expensive_probe_limit,
+        include_raw_watch_replay=include_raw_watch_replay,
+        raw_watch_replay_limit=raw_watch_replay_limit,
         quote_fetcher=quote_fetcher,
     )
     write_json(output_json, payload)
@@ -658,11 +763,15 @@ def main() -> int:
     parser.add_argument("--max-targets", type=int, default=DEFAULT_MAX_TARGETS)
     parser.add_argument("--include-expensive-seed-probes", action="store_true")
     parser.add_argument("--expensive-probe-limit", type=int, default=DEFAULT_EXPENSIVE_PROBE_LIMIT)
+    parser.add_argument("--include-raw-watch-replay", action="store_true")
+    parser.add_argument("--raw-watch-replay-limit", type=int, default=DEFAULT_RAW_WATCH_REPLAY_LIMIT)
     args = parser.parse_args()
     payload = run_weather_market_inertia_fast_quote_radar(
         max_targets=max(args.max_targets, 1),
         include_expensive_seed_probes=args.include_expensive_seed_probes,
         expensive_probe_limit=max(args.expensive_probe_limit, 0),
+        include_raw_watch_replay=args.include_raw_watch_replay,
+        raw_watch_replay_limit=max(args.raw_watch_replay_limit, 0),
     )
     s = payload.get("summary") or {}
     print(

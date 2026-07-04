@@ -9758,8 +9758,53 @@ bash scripts/money_weather_brain_smoke.sh
     price reprices and before the signal cancels, while keeping the load cap
     strict.
   - Follow-up `vps_health_board` stayed `status=ok`; screens stayed alive; no
-    live flags, risk limits, Telegram gates, paper permissions, price
-    thresholds, schedules, or order paths were loosened or enabled.
+  live flags, risk limits, Telegram gates, paper permissions, price
+  thresholds, schedules, or order paths were loosened or enabled.
+
+- No-entry quote-priority repair on 2026-07-04T08:30Z fixed the immediate
+  `19/0 without book/depth` blind spot for the active raw-watch lane.
+  - Fresh handoff/local/VPS state was checked first. VPS health was `ok`;
+    same-day fast-quote, Asian pre-open, paper outcome, and strict-window
+    observer screens were alive. Strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_daytime_runner.py` now surfaces the
+    execution active repair queue in the main daytime summary, so active
+    blockers are visible without opening the separate execution-readiness
+    board.
+  - `scripts/weather_market_inertia_fast_quote_radar.py` now supports a
+    bounded raw-watch replay source for read-only capture. In fast-quote mode,
+    current cheap `pending_truth` raw-watch rows are rechecked first
+    (`raw_watch_pending_recheck`), then historical raw-watch wins can be
+    replayed (`raw_watch_win_replay`). This only changes observation target
+    priority; it does not promote rows, send Telegram, change live/risk gates,
+    or place orders.
+  - Local verification passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_fast_quote_radar.py
+    tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_execution_readiness_board.py` ->
+    `26 passed`; `python3 -B -m py_compile` for the touched scripts passed.
+  - VPS sync was narrow and backed up:
+    `weather_market_inertia_fast_quote_radar.py.bak_20260704_pending_recheck`
+    and `weather_market_inertia_daytime_runner.py.bak_20260704_pending_recheck`.
+    Server `py_compile` passed, then one `fast_quote` read-only trigger was
+    run.
+  - Fresh VPS result after the priority fix:
+    `fast_quote_radar_cheap_no_rows=2`, `fast_quote_radar_rows=10`,
+    `fast_quote_radar_by_target_source={'expensive_seed_probe': 2,
+    'raw_watch_pending_recheck': 4, 'targetable_seed': 4}`.
+    The actionable visible book is `WSSS 2026-07-04` upper-NO bucket `33`:
+    `best_no_ask=0.017`, `no_pool_size` about `1444-1580`, and token present.
+  - Execution readiness now has three evidence-present rows: the earlier
+    `LEMD 2026-07-02` raw-watch win plus two pending `WSSS 2026-07-04`
+    rows. The remaining blocker is not missing book/depth anymore; it is that
+    `WSSS` is still labelled `paper_blocked_after_fact_market_moved` with
+    `preflip_signal_status=cancelled` and `timing_label=late_hold`.
+  - Practical next objective: keep the bounded read-only observer running and
+    move the same WSSS-style capture earlier, before `cancelled/after_fact`.
+    Do not chase old historical no-book rows, and do not loosen live/TG/risk
+    gates to compensate for late capture.
 
 For docs-only changes:
 

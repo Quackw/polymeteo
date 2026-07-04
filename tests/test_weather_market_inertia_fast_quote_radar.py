@@ -313,6 +313,128 @@ def test_fast_quote_radar_prefers_near_upper_bucket_when_seed_price_missing() ->
     assert [target["bucket_gap_above_primary"] for target in targets] == [1, 4, 8]
 
 
+def test_fast_quote_radar_can_replay_raw_watch_winners_as_current_targets(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    raw = tmp_path / "raw.json"
+    write_json(paper, {"rows": []})
+    write_json(
+        raw,
+        {
+            "rows": [
+                paper_row(
+                    icao="WSSS",
+                    local_date="2026-07-02",
+                    brain_primary_bucket=None,
+                    weather_primary_bucket=32,
+                    strategy_bucket=33,
+                    closeout_status="raw_watch_win",
+                    paper_pnl_usd=99.0,
+                ),
+                paper_row(
+                    icao="CYYZ",
+                    local_date="2026-07-02",
+                    brain_primary_bucket=None,
+                    weather_primary_bucket=36,
+                    strategy_bucket=37,
+                    closeout_status="pending_truth",
+                ),
+            ]
+        },
+    )
+    calls: list[dict[str, object]] = []
+
+    async def fake_quote_fetcher(**kwargs: object) -> SimpleNamespace:
+        calls.append(dict(kwargs))
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            no_token_id="no-wsss",
+            no_price=0.019,
+            best_no_ask=0.019,
+            no_pool_size=1491.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        raw_watch_json=raw,
+        generated_at_utc="2026-07-04T08:00:00+00:00",
+        include_raw_watch_replay=True,
+        raw_watch_replay_limit=4,
+        quote_fetcher=fake_quote_fetcher,
+    )
+
+    assert payload["summary"]["targets"] == 1
+    assert payload["summary"]["by_target_source"] == {"raw_watch_win_replay": 1}
+    assert payload["summary"]["raw_watch_win_replay_rows"] == 1
+    assert calls[0]["icao"] == "WSSS"
+    assert calls[0]["target_local_date"] == "2026-07-04"
+    row = payload["rows"][0]
+    assert row["radar_target_source"] == "raw_watch_win_replay"
+    assert row["radar_date_adjustment"] == "raw_watch_win_replayed_to_run_date"
+    assert row["raw_watch_closeout_status"] == "raw_watch_win"
+    assert row["radar_status"] == "cheap_no_visible"
+
+
+def test_fast_quote_radar_prioritizes_pending_raw_watch_rechecks(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    raw = tmp_path / "raw.json"
+    write_json(paper, {"rows": []})
+    write_json(
+        raw,
+        {
+            "rows": [
+                paper_row(
+                    icao="LEMD",
+                    local_date="2026-07-02",
+                    brain_primary_bucket=None,
+                    weather_primary_bucket=34,
+                    strategy_bucket=35,
+                    closeout_status="raw_watch_win",
+                    preflip_candidate_market_no_price=0.002,
+                ),
+                paper_row(
+                    icao="WSSS",
+                    local_date="2026-07-04",
+                    brain_primary_bucket=None,
+                    weather_primary_bucket=32,
+                    strategy_bucket=33,
+                    closeout_status="pending_truth",
+                    preflip_candidate_market_no_price=0.019,
+                ),
+            ]
+        },
+    )
+    calls: list[dict[str, object]] = []
+
+    async def fake_quote_fetcher(**kwargs: object) -> SimpleNamespace:
+        calls.append(dict(kwargs))
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            no_token_id=f"no-{kwargs['icao']}",
+            no_price=0.019,
+            best_no_ask=0.019,
+            no_pool_size=1000.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        raw_watch_json=raw,
+        generated_at_utc="2026-07-04T08:00:00+00:00",
+        include_raw_watch_replay=True,
+        raw_watch_replay_limit=2,
+        quote_fetcher=fake_quote_fetcher,
+    )
+
+    assert [row["icao"] for row in payload["rows"]] == ["WSSS", "LEMD"]
+    assert payload["summary"]["raw_watch_pending_recheck_rows"] == 1
+    assert payload["summary"]["raw_watch_win_replay_rows"] == 1
+    assert payload["rows"][0]["radar_target_source"] == "raw_watch_pending_recheck"
+    assert payload["rows"][0]["radar_date_adjustment"] == "raw_watch_pending_same_day_recheck"
+    assert calls[0]["target_local_date"] == "2026-07-04"
+
+
 def test_fast_quote_radar_summarizes_target_reject_reasons(tmp_path: Path) -> None:
     paper = tmp_path / "paper.json"
     write_json(
