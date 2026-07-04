@@ -77,7 +77,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("quote_capture", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "blocked_after_fact_rows": 1}}),
             ("expensive_seed", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 2, "by_likely_cause": {"arrived_late_or_after_reprice": 2}, "by_timing_group": {"late_hold": 2}}}),
             ("late_reprice", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "by_capture_lane": {"pre_after_fact_capture": 1}, "by_timezone_group": {"US_EAST": 1}}}),
-            ("early_focus", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "primary_focus_rows": 1, "primary_focus_groups": ["US_CENTRAL"], "focus_groups": ["US_CENTRAL"], "next_action": "watch earlier"}}),
+            ("early_focus", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "primary_focus_rows": 1, "primary_focus_groups": ["US_CENTRAL"], "focus_groups": ["US_CENTRAL"], "group_watch_plan": [{"timezone_group": "US_CENTRAL", "top_icaos": ["KDAL"], "recommended_kyiv_watch_window": "16:00-22:00 Kyiv"}], "next_action": "watch earlier"}}),
             ("candidate", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 52, "blocked_would_win_rows": 31}}),
             ("early_watch", lambda: {"read_only": True, "paper_only": True, "summary": {"watch_rows": 0, "raw_after_fact_watch_rows": 1, "total_watch_rows": 1}}),
             ("raw_watch_closeout", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1, "wins": 0, "losses": 0, "paper_pnl_usd": 0}}),
@@ -106,6 +106,9 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["late_reprice_by_lane"] == {"pre_after_fact_capture": 1}
     assert payload["summary"]["early_focus_primary_rows"] == 1
     assert payload["summary"]["early_focus_primary_groups"] == ["US_CENTRAL"]
+    assert payload["summary"]["early_focus_group_watch_plan"] == [
+        {"timezone_group": "US_CENTRAL", "top_icaos": ["KDAL"], "recommended_kyiv_watch_window": "16:00-22:00 Kyiv"}
+    ]
     assert payload["summary"]["capture_timing_late_or_after_fact_rows"] == 1
     assert payload["summary"]["capture_timing_latest_session_max_load_1m"] == 2.75
     assert payload["summary"]["capture_timing_next_action"] == "shift earlier"

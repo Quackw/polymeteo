@@ -7655,6 +7655,38 @@ bash scripts/money_weather_brain_smoke.sh
   - VPS load after the lightweight check was still elevated but lower than the
     previous pass (`load average: 2.20, 2.37, 2.34`), so continue avoiding
     heavy full-board runs while `polymeteo_unified.py` is the pressure source.
+- Market-inertia runner reporting on 2026-07-04 now carries the early-focus
+  watch windows into the main `fast_quote` report.
+  - `scripts/weather_market_inertia_daytime_runner.py` now surfaces
+    `early_focus_group_watch_plan` from the early-focus board. This is
+    reporting only; it does not change schedules, price thresholds, model
+    behavior, live flags, risk, Telegram gates, paper permissions, or order
+    paths.
+  - Fresh VPS `--mode fast_quote` result at `2026-07-04T00:43:06Z` showed the
+    main runner summary now includes the same America-focused plan:
+    `US_CENTRAL` KORD/KDAL `16:00-22:00 Kyiv`, `LATAM_CENTRAL` MMMX
+    `17:00-23:00 Kyiv`, `LATAM_EAST` SBGR `14:00-20:00 Kyiv`, `US_EAST` CYYZ
+    `15:00-21:00 Kyiv`, and `US_MOUNTAIN` KBKF `17:00-23:00 Kyiv`.
+  - The no-entry proof state remained unchanged and honest:
+    `fast_quote_radar_cheap_no_rows=0`, `realistic_fill_proven_rows=1`,
+    `realistic_fill_unproven_win_rows=21`.
+  - Safety remained closed in the fresh runner payload:
+    `orders_sent=0`, `live_flags_changed=false`, `risk_limits_changed=false`,
+    `promotion_allowed_by_this_runner=false`,
+    `tg_eligible_by_this_runner=false`, and
+    `scheduling_changed_by_this_runner=false`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_early_focus_board.py` -> `7 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_daytime_runner.py
+    scripts/weather_market_inertia_early_focus_board.py`.
+  - VPS backup before narrow sync:
+    `weather_market_inertia_daytime_runner.py.bak_20260704_focus_watch_plan_summary`.
+    Local/server SHA-256 matched after sync:
+    `0d674430d8826903dea62f2200f04dea89b712642bac4e139d0683444d637508`.
+  - VPS load after the check remained elevated but stable:
+    `load average: 2.34, 2.36, 2.35`.
 
 For docs-only changes:
 
