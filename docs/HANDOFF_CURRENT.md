@@ -8631,6 +8631,48 @@ bash scripts/money_weather_brain_smoke.sh
     services, watched files, journal, and artifact dependencies were `ok`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia focus window hints on 2026-07-04 made the top pre-cancelled
+  queue actionable by local/Kyiv watch windows without changing the running
+  schedule.
+  - Fresh VPS/runtime was checked first. Health was `ok`, strict Telegram was
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go remained
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Root cause: the top pre-cancelled example `WSSS` was still classified as
+    `UNKNOWN` by the market-inertia timezone grouping, even though the city is
+    Singapore. That made the "move capture earlier" queue less actionable.
+  - `scripts/quant_intel/liquidity_universe.py` now includes `WSSS` in
+    `ASIAN_MORNING` with offset `+6` versus Kyiv.
+  - `scripts/weather_market_inertia_early_watch_board.py` now adds
+    `timezone_group`, `kyiv_offset_hours`,
+    `recommended_local_watch_window`,
+    `recommended_kyiv_watch_window`, and
+    `recommended_kyiv_watch_day_shift` to pre-cancelled focus rows and
+    examples. The window is still only diagnostic: `08:00-14:00 local`
+    rendered into Kyiv time.
+  - `scripts/weather_market_inertia_daytime_runner.py` surfaces the same
+    examples in the daily runner summary.
+  - Fresh server proof after the corrected nested sync:
+    `group_for_icao("WSSS") == ("ASIAN_MORNING", 6)`, no accidental
+    `scripts/liquidity_universe.py` copy remained, and the rebuilt
+    early-watch report showed the top examples:
+    `WSSS live NO 0.37 -> ASIAN_MORNING -> 02:00-08:00 Kyiv`,
+    `LEMD live NO 0.41 -> EURO_LAG -> 10:00-16:00 Kyiv`,
+    `LTAC live NO 0.60 -> SYNC_ZONE -> 08:00-14:00 Kyiv`.
+  - Local focused checks passed:
+    `python3 -B -m pytest tests/test_quant_intel.py
+    tests/test_weather_market_inertia_early_watch_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `35 passed`;
+    `python3 -B -m py_compile
+    scripts/quant_intel/liquidity_universe.py
+    scripts/weather_market_inertia_early_watch_board.py
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before sync:
+    `scripts/quant_intel/liquidity_universe.py.bak_20260704_wsss_asian_group`,
+    `weather_market_inertia_early_watch_board.py.bak_20260704_focus_window_hints`,
+    and `weather_market_inertia_daytime_runner.py.bak_20260704_focus_window_hints`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

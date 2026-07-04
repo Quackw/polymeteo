@@ -22,6 +22,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.quant_intel.liquidity_universe import group_for_icao  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -42,6 +43,8 @@ MAX_FUTURE_LOCAL_DATE_DAYS = 1
 RAW_AFTER_FACT_CAPTURE_STATUSES = {"blocked_after_fact"}
 FAST_RADAR_WATCH_STATUSES = {"cheap_no_visible"}
 FAST_RADAR_PRE_CANCELLED_REPRICE_STATUSES = {"no_not_cheap_now"}
+LOCAL_WATCH_START_HOUR = 8
+LOCAL_WATCH_END_HOUR = 14
 
 
 def now_utc() -> str:
@@ -111,6 +114,33 @@ def local_date_freshness_reason(row: Mapping[str, Any], generated_at_utc: str | 
     if delta_days > MAX_FUTURE_LOCAL_DATE_DAYS:
         return f"future_local_date:{row_date.isoformat()}"
     return None
+
+
+def kyiv_hour_for_local(hour: int, kyiv_offset_hours: Any) -> tuple[int, str]:
+    try:
+        offset = int(kyiv_offset_hours)
+    except (TypeError, ValueError):
+        offset = 0
+    raw_hour = hour - offset
+    day_shift = "same_kyiv_day"
+    if raw_hour < 0:
+        day_shift = "previous_kyiv_day"
+    elif raw_hour >= 24:
+        day_shift = "next_kyiv_day"
+    return raw_hour % 24, day_shift
+
+
+def watch_window_hint(icao: Any) -> dict[str, Any]:
+    group_name, kyiv_offset = group_for_icao(str(icao or ""))
+    start_hour, start_shift = kyiv_hour_for_local(LOCAL_WATCH_START_HOUR, kyiv_offset)
+    end_hour, end_shift = kyiv_hour_for_local(LOCAL_WATCH_END_HOUR, kyiv_offset)
+    return {
+        "timezone_group": group_name,
+        "kyiv_offset_hours": kyiv_offset,
+        "recommended_local_watch_window": f"{LOCAL_WATCH_START_HOUR:02d}:00-{LOCAL_WATCH_END_HOUR:02d}:00 local",
+        "recommended_kyiv_watch_window": f"{start_hour:02d}:00-{end_hour:02d}:00 Kyiv",
+        "recommended_kyiv_watch_day_shift": start_shift if start_shift == end_shift else f"{start_shift}_to_{end_shift}",
+    }
 
 
 def watch_status(row: Mapping[str, Any], generated_at_utc: str | None = None) -> tuple[str, str, str]:
@@ -262,6 +292,7 @@ def fast_quote_pre_cancelled_reprice_row(
     freshness_reason = local_date_freshness_reason(row, generated_at_utc)
     if freshness_reason is not None:
         return None
+    window_hint = watch_window_hint(row.get("icao"))
     return {
         "watch_status": "pre_cancelled_reprice_focus",
         "watch_reason": "book_visible_after_signal_cancelled_and_no_repriced",
@@ -290,6 +321,7 @@ def fast_quote_pre_cancelled_reprice_row(
         "preflip_signal_status": row.get("seed_signal_status"),
         "preflip_bucket_link_status": None,
         "weather_brain_gate": "fast_quote_radar_sensor",
+        **window_hint,
         "paper_case_history_key": None,
         "quote_capture_status": row.get("radar_status"),
         "quote_capture_blocker_reason": row.get("radar_reason"),
@@ -311,6 +343,9 @@ def focus_example(row: Mapping[str, Any]) -> dict[str, Any]:
         "no_pool_size": row.get("no_pool_size"),
         "timing_label": row.get("timing_label"),
         "preflip_signal_status": row.get("preflip_signal_status"),
+        "timezone_group": row.get("timezone_group"),
+        "recommended_kyiv_watch_window": row.get("recommended_kyiv_watch_window"),
+        "recommended_local_watch_window": row.get("recommended_local_watch_window"),
         "next_action": row.get("next_action"),
     }
 
@@ -379,6 +414,9 @@ def summarize(
         ),
         "pre_cancelled_reprice_focus_by_signal_status": dict(
             Counter(str(row.get("preflip_signal_status") or "unknown") for row in pre_cancelled_focus_rows).most_common(12)
+        ),
+        "pre_cancelled_reprice_focus_by_timezone_group": dict(
+            Counter(str(row.get("timezone_group") or "UNKNOWN") for row in pre_cancelled_focus_rows).most_common(12)
         ),
         "pre_cancelled_reprice_focus_examples": [
             focus_example(row) for row in top_pre_cancelled_focus_rows[:8]
@@ -456,6 +494,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Pre-cancelled reprice focus rows: **{summary.get('pre_cancelled_reprice_focus_rows')}**",
         f"- Pre-cancelled reprice timing: `{summary.get('pre_cancelled_reprice_focus_by_timing')}`",
         f"- Pre-cancelled reprice signal states: `{summary.get('pre_cancelled_reprice_focus_by_signal_status')}`",
+        f"- Pre-cancelled reprice groups: `{summary.get('pre_cancelled_reprice_focus_by_timezone_group')}`",
         f"- Pre-cancelled reprice examples: `{summary.get('pre_cancelled_reprice_focus_examples')}`",
         f"- Total watch rows: **{summary.get('total_watch_rows')}**",
         f"- Total output rows: **{summary.get('total_output_rows')}**",
@@ -508,6 +547,11 @@ CSV_FIELDS = [
     "preflip_signal_status",
     "preflip_bucket_link_status",
     "weather_brain_gate",
+    "timezone_group",
+    "kyiv_offset_hours",
+    "recommended_local_watch_window",
+    "recommended_kyiv_watch_window",
+    "recommended_kyiv_watch_day_shift",
     "paper_case_history_key",
     "quote_capture_status",
     "quote_capture_blocker_reason",

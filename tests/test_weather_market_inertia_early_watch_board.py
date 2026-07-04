@@ -262,8 +262,10 @@ def test_early_watch_surfaces_pre_cancelled_reprice_focus(tmp_path: Path) -> Non
     assert payload["summary"]["pre_cancelled_reprice_focus_rows"] == 1
     assert payload["summary"]["pre_cancelled_reprice_focus_by_timing"] == {"watch_only": 1}
     assert payload["summary"]["pre_cancelled_reprice_focus_by_signal_status"] == {"cancelled": 1}
+    assert payload["summary"]["pre_cancelled_reprice_focus_by_timezone_group"] == {"EURO_LAG": 1}
     assert payload["summary"]["pre_cancelled_reprice_focus_examples"][0]["icao"] == "LEMD"
     assert payload["summary"]["pre_cancelled_reprice_focus_examples"][0]["entry_no_price"] == 0.4
+    assert payload["summary"]["pre_cancelled_reprice_focus_examples"][0]["recommended_kyiv_watch_window"] == "10:00-16:00 Kyiv"
     assert payload["summary"]["total_watch_rows"] == 0
     assert payload["summary"]["total_output_rows"] == 1
     assert payload["rows"][0]["watch_status"] == "pre_cancelled_reprice_focus"

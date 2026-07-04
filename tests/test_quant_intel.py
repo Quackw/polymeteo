@@ -181,6 +181,7 @@ def test_market_inertia_no_radar_city_slugs_cover_active_targets():
     assert group_for_icao("CYYZ")[0] == "US_EAST"
     assert group_for_icao("KBKF")[0] == "US_MOUNTAIN"
     assert group_for_icao("KSFO")[0] == "US_PACIFIC"
+    assert group_for_icao("WSSS") == ("ASIAN_MORNING", 6)
 
 
 def test_current_open_market_can_prioritize_station_local_date():
