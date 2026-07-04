@@ -91,6 +91,21 @@ def test_plan_row_filters_reviewed_large_scripts() -> None:
     assert plan.plan_row(unreviewed) is not None
 
 
+def test_plan_row_filters_reviewed_vps_health_board() -> None:
+    reviewed = {
+        "path": "scripts/vps_health_board.py",
+        "status": "active_board",
+        "coverage": "direct_catalog",
+        "owner": "ops",
+        "safe_to_run": "yes",
+        "cron_systemd": "yes",
+        "loc": inventory.LARGE_SCRIPT_LINES,
+        "size_bytes": 10,
+    }
+
+    assert plan.plan_row(reviewed) is None
+
+
 def test_build_review_plan_orders_priority_then_size(tmp_path: Path) -> None:
     write(tmp_path / "docs" / "script-catalog.md", "")
     write(tmp_path / "scripts" / "thermal_core_live_micro_runner.sh", "run_py scripts/runner_stage.py\n")

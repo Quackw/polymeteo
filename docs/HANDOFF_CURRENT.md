@@ -7420,6 +7420,34 @@ bash scripts/money_weather_brain_smoke.sh
     remained `core_runtime`.
   - VPS copy matched local SHA-256 for `scripts/vps_health_board.py`:
     `1deac028961360809a3bdf145ceca3933923cbb94daaf4698a0e1a7a71151082`.
+- Local hygiene review reduction on 2026-07-04 marked
+  `scripts/vps_health_board.py` as a reviewed large script surface.
+  - Rationale: it is an active ops board, recently changed only in read-only
+    observability wording, covered by `tests/test_vps_health_board.py`
+    (`42 passed` in the focused run), synced narrowly to VPS, and SHA-verified.
+    It should not stay in the active split-review queue just because it is
+    physically large.
+  - `scripts/script_bloat_review_plan.py` now lists
+    `scripts/vps_health_board.py` in `REVIEWED_LARGE_SCRIPT_FILES`; no path was
+    moved, split, deleted, or functionally changed.
+  - Fresh local inventory results:
+    `repo_hygiene_audit issues=0`;
+    `docs_inventory governance_missing=[]`;
+    `tests_inventory governance_missing=[]`;
+    `script_catalog_inventory uncataloged=0 stale_direct_catalog_entries=0
+    pattern_direct_review_rows=0`;
+    `script_bloat_review_plan review_rows=1 reviewed_large_rows=7`;
+    `repo_hygiene_status_board blocker_surfaces=0 total_blockers=0
+    total_review_rows=2`.
+  - Remaining review-only hygiene queue is now:
+    `scripts/thermal_core_candidate_generator.py` and
+    `tests/test_weather_brain_paper_trade_simulator_runtime_focus_diagnostics.py`.
+    These are not blockers and should be handled in small controlled batches,
+    not deleted or moved blindly.
+  - VPS was checked only with lightweight commands during this pass:
+    load was elevated but improving, memory available was healthy, active
+    screens were unchanged, and the main pressure source remained
+    `polymeteo_unified.py`. No heavy server board was run.
 
 For docs-only changes:
 
