@@ -468,6 +468,48 @@ If a fresh chat needs one single starting task, use this:
 
 `Re-verify VPS boards and then continue with the highest-value concrete runtime/quality frontier that is still real after verification, without reopening repo cleanup.`
 
+## Fresh 2026-07-04 No-Entry Diagnosis
+
+- Fresh VPS/runtime was checked before making changes. Active read-only/watch
+  sessions were `market_inertia_early_capture_20260704_fast_quote`,
+  `paper_outcome_watcher`, and `strict_window_observer`. No live flags, risk
+  limits, Telegram gates, or orders were changed.
+- The main no-entry problem is now separated into two different facts:
+  real fast-quote rows can have token/depth, but the current NO ask is already
+  too expensive; older paper/strategy rows can also carry untrusted extreme
+  strategy prices and must not be treated as scoreable money evidence.
+- Fresh VPS fast quote radar after the read-only run showed:
+  `rows=10`, `cheap_no_visible_rows=0`, `quote_missing_rows=0`,
+  `no_not_cheap_now_rows=10`, and token/depth present for the radar rows.
+  Example: `KBKF` had `best_no_ask=0.99`, `entry_no_price=0.99`,
+  `no_pool_size=2102.70093`, and a `no_token_id`, while the old seed price was
+  `0.0045`. That means the market was visible, but no longer cheap enough for
+  a safe NO observation.
+- Fresh VPS capture gap board still points at timing rather than live/risk/TG:
+  `rows=73`, `quote_seen_after_move=29`, `timing_window_missed=37`,
+  `signal_cancelled_before_watch=4`, with priority fix
+  `capture_quotes_before_after_fact_move`.
+- `thermal_core_candidate_generator` now surfaces strategy-price quality:
+  `trusted_price_rows=25`, `untrusted_price_rows=27`,
+  `by_untrusted_price_reason={'untrusted_extreme_thermal_core_strategy_price': 27}`
+  on the latest VPS run. The Markdown report now shows a `Price quality`
+  column so operators can see immediately which candidates are only strategy
+  math and not trusted market-entry evidence.
+- Local focused verification passed:
+  `48 passed` for thermal-core candidate generator and paper simulator outcome
+  diagnostics; `py_compile` passed for the touched candidate scripts;
+  `docs_inventory --no-write --fail-on-governance-gap` still has
+  `governance_missing=[]`; `git diff --check` passed.
+- Final VPS refresh after the diagnostic run showed `vps_health_board
+  status=ok`, `warning_count=0`, `critical_count=0`, artifact dependency lag
+  cleared, and go/no-go still safe: `stage=collecting_supported_rows`,
+  `go_no_go_verdict=wait_supported_rows`,
+  `money_allowed_by_this_report=false`, `real_orders_sent=0`,
+  `live_flags_changed=false`.
+- Full safety verification for this batch also passed locally:
+  `runner_safety_smoke.sh` (`40 passed`) and
+  `money_weather_brain_smoke.sh` (`251 passed`).
+
 ## Required Verification Before Commit
 
 For code changes that touch boards/diagnostics/runtime-quality:

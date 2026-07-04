@@ -73,6 +73,8 @@ SOURCE_THERMAL_MOVEMENT_JSON = BASE_DIR / "reports" / "analysis" / "source_therm
 DEFAULT_MAX_ROWS_PER_CLASS = 16
 DEFAULT_MAX_FEATURE_LOG_ROWS = 12000
 MAX_MARKET_ODDS_STALENESS = timedelta(hours=2)
+EXTREME_STRATEGY_PRICE_FLOOR = 0.01
+EXTREME_STRATEGY_PRICE_CEIL = 0.99
 MONTH_SLUGS = {
     "january": "01",
     "february": "02",
@@ -87,6 +89,12 @@ MONTH_SLUGS = {
     "november": "11",
     "december": "12",
 }
+
+
+def candidate_price_quality(price: float) -> tuple[str, str | None]:
+    if price <= EXTREME_STRATEGY_PRICE_FLOOR or price >= EXTREME_STRATEGY_PRICE_CEIL:
+        return "untrusted", "untrusted_extreme_thermal_core_strategy_price"
+    return "trusted", None
 
 
 def event_url_local_date(url: Any) -> str | None:
@@ -171,6 +179,7 @@ def candidate_common(
     if current_market_bucket is None:
         current_market_bucket = market_bucket_for_c(safe_float(snapshot.get("thermal_core_current_c")), unit)
     candidate_side_price = no_price if side == "NO" else round(yes, 6)
+    price_trust_status, price_untrusted_reason = candidate_price_quality(candidate_side_price)
     return {
         "icao": icao,
         "city": city or icao,
@@ -195,6 +204,10 @@ def candidate_common(
         "candidate_yes_price": round(yes, 6),
         "candidate_no_price": no_price,
         "candidate_side_price": candidate_side_price,
+        "candidate_price_trust_status": price_trust_status,
+        "candidate_price_untrusted_reason": price_untrusted_reason,
+        "thermal_core_price_quality": price_trust_status,
+        "thermal_core_price_quality_reason": price_untrusted_reason,
         "candidate_market_price_timestamp_utc": source_row.get("timestamp_utc") or source_row.get("generated_at_utc"),
         "candidate_contract_label": source_row.get("contract_label"),
         "edge_pct": market_edge_pp(source_row, side),
@@ -727,10 +740,28 @@ def build_candidates(
 def summarize(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     labels = sorted({str(row.get("thermal_core_label") or "unknown") for row in rows})
     sides = sorted({str(row.get("side") or "unknown") for row in rows})
+    untrusted = [row for row in rows if str(row.get("candidate_price_trust_status") or "") == "untrusted"]
     return {
         "rows": len(rows),
         "by_label": {label: sum(1 for row in rows if row.get("thermal_core_label") == label) for label in labels},
         "by_side": {side: sum(1 for row in rows if row.get("side") == side) for side in sides},
+        "trusted_price_rows": sum(1 for row in rows if str(row.get("candidate_price_trust_status") or "") == "trusted"),
+        "untrusted_price_rows": len(untrusted),
+        "by_untrusted_price_reason": {
+            reason: sum(1 for row in untrusted if row.get("candidate_price_untrusted_reason") == reason)
+            for reason in sorted({str(row.get("candidate_price_untrusted_reason") or "unknown") for row in untrusted})
+        },
+        "by_untrusted_price_label": {
+            label: sum(1 for row in untrusted if row.get("thermal_core_label") == label)
+            for label in labels
+        },
+        "untrusted_price_icaos": sorted(
+            {
+                str(row.get("icao") or "").strip().upper()
+                for row in untrusted
+                if str(row.get("icao") or "").strip()
+            }
+        ),
         "live_eligible": sum(1 for row in rows if row.get("scanner_live_eligible")),
         "max_priority_score": max([float(row.get("priority_score") or 0.0) for row in rows], default=0.0),
     }

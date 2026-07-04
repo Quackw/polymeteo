@@ -28,14 +28,17 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "",
         f"- Rows: **{payload.get('summary', {}).get('rows')}**",
         f"- By label: `{payload.get('summary', {}).get('by_label')}`",
+        f"- Trusted / untrusted price rows: **{payload.get('summary', {}).get('trusted_price_rows')} / {payload.get('summary', {}).get('untrusted_price_rows')}**",
+        f"- Untrusted price reasons: `{payload.get('summary', {}).get('by_untrusted_price_reason')}`",
         "",
-        "| Class | Side | City | Bucket | YES | NO | Score | Why |",
-        "|---|---|---|---:|---:|---:|---:|---|",
+        "| Class | Side | City | Bucket | YES | NO | Price quality | Score | Why |",
+        "|---|---|---|---:|---:|---:|---|---:|---|",
     ]
     for row in payload.get("rows") or []:
         lines.append(
             f"| {row.get('thermal_core_label')} | {row.get('side')} | {row.get('city')} / {row.get('icao')} | "
             f"{row.get('bucket_c')}{row.get('market_unit') or ''} | {row.get('yes_probability')} | "
-            f"{row.get('no_price')} | {row.get('priority_score')} | {row.get('reason')} |"
+            f"{row.get('no_price')} | {row.get('candidate_price_trust_status')} | {row.get('priority_score')} | "
+            f"{row.get('reason')} |"
         )
     return "\n".join(lines).rstrip() + "\n"

@@ -305,6 +305,107 @@ def test_generator_rejects_previous_day_market_price_for_hot_lag(tmp_path: Path)
     assert forced["candidate_side_price"] == 0.5
 
 
+def test_generator_marks_current_extreme_strategy_price_untrusted(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state, icao="WMKK")
+    rows = [
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T05:00:00Z",
+            current_temp_c=32,
+            day_max_c=32,
+            strike_c=33,
+            market_prob=0.0005,
+        ),
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T06:48:37Z",
+            current_temp_c=33,
+            day_max_c=33,
+            strike_c=33,
+            market_prob=0.0005,
+        ),
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T06:48:37Z",
+            current_temp_c=33,
+            day_max_c=33,
+            strike_c=34,
+            market_prob=0.5,
+        ),
+    ]
+
+    candidates = build_candidates(
+        feature_rows=rows,
+        day_state_json=day_state,
+        current=datetime(2026, 6, 8, 7, 15, tzinfo=timezone.utc),
+    )
+
+    confirmed = next(row for row in candidates if row["thermal_core_label"] == "confirmed_bucket_lag")
+    assert confirmed["candidate_side_price"] == 0.0005
+    assert confirmed["candidate_price_trust_status"] == "untrusted"
+    assert confirmed["candidate_price_untrusted_reason"] == "untrusted_extreme_thermal_core_strategy_price"
+    assert confirmed["thermal_core_price_quality"] == "untrusted"
+
+
+def test_generator_summary_counts_untrusted_prices(tmp_path: Path) -> None:
+    day_state = tmp_path / "day_state.json"
+    write_day_state(day_state, icao="WMKK")
+    feature_log = tmp_path / "features.jsonl"
+    rows = [
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T05:00:00Z",
+            current_temp_c=32,
+            day_max_c=32,
+            strike_c=33,
+            market_prob=0.0005,
+        ),
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T06:48:37Z",
+            current_temp_c=33,
+            day_max_c=33,
+            strike_c=33,
+            market_prob=0.0005,
+        ),
+        base_row(
+            city="Kuala Lumpur",
+            icao="WMKK",
+            target_local_date="2026-06-08",
+            timestamp_utc="2026-06-08T06:48:37Z",
+            current_temp_c=33,
+            day_max_c=33,
+            strike_c=34,
+            market_prob=0.5,
+        ),
+    ]
+    feature_log.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    payload = build_payload(
+        feature_log_jsonl=feature_log,
+        day_state_json=day_state,
+        current=datetime(2026, 6, 8, 7, 15, tzinfo=timezone.utc),
+    )
+
+    summary = payload["summary"]
+    assert summary["untrusted_price_rows"] >= 1
+    assert summary["by_untrusted_price_reason"] == {
+        "untrusted_extreme_thermal_core_strategy_price": summary["untrusted_price_rows"]
+    }
+    assert "WMKK" in summary["untrusted_price_icaos"]
+
+
 def test_generator_creates_printed_bucket_market_lag_for_cheap_printed_bucket(tmp_path: Path) -> None:
     day_state = tmp_path / "day_state.json"
     write_day_state(day_state)
