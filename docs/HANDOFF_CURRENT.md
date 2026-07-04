@@ -9262,6 +9262,51 @@ bash scripts/money_weather_brain_smoke.sh
   - No live flags, risk limits, Telegram gates, paper permissions, price
     thresholds, or order paths were loosened or enabled.
 
+- Market-inertia pre-open wait observability on 2026-07-04T07:14Z made the
+  waiting observer auditable without restarting it or changing gates.
+  - Fresh VPS/runtime was checked first: `vps_health_board status=ok`;
+    `weather_market_inertia_daytime_runner verdict=raw_after_fact_watch_visible
+    candidates=2 early_watch=0 priority_fix=capture_quotes_before_after_fact_move`;
+    strict Telegram remained `selected=0 sent=0 failed=0 enabled=False`;
+    go/no-go remained `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`.
+  - The detached `screen` session `market_inertia_asian_preopen_wait` was still
+    alive. Its current log showed the guard was still too early and the process
+    was sleeping in `WAIT_UNTIL_READY` mode.
+  - `scripts/weather_market_inertia_early_capture_loop.sh` now timestamps the
+    guard/sleep stdout lines used by the wait-process log. The already-running
+    process may keep the old untimestamped line format until it is restarted;
+    future starts will include timestamps.
+  - `scripts/weather_market_inertia_preopen_readiness_board.py` now reads
+    `logs/weather_market_inertia_asian_preopen_wait.log` and reports whether
+    the wait log exists, the latest line, and counts for blocked guard rows,
+    sleep rows, launch-ok rows, trigger-done rows, and skipped-high-load rows.
+    This is read-only observability: no loop start, no schedule install, no
+    Telegram/live/risk/order change.
+  - Local verification:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_capture_loop.py
+    tests/test_weather_market_inertia_preopen_readiness_board.py` -> `14 passed`;
+    `bash -n scripts/weather_market_inertia_early_capture_loop.sh
+    scripts/weather_market_inertia_daytime_trigger.sh`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_preopen_readiness_board.py`.
+  - VPS sync was narrow and backed up:
+    `weather_market_inertia_early_capture_loop.sh.bak_20260704_wait_status`
+    and
+    `weather_market_inertia_preopen_readiness_board.py.bak_20260704_wait_status`.
+  - VPS proof after sync: pre-open readiness stayed
+    `launch_guard_status=too_early_wait`, `real_run_allowed_now=False`,
+    `seconds_until_recommended_start=55947`, `focus_rows=2`,
+    `focus_top_icaos=['WMKK', 'WMKK']`, `wait_log_exists=True`,
+    `wait_log_blocked_rows=1`, `wait_log_sleep_rows=1`,
+    `wait_log_launch_ok_rows=0`, `wait_log_trigger_done_rows=0`,
+    `wait_log_skipped_high_load_rows=0`. Strict Telegram and go/no-go remained
+    closed/waiting.
+  - The next real evidence remains the same: after the guarded Asian pre-open
+    window, check whether the wait log reaches `launch_guard_ok` and whether
+    capture timing gets an early/cheap NO row instead of another after-fact
+    row.
+
 For docs-only changes:
 
 ```bash

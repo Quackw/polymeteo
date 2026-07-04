@@ -82,7 +82,7 @@ PY
 )"
     guard_rc=$?
     set -e
-    echo "${guard_output}"
+    echo "[$(timestamp_utc)] ${guard_output}"
     if [[ "${guard_rc}" == "0" ]]; then
       break
     fi
@@ -97,7 +97,7 @@ PY
     if [[ "${seconds_until_start}" -gt 0 && "${seconds_until_start}" -lt "${sleep_for}" ]]; then
       sleep_for="${seconds_until_start}"
     fi
-    echo "market_inertia_early_capture_loop wait_until_ready=1 sleep=${sleep_for}s"
+    echo "[$(timestamp_utc)] market_inertia_early_capture_loop wait_until_ready=1 sleep=${sleep_for}s"
     sleep "${sleep_for}"
   done
 fi

@@ -18,9 +18,11 @@ from project_paths import BASE_DIR  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
+LOG_DIR = BASE_DIR / "logs"
 EARLY_WATCH_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_preopen_readiness_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_preopen_readiness_board.md"
+WAIT_LOG = LOG_DIR / "weather_market_inertia_asian_preopen_wait.log"
 
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 PROFILE = "asian_preopen"
@@ -146,15 +148,50 @@ def command(*, dry_run: bool, wait_until_ready: bool = False) -> str:
     )
 
 
+def wait_observer_status(wait_log: Path) -> dict[str, Any]:
+    if not wait_log.exists():
+        return {
+            "wait_log_exists": False,
+            "wait_log_path": str(wait_log),
+            "wait_log_size_bytes": 0,
+            "wait_log_latest_line": None,
+            "wait_log_blocked_rows": 0,
+            "wait_log_sleep_rows": 0,
+            "wait_log_launch_ok_rows": 0,
+            "wait_log_trigger_done_rows": 0,
+            "wait_log_skipped_high_load_rows": 0,
+        }
+    try:
+        lines = wait_log.read_text(encoding="utf-8", errors="replace").splitlines()
+        size = wait_log.stat().st_size
+    except OSError:
+        lines = []
+        size = 0
+    latest_line = next((line for line in reversed(lines) if line.strip()), None)
+    return {
+        "wait_log_exists": True,
+        "wait_log_path": str(wait_log),
+        "wait_log_size_bytes": size,
+        "wait_log_latest_line": latest_line,
+        "wait_log_blocked_rows": sum("launch_guard_blocked" in line for line in lines),
+        "wait_log_sleep_rows": sum("wait_until_ready=1 sleep=" in line for line in lines),
+        "wait_log_launch_ok_rows": sum("launch_guard_ok" in line for line in lines),
+        "wait_log_trigger_done_rows": sum("trigger_done" in line for line in lines),
+        "wait_log_skipped_high_load_rows": sum("skipped_high_load" in line for line in lines),
+    }
+
+
 def build_payload(
     *,
     early_watch_json: Path = EARLY_WATCH_JSON,
+    wait_log: Path = WAIT_LOG,
     generated_at_kyiv: datetime | None = None,
 ) -> dict[str, Any]:
     generated = generated_at_kyiv or now_kyiv()
     window = next_preopen_window(generated)
     guard = launch_guard(generated, window)
     focus = asian_focus_plan(read_json(early_watch_json))
+    wait_status = wait_observer_status(wait_log)
     return {
         "schema_version": 1,
         "generated_at_kyiv": iso(generated),
@@ -187,6 +224,7 @@ def build_payload(
             "focus_rows": focus.get("rows", 0),
             "focus_top_icaos": focus.get("top_icaos", []),
             "focus_min_live_no_price": focus.get("min_live_no_price"),
+            **wait_status,
             "next_action": guard["next_action"],
         },
         "policy": {
@@ -225,6 +263,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Dry-run command: `{s.get('dry_run_command')}`",
             f"- Run command: `{s.get('run_command')}`",
             f"- Wait-run command: `{s.get('wait_run_command')}`",
+            f"- Wait log exists/latest: **{s.get('wait_log_exists')} / {s.get('wait_log_latest_line')}**",
+            f"- Wait log blocked/sleep/ok/trigger_done/skipped_load: **{s.get('wait_log_blocked_rows')} / {s.get('wait_log_sleep_rows')} / {s.get('wait_log_launch_ok_rows')} / {s.get('wait_log_trigger_done_rows')} / {s.get('wait_log_skipped_high_load_rows')}**",
             f"- Next action: **{s.get('next_action')}**",
             "",
         ]
