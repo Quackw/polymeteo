@@ -718,6 +718,14 @@ def summarize(
     observation_closed = [row for row in observation_candidates if row.get("paper_pnl_usd") is not None]
     all_closed = [row for row in all_supported if row.get("paper_pnl_usd") is not None]
     all_simulated_closed = [row for row in all_simulated if row.get("paper_pnl_usd") is not None]
+    untrusted_price_rows = [
+        row
+        for row in rows_to_score
+        if str(row.get("price_trust_status") or "").strip() == "untrusted"
+        or str(row.get("paper_outcome") or "").strip() == "paper_untrusted_price"
+    ]
+    supported_untrusted_price_rows = [row for row in supported if row in untrusted_price_rows]
+    money_lane_untrusted_price_rows = [row for row in money_lane_rows if row in untrusted_price_rows]
     wins = sum(1 for row in closed if row.get("paper_win") is True)
     losses = sum(1 for row in closed if row.get("paper_win") is False)
     pnl = round(sum(safe_float(row.get("paper_pnl_usd"), 0.0) or 0.0 for row in closed), 4)
@@ -949,6 +957,9 @@ def summarize(
         "paper_blocked_strategy_without_bucket_rows": len(strategy_without_bucket_rows),
         "paper_actionable_blocked_rows": len(actionable_blocked_rows),
         "paper_money_lane_rows": len(money_lane_rows),
+        "paper_untrusted_price_rows": len(untrusted_price_rows),
+        "paper_supported_untrusted_price_rows": len(supported_untrusted_price_rows),
+        "paper_money_lane_untrusted_price_rows": len(money_lane_untrusted_price_rows),
         "paper_money_lane_blocked_rows": len(money_lane_blocked_rows),
         "paper_money_lane_actionable_blocked_rows": len(money_lane_actionable_blocked_rows),
         "paper_money_lane_current_actionable_blocked_rows": len(money_lane_current_actionable_blocked_rows),
@@ -1031,6 +1042,18 @@ def summarize(
         "by_preflip_bucket_used_source": dict(by_preflip_bucket_used_source),
         "by_preflip_bucket_link_status": dict(by_preflip_bucket_link_status),
         "by_source_board": dict(by_source_board),
+        "by_untrusted_price_reason": dict(
+            Counter(str(row.get("price_untrusted_reason") or "unknown") for row in untrusted_price_rows)
+        ),
+        "by_untrusted_price_source": dict(
+            Counter(str(row.get("entry_price_source") or "unknown") for row in untrusted_price_rows)
+        ),
+        "by_untrusted_price_source_board": dict(
+            Counter(str(row.get("source_board") or "unknown") for row in untrusted_price_rows)
+        ),
+        "by_supported_untrusted_price_reason": dict(
+            Counter(str(row.get("price_untrusted_reason") or "unknown") for row in supported_untrusted_price_rows)
+        ),
         "by_strategy_bucket_missing_class": dict(by_strategy_bucket_missing_class),
         "by_strategy_all_rows": dict(by_strategy_all_rows),
         "by_money_lane_strategy": dict(by_money_lane_strategy),

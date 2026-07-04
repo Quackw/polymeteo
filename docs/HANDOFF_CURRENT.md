@@ -8262,6 +8262,51 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_brain_go_no_go_summary_payload.py.bak_20260704_untrusted_price_next_action`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Paper-simulator untrusted-price summary on 2026-07-04 made the trusted-entry
+  blocker measurable at the source.
+  - Fresh VPS/runtime was checked first: bounded fast-quote observer was
+    active, `run=56` completed naturally, VPS health had only load pressure
+    while the cycle was running, and go/no-go remained closed to money.
+  - Root cause confirmed: `WMKK 2026-06-08 confirmed_bucket_lag YES` inherited
+    `entry_price=0.0005` from `thermal_core_candidate_generator`
+    `strategy_price`. The paper simulator correctly marked it
+    `price_trust_status=untrusted`,
+    `price_untrusted_reason=untrusted_extreme_thermal_core_strategy_price`,
+    `paper_outcome=paper_untrusted_price`, and `paper_pnl_usd=null`.
+  - `scripts/weather_brain_paper_trade_summary.py` now reports:
+    `paper_untrusted_price_rows`,
+    `paper_supported_untrusted_price_rows`,
+    `paper_money_lane_untrusted_price_rows`,
+    `by_untrusted_price_reason`,
+    `by_untrusted_price_source`,
+    `by_untrusted_price_source_board`, and
+    `by_supported_untrusted_price_reason`.
+  - Fresh VPS paper-simulator proof:
+    `paper_untrusted_price_rows=40`,
+    `paper_money_lane_untrusted_price_rows=5`,
+    `paper_supported_untrusted_price_rows=1`,
+    `by_supported_untrusted_price_reason={untrusted_extreme_thermal_core_strategy_price: 1}`,
+    `by_untrusted_price_source={strategy_price: 40}`, and
+    `by_untrusted_price_source_board={thermal_core_candidate_generator: 40}`.
+  - Interpretation: the current trusted-entry blocker is concentrated in
+    `thermal_core_candidate_generator` strategy prices, not in closeout truth.
+    This is still diagnostic only; it does not score the untrusted rows or
+    loosen any paper/live gate.
+  - VPS health after the read-only simulator refresh was `ok`:
+    `artifact_dependency_warnings=[]`, `stale_or_missing_files=[]`,
+    `services_down=[]`, and `journal_actionable_warning_lines_30m=0`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_brain_paper_trade_simulator_outcomes.py
+    tests/test_weather_brain_paper_trade_simulator_summary_diagnostics.py
+    tests/test_weather_brain_supported_closeout_diagnostic_board.py
+    tests/test_weather_brain_go_no_go_control_board_basics.py` -> `42 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_brain_paper_trade_summary.py
+    scripts/weather_brain_paper_trade_simulator.py`.
+  - VPS backup before sync:
+    `weather_brain_paper_trade_summary.py.bak_20260704_untrusted_price_summary`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

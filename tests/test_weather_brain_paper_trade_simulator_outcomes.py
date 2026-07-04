@@ -78,6 +78,47 @@ def test_extreme_thermal_core_strategy_price_does_not_score_pnl(tmp_path: Path) 
     assert payload["summary"]["paper_trial_pnl_usd"] == 0
 
 
+def test_supported_extreme_thermal_core_price_is_visible_in_summary(tmp_path: Path) -> None:
+    payload = build(
+        tmp_path,
+        alignment_rows=[
+            alignment_row(
+                icao="WMKK",
+                city="Kuala Lumpur",
+                local_date="2026-06-08",
+                source_board="thermal_core_candidate_generator",
+                strategy="confirmed_bucket_lag",
+                side="YES",
+                strategy_bucket=33,
+                strategy_price=0.0005,
+                weather_brain_gate="weather_brain_primary_aligned",
+                brain_verdict="brain_weather_watch",
+                brain_primary_bucket=33,
+                brain_runner_buckets=[31, 32, 34],
+            )
+        ],
+        truth_rows=[
+            truth_row(
+                icao="WMKK",
+                local_date="2026-06-08",
+                truth_bucket=33,
+            )
+        ],
+    )
+
+    summary = payload["summary"]
+    assert summary["strict_supported_rows"] == 1
+    assert summary["supported_closed_rows"] == 0
+    assert summary["paper_untrusted_price_rows"] == 1
+    assert summary["paper_supported_untrusted_price_rows"] == 1
+    assert summary["paper_money_lane_untrusted_price_rows"] == 1
+    assert summary["by_supported_untrusted_price_reason"] == {
+        "untrusted_extreme_thermal_core_strategy_price": 1
+    }
+    assert summary["by_untrusted_price_source"] == {"strategy_price": 1}
+    assert summary["by_untrusted_price_source_board"] == {"thermal_core_candidate_generator": 1}
+
+
 def test_strategy_decision_lineage_is_preserved_from_alignment(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
