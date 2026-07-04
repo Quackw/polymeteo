@@ -116,9 +116,15 @@ def readiness_for(row: Mapping[str, Any], *, run_date: date) -> tuple[str, list[
         else:
             blockers.append("live_no_ask_worse_than_paper_entry")
     if not is_fast_radar and str(row.get("paper_permission") or "") == "paper_blocked_after_fact_market_moved":
-        blockers.append("after_fact_timing_not_live_eligible")
+        if historical_local_date(row, run_date):
+            blockers.append("historical_after_fact_timing_not_live_eligible")
+        else:
+            blockers.append("after_fact_timing_not_live_eligible")
     if not is_fast_radar and str(row.get("preflip_signal_status") or "") == "cancelled":
-        blockers.append("cancelled_signal_not_live_eligible")
+        if historical_local_date(row, run_date):
+            blockers.append("historical_cancelled_signal_not_live_eligible")
+        else:
+            blockers.append("cancelled_signal_not_live_eligible")
     if blockers:
         return "not_execution_ready", blockers
     return "execution_evidence_present", []
@@ -194,6 +200,12 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "historical_thin_orderbook_depth_unrecoverable_rows": sum(
             1 for row in out_rows if "historical_thin_orderbook_depth_unrecoverable" in (row.get("execution_blockers") or [])
         ),
+        "historical_after_fact_timing_not_live_eligible_rows": sum(
+            1 for row in out_rows if "historical_after_fact_timing_not_live_eligible" in (row.get("execution_blockers") or [])
+        ),
+        "historical_cancelled_signal_not_live_eligible_rows": sum(
+            1 for row in out_rows if "historical_cancelled_signal_not_live_eligible" in (row.get("execution_blockers") or [])
+        ),
         "active_missing_full_book_rows": sum(
             1
             for row in out_rows
@@ -209,6 +221,12 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         ),
         "active_thin_no_depth_rows": sum(
             1 for row in out_rows if "thin_no_orderbook_depth" in (row.get("execution_blockers") or [])
+        ),
+        "active_after_fact_timing_not_live_eligible_rows": sum(
+            1 for row in out_rows if "after_fact_timing_not_live_eligible" in (row.get("execution_blockers") or [])
+        ),
+        "active_cancelled_signal_not_live_eligible_rows": sum(
+            1 for row in out_rows if "cancelled_signal_not_live_eligible" in (row.get("execution_blockers") or [])
         ),
         "next_action": "collect token/orderbook/depth proof before treating paper edge as real-money ready",
     }
@@ -260,6 +278,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Historical depth unrecoverable / active depth missing: **{s.get('historical_orderbook_depth_unrecoverable_rows')}/{s.get('active_missing_no_depth_rows')}**",
         f"- Historical worse ask / active worse ask: **{s.get('historical_live_no_ask_worse_than_entry_rows')}/{s.get('active_live_no_ask_worse_than_entry_rows')}**",
         f"- Historical thin depth / active thin depth: **{s.get('historical_thin_orderbook_depth_unrecoverable_rows')}/{s.get('active_thin_no_depth_rows')}**",
+        f"- Historical after-fact / active after-fact: **{s.get('historical_after_fact_timing_not_live_eligible_rows')}/{s.get('active_after_fact_timing_not_live_eligible_rows')}**",
+        f"- Historical cancelled / active cancelled: **{s.get('historical_cancelled_signal_not_live_eligible_rows')}/{s.get('active_cancelled_signal_not_live_eligible_rows')}**",
         "",
         "| Status | ICAO | Date | Bucket | Entry NO | Best NO | NO depth | Blockers |",
         "|---|---:|---:|---:|---:|---:|---:|---|",

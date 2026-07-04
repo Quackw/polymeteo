@@ -68,10 +68,15 @@ def test_execution_readiness_blocks_paper_only_after_fact_rows(tmp_path: Path) -
 
     assert payload["summary"]["execution_evidence_present_rows"] == 0
     assert payload["summary"]["not_execution_ready_rows"] == 1
+    assert payload["summary"]["active_after_fact_timing_not_live_eligible_rows"] == 1
+    assert payload["summary"]["active_cancelled_signal_not_live_eligible_rows"] == 1
+    assert payload["summary"]["historical_after_fact_timing_not_live_eligible_rows"] == 0
+    assert payload["summary"]["historical_cancelled_signal_not_live_eligible_rows"] == 0
     blockers = payload["rows"][0]["execution_blockers"]
     assert "missing_no_token_id" in blockers
     assert "missing_live_best_no_ask" in blockers
     assert "after_fact_timing_not_live_eligible" in blockers
+    assert "cancelled_signal_not_live_eligible" in blockers
 
 
 def test_execution_readiness_marks_historical_missing_book_as_unrecoverable(tmp_path: Path) -> None:
@@ -97,11 +102,19 @@ def test_execution_readiness_marks_historical_missing_book_as_unrecoverable(tmp_
     assert payload["summary"]["not_execution_ready_rows"] == 1
     assert payload["summary"]["historical_book_snapshot_unrecoverable_rows"] == 1
     assert payload["summary"]["active_missing_full_book_rows"] == 0
+    assert payload["summary"]["historical_after_fact_timing_not_live_eligible_rows"] == 1
+    assert payload["summary"]["historical_cancelled_signal_not_live_eligible_rows"] == 1
+    assert payload["summary"]["active_after_fact_timing_not_live_eligible_rows"] == 0
+    assert payload["summary"]["active_cancelled_signal_not_live_eligible_rows"] == 0
     blockers = payload["rows"][0]["execution_blockers"]
     assert "historical_book_snapshot_unrecoverable" in blockers
+    assert "historical_after_fact_timing_not_live_eligible" in blockers
+    assert "historical_cancelled_signal_not_live_eligible" in blockers
     assert "missing_no_token_id" not in blockers
     assert "missing_live_best_no_ask" not in blockers
     assert "missing_no_orderbook_depth" not in blockers
+    assert "after_fact_timing_not_live_eligible" not in blockers
+    assert "cancelled_signal_not_live_eligible" not in blockers
 
 
 def test_execution_readiness_marks_historical_missing_depth_as_unrecoverable(tmp_path: Path) -> None:

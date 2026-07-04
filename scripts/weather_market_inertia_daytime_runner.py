@@ -349,12 +349,24 @@ def build_payload(
             "execution_historical_thin_orderbook_depth_unrecoverable_rows": execution.get(
                 "historical_thin_orderbook_depth_unrecoverable_rows", 0
             ),
+            "execution_historical_after_fact_timing_not_live_eligible_rows": execution.get(
+                "historical_after_fact_timing_not_live_eligible_rows", 0
+            ),
+            "execution_historical_cancelled_signal_not_live_eligible_rows": execution.get(
+                "historical_cancelled_signal_not_live_eligible_rows", 0
+            ),
             "execution_active_missing_full_book_rows": execution.get("active_missing_full_book_rows", 0),
             "execution_active_missing_no_depth_rows": execution.get("active_missing_no_depth_rows", 0),
             "execution_active_live_no_ask_worse_than_entry_rows": execution.get(
                 "active_live_no_ask_worse_than_entry_rows", 0
             ),
             "execution_active_thin_no_depth_rows": execution.get("active_thin_no_depth_rows", 0),
+            "execution_active_after_fact_timing_not_live_eligible_rows": execution.get(
+                "active_after_fact_timing_not_live_eligible_rows", 0
+            ),
+            "execution_active_cancelled_signal_not_live_eligible_rows": execution.get(
+                "active_cancelled_signal_not_live_eligible_rows", 0
+            ),
             "top_execution_blockers": execution.get("top_execution_blockers", {}),
             "priority_fix": priority_fix or None,
             "evening_summary_verdict": evening.get("verdict"),
@@ -453,6 +465,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Execution historical depth unrecoverable / active depth missing: **{s.get('execution_historical_orderbook_depth_unrecoverable_rows')}/{s.get('execution_active_missing_no_depth_rows')}**",
             f"- Execution historical worse ask / active worse ask: **{s.get('execution_historical_live_no_ask_worse_than_entry_rows')}/{s.get('execution_active_live_no_ask_worse_than_entry_rows')}**",
             f"- Execution historical thin depth / active thin depth: **{s.get('execution_historical_thin_orderbook_depth_unrecoverable_rows')}/{s.get('execution_active_thin_no_depth_rows')}**",
+            f"- Execution historical after-fact / active after-fact: **{s.get('execution_historical_after_fact_timing_not_live_eligible_rows')}/{s.get('execution_active_after_fact_timing_not_live_eligible_rows')}**",
+            f"- Execution historical cancelled / active cancelled: **{s.get('execution_historical_cancelled_signal_not_live_eligible_rows')}/{s.get('execution_active_cancelled_signal_not_live_eligible_rows')}**",
             f"- Execution blockers: `{s.get('top_execution_blockers')}`",
             f"- Priority fix: **{s.get('priority_fix')}**",
             f"- Upstream refresh boards: `{s.get('upstream_refresh_boards')}`",

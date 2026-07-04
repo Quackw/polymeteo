@@ -8147,6 +8147,66 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_historical_reprice_thin`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia historical timing/cancelled clarification on 2026-07-04
+  removed the last misleading active timing/cancelled blockers from the
+  no-entry board.
+  - Fresh VPS/runtime was checked first: bounded
+    `market_inertia_early_capture_20260704_fast_quote` was active, run `52`
+    had completed, and the loop was respecting the load cap.
+  - Root cause: the remaining `after_fact_timing_not_live_eligible` and
+    `cancelled_signal_not_live_eligible` rows were the same 21 historical
+    raw-watch rows. They are useful lessons for future earlier capture, but
+    they are not active repairable rows for today's market.
+  - `scripts/weather_market_inertia_execution_readiness_board.py` now reports
+    historical timing/cancelled blockers separately from active blockers:
+    `historical_after_fact_timing_not_live_eligible_rows`,
+    `active_after_fact_timing_not_live_eligible_rows`,
+    `historical_cancelled_signal_not_live_eligible_rows`, and
+    `active_cancelled_signal_not_live_eligible_rows`.
+  - `scripts/weather_market_inertia_daytime_runner.py` now surfaces the same
+    split in the top `fast_quote` summary.
+  - Fresh VPS lower-board proof:
+    `execution_evidence_present_rows=1`, `not_execution_ready_rows=21`,
+    `historical_after_fact_timing_not_live_eligible_rows=21`,
+    `active_after_fact_timing_not_live_eligible_rows=0`,
+    `historical_cancelled_signal_not_live_eligible_rows=21`, and
+    `active_cancelled_signal_not_live_eligible_rows=0`.
+  - Fresh VPS top-runner proof after natural observer cycle `run=53`:
+    `generated_at_utc=2026-07-04T02:14:42+00:00`,
+    `runner_mode=fast_quote`, `execution_ready_rows=1`,
+    `execution_not_ready_rows=21`,
+    `execution_historical_after_fact_timing_not_live_eligible_rows=21`,
+    `execution_active_after_fact_timing_not_live_eligible_rows=0`,
+    `execution_historical_cancelled_signal_not_live_eligible_rows=21`,
+    `execution_active_cancelled_signal_not_live_eligible_rows=0`,
+    `fast_quote_radar_rows=10`, and `fast_quote_radar_cheap_no_rows=0`.
+  - Interpretation: the old no-entry queue is now fully labelled as
+    historical lessons, not active fixable blockers. The live problem is
+    narrower: catch a new fresh cheap-NO row with token/depth before the market
+    reprices. There are currently no active missing-book, missing-depth,
+    reprice, thin-depth, after-fact, or cancelled blockers to repair in those
+    21 old rows.
+  - Fresh VPS health after the sync was `ok`:
+    `artifact_dependency_warnings=[]`, `stale_or_missing_files=[]`,
+    `services_down=[]`, and `journal_actionable_warning_lines_30m=0`.
+  - Fresh go/no-go remained closed to money:
+    `go_no_go_verdict=wait_more_supported_closes`,
+    `strict_supported_rows=1`, `supported_closed_rows=0`,
+    `real_orders_sent=0`, `live_flags_changed=false`, and
+    `money_allowed_by_this_report=false`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_execution_readiness_board.py
+    tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_realistic_fill_board.py` -> `21 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_execution_readiness_board.py
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before sync:
+    `weather_market_inertia_execution_readiness_board.py.bak_20260704_historical_timing_cancelled`
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_historical_timing_cancelled`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
