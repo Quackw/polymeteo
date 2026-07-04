@@ -7599,6 +7599,32 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_capture_timing_board.py.bak_20260704_trigger_status_summary`
     and
     `weather_market_inertia_daytime_runner.py.bak_20260704_trigger_status_summary`.
+- Natural observer verification after the trigger-status sync on 2026-07-04
+  proved the bounded `fast_quote` loop picked up the new reporting without a
+  manual runner start.
+  - The loop completed `run=28` naturally:
+    `2026-07-04T00:32:10Z trigger_start` ->
+    `2026-07-04T00:33:20Z trigger_done`.
+  - Fresh main runner summary at `2026-07-04T00:33:20Z` surfaced the new
+    trigger counters: `capture_timing_trigger_status_done=2`,
+    `capture_timing_trigger_status_lock_busy_skip=1`,
+    `capture_timing_trigger_status_failed=0`.
+  - The no-entry proof state remained honest:
+    `fast_quote_radar_rows=5`,
+    `fast_quote_radar_by_target_source={expensive_seed_probe: 4,
+    targetable_seed: 1}`, `fast_quote_radar_cheap_no_rows=0`.
+  - Server load was still elevated (`load average: 2.58, 2.51, 2.37`) with
+    `polymeteo_unified.py` as the main pressure source, so continue preferring
+    narrow read-only checks over heavy full-board runs.
+  - Local/server SHA-256 matched for the active market-inertia observer files:
+    `weather_market_inertia_capture_timing_board.py`
+    `5170d47bd7638d87cc8ed31a760d25cf9e3d439290c84b7beceff2b3420fa815`;
+    `weather_market_inertia_daytime_runner.py`
+    `22fd95e75a8bf40b8b4c75f7794a2edd0df7246717a55d77bf594b680d4d8a13`;
+    `weather_market_inertia_daytime_trigger.sh`
+    `6a1c872ff5c0703f4ef69b58c2bb5f7797a10365dcd6cdb38c0a163ac1293405`;
+    `weather_market_inertia_fast_quote_radar.py`
+    `d641d6e602c26766a7c0858505c959c456a338c8ec2d97507de130d62962b1b3`.
 
 For docs-only changes:
 
