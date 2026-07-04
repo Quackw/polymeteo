@@ -8985,6 +8985,45 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_preopen_readiness_board.py.bak_20260704_launch_guard`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia daytime runner now surfaces the pre-open launch guard in the
+  main daily read-only report.
+  - Fresh local and VPS/runtime state were checked first. VPS health was `ok`,
+    strict Telegram stayed closed `selected=0 sent=0 failed=0 enabled=False`,
+    and go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_daytime_runner.py` now runs the existing
+    `preopen_readiness` board in both `full` and `fast_quote` modes and adds
+    these fields to the main summary: launch guard status, whether a real
+    read-only run is allowed now, whether dry-run is allowed now, recommended
+    Kyiv start, target window, focus rows/top ICAOs/min live NO, and next
+    action.
+  - This is report-only integration. It does not start loops, install
+    schedules, weaken filters, promote rows, send Telegram, change live/risk
+    flags, or place orders. It makes the `19/0` no-entry repair harder to
+    miss from the daily operator report.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_preopen_readiness_board.py
+    tests/test_weather_market_inertia_early_capture_loop.py` -> `16 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_daytime_runner.py
+    scripts/weather_market_inertia_preopen_readiness_board.py`.
+  - Fresh VPS proof after narrow sync and fast-quote read-only runner:
+    `weather_market_inertia_daytime_runner verdict=raw_after_fact_watch_visible`,
+    `early_watch=0`, `preopen_readiness_launch_guard_status=too_early_wait`,
+    `preopen_readiness_real_run_allowed_now=False`,
+    `preopen_readiness_dry_run_allowed_now=True`,
+    `preopen_readiness_recommended_start_at_kyiv=2026-07-05T01:45:00+03:00`,
+    target window `2026-07-05T02:00:00+03:00` to
+    `2026-07-05T08:00:00+03:00`, focus rows `4` with
+    `WSSS/WSSS/WMKK/WMKK`, and `focus_min_live_no_price=0.9`.
+    Strict Telegram stayed closed `selected=0 sent=0 failed=0 enabled=False`,
+    and go/no-go stayed `stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `closed=0`, `pnl=0`.
+  - VPS backup before sync:
+    `weather_market_inertia_daytime_runner.py.bak_20260704_preopen_readiness_in_runner`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

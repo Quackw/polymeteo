@@ -86,6 +86,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("raw_watch_closeout", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1, "wins": 0, "losses": 0, "paper_pnl_usd": 0}}),
             ("realistic_fill", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 2, "proven_direction_and_fill_rows": 1, "fill_plausible_wait_truth_rows": 0, "direction_win_fill_unproven_rows": 1, "by_evidence_status": {"direction_win_fill_unproven": 1, "proven_direction_and_fill": 1}, "unproven_win_repair_lanes": {"capture_full_book_snapshot": 1}, "historical_no_book_unrecoverable_rows": 13, "historical_no_depth_unrecoverable_rows": 4, "historical_repriced_unrecoverable_rows": 3, "historical_thin_depth_unrecoverable_rows": 1, "active_capture_full_book_rows": 0, "active_capture_no_depth_rows": 0, "active_capture_before_reprice_rows": 0, "active_thin_depth_rows": 0}}),
             ("capture_timing", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 0, "late_or_after_fact_rows": 1, "signal_state_blocked_rows": 2, "loop_trigger_runs": 4, "loop_skipped_high_load": 0, "latest_session_trigger_runs": 4, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "latest_trigger_started_at_utc": "2026-07-04T00:57:53+00:00", "latest_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_trigger_duration_seconds": None, "latest_trigger_in_progress": True, "latest_completed_trigger_started_at_utc": "2026-07-04T00:53:42+00:00", "latest_completed_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_completed_trigger_duration_seconds": 70.0, "next_action": "shift earlier"}}),
+            ("preopen_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"profile": "asian_preopen", "timezone_group": "ASIAN_MORNING", "launch_guard_status": "too_early_wait", "real_run_allowed_now": False, "dry_run_allowed_now": True, "recommended_start_at_kyiv": "2026-07-05T01:45:00+03:00", "target_window_start_at_kyiv": "2026-07-05T02:00:00+03:00", "target_window_end_at_kyiv": "2026-07-05T08:00:00+03:00", "minutes_until_recommended_start": 971.5, "focus_rows": 5, "focus_top_icaos": ["WSSS", "WMKK", "ZSPD"], "focus_min_live_no_price": 0.79, "next_action": "wait for readiness window"}}),
             ("execution_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "execution_evidence_present_rows": 0, "historical_book_snapshot_unrecoverable_rows": 13, "historical_orderbook_depth_unrecoverable_rows": 4, "historical_live_no_ask_worse_than_entry_rows": 3, "historical_thin_orderbook_depth_unrecoverable_rows": 1, "historical_after_fact_timing_not_live_eligible_rows": 21, "historical_cancelled_signal_not_live_eligible_rows": 21, "active_missing_full_book_rows": 0, "active_missing_no_depth_rows": 0, "active_live_no_ask_worse_than_entry_rows": 0, "active_thin_no_depth_rows": 0, "active_after_fact_timing_not_live_eligible_rows": 0, "active_cancelled_signal_not_live_eligible_rows": 0, "top_execution_blockers": {"historical_after_fact_timing_not_live_eligible": 1}}}),
             ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {"priority_fix": "capture_quotes_before_after_fact_move"}}),
             ("evening_summary", lambda: {"read_only": True, "paper_only": True, "summary": {"verdict": "watch_raw_after_fact_quotes"}}),
@@ -151,6 +152,12 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["capture_timing_latest_trigger_in_progress"] is True
     assert payload["summary"]["capture_timing_latest_completed_trigger_duration_seconds"] == 70.0
     assert payload["summary"]["capture_timing_next_action"] == "shift earlier"
+    assert payload["summary"]["preopen_readiness_launch_guard_status"] == "too_early_wait"
+    assert payload["summary"]["preopen_readiness_real_run_allowed_now"] is False
+    assert payload["summary"]["preopen_readiness_dry_run_allowed_now"] is True
+    assert payload["summary"]["preopen_readiness_recommended_start_at_kyiv"] == "2026-07-05T01:45:00+03:00"
+    assert payload["summary"]["preopen_readiness_focus_rows"] == 5
+    assert payload["summary"]["preopen_readiness_focus_top_icaos"] == ["WSSS", "WMKK", "ZSPD"]
     rendered = render_markdown(payload)
     assert "Realistic fill historical no-book / active full-book capture" in rendered
     assert "Realistic fill historical no-depth / active depth capture" in rendered
@@ -161,6 +168,9 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert "Execution historical worse ask / active worse ask" in rendered
     assert "Execution historical thin depth / active thin depth" in rendered
     assert "Pre-cancelled reprice window plan" in rendered
+    assert "Preopen readiness guard/real-run/dry-run" in rendered
+    assert "too_early_wait" in rendered
+    assert "WSSS" in rendered
 
 
 def test_daytime_runner_surfaces_fast_quote_radar_reject_diagnostics() -> None:
@@ -280,6 +290,7 @@ def test_daytime_runner_fast_quote_mode_keeps_lightweight_capture_path() -> None
         "raw_watch_closeout",
         "realistic_fill",
         "capture_timing",
+        "preopen_readiness",
         "execution_readiness",
     ]
     assert "candidate" not in names

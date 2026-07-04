@@ -86,6 +86,10 @@ from scripts.weather_market_inertia_capture_timing_board import (  # noqa: E402
     OUTPUT_JSON as CAPTURE_TIMING_JSON,
     run_weather_market_inertia_capture_timing_board,
 )
+from scripts.weather_market_inertia_preopen_readiness_board import (  # noqa: E402
+    OUTPUT_JSON as PREOPEN_READINESS_JSON,
+    run_weather_market_inertia_preopen_readiness_board,
+)
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -140,6 +144,7 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
         ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
         ("realistic_fill", run_weather_market_inertia_realistic_fill_board),
         ("capture_timing", run_weather_market_inertia_capture_timing_board),
+        ("preopen_readiness", run_weather_market_inertia_preopen_readiness_board),
         ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
         ("early_capture_gap", run_weather_market_inertia_early_capture_gap_board),
         ("evening_summary", run_weather_market_inertia_evening_summary_board),
@@ -163,6 +168,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
             ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
             ("realistic_fill", run_weather_market_inertia_realistic_fill_board),
             ("capture_timing", run_weather_market_inertia_capture_timing_board),
+            ("preopen_readiness", run_weather_market_inertia_preopen_readiness_board),
             ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
         ]
     raise ValueError(f"unknown market-inertia daytime runner mode: {mode}")
@@ -217,6 +223,7 @@ def build_payload(
     raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
     realistic_fill = summary(payloads.get("realistic_fill", {}))
     capture_timing = summary(payloads.get("capture_timing", {}))
+    preopen_readiness = summary(payloads.get("preopen_readiness", {}))
     execution = summary(payloads.get("execution_readiness", {}))
     gap = summary(payloads.get("early_capture_gap", {}))
     evening = summary(payloads.get("evening_summary", {}))
@@ -358,6 +365,21 @@ def build_payload(
             "capture_timing_latest_completed_trigger_done_at_utc": capture_timing.get("latest_completed_trigger_done_at_utc"),
             "capture_timing_latest_completed_trigger_duration_seconds": capture_timing.get("latest_completed_trigger_duration_seconds"),
             "capture_timing_next_action": capture_timing.get("next_action"),
+            "preopen_readiness_profile": preopen_readiness.get("profile"),
+            "preopen_readiness_timezone_group": preopen_readiness.get("timezone_group"),
+            "preopen_readiness_launch_guard_status": preopen_readiness.get("launch_guard_status"),
+            "preopen_readiness_real_run_allowed_now": preopen_readiness.get("real_run_allowed_now", False),
+            "preopen_readiness_dry_run_allowed_now": preopen_readiness.get("dry_run_allowed_now", False),
+            "preopen_readiness_recommended_start_at_kyiv": preopen_readiness.get("recommended_start_at_kyiv"),
+            "preopen_readiness_target_window_start_at_kyiv": preopen_readiness.get("target_window_start_at_kyiv"),
+            "preopen_readiness_target_window_end_at_kyiv": preopen_readiness.get("target_window_end_at_kyiv"),
+            "preopen_readiness_minutes_until_recommended_start": preopen_readiness.get(
+                "minutes_until_recommended_start"
+            ),
+            "preopen_readiness_focus_rows": preopen_readiness.get("focus_rows", 0),
+            "preopen_readiness_focus_top_icaos": preopen_readiness.get("focus_top_icaos", []),
+            "preopen_readiness_focus_min_live_no_price": preopen_readiness.get("focus_min_live_no_price"),
+            "preopen_readiness_next_action": preopen_readiness.get("next_action"),
             "execution_ready_rows": execution.get("execution_evidence_present_rows", 0),
             "execution_not_ready_rows": execution.get("not_execution_ready_rows", 0),
             "execution_rows_with_no_token": execution.get("rows_with_no_token", 0),
@@ -424,6 +446,7 @@ def build_payload(
             "raw_watch_closeout_json": str(RAW_WATCH_CLOSEOUT_JSON),
             "realistic_fill_json": str(REALISTIC_FILL_JSON),
             "capture_timing_json": str(CAPTURE_TIMING_JSON),
+            "preopen_readiness_json": str(PREOPEN_READINESS_JSON),
             "execution_readiness_json": str(EXECUTION_READINESS_JSON),
             "early_capture_gap_json": str(GAP_JSON),
             "evening_summary_json": str(EVENING_SUMMARY_JSON),
@@ -497,6 +520,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Capture timing latest trigger start/done/duration/in-progress: **{s.get('capture_timing_latest_trigger_started_at_utc')}/{s.get('capture_timing_latest_trigger_done_at_utc')}/{s.get('capture_timing_latest_trigger_duration_seconds')}s/{s.get('capture_timing_latest_trigger_in_progress')}**",
             f"- Capture timing latest completed trigger start/done/duration: **{s.get('capture_timing_latest_completed_trigger_started_at_utc')}/{s.get('capture_timing_latest_completed_trigger_done_at_utc')}/{s.get('capture_timing_latest_completed_trigger_duration_seconds')}s**",
             f"- Capture timing next action: **{s.get('capture_timing_next_action')}**",
+            f"- Preopen readiness guard/real-run/dry-run: **{s.get('preopen_readiness_launch_guard_status')}/{s.get('preopen_readiness_real_run_allowed_now')}/{s.get('preopen_readiness_dry_run_allowed_now')}**",
+            f"- Preopen readiness start/window Kyiv: **{s.get('preopen_readiness_recommended_start_at_kyiv')} / {s.get('preopen_readiness_target_window_start_at_kyiv')} - {s.get('preopen_readiness_target_window_end_at_kyiv')}**",
+            f"- Preopen readiness focus rows/top/min NO: **{s.get('preopen_readiness_focus_rows')} / {s.get('preopen_readiness_focus_top_icaos')} / {s.get('preopen_readiness_focus_min_live_no_price')}**",
+            f"- Preopen readiness next action: **{s.get('preopen_readiness_next_action')}**",
             f"- Execution ready/not ready: **{s.get('execution_ready_rows')}/{s.get('execution_not_ready_rows')}**",
             f"- Execution historical unrecoverable / active full-book missing: **{s.get('execution_historical_book_snapshot_unrecoverable_rows')}/{s.get('execution_active_missing_full_book_rows')}**",
             f"- Execution historical depth unrecoverable / active depth missing: **{s.get('execution_historical_orderbook_depth_unrecoverable_rows')}/{s.get('execution_active_missing_no_depth_rows')}**",
