@@ -7687,6 +7687,46 @@ bash scripts/money_weather_brain_smoke.sh
     `0d674430d8826903dea62f2200f04dea89b712642bac4e139d0683444d637508`.
   - VPS load after the check remained elevated but stable:
     `load average: 2.34, 2.36, 2.35`.
+- Telegram gate freshness audit on 2026-07-04 now includes the strict paper
+  Telegram watcher in the read-only freshness chain.
+  - Root cause for the audit gap: `weather_brain_telegram_freshness_board.py`
+    previously checked the pre-flip watcher, gate audit, and inventory, but did
+    not surface `weather_brain_strict_paper_telegram_watcher.json`, which is
+    the important strict-paper operator-watch surface for the current paper
+    chain.
+  - The board now reports `strict_watcher_alert_candidates`,
+    `strict_watcher_alerts_enabled`, `strict_watcher_alerts_selected`, and
+    `strict_watcher_alerts_sent`, and flags impossible strict watcher math
+    (`selected > candidates`) as P0 plus any actual strict watcher sends as P1
+    review items.
+  - Fresh VPS result after narrow sync and read-only run:
+    `weather_brain_telegram_freshness_board p0=0 p1=0 tg=0 review=0`.
+    All five Telegram-chain artifacts were fresh:
+    `preflip_board`, `telegram_watcher`, `strict_paper_watcher`, `gate_audit`,
+    and `inventory`.
+  - The strict watcher runtime surface is now explicit:
+    `strict_watcher_alerts_enabled=true`, but
+    `strict_watcher_alert_candidates=0`,
+    `strict_watcher_alerts_selected=0`, and
+    `strict_watcher_alerts_sent=0`. This records that no Telegram alert was
+    selected or sent, while no longer hiding the enabled runtime surface.
+  - Fresh gate state before this audit stayed safe:
+    `weather_brain_go_no_go_control_board stage=collecting_supported_rows`,
+    `verdict=wait_supported_rows`, `strict_supported_rows=0`,
+    `supported_closed_rows=0`, `money_allowed_by_this_report=false`,
+    and `real_orders_sent=0`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_brain_telegram_freshness_board.py
+    tests/test_weather_brain_strict_paper_telegram_watcher.py` -> `6 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_brain_telegram_freshness_board.py
+    scripts/weather_brain_strict_paper_telegram_watcher.py`.
+  - VPS backup before narrow sync:
+    `weather_brain_telegram_freshness_board.py.bak_20260704_strict_watcher_audit`.
+    Local/server SHA-256 matched after sync:
+    `b3f5d3944416add2acfe1d99e59fd15928c7feddc733386308f74e2c60db8434`.
+  - VPS load after the audit was improved but still watch-worthy:
+    `load average: 1.51, 2.33, 2.38`.
 
 For docs-only changes:
 

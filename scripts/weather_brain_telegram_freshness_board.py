@@ -25,6 +25,7 @@ from project_paths import BASE_DIR
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PREFLIP_JSON = ANALYSIS_DIR / "weather_brain_pre_flip_alert_board.json"
 WATCHER_JSON = ANALYSIS_DIR / "weather_brain_pre_flip_telegram_watcher.json"
+STRICT_WATCHER_JSON = ANALYSIS_DIR / "weather_brain_strict_paper_telegram_watcher.json"
 GATE_AUDIT_JSON = ANALYSIS_DIR / "weather_brain_telegram_gate_audit.json"
 INVENTORY_JSON = ANALYSIS_DIR / "telegram_alert_inventory_board.json"
 
@@ -38,6 +39,7 @@ STALE_MINUTES = 180.0
 ARTIFACTS = (
     ("preflip_board", PREFLIP_JSON),
     ("telegram_watcher", WATCHER_JSON),
+    ("strict_paper_watcher", STRICT_WATCHER_JSON),
     ("gate_audit", GATE_AUDIT_JSON),
     ("inventory", INVENTORY_JSON),
 )
@@ -106,6 +108,7 @@ def artifact_row(name: str, path: Path, payload: Mapping[str, Any], board_dt: da
     info = summary(payload)
     artifact_dt = parse_utc(payload.get("generated_at_utc"))
     age_min = age_minutes(board_dt=board_dt, artifact_dt=artifact_dt)
+    watcher_like = name in {"telegram_watcher", "strict_paper_watcher"}
     return {
         "artifact": name,
         "path": str(path),
@@ -117,7 +120,7 @@ def artifact_row(name: str, path: Path, payload: Mapping[str, Any], board_dt: da
             info.get("telegram_alert_candidates")
             if name == "preflip_board"
             else info.get("alert_candidates")
-            if name == "telegram_watcher"
+            if watcher_like
             else info.get("telegram_candidates")
         ),
         "review_alert_candidates": safe_int(
@@ -129,6 +132,8 @@ def artifact_row(name: str, path: Path, payload: Mapping[str, Any], board_dt: da
         ),
         "alerts_selected": safe_int(info.get("alerts_selected")),
         "alerts_sent": safe_int(info.get("alerts_sent") or info.get("telegram_sent")),
+        "alerts_enabled": info.get("alerts_enabled"),
+        "telegram_outbound_enabled": info.get("telegram_outbound_enabled"),
         "signal_system_status": info.get("signal_system_status"),
     }
 
@@ -137,6 +142,7 @@ def build_payload(
     *,
     preflip_json: Path = PREFLIP_JSON,
     watcher_json: Path = WATCHER_JSON,
+    strict_watcher_json: Path = STRICT_WATCHER_JSON,
     gate_audit_json: Path = GATE_AUDIT_JSON,
     inventory_json: Path = INVENTORY_JSON,
     generated_at_utc: str | None = None,
@@ -146,12 +152,14 @@ def build_payload(
     payloads = {
         "preflip_board": read_json(preflip_json),
         "telegram_watcher": read_json(watcher_json),
+        "strict_paper_watcher": read_json(strict_watcher_json),
         "gate_audit": read_json(gate_audit_json),
         "inventory": read_json(inventory_json),
     }
     paths = {
         "preflip_board": preflip_json,
         "telegram_watcher": watcher_json,
+        "strict_paper_watcher": strict_watcher_json,
         "gate_audit": gate_audit_json,
         "inventory": inventory_json,
     }
@@ -190,13 +198,17 @@ def build_payload(
     watcher_row = row_by_name.get("telegram_watcher", {})
     gate_row = row_by_name.get("gate_audit", {})
     inventory_row = row_by_name.get("inventory", {})
+    strict_row = row_by_name.get("strict_paper_watcher", {})
 
     preflip_tg = safe_int(preflip_row.get("telegram_alert_candidates"))
     watcher_tg = safe_int(watcher_row.get("telegram_alert_candidates"))
     gate_tg = safe_int(gate_row.get("telegram_alert_candidates"))
+    strict_tg = safe_int(strict_row.get("telegram_alert_candidates"))
     preflip_review = safe_int(preflip_row.get("review_alert_candidates"))
     gate_review = safe_int(gate_row.get("review_alert_candidates"))
     watcher_selected = safe_int(watcher_row.get("alerts_selected"))
+    strict_selected = safe_int(strict_row.get("alerts_selected"))
+    strict_sent = safe_int(strict_row.get("alerts_sent"))
 
     if preflip_tg is not None and watcher_tg is not None and preflip_tg != watcher_tg:
         add(
@@ -225,6 +237,20 @@ def build_payload(
             "P0",
             f"watcher selected {watcher_selected} alerts from {watcher_tg} candidates",
             "fix watcher selection or summary math before trusting sends",
+        )
+    if strict_tg is not None and strict_selected is not None and strict_selected > strict_tg:
+        add(
+            "strict_watcher_selected_exceeds_candidates",
+            "P0",
+            f"strict watcher selected {strict_selected} alerts from {strict_tg} candidates",
+            "fix strict watcher selection or summary math before trusting sends",
+        )
+    if strict_sent is not None and strict_sent > 0:
+        add(
+            "strict_watcher_sent_alerts",
+            "P1",
+            f"strict watcher sent {strict_sent} alerts",
+            "review sent strict paper alerts before any money-lane promotion",
         )
     if (
         watcher_tg is not None
@@ -256,6 +282,10 @@ def build_payload(
             "review_alert_candidates": preflip_review or 0,
             "watcher_alert_candidates": watcher_tg or 0,
             "watcher_alerts_selected": watcher_selected or 0,
+            "strict_watcher_alert_candidates": strict_tg or 0,
+            "strict_watcher_alerts_enabled": strict_row.get("alerts_enabled"),
+            "strict_watcher_alerts_selected": strict_selected or 0,
+            "strict_watcher_alerts_sent": strict_sent or 0,
             "by_issue": dict(Counter(str(item["issue_code"]) for item in issues)),
             "freshness_by_artifact": {row["artifact"]: row["freshness"] for row in out_rows},
             "p0_issues": [item["issue_code"] for item in issues if item["severity"] == "P0"],
@@ -266,6 +296,7 @@ def build_payload(
         "source_paths": {
             "preflip_json": str(preflip_json),
             "watcher_json": str(watcher_json),
+            "strict_watcher_json": str(strict_watcher_json),
             "gate_audit_json": str(gate_audit_json),
             "inventory_json": str(inventory_json),
         },
@@ -283,20 +314,22 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Active P1: **{summary_map.get('active_p1')}**",
         f"- Telegram-ready candidates: **{summary_map.get('telegram_alert_candidates')}**",
         f"- Review-only candidates: **{summary_map.get('review_alert_candidates')}**",
+        f"- Strict watcher enabled/candidates/selected/sent: **{summary_map.get('strict_watcher_alerts_enabled')} / {summary_map.get('strict_watcher_alert_candidates')} / {summary_map.get('strict_watcher_alerts_selected')} / {summary_map.get('strict_watcher_alerts_sent')}**",
         "",
-        "| Artifact | Freshness | Age min | Telegram-ready | Review-only | Selected | Sent |",
-        "|---|---|---:|---:|---:|---:|---:|",
+        "| Artifact | Freshness | Age min | Telegram-ready | Review-only | Enabled | Selected | Sent |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| {artifact} | {freshness} | {age} | {tg} | {review} | {selected} | {sent} |".format(
+            "| {artifact} | {freshness} | {age} | {tg} | {review} | {enabled} | {selected} | {sent} |".format(
                 artifact=row.get("artifact"),
                 freshness=row.get("freshness"),
                 age=row.get("age_minutes"),
                 tg=row.get("telegram_alert_candidates"),
                 review=row.get("review_alert_candidates"),
+                enabled=row.get("alerts_enabled"),
                 selected=row.get("alerts_selected"),
                 sent=row.get("alerts_sent"),
             )
@@ -324,6 +357,8 @@ CSV_FIELDS = [
     "freshness",
     "telegram_alert_candidates",
     "review_alert_candidates",
+    "alerts_enabled",
+    "telegram_outbound_enabled",
     "alerts_selected",
     "alerts_sent",
     "signal_system_status",
