@@ -9024,6 +9024,43 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_preopen_readiness_in_runner`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Fresh narrow pre-open contour parity check on 2026-07-04 verified that the
+  current local branch and the active VPS files match for the next no-entry
+  repair.
+  - Fresh local and VPS/runtime state were checked first. Local worktree was
+    clean at `703bfdb2`. VPS health was `ok`, strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Exact local/VPS SHA-256 matches:
+    `scripts/weather_market_inertia_capture_timing_board.py`
+    `4acd82066efa21f378a75855c9bd1cf29751a08e0fdbdbd5b54a3ca321b9bb51`;
+    `scripts/weather_market_inertia_daytime_runner.py`
+    `c13d4ab9437b151752a69b2e35dc735bfaa3d50c9a4c19762f03cadb4ab55d48`;
+    `scripts/weather_market_inertia_daytime_trigger.sh`
+    `1c3fb318eef75de84f6eaa5f1f6f3102b39e6f7e7a2699cc0dad1894f3cf5eba`;
+    `scripts/weather_market_inertia_early_capture_loop.sh`
+    `e9e2c0a5902d2e2d9a168be5f9ac5a84bd40d49f4556c8922b7feb91b84011ee`;
+    `scripts/weather_market_inertia_preopen_readiness_board.py`
+    `c1c102a460ff0ae407e1a36df73ba06207361a4c31c57b7c899a6b760b0d8704`.
+  - Fresh VPS artifacts existed after the read-only runner:
+    `reports/analysis/weather_market_inertia_capture_timing_board.json`
+    (`42K`, `2026-07-04T06:44Z`),
+    `reports/analysis/weather_market_inertia_daytime_runner.json`
+    (`37K`, `2026-07-04T06:44Z`),
+    `reports/analysis/weather_market_inertia_preopen_readiness_board.json`
+    (`2.0K`, `2026-07-04T06:44Z`), and
+    `logs/weather_market_inertia_early_capture_loop.log`
+    (`16K`, `2026-07-04T06:19Z`).
+  - Important server cleanliness note: the broader VPS git worktree is still
+    intentionally dirty/server-specific from prior runtime history. For this
+    narrow pre-open contour, `git status --short -- <five files>` reports the
+    files as untracked on the VPS, so current deployment proof is content
+    hash parity, not a clean server git status. Do not run broad VPS cleanup
+    or `git pull` before the guarded read-only capture without a separate
+    migration review.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
