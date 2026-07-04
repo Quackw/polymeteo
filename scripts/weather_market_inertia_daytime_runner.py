@@ -256,6 +256,19 @@ def build_payload(
             "fast_quote_radar_by_target_source": fast_quote_radar.get("by_target_source", {}),
             "fast_quote_radar_expensive_seed_probe_rows": fast_quote_radar.get("expensive_seed_probe_rows", 0),
             "fast_quote_radar_missing_seed_probe_rows": fast_quote_radar.get("missing_seed_probe_rows", 0),
+            "fast_quote_radar_repriced_with_book_rows": fast_quote_radar.get("repriced_with_book_rows", 0),
+            "fast_quote_radar_near_bucket_repriced_with_book_rows": fast_quote_radar.get(
+                "near_bucket_repriced_with_book_rows", 0
+            ),
+            "fast_quote_radar_repriced_with_book_by_timing": fast_quote_radar.get(
+                "repriced_with_book_by_timing", {}
+            ),
+            "fast_quote_radar_repriced_with_book_by_signal_status": fast_quote_radar.get(
+                "repriced_with_book_by_signal_status", {}
+            ),
+            "fast_quote_radar_near_bucket_repriced_examples": fast_quote_radar.get(
+                "near_bucket_repriced_examples", []
+            ),
             "fast_quote_radar_target_reject_reasons": fast_quote_radar.get("target_reject_reasons", {}),
             "fast_quote_radar_target_reject_examples": fast_quote_radar.get("target_reject_examples", {}),
             "fast_quote_radar_target_snapshot_examples": fast_quote_radar.get("target_snapshot_examples", []),
@@ -429,6 +442,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Fast quote target sources: `{s.get('fast_quote_radar_by_target_source')}`",
             f"- Fast quote expensive-seed probes: **{s.get('fast_quote_radar_expensive_seed_probe_rows')}**",
             f"- Fast quote missing-seed probes: **{s.get('fast_quote_radar_missing_seed_probe_rows')}**",
+            f"- Fast quote repriced with book / near-bucket: **{s.get('fast_quote_radar_repriced_with_book_rows')}/{s.get('fast_quote_radar_near_bucket_repriced_with_book_rows')}**",
+            f"- Fast quote repriced timing: `{s.get('fast_quote_radar_repriced_with_book_by_timing')}`",
+            f"- Fast quote repriced signal states: `{s.get('fast_quote_radar_repriced_with_book_by_signal_status')}`",
+            f"- Fast quote near-bucket repriced examples: `{s.get('fast_quote_radar_near_bucket_repriced_examples')}`",
             f"- Fast quote target snapshots: `{s.get('fast_quote_radar_target_snapshot_examples')}`",
             f"- Fast quote reject reasons: `{s.get('fast_quote_radar_target_reject_reasons')}`",
             f"- Fast quote reject examples: `{s.get('fast_quote_radar_target_reject_examples')}`",

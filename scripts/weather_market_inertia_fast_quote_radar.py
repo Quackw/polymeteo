@@ -361,6 +361,24 @@ def snapshot_example(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def repriced_probe_example(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "icao": row.get("icao"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "bucket_gap_above_primary": row.get("bucket_gap_above_primary"),
+        "seed_no_price": row.get("seed_no_price"),
+        "live_no_price": row.get("entry_no_price"),
+        "no_depth_usd": row.get("no_pool_size"),
+        "seed_timing_label": row.get("seed_timing_label"),
+        "seed_signal_status": row.get("seed_signal_status"),
+        "radar_target_source": row.get("radar_target_source"),
+        "radar_reason": row.get("radar_reason"),
+    }
+
+
 async def snapshot_target(target: Mapping[str, Any], *, quote_fetcher: QuoteFetcher) -> dict[str, Any]:
     quote = None
     quote_error = None
@@ -414,6 +432,24 @@ def summarize(
 ) -> dict[str, Any]:
     statuses = Counter(str(row.get("radar_status")) for row in snapshots)
     target_sources = Counter(str(row.get("radar_target_source") or "unknown") for row in snapshots)
+    repriced_rows = [
+        row
+        for row in snapshots
+        if row.get("radar_status") == "no_not_cheap_now"
+        and row.get("no_token_id")
+        and safe_float(row.get("no_pool_size")) is not None
+    ]
+    near_repriced_rows = [
+        row for row in repriced_rows if (safe_float(row.get("bucket_gap_above_primary"), 999.0) or 999.0) <= 1
+    ]
+    top_repriced_rows = sorted(
+        near_repriced_rows or repriced_rows,
+        key=lambda row: (
+            safe_float(row.get("entry_no_price"), 999.0) or 999.0,
+            -(safe_float(row.get("no_pool_size"), 0.0) or 0.0),
+            str(row.get("icao")),
+        ),
+    )
     return {
         "targets": len(targets),
         "rows": len(snapshots),
@@ -426,6 +462,15 @@ def summarize(
         "by_target_source": dict(sorted(target_sources.items())),
         "expensive_seed_probe_rows": target_sources["expensive_seed_probe"],
         "missing_seed_probe_rows": target_sources["missing_seed_probe"],
+        "repriced_with_book_rows": len(repriced_rows),
+        "near_bucket_repriced_with_book_rows": len(near_repriced_rows),
+        "repriced_with_book_by_timing": dict(
+            Counter(str(row.get("seed_timing_label") or "unknown") for row in repriced_rows).most_common(12)
+        ),
+        "repriced_with_book_by_signal_status": dict(
+            Counter(str(row.get("seed_signal_status") or "unknown") for row in repriced_rows).most_common(12)
+        ),
+        "near_bucket_repriced_examples": [repriced_probe_example(row) for row in top_repriced_rows[:6]],
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in snapshots).most_common(10)],
         "target_snapshot_examples": [snapshot_example(row) for row in snapshots[:6]],
         "paper_rows_seen": len(rows(paper_payload)),

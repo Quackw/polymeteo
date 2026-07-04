@@ -193,6 +193,59 @@ def test_fast_quote_radar_prioritizes_near_reprice_probe_over_far_missing_seed(t
     assert payload["summary"]["missing_seed_probe_rows"] == 0
 
 
+def test_fast_quote_radar_summarizes_repriced_book_rows(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                paper_row(
+                    icao="HKO",
+                    brain_primary_bucket=31,
+                    strategy_bucket=32,
+                    preflip_candidate_market_no_price=0.018,
+                    paper_timing_label="late_hold",
+                ),
+                paper_row(
+                    icao="CYYZ",
+                    brain_primary_bucket=36,
+                    strategy_bucket=37,
+                    preflip_candidate_market_no_price=0.84,
+                    paper_timing_label="watch_only",
+                ),
+            ]
+        },
+    )
+
+    async def fake_quote_fetcher(**kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            no_token_id=f"no-{kwargs['icao']}",
+            no_price=0.4 if kwargs["icao"] == "CYYZ" else 0.99,
+            best_no_ask=0.4 if kwargs["icao"] == "CYYZ" else 0.99,
+            no_pool_size=20.0 if kwargs["icao"] == "CYYZ" else 10.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        generated_at_utc="2026-06-29T06:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+        max_targets=2,
+        include_expensive_seed_probes=True,
+        expensive_probe_limit=1,
+    )
+
+    summary = payload["summary"]
+    assert summary["repriced_with_book_rows"] == 2
+    assert summary["near_bucket_repriced_with_book_rows"] == 2
+    assert summary["repriced_with_book_by_timing"] == {"late_hold": 1, "watch_only": 1}
+    assert summary["repriced_with_book_by_signal_status"] == {"cancelled": 2}
+    assert summary["near_bucket_repriced_examples"][0]["icao"] == "CYYZ"
+    assert summary["near_bucket_repriced_examples"][0]["live_no_price"] == 0.4
+
+
 def test_fast_quote_radar_does_not_treat_default_entry_as_market_price(tmp_path: Path) -> None:
     paper = tmp_path / "paper.json"
     write_json(

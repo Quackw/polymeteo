@@ -166,6 +166,17 @@ def test_daytime_runner_surfaces_fast_quote_radar_reject_diagnostics() -> None:
                         "no_not_cheap_now_rows": 0,
                         "rows_with_no_token": 1,
                         "rows_with_no_depth": 1,
+                        "repriced_with_book_rows": 2,
+                        "near_bucket_repriced_with_book_rows": 1,
+                        "repriced_with_book_by_timing": {"watch_only": 1, "late_hold": 1},
+                        "repriced_with_book_by_signal_status": {"cancelled": 2},
+                        "near_bucket_repriced_examples": [
+                            {
+                                "icao": "CYYZ",
+                                "live_no_price": 0.4,
+                                "seed_timing_label": "watch_only",
+                            }
+                        ],
                         "target_snapshot_examples": [
                             {
                                 "radar_status": "no_not_cheap_now",
@@ -209,7 +220,11 @@ def test_daytime_runner_surfaces_fast_quote_radar_reject_diagnostics() -> None:
     }
     assert payload["summary"]["fast_quote_radar_target_snapshot_examples"][0]["icao"] == "EFHK"
     assert payload["summary"]["fast_quote_radar_target_reject_examples"]["seed_no_price_too_high"][0]["icao"] == "CYYZ"
+    assert payload["summary"]["fast_quote_radar_repriced_with_book_rows"] == 2
+    assert payload["summary"]["fast_quote_radar_near_bucket_repriced_with_book_rows"] == 1
+    assert payload["summary"]["fast_quote_radar_near_bucket_repriced_examples"][0]["icao"] == "CYYZ"
     assert "Fast quote fresh/targetable/rows" in rendered
+    assert "Fast quote repriced with book / near-bucket" in rendered
     assert "Fast quote target snapshots" in rendered
     assert "EFHK" in rendered
     assert "seed_no_price_too_high" in rendered

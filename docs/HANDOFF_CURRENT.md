@@ -8479,6 +8479,56 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_missing_seed_probe_summary`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia repriced-book diagnostics on 2026-07-04 made the active
+  no-entry failure measurable in the top `fast_quote` report.
+  - Fresh VPS/runtime was checked first. Health was non-critical with load as
+    the only warning, strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go remained
+    `stage=collecting_supported_rows`, `go_no_go_verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Natural bounded observer output after the previous target-priority repair
+    showed the target order fix held: `fast_quote_radar_rows=10`,
+    `fast_quote_radar_rows_with_no_token=10`,
+    `fast_quote_radar_rows_with_no_depth=10`,
+    `fast_quote_radar_cheap_no_rows=0`,
+    `fast_quote_radar_missing_seed_probe_rows=0`.
+  - Root cause now proven more narrowly: the current active issue is not
+    missing order-book coverage. It is repricing before capture. On the fresh
+    server radar snapshot, all `10` rows had book/depth but were
+    `no_not_cheap_now`; `9` were near one-bucket rows, and all `10` carried
+    `seed_signal_status=cancelled`.
+  - `scripts/weather_market_inertia_fast_quote_radar.py` now reports:
+    `repriced_with_book_rows`, `near_bucket_repriced_with_book_rows`,
+    `repriced_with_book_by_timing`,
+    `repriced_with_book_by_signal_status`, and
+    `near_bucket_repriced_examples`.
+  - `scripts/weather_market_inertia_daytime_runner.py` surfaces the same
+    fields in the top runner summary, so the daily brief can show whether
+    no-entry is missing book, missing cheap price, or cancelled-before-capture.
+  - Server proof on the latest radar snapshot:
+    `repriced_with_book_rows=10`,
+    `near_bucket_repriced_with_book_rows=9`,
+    `repriced_with_book_by_timing={'watch_only': 5, 'late_hold': 3,
+    'too_early_preheat': 1, 'too_late_entry': 1}`,
+    `repriced_with_book_by_signal_status={'cancelled': 10}`. Top examples
+    included `LEMD`, `WSSS`, and `LTAC`, all one-bucket rows with live NO much
+    higher than the cheap threshold.
+  - Interpretation: the next useful repair is not "get a book"; the book is
+    present. The next useful repair is to catch one-bucket NO candidates before
+    their preflip signal becomes `cancelled` and before live NO reprices away.
+  - Local focused checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_fast_quote_radar.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `17 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_fast_quote_radar.py
+    scripts/weather_market_inertia_daytime_runner.py`;
+    `git diff --check`.
+  - VPS backups before sync:
+    `weather_market_inertia_fast_quote_radar.py.bak_20260704_repriced_book_summary`
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_repriced_book_summary`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
