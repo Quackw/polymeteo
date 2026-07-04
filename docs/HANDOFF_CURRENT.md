@@ -7727,6 +7727,22 @@ bash scripts/money_weather_brain_smoke.sh
     `b3f5d3944416add2acfe1d99e59fd15928c7feddc733386308f74e2c60db8434`.
   - VPS load after the audit was improved but still watch-worthy:
     `load average: 1.51, 2.33, 2.38`.
+- Fresh VPS health cooldown check on 2026-07-04 resolved the previous
+  load-only `critical` health snapshot without code or runtime policy changes.
+  - A lightweight read-only `scripts/vps_health_board.py` run on the VPS
+    produced `vps_health_board status=ok`.
+  - All health checks were clean: root/app disk, memory, swap, load, services,
+    watched files, journal, artifact dependencies, and Herbie shadow runtime
+    were all `ok`.
+  - Fresh load evidence: `load1=1.28`, `load_per_cpu=1.28`,
+    `load_warning_suppressed_by_active_cycle=false`.
+  - Artifact dependency warnings were empty, and
+    `journal_actionable_warning_lines_30m=0`.
+  - The likely pressure source remains `core_runtime`, but current health
+    action is `no VPS health action needed`.
+  - This was verification only: no live flags, risk limits, Telegram gates,
+    price thresholds, schedules, paper permissions, or order paths were
+    changed.
 
 For docs-only changes:
 
