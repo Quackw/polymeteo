@@ -161,15 +161,17 @@ def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> 
         early,
         {
             "summary": {
-                "pre_cancelled_reprice_focus_window_plan": [
+                "active_cheap_quote_focus_window_plan": [
                     {
                         "timezone_group": "ASIAN_MORNING",
                         "recommended_kyiv_watch_window": "02:00-08:00 Kyiv",
                         "recommended_local_watch_window": "08:00-14:00 local",
-                        "rows": 3,
-                        "top_icaos": ["RCSS", "WSSS"],
-                        "min_live_no_price": 0.05,
-                    },
+                        "rows": 2,
+                        "top_icaos": ["WSSS"],
+                        "min_live_no_price": 0.017,
+                    }
+                ],
+                "pre_cancelled_reprice_focus_window_plan": [
                     {
                         "timezone_group": "EURO_LAG",
                         "recommended_kyiv_watch_window": "10:00-16:00 Kyiv",
@@ -207,6 +209,20 @@ def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> 
         + "\n",
         encoding="utf-8",
     )
+    with radar_jsonl.open("a", encoding="utf-8") as handle:
+        handle.write(
+            json.dumps(
+                {
+                    "icao": "WSSS",
+                    "snapshot_at_utc": "2026-07-04T00:04:00+00:00",
+                    "radar_status": "cheap_no_visible",
+                    "seed_signal_status": "cancelled",
+                    "seed_timing_label": "late_hold",
+                    "entry_no_price": 0.017,
+                }
+            )
+            + "\n"
+        )
 
     payload = build_payload(
         raw_closeout_json=raw,
@@ -224,24 +240,26 @@ def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> 
     }
     by_group = {row["timezone_group"]: row for row in payload["summary"]["focus_window_coverage"]}
     assert by_group["ASIAN_MORNING"]["coverage_status"] == "covered_by_latest_session"
+    assert by_group["ASIAN_MORNING"]["focus_plan_source"] == "active_cheap_quote_focus"
     assert by_group["ASIAN_MORNING"]["latest_session_started_at_kyiv"] == "2026-07-04T02:30:00+03:00"
-    assert by_group["ASIAN_MORNING"]["first_radar_snapshot_at_kyiv"] == "2026-07-04T03:05:00+03:00"
-    assert by_group["ASIAN_MORNING"]["first_radar_snapshot_minutes_after_window_start"] == 65.0
-    assert by_group["ASIAN_MORNING"]["first_snapshot_read"] == "first_snapshot_signal_already_blocked"
-    assert by_group["ASIAN_MORNING"]["first_live_no_price"] == 0.41
-    assert by_group["ASIAN_MORNING"]["preopen_result"] == "preopen_still_late_or_blocked"
+    assert by_group["ASIAN_MORNING"]["first_radar_snapshot_at_kyiv"] == "2026-07-04T03:04:00+03:00"
+    assert by_group["ASIAN_MORNING"]["first_radar_snapshot_minutes_after_window_start"] == 64.0
+    assert by_group["ASIAN_MORNING"]["first_snapshot_read"] == "first_snapshot_still_cheap"
+    assert by_group["ASIAN_MORNING"]["first_live_no_price"] == 0.017
+    assert by_group["ASIAN_MORNING"]["preopen_result"] == "preopen_success_cheap_visible"
     assert (
         by_group["ASIAN_MORNING"]["next_action"]
-        == "start bounded read-only capture before this window opens; first radar snapshot was already signal-blocked"
+        == "review captured rows from this window before widening anything"
     )
     assert by_group["EURO_LAG"]["coverage_status"] == "upcoming_not_covered"
+    assert by_group["EURO_LAG"]["focus_plan_source"] == "pre_cancelled_reprice_focus"
     assert by_group["EURO_LAG"]["next_action"] == "run bounded read-only loop when this window opens"
     assert payload["summary"]["focus_window_first_snapshot_reads"] == {
-        "first_snapshot_signal_already_blocked": 1,
+        "first_snapshot_still_cheap": 1,
         "no_radar_snapshot_inside_window": 1,
     }
     assert payload["summary"]["focus_window_preopen_results"] == {
-        "preopen_still_late_or_blocked": 1,
+        "preopen_success_cheap_visible": 1,
         "waiting_for_first_window_snapshot": 1,
     }
 

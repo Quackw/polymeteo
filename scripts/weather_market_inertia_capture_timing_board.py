@@ -482,8 +482,18 @@ def focus_window_coverage(
     radar_history_rows: Sequence[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
     early_summary = early_watch_payload.get("summary") if isinstance(early_watch_payload.get("summary"), Mapping) else {}
-    plan_rows = early_summary.get("pre_cancelled_reprice_focus_window_plan")
-    if not isinstance(plan_rows, list):
+    plan_rows: list[Mapping[str, Any]] = []
+    for field, source in (
+        ("active_cheap_quote_focus_window_plan", "active_cheap_quote_focus"),
+        ("pre_cancelled_reprice_focus_window_plan", "pre_cancelled_reprice_focus"),
+    ):
+        value = early_summary.get(field)
+        if not isinstance(value, list):
+            continue
+        for item in value:
+            if isinstance(item, Mapping):
+                plan_rows.append({**dict(item), "focus_plan_source": source})
+    if not plan_rows:
         return []
 
     session_start = kyiv_dt(loop_summary.get("latest_session_started_at_utc"))
@@ -539,6 +549,7 @@ def focus_window_coverage(
                 "window_start_at_kyiv": iso(bounds[0]) if bounds else None,
                 "window_end_at_kyiv": iso(bounds[1]) if bounds else None,
                 "coverage_status": status,
+                "focus_plan_source": item.get("focus_plan_source"),
                 "next_action": next_action,
                 **snapshot_context,
             }

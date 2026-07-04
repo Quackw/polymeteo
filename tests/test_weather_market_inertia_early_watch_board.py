@@ -215,6 +215,73 @@ def test_early_watch_adds_fast_quote_radar_watch(tmp_path: Path) -> None:
     assert payload["rows"][0]["watch_status"] == "fast_quote_radar_watch"
     assert payload["rows"][0]["lane"] == "fast_quote_radar"
     assert payload["rows"][0]["no_token_id"] == "no-1"
+    assert payload["summary"]["active_cheap_quote_focus_rows"] == 1
+    assert payload["summary"]["active_cheap_quote_focus_window_plan"][0]["top_icaos"] == ["HKO"]
+
+
+def test_early_watch_active_cheap_quote_plan_keeps_current_books_visible(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.json"
+    quote_capture = tmp_path / "quote_capture.json"
+    radar = tmp_path / "radar.json"
+    write_json(candidate, {"rows": []})
+    write_json(quote_capture, {"rows": []})
+    write_json(
+        radar,
+        {
+            "rows": [
+                {
+                    "radar_status": "cheap_no_visible",
+                    "radar_reason": "fresh cheap NO ask visible before closeout scoring",
+                    "radar_target_key": "WSSS|2026-07-04|pre_peak_stall_upper_NO|NO|33",
+                    "snapshot_at_utc": "2026-07-04T08:30:00+00:00",
+                    "icao": "WSSS",
+                    "city": "Singapore",
+                    "local_date": "2026-07-04",
+                    "strategy": "pre_peak_stall_upper_NO",
+                    "strategy_bucket": 33,
+                    "weather_primary_bucket": 32,
+                    "bucket_gap_above_primary": 1,
+                    "entry_no_price": 0.017,
+                    "best_no_ask": 0.017,
+                    "no_pool_size": 1579.93,
+                    "no_token_id": "no-wsss",
+                    "seed_signal_status": "cancelled",
+                    "seed_timing_label": "late_hold",
+                    "quote_status": "ok",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        candidate_json=candidate,
+        quote_capture_json=quote_capture,
+        fast_quote_radar_json=radar,
+        generated_at_utc="2026-07-04T08:31:00+00:00",
+    )
+
+    assert payload["summary"]["fast_quote_radar_watch_rows"] == 1
+    assert payload["summary"]["active_cheap_quote_focus_rows"] == 1
+    assert payload["summary"]["active_cheap_quote_focus_by_timezone_group"] == {"ASIAN_MORNING": 1}
+    assert payload["summary"]["active_cheap_quote_focus_examples"][0]["icao"] == "WSSS"
+    assert payload["summary"]["active_cheap_quote_focus_examples"][0]["entry_no_price"] == 0.017
+    assert payload["summary"]["active_cheap_quote_focus_window_plan"] == [
+        {
+            "timezone_group": "ASIAN_MORNING",
+            "recommended_kyiv_watch_window": "02:00-08:00 Kyiv",
+            "recommended_local_watch_window": "08:00-14:00 local",
+            "recommended_kyiv_watch_day_shift": "same_kyiv_day",
+            "rows": 1,
+            "top_icaos": ["WSSS"],
+            "min_live_no_price": 0.017,
+            "max_no_pool_size": 1579.93,
+            "timing_counts": {"late_hold": 1},
+            "entry_window_rows": 0,
+            "watch_only_rows": 0,
+            "late_hold_rows": 1,
+            "next_action": "run bounded read-only capture inside this window before signal cancellation",
+        }
+    ]
 
 
 def test_early_watch_surfaces_pre_cancelled_reprice_focus(tmp_path: Path) -> None:

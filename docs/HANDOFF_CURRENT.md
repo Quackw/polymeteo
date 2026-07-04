@@ -9806,6 +9806,52 @@ bash scripts/money_weather_brain_smoke.sh
     Do not chase old historical no-book rows, and do not loosen live/TG/risk
     gates to compensate for late capture.
 
+- Active cheap-quote timing visibility on 2026-07-04T08:33Z made the next
+  no-entry blocker visible in the timing boards.
+  - Fresh local/VPS state was checked first. Local branch was clean and was
+    pushed to `origin/codex/paper-brain-quality-frontier` at `398cb103`.
+    VPS health stayed `ok`; screens stayed alive; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_early_watch_board.py` now reports
+    `active_cheap_quote_focus_rows`, examples, groups, and a bounded window
+    plan for cheap fast-quote rows with token/depth. This keeps current cheap
+    books such as `WSSS` visible as a first-class timing target instead of
+    hiding them under generic fast-quote watch rows.
+  - `scripts/weather_market_inertia_capture_timing_board.py` now merges both
+    `active_cheap_quote_focus_window_plan` and
+    `pre_cancelled_reprice_focus_window_plan` when explaining coverage. This
+    is report-only and does not change schedules, filters, paper permissions,
+    Telegram/live gates, risk, or order paths.
+  - Local verification passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_early_watch_board.py
+    tests/test_weather_market_inertia_capture_timing_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `25 passed`;
+    `python3 -B -m py_compile` for the touched scripts passed.
+  - VPS sync was narrow and backed up:
+    `weather_market_inertia_early_watch_board.py.bak_20260704_active_cheap_plan`
+    and
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_active_cheap_coverage`.
+    Server `py_compile` passed and both boards rebuilt successfully.
+  - Fresh VPS early-watch now shows:
+    `fast_quote_radar_watch_rows=2`, `active_cheap_quote_focus_rows=2`,
+    `active_cheap_quote_focus_by_timezone_group={'ASIAN_MORNING': 2}`. Both
+    active cheap examples are `WSSS 2026-07-04` upper-NO bucket `33` with
+    `best_no_ask=0.017`, token present, and `no_pool_size` about
+    `1444-1580`.
+  - Fresh VPS timing coverage now includes three focus windows, including an
+    `active_cheap_quote_focus` plan for `ASIAN_MORNING` / `WSSS`. It reports
+    the first in-window WSSS-like snapshot as already signal-blocked and not
+    cheap (`first_snapshot_signal_already_blocked`,
+    `first_live_no_price=0.45`, `preopen_still_late_or_blocked`), while the
+    later active cheap book is still visible in early-watch. Practical meaning:
+    the next repair is not “find a book” anymore; it is to explain the WSSS
+    intraday price path and decide whether the cheap book appears after
+    cancellation or whether capture needs a different local window.
+  - No live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, schedules, or order paths were loosened or enabled.
+
 For docs-only changes:
 
 ```bash

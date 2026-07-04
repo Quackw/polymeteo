@@ -240,6 +240,7 @@ def fast_quote_radar_row(row: Mapping[str, Any], generated_at_utc: str | None = 
     freshness_reason = local_date_freshness_reason(row, generated_at_utc)
     if freshness_reason is not None:
         return None
+    window_hint = watch_window_hint(row.get("icao"))
     return {
         "watch_status": "fast_quote_radar_watch",
         "watch_reason": "market_inertia_fast_quote_upper_no",
@@ -268,6 +269,7 @@ def fast_quote_radar_row(row: Mapping[str, Any], generated_at_utc: str | None = 
         "preflip_signal_status": row.get("seed_signal_status"),
         "preflip_bucket_link_status": None,
         "weather_brain_gate": "fast_quote_radar_sensor",
+        **window_hint,
         "paper_case_history_key": None,
         "quote_capture_status": row.get("radar_status"),
         "quote_capture_blocker_reason": row.get("radar_reason"),
@@ -448,6 +450,13 @@ def summarize(
     pre_cancelled_focus_rows = [
         row for row in out_rows if str(row.get("watch_status")) == "pre_cancelled_reprice_focus"
     ]
+    active_cheap_quote_rows = [
+        row
+        for row in out_rows
+        if str(row.get("watch_status")) == "fast_quote_radar_watch"
+        and row.get("no_token_id")
+        and safe_float(row.get("no_pool_size")) is not None
+    ]
     top_pre_cancelled_focus_rows = sorted(
         pre_cancelled_focus_rows,
         key=lambda row: (
@@ -474,6 +483,22 @@ def summarize(
             focus_example(row) for row in top_pre_cancelled_focus_rows[:8]
         ],
         "pre_cancelled_reprice_focus_window_plan": focus_window_plan(pre_cancelled_focus_rows),
+        "active_cheap_quote_focus_rows": len(active_cheap_quote_rows),
+        "active_cheap_quote_focus_by_timezone_group": dict(
+            Counter(str(row.get("timezone_group") or "UNKNOWN") for row in active_cheap_quote_rows).most_common(12)
+        ),
+        "active_cheap_quote_focus_examples": [
+            focus_example(row)
+            for row in sorted(
+                active_cheap_quote_rows,
+                key=lambda row: (
+                    safe_float(row.get("entry_no_price"), 999.0) or 999.0,
+                    -(safe_float(row.get("no_pool_size"), 0.0) or 0.0),
+                    str(row.get("icao") or ""),
+                ),
+            )[:8]
+        ],
+        "active_cheap_quote_focus_window_plan": focus_window_plan(active_cheap_quote_rows),
         "total_watch_rows": watch_counts["watch"] + watch_counts["raw_after_fact_watch"] + watch_counts["fast_quote_radar_watch"],
         "total_output_rows": len(out_rows),
         "candidate_board_rows": len(candidate_rows),
@@ -490,7 +515,7 @@ def summarize(
         "by_output_watch_status": dict(sorted(watch_counts.items())),
         "top_watch_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "next_action": (
-            "track clean watch separately; use pre-cancelled reprice focus rows to move read-only capture earlier"
+            "track clean watch separately; use active cheap quote and pre-cancelled focus plans to move read-only capture earlier"
         ),
     }
 
@@ -544,6 +569,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Watch rows: **{summary.get('watch_rows')}**",
         f"- Raw after-fact watch rows: **{summary.get('raw_after_fact_watch_rows')}**",
         f"- Fast quote radar watch rows: **{summary.get('fast_quote_radar_watch_rows')}**",
+        f"- Active cheap quote focus rows: **{summary.get('active_cheap_quote_focus_rows')}**",
+        f"- Active cheap quote groups: `{summary.get('active_cheap_quote_focus_by_timezone_group')}`",
+        f"- Active cheap quote examples: `{summary.get('active_cheap_quote_focus_examples')}`",
+        f"- Active cheap quote window plan: `{summary.get('active_cheap_quote_focus_window_plan')}`",
         f"- Pre-cancelled reprice focus rows: **{summary.get('pre_cancelled_reprice_focus_rows')}**",
         f"- Pre-cancelled reprice timing: `{summary.get('pre_cancelled_reprice_focus_by_timing')}`",
         f"- Pre-cancelled reprice signal states: `{summary.get('pre_cancelled_reprice_focus_by_signal_status')}`",
