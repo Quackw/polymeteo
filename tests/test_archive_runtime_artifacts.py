@@ -41,6 +41,20 @@ class ArchiveRuntimeArtifactsTests(TestCase):
         )
         self.assertFalse(archive.is_safe_candidate(row))
 
+    def test_safe_candidate_rejects_runtime_gate_sentinels(self) -> None:
+        for path in ["runtime/telegram_outbound_disabled", "runtime/alerts_disabled"]:
+            with self.subTest(path=path):
+                row = ArtifactRow(
+                    path=path,
+                    kind="cleanup_candidate",
+                    size_bytes=0,
+                    age_days=99.0,
+                    policy="runtime",
+                    action="review_then_prune",
+                    note="old",
+                )
+                self.assertFalse(archive.is_safe_candidate(row))
+
     def test_build_summary_is_machine_readable(self) -> None:
         batch_dir = archive.ARCHIVE_ROOT / "20260610T000000Z"
         manifest = batch_dir / "dry_run_manifest.jsonl"

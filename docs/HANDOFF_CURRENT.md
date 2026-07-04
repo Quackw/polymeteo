@@ -9413,6 +9413,44 @@ bash scripts/money_weather_brain_smoke.sh
     live flags, risk limits, Telegram gates, paper permissions, price
     thresholds, schedules, or order paths were changed.
 
+- Runtime artifact cleanup safety hardening on 2026-07-04T07:27Z prevented
+  cleanup tooling from treating Telegram/live safety sentinels as disposable
+  runtime cache.
+  - Fresh VPS/runtime was checked first: `vps_health_board status=ok`,
+    `load1=2.06`, `watched_files=ok`; wait observer screen session
+    `2125465.market_inertia_asian_preopen_wait` was alive and still in
+    `too_early_wait`; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`.
+  - A local dry-run of `scripts/archive_runtime_artifacts.py --top-n 80`
+    initially found `6` candidates (`10.6 MB`). The manifest included ordinary
+    old logs, but also `runtime/telegram_outbound_disabled` and
+    `runtime/alerts_disabled`. Those files are safety gate sentinels used by
+    runner/alerter scripts, so the archive was deliberately **not** applied.
+  - `scripts/archive_runtime_artifacts.py` now has
+    `PROTECTED_RUNTIME_SENTINELS` for `runtime/telegram_outbound_disabled` and
+    `runtime/alerts_disabled`; `is_safe_candidate` rejects them even when they
+    are old and under the `runtime` policy. This strengthens TG/live gates
+    instead of weakening them.
+  - `tests/test_archive_runtime_artifacts.py` now covers the sentinel
+    rejection. Verification:
+    `python3 -B -m pytest tests/test_archive_runtime_artifacts.py
+    tests/test_runtime_artifact_audit.py` -> `9 passed`;
+    `python3 scripts/docs_inventory.py --no-write --fail-on-governance-gap`;
+    `git diff --check`.
+  - A repeat dry-run then returned `4` candidates: old logs plus
+    `runtime/telegram_offset.txt`; the disabled sentinels were no longer in
+    the manifest. The generated dry-run manifest folders from this check were
+    removed afterward so the local tree stayed clean.
+  - `reports_analysis_inventory --no-write` showed `files=2224`,
+    `archive_candidates=0`, and `governance_missing=[]`. A separate
+    `reports_analysis_archive_plan --no-write --fail-on-move-ready` run was
+    stopped because it ran too long for a light pass; do not treat that as an
+    archive-plan failure, only as a reason to keep this turn scoped to the
+    inventory result.
+  - No VPS file was changed. No live flags, risk limits, Telegram gates, paper
+    permissions, price thresholds, schedules, or order paths were changed.
+
 For docs-only changes:
 
 ```bash

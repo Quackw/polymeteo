@@ -28,6 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_ROOT = ROOT / "archive" / "runtime_artifacts"
 SAFE_ACTIONS = {"review_then_prune", "rotate_or_prune"}
 SAFE_POLICIES = {"data/quarantine", "runtime", "logs"}
+PROTECTED_RUNTIME_SENTINELS = {
+    "runtime/alerts_disabled",
+    "runtime/telegram_outbound_disabled",
+}
 
 
 def utc_stamp() -> str:
@@ -40,6 +44,7 @@ def is_safe_candidate(row: ArtifactRow) -> bool:
         and row.action in SAFE_ACTIONS
         and row.policy in SAFE_POLICIES
         and not row.path.endswith(".lock")
+        and row.path not in PROTECTED_RUNTIME_SENTINELS
     )
 
 
