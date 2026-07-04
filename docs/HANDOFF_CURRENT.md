@@ -7542,6 +7542,32 @@ bash scripts/money_weather_brain_smoke.sh
     tests/test_weather_market_inertia_capture_timing_board.py` -> `9 passed`.
   - VPS backup before narrow sync:
     `weather_market_inertia_daytime_trigger.sh.bak_20260704_lock_busy_status`.
+- Final large-script hygiene review on 2026-07-04 cleared the last review-only
+  script queue row without moving or deleting runtime paths.
+  - `scripts/thermal_core_candidate_generator.py` was reviewed as an active
+    runner-managed thermal-core stage, not as removable clutter. Inventory
+    evidence: `coverage=runner_managed`, `status=active_runner_stage`,
+    `owner=runner`, `safe_to_run=yes, via runner`, `cron_systemd=yes`,
+    `loc=835`, with runner references from thermal-core live/critical runners
+    and downstream quote/closeout/alignment consumers.
+  - Direct focused coverage passed:
+    `python3 -B -m pytest tests/test_thermal_core_candidate_generator.py`
+    -> `20 passed`. The tests cover upper-NO, printed-bucket/YES lag,
+    source-bridge rows, stale-market rejection, source mismatch blocking,
+    Fahrenheit bucket alignment, and forced quote-scan behavior.
+  - `scripts/script_bloat_review_plan.py` now lists
+    `scripts/thermal_core_candidate_generator.py` in
+    `REVIEWED_LARGE_SCRIPT_FILES`, with a dedicated regression test in
+    `tests/test_script_bloat_review_plan.py`. This is governance-only; it does
+    not change candidate generation, model behavior, live flags, risk,
+    Telegram gates, or order paths.
+  - Fresh local checks:
+    `python3 -B -m pytest tests/test_script_bloat_review_plan.py
+    tests/test_thermal_core_candidate_generator.py` -> `28 passed`;
+    `script_bloat_review_plan review_rows=0 huge_review_rows=0
+    reviewed_large_rows=8`;
+    `repo_hygiene_status_board overall_status=clean blocker_surfaces=0
+    review_surfaces=0 total_blockers=0 total_review_rows=0`.
 
 For docs-only changes:
 

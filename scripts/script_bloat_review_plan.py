@@ -33,6 +33,7 @@ OUTPUT_MD = REPORT_DIR / "script_bloat_review_plan.md"
 
 REVIEWED_LARGE_SCRIPT_FILES = {
     "scripts/source_runtime_repair_worklist_support.py",
+    "scripts/thermal_core_candidate_generator.py",
     "scripts/vps_health_board.py",
     "scripts/weather_brain_go_no_go_control_board.py",
     "scripts/weather_brain_paper_trade_simulator.py",
