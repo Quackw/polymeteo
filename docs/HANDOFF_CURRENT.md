@@ -9479,6 +9479,38 @@ bash scripts/money_weather_brain_smoke.sh
     closed/waiting. No live flags, risk limits, Telegram gates, paper
     permissions, price thresholds, schedules, or order paths were changed.
 
+- Package/module cleanup layer refresh on 2026-07-04T07:36Z found no package
+  cleanup rows while the VPS stayed safe.
+  - Fresh VPS/runtime was checked first: wait observer
+    `market_inertia_asian_preopen_wait` was alive and logging five-minute
+    `too_early_wait` checks through `2026-07-04T07:35:26Z`;
+    `vps_health_board status=ok`; pre-open readiness stayed
+    `launch_guard_status=too_early_wait`, `real_run_allowed_now=False`,
+    `focus_rows=0`; `weather_market_inertia_daytime_runner` stayed
+    `verdict=wait_for_signal`, `candidates=2`, `early_watch=0`,
+    `priority_fix=review_cancelled_signal_timing`; strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Local package cleanup dry-run stayed clean:
+    `python3 scripts/package_cleanup_review_plan.py --no-write --fail-on-review-rows`
+    -> `review_rows=0`, `by_review_type={}`, `next_action=no package cleanup
+    review rows remain`.
+  - Local package inventory stayed fully classified:
+    `python3 scripts/package_module_inventory.py --no-write` ->
+    `modules=190`, `total_loc=62826`, with only keep actions:
+    `keep_active=76`, `keep_documented_large_module=5`,
+    `keep_parked_module=7`, `keep_path_referenced_entrypoint=81`,
+    `keep_with_wrapper_context=21`.
+  - Focused verification:
+    `python3 -B -m pytest tests/test_package_cleanup_review_plan.py
+    tests/test_package_module_inventory.py` -> `12 passed`;
+    `python3 scripts/docs_inventory.py --no-write --fail-on-governance-gap`;
+    `git diff --check`.
+  - Working tree was clean after the read-only checks. No VPS file was changed.
+    No live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, schedules, or order paths were changed.
+
 For docs-only changes:
 
 ```bash
