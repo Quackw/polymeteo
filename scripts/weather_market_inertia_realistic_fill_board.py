@@ -12,7 +12,7 @@ import json
 import math
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -63,6 +63,28 @@ def safe_float(value: Any, default: float | None = None) -> float | None:
     return parsed if math.isfinite(parsed) else default
 
 
+def parse_date(value: Any) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def generated_date(generated_at_utc: str | None) -> date:
+    value = generated_at_utc or now_utc()
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+    except ValueError:
+        return datetime.now(timezone.utc).date()
+
+
+def historical_local_date(row: Mapping[str, Any], run_date: date) -> bool:
+    row_date = parse_date(row.get("local_date"))
+    return row_date is not None and row_date < run_date
+
+
 def case_key(row: Mapping[str, Any]) -> str:
     existing = str(row.get("raw_watch_case_key") or row.get("liquidity_case_key") or "").strip()
     if existing:
@@ -105,7 +127,7 @@ def merge_source_rows(
     return list(merged.values())
 
 
-def classify_fill(row: Mapping[str, Any]) -> tuple[str, str]:
+def classify_fill(row: Mapping[str, Any], *, run_date: date) -> tuple[str, str]:
     entry = safe_float(row.get("entry_no_price"))
     best_no = safe_float(row.get("best_no_ask") or row.get("fresh_no_price") or row.get("no_price"))
     depth = safe_float(row.get("no_pool_size") or row.get("no_depth_usd") or row.get("pool_size"))
@@ -113,6 +135,8 @@ def classify_fill(row: Mapping[str, Any]) -> tuple[str, str]:
     if entry is None:
         return "missing_entry_price", "entry NO price is missing"
     if best_no is None and depth is None and not token:
+        if historical_local_date(row, run_date):
+            return "historical_missing_book_unrecoverable", "book was not captured during the historical market window"
         return "missing_book_snapshot", "no token, best NO ask, or depth was captured"
     if best_no is None:
         return "missing_best_no_ask", "book snapshot lacks best NO ask"
@@ -155,6 +179,8 @@ def evidence_status(*, fill_status: str, direction: str) -> str:
 def repair_lane(fill_status: str) -> str:
     if fill_status == "missing_book_snapshot":
         return "capture_full_book_snapshot"
+    if fill_status == "historical_missing_book_unrecoverable":
+        return "do_not_recover_historical_no_book"
     if fill_status == "missing_no_depth":
         return "capture_no_depth"
     if fill_status == "insufficient_no_depth":
@@ -166,8 +192,8 @@ def repair_lane(fill_status: str) -> str:
     return "review_fill_evidence"
 
 
-def audit_row(row: Mapping[str, Any]) -> dict[str, Any]:
-    fill_status, fill_reason = classify_fill(row)
+def audit_row(row: Mapping[str, Any], *, run_date: date) -> dict[str, Any]:
+    fill_status, fill_reason = classify_fill(row, run_date=run_date)
     direction = direction_status(row)
     entry = safe_float(row.get("entry_no_price"))
     best_no = safe_float(row.get("best_no_ask") or row.get("fresh_no_price") or row.get("no_price"))
@@ -209,6 +235,8 @@ def next_action(*, fill_status: str, direction: str) -> str:
         return "wait for truth closeout; this is the current best observation lane"
     if fill_status in {"ask_too_expensive_now", "ask_too_far_from_entry"}:
         return "capture earlier; current book already moved away from paper entry"
+    if fill_status == "historical_missing_book_unrecoverable":
+        return "treat as direction-only history; do not chase impossible retroactive book proof"
     if fill_status.startswith("missing_"):
         return "keep observing until token, ask, and depth are captured"
     return "keep as diagnostic only"
@@ -248,6 +276,12 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "by_evidence_status": dict(sorted(evidence_counts.items())),
         "by_fill_status": dict(sorted(fill_counts.items())),
         "unproven_win_repair_lanes": dict(repair_counts.most_common(12)),
+        "historical_no_book_unrecoverable_rows": sum(
+            1 for row in out_rows if row.get("fill_status") == "historical_missing_book_unrecoverable"
+        ),
+        "active_capture_full_book_rows": sum(
+            1 for row in out_rows if row.get("repair_lane") == "capture_full_book_snapshot"
+        ),
         "top_unproven_win_repair_examples": repair_examples,
         "strongest_rows": [
             {
@@ -272,9 +306,14 @@ def build_payload(
     raw_closeout_json: Path = RAW_CLOSEOUT_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
+    generated = generated_at_utc or now_utc()
+    run_date = generated_date(generated)
     quote_payload = read_json(quote_capture_json)
     closeout_payload = read_json(raw_closeout_json)
-    out_rows = [audit_row(row) for row in merge_source_rows(quote_capture_payload=quote_payload, raw_closeout_payload=closeout_payload)]
+    out_rows = [
+        audit_row(row, run_date=run_date)
+        for row in merge_source_rows(quote_capture_payload=quote_payload, raw_closeout_payload=closeout_payload)
+    ]
     rank = {
         "proven_direction_and_fill": 0,
         "fill_plausible_wait_truth": 1,
@@ -284,7 +323,7 @@ def build_payload(
     out_rows.sort(key=lambda row: (rank.get(str(row.get("evidence_status")), 9), str(row.get("icao")), str(row.get("local_date"))))
     return {
         "schema_version": 1,
-        "generated_at_utc": generated_at_utc or now_utc(),
+        "generated_at_utc": generated,
         "mode": "weather_market_inertia_realistic_fill_board",
         "read_only": True,
         "paper_only": True,
@@ -328,6 +367,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By evidence: `{summary.get('by_evidence_status')}`",
         f"- By fill: `{summary.get('by_fill_status')}`",
         f"- Unproven win repair lanes: `{summary.get('unproven_win_repair_lanes')}`",
+        f"- Historical no-book unrecoverable / active full-book capture: **{summary.get('historical_no_book_unrecoverable_rows')}/{summary.get('active_capture_full_book_rows')}**",
         "",
         "| Evidence | Fill | Repair | Direction | ICAO | Date | Bucket | Entry NO | Best NO | Depth | Reason |",
         "|---|---|---|---|---:|---:|---:|---:|---:|---:|---|",

@@ -12,7 +12,7 @@ import json
 import math
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -63,20 +63,46 @@ def safe_float(value: Any, default: float | None = None) -> float | None:
     return parsed if math.isfinite(parsed) else default
 
 
-def readiness_for(row: Mapping[str, Any]) -> tuple[str, list[str]]:
+def parse_date(value: Any) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def generated_date(generated_at_utc: str | None) -> date:
+    value = generated_at_utc or now_utc()
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+    except ValueError:
+        return datetime.now(timezone.utc).date()
+
+
+def historical_local_date(row: Mapping[str, Any], run_date: date) -> bool:
+    row_date = parse_date(row.get("local_date"))
+    return row_date is not None and row_date < run_date
+
+
+def readiness_for(row: Mapping[str, Any], *, run_date: date) -> tuple[str, list[str]]:
     blockers: list[str] = []
     watch_status = str(row.get("watch_status") or "")
     is_fast_radar = watch_status == "fast_quote_radar_watch" or str(row.get("lane") or "") == "fast_quote_radar"
     entry = safe_float(row.get("entry_no_price"))
     best_no = safe_float(row.get("best_no_ask"))
     no_depth = safe_float(row.get("no_pool_size"))
-    if not row.get("no_token_id"):
-        blockers.append("missing_no_token_id")
-    if best_no is None:
-        blockers.append("missing_live_best_no_ask")
-    if no_depth is None:
-        blockers.append("missing_no_orderbook_depth")
-    elif no_depth < MIN_NO_DEPTH_USD:
+    missing_full_book = not row.get("no_token_id") and best_no is None and no_depth is None
+    if missing_full_book and historical_local_date(row, run_date):
+        blockers.append("historical_book_snapshot_unrecoverable")
+    else:
+        if not row.get("no_token_id"):
+            blockers.append("missing_no_token_id")
+        if best_no is None:
+            blockers.append("missing_live_best_no_ask")
+        if no_depth is None:
+            blockers.append("missing_no_orderbook_depth")
+    if no_depth is not None and no_depth < MIN_NO_DEPTH_USD:
         blockers.append("thin_no_orderbook_depth")
     if entry is not None and best_no is not None and best_no > entry + MAX_PRICE_DRIFT:
         blockers.append("live_no_ask_worse_than_paper_entry")
@@ -89,10 +115,10 @@ def readiness_for(row: Mapping[str, Any]) -> tuple[str, list[str]]:
     return "execution_evidence_present", []
 
 
-def build_rows(raw_payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+def build_rows(raw_payload: Mapping[str, Any], *, run_date: date) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for row in rows(raw_payload):
-        status, blockers = readiness_for(row)
+        status, blockers = readiness_for(row, run_date=run_date)
         entry = safe_float(row.get("entry_no_price"))
         best_no = safe_float(row.get("best_no_ask"))
         out.append(
@@ -147,6 +173,16 @@ def summarize(out_rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "by_execution_readiness": dict(sorted(statuses.items())),
         "by_watch_status_readiness": dict(sorted(readiness_by_watch_status.items())),
         "top_execution_blockers": dict(blocker_counts.most_common(12)),
+        "historical_book_snapshot_unrecoverable_rows": sum(
+            1 for row in out_rows if "historical_book_snapshot_unrecoverable" in (row.get("execution_blockers") or [])
+        ),
+        "active_missing_full_book_rows": sum(
+            1
+            for row in out_rows
+            if "missing_no_token_id" in (row.get("execution_blockers") or [])
+            and "missing_live_best_no_ask" in (row.get("execution_blockers") or [])
+            and "missing_no_orderbook_depth" in (row.get("execution_blockers") or [])
+        ),
         "next_action": "collect token/orderbook/depth proof before treating paper edge as real-money ready",
     }
 
@@ -156,10 +192,11 @@ def build_payload(
     raw_closeout_json: Path = RAW_CLOSEOUT_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
-    out_rows = build_rows(read_json(raw_closeout_json))
+    generated = generated_at_utc or now_utc()
+    out_rows = build_rows(read_json(raw_closeout_json), run_date=generated_date(generated))
     return {
         "schema_version": 1,
-        "generated_at_utc": generated_at_utc or now_utc(),
+        "generated_at_utc": generated,
         "mode": "weather_market_inertia_execution_readiness_board",
         "read_only": True,
         "paper_only": True,
@@ -192,6 +229,7 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Evidence present / not ready: **{s.get('execution_evidence_present_rows')}/{s.get('not_execution_ready_rows')}**",
         f"- Token / best NO / depth rows: **{s.get('rows_with_no_token')}/{s.get('rows_with_live_best_no_ask')}/{s.get('rows_with_no_depth')}**",
         f"- Top blockers: `{s.get('top_execution_blockers')}`",
+        f"- Historical unrecoverable / active full-book missing: **{s.get('historical_book_snapshot_unrecoverable_rows')}/{s.get('active_missing_full_book_rows')}**",
         "",
         "| Status | ICAO | Date | Bucket | Entry NO | Best NO | NO depth | Blockers |",
         "|---|---:|---:|---:|---:|---:|---:|---|",

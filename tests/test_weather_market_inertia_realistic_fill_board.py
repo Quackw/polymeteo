@@ -115,3 +115,34 @@ def test_realistic_fill_keeps_direction_win_unproven_without_book(tmp_path: Path
     assert payload["rows"][0]["evidence_status"] == "direction_win_fill_unproven"
     assert payload["rows"][0]["fill_status"] == "missing_book_snapshot"
     assert payload["rows"][0]["repair_lane"] == "capture_full_book_snapshot"
+
+
+def test_realistic_fill_marks_historical_no_book_as_unrecoverable(tmp_path: Path) -> None:
+    quote = tmp_path / "quote.json"
+    closeout = tmp_path / "closeout.json"
+    write_json(quote, {"rows": []})
+    write_json(
+        closeout,
+        {
+            "rows": [
+                closeout_row(
+                    best_no_ask=None,
+                    no_pool_size=None,
+                    no_token_id=None,
+                )
+            ]
+        },
+    )
+
+    payload = build_payload(
+        quote_capture_json=quote,
+        raw_closeout_json=closeout,
+        generated_at_utc="2026-06-30T09:00:00+00:00",
+    )
+
+    assert payload["summary"]["direction_win_fill_unproven_rows"] == 1
+    assert payload["summary"]["historical_no_book_unrecoverable_rows"] == 1
+    assert payload["summary"]["active_capture_full_book_rows"] == 0
+    assert payload["summary"]["unproven_win_repair_lanes"] == {"do_not_recover_historical_no_book": 1}
+    assert payload["rows"][0]["fill_status"] == "historical_missing_book_unrecoverable"
+    assert payload["rows"][0]["repair_lane"] == "do_not_recover_historical_no_book"

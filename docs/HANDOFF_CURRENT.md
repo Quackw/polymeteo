@@ -7922,6 +7922,54 @@ bash scripts/money_weather_brain_smoke.sh
     settles.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- No-entry / historical no-book clarification on 2026-07-04 fixed a misleading
+  `19/0 without book` diagnostic without weakening any trading gate.
+  - Fresh VPS was checked before the change: screens were active, VPS health
+    was `ok`, and load had settled (`load1` around `0.94` before sync).
+  - Root cause: the realistic-fill and execution-readiness boards were treating
+    old closed paper wins with no captured order book as if the next action was
+    still `capture_full_book_snapshot`. That is impossible after the historical
+    market window and made the no-entry problem look broader than it is.
+  - `scripts/weather_market_inertia_realistic_fill_board.py` now separates
+    `historical_missing_book_unrecoverable` from active
+    `missing_book_snapshot` rows. It reports
+    `historical_no_book_unrecoverable_rows` and `active_capture_full_book_rows`.
+  - `scripts/weather_market_inertia_execution_readiness_board.py` now reports
+    `historical_book_snapshot_unrecoverable` separately from active missing
+    token/best-NO/depth blockers. It reports
+    `historical_book_snapshot_unrecoverable_rows` and
+    `active_missing_full_book_rows`.
+  - Fresh VPS proof after narrow sync:
+    `weather_market_inertia_realistic_fill_board rows=22 proven=1
+    win_unproven=21`, with fill split
+    `{ask_too_expensive_now: 3, fill_plausible: 1,
+    historical_missing_book_unrecoverable: 13, insufficient_no_depth: 1,
+    missing_no_depth: 4}`. Active `capture_full_book_snapshot` rows are now
+    `0`; the 13 no-book rows are direction-only history, not recoverable
+    execution evidence.
+  - Fresh VPS execution-readiness split:
+    `execution_evidence_present_rows=1`, `not_execution_ready_rows=21`,
+    `historical_book_snapshot_unrecoverable_rows=13`,
+    `active_missing_full_book_rows=0`. Remaining active blockers are price
+    already worse than entry, missing depth, thin depth, cancelled signal, and
+    after-fact timing.
+  - Fresh fast-quote radar still had full current book coverage but no cheap
+    entry: `rows=10`, `rows_with_no_token=10`, `rows_with_no_depth=10`,
+    `cheap_no_visible_rows=0`, `no_not_cheap_now_rows=10`.
+  - Interpretation: the active no-entry problem is no longer "no book". It is
+    mostly "we are late or the depth is incomplete"; keep the bounded
+    fast-quote observer running and focus the next repair on catching cheap NO
+    before the market reprices.
+  - Local tests passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_realistic_fill_board.py
+    tests/test_weather_market_inertia_execution_readiness_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `15 passed`.
+  - VPS backups before sync:
+    `weather_market_inertia_realistic_fill_board.py.bak_20260704_historical_no_book`
+    and
+    `weather_market_inertia_execution_readiness_board.py.bak_20260704_historical_no_book`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
