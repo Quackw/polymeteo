@@ -85,6 +85,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("candidate", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 52, "blocked_would_win_rows": 31}}),
             ("early_watch", lambda: {"read_only": True, "paper_only": True, "summary": {"watch_rows": 0, "raw_after_fact_watch_rows": 1, "pre_cancelled_reprice_focus_rows": 2, "pre_cancelled_reprice_focus_by_timing": {"watch_only": 2}, "pre_cancelled_reprice_focus_by_signal_status": {"cancelled": 2}, "pre_cancelled_reprice_focus_examples": [{"icao": "LEMD", "entry_no_price": 0.4}], "pre_cancelled_reprice_focus_window_plan": [{"timezone_group": "EURO_LAG", "recommended_kyiv_watch_window": "10:00-16:00 Kyiv", "top_icaos": ["LEMD"], "rows": 2}], "total_watch_rows": 1, "total_output_rows": 3}}),
             ("raw_watch_closeout", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1, "wins": 0, "losses": 0, "paper_pnl_usd": 0}}),
+            ("cheap_after_cancel", lambda: {"read_only": True, "paper_only": True, "summary": {"cheap_after_cancel_rows": 2, "by_pattern": {"cheap_after_already_cancelled_sequence": 2}, "top_icaos": ["WSSS"], "examples": [{"icao": "WSSS", "first_cheap_price": 0.019}], "next_action": "use cheap-after-cancel rows to repair timing/signal logic before any promotion"}}),
             ("realistic_fill", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 2, "proven_direction_and_fill_rows": 1, "fill_plausible_wait_truth_rows": 0, "direction_win_fill_unproven_rows": 1, "by_evidence_status": {"direction_win_fill_unproven": 1, "proven_direction_and_fill": 1}, "unproven_win_repair_lanes": {"capture_full_book_snapshot": 1}, "historical_no_book_unrecoverable_rows": 13, "historical_no_depth_unrecoverable_rows": 4, "historical_repriced_unrecoverable_rows": 3, "historical_thin_depth_unrecoverable_rows": 1, "active_capture_full_book_rows": 0, "active_capture_no_depth_rows": 0, "active_capture_before_reprice_rows": 0, "active_thin_depth_rows": 0}}),
             ("capture_timing", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 0, "late_or_after_fact_rows": 1, "signal_state_blocked_rows": 2, "loop_trigger_runs": 4, "loop_skipped_high_load": 0, "latest_session_trigger_runs": 4, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "latest_trigger_started_at_utc": "2026-07-04T00:57:53+00:00", "latest_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_trigger_duration_seconds": None, "latest_trigger_in_progress": True, "latest_completed_trigger_started_at_utc": "2026-07-04T00:53:42+00:00", "latest_completed_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_completed_trigger_duration_seconds": 70.0, "next_action": "shift earlier"}}),
             ("preopen_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"profile": "asian_preopen", "timezone_group": "ASIAN_MORNING", "launch_guard_status": "too_early_wait", "real_run_allowed_now": False, "dry_run_allowed_now": True, "recommended_start_at_kyiv": "2026-07-05T01:45:00+03:00", "target_window_start_at_kyiv": "2026-07-05T02:00:00+03:00", "target_window_end_at_kyiv": "2026-07-05T08:00:00+03:00", "minutes_until_recommended_start": 971.5, "focus_rows": 5, "focus_top_icaos": ["WSSS", "WMKK", "ZSPD"], "focus_min_live_no_price": 0.79, "next_action": "wait for readiness window"}}),
@@ -112,6 +113,10 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["early_watch_total_output_rows"] == 3
     assert payload["summary"]["raw_watch_closeout_rows"] == 1
     assert payload["summary"]["raw_watch_pending_truth_rows"] == 1
+    assert payload["summary"]["cheap_after_cancel_rows"] == 2
+    assert payload["summary"]["cheap_after_cancel_by_pattern"] == {"cheap_after_already_cancelled_sequence": 2}
+    assert payload["summary"]["cheap_after_cancel_top_icaos"] == ["WSSS"]
+    assert payload["summary"]["cheap_after_cancel_examples"][0]["icao"] == "WSSS"
     assert payload["summary"]["realistic_fill_proven_rows"] == 1
     assert payload["summary"]["realistic_fill_unproven_win_rows"] == 1
     assert payload["summary"]["realistic_fill_unproven_win_repair_lanes"] == {"capture_full_book_snapshot": 1}
@@ -176,6 +181,8 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert "Execution historical worse ask / active worse ask" in rendered
     assert "Execution historical thin depth / active thin depth" in rendered
     assert "Pre-cancelled reprice window plan" in rendered
+    assert "Cheap-after-cancel rows" in rendered
+    assert "cheap_after_already_cancelled_sequence" in rendered
     assert "Preopen readiness guard/real-run/dry-run" in rendered
     assert "too_early_wait" in rendered
     assert "WSSS" in rendered
@@ -296,6 +303,7 @@ def test_daytime_runner_fast_quote_mode_keeps_lightweight_capture_path() -> None
         "quote_capture",
         "early_watch",
         "raw_watch_closeout",
+        "cheap_after_cancel",
         "realistic_fill",
         "capture_timing",
         "preopen_readiness",

@@ -9852,6 +9852,55 @@ bash scripts/money_weather_brain_smoke.sh
   - No live flags, risk limits, Telegram gates, paper permissions, price
     thresholds, schedules, or order paths were loosened or enabled.
 
+- Cheap-after-cancel WSSS proof board on 2026-07-04T08:39Z turned the current
+  WSSS timing problem into a measurable pattern.
+  - Fresh handoff/local/VPS state was checked first. Local branch was clean at
+    `d2f498ed` and synced with origin. VPS health was `ok`; strict Telegram
+    stayed `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Added `scripts/weather_market_inertia_cheap_after_cancel_board.py`, a
+    read-only board that scans `weather_market_inertia_fast_quote_radar.jsonl`
+    and identifies cases where an upper-NO quote becomes cheap only after the
+    pre-flip signal is already cancelled. It writes JSON/MD/CSV under
+    `reports/analysis` and does not promote rows, send Telegram, change risk,
+    or place orders.
+  - Added focused tests in
+    `tests/test_weather_market_inertia_cheap_after_cancel_board.py`.
+    Local verification passed:
+    `python3 -B -m pytest
+    tests/test_weather_market_inertia_cheap_after_cancel_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `9 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_cheap_after_cancel_board.py
+    scripts/weather_market_inertia_daytime_runner.py` passed.
+  - The board was synced to VPS, compiled, and run once. Fresh result:
+    `rows=3`, `cheap_after_cancel_rows=3`,
+    `by_pattern={'cheap_after_already_cancelled_sequence': 2,
+    'cheap_after_signal_cancelled': 1}`, `top_icaos=['WSSS', 'LEMD']`.
+  - WSSS proof:
+    `WSSS 2026-07-04` bucket `33` first appears in the tracked sequence at
+    about `2026-07-04T06:08:40Z` with `entry_no_price=0.79`,
+    `seed_signal_status=cancelled`, `seed_timing_label=late_hold`.
+    It first becomes cheap at about `2026-07-04T08:20:38Z` with
+    `entry_no_price=0.019`, still `cancelled/late_hold`, roughly `132`
+    minutes after the first tracked cancelled snapshot. The minimum before the
+    cheap threshold was `0.025`. This proves the current WSSS issue is not
+    missing book/depth anymore and not merely observer frequency; it is a
+    "cheap after cancellation" signal/timing mismatch.
+  - The daytime runner now includes `cheap_after_cancel` in `fast_quote` and
+    full modes and surfaces `cheap_after_cancel_rows`,
+    `cheap_after_cancel_by_pattern`, top ICAOs, examples, and next action in
+    the main summary. VPS fast-quote runner confirmed
+    `cheap_after_cancel_rows=3` and still kept live/TG/risk closed.
+  - Follow-up VPS health stayed `ok`. The bounded same-day observer continued
+    to skip when load was above `max_load_1m=2.00`, which is the intended safe
+    behavior.
+  - Practical next objective: research a separate read-only "after-cancel
+    repricing" lane for cases like WSSS. Do not treat these as tradeable
+    until closeout proves the pattern and the signal-cancellation logic is
+    audited. Do not weaken Telegram/live/risk gates.
+
 For docs-only changes:
 
 ```bash

@@ -38,6 +38,10 @@ from scripts.weather_market_inertia_candidate_board import (  # noqa: E402
     OUTPUT_JSON as CANDIDATE_JSON,
     run_weather_market_inertia_candidate_board,
 )
+from scripts.weather_market_inertia_cheap_after_cancel_board import (  # noqa: E402
+    OUTPUT_JSON as CHEAP_AFTER_CANCEL_JSON,
+    run_weather_market_inertia_cheap_after_cancel_board,
+)
 from scripts.weather_market_inertia_early_capture_gap_board import (  # noqa: E402
     OUTPUT_JSON as GAP_JSON,
     run_weather_market_inertia_early_capture_gap_board,
@@ -145,6 +149,7 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
         ("early_watch", run_weather_market_inertia_early_watch_board),
         ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
+        ("cheap_after_cancel", run_weather_market_inertia_cheap_after_cancel_board),
         ("realistic_fill", run_weather_market_inertia_realistic_fill_board),
         ("capture_timing", run_weather_market_inertia_capture_timing_board),
         ("preopen_readiness", run_weather_market_inertia_preopen_readiness_board),
@@ -169,6 +174,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
             ("quote_capture", run_weather_market_inertia_quote_capture_with_liquidity),
             ("early_watch", run_weather_market_inertia_early_watch_board),
             ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
+            ("cheap_after_cancel", run_weather_market_inertia_cheap_after_cancel_board),
             ("realistic_fill", run_weather_market_inertia_realistic_fill_board),
             ("capture_timing", run_weather_market_inertia_capture_timing_board),
             ("preopen_readiness", run_weather_market_inertia_preopen_readiness_board),
@@ -224,6 +230,7 @@ def build_payload(
     early_focus = summary(payloads.get("early_focus", {}))
     early = summary(payloads.get("early_watch", {}))
     raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
+    cheap_after_cancel = summary(payloads.get("cheap_after_cancel", {}))
     realistic_fill = summary(payloads.get("realistic_fill", {}))
     capture_timing = summary(payloads.get("capture_timing", {}))
     preopen_readiness = summary(payloads.get("preopen_readiness", {}))
@@ -321,6 +328,11 @@ def build_payload(
             "raw_watch_wins": raw_closeout.get("wins", 0),
             "raw_watch_losses": raw_closeout.get("losses", 0),
             "raw_watch_pnl_usd": raw_closeout.get("paper_pnl_usd", 0),
+            "cheap_after_cancel_rows": cheap_after_cancel.get("cheap_after_cancel_rows", 0),
+            "cheap_after_cancel_by_pattern": cheap_after_cancel.get("by_pattern", {}),
+            "cheap_after_cancel_top_icaos": cheap_after_cancel.get("top_icaos", []),
+            "cheap_after_cancel_examples": cheap_after_cancel.get("examples", []),
+            "cheap_after_cancel_next_action": cheap_after_cancel.get("next_action"),
             "realistic_fill_rows": realistic_fill.get("rows", 0),
             "realistic_fill_proven_rows": realistic_fill.get("proven_direction_and_fill_rows", 0),
             "realistic_fill_wait_truth_rows": realistic_fill.get("fill_plausible_wait_truth_rows", 0),
@@ -451,6 +463,7 @@ def build_payload(
             "drilldown_json": str(DRILLDOWN_JSON),
             "early_watch_json": str(EARLY_WATCH_JSON),
             "raw_watch_closeout_json": str(RAW_WATCH_CLOSEOUT_JSON),
+            "cheap_after_cancel_json": str(CHEAP_AFTER_CANCEL_JSON),
             "realistic_fill_json": str(REALISTIC_FILL_JSON),
             "capture_timing_json": str(CAPTURE_TIMING_JSON),
             "preopen_readiness_json": str(PREOPEN_READINESS_JSON),
@@ -511,6 +524,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Early watch total output rows: **{s.get('early_watch_total_output_rows')}**",
             f"- Raw watch closeout closed/pending: **{s.get('raw_watch_closed_rows')}/{s.get('raw_watch_pending_truth_rows')}**",
             f"- Raw watch wins/losses/PnL: **{s.get('raw_watch_wins')}/{s.get('raw_watch_losses')}/{s.get('raw_watch_pnl_usd')}**",
+            f"- Cheap-after-cancel rows: **{s.get('cheap_after_cancel_rows')}**",
+            f"- Cheap-after-cancel patterns: `{s.get('cheap_after_cancel_by_pattern')}`",
+            f"- Cheap-after-cancel top ICAOs: `{s.get('cheap_after_cancel_top_icaos')}`",
+            f"- Cheap-after-cancel examples: `{s.get('cheap_after_cancel_examples')}`",
+            f"- Cheap-after-cancel next action: **{s.get('cheap_after_cancel_next_action')}**",
             f"- Realistic fill proven/wait/unproven-win: **{s.get('realistic_fill_proven_rows')}/{s.get('realistic_fill_wait_truth_rows')}/{s.get('realistic_fill_unproven_win_rows')}**",
             f"- Realistic fill evidence: `{s.get('realistic_fill_by_evidence_status')}`",
             f"- Realistic fill repair lanes: `{s.get('realistic_fill_unproven_win_repair_lanes')}`",
