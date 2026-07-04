@@ -82,7 +82,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("early_watch", lambda: {"read_only": True, "paper_only": True, "summary": {"watch_rows": 0, "raw_after_fact_watch_rows": 1, "total_watch_rows": 1}}),
             ("raw_watch_closeout", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "closed_rows": 0, "pending_truth_rows": 1, "wins": 0, "losses": 0, "paper_pnl_usd": 0}}),
             ("realistic_fill", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 2, "proven_direction_and_fill_rows": 1, "fill_plausible_wait_truth_rows": 0, "direction_win_fill_unproven_rows": 1, "by_evidence_status": {"direction_win_fill_unproven": 1, "proven_direction_and_fill": 1}, "unproven_win_repair_lanes": {"capture_full_book_snapshot": 1}}}),
-            ("capture_timing", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 0, "late_or_after_fact_rows": 1, "loop_trigger_runs": 4, "loop_skipped_high_load": 0, "latest_session_trigger_runs": 4, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "next_action": "shift earlier"}}),
+            ("capture_timing", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 0, "late_or_after_fact_rows": 1, "loop_trigger_runs": 4, "loop_skipped_high_load": 0, "latest_session_trigger_runs": 4, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "latest_trigger_started_at_utc": "2026-07-04T00:57:53+00:00", "latest_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_trigger_duration_seconds": None, "latest_trigger_in_progress": True, "latest_completed_trigger_started_at_utc": "2026-07-04T00:53:42+00:00", "latest_completed_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_completed_trigger_duration_seconds": 70.0, "next_action": "shift earlier"}}),
             ("execution_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "execution_evidence_present_rows": 0, "top_execution_blockers": {"missing_no_token_id": 1}}}),
             ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {"priority_fix": "capture_quotes_before_after_fact_move"}}),
             ("evening_summary", lambda: {"read_only": True, "paper_only": True, "summary": {"verdict": "watch_raw_after_fact_quotes"}}),
@@ -111,6 +111,9 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     ]
     assert payload["summary"]["capture_timing_late_or_after_fact_rows"] == 1
     assert payload["summary"]["capture_timing_latest_session_max_load_1m"] == 2.75
+    assert payload["summary"]["capture_timing_latest_trigger_duration_seconds"] is None
+    assert payload["summary"]["capture_timing_latest_trigger_in_progress"] is True
+    assert payload["summary"]["capture_timing_latest_completed_trigger_duration_seconds"] == 70.0
     assert payload["summary"]["capture_timing_next_action"] == "shift earlier"
 
 

@@ -7743,6 +7743,47 @@ bash scripts/money_weather_brain_smoke.sh
   - This was verification only: no live flags, risk limits, Telegram gates,
     price thresholds, schedules, paper permissions, or order paths were
     changed.
+- Market-inertia observer duration diagnostics on 2026-07-04 made the bounded
+  `fast_quote` loop easier to audit without touching scheduling or gates.
+  - Root cause for the observability gap: when a run is checked while the
+    outer trigger is still returning, the loop log may show `trigger_start`
+    before `trigger_done`. The timing board previously showed counts but not
+    enough timing detail to distinguish an in-progress run from a completed
+    one.
+  - `scripts/weather_market_inertia_capture_timing_board.py` now reports both
+    latest trigger start/done/duration/in-progress and latest **completed**
+    trigger start/done/duration.
+  - `scripts/weather_market_inertia_daytime_runner.py` surfaces those timing
+    fields in the main `fast_quote` summary.
+  - Fresh VPS timing-board result after narrow sync:
+    latest completed trigger `2026-07-04T00:57:53+00:00` ->
+    `2026-07-04T00:59:01+00:00`, duration `68.0` seconds,
+    `latest_trigger_in_progress=false`, `trigger_status_failed=0`.
+  - Fresh VPS main runner check at `2026-07-04T01:01:49Z` showed the same
+    completed trigger duration, while the no-entry state stayed unchanged:
+    `fast_quote_radar_cheap_no_rows=0`, `realistic_fill_proven_rows=1`,
+    `realistic_fill_unproven_win_rows=21`.
+  - Safety remained closed in the fresh runner payload:
+    `orders_sent=0`, `live_flags_changed=false`, `risk_limits_changed=false`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_capture_timing_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `11 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_capture_timing_board.py
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before narrow sync:
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_trigger_duration`,
+    `weather_market_inertia_daytime_runner.py.bak_20260704_trigger_duration`,
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_completed_trigger_duration`,
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_completed_trigger_duration`.
+    Local/server SHA-256 matched after sync:
+    `weather_market_inertia_capture_timing_board.py`
+    `3c9177203b85eba2352ac6d28537238c67b95bcdd7037022589f356181ed87e4`;
+    `weather_market_inertia_daytime_runner.py`
+    `87d722e80cb96589d3c7f1f352f50532e08c8cc3f8bf66685051e8af99d4a3a0`.
+  - Fresh VPS health after the read-only runner check stayed `ok` across all
+    checks.
 
 For docs-only changes:
 

@@ -119,6 +119,13 @@ def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
             "latest_session_trigger_runs": 0,
             "latest_session_skipped_high_load": 0,
             "latest_session_last_event_at_utc": None,
+            "latest_trigger_started_at_utc": None,
+            "latest_trigger_done_at_utc": None,
+            "latest_trigger_duration_seconds": None,
+            "latest_trigger_in_progress": False,
+            "latest_completed_trigger_started_at_utc": None,
+            "latest_completed_trigger_done_at_utc": None,
+            "latest_completed_trigger_duration_seconds": None,
         }
     trigger_runs = 0
     skipped = 0
@@ -130,7 +137,12 @@ def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
     latest_session_trigger_runs = 0
     latest_session_skipped = 0
     latest_session_last_dt: datetime | None = None
-    event_pattern = re.compile(r"^\[(?P<ts>[^\]]+)\].*(?P<event>trigger_done|skipped_high_load)")
+    latest_trigger_started_at: datetime | None = None
+    latest_trigger_done_at: datetime | None = None
+    current_trigger_started_at: datetime | None = None
+    latest_completed_trigger_started_at: datetime | None = None
+    latest_completed_trigger_done_at: datetime | None = None
+    event_pattern = re.compile(r"^\[(?P<ts>[^\]]+)\].*(?P<event>trigger_start|trigger_done|skipped_high_load)")
     start_pattern = re.compile(
         r"^\[(?P<ts>[^\]]+)\].*market_inertia_early_capture_loop start "
         r"interval=(?P<interval>\d+)s max_runs=(?P<max_runs>\d+) max_load_1m=(?P<max_load>[0-9.]+)"
@@ -155,9 +167,19 @@ def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
             continue
         event = match.group("event")
         event_dt = parse_dt(match.group("ts"))
+        if event == "trigger_start":
+            current_trigger_started_at = event_dt
+            latest_trigger_started_at = event_dt or latest_trigger_started_at
+            last_dt = event_dt or last_dt
+            continue
         trigger_runs += int(event == "trigger_done")
         skipped += int(event == "skipped_high_load")
         last_dt = event_dt or last_dt
+        if event == "trigger_done":
+            latest_completed_trigger_started_at = current_trigger_started_at
+            latest_completed_trigger_done_at = event_dt
+            latest_trigger_done_at = event_dt or latest_trigger_done_at
+            current_trigger_started_at = None
         if latest_session_started_at is None and event_dt is not None:
             latest_session_started_at = event_dt
             latest_session_last_dt = event_dt
@@ -165,6 +187,18 @@ def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
             latest_session_trigger_runs += int(event == "trigger_done")
             latest_session_skipped += int(event == "skipped_high_load")
             latest_session_last_dt = event_dt or latest_session_last_dt
+    latest_trigger_duration_seconds = (
+        round((latest_trigger_done_at - latest_trigger_started_at).total_seconds(), 3)
+        if latest_trigger_started_at and latest_trigger_done_at and latest_trigger_done_at >= latest_trigger_started_at
+        else None
+    )
+    latest_completed_trigger_duration_seconds = (
+        round((latest_completed_trigger_done_at - latest_completed_trigger_started_at).total_seconds(), 3)
+        if latest_completed_trigger_started_at
+        and latest_completed_trigger_done_at
+        and latest_completed_trigger_done_at >= latest_completed_trigger_started_at
+        else None
+    )
     return {
         "log_present": True,
         "trigger_runs": trigger_runs,
@@ -177,6 +211,15 @@ def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
         "latest_session_trigger_runs": latest_session_trigger_runs,
         "latest_session_skipped_high_load": latest_session_skipped,
         "latest_session_last_event_at_utc": iso(latest_session_last_dt),
+        "latest_trigger_started_at_utc": iso(latest_trigger_started_at),
+        "latest_trigger_done_at_utc": iso(latest_trigger_done_at),
+        "latest_trigger_duration_seconds": latest_trigger_duration_seconds,
+        "latest_trigger_in_progress": bool(
+            current_trigger_started_at and (latest_trigger_done_at is None or current_trigger_started_at > latest_trigger_done_at)
+        ),
+        "latest_completed_trigger_started_at_utc": iso(latest_completed_trigger_started_at),
+        "latest_completed_trigger_done_at_utc": iso(latest_completed_trigger_done_at),
+        "latest_completed_trigger_duration_seconds": latest_completed_trigger_duration_seconds,
     }
 
 
@@ -385,6 +428,13 @@ def summarize(
         "latest_session_trigger_runs": loop_summary.get("latest_session_trigger_runs", 0),
         "latest_session_skipped_high_load": loop_summary.get("latest_session_skipped_high_load", 0),
         "latest_session_last_event_at_utc": loop_summary.get("latest_session_last_event_at_utc"),
+        "latest_trigger_started_at_utc": loop_summary.get("latest_trigger_started_at_utc"),
+        "latest_trigger_done_at_utc": loop_summary.get("latest_trigger_done_at_utc"),
+        "latest_trigger_duration_seconds": loop_summary.get("latest_trigger_duration_seconds"),
+        "latest_trigger_in_progress": loop_summary.get("latest_trigger_in_progress", False),
+        "latest_completed_trigger_started_at_utc": loop_summary.get("latest_completed_trigger_started_at_utc"),
+        "latest_completed_trigger_done_at_utc": loop_summary.get("latest_completed_trigger_done_at_utc"),
+        "latest_completed_trigger_duration_seconds": loop_summary.get("latest_completed_trigger_duration_seconds"),
         "top_timing_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "next_action": "shift read-only capture earlier for after-fact/late cities, then verify liquidity before any promotion talk",
     }
@@ -451,6 +501,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Trigger done/lock-busy/failed: **{summary.get('trigger_status_done')}/{summary.get('trigger_status_lock_busy_skip')}/{summary.get('trigger_status_failed')}**",
         f"- Latest session start / interval / max load: **{summary.get('latest_session_started_at_utc')} / {summary.get('latest_session_interval_seconds')}s / {summary.get('latest_session_max_load_1m')}**",
         f"- Latest session trigger/skipped-high-load: **{summary.get('latest_session_trigger_runs')}/{summary.get('latest_session_skipped_high_load')}**",
+        f"- Latest trigger start/done/duration/in-progress: **{summary.get('latest_trigger_started_at_utc')} / {summary.get('latest_trigger_done_at_utc')} / {summary.get('latest_trigger_duration_seconds')}s / {summary.get('latest_trigger_in_progress')}**",
+        f"- Latest completed trigger start/done/duration: **{summary.get('latest_completed_trigger_started_at_utc')} / {summary.get('latest_completed_trigger_done_at_utc')} / {summary.get('latest_completed_trigger_duration_seconds')}s**",
         f"- Next action: **{summary.get('next_action')}**",
         "",
         "| Status | ICAO | Date | First seen UTC | Suggested start UTC | NO | Closeout | PnL | Next action |",
