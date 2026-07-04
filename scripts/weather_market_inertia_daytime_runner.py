@@ -115,6 +115,10 @@ def run_weather_market_inertia_quote_capture_with_liquidity() -> dict[str, Any]:
     return run_weather_market_inertia_quote_capture_board(enrich_liquidity=True)
 
 
+def run_weather_market_inertia_fast_quote_radar_with_expensive_probes() -> dict[str, Any]:
+    return run_weather_market_inertia_fast_quote_radar(include_expensive_seed_probes=True)
+
+
 def default_board_runners() -> list[tuple[str, BoardRunner]]:
     return [
         ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
@@ -144,7 +148,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
         return [
             ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
             ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
-            ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
+            ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar_with_expensive_probes),
             ("expensive_seed", run_weather_market_inertia_expensive_seed_board),
             ("late_reprice", run_weather_market_inertia_late_reprice_board),
             ("early_focus", run_weather_market_inertia_early_focus_board),
@@ -243,6 +247,8 @@ def build_payload(
             "fast_quote_radar_no_not_cheap_now_rows": fast_quote_radar.get("no_not_cheap_now_rows", 0),
             "fast_quote_radar_rows_with_no_token": fast_quote_radar.get("rows_with_no_token", 0),
             "fast_quote_radar_rows_with_no_depth": fast_quote_radar.get("rows_with_no_depth", 0),
+            "fast_quote_radar_by_target_source": fast_quote_radar.get("by_target_source", {}),
+            "fast_quote_radar_expensive_seed_probe_rows": fast_quote_radar.get("expensive_seed_probe_rows", 0),
             "fast_quote_radar_target_reject_reasons": fast_quote_radar.get("target_reject_reasons", {}),
             "fast_quote_radar_target_reject_examples": fast_quote_radar.get("target_reject_examples", {}),
             "fast_quote_radar_target_snapshot_examples": fast_quote_radar.get("target_snapshot_examples", []),
@@ -354,6 +360,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Fast quote fresh/targetable/rows: **{s.get('fast_quote_radar_fresh_upper_no_rows')}/{s.get('fast_quote_radar_targetable_upper_no_rows')}/{s.get('fast_quote_radar_rows')}**",
             f"- Fast quote cheap/missing/not-cheap: **{s.get('fast_quote_radar_cheap_no_rows')}/{s.get('fast_quote_radar_quote_missing_rows')}/{s.get('fast_quote_radar_no_not_cheap_now_rows')}**",
             f"- Fast quote token/depth rows: **{s.get('fast_quote_radar_rows_with_no_token')}/{s.get('fast_quote_radar_rows_with_no_depth')}**",
+            f"- Fast quote target sources: `{s.get('fast_quote_radar_by_target_source')}`",
+            f"- Fast quote expensive-seed probes: **{s.get('fast_quote_radar_expensive_seed_probe_rows')}**",
             f"- Fast quote target snapshots: `{s.get('fast_quote_radar_target_snapshot_examples')}`",
             f"- Fast quote reject reasons: `{s.get('fast_quote_radar_target_reject_reasons')}`",
             f"- Fast quote reject examples: `{s.get('fast_quote_radar_target_reject_examples')}`",

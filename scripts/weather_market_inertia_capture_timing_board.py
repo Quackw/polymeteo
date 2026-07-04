@@ -153,13 +153,17 @@ def loop_log_summary(path: Path = LOOP_LOG) -> dict[str, Any]:
         if not match:
             continue
         event = match.group("event")
+        event_dt = parse_dt(match.group("ts"))
         trigger_runs += int(event == "trigger_done")
         skipped += int(event == "skipped_high_load")
-        last_dt = parse_dt(match.group("ts")) or last_dt
+        last_dt = event_dt or last_dt
+        if latest_session_started_at is None and event_dt is not None:
+            latest_session_started_at = event_dt
+            latest_session_last_dt = event_dt
         if latest_session_started_at:
             latest_session_trigger_runs += int(event == "trigger_done")
             latest_session_skipped += int(event == "skipped_high_load")
-            latest_session_last_dt = parse_dt(match.group("ts")) or latest_session_last_dt
+            latest_session_last_dt = event_dt or latest_session_last_dt
     return {
         "log_present": True,
         "trigger_runs": trigger_runs,

@@ -38,6 +38,7 @@ OUTPUT_JSONL = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.jsonl"
 
 UPPER_NO_STRATEGIES = {"pre_peak_stall_upper_NO", "post_peak_upper_NO"}
 DEFAULT_MAX_TARGETS = 16
+DEFAULT_EXPENSIVE_PROBE_LIMIT = 4
 CHEAP_NO_MAX_PRICE = 0.02
 SEED_NO_MAX_PRICE = 0.08
 MAX_STALE_LOCAL_DATE_DAYS = 1
@@ -160,8 +161,15 @@ def target_reject_reason(row: Mapping[str, Any], generated_at_utc: str | None) -
     return None
 
 
-def seed_target(row: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any] | None:
-    if target_reject_reason(row, generated_at_utc) is not None:
+def seed_target(
+    row: Mapping[str, Any],
+    generated_at_utc: str | None,
+    *,
+    target_source: str = "targetable_seed",
+    allow_expensive_seed: bool = False,
+) -> dict[str, Any] | None:
+    reject_reason = target_reject_reason(row, generated_at_utc)
+    if reject_reason is not None and not (allow_expensive_seed and reject_reason == "seed_no_price_too_high"):
         return None
     icao = str(row.get("icao") or "").strip().upper()
     strategy = str(row.get("strategy") or "")
@@ -193,6 +201,8 @@ def seed_target(row: Mapping[str, Any], generated_at_utc: str | None) -> dict[st
         "seed_timing_label": row.get("paper_timing_label") or row.get("timing_label"),
         "seed_signal_status": row.get("preflip_signal_status"),
         "seed_source": "weather_brain_paper_trade_simulator",
+        "radar_target_source": target_source,
+        "seed_reject_reason": reject_reason,
     }
 
 
@@ -201,6 +211,8 @@ def build_targets(
     generated_at_utc: str | None,
     *,
     max_targets: int = DEFAULT_MAX_TARGETS,
+    include_expensive_seed_probes: bool = False,
+    expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
 ) -> list[dict[str, Any]]:
     targets: dict[str, dict[str, Any]] = {}
     for row in rows(paper_payload):
@@ -216,7 +228,35 @@ def build_targets(
             str(item.get("icao")),
         ),
     )
-    return ordered[:max_targets]
+    out = ordered[:max_targets]
+    if not include_expensive_seed_probes or len(out) >= max_targets or expensive_probe_limit <= 0:
+        return out
+
+    existing_keys = {str(item.get("radar_target_key")) for item in out}
+    probe_targets: dict[str, dict[str, Any]] = {}
+    for row in rows(paper_payload):
+        target = seed_target(
+            row,
+            generated_at_utc,
+            target_source="expensive_seed_probe",
+            allow_expensive_seed=True,
+        )
+        if target is None:
+            continue
+        key = str(target.get("radar_target_key"))
+        if key in existing_keys:
+            continue
+        probe_targets.setdefault(key, target)
+    ordered_probes = sorted(
+        probe_targets.values(),
+        key=lambda item: (
+            int(item.get("bucket_gap_above_primary") or 999),
+            safe_float(item.get("seed_no_price"), 999.0) or 999.0,
+            str(item.get("icao")),
+        ),
+    )
+    slots = min(expensive_probe_limit, max_targets - len(out))
+    return out + ordered_probes[:slots]
 
 
 def reject_example(row: Mapping[str, Any], reason: str) -> dict[str, Any]:
@@ -304,6 +344,7 @@ def snapshot_example(row: Mapping[str, Any]) -> dict[str, Any]:
         "seed_timing_label": row.get("seed_timing_label"),
         "seed_signal_status": row.get("seed_signal_status"),
         "radar_reason": row.get("radar_reason"),
+        "radar_target_source": row.get("radar_target_source"),
     }
 
 
@@ -359,6 +400,7 @@ def summarize(
     diagnostics: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     statuses = Counter(str(row.get("radar_status")) for row in snapshots)
+    target_sources = Counter(str(row.get("radar_target_source") or "unknown") for row in snapshots)
     return {
         "targets": len(targets),
         "rows": len(snapshots),
@@ -368,6 +410,8 @@ def summarize(
         "rows_with_no_token": sum(1 for row in snapshots if row.get("no_token_id")),
         "rows_with_no_depth": sum(1 for row in snapshots if safe_float(row.get("no_pool_size")) is not None),
         "by_radar_status": dict(sorted(statuses.items())),
+        "by_target_source": dict(sorted(target_sources.items())),
+        "expensive_seed_probe_rows": target_sources["expensive_seed_probe"],
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in snapshots).most_common(10)],
         "target_snapshot_examples": [snapshot_example(row) for row in snapshots[:6]],
         "paper_rows_seen": len(rows(paper_payload)),
@@ -381,11 +425,19 @@ def build_payload(
     paper_json: Path = PAPER_JSON,
     generated_at_utc: str | None = None,
     max_targets: int = DEFAULT_MAX_TARGETS,
+    include_expensive_seed_probes: bool = False,
+    expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
     quote_fetcher: QuoteFetcher = fetch_live_market_quote,
 ) -> dict[str, Any]:
     generated = generated_at_utc or now_utc()
     paper_payload = read_json(paper_json)
-    targets = build_targets(paper_payload, generated, max_targets=max_targets)
+    targets = build_targets(
+        paper_payload,
+        generated,
+        max_targets=max_targets,
+        include_expensive_seed_probes=include_expensive_seed_probes,
+        expensive_probe_limit=expensive_probe_limit,
+    )
     snapshots = asyncio.run(build_snapshots(targets, quote_fetcher=quote_fetcher)) if targets else []
     diagnostics = target_diagnostics(paper_payload, generated)
     return {
@@ -401,6 +453,8 @@ def build_payload(
             "cheap_no_max_price": CHEAP_NO_MAX_PRICE,
             "seed_no_max_price": SEED_NO_MAX_PRICE,
             "max_targets": max_targets,
+            "include_expensive_seed_probes": include_expensive_seed_probes,
+            "expensive_probe_limit": expensive_probe_limit,
             "freshness_window_days": {"max_stale": MAX_STALE_LOCAL_DATE_DAYS, "max_future": MAX_FUTURE_LOCAL_DATE_DAYS},
         },
         "summary": summarize(snapshots, targets, paper_payload, diagnostics=diagnostics),
@@ -430,6 +484,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Cheap NO visible: **{s.get('cheap_no_visible_rows')}**",
         f"- Rows with NO token / depth: **{s.get('rows_with_no_token')}/{s.get('rows_with_no_depth')}**",
         f"- By status: `{s.get('by_radar_status')}`",
+        f"- By target source: `{s.get('by_target_source')}`",
+        f"- Expensive-seed probe rows: **{s.get('expensive_seed_probe_rows')}**",
         f"- Target reject reasons: `{s.get('target_reject_reasons')}`",
         f"- Target reject examples: `{s.get('target_reject_examples')}`",
         "",
@@ -480,6 +536,8 @@ CSV_FIELDS = [
     "seed_paper_permission",
     "seed_timing_label",
     "seed_signal_status",
+    "radar_target_source",
+    "seed_reject_reason",
 ]
 
 
@@ -515,12 +573,16 @@ def run_weather_market_inertia_fast_quote_radar(
     output_jsonl: Path = OUTPUT_JSONL,
     max_targets: int = DEFAULT_MAX_TARGETS,
     generated_at_utc: str | None = None,
+    include_expensive_seed_probes: bool = False,
+    expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
     quote_fetcher: QuoteFetcher = fetch_live_market_quote,
 ) -> dict[str, Any]:
     payload = build_payload(
         paper_json=paper_json,
         generated_at_utc=generated_at_utc,
         max_targets=max_targets,
+        include_expensive_seed_probes=include_expensive_seed_probes,
+        expensive_probe_limit=expensive_probe_limit,
         quote_fetcher=quote_fetcher,
     )
     write_json(output_json, payload)
@@ -535,8 +597,14 @@ def run_weather_market_inertia_fast_quote_radar(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run read-only market-inertia fast quote radar.")
     parser.add_argument("--max-targets", type=int, default=DEFAULT_MAX_TARGETS)
+    parser.add_argument("--include-expensive-seed-probes", action="store_true")
+    parser.add_argument("--expensive-probe-limit", type=int, default=DEFAULT_EXPENSIVE_PROBE_LIMIT)
     args = parser.parse_args()
-    payload = run_weather_market_inertia_fast_quote_radar(max_targets=max(args.max_targets, 1))
+    payload = run_weather_market_inertia_fast_quote_radar(
+        max_targets=max(args.max_targets, 1),
+        include_expensive_seed_probes=args.include_expensive_seed_probes,
+        expensive_probe_limit=max(args.expensive_probe_limit, 0),
+    )
     s = payload.get("summary") or {}
     print(
         "weather_market_inertia_fast_quote_radar "

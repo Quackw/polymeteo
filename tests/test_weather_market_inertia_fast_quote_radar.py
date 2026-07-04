@@ -92,6 +92,49 @@ def test_fast_quote_radar_filters_unknown_city_and_expensive_seed(tmp_path: Path
     assert payload["summary"]["rows"] == 0
 
 
+def test_fast_quote_radar_can_probe_expensive_seed_diagnostics(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(
+        paper,
+        {
+            "rows": [
+                paper_row(icao="CYYZ", brain_primary_bucket=36, strategy_bucket=37, preflip_candidate_market_no_price=0.9985),
+                paper_row(icao="HKO", brain_primary_bucket=31, strategy_bucket=32, preflip_candidate_market_no_price=0.018),
+            ]
+        },
+    )
+
+    async def fake_quote_fetcher(**kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            no_token_id=f"no-{kwargs['icao']}",
+            no_price=0.999 if kwargs["icao"] == "CYYZ" else 0.018,
+            best_no_ask=0.999 if kwargs["icao"] == "CYYZ" else 0.018,
+            no_pool_size=10.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        generated_at_utc="2026-06-29T06:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+        include_expensive_seed_probes=True,
+        expensive_probe_limit=1,
+    )
+
+    assert payload["summary"]["targets"] == 2
+    assert payload["summary"]["by_target_source"] == {
+        "expensive_seed_probe": 1,
+        "targetable_seed": 1,
+    }
+    assert payload["summary"]["expensive_seed_probe_rows"] == 1
+    expensive_row = next(row for row in payload["rows"] if row["icao"] == "CYYZ")
+    assert expensive_row["radar_target_source"] == "expensive_seed_probe"
+    assert expensive_row["seed_reject_reason"] == "seed_no_price_too_high"
+    assert expensive_row["radar_status"] == "no_not_cheap_now"
+
+
 def test_fast_quote_radar_does_not_treat_default_entry_as_market_price(tmp_path: Path) -> None:
     paper = tmp_path / "paper.json"
     write_json(

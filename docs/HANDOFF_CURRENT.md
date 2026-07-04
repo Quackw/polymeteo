@@ -7470,6 +7470,53 @@ bash scripts/money_weather_brain_smoke.sh
     available memory was low but not exhausted, active screens were unchanged,
     and heavy processes were `polymeteo_unified.py` plus transient replay/truth
     scripts. No heavy server board was run.
+- Market-inertia no-entry repair on 2026-07-04 widened only the read-only
+  proof sensor, not the trading gates.
+  - Root cause confirmed: the system had `22` raw upper-NO direction wins and
+    `0` losses (`paper_pnl_usd=6278.5667`), but only `1` row had realistic
+    fill proof. The missing proof is mostly book capture, not direction:
+    repair lanes remain `{capture_full_book_snapshot: 13, capture_no_depth: 4,
+    capture_before_market_reprices: 3,
+    avoid_thin_depth_or_capture_deeper_book: 1}`.
+  - `scripts/weather_market_inertia_fast_quote_radar.py` now has an optional
+    bounded `expensive_seed_probe` source. It can poll a few rows rejected by
+    `seed_no_price_too_high` and label them as diagnostic-only snapshots. The
+    normal target filter is still unchanged by default.
+  - `scripts/weather_market_inertia_daytime_runner.py` enables that bounded
+    probe only in `fast_quote` observer mode, so the live observer can prove
+    whether late/expensive near-boundary rows are truly expensive or were
+    simply never checked. This does not promote rows, send Telegram, change
+    live flags, change risk, change price thresholds, or place orders.
+  - Fresh VPS fast_quote after narrow sync showed:
+    `fresh_upper_no_rows=45`, `targetable_upper_no_rows=3`,
+    `rows=7`, `by_target_source={targetable_seed: 3,
+    expensive_seed_probe: 4}`, `cheap_no_visible_rows=0`,
+    `no_not_cheap_now_rows=7`, `rows_with_no_token=7`,
+    `rows_with_no_depth=6`.
+  - Concrete fresh snapshots proved the current no-entry state is honest:
+    `EFHK` NO ask `0.56`, `NZWN` NO ask `0.9985`, `SAEZ` NO ask `0.999`,
+    and expensive probes such as `LTAC` `0.64`, `KDAL` `0.58`,
+    `LEMD` `0.996`, `ZUUU` `0.997`. None were cheap-NO entries.
+  - `scripts/weather_market_inertia_capture_timing_board.py` now infers the
+    latest loop session from the first event when the loop log is truncated and
+    lacks its original `start` line. Fresh VPS timing board now reports
+    `loop_trigger_runs=3`, `latest_session_trigger_runs=3`,
+    `loop_skipped_high_load=0`, while the trading diagnosis stayed:
+    `early_visible_rows=0`, `late_or_after_fact_rows=22`, `wins=22`,
+    `losses=0`.
+  - Local tests passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_fast_quote_radar.py
+    tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_capture_timing_board.py` -> `17 passed`.
+  - VPS backups before narrow sync:
+    `weather_market_inertia_fast_quote_radar.py.bak_20260704_expensive_probe`,
+    `weather_market_inertia_daytime_runner.py.bak_20260704_expensive_probe`,
+    and
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_truncated_loop_log`.
+  - Next safe objective: keep the bounded fast_quote observer running through
+    earlier local windows and use the new target-source split to find the first
+    row with both cheap NO and depth. Do not loosen price, live, risk, or
+    Telegram gates.
 
 For docs-only changes:
 
