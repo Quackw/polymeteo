@@ -32,6 +32,8 @@ PREOPEN_START_MINUTE = 45
 INTERVAL_SECONDS = 180
 MAX_RUNS = 130
 MAX_LOAD_1M = 2.75
+DRY_RUN_READY_SECONDS = 60 * 60
+REAL_RUN_READY_SECONDS = 15 * 60
 
 
 def now_kyiv() -> datetime:
@@ -80,6 +82,43 @@ def next_preopen_window(reference_kyiv: datetime) -> dict[str, Any]:
     }
 
 
+def launch_guard(reference_kyiv: datetime, window: Mapping[str, Any]) -> dict[str, Any]:
+    start = datetime.fromisoformat(str(window["recommended_start_at_kyiv"]))
+    window_start = datetime.fromisoformat(str(window["target_window_start_at_kyiv"]))
+    window_end = datetime.fromisoformat(str(window["target_window_end_at_kyiv"]))
+    seconds_until_start = int((start - reference_kyiv).total_seconds())
+    minutes_until_start = round(seconds_until_start / 60, 2)
+
+    if reference_kyiv >= window_start and reference_kyiv < window_end:
+        status = "target_window_in_progress_late_capture"
+        allowed_now = False
+        next_action = "do not treat a late start as pre-open proof; wait for the next recommended start"
+    elif reference_kyiv >= start:
+        status = "recommended_start_missed_before_window"
+        allowed_now = True
+        next_action = "real read-only run is allowed now, but mark any first snapshot timing honestly"
+    elif seconds_until_start <= REAL_RUN_READY_SECONDS:
+        status = "ready_for_real_read_only_run"
+        allowed_now = True
+        next_action = "run dry-run once, then start the real bounded read-only profile if VPS load is acceptable"
+    elif seconds_until_start <= DRY_RUN_READY_SECONDS:
+        status = "ready_for_dry_run_only"
+        allowed_now = False
+        next_action = "run dry-run only; wait until the final 15 minutes for the real read-only run"
+    else:
+        status = "too_early_wait"
+        allowed_now = False
+        next_action = "too early for the real loop; dry-run is safe, then wait for the readiness window"
+
+    return {
+        "launch_guard_status": status,
+        "minutes_until_recommended_start": minutes_until_start,
+        "real_run_allowed_now": allowed_now,
+        "dry_run_allowed_now": True,
+        "next_action": next_action,
+    }
+
+
 def asian_focus_plan(early_watch_payload: Mapping[str, Any]) -> dict[str, Any]:
     summary = early_watch_payload.get("summary") if isinstance(early_watch_payload.get("summary"), Mapping) else {}
     plan_rows = summary.get("pre_cancelled_reprice_focus_window_plan")
@@ -112,6 +151,7 @@ def build_payload(
 ) -> dict[str, Any]:
     generated = generated_at_kyiv or now_kyiv()
     window = next_preopen_window(generated)
+    guard = launch_guard(generated, window)
     focus = asian_focus_plan(read_json(early_watch_json))
     return {
         "schema_version": 1,
@@ -130,7 +170,11 @@ def build_payload(
             "target_window_end_at_kyiv": window["target_window_end_at_kyiv"],
             "planned_run_end_at_kyiv": window["planned_run_end_at_kyiv"],
             "seconds_until_recommended_start": window["seconds_until_recommended_start"],
+            "minutes_until_recommended_start": guard["minutes_until_recommended_start"],
             "window_already_passed_for_today": window["window_already_passed_for_today"],
+            "launch_guard_status": guard["launch_guard_status"],
+            "real_run_allowed_now": guard["real_run_allowed_now"],
+            "dry_run_allowed_now": guard["dry_run_allowed_now"],
             "interval_seconds": INTERVAL_SECONDS,
             "max_runs": MAX_RUNS,
             "max_load_1m": MAX_LOAD_1M,
@@ -140,7 +184,7 @@ def build_payload(
             "focus_rows": focus.get("rows", 0),
             "focus_top_icaos": focus.get("top_icaos", []),
             "focus_min_live_no_price": focus.get("min_live_no_price"),
-            "next_action": "dry-run now; start real bounded read-only profile before recommended_start_at_kyiv",
+            "next_action": guard["next_action"],
         },
         "policy": {
             "diagnostic_only": True,
@@ -170,6 +214,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Target window Kyiv: **{s.get('target_window_start_at_kyiv')} / {s.get('target_window_end_at_kyiv')}**",
             f"- Planned run end Kyiv: **{s.get('planned_run_end_at_kyiv')}**",
             f"- Seconds until start: **{s.get('seconds_until_recommended_start')}**",
+            f"- Launch guard: **{s.get('launch_guard_status')}**",
+            f"- Real run allowed now: **{s.get('real_run_allowed_now')}**",
+            f"- Dry-run allowed now: **{s.get('dry_run_allowed_now')}**",
             f"- Loop interval/max runs/max load: **{s.get('interval_seconds')}s/{s.get('max_runs')}/{s.get('max_load_1m')}**",
             f"- Focus rows/top ICAOs/min live NO: **{s.get('focus_rows')} / {s.get('focus_top_icaos')} / {s.get('focus_min_live_no_price')}**",
             f"- Dry-run command: `{s.get('dry_run_command')}`",

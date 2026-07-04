@@ -45,6 +45,9 @@ def test_preopen_readiness_rolls_to_next_day_after_asian_window(tmp_path: Path) 
     assert summary["target_window_start_at_kyiv"] == "2026-07-05T02:00:00+03:00"
     assert summary["target_window_end_at_kyiv"] == "2026-07-05T08:00:00+03:00"
     assert summary["window_already_passed_for_today"] is True
+    assert summary["launch_guard_status"] == "too_early_wait"
+    assert summary["real_run_allowed_now"] is False
+    assert summary["dry_run_allowed_now"] is True
     assert summary["runner_mode"] == "fast_quote"
     assert summary["interval_seconds"] == 180
     assert summary["max_runs"] == 130
@@ -71,4 +74,35 @@ def test_preopen_readiness_keeps_same_day_before_window(tmp_path: Path) -> None:
 
     assert payload["summary"]["recommended_start_at_kyiv"] == "2026-07-04T01:45:00+03:00"
     assert payload["summary"]["seconds_until_recommended_start"] == 2700
+    assert payload["summary"]["launch_guard_status"] == "ready_for_dry_run_only"
+    assert payload["summary"]["real_run_allowed_now"] is False
     assert payload["summary"]["focus_rows"] == 0
+
+
+def test_preopen_readiness_allows_real_run_in_final_15_minutes(tmp_path: Path) -> None:
+    early = tmp_path / "early.json"
+    write_json(early, {"summary": {}})
+
+    payload = build_payload(
+        early_watch_json=early,
+        generated_at_kyiv=datetime(2026, 7, 4, 1, 35, tzinfo=KYIV_TZ),
+    )
+
+    assert payload["summary"]["recommended_start_at_kyiv"] == "2026-07-04T01:45:00+03:00"
+    assert payload["summary"]["minutes_until_recommended_start"] == 10
+    assert payload["summary"]["launch_guard_status"] == "ready_for_real_read_only_run"
+    assert payload["summary"]["real_run_allowed_now"] is True
+
+
+def test_preopen_readiness_marks_late_capture_inside_target_window(tmp_path: Path) -> None:
+    early = tmp_path / "early.json"
+    write_json(early, {"summary": {}})
+
+    payload = build_payload(
+        early_watch_json=early,
+        generated_at_kyiv=datetime(2026, 7, 4, 3, 0, tzinfo=KYIV_TZ),
+    )
+
+    assert payload["summary"]["target_window_start_at_kyiv"] == "2026-07-04T02:00:00+03:00"
+    assert payload["summary"]["launch_guard_status"] == "target_window_in_progress_late_capture"
+    assert payload["summary"]["real_run_allowed_now"] is False
