@@ -94,6 +94,8 @@ OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_daytime_runner.md"
 
 BoardRunner = Callable[[], Mapping[str, Any]]
 DEFAULT_RUNNER_MODE = "full"
+FAST_QUOTE_MODE_MAX_TARGETS = 10
+FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT = 9
 
 
 def now_utc() -> str:
@@ -116,7 +118,11 @@ def run_weather_market_inertia_quote_capture_with_liquidity() -> dict[str, Any]:
 
 
 def run_weather_market_inertia_fast_quote_radar_with_expensive_probes() -> dict[str, Any]:
-    return run_weather_market_inertia_fast_quote_radar(include_expensive_seed_probes=True)
+    return run_weather_market_inertia_fast_quote_radar(
+        max_targets=FAST_QUOTE_MODE_MAX_TARGETS,
+        include_expensive_seed_probes=True,
+        expensive_probe_limit=FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
+    )
 
 
 def default_board_runners() -> list[tuple[str, BoardRunner]]:

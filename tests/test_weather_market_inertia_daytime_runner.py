@@ -5,9 +5,12 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from scripts.weather_market_inertia_daytime_runner import (
+    FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
+    FAST_QUOTE_MODE_MAX_TARGETS,
     board_runners_for_mode,
     build_payload,
     render_markdown,
+    run_weather_market_inertia_fast_quote_radar_with_expensive_probes,
     run_weather_market_inertia_daytime_runner,
 )
 
@@ -224,3 +227,27 @@ def test_daytime_runner_fast_quote_mode_keeps_lightweight_capture_path() -> None
     assert "candidate" not in names
     assert "blocker_drilldown" not in names
     assert "evening_summary" not in names
+
+
+def test_fast_quote_mode_expands_read_only_book_probes(monkeypatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def fake_radar(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"read_only": True, "paper_only": True, "summary": {}}
+
+    monkeypatch.setattr(
+        "scripts.weather_market_inertia_daytime_runner.run_weather_market_inertia_fast_quote_radar",
+        fake_radar,
+    )
+
+    payload = run_weather_market_inertia_fast_quote_radar_with_expensive_probes()
+
+    assert payload["read_only"] is True
+    assert calls == [
+        {
+            "max_targets": FAST_QUOTE_MODE_MAX_TARGETS,
+            "include_expensive_seed_probes": True,
+            "expensive_probe_limit": FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
+        }
+    ]

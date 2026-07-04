@@ -7803,6 +7803,54 @@ bash scripts/money_weather_brain_smoke.sh
     `defer heavy manual board runs; use narrow read-only checks until VPS load settles`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- No-entry / missing-orderbook repair on 2026-07-04 narrowed the main
+  `19/0 without book` problem without weakening trade gates.
+  - Root cause confirmed from VPS reports: the direction proof is better than
+    the execution proof. `weather_market_inertia_realistic_fill_board` still
+    shows `proven_direction_and_fill_rows=1` and
+    `direction_win_fill_unproven_rows=21`; repair lanes are
+    `capture_full_book_snapshot=13`, `capture_no_depth=4`,
+    `capture_before_market_reprices=3`, and
+    `avoid_thin_depth_or_capture_deeper_book=1`.
+  - The `fast_quote` runner previously captured only 5 current book rows in
+    the active VPS snapshot. A temporary 16-row test proved full token/depth
+    capture (`rows_with_no_token=16`, `rows_with_no_depth=16`) but was too
+    heavy for the bounded loop (`run=37` took 130 seconds).
+  - `scripts/weather_market_inertia_daytime_runner.py` now keeps the
+    read-only `fast_quote` path expanded but bounded at
+    `FAST_QUOTE_MODE_MAX_TARGETS=10` and
+    `FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT=9`. This does **not** change
+    `CHEAP_NO_MAX_PRICE`, live gates, risk, Telegram eligibility, paper
+    permissions, or order paths.
+  - Fresh natural VPS cycle after sync:
+    `run=38` started at `2026-07-04T01:16:44Z` and finished at
+    `2026-07-04T01:18:15Z`, duration about 91 seconds. The resulting radar
+    snapshot showed `fast_quote_radar_rows=10`,
+    `fast_quote_radar_rows_with_no_token=10`,
+    `fast_quote_radar_rows_with_no_depth=10`,
+    `fast_quote_radar_cheap_no_rows=0`,
+    and target sources `expensive_seed_probe=9`, `targetable_seed=1`.
+  - Safety policy stayed closed in the fresh reports:
+    `promotion_allowed_by_this_runner=false`,
+    `tg_eligible_by_this_runner=false`,
+    `scheduling_changed_by_this_runner=false`,
+    `orders_sent_by_quote_fetch=0`, and `live_fetch_read_only=true`.
+  - Local checks passed:
+    `python3 -B -m pytest tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_fast_quote_radar.py` -> `15 passed`;
+    `python3 -B -m py_compile
+    scripts/weather_market_inertia_daytime_runner.py`.
+  - VPS backups before sync:
+    `weather_market_inertia_daytime_runner.py.bak_20260704_expand_readonly_book_probes`
+    and
+    `weather_market_inertia_daytime_runner.py.bak_20260704_reduce_book_probe_load`.
+    Final server/local SHA-256 for
+    `scripts/weather_market_inertia_daytime_runner.py`:
+    `d097d879cdd0c985010cb240387612644e6f428d2e39bfd024006a477be9b0ba`.
+  - Operational caution: do not stack manual `fast_quote` runs on top of the
+    screen loop while VPS load is near the loop cap. The next useful check is
+    whether later target windows produce a `cheap_no_visible` row with depth,
+    not more manual pressure.
 
 For docs-only changes:
 
