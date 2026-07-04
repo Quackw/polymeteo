@@ -8717,6 +8717,64 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_daytime_runner.py.bak_20260704_focus_window_plan`.
   - No live flags, risk limits, Telegram gates, schedules, price thresholds,
     paper permissions, or order paths were changed.
+- Market-inertia focus window coverage on 2026-07-04 connected the no-entry
+  window plan to the actual bounded read-only loop session.
+  - Fresh VPS/runtime was checked first. VPS health was `warning` from load,
+    services and artifact dependencies were `ok`, journal actionable warnings
+    were `0`, strict Telegram stayed closed
+    `selected=0 sent=0 failed=0 enabled=False`, and go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - `scripts/weather_market_inertia_capture_timing_board.py` now reports
+    `focus_window_coverage`: each pre-cancelled reprice window is compared
+    against the latest read-only loop session in Kyiv time and classified as
+    covered, upcoming, missed, current-not-covered, no-session, or unknown.
+    This is report-only; it does not start loops, change schedules, weaken
+    price filters, or create paper/live permission.
+  - `scripts/quant_intel/liquidity_universe.py` now includes `WMKK` in
+    `ASIAN_MORNING` with offset `+6`, matching its existing
+    `kuala-lumpur` market slug and removing the stale `UNKNOWN` window group
+    from the active no-entry report.
+  - Fresh server proof after narrow sync and lightweight board rebuild:
+    `weather_market_inertia_capture_timing_board rows=31`, `early=0`,
+    `late_or_after_fact=25`, `wins=22`, `losses=0`,
+    `by_capture_timing_status={'after_fact': 25,
+    'signal_state_blocked': 6}`. The latest loop session ran
+    `2026-07-04T00:05:01Z` to `2026-07-04T06:08:52Z`
+    (`03:05-09:08 Kyiv`), with `94` trigger runs and `2`
+    skipped-high-load events.
+  - The rebuilt early-watch window plan no longer had `UNKNOWN` rows:
+    `pre_cancelled_reprice_focus_by_timezone_group={'ASIAN_MORNING': 5,
+    'LATAM_CENTRAL': 1, 'US_EAST': 1, 'US_MOUNTAIN': 1}`. The Asian window
+    was `02:00-08:00 Kyiv` with `WSSS/WSSS/WMKK/WMKK/ZSPD`.
+  - Coverage result:
+    `focus_window_coverage_by_status={'covered_by_latest_session': 1,
+    'upcoming_not_covered': 3}`. The covered window was
+    `ASIAN_MORNING 02:00-08:00 Kyiv`, but rows still landed as
+    `late_hold/cancelled`; upcoming windows were `US_EAST 15:00-21:00 Kyiv`,
+    `LATAM_CENTRAL 17:00-23:00 Kyiv`, and `US_MOUNTAIN 17:00-23:00 Kyiv`.
+  - Interpretation: the no-entry blocker is now narrower. It is not just
+    "run the observer inside the city window"; the Asian window was covered
+    and still produced no early-visible row. The next safe repair should
+    inspect first-trigger timing/frequency inside the covered window and the
+    preflip cancellation timing, while keeping all live/TG/risk gates closed.
+  - Local focused checks passed:
+    `python3 -B -m pytest tests/test_quant_intel.py
+    tests/test_weather_market_inertia_capture_timing_board.py
+    tests/test_weather_market_inertia_early_watch_board.py
+    tests/test_weather_market_inertia_daytime_runner.py` -> `42 passed`;
+    `python3 -B -m py_compile
+    scripts/quant_intel/liquidity_universe.py
+    scripts/weather_market_inertia_capture_timing_board.py
+    scripts/weather_market_inertia_early_watch_board.py
+    scripts/weather_market_inertia_daytime_runner.py`;
+    `git diff --check`.
+  - VPS backups before sync:
+    `weather_market_inertia_capture_timing_board.py.bak_20260704_focus_window_coverage`
+    and
+    `scripts/quant_intel/liquidity_universe.py.bak_20260704_wmkk_asian_group`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 

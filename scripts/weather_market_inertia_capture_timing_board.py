@@ -18,6 +18,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -40,6 +41,7 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_capture_timing_board.csv"
 
 EARLIER_AFTER_FACT_MINUTES = 30
 EARLIER_LATE_MINUTES = 15
+KYIV_TZ = ZoneInfo("Europe/Kyiv")
 
 
 def now_utc() -> str:
@@ -91,6 +93,35 @@ def parse_dt(value: Any) -> datetime | None:
 
 def iso(dt: datetime | None) -> str | None:
     return dt.replace(microsecond=0).isoformat() if dt else None
+
+
+def kyiv_dt(value: Any) -> datetime | None:
+    parsed = parse_dt(value)
+    return parsed.astimezone(KYIV_TZ) if parsed else None
+
+
+def parse_hour_window(value: Any) -> tuple[int, int] | None:
+    match = re.search(r"(?P<start>\d{2}):00-(?P<end>\d{2}):00", str(value or ""))
+    if not match:
+        return None
+    return int(match.group("start")), int(match.group("end"))
+
+
+def window_bounds_for_generated_day(window: str, generated_at_utc: str | None) -> tuple[datetime, datetime] | None:
+    parsed = parse_hour_window(window)
+    generated_kyiv = kyiv_dt(generated_at_utc or now_utc())
+    if parsed is None or generated_kyiv is None:
+        return None
+    start_hour, end_hour = parsed
+    start = generated_kyiv.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+    end = generated_kyiv.replace(hour=end_hour, minute=0, second=0, microsecond=0)
+    if end <= start:
+        end += timedelta(days=1)
+    return start, end
+
+
+def ranges_overlap(left_start: datetime, left_end: datetime, right_start: datetime, right_end: datetime) -> bool:
+    return left_start <= right_end and right_start <= left_end
 
 
 def case_key(row: Mapping[str, Any]) -> str:
@@ -347,6 +378,79 @@ def source_rows(
     return list(merged.values())
 
 
+def focus_window_coverage(
+    early_watch_payload: Mapping[str, Any],
+    loop_summary: Mapping[str, Any],
+    generated_at_utc: str | None,
+) -> list[dict[str, Any]]:
+    early_summary = early_watch_payload.get("summary") if isinstance(early_watch_payload.get("summary"), Mapping) else {}
+    plan_rows = early_summary.get("pre_cancelled_reprice_focus_window_plan")
+    if not isinstance(plan_rows, list):
+        return []
+
+    session_start = kyiv_dt(loop_summary.get("latest_session_started_at_utc"))
+    session_end = kyiv_dt(loop_summary.get("latest_session_last_event_at_utc")) or session_start
+    generated_kyiv = kyiv_dt(generated_at_utc or now_utc())
+    coverage: list[dict[str, Any]] = []
+
+    for item in plan_rows:
+        if not isinstance(item, Mapping):
+            continue
+        kyiv_window = str(item.get("recommended_kyiv_watch_window") or "")
+        bounds = window_bounds_for_generated_day(kyiv_window, generated_at_utc)
+        covered = bool(session_start and session_end and bounds and ranges_overlap(session_start, session_end, bounds[0], bounds[1]))
+        if covered:
+            status = "covered_by_latest_session"
+            next_action = "review captured rows from this window before widening anything"
+        elif session_start is None:
+            status = "no_recent_loop_session"
+            next_action = "start bounded read-only loop inside this window when server load allows"
+        elif bounds is None or generated_kyiv is None:
+            status = "unknown_window"
+            next_action = "repair missing window metadata before changing capture"
+        elif generated_kyiv < bounds[0]:
+            status = "upcoming_not_covered"
+            next_action = "run bounded read-only loop when this window opens"
+        elif generated_kyiv > bounds[1]:
+            status = "missed_not_covered"
+            next_action = "next local day: start bounded read-only loop inside this window"
+        else:
+            status = "current_window_not_covered"
+            next_action = "start bounded read-only loop now if load is below limit"
+        coverage.append(
+            {
+                "timezone_group": item.get("timezone_group"),
+                "recommended_kyiv_watch_window": kyiv_window,
+                "recommended_local_watch_window": item.get("recommended_local_watch_window"),
+                "rows": item.get("rows"),
+                "top_icaos": item.get("top_icaos"),
+                "min_live_no_price": item.get("min_live_no_price"),
+                "latest_session_started_at_kyiv": iso(session_start),
+                "latest_session_last_event_at_kyiv": iso(session_end),
+                "window_start_at_kyiv": iso(bounds[0]) if bounds else None,
+                "window_end_at_kyiv": iso(bounds[1]) if bounds else None,
+                "coverage_status": status,
+                "next_action": next_action,
+            }
+        )
+    order = {
+        "current_window_not_covered": 0,
+        "upcoming_not_covered": 1,
+        "missed_not_covered": 2,
+        "no_recent_loop_session": 3,
+        "covered_by_latest_session": 4,
+        "unknown_window": 5,
+    }
+    return sorted(
+        coverage,
+        key=lambda row: (
+            order.get(str(row.get("coverage_status")), 9),
+            safe_float(row.get("min_live_no_price"), 999.0) or 999.0,
+            str(row.get("timezone_group") or ""),
+        ),
+    )
+
+
 def build_rows(
     raw_closeout_payload: Mapping[str, Any],
     quote_capture_payload: Mapping[str, Any],
@@ -396,6 +500,8 @@ def summarize(
     out_rows: Sequence[Mapping[str, Any]],
     loop_summary: Mapping[str, Any],
     trigger_summary: Mapping[str, Any],
+    early_watch_payload: Mapping[str, Any],
+    generated_at_utc: str | None,
 ) -> dict[str, Any]:
     statuses = Counter(str(row.get("capture_timing_status")) for row in out_rows)
     closed = [row for row in out_rows if str(row.get("closeout_status")) in {"raw_watch_win", "raw_watch_loss"}]
@@ -403,6 +509,8 @@ def summarize(
     losses = [row for row in out_rows if str(row.get("closeout_status")) == "raw_watch_loss"]
     pending = [row for row in out_rows if str(row.get("closeout_status")) == "pending_truth"]
     micro = [row for row in out_rows if (safe_float(row.get("entry_no_price")) or 999) < 0.005]
+    window_coverage = focus_window_coverage(early_watch_payload, loop_summary, generated_at_utc)
+    coverage_statuses = Counter(str(row.get("coverage_status")) for row in window_coverage)
     return {
         "rows": len(out_rows),
         "city_count": len({str(row.get("icao")) for row in out_rows if row.get("icao")}),
@@ -438,6 +546,9 @@ def summarize(
         "latest_completed_trigger_started_at_utc": loop_summary.get("latest_completed_trigger_started_at_utc"),
         "latest_completed_trigger_done_at_utc": loop_summary.get("latest_completed_trigger_done_at_utc"),
         "latest_completed_trigger_duration_seconds": loop_summary.get("latest_completed_trigger_duration_seconds"),
+        "focus_window_coverage_rows": len(window_coverage),
+        "focus_window_coverage_by_status": dict(sorted(coverage_statuses.items())),
+        "focus_window_coverage": window_coverage[:8],
         "top_timing_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "next_action": (
             "capture before signal cancels for signal-state blocked rows; shift read-only capture earlier for after-fact/late cities"
@@ -454,6 +565,7 @@ def build_payload(
     daytime_trigger_log: Path = DAYTIME_TRIGGER_LOG,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
+    generated = generated_at_utc or now_utc()
     raw_payload = read_json(raw_closeout_json)
     quote_payload = read_json(quote_capture_json)
     early_payload = read_json(early_watch_json)
@@ -462,14 +574,14 @@ def build_payload(
     out_rows = build_rows(raw_payload, quote_payload, early_payload)
     return {
         "schema_version": 1,
-        "generated_at_utc": generated_at_utc or now_utc(),
+        "generated_at_utc": generated,
         "mode": "weather_market_inertia_capture_timing_board",
         "read_only": True,
         "paper_only": True,
         "orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": summarize(out_rows, loop_summary, trigger_summary),
+        "summary": summarize(out_rows, loop_summary, trigger_summary, early_payload, generated),
         "rows": out_rows,
         "policy": {
             "diagnostic_only": True,
@@ -509,6 +621,9 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Latest session trigger/skipped-high-load: **{summary.get('latest_session_trigger_runs')}/{summary.get('latest_session_skipped_high_load')}**",
         f"- Latest trigger start/done/duration/in-progress: **{summary.get('latest_trigger_started_at_utc')} / {summary.get('latest_trigger_done_at_utc')} / {summary.get('latest_trigger_duration_seconds')}s / {summary.get('latest_trigger_in_progress')}**",
         f"- Latest completed trigger start/done/duration: **{summary.get('latest_completed_trigger_started_at_utc')} / {summary.get('latest_completed_trigger_done_at_utc')} / {summary.get('latest_completed_trigger_duration_seconds')}s**",
+        f"- Focus window coverage rows: **{summary.get('focus_window_coverage_rows')}**",
+        f"- Focus window coverage by status: `{summary.get('focus_window_coverage_by_status')}`",
+        f"- Focus window coverage: `{summary.get('focus_window_coverage')}`",
         f"- Next action: **{summary.get('next_action')}**",
         "",
         "| Status | ICAO | Date | First seen UTC | Suggested start UTC | NO | Closeout | PnL | Next action |",

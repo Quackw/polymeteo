@@ -149,6 +149,70 @@ def test_capture_timing_board_classifies_pre_cancelled_reprice_focus(tmp_path: P
     assert payload["rows"][0]["next_action"] == "audit why pre-flip signal cancels before paper collection"
 
 
+def test_capture_timing_board_surfaces_focus_window_coverage(tmp_path: Path) -> None:
+    raw = tmp_path / "raw.json"
+    quote = tmp_path / "quote.json"
+    early = tmp_path / "early.json"
+    loop = tmp_path / "loop.log"
+    write_json(raw, {"rows": []})
+    write_json(quote, {"rows": []})
+    write_json(
+        early,
+        {
+            "summary": {
+                "pre_cancelled_reprice_focus_window_plan": [
+                    {
+                        "timezone_group": "ASIAN_MORNING",
+                        "recommended_kyiv_watch_window": "02:00-08:00 Kyiv",
+                        "recommended_local_watch_window": "08:00-14:00 local",
+                        "rows": 3,
+                        "top_icaos": ["RCSS", "WSSS"],
+                        "min_live_no_price": 0.05,
+                    },
+                    {
+                        "timezone_group": "EURO_LAG",
+                        "recommended_kyiv_watch_window": "10:00-16:00 Kyiv",
+                        "recommended_local_watch_window": "08:00-14:00 local",
+                        "rows": 1,
+                        "top_icaos": ["LEMD"],
+                        "min_live_no_price": 0.4,
+                    },
+                ]
+            },
+            "rows": [],
+        },
+    )
+    loop.write_text(
+        "\n".join(
+            [
+                "[2026-07-03T23:30:00Z] market_inertia_early_capture_loop start interval=180s max_runs=120 max_load_1m=2.75",
+                "[2026-07-03T23:35:00Z] run=1 trigger_done",
+                "[2026-07-04T00:00:00Z] run=2 trigger_done",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    payload = build_payload(
+        raw_closeout_json=raw,
+        quote_capture_json=quote,
+        early_watch_json=early,
+        loop_log=loop,
+        generated_at_utc="2026-07-04T04:00:00+00:00",
+    )
+
+    assert payload["summary"]["focus_window_coverage_rows"] == 2
+    assert payload["summary"]["focus_window_coverage_by_status"] == {
+        "covered_by_latest_session": 1,
+        "upcoming_not_covered": 1,
+    }
+    by_group = {row["timezone_group"]: row for row in payload["summary"]["focus_window_coverage"]}
+    assert by_group["ASIAN_MORNING"]["coverage_status"] == "covered_by_latest_session"
+    assert by_group["ASIAN_MORNING"]["latest_session_started_at_kyiv"] == "2026-07-04T02:30:00+03:00"
+    assert by_group["EURO_LAG"]["coverage_status"] == "upcoming_not_covered"
+    assert by_group["EURO_LAG"]["next_action"] == "run bounded read-only loop when this window opens"
+
+
 def test_capture_timing_board_infers_latest_session_from_truncated_log(tmp_path: Path) -> None:
     raw = tmp_path / "raw.json"
     quote = tmp_path / "quote.json"
