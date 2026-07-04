@@ -7784,6 +7784,25 @@ bash scripts/money_weather_brain_smoke.sh
     `87d722e80cb96589d3c7f1f352f50532e08c8cc3f8bf66685051e8af99d4a3a0`.
   - Fresh VPS health after the read-only runner check stayed `ok` across all
     checks.
+- Fresh VPS/runtime follow-up after the next natural `fast_quote` observer
+  cycle on 2026-07-04 showed a load-only health warning, not a broken runtime.
+  - The bounded observer completed another natural cycle:
+    `run=35` started at `2026-07-04T01:02:02Z` and finished at
+    `2026-07-04T01:04:14Z`.
+  - A fresh read-only `vps_health_board` run at `2026-07-04T01:05:02Z`
+    returned `overall_status=warning` only because `load=warning`.
+  - Clean checks: root/app disk, memory, swap, services, watched files,
+    journal, artifact dependencies, and Herbie shadow runtime were all `ok`.
+  - Fresh load/memory evidence: `load1=2.76`, `load_per_cpu=2.76`,
+    `mem_available_mib=986.9`, `swap_used_mib=888.81`.
+  - Artifact dependency warnings were empty and
+    `journal_actionable_warning_lines_30m=0`.
+  - Process pressure was attributed to `core_runtime`
+    (`polymeteo_unified.py` around `77.7%` CPU), with a smaller active
+    `script_runner` Herbie shadow process. The health board's next action is:
+    `defer heavy manual board runs; use narrow read-only checks until VPS load settles`.
+  - No live flags, risk limits, Telegram gates, schedules, price thresholds,
+    paper permissions, or order paths were changed.
 
 For docs-only changes:
 
