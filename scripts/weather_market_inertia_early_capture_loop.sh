@@ -12,11 +12,24 @@ INTERVAL_DEFAULT="600"
 MAX_RUNS_DEFAULT="36"
 MAX_LOAD_DEFAULT="2.00"
 RUNNER_MODE_DEFAULT="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-full}"
-if [[ "${PROFILE}" == "asian_preopen" ]]; then
-  # Operator-only profile for WSSS/WMKK/ZSPD: start before 02:00 Kyiv,
-  # keep fast_quote mode, and stay bounded/read-only.
+PREOPEN_PROFILE="0"
+case "${PROFILE}" in
+  asian_preopen)
+    PREOPEN_PROFILE="1"
+    MAX_RUNS_DEFAULT="72"
+    ;;
+  sync_preopen)
+    PREOPEN_PROFILE="1"
+    MAX_RUNS_DEFAULT="84"
+    ;;
+  euro_preopen|latam_preopen|us_east_preopen|us_central_preopen|us_mountain_preopen|us_pacific_preopen)
+    PREOPEN_PROFILE="1"
+    MAX_RUNS_DEFAULT="72"
+    ;;
+esac
+if [[ "${PREOPEN_PROFILE}" == "1" ]]; then
+  # Operator-only preopen profiles: fast_quote, bounded, read-only.
   INTERVAL_DEFAULT="300"
-  MAX_RUNS_DEFAULT="72"
   MAX_LOAD_DEFAULT="1.75"
   RUNNER_MODE_DEFAULT="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-fast_quote}"
 fi
@@ -68,7 +81,7 @@ if [[ "${DRY_RUN}" == "1" ]]; then
   exit 0
 fi
 
-if [[ "${PROFILE}" == "asian_preopen" ]]; then
+if [[ "${PREOPEN_PROFILE}" == "1" ]]; then
   while true; do
     python3 "${ROOT_DIR}/scripts/weather_market_inertia_preopen_readiness_board.py" >/dev/null
     set +e

@@ -10,7 +10,7 @@ from market.project_polymarket_client import PolymarketOutcome
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 
 TIMEZONE_GROUPS: Dict[str, Tuple[int, Tuple[str, ...]]] = {
-    "ASIAN_MORNING": (6, ("RJTT", "RKSI", "RKPK", "ZSPD", "ZSQD", "ZGSZ", "ZUUU", "RCSS", "WSSS", "WMKK")),
+    "ASIAN_MORNING": (6, ("RJTT", "RKSI", "RKPK", "ZSPD", "ZSQD", "ZGSZ", "ZUUU", "RCSS", "WSSS", "WMKK", "RPLL")),
     "SYNC_ZONE": (0, ("UUWW", "EFHK", "EPWA", "LLBG", "LTFM", "LTAC")),
     "EURO_LAG": (-2, ("EGLC", "LFPB", "EDDM", "EHAM", "LEMD")),
     "US_EAST": (-7, ("CYYZ", "KLGA", "KATL", "KMIA")),

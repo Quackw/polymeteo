@@ -9999,6 +9999,61 @@ bash scripts/money_weather_brain_smoke.sh
     signal/quote timing and full deal passports. Do not count raw-watch PnL as
     project success while `full_passport_rows=0`.
 
+- Deal-passport journal was added and synced to VPS on 2026-07-08T18:56Z to
+  preserve future point-in-time entry proof instead of relying only on latest
+  overwritten boards.
+  - Fresh state was checked first. VPS was reachable, but `screen -ls` showed
+    no observer sockets. `vps_health_board` was still `critical` because main
+    services were inactive and watched diagnostic files were stale; load and
+    memory were ok. Strict Telegram stayed
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Added `scripts/weather_market_inertia_deal_passport_journal.py`, a
+    read-only append-only journal that normalizes rows from fast-quote radar,
+    pre-signal radar, quote-capture, and early-watch into persistent passport
+    snapshots. It records signal time/status, quote time/status, entry NO
+    price, token, depth, weather primary bucket, strategy bucket, and later
+    closeout fields when available. It never promotes rows, sends Telegram,
+    changes risk/live flags, or orders.
+  - Updated `scripts/weather_market_inertia_deal_passport_board.py` so the
+    audit reads the append-only journal in addition to the current boards.
+    Updated `scripts/weather_market_inertia_daytime_runner.py` so every safe
+    daytime/fast-quote run appends passport snapshots before rebuilding the
+    deal-passport board.
+  - Fresh VPS run appended `5` passport-journal rows from current artifacts:
+    `complete_entry_passport_rows=2`, `incomplete_entry_passport_rows=3`,
+    `main_assessment_ready_rows=0` inside the journal itself because these are
+    entry snapshots and still need closeout to become trusted results.
+  - After the journal was joined back into the deal-passport board, VPS showed
+    `deal_passport rows=34`, `main_ready=1`, `research_only=33`,
+    `complete_entry_passport_rows=13`, `incomplete_entry_passport_rows=21`.
+    The one main-ready paper case is currently `KLAX`.
+  - The anti-self-deception guard then changed from
+    `book_proof_only_not_full_passport` to `trust_full_passport_paper_only`:
+    `trusted_paper_pnl_usd=57.8235`, `research_raw_watch_pnl_usd=6755.5417`,
+    `book_proven_paper_pnl_usd=556.8235`, `full_passport_rows=1`. Practical
+    meaning: the project now has one trusted paper-passport result, but the
+    larger raw PnL remains research-only.
+  - Restarted only the safe observer screens:
+    `paper_outcome_watcher`, `strict_window_observer`, and
+    `market_inertia_asian_preopen_wait`. The preopen loop was
+    `too_early_wait` and sleeping; it is still read-only and bounded.
+  - Local verification passed:
+    `python3 -B -m pytest
+    tests/test_weather_market_inertia_deal_passport_journal.py
+    tests/test_weather_market_inertia_deal_passport_board.py
+    tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_self_deception_guard_board.py` -> `12
+    passed`; `python3 -B -m py_compile` passed for the touched scripts;
+    `docs_inventory governance_missing=[]`; `git diff --check` passed.
+  - No live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, schedules, or order paths were loosened or enabled.
+  - Practical next objective: let the safe observer hit the next capture
+    window, then check the passport journal for newly appended complete entry
+    snapshots and wait for closeout. We now judge progress by
+    `full_passport_rows` and trusted paper PnL, not raw-watch PnL.
+
 For docs-only changes:
 
 ```bash

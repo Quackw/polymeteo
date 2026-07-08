@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Read-only readiness board for market-inertia Asian pre-open capture."""
+"""Read-only readiness board for market-inertia pre-open capture profiles."""
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -22,20 +23,96 @@ LOG_DIR = BASE_DIR / "logs"
 EARLY_WATCH_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_preopen_readiness_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_preopen_readiness_board.md"
-WAIT_LOG = LOG_DIR / "weather_market_inertia_asian_preopen_wait.log"
+DEFAULT_WAIT_LOG = LOG_DIR / "weather_market_inertia_asian_preopen_wait.log"
 
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
-PROFILE = "asian_preopen"
-WINDOW_GROUP = "ASIAN_MORNING"
-WINDOW_START_HOUR = 2
-WINDOW_END_HOUR = 8
-PREOPEN_START_HOUR = 1
-PREOPEN_START_MINUTE = 45
 INTERVAL_SECONDS = 300
-MAX_RUNS = 72
 MAX_LOAD_1M = 1.75
 DRY_RUN_READY_SECONDS = 60 * 60
 REAL_RUN_READY_SECONDS = 15 * 60
+PROFILE_CONFIGS: dict[str, dict[str, Any]] = {
+    "asian_preopen": {
+        "timezone_groups": ["ASIAN_MORNING"],
+        "window_start_hour": 2,
+        "window_end_hour": 8,
+        "preopen_start_hour": 1,
+        "preopen_start_minute": 45,
+        "max_runs": 72,
+        "wait_log": LOG_DIR / "weather_market_inertia_asian_preopen_wait.log",
+    },
+    "sync_preopen": {
+        "timezone_groups": ["SYNC_ZONE", "SOUTHERN_AFRICA"],
+        "window_start_hour": 8,
+        "window_end_hour": 15,
+        "preopen_start_hour": 7,
+        "preopen_start_minute": 45,
+        "max_runs": 84,
+        "wait_log": LOG_DIR / "weather_market_inertia_sync_preopen_wait.log",
+    },
+    "euro_preopen": {
+        "timezone_groups": ["EURO_LAG"],
+        "window_start_hour": 10,
+        "window_end_hour": 16,
+        "preopen_start_hour": 9,
+        "preopen_start_minute": 45,
+        "max_runs": 72,
+        "wait_log": LOG_DIR / "weather_market_inertia_euro_preopen_wait.log",
+    },
+    "latam_preopen": {
+        "timezone_groups": ["LATAM_EAST"],
+        "window_start_hour": 14,
+        "window_end_hour": 20,
+        "preopen_start_hour": 13,
+        "preopen_start_minute": 45,
+        "max_runs": 72,
+        "wait_log": LOG_DIR / "weather_market_inertia_latam_preopen_wait.log",
+    },
+    "us_east_preopen": {
+        "timezone_groups": ["US_EAST"],
+        "window_start_hour": 15,
+        "window_end_hour": 21,
+        "preopen_start_hour": 14,
+        "preopen_start_minute": 45,
+        "max_runs": 72,
+        "wait_log": LOG_DIR / "weather_market_inertia_us_east_preopen_wait.log",
+    },
+    "us_central_preopen": {
+        "timezone_groups": ["US_CENTRAL"],
+        "window_start_hour": 16,
+        "window_end_hour": 22,
+        "preopen_start_hour": 15,
+        "preopen_start_minute": 45,
+        "max_runs": 72,
+        "wait_log": LOG_DIR / "weather_market_inertia_us_central_preopen_wait.log",
+    },
+    "us_mountain_preopen": {
+        "timezone_groups": ["US_MOUNTAIN", "LATAM_CENTRAL"],
+        "window_start_hour": 17,
+        "window_end_hour": 23,
+        "preopen_start_hour": 16,
+        "preopen_start_minute": 45,
+        "max_runs": 72,
+        "wait_log": LOG_DIR / "weather_market_inertia_us_mountain_preopen_wait.log",
+    },
+    "us_pacific_preopen": {
+        "timezone_groups": ["US_PACIFIC"],
+        "window_start_hour": 18,
+        "window_end_hour": 0,
+        "preopen_start_hour": 17,
+        "preopen_start_minute": 45,
+        "max_runs": 72,
+        "wait_log": LOG_DIR / "weather_market_inertia_us_pacific_preopen_wait.log",
+    },
+}
+
+
+def profile_name() -> str:
+    return os.getenv("POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE", "asian_preopen")
+
+
+def profile_config(profile: str | None = None) -> dict[str, Any]:
+    name = profile or profile_name()
+    return PROFILE_CONFIGS.get(name, PROFILE_CONFIGS["asian_preopen"])
 
 
 def now_kyiv() -> datetime:
@@ -56,24 +133,26 @@ def iso(dt: datetime) -> str:
     return dt.replace(microsecond=0).isoformat()
 
 
-def next_preopen_window(reference_kyiv: datetime) -> dict[str, Any]:
+def next_preopen_window(reference_kyiv: datetime, config: Mapping[str, Any]) -> dict[str, Any]:
     candidate_date = reference_kyiv.date()
     start = datetime.combine(candidate_date, datetime.min.time(), tzinfo=KYIV_TZ).replace(
-        hour=PREOPEN_START_HOUR,
-        minute=PREOPEN_START_MINUTE,
+        hour=int(config["preopen_start_hour"]),
+        minute=int(config["preopen_start_minute"]),
     )
     window_start = datetime.combine(candidate_date, datetime.min.time(), tzinfo=KYIV_TZ).replace(
-        hour=WINDOW_START_HOUR
+        hour=int(config["window_start_hour"])
     )
     window_end = datetime.combine(candidate_date, datetime.min.time(), tzinfo=KYIV_TZ).replace(
-        hour=WINDOW_END_HOUR
+        hour=int(config["window_end_hour"])
     )
+    if window_end <= window_start:
+        window_end += timedelta(days=1)
     window_already_passed = reference_kyiv >= window_end
     if window_already_passed:
         start += timedelta(days=1)
         window_start += timedelta(days=1)
         window_end += timedelta(days=1)
-    run_end = start + timedelta(seconds=INTERVAL_SECONDS * MAX_RUNS)
+    run_end = start + timedelta(seconds=INTERVAL_SECONDS * int(config["max_runs"]))
     return {
         "recommended_start_at_kyiv": iso(start),
         "target_window_start_at_kyiv": iso(window_start),
@@ -121,27 +200,47 @@ def launch_guard(reference_kyiv: datetime, window: Mapping[str, Any]) -> dict[st
     }
 
 
-def asian_focus_plan(early_watch_payload: Mapping[str, Any]) -> dict[str, Any]:
+def focus_plan(early_watch_payload: Mapping[str, Any], config: Mapping[str, Any]) -> dict[str, Any]:
     summary = early_watch_payload.get("summary") if isinstance(early_watch_payload.get("summary"), Mapping) else {}
     plan_rows = summary.get("pre_cancelled_reprice_focus_window_plan")
     if not isinstance(plan_rows, list):
         return {"rows": 0, "top_icaos": [], "min_live_no_price": None}
+    groups = {str(item) for item in config.get("timezone_groups", [])}
+    matched: list[Mapping[str, Any]] = []
     for row in plan_rows:
-        if isinstance(row, Mapping) and row.get("timezone_group") == WINDOW_GROUP:
-            return {
-                "rows": row.get("rows", 0),
-                "top_icaos": row.get("top_icaos", []),
-                "min_live_no_price": row.get("min_live_no_price"),
-                "recommended_kyiv_watch_window": row.get("recommended_kyiv_watch_window"),
-            }
-    return {"rows": 0, "top_icaos": [], "min_live_no_price": None}
+        if isinstance(row, Mapping) and str(row.get("timezone_group")) in groups:
+            matched.append(row)
+    if not matched:
+        return {"rows": 0, "top_icaos": [], "min_live_no_price": None}
+    top_icaos: list[str] = []
+    min_prices: list[float] = []
+    rows_count = 0
+    windows: list[Any] = []
+    for row in matched:
+        rows_count += int(row.get("rows") or 0)
+        for icao in row.get("top_icaos") or []:
+            if str(icao) not in top_icaos:
+                top_icaos.append(str(icao))
+        if row.get("min_live_no_price") is not None:
+            try:
+                min_prices.append(float(row["min_live_no_price"]))
+            except (TypeError, ValueError):
+                pass
+        if row.get("recommended_kyiv_watch_window"):
+            windows.append(row.get("recommended_kyiv_watch_window"))
+    return {
+        "rows": rows_count,
+        "top_icaos": top_icaos[:10],
+        "min_live_no_price": min(min_prices) if min_prices else None,
+        "recommended_kyiv_watch_window": windows,
+    }
 
 
-def command(*, dry_run: bool, wait_until_ready: bool = False) -> str:
+def command(*, profile: str, dry_run: bool, wait_until_ready: bool = False) -> str:
     dry = "1" if dry_run else "0"
     wait = "1" if wait_until_ready else "0"
     return (
-        f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE={PROFILE} "
+        f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE={profile} "
         f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN={dry} "
         f"POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY={wait} "
         "bash scripts/weather_market_inertia_early_capture_loop.sh"
@@ -184,14 +283,17 @@ def wait_observer_status(wait_log: Path) -> dict[str, Any]:
 def build_payload(
     *,
     early_watch_json: Path = EARLY_WATCH_JSON,
-    wait_log: Path = WAIT_LOG,
+    wait_log: Path | None = None,
     generated_at_kyiv: datetime | None = None,
 ) -> dict[str, Any]:
     generated = generated_at_kyiv or now_kyiv()
-    window = next_preopen_window(generated)
+    profile = profile_name()
+    config = profile_config(profile)
+    resolved_wait_log = wait_log or config.get("wait_log") or DEFAULT_WAIT_LOG
+    window = next_preopen_window(generated, config)
     guard = launch_guard(generated, window)
-    focus = asian_focus_plan(read_json(early_watch_json))
-    wait_status = wait_observer_status(wait_log)
+    focus = focus_plan(read_json(early_watch_json), config)
+    wait_status = wait_observer_status(Path(resolved_wait_log))
     return {
         "schema_version": 1,
         "generated_at_kyiv": iso(generated),
@@ -202,8 +304,9 @@ def build_payload(
         "live_flags_changed": False,
         "risk_limits_changed": False,
         "summary": {
-            "profile": PROFILE,
-            "timezone_group": WINDOW_GROUP,
+            "profile": profile,
+            "timezone_group": ",".join(str(item) for item in config.get("timezone_groups", [])),
+            "timezone_groups": list(config.get("timezone_groups", [])),
             "recommended_start_at_kyiv": window["recommended_start_at_kyiv"],
             "target_window_start_at_kyiv": window["target_window_start_at_kyiv"],
             "target_window_end_at_kyiv": window["target_window_end_at_kyiv"],
@@ -215,12 +318,12 @@ def build_payload(
             "real_run_allowed_now": guard["real_run_allowed_now"],
             "dry_run_allowed_now": guard["dry_run_allowed_now"],
             "interval_seconds": INTERVAL_SECONDS,
-            "max_runs": MAX_RUNS,
+            "max_runs": int(config["max_runs"]),
             "max_load_1m": MAX_LOAD_1M,
             "runner_mode": "fast_quote",
-            "dry_run_command": command(dry_run=True),
-            "run_command": command(dry_run=False),
-            "wait_run_command": command(dry_run=False, wait_until_ready=True),
+            "dry_run_command": command(profile=profile, dry_run=True),
+            "run_command": command(profile=profile, dry_run=False),
+            "wait_run_command": command(profile=profile, dry_run=False, wait_until_ready=True),
             "focus_rows": focus.get("rows", 0),
             "focus_top_icaos": focus.get("top_icaos", []),
             "focus_min_live_no_price": focus.get("min_live_no_price"),

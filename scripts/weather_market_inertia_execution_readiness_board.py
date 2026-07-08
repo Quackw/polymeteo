@@ -34,6 +34,7 @@ MAX_PRICE_DRIFT = 0.0025
 MIN_NO_DEPTH_USD = 1.0
 
 ACTIVE_REPAIR_LABELS = {
+    "fast_radar_not_current_cheap_no_visible": "wait for a current CLOB best NO ask snapshot",
     "after_fact_timing_not_live_eligible": "capture earlier before the market move",
     "cancelled_signal_not_live_eligible": "capture before the pre-flip signal cancels",
     "live_no_ask_worse_than_paper_entry": "wait for a cheaper NO ask or reject the row",
@@ -102,6 +103,9 @@ def readiness_for(row: Mapping[str, Any], *, run_date: date) -> tuple[str, list[
     entry = safe_float(row.get("entry_no_price"))
     best_no = safe_float(row.get("best_no_ask"))
     no_depth = safe_float(row.get("no_pool_size"))
+    quote_capture_status = str(row.get("quote_capture_status") or "")
+    if is_fast_radar and quote_capture_status and quote_capture_status != "cheap_no_visible":
+        blockers.append("fast_radar_not_current_cheap_no_visible")
     missing_full_book = not row.get("no_token_id") and best_no is None and no_depth is None
     if missing_full_book and historical_local_date(row, run_date):
         blockers.append("historical_book_snapshot_unrecoverable")

@@ -22,7 +22,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from project_thermal_core import infer_market_unit, market_bucket_for_c  # noqa: E402
 from scripts.weather_brain_paper_trade_io import latest_truth_by_icao_date  # noqa: E402
+from scripts.weather_brain_truth_audit import station_daily_truth_lookup  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -140,6 +142,11 @@ def raw_watch_seed(row: Mapping[str, Any], generated_at_utc: str) -> dict[str, A
 
 def merge_history(current_rows: Sequence[Mapping[str, Any]], previous_payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     merged: dict[str, dict[str, Any]] = {}
+    current_keys = {
+        str(row.get("raw_watch_case_key") or case_key(row))
+        for row in current_rows
+        if str(row.get("raw_watch_case_key") or case_key(row))
+    }
     for row in rows(previous_payload):
         key = str(row.get("raw_watch_case_key") or case_key(row))
         if key:
@@ -175,12 +182,28 @@ def merge_history(current_rows: Sequence[Mapping[str, Any]], previous_payload: M
                     merged[key][field] = row.get(field)
         else:
             merged[key] = dict(row)
+    for key, row in merged.items():
+        is_fast_radar = row.get("watch_status") == "fast_quote_radar_watch" or row.get("lane") == "fast_quote_radar"
+        if (
+            is_fast_radar
+            and key not in current_keys
+            and row.get("closeout_status") == "pending_truth"
+            and row.get("quote_capture_status") == "cheap_no_visible"
+        ):
+            row["quote_capture_status"] = "stale_fast_quote_radar_watch"
+            row["quote_capture_blocker_reason"] = "current fast radar no longer confirms live best NO ask"
     return list(merged.values())
 
 
 def score_row(row: Mapping[str, Any], truth: Mapping[str, Any]) -> dict[str, Any]:
     out = dict(row)
     truth_bucket = bucket_int(truth.get("truth_bucket"))
+    if truth_bucket is None:
+        truth_max_c = safe_float(truth.get("truth_max_c"))
+        unit = str(row.get("market_unit") or "").strip().upper()
+        if unit not in {"C", "F"}:
+            unit = infer_market_unit(row.get("icao"), row.get("strategy_bucket"))
+        truth_bucket = market_bucket_for_c(truth_max_c, unit) if truth_max_c is not None else None
     strategy_bucket = bucket_int(row.get("strategy_bucket"))
     entry_price = safe_float(row.get("entry_no_price"))
     if not truth or truth_bucket is None or str(truth.get("audit_verdict") or "") == "pending_truth":
@@ -221,6 +244,12 @@ def build_scored_rows(
     ]
     merged = merge_history(seeds, previous_payload)
     truth_by_key = latest_truth_by_icao_date(truth_payload)
+    for key, fact in station_daily_truth_lookup().items():
+        current = truth_by_key.get(key)
+        current_verdict = str((current or {}).get("audit_verdict") or "")
+        current_missing = not current or current_verdict == "pending_truth"
+        if current_missing:
+            truth_by_key[key] = fact
     scored = [
         score_row(row, truth_by_key.get((str(row.get("icao") or "").upper(), str(row.get("local_date") or "")), {}))
         for row in merged

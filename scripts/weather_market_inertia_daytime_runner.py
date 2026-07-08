@@ -21,6 +21,17 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.bucket_probability_core_board import run_bucket_probability_core_board  # noqa: E402
+from scripts.core_vs_market_board import run_core_vs_market_board  # noqa: E402
+from scripts.polymarket_connection_hub import run_polymarket_connection_hub  # noqa: E402
+from scripts.polymarket_weather_topology_watchdog import run_polymarket_weather_topology_watchdog  # noqa: E402
+from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist  # noqa: E402
+from scripts.strategy_decision_board import run_strategy_decision_board  # noqa: E402
+from scripts.strategy_focus_execution_board import run_strategy_focus_execution_board  # noqa: E402
+from scripts.thermal_core_candidate_generator import run_thermal_core_candidate_generator  # noqa: E402
+from scripts.weather_core_pre_helicopter_detector import run_weather_core_pre_helicopter_detector  # noqa: E402
+from scripts.weather_brain_decision_board import run_weather_brain_decision_board  # noqa: E402
+from scripts.weather_brain_strategy_alignment_board import run_weather_brain_strategy_alignment_board  # noqa: E402
 from scripts.weather_brain_paper_trade_simulator import (  # noqa: E402
     OUTPUT_JSON as PAPER_SIMULATOR_JSON,
     run_weather_brain_paper_trade_simulator,
@@ -74,6 +85,14 @@ from scripts.weather_market_inertia_late_reprice_board import (  # noqa: E402
     OUTPUT_JSON as LATE_REPRICE_JSON,
     run_weather_market_inertia_late_reprice_board,
 )
+from scripts.weather_market_inertia_pre_signal_radar import (  # noqa: E402
+    OUTPUT_JSON as PRE_SIGNAL_RADAR_JSON,
+    run_weather_market_inertia_pre_signal_radar,
+)
+from scripts.weather_market_inertia_pre_signal_closeout_board import (  # noqa: E402
+    OUTPUT_JSON as PRE_SIGNAL_CLOSEOUT_JSON,
+    run_weather_market_inertia_pre_signal_closeout_board,
+)
 from scripts.weather_market_inertia_quote_capture_board import (  # noqa: E402
     OUTPUT_JSON as QUOTE_CAPTURE_JSON,
     run_weather_market_inertia_quote_capture_board,
@@ -89,6 +108,18 @@ from scripts.weather_market_inertia_realistic_fill_board import (  # noqa: E402
 from scripts.weather_market_inertia_capture_timing_board import (  # noqa: E402
     OUTPUT_JSON as CAPTURE_TIMING_JSON,
     run_weather_market_inertia_capture_timing_board,
+)
+from scripts.weather_market_inertia_cancelled_signal_audit_board import (  # noqa: E402
+    OUTPUT_JSON as CANCELLED_SIGNAL_AUDIT_JSON,
+    run_weather_market_inertia_cancelled_signal_audit_board,
+)
+from scripts.weather_market_inertia_deal_passport_board import (  # noqa: E402
+    OUTPUT_JSON as DEAL_PASSPORT_JSON,
+    run_weather_market_inertia_deal_passport_board,
+)
+from scripts.weather_market_inertia_deal_passport_journal import (  # noqa: E402
+    OUTPUT_JSON as DEAL_PASSPORT_JOURNAL_JSON,
+    run_weather_market_inertia_deal_passport_journal,
 )
 from scripts.weather_market_inertia_preopen_readiness_board import (  # noqa: E402
     OUTPUT_JSON as PREOPEN_READINESS_JSON,
@@ -136,8 +167,25 @@ def run_weather_market_inertia_fast_quote_radar_with_expensive_probes() -> dict[
     )
 
 
-def default_board_runners() -> list[tuple[str, BoardRunner]]:
+def upstream_board_runners() -> list[tuple[str, BoardRunner]]:
     return [
+        ("bucket_probability_core", run_bucket_probability_core_board),
+        ("thermal_core_candidate_generator", run_thermal_core_candidate_generator),
+        ("daily_shortlist", run_daily_shortlist),
+        ("pre_helicopter", run_weather_core_pre_helicopter_detector),
+        ("strategy_decision", run_strategy_decision_board),
+        ("strategy_focus", run_strategy_focus_execution_board),
+        ("weather_brain_decision", run_weather_brain_decision_board),
+        ("strategy_alignment", run_weather_brain_strategy_alignment_board),
+        ("polymarket_weather_topology", run_polymarket_weather_topology_watchdog),
+        ("polymarket_connection_hub", run_polymarket_connection_hub),
+        ("core_vs_market", run_core_vs_market_board),
+        ("pre_signal_radar", run_weather_market_inertia_pre_signal_radar),
+    ]
+
+
+def default_board_runners() -> list[tuple[str, BoardRunner]]:
+    return upstream_board_runners() + [
         ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
         ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
         ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
@@ -148,12 +196,16 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
         ("candidate", run_weather_market_inertia_candidate_board),
         ("blocker_drilldown", run_weather_market_inertia_blocker_drilldown_board),
         ("early_watch", run_weather_market_inertia_early_watch_board),
+        ("pre_signal_closeout", run_weather_market_inertia_pre_signal_closeout_board),
         ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
         ("cheap_after_cancel", run_weather_market_inertia_cheap_after_cancel_board),
         ("realistic_fill", run_weather_market_inertia_realistic_fill_board),
         ("capture_timing", run_weather_market_inertia_capture_timing_board),
         ("preopen_readiness", run_weather_market_inertia_preopen_readiness_board),
         ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
+        ("deal_passport_journal", run_weather_market_inertia_deal_passport_journal),
+        ("deal_passport", run_weather_market_inertia_deal_passport_board),
+        ("cancelled_signal_audit", run_weather_market_inertia_cancelled_signal_audit_board),
         ("early_capture_gap", run_weather_market_inertia_early_capture_gap_board),
         ("evening_summary", run_weather_market_inertia_evening_summary_board),
     ]
@@ -164,7 +216,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
     if normalized in {"", DEFAULT_RUNNER_MODE}:
         return default_board_runners()
     if normalized == "fast_quote":
-        return [
+        return upstream_board_runners() + [
             ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
             ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
             ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar_with_expensive_probes),
@@ -173,12 +225,16 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
             ("early_focus", run_weather_market_inertia_early_focus_board),
             ("quote_capture", run_weather_market_inertia_quote_capture_with_liquidity),
             ("early_watch", run_weather_market_inertia_early_watch_board),
+            ("pre_signal_closeout", run_weather_market_inertia_pre_signal_closeout_board),
             ("raw_watch_closeout", run_weather_market_inertia_raw_watch_closeout_board),
             ("cheap_after_cancel", run_weather_market_inertia_cheap_after_cancel_board),
             ("realistic_fill", run_weather_market_inertia_realistic_fill_board),
             ("capture_timing", run_weather_market_inertia_capture_timing_board),
             ("preopen_readiness", run_weather_market_inertia_preopen_readiness_board),
             ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
+            ("deal_passport_journal", run_weather_market_inertia_deal_passport_journal),
+            ("deal_passport", run_weather_market_inertia_deal_passport_board),
+            ("cancelled_signal_audit", run_weather_market_inertia_cancelled_signal_audit_board),
         ]
     raise ValueError(f"unknown market-inertia daytime runner mode: {mode}")
 
@@ -224,17 +280,22 @@ def build_payload(
 
     candidate = summary(payloads.get("candidate", {}))
     quote_capture = summary(payloads.get("quote_capture", {}))
+    pre_signal_radar = summary(payloads.get("pre_signal_radar", {}))
     fast_quote_radar = summary(payloads.get("fast_quote_radar", {}))
     expensive_seed = summary(payloads.get("expensive_seed", {}))
     late_reprice = summary(payloads.get("late_reprice", {}))
     early_focus = summary(payloads.get("early_focus", {}))
     early = summary(payloads.get("early_watch", {}))
+    pre_signal_closeout = summary(payloads.get("pre_signal_closeout", {}))
     raw_closeout = summary(payloads.get("raw_watch_closeout", {}))
     cheap_after_cancel = summary(payloads.get("cheap_after_cancel", {}))
     realistic_fill = summary(payloads.get("realistic_fill", {}))
     capture_timing = summary(payloads.get("capture_timing", {}))
     preopen_readiness = summary(payloads.get("preopen_readiness", {}))
     execution = summary(payloads.get("execution_readiness", {}))
+    deal_passport_journal = summary(payloads.get("deal_passport_journal", {}))
+    deal_passport = summary(payloads.get("deal_passport", {}))
+    cancelled_signal_audit = summary(payloads.get("cancelled_signal_audit", {}))
     gap = summary(payloads.get("early_capture_gap", {}))
     evening = summary(payloads.get("evening_summary", {}))
 
@@ -262,6 +323,21 @@ def build_payload(
             "verdict": verdict,
             "next_action": next_action,
             "candidate_rows": candidate.get("rows", 0),
+            "pre_signal_radar_rows": pre_signal_radar.get("rows", 0),
+            "pre_signal_radar_candidate_forming_rows": pre_signal_radar.get("candidate_forming_rows", 0),
+            "pre_signal_radar_cheap_no_before_signal_rows": pre_signal_radar.get(
+                "cheap_no_before_signal_rows", 0
+            ),
+            "pre_signal_radar_quote_missing_rows": pre_signal_radar.get("quote_missing_rows", 0),
+            "pre_signal_radar_no_not_cheap_now_rows": pre_signal_radar.get("no_not_cheap_now_rows", 0),
+            "pre_signal_radar_rows_with_no_token": pre_signal_radar.get("rows_with_no_token", 0),
+            "pre_signal_radar_rows_with_no_depth": pre_signal_radar.get("rows_with_no_depth", 0),
+            "pre_signal_radar_by_status": pre_signal_radar.get("by_pre_signal_status", {}),
+            "pre_signal_radar_by_execution_proof": pre_signal_radar.get("by_execution_proof_status", {}),
+            "pre_signal_radar_target_reject_reasons": pre_signal_radar.get(
+                "pre_signal_target_reject_reasons", {}
+            ),
+            "pre_signal_radar_target_snapshot_examples": pre_signal_radar.get("target_snapshot_examples", []),
             "fast_quote_radar_rows": fast_quote_radar.get("rows", 0),
             "fast_quote_radar_fresh_upper_no_rows": fast_quote_radar.get("fresh_upper_no_rows", 0),
             "fast_quote_radar_targetable_upper_no_rows": fast_quote_radar.get("targetable_upper_no_rows", 0),
@@ -322,6 +398,25 @@ def build_payload(
             ),
             "total_watch_rows": early.get("total_watch_rows", early_watch_rows + raw_after_fact_watch_rows),
             "early_watch_total_output_rows": early.get("total_output_rows", 0),
+            "pre_signal_closeout_rows": pre_signal_closeout.get("rows", 0),
+            "pre_signal_closeout_closed_rows": pre_signal_closeout.get("closed_rows", 0),
+            "pre_signal_closeout_pending_truth_rows": pre_signal_closeout.get("pending_truth_rows", 0),
+            "pre_signal_closeout_wins": pre_signal_closeout.get("wins", 0),
+            "pre_signal_closeout_losses": pre_signal_closeout.get("losses", 0),
+            "pre_signal_closeout_win_rate": pre_signal_closeout.get("win_rate"),
+            "pre_signal_closeout_pnl_usd": pre_signal_closeout.get("paper_pnl_usd", 0),
+            "pre_signal_closeout_sample_stage": pre_signal_closeout.get("sample_stage"),
+            "pre_signal_closeout_rows_to_10": pre_signal_closeout.get("rows_to_10", 0),
+            "pre_signal_closeout_rows_to_25": pre_signal_closeout.get("rows_to_25", 0),
+            "pre_signal_closeout_rows_to_40": pre_signal_closeout.get("rows_to_40", 0),
+            "pre_signal_closeout_rows_with_no_token": pre_signal_closeout.get("rows_with_no_token", 0),
+            "pre_signal_closeout_rows_with_no_depth": pre_signal_closeout.get("rows_with_no_depth", 0),
+            "pre_signal_closeout_complete_execution_proof_rows": pre_signal_closeout.get(
+                "complete_execution_proof_rows", 0
+            ),
+            "pre_signal_closeout_incomplete_execution_proof_rows": pre_signal_closeout.get(
+                "incomplete_execution_proof_rows", 0
+            ),
             "raw_watch_closeout_rows": raw_closeout.get("rows", 0),
             "raw_watch_closed_rows": raw_closeout.get("closed_rows", 0),
             "raw_watch_pending_truth_rows": raw_closeout.get("pending_truth_rows", 0),
@@ -434,6 +529,26 @@ def build_payload(
             "execution_active_repair_queue": execution.get("active_execution_repair_queue", []),
             "execution_active_repair_examples": execution.get("active_execution_repair_examples", []),
             "top_execution_blockers": execution.get("top_execution_blockers", {}),
+            "deal_passport_rows": deal_passport.get("rows", 0),
+            "deal_passport_journal_rows": deal_passport_journal.get("rows", 0),
+            "deal_passport_journal_appended_rows": deal_passport_journal.get("appended_rows", 0),
+            "deal_passport_journal_main_ready_rows": deal_passport_journal.get("main_assessment_ready_rows", 0),
+            "deal_passport_journal_complete_entry_rows": deal_passport_journal.get("complete_entry_passport_rows", 0),
+            "deal_passport_journal_missing_entry_fields": deal_passport_journal.get("top_missing_entry_fields", {}),
+            "deal_passport_main_ready_rows": deal_passport.get("main_assessment_ready_rows", 0),
+            "deal_passport_research_only_rows": deal_passport.get("research_only_rows", 0),
+            "deal_passport_complete_entry_rows": deal_passport.get("complete_entry_passport_rows", 0),
+            "deal_passport_incomplete_entry_rows": deal_passport.get("incomplete_entry_passport_rows", 0),
+            "deal_passport_research_only_reasons": deal_passport.get("top_research_only_reasons", {}),
+            "deal_passport_missing_entry_fields": deal_passport.get("top_missing_entry_fields", {}),
+            "cancelled_signal_audit_rows": cancelled_signal_audit.get("rows", 0),
+            "cancelled_signal_audit_book_rows": cancelled_signal_audit.get("book_rows", 0),
+            "cancelled_signal_audit_depth_rows": cancelled_signal_audit.get("depth_rows", 0),
+            "cancelled_signal_audit_cheap_or_book_after_cancel_rows": cancelled_signal_audit.get(
+                "cheap_or_book_after_cancel_rows", 0
+            ),
+            "cancelled_signal_audit_by_reason": cancelled_signal_audit.get("by_reason", {}),
+            "cancelled_signal_audit_window_plan": cancelled_signal_audit.get("window_plan", []),
             "priority_fix": priority_fix or None,
             "evening_summary_verdict": evening.get("verdict"),
             "upstream_refresh_boards": [
@@ -455,6 +570,8 @@ def build_payload(
             "preflip_alert_json": str(PREFLIP_ALERT_JSON),
             "paper_simulator_json": str(PAPER_SIMULATOR_JSON),
             "fast_quote_radar_json": str(FAST_QUOTE_RADAR_JSON),
+            "pre_signal_radar_json": str(PRE_SIGNAL_RADAR_JSON),
+            "pre_signal_closeout_json": str(PRE_SIGNAL_CLOSEOUT_JSON),
             "expensive_seed_json": str(EXPENSIVE_SEED_JSON),
             "late_reprice_json": str(LATE_REPRICE_JSON),
             "early_focus_json": str(EARLY_FOCUS_JSON),
@@ -468,6 +585,9 @@ def build_payload(
             "capture_timing_json": str(CAPTURE_TIMING_JSON),
             "preopen_readiness_json": str(PREOPEN_READINESS_JSON),
             "execution_readiness_json": str(EXECUTION_READINESS_JSON),
+            "deal_passport_journal_json": str(DEAL_PASSPORT_JOURNAL_JSON),
+            "deal_passport_json": str(DEAL_PASSPORT_JSON),
+            "cancelled_signal_audit_json": str(CANCELLED_SIGNAL_AUDIT_JSON),
             "early_capture_gap_json": str(GAP_JSON),
             "evening_summary_json": str(EVENING_SUMMARY_JSON),
             "runner_json": str(OUTPUT_JSON),
@@ -490,6 +610,13 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Verdict: **{s.get('verdict')}**",
             f"- Next action: **{s.get('next_action')}**",
             f"- Candidate rows: **{s.get('candidate_rows')}**",
+            f"- Pre-signal radar rows/candidate/cheap-before-signal: **{s.get('pre_signal_radar_rows')}/{s.get('pre_signal_radar_candidate_forming_rows')}/{s.get('pre_signal_radar_cheap_no_before_signal_rows')}**",
+            f"- Pre-signal quote missing/not-cheap: **{s.get('pre_signal_radar_quote_missing_rows')}/{s.get('pre_signal_radar_no_not_cheap_now_rows')}**",
+            f"- Pre-signal token/depth rows: **{s.get('pre_signal_radar_rows_with_no_token')}/{s.get('pre_signal_radar_rows_with_no_depth')}**",
+            f"- Pre-signal statuses: `{s.get('pre_signal_radar_by_status')}`",
+            f"- Pre-signal execution proof: `{s.get('pre_signal_radar_by_execution_proof')}`",
+            f"- Pre-signal target snapshots: `{s.get('pre_signal_radar_target_snapshot_examples')}`",
+            f"- Pre-signal reject reasons: `{s.get('pre_signal_radar_target_reject_reasons')}`",
             f"- Fast quote fresh/targetable/rows: **{s.get('fast_quote_radar_fresh_upper_no_rows')}/{s.get('fast_quote_radar_targetable_upper_no_rows')}/{s.get('fast_quote_radar_rows')}**",
             f"- Fast quote cheap/missing/not-cheap: **{s.get('fast_quote_radar_cheap_no_rows')}/{s.get('fast_quote_radar_quote_missing_rows')}/{s.get('fast_quote_radar_no_not_cheap_now_rows')}**",
             f"- Fast quote token/depth rows: **{s.get('fast_quote_radar_rows_with_no_token')}/{s.get('fast_quote_radar_rows_with_no_depth')}**",
@@ -522,6 +649,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Pre-cancelled reprice examples: `{s.get('pre_cancelled_reprice_focus_examples')}`",
             f"- Pre-cancelled reprice window plan: `{s.get('pre_cancelled_reprice_focus_window_plan')}`",
             f"- Early watch total output rows: **{s.get('early_watch_total_output_rows')}**",
+            f"- Pre-signal closeout rows closed/pending: **{s.get('pre_signal_closeout_rows')} {s.get('pre_signal_closeout_closed_rows')}/{s.get('pre_signal_closeout_pending_truth_rows')}**",
+            f"- Pre-signal closeout wins/losses/PnL: **{s.get('pre_signal_closeout_wins')}/{s.get('pre_signal_closeout_losses')}/{s.get('pre_signal_closeout_pnl_usd')}**",
+            f"- Pre-signal closeout stage rows to 10/25/40: **{s.get('pre_signal_closeout_sample_stage')} {s.get('pre_signal_closeout_rows_to_10')}/{s.get('pre_signal_closeout_rows_to_25')}/{s.get('pre_signal_closeout_rows_to_40')}**",
+            f"- Pre-signal closeout token/depth/proof complete: **{s.get('pre_signal_closeout_rows_with_no_token')}/{s.get('pre_signal_closeout_rows_with_no_depth')}/{s.get('pre_signal_closeout_complete_execution_proof_rows')}**",
             f"- Raw watch closeout closed/pending: **{s.get('raw_watch_closed_rows')}/{s.get('raw_watch_pending_truth_rows')}**",
             f"- Raw watch wins/losses/PnL: **{s.get('raw_watch_wins')}/{s.get('raw_watch_losses')}/{s.get('raw_watch_pnl_usd')}**",
             f"- Cheap-after-cancel rows: **{s.get('cheap_after_cancel_rows')}**",
@@ -560,6 +691,16 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Execution historical after-fact / active after-fact: **{s.get('execution_historical_after_fact_timing_not_live_eligible_rows')}/{s.get('execution_active_after_fact_timing_not_live_eligible_rows')}**",
             f"- Execution historical cancelled / active cancelled: **{s.get('execution_historical_cancelled_signal_not_live_eligible_rows')}/{s.get('execution_active_cancelled_signal_not_live_eligible_rows')}**",
             f"- Execution blockers: `{s.get('top_execution_blockers')}`",
+            f"- Deal passport journal rows/appended/main-ready: **{s.get('deal_passport_journal_rows')}/{s.get('deal_passport_journal_appended_rows')}/{s.get('deal_passport_journal_main_ready_rows')}**",
+            f"- Deal passport journal complete/missing: **{s.get('deal_passport_journal_complete_entry_rows')} / `{s.get('deal_passport_journal_missing_entry_fields')}`**",
+            f"- Deal passports main-ready/research-only: **{s.get('deal_passport_main_ready_rows')}/{s.get('deal_passport_research_only_rows')}**",
+            f"- Deal passports complete/incomplete entry: **{s.get('deal_passport_complete_entry_rows')}/{s.get('deal_passport_incomplete_entry_rows')}**",
+            f"- Deal passport research reasons: `{s.get('deal_passport_research_only_reasons')}`",
+            f"- Deal passport missing fields: `{s.get('deal_passport_missing_entry_fields')}`",
+            f"- Cancelled-signal audit rows book/depth: **{s.get('cancelled_signal_audit_rows')} {s.get('cancelled_signal_audit_book_rows')}/{s.get('cancelled_signal_audit_depth_rows')}**",
+            f"- Cancelled-signal cheap/book after cancel: **{s.get('cancelled_signal_audit_cheap_or_book_after_cancel_rows')}**",
+            f"- Cancelled-signal reasons: `{s.get('cancelled_signal_audit_by_reason')}`",
+            f"- Cancelled-signal window plan: `{s.get('cancelled_signal_audit_window_plan')}`",
             f"- Priority fix: **{s.get('priority_fix')}**",
             f"- Upstream refresh boards: `{s.get('upstream_refresh_boards')}`",
             f"- Boards executed: `{s.get('boards_executed')}`",

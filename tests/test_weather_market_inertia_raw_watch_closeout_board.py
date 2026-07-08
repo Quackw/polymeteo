@@ -175,3 +175,36 @@ def test_raw_watch_closeout_preserves_previous_rows_when_current_empty(tmp_path:
     assert payload["summary"]["rows"] == 1
     assert payload["summary"]["wins"] == 1
     assert payload["rows"][0]["first_seen_at_utc"] == "2026-06-26T07:04:22+00:00"
+
+
+def test_raw_watch_closeout_marks_unconfirmed_pending_fast_radar_watch_stale(tmp_path: Path) -> None:
+    early = tmp_path / "early.json"
+    truth_path = tmp_path / "truth.json"
+    previous = tmp_path / "previous.json"
+    write_json(early, {"rows": []})
+    write_json(truth_path, {"rows": []})
+    write_json(
+        previous,
+        {
+            "rows": [
+                {
+                    **fast_radar_watch(),
+                    "raw_watch_case_key": "HKO|2026-06-26|pre_peak_stall_upper_NO|NO|32",
+                    "first_seen_at_utc": "2026-06-26T07:04:22+00:00",
+                    "last_seen_at_utc": "2026-06-26T13:20:13+00:00",
+                    "closeout_status": "pending_truth",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        early_watch_json=early,
+        truth_json=truth_path,
+        previous_json=previous,
+        generated_at_utc="2026-06-27T00:30:00+00:00",
+    )
+
+    assert payload["summary"]["rows"] == 1
+    assert payload["rows"][0]["quote_capture_status"] == "stale_fast_quote_radar_watch"
+    assert payload["rows"][0]["quote_capture_blocker_reason"] == "current fast radar no longer confirms live best NO ask"

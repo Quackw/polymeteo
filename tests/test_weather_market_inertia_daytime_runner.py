@@ -90,6 +90,8 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("capture_timing", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 1, "early_visible_rows": 0, "late_or_after_fact_rows": 1, "signal_state_blocked_rows": 2, "loop_trigger_runs": 4, "loop_skipped_high_load": 0, "latest_session_trigger_runs": 4, "latest_session_skipped_high_load": 0, "latest_session_interval_seconds": 180, "latest_session_max_load_1m": 2.75, "latest_trigger_started_at_utc": "2026-07-04T00:57:53+00:00", "latest_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_trigger_duration_seconds": None, "latest_trigger_in_progress": True, "latest_completed_trigger_started_at_utc": "2026-07-04T00:53:42+00:00", "latest_completed_trigger_done_at_utc": "2026-07-04T00:54:52+00:00", "latest_completed_trigger_duration_seconds": 70.0, "next_action": "shift earlier"}}),
             ("preopen_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"profile": "asian_preopen", "timezone_group": "ASIAN_MORNING", "launch_guard_status": "too_early_wait", "real_run_allowed_now": False, "dry_run_allowed_now": True, "recommended_start_at_kyiv": "2026-07-05T01:45:00+03:00", "target_window_start_at_kyiv": "2026-07-05T02:00:00+03:00", "target_window_end_at_kyiv": "2026-07-05T08:00:00+03:00", "minutes_until_recommended_start": 971.5, "focus_rows": 5, "focus_top_icaos": ["WSSS", "WMKK", "ZSPD"], "focus_min_live_no_price": 0.79, "next_action": "wait for readiness window"}}),
             ("execution_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "execution_evidence_present_rows": 0, "historical_book_snapshot_unrecoverable_rows": 13, "historical_orderbook_depth_unrecoverable_rows": 4, "historical_live_no_ask_worse_than_entry_rows": 3, "historical_thin_orderbook_depth_unrecoverable_rows": 1, "historical_after_fact_timing_not_live_eligible_rows": 21, "historical_cancelled_signal_not_live_eligible_rows": 21, "active_missing_full_book_rows": 0, "active_missing_no_depth_rows": 1, "active_live_no_ask_worse_than_entry_rows": 2, "active_thin_no_depth_rows": 0, "active_after_fact_timing_not_live_eligible_rows": 2, "active_cancelled_signal_not_live_eligible_rows": 2, "active_execution_blocker_rows": 2, "historical_only_not_ready_rows": 21, "active_execution_repair_queue": [{"blocker": "live_no_ask_worse_than_paper_entry", "rows": 2, "repair": "wait for a cheaper NO ask or reject the row"}], "active_execution_repair_examples": [{"icao": "RKPK", "entry_no_price": 0.0055, "best_no_ask": 0.9995}], "top_execution_blockers": {"historical_after_fact_timing_not_live_eligible": 1}}}),
+            ("deal_passport", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 3, "main_assessment_ready_rows": 1, "research_only_rows": 2, "complete_entry_passport_rows": 2, "incomplete_entry_passport_rows": 1, "top_research_only_reasons": {"signal_cancelled_or_not_active": 2}, "top_missing_entry_fields": {"no_pool_size": 1}}}),
+            ("cancelled_signal_audit", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 2, "book_rows": 2, "depth_rows": 2, "cheap_or_book_after_cancel_rows": 2, "by_reason": {"repriced_after_cancel": 2}, "window_plan": [{"timezone_group": "EURO_LAG", "top_icaos": ["LEMD"], "rows": 2}]}}),
             ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {"priority_fix": "capture_quotes_before_after_fact_move"}}),
             ("evening_summary", lambda: {"read_only": True, "paper_only": True, "summary": {"verdict": "watch_raw_after_fact_quotes"}}),
         ],
@@ -146,6 +148,12 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["execution_historical_only_not_ready_rows"] == 21
     assert payload["summary"]["execution_active_repair_queue"][0]["blocker"] == "live_no_ask_worse_than_paper_entry"
     assert payload["summary"]["execution_active_repair_examples"][0]["icao"] == "RKPK"
+    assert payload["summary"]["deal_passport_main_ready_rows"] == 1
+    assert payload["summary"]["deal_passport_research_only_rows"] == 2
+    assert payload["summary"]["deal_passport_missing_entry_fields"] == {"no_pool_size": 1}
+    assert payload["summary"]["cancelled_signal_audit_rows"] == 2
+    assert payload["summary"]["cancelled_signal_audit_book_rows"] == 2
+    assert payload["summary"]["cancelled_signal_audit_by_reason"] == {"repriced_after_cancel": 2}
     assert payload["summary"]["expensive_seed_rows"] == 2
     assert payload["summary"]["expensive_seed_by_cause"] == {"arrived_late_or_after_reprice": 2}
     assert payload["summary"]["late_reprice_rows"] == 1
@@ -180,6 +188,8 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert "Execution historical depth unrecoverable / active depth missing" in rendered
     assert "Execution historical worse ask / active worse ask" in rendered
     assert "Execution historical thin depth / active thin depth" in rendered
+    assert "Deal passports main-ready/research-only" in rendered
+    assert "Cancelled-signal reasons" in rendered
     assert "Pre-cancelled reprice window plan" in rendered
     assert "Cheap-after-cancel rows" in rendered
     assert "cheap_after_already_cancelled_sequence" in rendered
@@ -290,10 +300,24 @@ def test_daytime_runner_writes_json_and_markdown(tmp_path: Path) -> None:
     assert "Weather Market Inertia Daytime Runner" in output_md.read_text(encoding="utf-8")
 
 
-def test_daytime_runner_fast_quote_mode_keeps_lightweight_capture_path() -> None:
+def test_daytime_runner_fast_quote_mode_refreshes_upstream_before_capture() -> None:
     names = [name for name, _runner in board_runners_for_mode("fast_quote")]
 
-    assert names == [
+    assert names[:12] == [
+        "bucket_probability_core",
+        "thermal_core_candidate_generator",
+        "daily_shortlist",
+        "pre_helicopter",
+        "strategy_decision",
+        "strategy_focus",
+        "weather_brain_decision",
+        "strategy_alignment",
+        "polymarket_weather_topology",
+        "polymarket_connection_hub",
+        "core_vs_market",
+        "pre_signal_radar",
+    ]
+    assert names[12:] == [
         "pre_flip_alert",
         "paper_trade_simulator",
         "fast_quote_radar",
@@ -302,13 +326,26 @@ def test_daytime_runner_fast_quote_mode_keeps_lightweight_capture_path() -> None
         "early_focus",
         "quote_capture",
         "early_watch",
+        "pre_signal_closeout",
         "raw_watch_closeout",
         "cheap_after_cancel",
         "realistic_fill",
         "capture_timing",
         "preopen_readiness",
         "execution_readiness",
+        "deal_passport_journal",
+        "deal_passport",
+        "cancelled_signal_audit",
     ]
+    assert names.index("strategy_alignment") < names.index("paper_trade_simulator")
+    assert names.index("polymarket_connection_hub") < names.index("core_vs_market")
+    assert names.index("pre_signal_radar") < names.index("paper_trade_simulator")
+    assert names.index("paper_trade_simulator") < names.index("fast_quote_radar")
+    assert names.index("early_watch") < names.index("pre_signal_closeout")
+    assert names.index("pre_signal_closeout") < names.index("raw_watch_closeout")
+    assert names.index("execution_readiness") < names.index("deal_passport_journal")
+    assert names.index("deal_passport_journal") < names.index("deal_passport")
+    assert names.index("deal_passport") < names.index("cancelled_signal_audit")
     assert "candidate" not in names
     assert "blocker_drilldown" not in names
     assert "evening_summary" not in names

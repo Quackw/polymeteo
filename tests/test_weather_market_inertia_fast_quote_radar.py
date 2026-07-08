@@ -66,6 +66,38 @@ def test_fast_quote_radar_records_cheap_no_snapshot(tmp_path: Path) -> None:
     assert payload["rows"][0]["entry_no_price"] == 0.0185
 
 
+def test_fast_quote_radar_requires_live_no_ask_for_cheap_snapshot(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    write_json(paper, {"rows": [paper_row()]})
+
+    async def fake_quote_fetcher(**_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            yes_token_id="yes-1",
+            no_token_id="no-1",
+            yes_price=0.9995,
+            no_price=0.0005,
+            best_yes_ask=None,
+            best_no_ask=None,
+            pool_size=None,
+            no_pool_size=None,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        generated_at_utc="2026-06-29T06:00:00+00:00",
+        quote_fetcher=fake_quote_fetcher,
+    )
+
+    assert payload["summary"]["cheap_no_visible_rows"] == 0
+    assert payload["summary"]["by_radar_status"] == {"quote_missing": 1}
+    assert payload["rows"][0]["entry_no_price"] is None
+    assert payload["rows"][0]["no_price"] == 0.0005
+    assert payload["rows"][0]["best_no_ask"] is None
+
+
 def test_fast_quote_radar_filters_unknown_city_and_expensive_seed(tmp_path: Path) -> None:
     paper = tmp_path / "paper.json"
     write_json(

@@ -56,6 +56,9 @@ STATION_CONFIGS: dict[str, StationBackfillConfig] = {
     "MMMX": StationBackfillConfig("MMMX", "America/Mexico_City", ("MX_ASOS",)),
     "EPWA": StationBackfillConfig("EPWA", "Europe/Warsaw", ("PL_ASOS", "PL__ASOS")),
     "KBKF": StationBackfillConfig("KBKF", "America/Denver", ("CO_ASOS",)),
+    "RJTT": StationBackfillConfig("RJTT", "Asia/Tokyo", ("JP_ASOS", "JP__ASOS")),
+    "WMKK": StationBackfillConfig("WMKK", "Asia/Kuala_Lumpur", ("MY_ASOS", "MY__ASOS")),
+    "ZGSZ": StationBackfillConfig("ZGSZ", "Asia/Shanghai", ("CN_ASOS", "CN__ASOS")),
 }
 
 

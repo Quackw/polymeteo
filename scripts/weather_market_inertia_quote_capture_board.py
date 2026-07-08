@@ -135,6 +135,44 @@ def capture_blocker(row: Mapping[str, Any]) -> tuple[str, str, str]:
     return "raw_quote_visible", "clean_raw_quote", "eligible for stricter early-watch review if other gates pass"
 
 
+def current_executable_proof(row: Mapping[str, Any]) -> dict[str, Any]:
+    captured_at = row.get("liquidity_snapshot_at_utc")
+    best_no_ask = safe_float(row.get("best_no_ask"))
+    no_depth = safe_float(row.get("no_pool_size"))
+    missing: list[str] = []
+    if not captured_at:
+        missing.append("signal_time")
+    if not row.get("no_token_id"):
+        missing.append("no_token_id")
+    if best_no_ask is None:
+        missing.append("best_no_ask")
+    if no_depth is None:
+        missing.append("no_depth")
+    status = "complete_current_quote_proof" if not missing else "incomplete_current_quote_proof"
+    return {
+        "proof_status": status,
+        "missing_fields": missing,
+        "signal_time_utc": captured_at,
+        "quote_time_utc": captured_at,
+        "icao": row.get("icao"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "side": "NO",
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "signal_status": row.get("preflip_signal_status"),
+        "timing_label": row.get("paper_timing_label"),
+        "paper_permission": row.get("paper_permission"),
+        "best_no_ask": best_no_ask,
+        "no_depth_usd": no_depth,
+        "no_token_id": row.get("no_token_id"),
+        "yes_token_id": row.get("yes_token_id"),
+        "quote_status": row.get("liquidity_snapshot_status"),
+        "quote_error": row.get("liquidity_snapshot_error"),
+        "read_only": True,
+    }
+
+
 def quote_capture_row(row: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any] | None:
     strategy = str(row.get("strategy") or "")
     side = str(row.get("side") or "").upper()
@@ -150,7 +188,7 @@ def quote_capture_row(row: Mapping[str, Any], generated_at_utc: str | None) -> d
     if no_price is None or no_price > CHEAP_NO_MAX_PRICE:
         return None
     capture_status, blocker_reason, next_action = capture_blocker(row)
-    return {
+    item = {
         "capture_status": capture_status,
         "capture_blocker_reason": blocker_reason,
         "next_action": next_action,
@@ -187,6 +225,12 @@ def quote_capture_row(row: Mapping[str, Any], generated_at_utc: str | None) -> d
         "brain_verdict": row.get("brain_verdict"),
         "read_only": True,
     }
+    proof = current_executable_proof(item)
+    item["current_executable_proof"] = proof
+    item["execution_proof_status"] = proof["proof_status"]
+    item["execution_proof_missing_fields"] = proof["missing_fields"]
+    item["execution_proof_captured_at_utc"] = proof["signal_time_utc"]
+    return item
 
 
 async def enrich_rows_with_liquidity(
@@ -231,6 +275,11 @@ async def enrich_rows_with_liquidity(
                 "no_pool_size": safe_float(getattr(quote, "no_pool_size", None)),
             }
         )
+        proof = current_executable_proof(item)
+        item["current_executable_proof"] = proof
+        item["execution_proof_status"] = proof["proof_status"]
+        item["execution_proof_missing_fields"] = proof["missing_fields"]
+        item["execution_proof_captured_at_utc"] = proof["signal_time_utc"]
         enriched.append(item)
     return enriched
 
@@ -267,6 +316,15 @@ def summarize(out_rows: Sequence[Mapping[str, Any]], paper_payload: Mapping[str,
         "liquidity_snapshot_rows": sum(1 for row in out_rows if str(row.get("liquidity_snapshot_status")) != "not_requested"),
         "rows_with_no_token": sum(1 for row in out_rows if row.get("no_token_id")),
         "rows_with_no_depth": rows_with_no_depth,
+        "complete_current_execution_proof_rows": sum(
+            1 for row in out_rows if row.get("execution_proof_status") == "complete_current_quote_proof"
+        ),
+        "incomplete_current_execution_proof_rows": sum(
+            1 for row in out_rows if row.get("execution_proof_status") == "incomplete_current_quote_proof"
+        ),
+        "by_execution_proof_status": dict(
+            Counter(str(row.get("execution_proof_status") or "missing") for row in out_rows).most_common(8)
+        ),
         "top_icaos": [icao for icao, _ in Counter(str(row.get("icao")) for row in out_rows).most_common(10)],
         "paper_rows_seen": len(rows(paper_payload)),
         "next_action": "use raw quote rows and read-only liquidity snapshots to repair capture timing; do not promote permissions from this board",
@@ -331,6 +389,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By status: `{s.get('by_capture_status')}`",
         f"- Top reasons: `{s.get('by_blocker_reason')}`",
         f"- Liquidity snapshots / rows with NO depth: **{s.get('liquidity_snapshot_rows')}/{s.get('rows_with_no_depth')}**",
+        f"- Complete current execution proof rows: **{s.get('complete_current_execution_proof_rows')}**",
+        f"- By execution proof: `{s.get('by_execution_proof_status')}`",
         f"- Next action: **{s.get('next_action')}**",
         "",
         "| Status | Reason | ICAO | Date | Bucket | Primary | NO | Best NO | NO depth | Timing | Signal | Permission |",
@@ -383,6 +443,8 @@ CSV_FIELDS = [
     "diagnostic_blocker_reason_group",
     "weather_brain_gate",
     "brain_verdict",
+    "execution_proof_status",
+    "execution_proof_captured_at_utc",
 ]
 
 

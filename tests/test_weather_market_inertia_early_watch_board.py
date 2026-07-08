@@ -355,3 +355,62 @@ def test_early_watch_surfaces_pre_cancelled_reprice_focus(tmp_path: Path) -> Non
     assert payload["rows"][0]["watch_status"] == "pre_cancelled_reprice_focus"
     assert payload["rows"][0]["lane"] == "fast_quote_pre_cancelled_reprice_focus"
     assert payload["rows"][0]["preflip_signal_status"] == "cancelled"
+
+
+def test_early_watch_surfaces_pre_signal_radar_watch(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.json"
+    quote_capture = tmp_path / "quote_capture.json"
+    radar = tmp_path / "radar.json"
+    pre_signal = tmp_path / "pre_signal.json"
+    write_json(candidate, {"rows": []})
+    write_json(quote_capture, {"rows": []})
+    write_json(radar, {"rows": []})
+    write_json(
+        pre_signal,
+        {
+            "rows": [
+                {
+                    "pre_signal_status": "cheap_no_before_signal",
+                    "radar_status": "cheap_no_visible",
+                    "radar_reason": "fresh cheap NO ask visible before closeout scoring",
+                    "radar_target_key": "HKO|2026-07-08|pre_signal_upper_NO|NO|31",
+                    "snapshot_at_utc": "2026-07-08T13:45:00+00:00",
+                    "icao": "HKO",
+                    "city": "Hong Kong",
+                    "local_date": "2026-07-08",
+                    "strategy": "pre_signal_upper_NO",
+                    "strategy_bucket": 31,
+                    "weather_primary_bucket": 30,
+                    "bucket_gap_above_primary": 1,
+                    "entry_no_price": 0.002,
+                    "best_no_ask": 0.002,
+                    "no_pool_size": 6260.17,
+                    "no_token_id": "no-hko",
+                    "seed_signal_status": "candidate_forming",
+                    "seed_timing_label": "pre_signal_candidate_forming",
+                    "seed_paper_permission": "not_requested_pre_signal",
+                    "quote_status": "ok",
+                }
+            ]
+        },
+    )
+
+    payload = build_payload(
+        candidate_json=candidate,
+        quote_capture_json=quote_capture,
+        fast_quote_radar_json=radar,
+        pre_signal_radar_json=pre_signal,
+        generated_at_utc="2026-07-08T13:46:00+00:00",
+    )
+
+    assert payload["summary"]["watch_rows"] == 1
+    assert payload["summary"]["clean_candidate_watch_rows"] == 0
+    assert payload["summary"]["pre_signal_radar_watch_rows"] == 1
+    assert payload["summary"]["pre_signal_active_cheap_quote_rows"] == 1
+    assert payload["summary"]["pre_signal_active_cheap_quote_examples"][0]["icao"] == "HKO"
+    assert payload["summary"]["by_output_watch_status"] == {"pre_signal_radar_watch": 1}
+    assert payload["summary"]["total_watch_rows"] == 1
+    assert payload["rows"][0]["watch_status"] == "pre_signal_radar_watch"
+    assert payload["rows"][0]["lane"] == "pre_signal_radar"
+    assert payload["rows"][0]["preflip_signal_status"] == "candidate_forming"
+    assert payload["rows"][0]["paper_permission"] == "not_requested_pre_signal"

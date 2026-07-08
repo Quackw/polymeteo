@@ -411,10 +411,9 @@ def quote_field(quote: Any, name: str) -> Any:
 
 
 def quote_no_price(quote: Any) -> float | None:
-    for field in ("best_no_ask", "no_price"):
-        parsed = safe_float(quote_field(quote, field))
-        if parsed is not None and 0.0 < parsed < 1.0:
-            return parsed
+    parsed = safe_float(quote_field(quote, "best_no_ask"))
+    if parsed is not None and 0.0 < parsed < 1.0:
+        return parsed
     return None
 
 
@@ -424,6 +423,54 @@ def radar_status(no_price: float | None, quote_status: Any, quote_error: Any) ->
     if no_price <= CHEAP_NO_MAX_PRICE:
         return "cheap_no_visible", "fresh cheap NO ask visible before closeout scoring"
     return "no_not_cheap_now", f"NO ask {no_price:.4f} above radar cheap threshold {CHEAP_NO_MAX_PRICE:.4f}"
+
+
+def current_executable_proof(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Single-time quote proof for later realistic-fill review."""
+    captured_at = row.get("snapshot_at_utc")
+    best_no_ask = safe_float(row.get("best_no_ask"))
+    no_depth = safe_float(row.get("no_pool_size"))
+    no_token = row.get("no_token_id")
+    missing: list[str] = []
+    if not captured_at:
+        missing.append("signal_time")
+    if not no_token:
+        missing.append("no_token_id")
+    if best_no_ask is None:
+        missing.append("best_no_ask")
+    if no_depth is None:
+        missing.append("no_depth")
+    if missing:
+        status = "incomplete_current_quote_proof"
+    elif str(row.get("radar_status")) == "cheap_no_visible":
+        status = "complete_cheap_current_quote_proof"
+    else:
+        status = "complete_current_book_not_cheap"
+    return {
+        "proof_status": status,
+        "missing_fields": missing,
+        "signal_time_utc": captured_at,
+        "quote_time_utc": captured_at,
+        "icao": row.get("icao"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "side": "NO",
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "signal_status": row.get("seed_signal_status"),
+        "timing_label": row.get("seed_timing_label"),
+        "paper_permission": row.get("seed_paper_permission"),
+        "best_no_ask": best_no_ask,
+        "no_depth_usd": no_depth,
+        "no_token_id": no_token,
+        "yes_token_id": row.get("yes_token_id"),
+        "quote_status": row.get("quote_status"),
+        "quote_error": row.get("quote_error"),
+        "radar_status": row.get("radar_status"),
+        "radar_reason": row.get("radar_reason"),
+        "radar_target_key": row.get("radar_target_key"),
+        "read_only": True,
+    }
 
 
 def snapshot_example(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -480,7 +527,7 @@ async def snapshot_target(target: Mapping[str, Any], *, quote_fetcher: QuoteFetc
         quote_error = f"{type(exc).__name__}: {exc}"
     no_price = quote_no_price(quote) if quote is not None else None
     status, reason = radar_status(no_price, quote_field(quote, "status") if quote is not None else None, quote_error or (quote_field(quote, "error") if quote is not None else None))
-    return {
+    item = {
         **dict(target),
         "snapshot_at_utc": now_utc(),
         "radar_status": status,
@@ -499,6 +546,12 @@ async def snapshot_target(target: Mapping[str, Any], *, quote_fetcher: QuoteFetc
         "quote_error": quote_error or (quote_field(quote, "error") if quote is not None else None),
         "read_only": True,
     }
+    proof = current_executable_proof(item)
+    item["current_executable_proof"] = proof
+    item["execution_proof_status"] = proof["proof_status"]
+    item["execution_proof_missing_fields"] = proof["missing_fields"]
+    item["execution_proof_captured_at_utc"] = proof["signal_time_utc"]
+    return item
 
 
 async def build_snapshots(
@@ -544,6 +597,18 @@ def summarize(
         "no_not_cheap_now_rows": statuses["no_not_cheap_now"],
         "rows_with_no_token": sum(1 for row in snapshots if row.get("no_token_id")),
         "rows_with_no_depth": sum(1 for row in snapshots if safe_float(row.get("no_pool_size")) is not None),
+        "complete_cheap_current_quote_proof_rows": sum(
+            1 for row in snapshots if row.get("execution_proof_status") == "complete_cheap_current_quote_proof"
+        ),
+        "complete_current_book_not_cheap_rows": sum(
+            1 for row in snapshots if row.get("execution_proof_status") == "complete_current_book_not_cheap"
+        ),
+        "incomplete_current_quote_proof_rows": sum(
+            1 for row in snapshots if row.get("execution_proof_status") == "incomplete_current_quote_proof"
+        ),
+        "by_execution_proof_status": dict(
+            Counter(str(row.get("execution_proof_status") or "missing") for row in snapshots).most_common(8)
+        ),
         "by_radar_status": dict(sorted(statuses.items())),
         "by_target_source": dict(sorted(target_sources.items())),
         "expensive_seed_probe_rows": target_sources["expensive_seed_probe"],
@@ -691,6 +756,8 @@ CSV_FIELDS = [
     "event_url",
     "quote_status",
     "quote_error",
+    "execution_proof_status",
+    "execution_proof_captured_at_utc",
     "seed_paper_permission",
     "seed_timing_label",
     "seed_signal_status",

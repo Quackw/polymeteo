@@ -29,6 +29,7 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 CANDIDATE_JSON = ANALYSIS_DIR / "weather_market_inertia_candidate_board.json"
 QUOTE_CAPTURE_JSON = ANALYSIS_DIR / "weather_market_inertia_quote_capture_board.json"
 FAST_QUOTE_RADAR_JSON = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.json"
+PRE_SIGNAL_RADAR_JSON = ANALYSIS_DIR / "weather_market_inertia_pre_signal_radar.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_early_watch_board.md"
@@ -43,6 +44,7 @@ MAX_FUTURE_LOCAL_DATE_DAYS = 1
 RAW_AFTER_FACT_CAPTURE_STATUSES = {"blocked_after_fact"}
 FAST_RADAR_WATCH_STATUSES = {"cheap_no_visible"}
 FAST_RADAR_PRE_CANCELLED_REPRICE_STATUSES = {"no_not_cheap_now"}
+PRE_SIGNAL_WATCH_STATUSES = {"cheap_no_before_signal"}
 LOCAL_WATCH_START_HOUR = 8
 LOCAL_WATCH_END_HOUR = 14
 
@@ -143,6 +145,59 @@ def watch_window_hint(icao: Any) -> dict[str, Any]:
     }
 
 
+def proof_fields(row: Mapping[str, Any]) -> dict[str, Any]:
+    proof = row.get("current_executable_proof")
+    if isinstance(proof, Mapping):
+        return {
+            "current_executable_proof": dict(proof),
+            "execution_proof_status": proof.get("proof_status"),
+            "execution_proof_captured_at_utc": proof.get("signal_time_utc"),
+            "execution_proof_missing_fields": proof.get("missing_fields"),
+        }
+
+    captured_at = row.get("snapshot_at_utc") or row.get("liquidity_snapshot_at_utc")
+    best_no_ask = safe_float(row.get("best_no_ask"))
+    no_depth = safe_float(row.get("no_pool_size"))
+    missing: list[str] = []
+    if not captured_at:
+        missing.append("signal_time")
+    if not row.get("no_token_id"):
+        missing.append("no_token_id")
+    if best_no_ask is None:
+        missing.append("best_no_ask")
+    if no_depth is None:
+        missing.append("no_depth")
+    status = "complete_current_quote_proof" if not missing else "incomplete_current_quote_proof"
+    proof_payload = {
+        "proof_status": status,
+        "missing_fields": missing,
+        "signal_time_utc": captured_at,
+        "quote_time_utc": captured_at,
+        "icao": row.get("icao"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "side": "NO",
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "signal_status": row.get("seed_signal_status") or row.get("preflip_signal_status"),
+        "timing_label": row.get("seed_timing_label") or row.get("timing_label") or row.get("paper_timing_label"),
+        "paper_permission": row.get("seed_paper_permission") or row.get("paper_permission"),
+        "best_no_ask": best_no_ask,
+        "no_depth_usd": no_depth,
+        "no_token_id": row.get("no_token_id"),
+        "yes_token_id": row.get("yes_token_id"),
+        "quote_status": row.get("quote_status") or row.get("liquidity_snapshot_status"),
+        "quote_error": row.get("quote_error") or row.get("liquidity_snapshot_error"),
+        "read_only": True,
+    }
+    return {
+        "current_executable_proof": proof_payload,
+        "execution_proof_status": status,
+        "execution_proof_captured_at_utc": captured_at,
+        "execution_proof_missing_fields": missing,
+    }
+
+
 def watch_status(row: Mapping[str, Any], generated_at_utc: str | None = None) -> tuple[str, str, str]:
     if str(row.get("outcome_class") or "") not in {"pending_truth", "open_or_unscored"}:
         return "not_watch", "already_closed_or_replay_scored", "keep in closeout/drilldown, not early watch"
@@ -230,6 +285,7 @@ def raw_after_fact_row(row: Mapping[str, Any], generated_at_utc: str | None = No
         "paper_case_history_key": None,
         "quote_capture_status": row.get("capture_status"),
         "quote_capture_blocker_reason": row.get("capture_blocker_reason"),
+        **proof_fields(row),
         "read_only": True,
     }
 
@@ -260,7 +316,7 @@ def fast_quote_radar_row(row: Mapping[str, Any], generated_at_utc: str | None = 
         "yes_token_id": row.get("yes_token_id"),
         "no_token_id": row.get("no_token_id"),
         "best_yes_ask": row.get("best_yes_ask"),
-        "best_no_ask": row.get("best_no_ask") or row.get("no_price"),
+        "best_no_ask": row.get("best_no_ask"),
         "yes_pool_size": row.get("yes_pool_size"),
         "no_pool_size": row.get("no_pool_size"),
         "lane": "fast_quote_radar",
@@ -274,6 +330,7 @@ def fast_quote_radar_row(row: Mapping[str, Any], generated_at_utc: str | None = 
         "quote_capture_status": row.get("radar_status"),
         "quote_capture_blocker_reason": row.get("radar_reason"),
         "fast_quote_radar_target_key": row.get("radar_target_key"),
+        **proof_fields(row),
         "read_only": True,
     }
 
@@ -314,7 +371,7 @@ def fast_quote_pre_cancelled_reprice_row(
         "yes_token_id": row.get("yes_token_id"),
         "no_token_id": row.get("no_token_id"),
         "best_yes_ask": row.get("best_yes_ask"),
-        "best_no_ask": row.get("best_no_ask") or row.get("no_price"),
+        "best_no_ask": row.get("best_no_ask"),
         "yes_pool_size": row.get("yes_pool_size"),
         "no_pool_size": row.get("no_pool_size"),
         "lane": "fast_quote_pre_cancelled_reprice_focus",
@@ -328,6 +385,52 @@ def fast_quote_pre_cancelled_reprice_row(
         "quote_capture_status": row.get("radar_status"),
         "quote_capture_blocker_reason": row.get("radar_reason"),
         "fast_quote_radar_target_key": row.get("radar_target_key"),
+        **proof_fields(row),
+        "read_only": True,
+    }
+
+
+def pre_signal_radar_row(row: Mapping[str, Any], generated_at_utc: str | None = None) -> dict[str, Any] | None:
+    if str(row.get("pre_signal_status") or "") not in PRE_SIGNAL_WATCH_STATUSES:
+        return None
+    freshness_reason = local_date_freshness_reason(row, generated_at_utc)
+    if freshness_reason is not None:
+        return None
+    window_hint = watch_window_hint(row.get("icao"))
+    return {
+        "watch_status": "pre_signal_radar_watch",
+        "watch_reason": "market_inertia_pre_signal_upper_no",
+        "next_action": "track pre-signal quote until paper/truth closeout; do not promote",
+        "icao": row.get("icao"),
+        "city": row.get("city"),
+        "local_date": row.get("local_date"),
+        "strategy": row.get("strategy"),
+        "strategy_bucket": row.get("strategy_bucket"),
+        "weather_primary_bucket": row.get("weather_primary_bucket"),
+        "bucket_gap_above_primary": row.get("bucket_gap_above_primary"),
+        "entry_no_price": row.get("entry_no_price"),
+        "liquidity_snapshot_status": row.get("quote_status"),
+        "liquidity_snapshot_error": row.get("quote_error"),
+        "liquidity_snapshot_at_utc": row.get("snapshot_at_utc"),
+        "event_url": row.get("event_url"),
+        "yes_token_id": row.get("yes_token_id"),
+        "no_token_id": row.get("no_token_id"),
+        "best_yes_ask": row.get("best_yes_ask"),
+        "best_no_ask": row.get("best_no_ask"),
+        "yes_pool_size": row.get("yes_pool_size"),
+        "no_pool_size": row.get("no_pool_size"),
+        "lane": "pre_signal_radar",
+        "paper_permission": row.get("seed_paper_permission"),
+        "timing_label": row.get("seed_timing_label"),
+        "preflip_signal_status": row.get("seed_signal_status"),
+        "preflip_bucket_link_status": None,
+        "weather_brain_gate": "pre_signal_radar_sensor",
+        **window_hint,
+        "paper_case_history_key": None,
+        "quote_capture_status": row.get("pre_signal_status"),
+        "quote_capture_blocker_reason": row.get("radar_reason"),
+        "fast_quote_radar_target_key": row.get("radar_target_key"),
+        **proof_fields(row),
         "read_only": True,
     }
 
@@ -409,6 +512,7 @@ def build_rows(
     generated_at_utc: str | None = None,
     quote_capture_payload: Mapping[str, Any] | None = None,
     fast_quote_radar_payload: Mapping[str, Any] | None = None,
+    pre_signal_radar_payload: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     out = [watch for row in rows(candidate_payload) if (watch := early_row(row, generated_at_utc))]
     if quote_capture_payload is not None:
@@ -428,6 +532,12 @@ def build_rows(
             for row in rows(fast_quote_radar_payload)
             if (reprice_focus := fast_quote_pre_cancelled_reprice_row(row, generated_at_utc))
         )
+    if pre_signal_radar_payload is not None:
+        out.extend(
+            pre_signal_watch
+            for row in rows(pre_signal_radar_payload)
+            if (pre_signal_watch := pre_signal_radar_row(row, generated_at_utc))
+        )
     out.sort(key=lambda row: (str(row.get("icao")), str(row.get("local_date")), str(row.get("strategy"))))
     return out
 
@@ -438,6 +548,7 @@ def summarize(
     generated_at_utc: str | None = None,
     quote_capture_payload: Mapping[str, Any] | None = None,
     fast_quote_radar_payload: Mapping[str, Any] | None = None,
+    pre_signal_radar_payload: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     candidate_rows = rows(candidate_payload)
     status_counts = Counter(watch_status(row, generated_at_utc)[0] for row in candidate_rows)
@@ -445,6 +556,7 @@ def summarize(
     watch_counts = Counter(str(row.get("watch_status")) for row in out_rows)
     quote_capture_rows = rows(quote_capture_payload or {})
     fast_quote_radar_rows = rows(fast_quote_radar_payload or {})
+    pre_signal_radar_rows = rows(pre_signal_radar_payload or {})
     raw_quote_capture_status_counts = Counter(str(row.get("capture_status")) for row in quote_capture_rows)
     fast_quote_radar_status_counts = Counter(str(row.get("radar_status")) for row in fast_quote_radar_rows)
     pre_cancelled_focus_rows = [
@@ -457,6 +569,9 @@ def summarize(
         and row.get("no_token_id")
         and safe_float(row.get("no_pool_size")) is not None
     ]
+    pre_signal_watch_rows = [
+        row for row in out_rows if str(row.get("watch_status")) == "pre_signal_radar_watch"
+    ]
     top_pre_cancelled_focus_rows = sorted(
         pre_cancelled_focus_rows,
         key=lambda row: (
@@ -466,7 +581,9 @@ def summarize(
         ),
     )
     return {
-        "watch_rows": watch_counts["watch"],
+        "watch_rows": watch_counts["watch"] + watch_counts["pre_signal_radar_watch"],
+        "clean_candidate_watch_rows": watch_counts["watch"],
+        "pre_signal_radar_watch_rows": watch_counts["pre_signal_radar_watch"],
         "raw_after_fact_watch_rows": watch_counts["raw_after_fact_watch"],
         "fast_quote_radar_watch_rows": watch_counts["fast_quote_radar_watch"],
         "pre_cancelled_reprice_focus_rows": watch_counts["pre_cancelled_reprice_focus"],
@@ -484,6 +601,30 @@ def summarize(
         ],
         "pre_cancelled_reprice_focus_window_plan": focus_window_plan(pre_cancelled_focus_rows),
         "active_cheap_quote_focus_rows": len(active_cheap_quote_rows),
+        "pre_signal_active_cheap_quote_rows": len(pre_signal_watch_rows),
+        "pre_signal_active_cheap_quote_examples": [
+            focus_example(row)
+            for row in sorted(
+                pre_signal_watch_rows,
+                key=lambda row: (
+                    safe_float(row.get("entry_no_price"), 999.0) or 999.0,
+                    -(safe_float(row.get("no_pool_size"), 0.0) or 0.0),
+                    str(row.get("icao") or ""),
+                ),
+            )[:8]
+        ],
+        "pre_signal_active_cheap_quote_window_plan": focus_window_plan(pre_signal_watch_rows),
+        "complete_current_execution_proof_rows": sum(
+            1
+            for row in out_rows
+            if str(row.get("execution_proof_status") or "").startswith("complete_")
+        ),
+        "incomplete_current_execution_proof_rows": sum(
+            1 for row in out_rows if row.get("execution_proof_status") == "incomplete_current_quote_proof"
+        ),
+        "by_execution_proof_status": dict(
+            Counter(str(row.get("execution_proof_status") or "missing") for row in out_rows).most_common(8)
+        ),
         "active_cheap_quote_focus_by_timezone_group": dict(
             Counter(str(row.get("timezone_group") or "UNKNOWN") for row in active_cheap_quote_rows).most_common(12)
         ),
@@ -499,11 +640,17 @@ def summarize(
             )[:8]
         ],
         "active_cheap_quote_focus_window_plan": focus_window_plan(active_cheap_quote_rows),
-        "total_watch_rows": watch_counts["watch"] + watch_counts["raw_after_fact_watch"] + watch_counts["fast_quote_radar_watch"],
+        "total_watch_rows": (
+            watch_counts["watch"]
+            + watch_counts["pre_signal_radar_watch"]
+            + watch_counts["raw_after_fact_watch"]
+            + watch_counts["fast_quote_radar_watch"]
+        ),
         "total_output_rows": len(out_rows),
         "candidate_board_rows": len(candidate_rows),
         "quote_capture_board_rows": len(quote_capture_rows),
         "fast_quote_radar_board_rows": len(fast_quote_radar_rows),
+        "pre_signal_radar_board_rows": len(pre_signal_radar_rows),
         "by_raw_quote_capture_status": dict(sorted(raw_quote_capture_status_counts.items())),
         "by_fast_quote_radar_status": dict(sorted(fast_quote_radar_status_counts.items())),
         "freshness_window_days": {
@@ -525,13 +672,21 @@ def build_payload(
     candidate_json: Path = CANDIDATE_JSON,
     quote_capture_json: Path = QUOTE_CAPTURE_JSON,
     fast_quote_radar_json: Path = FAST_QUOTE_RADAR_JSON,
+    pre_signal_radar_json: Path = PRE_SIGNAL_RADAR_JSON,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     generated = generated_at_utc or now_utc()
     candidate_payload = read_json(candidate_json)
     quote_capture_payload = read_json(quote_capture_json)
     fast_quote_radar_payload = read_json(fast_quote_radar_json)
-    out_rows = build_rows(candidate_payload, generated, quote_capture_payload, fast_quote_radar_payload)
+    pre_signal_radar_payload = read_json(pre_signal_radar_json)
+    out_rows = build_rows(
+        candidate_payload,
+        generated,
+        quote_capture_payload,
+        fast_quote_radar_payload,
+        pre_signal_radar_payload,
+    )
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -541,7 +696,14 @@ def build_payload(
         "orders_sent": 0,
         "live_flags_changed": False,
         "risk_limits_changed": False,
-        "summary": summarize(out_rows, candidate_payload, generated, quote_capture_payload, fast_quote_radar_payload),
+        "summary": summarize(
+            out_rows,
+            candidate_payload,
+            generated,
+            quote_capture_payload,
+            fast_quote_radar_payload,
+            pre_signal_radar_payload,
+        ),
         "rows": out_rows,
         "policy": {
             "diagnostic_only": True,
@@ -553,6 +715,7 @@ def build_payload(
             "candidate_json": str(candidate_json),
             "quote_capture_json": str(quote_capture_json),
             "fast_quote_radar_json": str(fast_quote_radar_json),
+            "pre_signal_radar_json": str(pre_signal_radar_json),
         },
     }
 
@@ -567,9 +730,15 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         "Mode: **read-only early watch**. No promotion, no Telegram/live eligibility.",
         "",
         f"- Watch rows: **{summary.get('watch_rows')}**",
+        f"- Clean candidate watch rows: **{summary.get('clean_candidate_watch_rows')}**",
+        f"- Pre-signal radar watch rows: **{summary.get('pre_signal_radar_watch_rows')}**",
+        f"- Pre-signal active cheap quote examples: `{summary.get('pre_signal_active_cheap_quote_examples')}`",
+        f"- Pre-signal active cheap quote window plan: `{summary.get('pre_signal_active_cheap_quote_window_plan')}`",
         f"- Raw after-fact watch rows: **{summary.get('raw_after_fact_watch_rows')}**",
         f"- Fast quote radar watch rows: **{summary.get('fast_quote_radar_watch_rows')}**",
         f"- Active cheap quote focus rows: **{summary.get('active_cheap_quote_focus_rows')}**",
+        f"- Complete current execution proof rows: **{summary.get('complete_current_execution_proof_rows')}**",
+        f"- By execution proof: `{summary.get('by_execution_proof_status')}`",
         f"- Active cheap quote groups: `{summary.get('active_cheap_quote_focus_by_timezone_group')}`",
         f"- Active cheap quote examples: `{summary.get('active_cheap_quote_focus_examples')}`",
         f"- Active cheap quote window plan: `{summary.get('active_cheap_quote_focus_window_plan')}`",
@@ -639,6 +808,8 @@ CSV_FIELDS = [
     "quote_capture_status",
     "quote_capture_blocker_reason",
     "fast_quote_radar_target_key",
+    "execution_proof_status",
+    "execution_proof_captured_at_utc",
 ]
 
 
@@ -661,6 +832,7 @@ def run_weather_market_inertia_early_watch_board(
     candidate_json: Path = CANDIDATE_JSON,
     quote_capture_json: Path = QUOTE_CAPTURE_JSON,
     fast_quote_radar_json: Path = FAST_QUOTE_RADAR_JSON,
+    pre_signal_radar_json: Path = PRE_SIGNAL_RADAR_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -669,6 +841,7 @@ def run_weather_market_inertia_early_watch_board(
         candidate_json=candidate_json,
         quote_capture_json=quote_capture_json,
         fast_quote_radar_json=fast_quote_radar_json,
+        pre_signal_radar_json=pre_signal_radar_json,
     )
     write_json(output_json, payload)
     output_md.parent.mkdir(parents=True, exist_ok=True)
