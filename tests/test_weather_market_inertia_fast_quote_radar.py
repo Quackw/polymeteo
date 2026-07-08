@@ -467,6 +467,72 @@ def test_fast_quote_radar_prioritizes_pending_raw_watch_rechecks(tmp_path: Path)
     assert calls[0]["target_local_date"] == "2026-07-04"
 
 
+def test_fast_quote_radar_can_target_bucket_hold_upper_no_rows(tmp_path: Path) -> None:
+    paper = tmp_path / "paper.json"
+    alignment = tmp_path / "alignment.json"
+    write_json(paper, {"rows": []})
+    write_json(
+        alignment,
+        {
+            "rows": [
+                paper_row(
+                    icao="OPKC",
+                    local_date="2026-07-04",
+                    strategy="pre_peak_stall_upper_NO",
+                    side="NO",
+                    strategy_bucket=36,
+                    brain_primary_bucket=35,
+                    brain_verdict="brain_bucket_hold_market_catchup",
+                    weather_brain_gate="weather_brain_bucket_hold_supported",
+                    preflip_candidate_market_no_price=None,
+                ),
+                paper_row(
+                    icao="LTFM",
+                    local_date="2026-07-04",
+                    strategy_bucket=25,
+                    brain_primary_bucket=26,
+                    brain_verdict="brain_bucket_hold_market_catchup",
+                    weather_brain_gate="weather_brain_runner_supported",
+                ),
+            ]
+        },
+    )
+    calls: list[dict[str, object]] = []
+
+    async def fake_quote_fetcher(**kwargs: object) -> SimpleNamespace:
+        calls.append(dict(kwargs))
+        return SimpleNamespace(
+            status="ok",
+            error=None,
+            event_url="https://polymarket.com/event/test",
+            no_token_id=f"no-{kwargs['icao']}",
+            no_price=0.022,
+            best_no_ask=0.022,
+            no_pool_size=50.0,
+        )
+
+    payload = build_payload(
+        paper_json=paper,
+        strategy_alignment_json=alignment,
+        generated_at_utc="2026-07-04T08:00:00+00:00",
+        include_bucket_hold_targets=True,
+        quote_fetcher=fake_quote_fetcher,
+    )
+
+    assert payload["summary"]["targets"] == 1
+    assert payload["summary"]["by_target_source"] == {"bucket_hold_upper_no": 1}
+    assert payload["summary"]["bucket_hold_upper_no_rows"] == 1
+    assert payload["summary"]["bucket_hold_upper_no_rows_seen"] == 2
+    assert payload["summary"]["bucket_hold_upper_no_targetable_rows"] == 1
+    assert payload["summary"]["bucket_hold_upper_no_reject_reasons"] == {"strategy_bucket_not_above_primary": 1}
+    assert calls[0]["icao"] == "OPKC"
+    row = payload["rows"][0]
+    assert row["radar_target_source"] == "bucket_hold_upper_no"
+    assert row["brain_verdict"] == "brain_bucket_hold_market_catchup"
+    assert row["weather_brain_gate"] == "weather_brain_bucket_hold_supported"
+    assert row["entry_no_price"] == 0.022
+
+
 def test_fast_quote_radar_summarizes_target_reject_reasons(tmp_path: Path) -> None:
     paper = tmp_path / "paper.json"
     write_json(

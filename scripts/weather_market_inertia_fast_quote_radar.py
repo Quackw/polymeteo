@@ -31,6 +31,7 @@ from scripts.quant_intel.liquidity_universe import CITY_SLUGS  # noqa: E402
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 PAPER_JSON = ANALYSIS_DIR / "weather_brain_paper_trade_simulator.json"
 RAW_CLOSEOUT_JSON = ANALYSIS_DIR / "weather_market_inertia_raw_watch_closeout_board.json"
+STRATEGY_ALIGNMENT_JSON = ANALYSIS_DIR / "weather_brain_strategy_alignment_board.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.md"
@@ -38,9 +39,12 @@ OUTPUT_CSV = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.csv"
 OUTPUT_JSONL = ANALYSIS_DIR / "weather_market_inertia_fast_quote_radar.jsonl"
 
 UPPER_NO_STRATEGIES = {"pre_peak_stall_upper_NO", "post_peak_upper_NO"}
+BUCKET_HOLD_VERDICT = "brain_bucket_hold_market_catchup"
+BUCKET_HOLD_SUPPORTED_GATES = {"weather_brain_bucket_hold_supported", "weather_brain_runner_supported"}
 DEFAULT_MAX_TARGETS = 16
 DEFAULT_EXPENSIVE_PROBE_LIMIT = 4
 DEFAULT_RAW_WATCH_REPLAY_LIMIT = 4
+DEFAULT_BUCKET_HOLD_TARGET_LIMIT = 8
 CHEAP_NO_MAX_PRICE = 0.02
 SEED_NO_MAX_PRICE = 0.08
 MAX_STALE_LOCAL_DATE_DAYS = 1
@@ -207,6 +211,9 @@ def seed_target(
         "seed_source": "weather_brain_paper_trade_simulator",
         "radar_target_source": target_source,
         "seed_reject_reason": reject_reason,
+        "brain_verdict": row.get("brain_verdict"),
+        "weather_brain_gate": row.get("weather_brain_gate"),
+        "brain_primary_bucket": bucket_int(row.get("brain_primary_bucket")),
     }
 
 
@@ -256,6 +263,52 @@ def raw_watch_replay_target(row: Mapping[str, Any], generated_at_utc: str | None
         "seed_reject_reason": None,
         "raw_watch_closeout_status": row.get("closeout_status"),
         "raw_watch_paper_pnl_usd": safe_float(row.get("paper_pnl_usd")),
+        "brain_verdict": row.get("brain_verdict"),
+        "weather_brain_gate": row.get("weather_brain_gate"),
+        "brain_primary_bucket": bucket_int(row.get("brain_primary_bucket")),
+    }
+
+
+def bucket_hold_target(row: Mapping[str, Any], generated_at_utc: str | None) -> dict[str, Any] | None:
+    if str(row.get("brain_verdict") or "") != BUCKET_HOLD_VERDICT:
+        return None
+    if str(row.get("weather_brain_gate") or "") not in BUCKET_HOLD_SUPPORTED_GATES:
+        return None
+    if str(row.get("strategy") or "") not in UPPER_NO_STRATEGIES or str(row.get("side") or "").upper() != "NO":
+        return None
+    if not local_date_fresh(row, generated_at_utc):
+        return None
+    icao = str(row.get("icao") or "").strip().upper()
+    if not icao or icao not in CITY_SLUGS:
+        return None
+    strategy_bucket = bucket_int(row.get("strategy_bucket"))
+    primary = bucket_int(row.get("brain_primary_bucket") or row.get("weather_primary_bucket") or row.get("primary_bucket"))
+    if strategy_bucket is None or primary is None or strategy_bucket <= primary:
+        return None
+    no_price = entry_no_price(row)
+    return {
+        "radar_target_key": "|".join([icao, str(row.get("local_date") or ""), str(row.get("strategy") or ""), "NO", str(strategy_bucket)]),
+        "icao": icao,
+        "city": row.get("city"),
+        "city_slug": CITY_SLUGS[icao],
+        "local_date": row.get("local_date"),
+        "seed_local_date": row.get("local_date"),
+        "radar_date_adjustment": "bucket_hold_same_day",
+        "strategy": row.get("strategy"),
+        "side": "NO",
+        "strategy_bucket": strategy_bucket,
+        "weather_primary_bucket": primary,
+        "brain_primary_bucket": bucket_int(row.get("brain_primary_bucket")),
+        "bucket_gap_above_primary": strategy_bucket - primary,
+        "seed_no_price": None if no_price is None else round(no_price, 6),
+        "seed_paper_permission": row.get("paper_permission"),
+        "seed_timing_label": row.get("paper_timing_label") or row.get("timing_label"),
+        "seed_signal_status": row.get("preflip_signal_status") or row.get("signal_status"),
+        "seed_source": "weather_brain_strategy_alignment_board",
+        "radar_target_source": "bucket_hold_upper_no",
+        "seed_reject_reason": None,
+        "brain_verdict": row.get("brain_verdict"),
+        "weather_brain_gate": row.get("weather_brain_gate"),
     }
 
 
@@ -288,13 +341,32 @@ def build_targets(
     generated_at_utc: str | None,
     *,
     raw_watch_payload: Mapping[str, Any] | None = None,
+    strategy_alignment_payload: Mapping[str, Any] | None = None,
     max_targets: int = DEFAULT_MAX_TARGETS,
     include_expensive_seed_probes: bool = False,
     expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
     include_raw_watch_replay: bool = False,
     raw_watch_replay_limit: int = DEFAULT_RAW_WATCH_REPLAY_LIMIT,
+    include_bucket_hold_targets: bool = False,
+    bucket_hold_target_limit: int = DEFAULT_BUCKET_HOLD_TARGET_LIMIT,
 ) -> list[dict[str, Any]]:
     targets: dict[str, dict[str, Any]] = {}
+    if include_bucket_hold_targets and strategy_alignment_payload:
+        bucket_targets = [
+            target
+            for row in rows(strategy_alignment_payload)
+            if (target := bucket_hold_target(row, generated_at_utc)) is not None
+        ]
+        ordered_bucket_targets = sorted(
+            bucket_targets,
+            key=lambda item: (
+                int(item.get("bucket_gap_above_primary") or 999),
+                safe_float(item.get("seed_no_price"), 999.0) or 999.0,
+                str(item.get("icao")),
+            ),
+        )
+        for target in ordered_bucket_targets[: max(bucket_hold_target_limit, 0)]:
+            targets.setdefault(str(target["radar_target_key"]), target)
     if include_raw_watch_replay and raw_watch_payload:
         for target in raw_watch_replay_targets(
             raw_watch_payload,
@@ -403,6 +475,46 @@ def target_diagnostics(paper_payload: Mapping[str, Any], generated_at_utc: str |
             reason: reject_examples.get(reason, [])
             for reason, _count in reject_reasons.most_common(6)
         },
+    }
+
+
+def bucket_hold_target_diagnostics(
+    strategy_alignment_payload: Mapping[str, Any],
+    generated_at_utc: str | None,
+) -> dict[str, Any]:
+    seen = 0
+    targetable = 0
+    reject_reasons: Counter[str] = Counter()
+    examples: list[dict[str, Any]] = []
+    for row in rows(strategy_alignment_payload):
+        if str(row.get("brain_verdict") or "") != BUCKET_HOLD_VERDICT:
+            continue
+        if str(row.get("strategy") or "") not in UPPER_NO_STRATEGIES or str(row.get("side") or "").upper() != "NO":
+            continue
+        seen += 1
+        target = bucket_hold_target(row, generated_at_utc)
+        if target is not None:
+            targetable += 1
+            if len(examples) < 5:
+                examples.append(snapshot_example(target))
+            continue
+        if str(row.get("weather_brain_gate") or "") not in BUCKET_HOLD_SUPPORTED_GATES:
+            reject_reasons["unsupported_weather_brain_gate"] += 1
+        elif not local_date_fresh(row, generated_at_utc):
+            reject_reasons["local_date_not_fresh"] += 1
+        elif str(row.get("icao") or "").strip().upper() not in CITY_SLUGS:
+            reject_reasons["unknown_city_slug"] += 1
+        elif bucket_int(row.get("strategy_bucket")) is None or bucket_int(
+            row.get("brain_primary_bucket") or row.get("weather_primary_bucket") or row.get("primary_bucket")
+        ) is None:
+            reject_reasons["missing_bucket"] += 1
+        else:
+            reject_reasons["strategy_bucket_not_above_primary"] += 1
+    return {
+        "bucket_hold_upper_no_rows_seen": seen,
+        "bucket_hold_upper_no_targetable_rows": targetable,
+        "bucket_hold_upper_no_reject_reasons": dict(reject_reasons.most_common(8)),
+        "bucket_hold_upper_no_target_examples": examples,
     }
 
 
@@ -615,6 +727,7 @@ def summarize(
         "missing_seed_probe_rows": target_sources["missing_seed_probe"],
         "raw_watch_win_replay_rows": target_sources["raw_watch_win_replay"],
         "raw_watch_pending_recheck_rows": target_sources["raw_watch_pending_recheck"],
+        "bucket_hold_upper_no_rows": target_sources["bucket_hold_upper_no"],
         "repriced_with_book_rows": len(repriced_rows),
         "near_bucket_repriced_with_book_rows": len(near_repriced_rows),
         "repriced_with_book_by_timing": dict(
@@ -636,29 +749,38 @@ def build_payload(
     *,
     paper_json: Path = PAPER_JSON,
     raw_watch_json: Path = RAW_CLOSEOUT_JSON,
+    strategy_alignment_json: Path = STRATEGY_ALIGNMENT_JSON,
     generated_at_utc: str | None = None,
     max_targets: int = DEFAULT_MAX_TARGETS,
     include_expensive_seed_probes: bool = False,
     expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
     include_raw_watch_replay: bool = False,
     raw_watch_replay_limit: int = DEFAULT_RAW_WATCH_REPLAY_LIMIT,
+    include_bucket_hold_targets: bool = False,
+    bucket_hold_target_limit: int = DEFAULT_BUCKET_HOLD_TARGET_LIMIT,
     quote_fetcher: QuoteFetcher = fetch_live_market_quote,
 ) -> dict[str, Any]:
     generated = generated_at_utc or now_utc()
     paper_payload = read_json(paper_json)
     raw_watch_payload = read_json(raw_watch_json) if include_raw_watch_replay else {}
+    strategy_alignment_payload = read_json(strategy_alignment_json) if include_bucket_hold_targets else {}
     targets = build_targets(
         paper_payload,
         generated,
         raw_watch_payload=raw_watch_payload,
+        strategy_alignment_payload=strategy_alignment_payload,
         max_targets=max_targets,
         include_expensive_seed_probes=include_expensive_seed_probes,
         expensive_probe_limit=expensive_probe_limit,
         include_raw_watch_replay=include_raw_watch_replay,
         raw_watch_replay_limit=raw_watch_replay_limit,
+        include_bucket_hold_targets=include_bucket_hold_targets,
+        bucket_hold_target_limit=bucket_hold_target_limit,
     )
     snapshots = asyncio.run(build_snapshots(targets, quote_fetcher=quote_fetcher)) if targets else []
     diagnostics = target_diagnostics(paper_payload, generated)
+    if include_bucket_hold_targets:
+        diagnostics.update(bucket_hold_target_diagnostics(strategy_alignment_payload, generated))
     return {
         "schema_version": 1,
         "generated_at_utc": generated,
@@ -676,6 +798,8 @@ def build_payload(
             "expensive_probe_limit": expensive_probe_limit,
             "include_raw_watch_replay": include_raw_watch_replay,
             "raw_watch_replay_limit": raw_watch_replay_limit,
+            "include_bucket_hold_targets": include_bucket_hold_targets,
+            "bucket_hold_target_limit": bucket_hold_target_limit,
             "freshness_window_days": {"max_stale": MAX_STALE_LOCAL_DATE_DAYS, "max_future": MAX_FUTURE_LOCAL_DATE_DAYS},
         },
         "summary": summarize(snapshots, targets, paper_payload, diagnostics=diagnostics),
@@ -688,7 +812,11 @@ def build_payload(
             "orders_sent_by_quote_fetch": 0,
             "live_fetch_read_only": True,
         },
-        "source_paths": {"paper_json": str(paper_json), "raw_watch_json": str(raw_watch_json)},
+        "source_paths": {
+            "paper_json": str(paper_json),
+            "raw_watch_json": str(raw_watch_json),
+            "strategy_alignment_json": str(strategy_alignment_json),
+        },
     }
 
 
@@ -709,7 +837,10 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Expensive-seed probe rows: **{s.get('expensive_seed_probe_rows')}**",
         f"- Raw-watch pending recheck rows: **{s.get('raw_watch_pending_recheck_rows')}**",
         f"- Raw-watch win replay rows: **{s.get('raw_watch_win_replay_rows')}**",
+        f"- Bucket-hold upper-NO rows: **{s.get('bucket_hold_upper_no_rows')}**",
+        f"- Bucket-hold targetable/seen: **{s.get('bucket_hold_upper_no_targetable_rows')}/{s.get('bucket_hold_upper_no_rows_seen')}**",
         f"- Target reject reasons: `{s.get('target_reject_reasons')}`",
+        f"- Bucket-hold reject reasons: `{s.get('bucket_hold_upper_no_reject_reasons')}`",
         f"- Target reject examples: `{s.get('target_reject_examples')}`",
         "",
         "| Status | ICAO | Date | Bucket | Primary | Seed NO | Live NO | NO depth | Token |",
@@ -763,6 +894,9 @@ CSV_FIELDS = [
     "seed_signal_status",
     "radar_target_source",
     "seed_reject_reason",
+    "brain_verdict",
+    "weather_brain_gate",
+    "brain_primary_bucket",
 ]
 
 
@@ -793,6 +927,7 @@ def run_weather_market_inertia_fast_quote_radar(
     *,
     paper_json: Path = PAPER_JSON,
     raw_watch_json: Path = RAW_CLOSEOUT_JSON,
+    strategy_alignment_json: Path = STRATEGY_ALIGNMENT_JSON,
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
@@ -803,17 +938,22 @@ def run_weather_market_inertia_fast_quote_radar(
     expensive_probe_limit: int = DEFAULT_EXPENSIVE_PROBE_LIMIT,
     include_raw_watch_replay: bool = False,
     raw_watch_replay_limit: int = DEFAULT_RAW_WATCH_REPLAY_LIMIT,
+    include_bucket_hold_targets: bool = False,
+    bucket_hold_target_limit: int = DEFAULT_BUCKET_HOLD_TARGET_LIMIT,
     quote_fetcher: QuoteFetcher = fetch_live_market_quote,
 ) -> dict[str, Any]:
     payload = build_payload(
         paper_json=paper_json,
         raw_watch_json=raw_watch_json,
+        strategy_alignment_json=strategy_alignment_json,
         generated_at_utc=generated_at_utc,
         max_targets=max_targets,
         include_expensive_seed_probes=include_expensive_seed_probes,
         expensive_probe_limit=expensive_probe_limit,
         include_raw_watch_replay=include_raw_watch_replay,
         raw_watch_replay_limit=raw_watch_replay_limit,
+        include_bucket_hold_targets=include_bucket_hold_targets,
+        bucket_hold_target_limit=bucket_hold_target_limit,
         quote_fetcher=quote_fetcher,
     )
     write_json(output_json, payload)
@@ -832,6 +972,8 @@ def main() -> int:
     parser.add_argument("--expensive-probe-limit", type=int, default=DEFAULT_EXPENSIVE_PROBE_LIMIT)
     parser.add_argument("--include-raw-watch-replay", action="store_true")
     parser.add_argument("--raw-watch-replay-limit", type=int, default=DEFAULT_RAW_WATCH_REPLAY_LIMIT)
+    parser.add_argument("--include-bucket-hold-targets", action="store_true")
+    parser.add_argument("--bucket-hold-target-limit", type=int, default=DEFAULT_BUCKET_HOLD_TARGET_LIMIT)
     args = parser.parse_args()
     payload = run_weather_market_inertia_fast_quote_radar(
         max_targets=max(args.max_targets, 1),
@@ -839,6 +981,8 @@ def main() -> int:
         expensive_probe_limit=max(args.expensive_probe_limit, 0),
         include_raw_watch_replay=args.include_raw_watch_replay,
         raw_watch_replay_limit=max(args.raw_watch_replay_limit, 0),
+        include_bucket_hold_targets=args.include_bucket_hold_targets,
+        bucket_hold_target_limit=max(args.bucket_hold_target_limit, 0),
     )
     s = payload.get("summary") or {}
     print(

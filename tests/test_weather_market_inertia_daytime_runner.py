@@ -91,6 +91,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
             ("preopen_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"profile": "asian_preopen", "timezone_group": "ASIAN_MORNING", "launch_guard_status": "too_early_wait", "real_run_allowed_now": False, "dry_run_allowed_now": True, "recommended_start_at_kyiv": "2026-07-05T01:45:00+03:00", "target_window_start_at_kyiv": "2026-07-05T02:00:00+03:00", "target_window_end_at_kyiv": "2026-07-05T08:00:00+03:00", "minutes_until_recommended_start": 971.5, "focus_rows": 5, "focus_top_icaos": ["WSSS", "WMKK", "ZSPD"], "focus_min_live_no_price": 0.79, "next_action": "wait for readiness window"}}),
             ("execution_readiness", lambda: {"read_only": True, "paper_only": True, "summary": {"not_execution_ready_rows": 1, "execution_evidence_present_rows": 0, "historical_book_snapshot_unrecoverable_rows": 13, "historical_orderbook_depth_unrecoverable_rows": 4, "historical_live_no_ask_worse_than_entry_rows": 3, "historical_thin_orderbook_depth_unrecoverable_rows": 1, "historical_after_fact_timing_not_live_eligible_rows": 21, "historical_cancelled_signal_not_live_eligible_rows": 21, "active_missing_full_book_rows": 0, "active_missing_no_depth_rows": 1, "active_live_no_ask_worse_than_entry_rows": 2, "active_thin_no_depth_rows": 0, "active_after_fact_timing_not_live_eligible_rows": 2, "active_cancelled_signal_not_live_eligible_rows": 2, "active_execution_blocker_rows": 2, "historical_only_not_ready_rows": 21, "active_execution_repair_queue": [{"blocker": "live_no_ask_worse_than_paper_entry", "rows": 2, "repair": "wait for a cheaper NO ask or reject the row"}], "active_execution_repair_examples": [{"icao": "RKPK", "entry_no_price": 0.0055, "best_no_ask": 0.9995}], "top_execution_blockers": {"historical_after_fact_timing_not_live_eligible": 1}}}),
             ("deal_passport", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 3, "main_assessment_ready_rows": 1, "research_only_rows": 2, "complete_entry_passport_rows": 2, "incomplete_entry_passport_rows": 1, "top_research_only_reasons": {"signal_cancelled_or_not_active": 2}, "top_missing_entry_fields": {"no_pool_size": 1}}}),
+            ("bucket_hold_passport", lambda: {"read_only": True, "paper_only": True, "summary": {"target_strategy_alignment_rows": 4, "passport_rows": 2, "complete_entry_passport_rows": 1, "main_assessment_ready_rows": 0, "trusted_bucket_hold_paper_pnl_usd": 0, "rows_to_10_complete_entry": 9, "rows_to_20_complete_entry": 19, "rows_to_10_main_ready": 10, "rows_to_20_main_ready": 20, "top_missing_entry_fields": {"no_pool_size": 1}}}),
             ("cancelled_signal_audit", lambda: {"read_only": True, "paper_only": True, "summary": {"rows": 2, "book_rows": 2, "depth_rows": 2, "cheap_or_book_after_cancel_rows": 2, "by_reason": {"repriced_after_cancel": 2}, "window_plan": [{"timezone_group": "EURO_LAG", "top_icaos": ["LEMD"], "rows": 2}]}}),
             ("early_capture_gap", lambda: {"read_only": True, "paper_only": True, "summary": {"priority_fix": "capture_quotes_before_after_fact_move"}}),
             ("evening_summary", lambda: {"read_only": True, "paper_only": True, "summary": {"verdict": "watch_raw_after_fact_quotes"}}),
@@ -151,6 +152,11 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert payload["summary"]["deal_passport_main_ready_rows"] == 1
     assert payload["summary"]["deal_passport_research_only_rows"] == 2
     assert payload["summary"]["deal_passport_missing_entry_fields"] == {"no_pool_size": 1}
+    assert payload["summary"]["bucket_hold_passport_target_rows"] == 4
+    assert payload["summary"]["bucket_hold_passport_rows"] == 2
+    assert payload["summary"]["bucket_hold_complete_entry_rows"] == 1
+    assert payload["summary"]["bucket_hold_rows_to_10_complete_entry"] == 9
+    assert payload["summary"]["bucket_hold_missing_entry_fields"] == {"no_pool_size": 1}
     assert payload["summary"]["cancelled_signal_audit_rows"] == 2
     assert payload["summary"]["cancelled_signal_audit_book_rows"] == 2
     assert payload["summary"]["cancelled_signal_audit_by_reason"] == {"repriced_after_cancel": 2}
@@ -189,6 +195,7 @@ def test_daytime_runner_surfaces_raw_after_fact_watch() -> None:
     assert "Execution historical worse ask / active worse ask" in rendered
     assert "Execution historical thin depth / active thin depth" in rendered
     assert "Deal passports main-ready/research-only" in rendered
+    assert "Bucket-hold passport target/passport/complete/main-ready" in rendered
     assert "Cancelled-signal reasons" in rendered
     assert "Pre-cancelled reprice window plan" in rendered
     assert "Cheap-after-cancel rows" in rendered
@@ -335,6 +342,7 @@ def test_daytime_runner_fast_quote_mode_refreshes_upstream_before_capture() -> N
         "execution_readiness",
         "deal_passport_journal",
         "deal_passport",
+        "bucket_hold_passport",
         "cancelled_signal_audit",
     ]
     assert names.index("strategy_alignment") < names.index("paper_trade_simulator")
@@ -345,7 +353,8 @@ def test_daytime_runner_fast_quote_mode_refreshes_upstream_before_capture() -> N
     assert names.index("pre_signal_closeout") < names.index("raw_watch_closeout")
     assert names.index("execution_readiness") < names.index("deal_passport_journal")
     assert names.index("deal_passport_journal") < names.index("deal_passport")
-    assert names.index("deal_passport") < names.index("cancelled_signal_audit")
+    assert names.index("deal_passport") < names.index("bucket_hold_passport")
+    assert names.index("bucket_hold_passport") < names.index("cancelled_signal_audit")
     assert "candidate" not in names
     assert "blocker_drilldown" not in names
     assert "evening_summary" not in names
@@ -373,5 +382,6 @@ def test_fast_quote_mode_expands_read_only_book_probes(monkeypatch) -> None:
             "raw_watch_replay_limit": FAST_QUOTE_MODE_RAW_WATCH_REPLAY_LIMIT,
             "include_expensive_seed_probes": True,
             "expensive_probe_limit": FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
+            "include_bucket_hold_targets": True,
         }
     ]

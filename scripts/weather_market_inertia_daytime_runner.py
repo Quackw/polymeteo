@@ -113,6 +113,10 @@ from scripts.weather_market_inertia_cancelled_signal_audit_board import (  # noq
     OUTPUT_JSON as CANCELLED_SIGNAL_AUDIT_JSON,
     run_weather_market_inertia_cancelled_signal_audit_board,
 )
+from scripts.weather_market_inertia_bucket_hold_passport_board import (  # noqa: E402
+    OUTPUT_JSON as BUCKET_HOLD_PASSPORT_JSON,
+    run_weather_market_inertia_bucket_hold_passport_board,
+)
 from scripts.weather_market_inertia_deal_passport_board import (  # noqa: E402
     OUTPUT_JSON as DEAL_PASSPORT_JSON,
     run_weather_market_inertia_deal_passport_board,
@@ -162,6 +166,7 @@ def run_weather_market_inertia_fast_quote_radar_with_expensive_probes() -> dict[
         max_targets=FAST_QUOTE_MODE_MAX_TARGETS,
         include_raw_watch_replay=True,
         raw_watch_replay_limit=FAST_QUOTE_MODE_RAW_WATCH_REPLAY_LIMIT,
+        include_bucket_hold_targets=True,
         include_expensive_seed_probes=True,
         expensive_probe_limit=FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
     )
@@ -205,6 +210,7 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
         ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
         ("deal_passport_journal", run_weather_market_inertia_deal_passport_journal),
         ("deal_passport", run_weather_market_inertia_deal_passport_board),
+        ("bucket_hold_passport", run_weather_market_inertia_bucket_hold_passport_board),
         ("cancelled_signal_audit", run_weather_market_inertia_cancelled_signal_audit_board),
         ("early_capture_gap", run_weather_market_inertia_early_capture_gap_board),
         ("evening_summary", run_weather_market_inertia_evening_summary_board),
@@ -234,6 +240,7 @@ def board_runners_for_mode(mode: str) -> list[tuple[str, BoardRunner]]:
             ("execution_readiness", run_weather_market_inertia_execution_readiness_board),
             ("deal_passport_journal", run_weather_market_inertia_deal_passport_journal),
             ("deal_passport", run_weather_market_inertia_deal_passport_board),
+            ("bucket_hold_passport", run_weather_market_inertia_bucket_hold_passport_board),
             ("cancelled_signal_audit", run_weather_market_inertia_cancelled_signal_audit_board),
         ]
     raise ValueError(f"unknown market-inertia daytime runner mode: {mode}")
@@ -295,6 +302,7 @@ def build_payload(
     execution = summary(payloads.get("execution_readiness", {}))
     deal_passport_journal = summary(payloads.get("deal_passport_journal", {}))
     deal_passport = summary(payloads.get("deal_passport", {}))
+    bucket_hold_passport = summary(payloads.get("bucket_hold_passport", {}))
     cancelled_signal_audit = summary(payloads.get("cancelled_signal_audit", {}))
     gap = summary(payloads.get("early_capture_gap", {}))
     evening = summary(payloads.get("evening_summary", {}))
@@ -541,6 +549,16 @@ def build_payload(
             "deal_passport_incomplete_entry_rows": deal_passport.get("incomplete_entry_passport_rows", 0),
             "deal_passport_research_only_reasons": deal_passport.get("top_research_only_reasons", {}),
             "deal_passport_missing_entry_fields": deal_passport.get("top_missing_entry_fields", {}),
+            "bucket_hold_passport_target_rows": bucket_hold_passport.get("target_strategy_alignment_rows", 0),
+            "bucket_hold_passport_rows": bucket_hold_passport.get("passport_rows", 0),
+            "bucket_hold_complete_entry_rows": bucket_hold_passport.get("complete_entry_passport_rows", 0),
+            "bucket_hold_main_ready_rows": bucket_hold_passport.get("main_assessment_ready_rows", 0),
+            "bucket_hold_trusted_pnl_usd": bucket_hold_passport.get("trusted_bucket_hold_paper_pnl_usd", 0),
+            "bucket_hold_rows_to_10_complete_entry": bucket_hold_passport.get("rows_to_10_complete_entry", 10),
+            "bucket_hold_rows_to_20_complete_entry": bucket_hold_passport.get("rows_to_20_complete_entry", 20),
+            "bucket_hold_rows_to_10_main_ready": bucket_hold_passport.get("rows_to_10_main_ready", 10),
+            "bucket_hold_rows_to_20_main_ready": bucket_hold_passport.get("rows_to_20_main_ready", 20),
+            "bucket_hold_missing_entry_fields": bucket_hold_passport.get("top_missing_entry_fields", {}),
             "cancelled_signal_audit_rows": cancelled_signal_audit.get("rows", 0),
             "cancelled_signal_audit_book_rows": cancelled_signal_audit.get("book_rows", 0),
             "cancelled_signal_audit_depth_rows": cancelled_signal_audit.get("depth_rows", 0),
@@ -587,6 +605,7 @@ def build_payload(
             "execution_readiness_json": str(EXECUTION_READINESS_JSON),
             "deal_passport_journal_json": str(DEAL_PASSPORT_JOURNAL_JSON),
             "deal_passport_json": str(DEAL_PASSPORT_JSON),
+            "bucket_hold_passport_json": str(BUCKET_HOLD_PASSPORT_JSON),
             "cancelled_signal_audit_json": str(CANCELLED_SIGNAL_AUDIT_JSON),
             "early_capture_gap_json": str(GAP_JSON),
             "evening_summary_json": str(EVENING_SUMMARY_JSON),
@@ -697,6 +716,11 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             f"- Deal passports complete/incomplete entry: **{s.get('deal_passport_complete_entry_rows')}/{s.get('deal_passport_incomplete_entry_rows')}**",
             f"- Deal passport research reasons: `{s.get('deal_passport_research_only_reasons')}`",
             f"- Deal passport missing fields: `{s.get('deal_passport_missing_entry_fields')}`",
+            f"- Bucket-hold passport target/passport/complete/main-ready: **{s.get('bucket_hold_passport_target_rows')}/{s.get('bucket_hold_passport_rows')}/{s.get('bucket_hold_complete_entry_rows')}/{s.get('bucket_hold_main_ready_rows')}**",
+            f"- Bucket-hold rows to 10/20 complete: **{s.get('bucket_hold_rows_to_10_complete_entry')}/{s.get('bucket_hold_rows_to_20_complete_entry')}**",
+            f"- Bucket-hold rows to 10/20 main-ready: **{s.get('bucket_hold_rows_to_10_main_ready')}/{s.get('bucket_hold_rows_to_20_main_ready')}**",
+            f"- Bucket-hold trusted PnL: **{s.get('bucket_hold_trusted_pnl_usd')}**",
+            f"- Bucket-hold missing fields: `{s.get('bucket_hold_missing_entry_fields')}`",
             f"- Cancelled-signal audit rows book/depth: **{s.get('cancelled_signal_audit_rows')} {s.get('cancelled_signal_audit_book_rows')}/{s.get('cancelled_signal_audit_depth_rows')}**",
             f"- Cancelled-signal cheap/book after cancel: **{s.get('cancelled_signal_audit_cheap_or_book_after_cancel_rows')}**",
             f"- Cancelled-signal reasons: `{s.get('cancelled_signal_audit_by_reason')}`",

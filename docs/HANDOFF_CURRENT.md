@@ -10054,6 +10054,68 @@ bash scripts/money_weather_brain_smoke.sh
     snapshots and wait for closeout. We now judge progress by
     `full_passport_rows` and trusted paper PnL, not raw-watch PnL.
 
+- Bucket-hold upper-NO passport lane was added and synced to VPS on
+  2026-07-08T19:31Z as a narrow proof-building mode only. It targets
+  `brain_bucket_hold_market_catchup` plus supported weather-brain gates plus
+  an upper-NO strategy where the strategy bucket is strictly above the brain
+  primary bucket.
+  - Updated `scripts/weather_market_inertia_fast_quote_radar.py` with
+    `--include-bucket-hold-targets`. This adds bucket-hold rows as read-only
+    quote targets and records `brain_verdict`, `weather_brain_gate`, and
+    `brain_primary_bucket` into radar/passport evidence. It does not change
+    price thresholds, paper permissions, Telegram/live gates, risk, or order
+    code.
+  - Added `scripts/weather_market_inertia_bucket_hold_passport_board.py`, a
+    read-only progress board for collecting 10-20 complete/full passports in
+    this exact lane. It rejects stale rows, unsupported brain gates, unknown
+    cities, missing buckets, and rows where the strategy bucket is not above
+    the brain primary bucket.
+  - Updated the daytime fast-quote runner so safe fast-quote runs include the
+    bucket-hold read-only targets, append deal-passport journal rows, rebuild
+    the deal-passport board, then rebuild the bucket-hold progress board.
+  - Fresh VPS run after sync:
+    `weather_market_inertia_fast_quote_radar rows=4 cheap=0 token=3 depth=1`.
+    Those 4 rows came from raw-watch replay, not from fresh bucket-hold
+    targets. Bucket-hold diagnostics showed
+    `bucket_hold_upper_no_rows_seen=10`,
+    `bucket_hold_upper_no_targetable_rows=0`, with rejects:
+    `local_date_not_fresh=6`, `unsupported_weather_brain_gate=4`.
+  - Fresh bucket-hold passport board:
+    `target_strategy_alignment_rows=3`, `passport_rows=0`,
+    `complete_entry_passport_rows=0`, `main_assessment_ready_rows=0`,
+    `rows_to_10_complete_entry=10`, `rows_to_20_complete_entry=20`.
+    Practical meaning: the collection pipe is installed, but we still need the
+    next fresh supported bucket-hold upper-NO market window before passports
+    can start filling.
+  - Fresh deal-passport journal after the radar run:
+    `rows=9`, `appended_rows=4`, `complete_entry_passport_rows=3`,
+    `main_assessment_ready_rows=0`. The global deal-passport board remains
+    `rows=34`, `main_ready=1`, `research_only=33`.
+  - Anti-self-deception guard remains:
+    `verdict=trust_full_passport_paper_only`,
+    `trusted_paper_pnl_usd=57.8235`, `research_raw_watch_pnl_usd=6755.5417`,
+    `book_proven_paper_pnl_usd=556.8235`, `full_passport_rows=1`.
+  - Strict Telegram remained closed:
+    `selected=0 sent=0 failed=0 enabled=False`. Go/no-go remained
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`.
+  - Safe observer screens remained running:
+    `paper_outcome_watcher`, `strict_window_observer`,
+    `market_inertia_asian_preopen_wait`.
+  - Local verification passed:
+    `python3 -B -m pytest
+    tests/test_weather_market_inertia_fast_quote_radar.py
+    tests/test_weather_market_inertia_daytime_runner.py
+    tests/test_weather_market_inertia_bucket_hold_passport_board.py
+    tests/test_weather_market_inertia_deal_passport_board.py
+    tests/test_weather_market_inertia_deal_passport_journal.py` -> `25
+    passed`; `py_compile`, `docs_inventory --no-write --fail-on-governance-gap`,
+    and `git diff --check` passed.
+  - Practical next objective: do not loosen filters. Let the safe observers
+    catch the next fresh bucket-hold upper-NO window, then check
+    `weather_market_inertia_bucket_hold_passport_board` until it reaches
+    10-20 complete entry passports and later main-ready closed passports.
+
 For docs-only changes:
 
 ```bash
