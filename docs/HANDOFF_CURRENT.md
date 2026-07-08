@@ -9947,6 +9947,58 @@ bash scripts/money_weather_brain_smoke.sh
     larger VPS if we want continuous same-day quote capture plus the core
     runtime at the same time.
 
+- Anti-self-deception guard and frozen forward test were added on
+  2026-07-08T18:35Z after a fresh local/VPS/runtime check.
+  - Fresh VPS state first: `root@174.138.0.113:/opt/polymeteo_executor` was
+    reachable; no live/risk/Telegram/order path was enabled. Safe observer
+    screens were restored only for read-only collection:
+    `paper_outcome_watcher`, `strict_window_observer`, and
+    `market_inertia_asian_preopen_wait`.
+  - VPS health was `critical` because main services were inactive and several
+    watched diagnostic files were stale, while load/memory were acceptable.
+    This was not treated as permission to start live-named services. Strict
+    paper Telegram stayed closed:
+    `selected=0 sent=0 failed=0 enabled=False`; go/no-go stayed
+    `stage=collecting_supported_rows`, `verdict=wait_supported_rows`,
+    `closed=0`, `pnl=0`; live readiness stayed `not_ready`.
+  - Added `scripts/weather_market_inertia_self_deception_guard_board.py`, a
+    read-only board that separates:
+    `research_raw_watch`, `paper_with_book_proof`, and
+    `full_deal_passport`. The board explicitly keeps all three out of live
+    trading PnL and counts only full-deal-passport rows as trusted paper
+    evidence.
+  - Fresh VPS run of the guard showed the important current truth:
+    `verdict=book_proof_only_not_full_passport`,
+    `trusted_paper_pnl_usd=0`,
+    `research_raw_watch_pnl_usd=6755.5417`,
+    `book_proven_paper_pnl_usd=556.8235`,
+    `full_passport_paper_pnl_usd=0`,
+    `research_raw_watch_rows=29`,
+    `book_proven_rows=2`,
+    `full_passport_rows=0`. Practical meaning: the attractive raw PnL is
+    useful research, but it is not yet a trusted paper trading result.
+  - Added `scripts/weather_market_inertia_frozen_forward_test_board.py`, a
+    read-only freeze contract for the next forward-only evaluation. On VPS it
+    froze rules at `2026-07-08T18:35:20+00:00`, with earliest evaluation
+    `2026-07-09T18:35:20+00:00` and final evaluation
+    `2026-07-10T18:35:20+00:00`. It records git head, branch, dirty-worktree
+    count, and SHA-256 hashes for the relevant market-inertia rule files.
+  - The VPS freeze status was `frozen_with_dirty_worktree` because the runtime
+    worktree has many local runtime/report files (`dirty_file_rows=520`). That
+    does not invalidate the freeze, but it means future evaluation must use the
+    recorded manifest and only count rows first observed after the freeze.
+  - Local focused verification passed:
+    `python3 -B -m pytest
+    tests/test_weather_market_inertia_self_deception_guard_board.py
+    tests/test_weather_market_inertia_frozen_forward_test_board.py` -> `3
+    passed`; `python3 -B -m py_compile` passed for both new scripts.
+  - No live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, schedules, or order paths were loosened or enabled.
+  - Practical next objective: keep the safe observers alive, then after
+    `2026-07-09T18:35:20+00:00` evaluate only forward rows with real
+    signal/quote timing and full deal passports. Do not count raw-watch PnL as
+    project success while `full_passport_rows=0`.
+
 For docs-only changes:
 
 ```bash
