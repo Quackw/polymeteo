@@ -10116,6 +10116,48 @@ bash scripts/money_weather_brain_smoke.sh
     `weather_market_inertia_bucket_hold_passport_board` until it reaches
     10-20 complete entry passports and later main-ready closed passports.
 
+- Lightweight PnL collection mode was installed on 2026-07-09 after a fresh
+  server/runtime check showed no project processes, no screen observers, all
+  old/heavy services inactive, and near-zero load. This is the chosen safer
+  operating shape: keep lightweight paper/passport observers running, and keep
+  the heavy `polymeteo_unified.py` collector off unless explicitly scheduled
+  for a bounded run.
+  - Added `scripts/pnl_collection_readiness_board.py`, a read-only board that
+    answers whether the server is ready to collect PnL evidence. It separates
+    active paper/passport blockers from stale legacy diagnostics. Stale
+    `live_status` is treated as advisory in lightweight mode because that file
+    belongs to the heavy collector runtime.
+  - Started only two read-only screen observers on VPS:
+    `paper_outcome_watcher` running
+    `python3 scripts/weather_brain_paper_outcome_watcher.py --interval-sec 900`
+    and `strict_window_observer` running
+    `weather_brain_strict_window_observer.py` every 900 seconds.
+  - Did not start `polymeteo_unified.py`, did not unmask/start heavy systemd
+    services, and did not start the market-inertia preopen loop.
+  - Fresh VPS readiness after sync:
+    `pnl_collection_readiness_board status=ready observers=2/2
+    active_critical=0 legacy_stale=5`. Summary:
+    `telegram_closed=true`, `go_no_go_verdict=wait_supported_rows`,
+    `heavy_core_runtime_active=false`, `project_process_rows=6`,
+    warnings only for active passport artifacts aging, stale advisory
+    `live_status`, and stale legacy diagnostics.
+  - Fresh VPS process/load proof: both observer screens were detached and
+    alive; `weather_brain_paper_outcome_watcher.py` was at `0.0%` CPU; the
+    strict observer was sleeping in its 900-second loop; the heavy core runtime
+    was not running.
+  - Local verification passed:
+    `/Users/mac/miniforge3/bin/python3 -B -m pytest
+    tests/test_pnl_collection_readiness_board.py tests/test_vps_health_board.py
+    tests/test_weather_brain_paper_outcome_watcher.py
+    tests/test_weather_brain_strict_window_observer.py` -> `48 passed`;
+    `py_compile`, `docs_inventory --no-write --fail-on-governance-gap`, and
+    `git diff --check` passed.
+  - No live flags, risk limits, Telegram gates, paper permissions, price
+    thresholds, or order paths were loosened or enabled.
+  - Practical next objective: keep this lightweight readiness board green,
+    then inspect new paper/passport rows. Run heavy collector/model refreshes
+    only as bounded scheduled/manual jobs, not as an always-on CPU-heavy loop.
+
 For docs-only changes:
 
 ```bash

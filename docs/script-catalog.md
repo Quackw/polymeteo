@@ -84,6 +84,7 @@ split, relocation, or deletion.
 | `scripts/weather_brain_strict_paper_telegram_watcher.py` | active_entrypoint | weather-brain/ops | yes, with policy | yes | Strict paper Telegram watcher; do not relocate in Phase 1. |
 | `scripts/weather_brain_telegram_gate_audit.py` | active_board | weather-brain/ops | yes | yes | Telegram gate audit. |
 | `scripts/vps_health_board.py` | active_board | ops | yes | yes | VPS health board. |
+| `scripts/pnl_collection_readiness_board.py` | active_board | ops/weather-brain | yes, read-only | no | Read-only lightweight PnL collection readiness board; separates active paper/passport collection blockers from stale legacy diagnostics without changing live flags, risk, Telegram gates, or orders. |
 | `scripts/vps_health_outputs.py` | board_helper | ops | yes, library/helper | no | Pure output and board-snapshot helper layer for VPS health; no service restarts, live flags, risk, or order side effects. |
 | `scripts/vps_process_pressure.py` | board_helper | ops | yes, library/helper | no | Read-only process pressure classification helper for VPS health; groups top CPU/memory processes by runtime role without changing services, live flags, risk, or order side effects. |
 | `scripts/bot_runner.sh` | legacy_manual_entrypoint | ops | no, operator only | no | Legacy unified bot launcher; defaults Telegram listener/outbound off and mute on. |
