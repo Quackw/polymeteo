@@ -293,7 +293,10 @@ def classify_summaries(
 
 def build(date: str, execution: Iterable[dict[str, Any]], bottom: Iterable[dict[str, Any]], outcomes: list[dict[str, Any]], ladder: Iterable[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
-    seen = set()
+    # Exact duplicates are normally adjacent inside each capture source. Keep
+    # only the last fingerprint per token/source instead of retaining hundreds
+    # of thousands of fingerprints for multi-GiB book files.
+    last_fingerprint: dict[tuple[str, str], tuple[Any, ...]] = {}
     observation_count = 0
 
     def add(item: dict[str, Any] | None) -> None:
@@ -303,9 +306,10 @@ def build(date: str, execution: Iterable[dict[str, Any]], bottom: Iterable[dict[
         fingerprint = (
             item["timestamp"], item["token_id"], item["ask"], item["source"]
         )
-        if fingerprint in seen:
+        fingerprint_key = (item["token_id"], item["source"])
+        if last_fingerprint.get(fingerprint_key) == fingerprint:
             return
-        seen.add(fingerprint)
+        last_fingerprint[fingerprint_key] = fingerprint
         key = (item["station"], item["date"], item["token_id"])
         summaries = grouped.setdefault(key, {"all": None, "executable": None})
         summaries["all"] = update_summary(summaries["all"], item)
