@@ -588,6 +588,14 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         if row.get("official_result_confirmed") is True
         and row.get("local_day_finished") is True
     ]
+    provisional_closed = [
+        row
+        for row in closed
+        if not (
+            row.get("official_result_confirmed") is True
+            and row.get("local_day_finished") is True
+        )
+    ]
     independent_keys = {
         (str(row.get("city") or ""), str(row.get("market_date") or ""))
         for row in final_closed
@@ -604,13 +612,19 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
     )
     policies = ("fast_tp25", "partial_25_75", "hold")
     totals = {
-        policy: round(sum(float(row["pnl"][policy]) for row in closed), 6)
+        policy: round(sum(float(row["pnl"][policy]) for row in final_closed), 6)
+        for policy in policies
+    }
+    provisional_totals = {
+        policy: round(
+            sum(float(row["pnl"][policy]) for row in provisional_closed), 6
+        )
         for policy in policies
     }
     without_largest = {}
     for policy in policies:
         values = sorted(
-            (float(row["pnl"][policy]) for row in closed), reverse=True
+            (float(row["pnl"][policy]) for row in final_closed), reverse=True
         )
         without_largest[policy] = round(sum(values[1:]), 6) if values else 0.0
     execution = state.get("execution", {})
@@ -634,6 +648,7 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         "open": len(state.get("active", {})),
         "closed": len(closed),
         "officially_settled_closed": len(final_closed),
+        "provisional_replacement_closed": len(provisional_closed),
         "evidence_gate": {
             "required_independent_closed": required_closed,
             "independent_closed": len(independent_keys),
@@ -643,6 +658,7 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         },
         "pnl_after_costs": totals,
         "pnl_without_largest_winner": without_largest,
+        "provisional_replacement_pnl_after_costs": provisional_totals,
         "missed_entries": len(state.get("rejected_cases", {})),
         "extra_entries": state.get("extra_entries", 0),
         "execution": {

@@ -229,7 +229,8 @@ def test_running_max_advance_replaces_provisional_exact_bucket_and_books_loss(tm
     ]
     assert len(replacement_closes) == 1
     assert replacement_closes[0]["pnl"]["hold"] < 0
-    assert report["pnl_after_costs"]["hold"] < 0
+    assert report["pnl_after_costs"]["hold"] == 0
+    assert report["provisional_replacement_pnl_after_costs"]["hold"] < 0
 
 
 def test_evidence_gate_counts_unique_city_dates_and_requires_multiple_days(tmp_path):
@@ -279,6 +280,17 @@ def test_replacement_close_does_not_count_as_settled_evidence(tmp_path):
     report = build_report(state, tmp_path / "report.json")
     assert report["closed"] == 1
     assert report["officially_settled_closed"] == 0
+    assert report["provisional_replacement_closed"] == 1
+    assert report["pnl_after_costs"] == {
+        "fast_tp25": 0,
+        "partial_25_75": 0,
+        "hold": 0,
+    }
+    assert report["provisional_replacement_pnl_after_costs"] == {
+        "fast_tp25": -0.2,
+        "partial_25_75": -0.2,
+        "hold": -0.2,
+    }
     assert report["evidence_gate"]["independent_closed"] == 0
 
 
