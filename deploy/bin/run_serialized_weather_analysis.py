@@ -44,27 +44,7 @@ TASKS = {
     ),
     "causal": (
         ("work/build_causal_candidate_journal.py",),
-        ("work/build_source_lag_causal_journal.py",),
         ("work/build_cheap_exact_yes_cohort.py",),
-        ("work/build_low_entry_radar.py",),
-        ("work/build_trajectory_edge_radar.py",),
-        ("work/build_three_bucket_ladder.py",),
-        ("work/build_b11_provisional_official_floor.py",),
-        ("work/build_official_max_revision_journal.py",),
-        ("work/build_b06_source_lag_recovery.py", "--stake-usd", "1"),
-        ("work/build_wu_only_lag_shadow.py", "--stake-usd", "1"),
-        ("work/build_wu_fast_lag_shadow.py", "--stake-usd", "1"),
-        ("work/build_strategy_ledger.py",),
-        ("work/build_b07_exit_proof_scorecard.py",),
-        (
-            "work/build_b09_telegram_coverage_audit.py",
-            "--start-date",
-            "2026-07-16",
-        ),
-        ("work/build_b08_alert_dedup_shadow.py", "--start-date", "2026-07-10"),
-        ("work/build_b10_shadow_signal_router.py", "--start-date", "2026-07-17"),
-        ("work/build_active_market_coverage_reconciliation.py",),
-        ("work/build_system_end_to_end_contract.py",),
     ),
 }
 

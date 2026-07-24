@@ -36,3 +36,10 @@ def test_task_status_does_not_overwrite_other_task(tmp_path, monkeypatch):
         tmp_path / "per-task" / "us_range.json"
     ).read_text()
     assert '"task": "us_range"' in (tmp_path / "latest.json").read_text()
+
+
+def test_causal_task_only_runs_its_own_two_reports():
+    assert MODULE.TASKS["causal"] == (
+        ("work/build_causal_candidate_journal.py",),
+        ("work/build_cheap_exact_yes_cohort.py",),
+    )
