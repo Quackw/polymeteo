@@ -280,6 +280,8 @@ class PaperSignalLedger:
         known_event_ids: set[str] | None = None,
     ) -> AppendResult:
         incoming = [dict(event) for event in events]
+        if not incoming:
+            return AppendResult(0, 0)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = self.path.with_suffix(self.path.suffix + ".lock")
         lock_descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
@@ -365,24 +367,40 @@ class PaperSignalLedger:
 def conservation_report(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Reconcile contours and classify zero allocations after closeout."""
 
-    rows = [dict(row) for row in events]
-    census_rows = [row for row in rows if row.get("event_type") == "census"]
-    census_ids = {str(row["signal_id"]) for row in census_rows}
+    # Keep only the fields used below. Production ledgers contain repeated
+    # execution events and can be hundreds of MiB; retaining every decoded
+    # JSON object made the settlement pass hit its 384 MiB cgroup limit.
+    census_ids: set[str] = set()
+    census_event_count = 0
     census_payloads: dict[str, set[str]] = {}
-    for row in census_rows:
-        key = str(row["signal_id"])
-        census_payloads.setdefault(key, set()).add(_canonical(row))
+    execution_by_signal: dict[str, dict[str, Any]] = {}
+    allocation_by_signal: dict[str, dict[str, Any]] = {}
+    for source_row in events:
+        row = dict(source_row)
+        key = str(row.get("signal_id") or "")
+        event_type = row.get("event_type")
+        if event_type == "census":
+            census_event_count += 1
+            census_ids.add(key)
+            census_payloads.setdefault(key, set()).add(
+                hashlib.sha256(_canonical(row).encode("utf-8")).hexdigest()
+            )
+        elif event_type == "execution":
+            execution_by_signal[key] = {
+                "execution_status": row.get("execution_status"),
+                "normalized_pnl_usd": row.get("normalized_pnl_usd"),
+                "all_signals_normalized_pnl_usd": row.get(
+                    "all_signals_normalized_pnl_usd"
+                ),
+            }
+        elif event_type == "allocation":
+            allocation_by_signal[key] = {
+                "allocation_usd": row.get("allocation_usd"),
+                "allocated_pnl_usd": row.get("allocated_pnl_usd"),
+            }
     collision_ids = sorted(
         key for key, payloads in census_payloads.items() if len(payloads) > 1
     )
-    execution_by_signal: dict[str, dict[str, Any]] = {}
-    allocation_by_signal: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        key = str(row.get("signal_id") or "")
-        if row.get("event_type") == "execution":
-            execution_by_signal[key] = row
-        elif row.get("event_type") == "allocation":
-            allocation_by_signal[key] = row
 
     missing_execution = sorted(census_ids - execution_by_signal.keys())
     missing_allocation = sorted(census_ids - allocation_by_signal.keys())
@@ -457,7 +475,7 @@ def conservation_report(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     return {
         "schema_version": SCHEMA,
         "census": len(census_ids),
-        "census_event_count": len(census_rows),
+        "census_event_count": census_event_count,
         "signal_id_collision_ids": collision_ids,
         "execution_assessed": len(execution_by_signal.keys() & census_ids),
         "allocation_assessed": len(allocation_by_signal.keys() & census_ids),

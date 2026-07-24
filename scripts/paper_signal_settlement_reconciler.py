@@ -53,18 +53,26 @@ def reconcile(
     report_path: Path,
 ) -> dict[str, Any]:
     ledger = PaperSignalLedger(ledger_path)
-    rows = ledger.read()
-    census_by_signal: dict[str, dict[str, Any]] = {}
-    execution_by_signal: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        signal_id = str(row.get("signal_id") or "")
-        if row.get("event_type") == "census":
-            census_by_signal[signal_id] = row
-        elif row.get("event_type") == "execution":
-            execution_by_signal[signal_id] = row
-
     cache = json.loads(settlement_cache_path.read_text(encoding="utf-8"))
     settlements = official_token_settlements(cache)
+    census_by_signal: dict[str, dict[str, Any]] = {}
+    for row in ledger.iter_events():
+        signal_id = str(row.get("signal_id") or "")
+        if (
+            row.get("event_type") == "census"
+            and str(row.get("token_id") or "") in settlements
+        ):
+            census_by_signal[signal_id] = row
+    candidate_signal_ids = set(census_by_signal)
+    execution_by_signal: dict[str, dict[str, Any]] = {}
+    for row in ledger.iter_events():
+        signal_id = str(row.get("signal_id") or "")
+        if (
+            row.get("event_type") == "execution"
+            and signal_id in candidate_signal_ids
+        ):
+            execution_by_signal[signal_id] = row
+
     updates: list[dict[str, Any]] = []
     for signal_id, census in census_by_signal.items():
         payout = settlements.get(str(census.get("token_id") or ""))
@@ -96,9 +104,8 @@ def reconcile(
     append_result = ledger.append(updates)
     # Release the first ledger index before building the complete report. The
     # runtime unit is intentionally capped at 384 MiB.
-    del rows, census_by_signal, execution_by_signal, updates
-    reconciled_rows = ledger.read()
-    report = conservation_report(reconciled_rows)
+    del census_by_signal, execution_by_signal, updates
+    report = conservation_report(ledger.iter_events())
     report.update(
         {
             "settlement_cache": str(settlement_cache_path),

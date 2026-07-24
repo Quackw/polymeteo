@@ -180,6 +180,19 @@ def test_shared_event_id_index_avoids_duplicate_across_chunk_appends(tmp_path):
     assert known == {first["event_id"], second["event_id"]}
 
 
+def test_empty_append_does_not_scan_existing_ledger(tmp_path, monkeypatch):
+    ledger = PaperSignalLedger(tmp_path / "ledger.jsonl")
+    ledger.append([census_event(signal())])
+
+    def unexpected_scan():
+        raise AssertionError("empty append must not scan the ledger")
+        yield
+
+    monkeypatch.setattr(ledger, "iter_events", unexpected_scan)
+    result = ledger.append([])
+    assert (result.appended, result.duplicates) == (0, 0)
+
+
 def test_raw_payload_cannot_override_protected_event_envelope():
     poisoned = signal()
     poisoned.update(
