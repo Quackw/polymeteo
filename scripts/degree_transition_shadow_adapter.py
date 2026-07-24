@@ -358,7 +358,14 @@ def candidate_from_row(
         ),
         observed_max=observed,
     )
-    score = probability if probability is not None else 0.0
+    # The model probability is always P(YES bucket). Candidate ranking must use
+    # the probability of the token actually being bought.
+    selected_probability = (
+        probability
+        if str(row.get("side") or "YES").upper() == "YES"
+        else (1.0 - probability if probability is not None else None)
+    )
+    score = selected_probability if selected_probability is not None else 0.0
     if not physically_confirmed and peak_state == "past_peak_reopened":
         score += 0.05
     return Candidate(
@@ -506,6 +513,18 @@ def ladder_candidates(rows: list[dict[str, Any]]) -> list[Candidate]:
 
 
 def position_from_state(payload: dict[str, Any]) -> Position:
+    probability = payload.get(
+        "probability_yes", payload.get("expected_probability")
+    )
+    score = payload.get("score", 0.0)
+    if (
+        payload.get("probability_semantics") != "yes_bucket_probability"
+        and str(payload.get("side") or "YES").upper() == "NO"
+        and probability is not None
+    ):
+        # Repair legacy v1 state in memory. Old NO rows stored P(YES) both as
+        # expected_probability and score.
+        score = 1.0 - float(probability)
     candidate = Candidate(
         city=payload["city"],
         market_date=payload["market_date"],
@@ -519,13 +538,13 @@ def position_from_state(payload: dict[str, Any]) -> Position:
             payload.get("latest_ask_depth_usd", 0.0),
             payload.get("quote_age_seconds", 0.0),
         ),
-        expected_probability=payload.get("expected_probability"),
+        expected_probability=probability,
         observed_max=payload.get("observed_max"),
         physically_confirmed=payload.get("physically_confirmed", False),
         bucket_low=payload.get("bucket_low"),
         bucket_high=payload.get("bucket_high"),
         token_id=payload.get("token_id", ""),
-        score=payload.get("score", 0.0),
+        score=score,
     )
     return Position(
         candidate,
@@ -544,6 +563,10 @@ def candidate_payload(candidate: Candidate) -> dict[str, Any]:
         "side": candidate.side,
         "token_id": candidate.token_id,
         "expected_probability": candidate.expected_probability,
+        "probability_semantics": "yes_bucket_probability",
+        "probability_yes": candidate.probability_yes,
+        "selected_side_probability": candidate.selected_side_probability,
+        "market_edge": candidate.market_edge,
         "observed_max": candidate.observed_max,
         "physically_confirmed": candidate.physically_confirmed,
         "bucket_low": candidate.bucket_low,
@@ -555,6 +578,57 @@ def candidate_payload(candidate: Candidate) -> dict[str, Any]:
         "latest_ask_depth_usd": candidate.quote.ask_depth_usd,
         "quote_age_seconds": candidate.quote.age_seconds,
     }
+
+
+def migrate_probability_semantics(payload: dict[str, Any]) -> bool:
+    """Make legacy paper state explicit without rewriting the entry decision."""
+
+    changed = False
+    if payload.get("position_type") == "transition_pair":
+        for leg in (payload.get("legs") or {}).values():
+            if isinstance(leg, dict):
+                changed = migrate_probability_semantics(leg) or changed
+        return changed
+    probability = payload.get(
+        "probability_yes", payload.get("expected_probability")
+    )
+    if probability is None:
+        return changed
+    probability = float(probability)
+    selected = (
+        probability
+        if str(payload.get("side") or "YES").upper() == "YES"
+        else 1.0 - probability
+    )
+    if payload.get("probability_semantics") != "yes_bucket_probability":
+        payload["legacy_selection_under_v1"] = True
+        payload["probability_semantics"] = "yes_bucket_probability"
+        changed = True
+    updates = {
+        "probability_yes": probability,
+        "selected_side_probability": selected,
+        "market_edge": (
+            selected - float(payload["latest_ask"])
+            if payload.get("latest_ask") is not None
+            else None
+        ),
+    }
+    for key, value in updates.items():
+        if payload.get(key) != value:
+            payload[key] = value
+            changed = True
+    # Repair the v1 ranking score while preserving its documented +0.05
+    # past-peak-reopened research boost.
+    bonus = (
+        0.05
+        if str(payload.get("reason") or "").endswith(":past_peak_reopened")
+        else 0.0
+    )
+    repaired_score = selected + bonus
+    if payload.get("score") != repaired_score:
+        payload["score"] = repaired_score
+        changed = True
+    return changed
 
 
 def pair_payload(pair) -> dict[str, Any]:
@@ -895,6 +969,19 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             all_rows,
             source_books=books,
         )
+    migrations = sum(
+        migrate_probability_semantics(payload)
+        for payload in (state.get("active") or {}).values()
+        if isinstance(payload, dict)
+    )
+    if migrations:
+        state.setdefault("execution", {})[
+            "legacy_probability_semantics_migrated"
+        ] = int(
+            state.setdefault("execution", {}).get(
+                "legacy_probability_semantics_migrated", 0
+            )
+        ) + migrations
     update_active_positions(
         state,
         all_rows,

@@ -96,15 +96,31 @@ class Candidate:
         return yes_wins if self.side == "YES" else not yes_wins
 
     @property
-    def market_edge(self) -> Optional[float]:
-        if self.expected_probability is None or self.quote.ask is None:
+    def probability_yes(self) -> Optional[float]:
+        """Probability of the underlying YES bucket.
+
+        ``expected_probability`` is retained for state compatibility, but its
+        semantics are now explicit: it always describes YES, never the selected
+        token side.
+        """
+
+        return self.expected_probability
+
+    @property
+    def selected_side_probability(self) -> Optional[float]:
+        if self.probability_yes is None:
             return None
-        probability = (
-            self.expected_probability
+        return (
+            self.probability_yes
             if self.side == "YES"
-            else 1.0 - self.expected_probability
+            else 1.0 - self.probability_yes
         )
-        return probability - self.quote.ask
+
+    @property
+    def market_edge(self) -> Optional[float]:
+        if self.selected_side_probability is None or self.quote.ask is None:
+            return None
+        return self.selected_side_probability - self.quote.ask
 
     @property
     def effective_score(self) -> float:

@@ -42,7 +42,13 @@ class AviationWeatherSnapshot:
     observed_at_utc: str
     source_cutoff_utc: str
     source_age_minutes: float | None = None
+    physics_age_minutes: float | None = None
+    physics_observed_at_utc: str = ""
     observation_cadence_minutes: float | None = None
+    local_time: str = ""
+    time_of_day_phase: str = ""
+    temperature_phase: str = ""
+    closeout_mode: bool = False
     current_temp_c: float | None = None
     observed_max_c: float | None = None
     remaining_gain_c: float | None = None
@@ -123,9 +129,15 @@ class AviationWeatherSnapshot:
             source_cutoff_utc=_text(row, "captured_at_utc", "received_at_utc")
             or _text(combined, "source_cutoff_utc", "weather_snapshot_utc"),
             source_age_minutes=_number(combined, "observation_age_minutes", "source_age_minutes"),
+            physics_age_minutes=_number(combined, "physics_age_minutes"),
+            physics_observed_at_utc=_text(combined, "physics_observed_at_utc", "forecast_observed_at_utc"),
             observation_cadence_minutes=_number(
                 combined, "observation_cadence_minutes"
             ),
+            local_time=_text(combined, "local_time", "observation_time_local"),
+            time_of_day_phase=_text(combined, "time_of_day_phase").lower(),
+            temperature_phase=_text(combined, "temperature_phase").lower(),
+            closeout_mode=bool(combined.get("closeout_mode")),
             current_temp_c=current_temp,
             observed_max_c=effective_max,
             remaining_gain_c=_number(combined, "remaining_gain_c", "day_state_remaining_gain_c"),
@@ -182,10 +194,12 @@ class AviationWeatherDecision:
     missing_variables: list[str] = field(default_factory=list)
     available_variable_groups: list[str] = field(default_factory=list)
     recommended_gate: str = "observe_only"
+    thermal_phase: str = "INTRADAY"
+    data_quality_flags: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
-        payload["schema_version"] = "aviation_weather_decision_v1"
+        payload["schema_version"] = "aviation_weather_decision_v2"
         return payload
 
 
@@ -199,7 +213,32 @@ def evaluate_aviation_weather(
     blocks: list[str] = []
     groups: list[str] = []
     missing: list[str] = []
+    data_quality_flags: list[str] = []
     score = 0.0
+    physics_stale = (
+        snapshot.physics_age_minutes is not None
+        and snapshot.physics_age_minutes > max_source_age_minutes + 10.0
+    )
+    if physics_stale:
+        data_quality_flags.append("stale_physics")
+        oppose.append(
+            f"physics enrichment is stale ({snapshot.physics_age_minutes:.0f} min); "
+            "forecast-derived fields are informational only"
+        )
+    upstream_closeout = snapshot.closeout_mode or snapshot.temperature_phase in {
+        "past_peak", "closing_day", "closed",
+    }
+    early_local_day = snapshot.time_of_day_phase in {
+        "late_night", "overnight", "morning", "early_morning",
+    }
+    overnight_cap = upstream_closeout and early_local_day
+    thermal_phase = "PROVISIONAL_OVERNIGHT_CAP" if overnight_cap else "INTRADAY"
+    if overnight_cap:
+        data_quality_flags.append("overnight_max_not_final")
+        oppose.append(
+            "upstream closeout conflicts with the early local-day phase; "
+            "the running maximum remains provisional"
+        )
 
     if snapshot.current_temp_c is not None and snapshot.observed_max_c is not None:
         groups.append("temperature_trajectory")
@@ -233,10 +272,16 @@ def evaluate_aviation_weather(
     if cloud or snapshot.cloud_cover_pct is not None or snapshot.shortwave_wm2 is not None:
         groups.append("surface_energy")
         ratio = None
-        if snapshot.shortwave_wm2 is not None and snapshot.clear_sky_shortwave_wm2:
+        if (
+            not physics_stale
+            and snapshot.shortwave_wm2 is not None
+            and snapshot.clear_sky_shortwave_wm2
+        ):
             ratio = snapshot.shortwave_wm2 / snapshot.clear_sky_shortwave_wm2
         if (ratio is not None and ratio >= 0.7) or (
-            snapshot.shortwave_wm2 is not None and snapshot.shortwave_wm2 >= 600
+            not physics_stale
+            and snapshot.shortwave_wm2 is not None
+            and snapshot.shortwave_wm2 >= 600
         ):
             support.append("strong surface solar energy")
             score += 1.5
@@ -244,7 +289,11 @@ def evaluate_aviation_weather(
             support.append(f"limited cloud cover ({cloud})")
             score += 0.5
         dense_cloud = cloud in {"BKN", "OVC"} or (snapshot.low_cloud_pct or 0) >= 75
-        weak_sun = snapshot.shortwave_wm2 is not None and snapshot.shortwave_wm2 < 300
+        weak_sun = (
+            not physics_stale
+            and snapshot.shortwave_wm2 is not None
+            and snapshot.shortwave_wm2 < 300
+        )
         if dense_cloud:
             oppose.append("dense or extensive low cloud limits surface heating")
             score -= 1.5
@@ -255,6 +304,8 @@ def evaluate_aviation_weather(
             and snapshot.cloud_cover_change_30m_pct <= -20
         )
         radiation_jump = (
+            not physics_stale
+            and
             snapshot.shortwave_change_30m_wm2 is not None
             and snapshot.shortwave_change_30m_wm2 >= 150
         )
@@ -275,6 +326,8 @@ def evaluate_aviation_weather(
             and snapshot.cloud_cover_change_30m_pct >= 25
         )
         radiation_drop = (
+            not physics_stale
+            and
             snapshot.shortwave_change_30m_wm2 is not None
             and snapshot.shortwave_change_30m_wm2 <= -180
         )
@@ -302,9 +355,13 @@ def evaluate_aviation_weather(
     active_weather = bool(convective_codes.intersection(snapshot.phenomena))
     if snapshot.precip_mm_h is not None or snapshot.cape_jkg is not None or snapshot.phenomena:
         groups.append("convection_precipitation")
-        if (snapshot.precip_mm_h or 0) >= 0.2 or active_weather:
+        if (not physics_stale and (snapshot.precip_mm_h or 0) >= 0.2) or active_weather:
             blocks.append("active precipitation or convective outflow")
-        elif (snapshot.cape_jkg or 0) >= 1200 and (snapshot.lifted_index is None or snapshot.lifted_index < 0):
+        elif (
+            not physics_stale
+            and (snapshot.cape_jkg or 0) >= 1200
+            and (snapshot.lifted_index is None or snapshot.lifted_index < 0)
+        ):
             oppose.append("strong convective potential can abruptly cap heating")
             score -= 1.0
     else:
@@ -319,7 +376,11 @@ def evaluate_aviation_weather(
         if snapshot.wind_gust_kt is not None and snapshot.wind_gust_kt >= 30:
             oppose.append("strong gusts increase regime-change risk")
             score -= 0.5
-        if snapshot.t850_c is not None and snapshot.current_temp_c is not None:
+        if (
+            not physics_stale
+            and snapshot.t850_c is not None
+            and snapshot.current_temp_c is not None
+        ):
             if snapshot.t850_c >= snapshot.current_temp_c + 2:
                 blocks.append("warm-layer inversion caps surface mixing")
             elif snapshot.current_temp_c - snapshot.t850_c >= 12:
@@ -390,7 +451,10 @@ def evaluate_aviation_weather(
         for block in blocks
         for marker in ("cooling after", "cold advection", "marine breeze", "precipitation")
     )
-    if stale or snapshot.source_conflict or len(set(groups)) < 3:
+    if overnight_cap:
+        verdict = "UNCERTAIN"
+        gate = "observe_only"
+    elif stale or snapshot.source_conflict or len(set(groups)) < 3:
         verdict = "UNCERTAIN"
         gate = "observe_only"
     elif hard_cooling:
@@ -432,6 +496,8 @@ def evaluate_aviation_weather(
         missing_variables=sorted(set(missing)),
         available_variable_groups=sorted(set(groups)),
         recommended_gate=gate,
+        thermal_phase=thermal_phase,
+        data_quality_flags=sorted(set(data_quality_flags)),
     )
     assert decision.verdict in VERDICTS
     return decision

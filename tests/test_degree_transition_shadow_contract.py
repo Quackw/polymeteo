@@ -71,6 +71,16 @@ def test_taipei_confirmed_yes_beats_no_for_same_bucket():
     assert decision.candidate.side == "YES"
 
 
+def test_no_probability_and_edge_are_explicitly_inverted_from_yes_probability():
+    item = candidate(
+        "Amsterdam", 24, side="NO", probability=0.16,
+        score=0.84, ask=0.61,
+    )
+    assert item.probability_yes == pytest.approx(0.16)
+    assert item.selected_side_probability == pytest.approx(0.84)
+    assert item.market_edge == pytest.approx(0.23)
+
+
 def test_kuala_lumpur_cheap_executable_candidate_enters():
     decision = select_candidate([
         candidate(

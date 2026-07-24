@@ -32,6 +32,8 @@ def test_build_enrichment_combines_metar_and_physics_without_trade_flags():
     assert row["fields"]["shortwave_wm2"] == 710
     assert row["fields"]["humidity_pct"] == 43
     assert row["fields"]["pressure_hpa"] == 1014
+    assert row["fields"]["physics_age_minutes"] == 1
+    assert row["fields"]["observation_age_minutes"] == 1
     assert row["safety"]["orders_sent"] is False
     assert row["safety"]["telegram_sent"] is False
 
@@ -50,7 +52,14 @@ def test_run_preserves_last_good_output_on_transient_fetch_failure(tmp_path):
             {
                 "schema_version": "aviation_weather_enrichment_v1",
                 "generated_at_utc": "2026-07-24T10:00:00+00:00",
-                "rows": {"UUWW": {"quality_grade": "B"}},
+                "rows": {
+                    "UUWW": {
+                        "quality_grade": "B",
+                        "metar_observed_at_utc": "2026-07-24T09:55:00+00:00",
+                        "forecast_observed_at_utc": "2026-07-24T10:00:00",
+                        "fields": {},
+                    }
+                },
             }
         ),
         encoding="utf-8",
@@ -71,5 +80,11 @@ def test_run_preserves_last_good_output_on_transient_fetch_failure(tmp_path):
     assert payload["rows"]["UUWW"]["quality_grade"] == "B"
     assert json.loads(output.read_text(encoding="utf-8"))["generated_at_utc"] == (
         "2026-07-24T10:00:00+00:00"
+    )
+    preserved = json.loads(output.read_text(encoding="utf-8"))
+    assert preserved["refresh_status"] == "last_good_preserved"
+    assert (
+        preserved["rows"]["UUWW"]["fields"]["physics_age_minutes"]
+        is not None
     )
     assert not args.journal.exists()

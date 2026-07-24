@@ -172,3 +172,32 @@ def test_rapid_clearing_and_radiation_jump_support_continued_heating():
     ))
     assert result.verdict == "HEATING_CONTINUES"
     assert any("rapid clearing" in item for item in result.supporting_factors)
+
+
+def test_stale_physics_is_reported_and_not_used_as_confident_cooling_evidence():
+    result = evaluate_aviation_weather(snap(
+        physics_age_minutes=95,
+        cloud_category="OVC",
+        low_cloud_pct=95,
+        shortwave_wm2=100,
+        trend_30m_c=0.4,
+    ))
+    assert "stale_physics" in result.data_quality_flags
+    assert not any("dense low cloud" in item for item in result.hard_blocks)
+    assert result.verdict != "COOLING_STARTED"
+
+
+def test_overnight_running_max_is_provisional_not_end_of_day_closeout():
+    result = evaluate_aviation_weather(snap(
+        local_time="00:09",
+        time_of_day_phase="morning",
+        temperature_phase="past_peak",
+        closeout_mode=True,
+        current_temp_c=10,
+        observed_max_c=12,
+        remaining_gain_c=0.0,
+        trend_30m_c=0.0,
+    ))
+    assert result.thermal_phase == "PROVISIONAL_OVERNIGHT_CAP"
+    assert "overnight_max_not_final" in result.data_quality_flags
+    assert result.recommended_gate == "observe_only"

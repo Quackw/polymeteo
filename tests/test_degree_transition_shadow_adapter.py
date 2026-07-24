@@ -10,6 +10,9 @@ from scripts.degree_transition_shadow_adapter import (
     _prefilter_cohort_id,
     append_prefilter_census,
     build_report,
+    candidate_from_row,
+    candidate_payload,
+    migrate_probability_semantics,
     run,
 )
 
@@ -156,7 +159,7 @@ def test_exchange_closed_time_is_accepted_as_final_settlement(tmp_path):
     assert report["closed"] == 1
 
 
-def test_moscow_transition_pair_opens_as_one_city_position(tmp_path):
+def test_moscow_chooses_better_single_no_when_it_beats_transition_pair(tmp_path):
     book = tmp_path / "books.jsonl"
     book.touch()
     run(args(tmp_path, book, initialize=True))
@@ -182,8 +185,10 @@ def test_moscow_transition_pair_opens_as_one_city_position(tmp_path):
     assert report["entries"] == 1
     assert len(state["active"]) == 1
     position = next(iter(state["active"].values()))
-    assert position["position_type"] == "transition_pair"
-    assert position["pair_cost"] == pytest.approx(0.46)
+    assert position["side"] == "NO"
+    assert position["token_id"] == "no21"
+    assert position["selected_side_probability"] == pytest.approx(0.70)
+    assert position["market_edge"] == pytest.approx(0.47)
 
 
 def test_running_max_advance_replaces_provisional_exact_bucket_and_books_loss(tmp_path):
@@ -367,3 +372,47 @@ def test_prefilter_census_rotates_previous_utc_cohort_recoverably(tmp_path):
     assert len(archived_signals) == 1
     assert len(archived_manifests) == 1
     assert "old-day" in archived_signals[0].read_text()
+
+
+def test_no_candidate_ranks_and_reports_selected_side_probability():
+    payload = row(
+        side="NO",
+        token="no24",
+        captured="2026-07-24T10:01:00+00:00",
+        ask=0.61,
+    )
+    payload["model_features"]["exact_bucket_probability"]["probability"] = 0.16
+    item = candidate_from_row(
+        payload,
+        observed=19,
+        physically_confirmed=False,
+        captured_at=__import__("datetime").datetime.fromisoformat(
+            "2026-07-24T10:01:00+00:00"
+        ),
+    )
+    rendered = candidate_payload(item)
+    assert item.score == pytest.approx(0.84)
+    assert rendered["probability_semantics"] == "yes_bucket_probability"
+    assert rendered["probability_yes"] == pytest.approx(0.16)
+    assert rendered["selected_side_probability"] == pytest.approx(0.84)
+    assert rendered["market_edge"] == pytest.approx(0.23)
+
+
+def test_legacy_no_state_is_labeled_and_migrated_without_changing_entry():
+    payload = {
+        "city": "Amsterdam",
+        "side": "NO",
+        "expected_probability": 0.16,
+        "score": 0.16,
+        "latest_ask": 0.61,
+        "entry_price": 0.61,
+        "opened_at_utc": "2026-07-24T07:00:00+00:00",
+    }
+    assert migrate_probability_semantics(payload) is True
+    assert payload["legacy_selection_under_v1"] is True
+    assert payload["probability_yes"] == pytest.approx(0.16)
+    assert payload["selected_side_probability"] == pytest.approx(0.84)
+    assert payload["market_edge"] == pytest.approx(0.23)
+    assert payload["score"] == pytest.approx(0.84)
+    assert payload["entry_price"] == pytest.approx(0.61)
+    assert payload["opened_at_utc"] == "2026-07-24T07:00:00+00:00"

@@ -36,6 +36,53 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def age_minutes(older: str, newer: str) -> float | None:
+    try:
+        before = datetime.fromisoformat(str(older).replace("Z", "+00:00"))
+        after = datetime.fromisoformat(str(newer).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if before.tzinfo is None:
+        before = before.replace(tzinfo=timezone.utc)
+    if after.tzinfo is None:
+        after = after.replace(tzinfo=timezone.utc)
+    return max(0.0, round((after - before).total_seconds() / 60.0, 3))
+
+
+def annotate_preserved_staleness(
+    previous: dict[str, Any],
+    *,
+    attempted_at_utc: str,
+    error: Exception,
+) -> dict[str, Any]:
+    payload = dict(previous)
+    rows = {}
+    for icao, old_row in (previous.get("rows") or {}).items():
+        row = dict(old_row)
+        fields = dict(row.get("fields") or {})
+        fields["observation_observed_at_utc"] = row.get(
+            "metar_observed_at_utc"
+        )
+        fields["physics_observed_at_utc"] = row.get(
+            "forecast_observed_at_utc"
+        )
+        fields["observation_age_minutes"] = age_minutes(
+            str(row.get("metar_observed_at_utc") or ""),
+            attempted_at_utc,
+        )
+        fields["physics_age_minutes"] = age_minutes(
+            str(row.get("forecast_observed_at_utc") or ""),
+            attempted_at_utc,
+        )
+        row["fields"] = fields
+        rows[icao] = row
+    payload["rows"] = rows
+    payload["refresh_attempted_at_utc"] = attempted_at_utc
+    payload["refresh_status"] = "last_good_preserved"
+    payload["refresh_error"] = f"{type(error).__name__}: {error}"
+    return payload
+
+
 def load_stations(source: Path) -> dict[str, dict[str, Any]]:
     tree = ast.parse(source.read_text(encoding="utf-8"))
     for node in tree.body:
@@ -178,6 +225,10 @@ def build_enrichment(
             "t850_c": hourly.get("temperature_850hPa"),
             "cape_jkg": hourly.get("cape"),
             "lifted_index": hourly.get("lifted_index"),
+            "observation_observed_at_utc": metar_at,
+            "physics_observed_at_utc": observed_at,
+            "observation_age_minutes": age_minutes(metar_at, generated_at_utc),
+            "physics_age_minutes": age_minutes(observed_at, generated_at_utc),
         }
         present = sum(value not in (None, "", []) for value in fields.values())
         grade = "A" if present >= 13 else "B" if present >= 10 else "C" if present >= 7 else "D"
@@ -211,13 +262,20 @@ def run(args: argparse.Namespace, *, fetcher=fetch_open_meteo) -> dict[str, Any]
         if not args.output.exists():
             raise
         previous = json.loads(args.output.read_text(encoding="utf-8"))
-        return {
-            **previous,
-            "refresh_attempted_at_utc": generated,
-            "refresh_status": "last_good_preserved",
-            "refresh_error": f"{type(exc).__name__}: {exc}",
-            "safety": SAFETY,
-        }
+        payload = annotate_preserved_staleness(
+            previous,
+            attempted_at_utc=generated,
+            error=exc,
+        )
+        payload["safety"] = SAFETY
+        temporary = args.output.with_suffix(args.output.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
+            + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary, args.output)
+        return payload
     rows = build_enrichment(stations, day_state, forecast, generated_at_utc=generated)
     payload = {
         "schema_version": "aviation_weather_enrichment_v1",
