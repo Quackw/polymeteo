@@ -81,6 +81,8 @@ def test_reconciler_appends_only_official_outcomes_and_is_idempotent(tmp_path):
     assert first["all_signals_closed_scored"] == 1
     assert first["executable_closed_scored"] == 1
     assert first["executable_normalized_one_usd_pnl"] == 2.99
+    assert first["safety"]["orders_sent"] is False
+    assert first["safety"]["telegram_sent"] is False
     assert second["settlement_updates_appended"] == 0
 
 

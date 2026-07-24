@@ -31,6 +31,14 @@ except ModuleNotFoundError:
 
 
 _SLUG_DATE_RE = re.compile(r"-on-([a-z]+)-(\d{1,2})-(\d{4})$")
+SAFETY = {
+    "paper_only": True,
+    "shadow_only": True,
+    "orders_sent": False,
+    "telegram_sent": False,
+    "live_flags_changed": False,
+    "risk_limits_changed": False,
+}
 
 
 def market_date_from_slug(slug: str) -> str | None:
@@ -307,6 +315,7 @@ def reconcile(
             "settlement_updates_appended": append_result.appended,
             "settlement_update_duplicates": append_result.duplicates,
             "financial_claims_ready": False,
+            "safety": SAFETY,
         }
     )
     report_path.write_text(
