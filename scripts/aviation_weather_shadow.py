@@ -77,17 +77,32 @@ def _with_observed_trend(
     ):
         elapsed = (current_time - previous_time).total_seconds() / 60.0
         change = snapshot.current_temp_c - float(previous_temp)
+        if 5 <= elapsed <= 90:
+            updates["observation_cadence_minutes"] = elapsed
         if 5 <= elapsed <= 22:
             updates["trend_15m_c"] = change
         if 15 <= elapsed <= 45:
             updates["trend_30m_c"] = change
         if 35 <= elapsed <= 90:
             updates["trend_60m_c"] = change
+        if 15 <= elapsed <= 45:
+            previous_cloud = previous.get("cloud_cover_pct")
+            previous_shortwave = previous.get("shortwave_wm2")
+            if snapshot.cloud_cover_pct is not None and previous_cloud is not None:
+                updates["cloud_cover_change_30m_pct"] = (
+                    snapshot.cloud_cover_pct - float(previous_cloud)
+                )
+            if snapshot.shortwave_wm2 is not None and previous_shortwave is not None:
+                updates["shortwave_change_30m_wm2"] = (
+                    snapshot.shortwave_wm2 - float(previous_shortwave)
+                )
     if current_time is not None and snapshot.current_temp_c is not None:
         if previous_time is None or current_time > previous_time:
             history[key] = {
                 "observed_at_utc": snapshot.observed_at_utc,
                 "current_temp_c": snapshot.current_temp_c,
+                "cloud_cover_pct": snapshot.cloud_cover_pct,
+                "shortwave_wm2": snapshot.shortwave_wm2,
             }
     return replace(snapshot, **updates) if updates else snapshot
 

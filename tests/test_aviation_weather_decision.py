@@ -129,3 +129,46 @@ def test_nowcast_conflict_reduces_confidence_without_forcing_uncertain():
     assert snapshot.source_conflict_severity == "medium"
     assert "weather sources conflict" not in result.hard_blocks
     assert result.verdict in {"HEATING_CONTINUES", "HEATING_LIMITED"}
+
+
+def test_half_hour_station_gets_cadence_grace_not_a_hard_stale_block():
+    result = evaluate_aviation_weather(snap(source_age_minutes=20.1))
+    assert result.verdict == "HEATING_CONTINUES"
+    assert not any("stale" in item for item in result.hard_blocks)
+    assert any("cadence grace" in item for item in result.opposing_factors)
+
+
+def test_observation_beyond_cadence_grace_remains_blocked():
+    result = evaluate_aviation_weather(snap(source_age_minutes=30.1))
+    assert result.verdict == "UNCERTAIN"
+    assert any("stale" in item for item in result.hard_blocks)
+
+
+def test_hourly_station_uses_its_observed_cadence_for_freshness():
+    result = evaluate_aviation_weather(snap(
+        source_age_minutes=40.1,
+        observation_cadence_minutes=60,
+        current_temp_c=38,
+        observed_max_c=38,
+        trend_30m_c=None,
+        trend_60m_c=1.0,
+        remaining_gain_c=0.7,
+        cloud_category="FEW",
+        shortwave_wm2=None,
+        dew_point_c=20,
+    ))
+    assert result.verdict == "HEATING_CONTINUES"
+    assert not any("stale" in item for item in result.hard_blocks)
+
+
+def test_rapid_clearing_and_radiation_jump_support_continued_heating():
+    result = evaluate_aviation_weather(snap(
+        trend_30m_c=0.0,
+        remaining_gain_c=0.5,
+        cloud_cover_pct=25,
+        shortwave_wm2=650,
+        cloud_cover_change_30m_pct=-35,
+        shortwave_change_30m_wm2=220,
+    ))
+    assert result.verdict == "HEATING_CONTINUES"
+    assert any("rapid clearing" in item for item in result.supporting_factors)

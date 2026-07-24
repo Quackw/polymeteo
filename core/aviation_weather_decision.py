@@ -42,6 +42,7 @@ class AviationWeatherSnapshot:
     observed_at_utc: str
     source_cutoff_utc: str
     source_age_minutes: float | None = None
+    observation_cadence_minutes: float | None = None
     current_temp_c: float | None = None
     observed_max_c: float | None = None
     remaining_gain_c: float | None = None
@@ -53,6 +54,8 @@ class AviationWeatherSnapshot:
     low_cloud_pct: float | None = None
     shortwave_wm2: float | None = None
     clear_sky_shortwave_wm2: float | None = None
+    cloud_cover_change_30m_pct: float | None = None
+    shortwave_change_30m_wm2: float | None = None
     humidity_pct: float | None = None
     dew_point_c: float | None = None
     wind_speed_kt: float | None = None
@@ -120,6 +123,9 @@ class AviationWeatherSnapshot:
             source_cutoff_utc=_text(row, "captured_at_utc", "received_at_utc")
             or _text(combined, "source_cutoff_utc", "weather_snapshot_utc"),
             source_age_minutes=_number(combined, "observation_age_minutes", "source_age_minutes"),
+            observation_cadence_minutes=_number(
+                combined, "observation_cadence_minutes"
+            ),
             current_temp_c=current_temp,
             observed_max_c=effective_max,
             remaining_gain_c=_number(combined, "remaining_gain_c", "day_state_remaining_gain_c"),
@@ -131,6 +137,12 @@ class AviationWeatherSnapshot:
             low_cloud_pct=_number(combined, "cloud_low_pct", "low_cloud_pct"),
             shortwave_wm2=_number(combined, "sun_shortwave_wm2", "shortwave_wm2", "shortwave_radiation"),
             clear_sky_shortwave_wm2=_number(combined, "clear_sky_shortwave_wm2", "shortwave_clear_sky"),
+            cloud_cover_change_30m_pct=_number(
+                combined, "cloud_cover_change_30m_pct"
+            ),
+            shortwave_change_30m_wm2=_number(
+                combined, "shortwave_change_30m_wm2"
+            ),
             humidity_pct=_number(combined, "humidity_pct", "relative_humidity_pct", "humidity"),
             dew_point_c=_number(combined, "dew_point_c", "dewpoint_c"),
             wind_speed_kt=_number(combined, "wind_speed_knots", "wind_speed_kt"),
@@ -238,6 +250,37 @@ def evaluate_aviation_weather(
             score -= 1.5
         if dense_cloud and weak_sun:
             blocks.append("dense low cloud with weak measured radiation")
+        clearing = (
+            snapshot.cloud_cover_change_30m_pct is not None
+            and snapshot.cloud_cover_change_30m_pct <= -20
+        )
+        radiation_jump = (
+            snapshot.shortwave_change_30m_wm2 is not None
+            and snapshot.shortwave_change_30m_wm2 >= 150
+        )
+        if clearing or radiation_jump:
+            details = []
+            if clearing:
+                details.append(
+                    f"cloud {snapshot.cloud_cover_change_30m_pct:+.0f} points"
+                )
+            if radiation_jump:
+                details.append(
+                    f"shortwave {snapshot.shortwave_change_30m_wm2:+.0f} W/m2"
+                )
+            support.append("rapid clearing/energy recovery (" + ", ".join(details) + ")")
+            score += 1.5 if clearing and radiation_jump else 1.0
+        cloud_thickening = (
+            snapshot.cloud_cover_change_30m_pct is not None
+            and snapshot.cloud_cover_change_30m_pct >= 25
+        )
+        radiation_drop = (
+            snapshot.shortwave_change_30m_wm2 is not None
+            and snapshot.shortwave_change_30m_wm2 <= -180
+        )
+        if cloud_thickening or radiation_drop:
+            oppose.append("surface energy is deteriorating rapidly")
+            score -= 1.0
     else:
         missing.append("surface_energy")
 
@@ -285,7 +328,31 @@ def evaluate_aviation_weather(
     else:
         missing.append("mixing_advection")
 
-    stale = snapshot.source_age_minutes is not None and snapshot.source_age_minutes > max_source_age_minutes
+    cadence_grace_limit = max_source_age_minutes + 10.0
+    if snapshot.observation_cadence_minutes is not None:
+        cadence_grace_limit = max(
+            cadence_grace_limit,
+            snapshot.observation_cadence_minutes + 5.0,
+        )
+    delayed = (
+        snapshot.source_age_minutes is not None
+        and snapshot.source_age_minutes > max_source_age_minutes
+    )
+    # Many aviation stations report every 30 minutes. A hard cliff at exactly
+    # 20 minutes turned a 20.1-minute Tokyo observation into UNCERTAIN even
+    # though it had already printed the winning temperature. Retain a short
+    # cadence grace as lower-confidence evidence; hard-block only beyond it.
+    stale = (
+        snapshot.source_age_minutes is not None
+        and snapshot.source_age_minutes > cadence_grace_limit
+    )
+    if delayed and not stale:
+        oppose.append(
+            f"weather observation is delayed but within cadence grace "
+            f"({snapshot.source_age_minutes:.0f} min; "
+            f"cadence {snapshot.observation_cadence_minutes or 30:.0f} min)"
+        )
+        score -= 0.3
     if stale:
         blocks.append(f"weather observation is stale ({snapshot.source_age_minutes:.0f} min)")
     if snapshot.source_conflict_severity == "medium":
