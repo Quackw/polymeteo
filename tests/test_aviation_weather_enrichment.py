@@ -1,7 +1,7 @@
 import argparse
 import json
 
-from scripts.aviation_weather_enrichment import build_enrichment
+from scripts.aviation_weather_enrichment import build_enrichment, run
 
 
 def test_build_enrichment_combines_metar_and_physics_without_trade_flags():
@@ -34,3 +34,42 @@ def test_build_enrichment_combines_metar_and_physics_without_trade_flags():
     assert row["fields"]["pressure_hpa"] == 1014
     assert row["safety"]["orders_sent"] is False
     assert row["safety"]["telegram_sent"] is False
+
+
+def test_run_preserves_last_good_output_on_transient_fetch_failure(tmp_path):
+    station_source = tmp_path / "stations.py"
+    station_source.write_text(
+        'STATIONS = {"UUWW": {"name": "Moscow", "lat": 55.5, "lon": 37.2}}\n',
+        encoding="utf-8",
+    )
+    day_state = tmp_path / "day.json"
+    day_state.write_text('{"UUWW": {}}\n', encoding="utf-8")
+    output = tmp_path / "latest.json"
+    output.write_text(
+        json.dumps(
+            {
+                "schema_version": "aviation_weather_enrichment_v1",
+                "generated_at_utc": "2026-07-24T10:00:00+00:00",
+                "rows": {"UUWW": {"quality_grade": "B"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    args = argparse.Namespace(
+        station_source=station_source,
+        day_state=day_state,
+        output=output,
+        journal=tmp_path / "journal.jsonl",
+        timeout=1,
+    )
+
+    def failed_fetcher(*_args, **_kwargs):
+        raise OSError("rate limited")
+
+    payload = run(args, fetcher=failed_fetcher)
+    assert payload["refresh_status"] == "last_good_preserved"
+    assert payload["rows"]["UUWW"]["quality_grade"] == "B"
+    assert json.loads(output.read_text(encoding="utf-8"))["generated_at_utc"] == (
+        "2026-07-24T10:00:00+00:00"
+    )
+    assert not args.journal.exists()

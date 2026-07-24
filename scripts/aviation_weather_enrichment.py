@@ -7,6 +7,8 @@ import argparse
 import ast
 import json
 import os
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -73,6 +75,7 @@ def fetch_open_meteo(
     *,
     timeout: float = 30.0,
     opener: Callable[..., Any] = urllib.request.urlopen,
+    retries: int = 2,
 ) -> dict[str, dict[str, Any]]:
     keys = list(stations)
     params = urllib.parse.urlencode({
@@ -83,8 +86,22 @@ def fetch_open_meteo(
         "forecast_days": 1,
         "timezone": "UTC",
     })
-    with opener(f"https://api.open-meteo.com/v1/forecast?{params}", timeout=timeout) as response:
-        payload = json.load(response)
+    url = f"https://api.open-meteo.com/v1/forecast?{params}"
+    for attempt in range(retries + 1):
+        try:
+            with opener(url, timeout=timeout) as response:
+                payload = json.load(response)
+            break
+        except urllib.error.HTTPError as exc:
+            retryable = exc.code == 429 or 500 <= exc.code < 600
+            if not retryable or attempt >= retries:
+                raise
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            try:
+                delay = float(retry_after)
+            except (TypeError, ValueError):
+                delay = 2.0 * (attempt + 1)
+            time.sleep(max(1.0, min(delay, 20.0)))
     responses = payload if isinstance(payload, list) else [payload]
     if len(responses) != len(keys):
         raise ValueError("Open-Meteo batch response count mismatch")
@@ -188,7 +205,19 @@ def run(args: argparse.Namespace, *, fetcher=fetch_open_meteo) -> dict[str, Any]
     generated = utc_now()
     stations = load_stations(args.station_source)
     day_state = json.loads(args.day_state.read_text(encoding="utf-8"))
-    forecast = fetcher(stations, timeout=args.timeout)
+    try:
+        forecast = fetcher(stations, timeout=args.timeout)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        if not args.output.exists():
+            raise
+        previous = json.loads(args.output.read_text(encoding="utf-8"))
+        return {
+            **previous,
+            "refresh_attempted_at_utc": generated,
+            "refresh_status": "last_good_preserved",
+            "refresh_error": f"{type(exc).__name__}: {exc}",
+            "safety": SAFETY,
+        }
     rows = build_enrichment(stations, day_state, forecast, generated_at_utc=generated)
     payload = {
         "schema_version": "aviation_weather_enrichment_v1",
