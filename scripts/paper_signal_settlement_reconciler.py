@@ -112,6 +112,10 @@ def reconcile(
     census_tokens: set[str] = set()
     census_market_ids: set[str] = set()
     census_dates: set[str] = set()
+    cheap_signal_ids: set[str] = set()
+    cheap_tokens: set[str] = set()
+    cheap_exact_token_match_signals = 0
+    cheap_eligible_signal_ids: set[str] = set()
     cohort_counts: Counter[str] = Counter()
     match_rejections: Counter[str] = Counter()
     exact_token_match_signals = 0
@@ -122,6 +126,17 @@ def reconcile(
         token_id = str(row.get("token_id") or "")
         if token_id:
             census_tokens.add(token_id)
+        try:
+            displayed_ask = float(row.get("best_ask"))
+        except (TypeError, ValueError):
+            displayed_ask = None
+        cheap_signal = (
+            displayed_ask is not None and 0.0 < displayed_ask < 0.005
+        )
+        if cheap_signal:
+            cheap_signal_ids.add(signal_id)
+            if token_id:
+                cheap_tokens.add(token_id)
         market_id = str(row.get("market_id") or "")
         if market_id:
             census_market_ids.add(market_id)
@@ -133,11 +148,15 @@ def reconcile(
         if settlement is None:
             continue
         exact_token_match_signals += 1
+        if cheap_signal:
+            cheap_exact_token_match_signals += 1
         reasons = settlement_match_reasons(row, settlement)
         if reasons:
             match_rejections.update(reasons)
         else:
             census_by_signal[signal_id] = row
+            if cheap_signal:
+                cheap_eligible_signal_ids.add(signal_id)
     candidate_signal_ids = set(census_by_signal)
     execution_by_signal: dict[str, dict[str, Any]] = {}
     for row in ledger.iter_events():
@@ -228,6 +247,55 @@ def reconcile(
                 )
             ),
             "historical_fallback_used": False,
+            "settlement_readiness": {
+                "status": (
+                    "official_outcomes_available"
+                    if candidate_signal_ids
+                    else (
+                        "awaiting_official_market_resolution"
+                        if census_dates
+                        and not census_dates.intersection(
+                            {
+                                str(record["market_date"])
+                                for record in settlement_records.values()
+                                if record.get("market_date")
+                            }
+                        )
+                        else "no_exact_token_overlap"
+                    )
+                ),
+                "awaiting_market_dates": sorted(
+                    census_dates
+                    - {
+                        str(record["market_date"])
+                        for record in settlement_records.values()
+                        if record.get("market_date")
+                    }
+                ),
+                "latest_official_market_date": max(
+                    (
+                        str(record["market_date"])
+                        for record in settlement_records.values()
+                        if record.get("market_date")
+                    ),
+                    default=None,
+                ),
+            },
+            "sub_half_cent_research": {
+                "price_rule": "0 < displayed_ask < 0.005",
+                "signals": len(cheap_signal_ids),
+                "unique_tokens": len(cheap_tokens),
+                "exact_token_match_signals": cheap_exact_token_match_signals,
+                "eligible_settlement_signals": len(
+                    cheap_eligible_signal_ids
+                ),
+                "outcomes_pending": (
+                    len(cheap_signal_ids)
+                    - len(cheap_eligible_signal_ids)
+                ),
+                "execution_claim": False,
+                "purpose": "research_outcome_at_displayed_ask_only",
+            },
             "accounting_report": (
                 str(accounting_report_path)
                 if accounting_report_path is not None

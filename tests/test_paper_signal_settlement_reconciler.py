@@ -235,6 +235,81 @@ def test_future_prospective_cohort_stays_open_without_token_overlap(tmp_path):
         "degree_transition_prefilter:v2:2026-07-25": 1
     }
     assert report["all_signals_unscored_or_open"] == 1
+    assert report["settlement_readiness"] == {
+        "status": "awaiting_official_market_resolution",
+        "awaiting_market_dates": ["2026-07-25"],
+        "latest_official_market_date": "2026-07-24",
+    }
+
+
+def test_rejected_sub_half_cent_signal_still_gets_research_outcome(tmp_path):
+    census = census_event(
+        {
+            "layer": 4,
+            "generator": "degree_transition",
+            "cohort_id": "degree_transition_prefilter:v2:2026-07-24",
+            "source_event_id": "book:cheap",
+            "emitted_at_utc": "2026-07-24T10:00:00Z",
+            "source_cutoff_utc": "2026-07-24T09:59:59Z",
+            "icao": "KSEA",
+            "local_date": "2026-07-24",
+            "market_id": "highest-temperature-in-seattle-on-july-24-2026",
+            "token_id": "cheap-yes",
+            "strategy": "degree_transition_candidate",
+            "side": "YES",
+            "bucket_low": 75.0,
+            "bucket_high": 77.0,
+            "unit": "F",
+            "best_ask": 0.001,
+        }
+    )
+    execution = execution_event(
+        census["signal_id"],
+        status="rejected",
+        reasons=("ask_below_reliable_entry_floor",),
+        all_signals_entry_price=0.001,
+        all_signals_fee_usd=0.05,
+    )
+    allocation = allocation_event(
+        census["signal_id"],
+        allocation_usd=0,
+        reasons=("not_executable_at_one_usd",),
+        portfolio_snapshot_id="p1",
+        cohort_id="degree_transition_prefilter:v2:2026-07-24",
+    )
+    ledger_path = tmp_path / "ledger.jsonl"
+    PaperSignalLedger(ledger_path).append([census, execution, allocation])
+    cache_path = tmp_path / "settlements.json"
+    cache_path.write_text(
+        json.dumps(
+            {
+                "highest-temperature-in-seattle-on-july-24-2026": {
+                    "resolution_status": "resolved",
+                    "closed_time": "2026-07-24T23:00:00Z",
+                    "token_settlements": {"cheap-yes": 1.0},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    report = reconcile(
+        ledger_path=ledger_path,
+        settlement_cache_path=cache_path,
+        report_path=tmp_path / "report.json",
+    )
+    assert report["all_signals_closed_scored"] == 1
+    assert report["executable_closed_scored"] == 0
+    assert report["all_signals_normalized_one_usd_pnl"] == 998.95
+    assert report["sub_half_cent_research"] == {
+        "price_rule": "0 < displayed_ask < 0.005",
+        "signals": 1,
+        "unique_tokens": 1,
+        "exact_token_match_signals": 1,
+        "eligible_settlement_signals": 1,
+        "outcomes_pending": 0,
+        "execution_claim": False,
+        "purpose": "research_outcome_at_displayed_ask_only",
+    }
 
 
 def test_verified_accounting_manifest_is_preserved_in_settlement_report(tmp_path):
