@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Build cutoff-safe aviation-weather enrichment without touching trade paths."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+SAFETY = {
+    "shadow_only": True, "paper_only": True, "orders_sent": False,
+    "telegram_sent": False, "risk_limits_changed": False,
+    "live_flags_changed": False,
+}
+CURRENT_FIELDS = (
+    "temperature_2m", "relative_humidity_2m", "dew_point_2m",
+    "precipitation", "cloud_cover", "surface_pressure",
+    "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m",
+)
+HOURLY_FIELDS = (
+    "shortwave_radiation", "shortwave_radiation_instant",
+    "temperature_850hPa", "cape", "lifted_index", "cloud_cover_low",
+)
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def load_stations(source: Path) -> dict[str, dict[str, Any]]:
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Name) and t.id == "STATIONS" for t in targets):
+                if not isinstance(node.value, ast.Dict):
+                    break
+                output: dict[str, dict[str, Any]] = {}
+                for key_node, value_node in zip(node.value.keys, node.value.values):
+                    if not isinstance(value_node, ast.Dict):
+                        continue
+                    try:
+                        icao = str(ast.literal_eval(key_node))
+                    except (ValueError, TypeError):
+                        continue
+                    row: dict[str, Any] = {}
+                    for field_node, item_node in zip(value_node.keys, value_node.values):
+                        try:
+                            field = str(ast.literal_eval(field_node))
+                        except (ValueError, TypeError):
+                            continue
+                        if field not in {"lat", "lon", "name", "city"}:
+                            continue
+                        try:
+                            row[field] = ast.literal_eval(item_node)
+                        except (ValueError, TypeError):
+                            continue
+                    if row.get("lat") is not None and row.get("lon") is not None:
+                        output[icao] = row
+                return output
+    raise ValueError("STATIONS literal not found")
+
+
+def fetch_open_meteo(
+    stations: dict[str, dict[str, Any]],
+    *,
+    timeout: float = 30.0,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> dict[str, dict[str, Any]]:
+    keys = list(stations)
+    params = urllib.parse.urlencode({
+        "latitude": ",".join(str(stations[k]["lat"]) for k in keys),
+        "longitude": ",".join(str(stations[k]["lon"]) for k in keys),
+        "current": ",".join(CURRENT_FIELDS),
+        "hourly": ",".join(HOURLY_FIELDS),
+        "forecast_days": 1,
+        "timezone": "UTC",
+    })
+    with opener(f"https://api.open-meteo.com/v1/forecast?{params}", timeout=timeout) as response:
+        payload = json.load(response)
+    responses = payload if isinstance(payload, list) else [payload]
+    if len(responses) != len(keys):
+        raise ValueError("Open-Meteo batch response count mismatch")
+    return dict(zip(keys, responses))
+
+
+def nearest_hour(row: dict[str, Any], observed_at: str) -> dict[str, Any]:
+    hourly = row.get("hourly") or {}
+    times = hourly.get("time") or []
+    if not times:
+        return {}
+    target = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+    parsed = [datetime.fromisoformat(str(value).replace("Z", "+00:00")) for value in times]
+    index = min(range(len(parsed)), key=lambda i: abs((parsed[i] - target).total_seconds()))
+    return {
+        key: values[index]
+        for key, values in hourly.items()
+        if key != "time" and isinstance(values, list) and index < len(values)
+    }
+
+
+def build_enrichment(
+    stations: dict[str, dict[str, Any]],
+    day_state: dict[str, Any],
+    forecast_rows: dict[str, dict[str, Any]],
+    *,
+    generated_at_utc: str,
+) -> dict[str, Any]:
+    output: dict[str, Any] = {}
+    for icao, config in stations.items():
+        state = day_state.get(icao) or {}
+        metar = state.get("last_good_metar") or {}
+        forecast = forecast_rows.get(icao) or {}
+        current = forecast.get("current") or {}
+        observed_at = str(current.get("time") or generated_at_utc)
+        hourly = nearest_hour(forecast, observed_at)
+        metar_at = str(metar.get("obs_dt") or state.get("last_good_metar_at") or "")
+        pressure = metar.get("qnh_hpa")
+        try:
+            pressure = float(pressure)
+        except (TypeError, ValueError):
+            pressure = None
+        if pressure is None or not 850 <= pressure <= 1100:
+            pressure = current.get("surface_pressure")
+        cloud_category = metar.get("cloud_cover_category")
+        if not cloud_category and current.get("cloud_cover") is not None:
+            cover = float(current["cloud_cover"])
+            cloud_category = "OVC" if cover >= 88 else "BKN" if cover >= 63 else "SCT" if cover >= 38 else "FEW" if cover >= 13 else "CLR"
+        wind_speed_kt = metar.get("wind_kt")
+        if wind_speed_kt is None and current.get("wind_speed_10m") is not None:
+            wind_speed_kt = float(current["wind_speed_10m"]) / 1.852
+        wind_gust_kt = metar.get("wind_gust")
+        if wind_gust_kt is None and current.get("wind_gusts_10m") is not None:
+            wind_gust_kt = float(current["wind_gusts_10m"]) / 1.852
+        fields = {
+            "current_temp_c": metar.get("temp_c")
+            if metar.get("temp_c") is not None else current.get("temperature_2m"),
+            "dew_point_c": metar.get("dewpoint_c")
+            if metar.get("dewpoint_c") is not None else current.get("dew_point_2m"),
+            "wind_speed_kt": wind_speed_kt,
+            "wind_gust_kt": wind_gust_kt,
+            "wind_direction_deg": metar.get("wind_dir")
+            if metar.get("wind_dir") is not None else current.get("wind_direction_10m"),
+            "cloud_cover_category": cloud_category,
+            "phenomena": metar.get("phenomena") or [],
+            "pressure_hpa": pressure,
+            "humidity_pct": current.get("relative_humidity_2m"),
+            "precip_mm_h": current.get("precipitation"),
+            "cloud_cover_pct": current.get("cloud_cover"),
+            "shortwave_wm2": hourly.get("shortwave_radiation_instant")
+            if hourly.get("shortwave_radiation_instant") is not None
+            else hourly.get("shortwave_radiation"),
+            "low_cloud_pct": hourly.get("cloud_cover_low"),
+            "t850_c": hourly.get("temperature_850hPa"),
+            "cape_jkg": hourly.get("cape"),
+            "lifted_index": hourly.get("lifted_index"),
+        }
+        present = sum(value not in (None, "", []) for value in fields.values())
+        grade = "A" if present >= 13 else "B" if present >= 10 else "C" if present >= 7 else "D"
+        output[icao] = {
+            "schema_version": "aviation_weather_enrichment_v1",
+            "icao": icao,
+            "city": config.get("name") or config.get("city") or icao,
+            "generated_at_utc": generated_at_utc,
+            "source_cutoff_utc": generated_at_utc,
+            "metar_observed_at_utc": metar_at,
+            "forecast_observed_at_utc": observed_at,
+            "quality_grade": grade,
+            "present_fields": present,
+            "fields": fields,
+            "sources": {
+                "observation": state.get("last_good_metar_source"),
+                "physics": "open-meteo forecast current/hourly",
+            },
+            "safety": SAFETY,
+        }
+    return output
+
+
+def run(args: argparse.Namespace, *, fetcher=fetch_open_meteo) -> dict[str, Any]:
+    generated = utc_now()
+    stations = load_stations(args.station_source)
+    day_state = json.loads(args.day_state.read_text(encoding="utf-8"))
+    forecast = fetcher(stations, timeout=args.timeout)
+    rows = build_enrichment(stations, day_state, forecast, generated_at_utc=generated)
+    payload = {
+        "schema_version": "aviation_weather_enrichment_v1",
+        "generated_at_utc": generated,
+        "rows": rows,
+        "coverage": {
+            "stations": len(rows),
+            "grade_counts": {
+                grade: sum(row["quality_grade"] == grade for row in rows.values())
+                for grade in "ABCD"
+            },
+        },
+        "safety": SAFETY,
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = args.output.with_suffix(args.output.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, args.output)
+    args.journal.parent.mkdir(parents=True, exist_ok=True)
+    with args.journal.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    return payload
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--station-source", type=Path, required=True)
+    parser.add_argument("--day-state", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--journal", type=Path, required=True)
+    parser.add_argument("--timeout", type=float, default=30.0)
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(parse_args()), ensure_ascii=False, indent=2, sort_keys=True))

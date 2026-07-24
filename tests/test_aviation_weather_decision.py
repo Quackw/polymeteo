@@ -1,0 +1,131 @@
+from core.aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
+
+
+def snap(**changes):
+    base = dict(
+        city="Moscow", icao="UUWW", local_date="2026-07-23",
+        observed_at_utc="2026-07-23T13:20:00Z",
+        source_cutoff_utc="2026-07-23T13:20:00Z",
+        source_age_minutes=3, current_temp_c=21.0, observed_max_c=21.0,
+        remaining_gain_c=0.8, trend_30m_c=0.4, cloud_category="FEW",
+        shortwave_wm2=700, clear_sky_shortwave_wm2=850,
+        humidity_pct=45, dew_point_c=9, wind_speed_kt=8,
+        precip_mm_h=0, cape_jkg=100, lifted_index=2, t850_c=12,
+        minutes_to_window_end=90,
+    )
+    base.update(changes)
+    return AviationWeatherSnapshot(**base)
+
+
+def test_clear_dry_rising_case_allows_shadow_review():
+    result = evaluate_aviation_weather(snap())
+    assert result.verdict == "HEATING_CONTINUES"
+    assert result.recommended_gate == "allow_shadow_review"
+    assert not result.hard_blocks
+
+
+def test_rain_and_outflow_block_next_degree():
+    result = evaluate_aviation_weather(snap(
+        city="Kuala Lumpur", icao="WMKK", humidity_pct=91, dew_point_c=30,
+        precip_mm_h=2.0, phenomena=("TSRA",), trend_30m_c=-0.6,
+        current_temp_c=31.0, observed_max_c=32.0,
+    ))
+    assert result.verdict == "COOLING_STARTED"
+    assert result.recommended_gate == "block_next_degree"
+    assert any("precipitation" in item for item in result.hard_blocks)
+
+
+def test_dense_cloud_and_weak_radiation_limit_heating():
+    result = evaluate_aviation_weather(snap(
+        cloud_category="OVC", low_cloud_pct=90, shortwave_wm2=160,
+        trend_30m_c=0.0, remaining_gain_c=0.4,
+    ))
+    assert result.verdict == "HEATING_LIMITED"
+    assert any("dense low cloud" in item for item in result.hard_blocks)
+
+
+def test_sea_breeze_marks_cooling():
+    result = evaluate_aviation_weather(snap(
+        city="Istanbul", icao="LTFM", sea_breeze_arrived=True,
+        trend_30m_c=-0.4, current_temp_c=26.1, observed_max_c=26.7,
+    ))
+    assert result.verdict == "COOLING_STARTED"
+    assert any("marine breeze" in item for item in result.hard_blocks)
+
+
+def test_stale_or_sparse_input_is_uncertain():
+    sparse = AviationWeatherSnapshot(
+        city="Taipei", icao="RCTP", local_date="2026-07-23",
+        observed_at_utc="", source_cutoff_utc="", source_age_minutes=55,
+        current_temp_c=33, observed_max_c=33,
+    )
+    result = evaluate_aviation_weather(sparse)
+    assert result.verdict == "UNCERTAIN"
+    assert result.recommended_gate == "observe_only"
+
+
+def test_warm_layer_inversion_blocks_next_degree():
+    result = evaluate_aviation_weather(snap(current_temp_c=10, observed_max_c=10, t850_c=13))
+    assert result.verdict == "HEATING_LIMITED"
+    assert any("inversion" in item for item in result.hard_blocks)
+
+
+def test_native_f_market_still_uses_celsius_weather_physics():
+    row = {
+        "city": "Denver", "icao": "KBKF", "local_date": "2026-07-23",
+        "market_unit": "F", "captured_at_utc": "2026-07-23T19:00:00Z",
+        "weather_facts": {
+            "current_temp_c": 30.6, "observed_max_c": 30.6,
+            "remaining_gain_c": 0.7, "temperature_trend_30m_c": 0.4,
+            "cloud_cover_category": "CLR", "wind_speed_knots": 7,
+            "dewpoint_c": 7, "observation_age_minutes": 2,
+            "precip_now_mm_h": 0, "cape": 50, "t850_c": 16,
+        },
+        "model_features": {"aviation_weather": {"shortwave_wm2": 720}},
+    }
+    result = evaluate_aviation_weather(AviationWeatherSnapshot.from_mapping(row))
+    assert result.verdict == "HEATING_CONTINUES"
+
+
+def test_sparse_consensus_is_informational_not_a_hard_conflict():
+    row = {
+        "city": "Hong Kong", "icao": "HKO", "local_date": "2026-07-24",
+        "captured_at_utc": "2026-07-24T04:20:00Z",
+        "weather_facts": {
+            "current_temp_c": 32, "observed_max_c": 31,
+            "remaining_gain_c": .8, "temperature_trend_30m_c": .4,
+            "cloud_cover_category": "FEW", "wind_speed_knots": 6,
+            "dewpoint_c": 24, "precip_now_mm_h": 0,
+            "observation_age_minutes": 2,
+            "source_conflict_flags": ["consensus_sparse_support"],
+            "source_conflict": True,
+        },
+        "model_features": {"aviation_weather": {"shortwave_wm2": 700}},
+    }
+    snapshot = AviationWeatherSnapshot.from_mapping(row)
+    result = evaluate_aviation_weather(snapshot)
+    assert snapshot.source_conflict is False
+    assert snapshot.source_conflict_severity == "informational"
+    assert snapshot.observed_max_c == 32
+    assert result.verdict == "HEATING_CONTINUES"
+
+
+def test_nowcast_conflict_reduces_confidence_without_forcing_uncertain():
+    row = {
+        "city": "Tokyo", "icao": "RJTT", "local_date": "2026-07-24",
+        "captured_at_utc": "2026-07-24T04:20:00Z",
+        "weather_facts": {
+            "current_temp_c": 32, "observed_max_c": 32,
+            "remaining_gain_c": .8, "temperature_trend_30m_c": .4,
+            "cloud_cover_category": "FEW", "wind_speed_knots": 6,
+            "dewpoint_c": 22, "precip_now_mm_h": 0,
+            "observation_age_minutes": 2,
+            "source_conflict_flags": ["consensus_sparse_support", "nowcast_conflict"],
+        },
+        "model_features": {"aviation_weather": {"shortwave_wm2": 700}},
+    }
+    snapshot = AviationWeatherSnapshot.from_mapping(row)
+    result = evaluate_aviation_weather(snapshot)
+    assert snapshot.source_conflict_severity == "medium"
+    assert "weather sources conflict" not in result.hard_blocks
+    assert result.verdict in {"HEATING_CONTINUES", "HEATING_LIMITED"}

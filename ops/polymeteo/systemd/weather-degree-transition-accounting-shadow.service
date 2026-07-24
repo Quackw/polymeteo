@@ -1,0 +1,26 @@
+[Unit]
+Description=Read-only degree-transition prefilter accounting shadow
+After=weather-degree-transition-prospective-shadow.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-degree-transition
+RuntimeDirectoryPreserve=yes
+ExecCondition=/bin/sh -c '! /usr/bin/systemctl is-active --quiet weather-degree-transition-prospective-shadow.service'
+ExecStart=/usr/bin/flock --wait 600 /run/weather-degree-transition/census.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/paper_signal_accountant.py --signals /opt/weather-hunt/new-chat/outputs/degree_transition_price_guard_v3/prefilter_signals.jsonl --source-manifest /opt/weather-hunt/new-chat/outputs/degree_transition_price_guard_v3/prefilter_manifest.json --ledger /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v1/journal.jsonl --report /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v1/report.json --state /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v1/incremental_state.json --chunk-rows 10000 --portfolio-snapshot-id prospective-v1
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=5%
+MemoryMax=384M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/degree_transition_price_guard_v3
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v1
+InaccessiblePaths=/root/.ssh /root/.config

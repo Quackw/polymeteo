@@ -1,0 +1,20 @@
+[Unit]
+Description=Cutoff-safe aviation weather enrichment shadow
+After=weather-hunt.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/aviation_weather_enrichment.py --station-source /opt/polymeteo_executor/polymeteo_unified.py --day-state /opt/weather-hunt/new-chat/outputs/weather_day_state_full_shadow.json --output /opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment/latest.json --journal /opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment/journal.jsonl --timeout 30
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=3%
+MemoryMax=112M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/weather_day_state_full_shadow.json /opt/polymeteo_executor/polymeteo_unified.py
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment
+InaccessiblePaths=/root/.ssh /root/.config

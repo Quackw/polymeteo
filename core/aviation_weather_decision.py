@@ -1,0 +1,370 @@
+"""Explainable, market-free aviation-weather verdicts for Tmax shadow research."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any, Mapping
+
+
+VERDICTS = {
+    "HEATING_CONTINUES",
+    "HEATING_LIMITED",
+    "COOLING_STARTED",
+    "UNCERTAIN",
+}
+
+
+def _number(data: Mapping[str, Any], *names: str) -> float | None:
+    for name in names:
+        value = data.get(name)
+        if value is None or value == "":
+            continue
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _text(data: Mapping[str, Any], *names: str) -> str:
+    for name in names:
+        value = data.get(name)
+        if value not in (None, ""):
+            return str(value)
+    return ""
+
+
+@dataclass(frozen=True)
+class AviationWeatherSnapshot:
+    city: str
+    icao: str
+    local_date: str
+    observed_at_utc: str
+    source_cutoff_utc: str
+    source_age_minutes: float | None = None
+    current_temp_c: float | None = None
+    observed_max_c: float | None = None
+    remaining_gain_c: float | None = None
+    trend_15m_c: float | None = None
+    trend_30m_c: float | None = None
+    trend_60m_c: float | None = None
+    cloud_category: str = ""
+    cloud_cover_pct: float | None = None
+    low_cloud_pct: float | None = None
+    shortwave_wm2: float | None = None
+    clear_sky_shortwave_wm2: float | None = None
+    humidity_pct: float | None = None
+    dew_point_c: float | None = None
+    wind_speed_kt: float | None = None
+    wind_gust_kt: float | None = None
+    wind_direction_deg: float | None = None
+    precip_mm_h: float | None = None
+    precip_probability_pct: float | None = None
+    cape_jkg: float | None = None
+    lifted_index: float | None = None
+    t850_c: float | None = None
+    pressure_hpa: float | None = None
+    phenomena: tuple[str, ...] = ()
+    sea_breeze_arrived: bool = False
+    cold_advection: bool = False
+    minutes_to_window_end: float | None = None
+    source_conflict: bool = False
+    source_conflict_flags: tuple[str, ...] = ()
+    source_conflict_severity: str = "none"
+    max_adjusted_from_current: bool = False
+
+    @classmethod
+    def from_mapping(cls, row: Mapping[str, Any]) -> "AviationWeatherSnapshot":
+        facts = row.get("weather_facts") if isinstance(row.get("weather_facts"), Mapping) else row
+        model = row.get("model_features") if isinstance(row.get("model_features"), Mapping) else {}
+        physics = model.get("aviation_weather") if isinstance(model.get("aviation_weather"), Mapping) else {}
+        combined = {**facts, **physics}
+        phenomena = combined.get("phenomena") or ()
+        if isinstance(phenomena, str):
+            phenomena = tuple(part for part in phenomena.upper().split() if part)
+        else:
+            phenomena = tuple(str(part).upper() for part in phenomena)
+        conflicts = combined.get("source_conflict_flags") or ()
+        conflicts = tuple(str(flag).lower() for flag in conflicts)
+        critical_markers = {
+            "date_mismatch", "station_mismatch", "unit_mismatch",
+            "observation_time_reversal", "official_source_conflict",
+        }
+        medium_markers = {
+            "nowcast_conflict", "taf_conflict", "wu_metar_divergence",
+            "pws_metar_divergence",
+        }
+        severity = (
+            "critical" if critical_markers.intersection(conflicts)
+            else "medium" if medium_markers.intersection(conflicts)
+            else "informational" if conflicts
+            else "none"
+        )
+        current_temp = _number(combined, "current_temp_c", "temperature_c")
+        reported_max = _number(combined, "observed_max_c", "day_max_c")
+        adjusted = (
+            current_temp is not None
+            and reported_max is not None
+            and current_temp > reported_max
+        )
+        effective_max = (
+            max(current_temp, reported_max)
+            if current_temp is not None and reported_max is not None
+            else reported_max
+        )
+        return cls(
+            city=str(row.get("city") or combined.get("city") or ""),
+            icao=str(row.get("icao") or combined.get("icao") or "").upper(),
+            local_date=str(row.get("local_date") or combined.get("local_date") or ""),
+            observed_at_utc=_text(combined, "observation_utc", "weather_snapshot_utc", "observed_at_utc"),
+            source_cutoff_utc=_text(row, "captured_at_utc", "received_at_utc")
+            or _text(combined, "source_cutoff_utc", "weather_snapshot_utc"),
+            source_age_minutes=_number(combined, "observation_age_minutes", "source_age_minutes"),
+            current_temp_c=current_temp,
+            observed_max_c=effective_max,
+            remaining_gain_c=_number(combined, "remaining_gain_c", "day_state_remaining_gain_c"),
+            trend_15m_c=_number(combined, "trend_15m_c", "temperature_trend_15m_c"),
+            trend_30m_c=_number(combined, "trend_30m_c", "temperature_trend_30m_c"),
+            trend_60m_c=_number(combined, "trend_60m_c", "temperature_trend_60m_c"),
+            cloud_category=_text(combined, "cloud_cover_category", "cloud_category").upper(),
+            cloud_cover_pct=_number(combined, "cloud_cover_pct", "cloud_cover"),
+            low_cloud_pct=_number(combined, "cloud_low_pct", "low_cloud_pct"),
+            shortwave_wm2=_number(combined, "sun_shortwave_wm2", "shortwave_wm2", "shortwave_radiation"),
+            clear_sky_shortwave_wm2=_number(combined, "clear_sky_shortwave_wm2", "shortwave_clear_sky"),
+            humidity_pct=_number(combined, "humidity_pct", "relative_humidity_pct", "humidity"),
+            dew_point_c=_number(combined, "dew_point_c", "dewpoint_c"),
+            wind_speed_kt=_number(combined, "wind_speed_knots", "wind_speed_kt"),
+            wind_gust_kt=_number(combined, "wind_gust_knots", "wind_gust_kt"),
+            wind_direction_deg=_number(combined, "wind_direction_deg", "wind_dir_deg"),
+            precip_mm_h=_number(combined, "precip_now_mm_h", "precip_mm_h", "precip"),
+            precip_probability_pct=_number(combined, "precip_prob_pct", "precip_probability_pct"),
+            cape_jkg=_number(combined, "cape_jkg", "cape"),
+            lifted_index=_number(combined, "lifted_index"),
+            t850_c=_number(combined, "t850_c", "temperature_850hpa_c", "t850"),
+            pressure_hpa=_number(combined, "pressure_hpa", "surface_pressure_hpa"),
+            phenomena=phenomena,
+            sea_breeze_arrived=bool(combined.get("sea_breeze_arrived")),
+            cold_advection=bool(combined.get("cold_advection")),
+            minutes_to_window_end=_number(combined, "minutes_to_window_end"),
+            # Typed flags take precedence over the legacy aggregate boolean.
+            # The boolean remains a critical fallback only when no classifier
+            # evidence is available.
+            source_conflict=severity == "critical"
+            or (not conflicts and bool(combined.get("source_conflict"))),
+            source_conflict_flags=conflicts,
+            source_conflict_severity=severity,
+            max_adjusted_from_current=adjusted,
+        )
+
+
+@dataclass
+class AviationWeatherDecision:
+    verdict: str
+    confidence: float
+    remaining_gain_low_c: float | None
+    remaining_gain_median_c: float | None
+    remaining_gain_high_c: float | None
+    supporting_factors: list[str] = field(default_factory=list)
+    opposing_factors: list[str] = field(default_factory=list)
+    hard_blocks: list[str] = field(default_factory=list)
+    missing_variables: list[str] = field(default_factory=list)
+    available_variable_groups: list[str] = field(default_factory=list)
+    recommended_gate: str = "observe_only"
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["schema_version"] = "aviation_weather_decision_v1"
+        return payload
+
+
+def evaluate_aviation_weather(
+    snapshot: AviationWeatherSnapshot,
+    *,
+    max_source_age_minutes: float = 20.0,
+) -> AviationWeatherDecision:
+    support: list[str] = []
+    oppose: list[str] = []
+    blocks: list[str] = []
+    groups: list[str] = []
+    missing: list[str] = []
+    score = 0.0
+
+    if snapshot.current_temp_c is not None and snapshot.observed_max_c is not None:
+        groups.append("temperature_trajectory")
+        if snapshot.current_temp_c >= snapshot.observed_max_c - 0.1:
+            support.append("current temperature is at the observed daily maximum")
+            score += 1.0
+        elif snapshot.current_temp_c <= snapshot.observed_max_c - 0.6:
+            oppose.append("current temperature is materially below the daily maximum")
+            score -= 1.5
+        if snapshot.max_adjusted_from_current:
+            support.append("daily maximum was advanced to the newer current observation")
+    else:
+        missing.append("temperature_trajectory")
+
+    trends = [v for v in (snapshot.trend_15m_c, snapshot.trend_30m_c, snapshot.trend_60m_c) if v is not None]
+    if trends:
+        groups.append("temperature_trend")
+        trend = snapshot.trend_30m_c if snapshot.trend_30m_c is not None else trends[0]
+        if trend >= 0.3:
+            support.append(f"temperature trend remains positive ({trend:+.1f}C)")
+            score += 1.5
+        elif trend <= -0.3:
+            oppose.append(f"temperature trend has reversed ({trend:+.1f}C)")
+            score -= 2.0
+            if snapshot.current_temp_c is not None and snapshot.observed_max_c is not None and snapshot.current_temp_c < snapshot.observed_max_c:
+                blocks.append("sustained cooling after the observed maximum")
+    else:
+        missing.append("temperature_trend")
+
+    cloud = snapshot.cloud_category.upper()
+    if cloud or snapshot.cloud_cover_pct is not None or snapshot.shortwave_wm2 is not None:
+        groups.append("surface_energy")
+        ratio = None
+        if snapshot.shortwave_wm2 is not None and snapshot.clear_sky_shortwave_wm2:
+            ratio = snapshot.shortwave_wm2 / snapshot.clear_sky_shortwave_wm2
+        if (ratio is not None and ratio >= 0.7) or (
+            snapshot.shortwave_wm2 is not None and snapshot.shortwave_wm2 >= 600
+        ):
+            support.append("strong surface solar energy")
+            score += 1.5
+        if cloud in {"CLR", "CAVOK", "FEW"} and snapshot.shortwave_wm2 is None:
+            support.append(f"limited cloud cover ({cloud})")
+            score += 0.5
+        dense_cloud = cloud in {"BKN", "OVC"} or (snapshot.low_cloud_pct or 0) >= 75
+        weak_sun = snapshot.shortwave_wm2 is not None and snapshot.shortwave_wm2 < 300
+        if dense_cloud:
+            oppose.append("dense or extensive low cloud limits surface heating")
+            score -= 1.5
+        if dense_cloud and weak_sun:
+            blocks.append("dense low cloud with weak measured radiation")
+    else:
+        missing.append("surface_energy")
+
+    if snapshot.humidity_pct is not None or snapshot.dew_point_c is not None:
+        groups.append("moisture")
+        deficit = None
+        if snapshot.current_temp_c is not None and snapshot.dew_point_c is not None:
+            deficit = snapshot.current_temp_c - snapshot.dew_point_c
+        if (snapshot.humidity_pct or 0) >= 85 and deficit is not None and deficit <= 3:
+            oppose.append("near-saturated boundary layer limits efficient heating")
+            score -= 1.0
+        elif deficit is not None and deficit >= 8:
+            support.append("dry boundary layer still permits efficient heating")
+            score += 0.5
+    else:
+        missing.append("moisture")
+
+    convective_codes = {"TS", "TSRA", "SHRA", "RA", "+RA", "SQ"}
+    active_weather = bool(convective_codes.intersection(snapshot.phenomena))
+    if snapshot.precip_mm_h is not None or snapshot.cape_jkg is not None or snapshot.phenomena:
+        groups.append("convection_precipitation")
+        if (snapshot.precip_mm_h or 0) >= 0.2 or active_weather:
+            blocks.append("active precipitation or convective outflow")
+        elif (snapshot.cape_jkg or 0) >= 1200 and (snapshot.lifted_index is None or snapshot.lifted_index < 0):
+            oppose.append("strong convective potential can abruptly cap heating")
+            score -= 1.0
+    else:
+        missing.append("convection_precipitation")
+
+    if snapshot.wind_speed_kt is not None or snapshot.t850_c is not None:
+        groups.append("mixing_advection")
+        if snapshot.cold_advection:
+            blocks.append("cold advection is established")
+        if snapshot.sea_breeze_arrived:
+            blocks.append("cool marine breeze has arrived")
+        if snapshot.wind_gust_kt is not None and snapshot.wind_gust_kt >= 30:
+            oppose.append("strong gusts increase regime-change risk")
+            score -= 0.5
+        if snapshot.t850_c is not None and snapshot.current_temp_c is not None:
+            if snapshot.t850_c >= snapshot.current_temp_c + 2:
+                blocks.append("warm-layer inversion caps surface mixing")
+            elif snapshot.current_temp_c - snapshot.t850_c >= 12:
+                oppose.append("surface-to-850hPa profile is already strongly heated")
+                score -= 0.5
+    else:
+        missing.append("mixing_advection")
+
+    stale = snapshot.source_age_minutes is not None and snapshot.source_age_minutes > max_source_age_minutes
+    if stale:
+        blocks.append(f"weather observation is stale ({snapshot.source_age_minutes:.0f} min)")
+    if snapshot.source_conflict_severity == "medium":
+        oppose.append(
+            "non-critical forecast/source disagreement: "
+            + ",".join(snapshot.source_conflict_flags)
+        )
+        score -= 0.5
+    elif snapshot.source_conflict_severity == "informational":
+        support.append(
+            "source warning retained as informational: "
+            + ",".join(snapshot.source_conflict_flags)
+        )
+    if snapshot.source_conflict:
+        blocks.append("weather sources conflict")
+    if snapshot.minutes_to_window_end is not None and snapshot.minutes_to_window_end <= 20:
+        oppose.append("little time remains in the local Tmax window")
+        score -= 1.0
+
+    gain = snapshot.remaining_gain_c
+    if gain is not None:
+        groups.append("remaining_gain")
+        if gain >= 0.8:
+            support.append(f"remaining-gain model allows about {gain:.1f}C")
+            score += 1.0
+        elif gain <= 0.2:
+            oppose.append(f"remaining-gain model is nearly exhausted ({gain:.1f}C)")
+            score -= 1.0
+    else:
+        missing.append("remaining_gain")
+
+    coverage = len(set(groups)) / 7.0
+    hard_cooling = any(
+        marker in block
+        for block in blocks
+        for marker in ("cooling after", "cold advection", "marine breeze", "precipitation")
+    )
+    if stale or snapshot.source_conflict or len(set(groups)) < 3:
+        verdict = "UNCERTAIN"
+        gate = "observe_only"
+    elif hard_cooling:
+        verdict = "COOLING_STARTED"
+        gate = "block_next_degree"
+    elif blocks:
+        verdict = "HEATING_LIMITED"
+        gate = "block_next_degree"
+    elif score >= 2.0 and (gain is None or gain >= 0.4):
+        verdict = "HEATING_CONTINUES"
+        gate = "allow_shadow_review"
+    elif score <= -1.5:
+        verdict = "COOLING_STARTED"
+        gate = "block_next_degree"
+    else:
+        verdict = "HEATING_LIMITED"
+        gate = "limit_to_current_bucket"
+
+    median = gain
+    if median is None and verdict == "HEATING_CONTINUES":
+        median = 0.6
+    if median is None and verdict == "HEATING_LIMITED":
+        median = 0.2
+    if median is None and verdict == "COOLING_STARTED":
+        median = 0.0
+    uncertainty = max(0.2, 0.8 - 0.5 * coverage)
+    low = max(0.0, median - uncertainty) if median is not None else None
+    high = max(0.0, median + uncertainty) if median is not None else None
+    confidence = min(0.95, max(0.1, 0.35 + 0.5 * coverage - 0.08 * len(blocks)))
+    decision = AviationWeatherDecision(
+        verdict=verdict,
+        confidence=round(confidence, 3),
+        remaining_gain_low_c=round(low, 2) if low is not None else None,
+        remaining_gain_median_c=round(median, 2) if median is not None else None,
+        remaining_gain_high_c=round(high, 2) if high is not None else None,
+        supporting_factors=support,
+        opposing_factors=oppose,
+        hard_blocks=blocks,
+        missing_variables=sorted(set(missing)),
+        available_variable_groups=sorted(set(groups)),
+        recommended_gate=gate,
+    )
+    assert decision.verdict in VERDICTS
+    return decision

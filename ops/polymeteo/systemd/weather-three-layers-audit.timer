@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the three weather layers audit every 30 minutes
+
+[Timer]
+OnCalendar=*-*-* *:17,47:00
+RandomizedDelaySec=10
+Persistent=true
+Unit=weather-three-layers-audit.service
+
+[Install]
+WantedBy=timers.target

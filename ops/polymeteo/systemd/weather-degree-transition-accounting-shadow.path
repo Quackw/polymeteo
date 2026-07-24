@@ -1,0 +1,9 @@
+[Unit]
+Description=Trigger degree-transition accounting after a complete census manifest
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/degree_transition_price_guard_v3/prefilter_manifest.json
+Unit=weather-degree-transition-accounting-shadow.service
+
+[Install]
+WantedBy=multi-user.target
