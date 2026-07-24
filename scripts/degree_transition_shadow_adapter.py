@@ -29,6 +29,7 @@ try:
         exit_policy_pair_pnl,
         exit_policy_pnl,
         select_candidate,
+        taker_fee,
     )
 except ModuleNotFoundError:
     from degree_transition_shadow_contract import (  # type: ignore[no-redef] # noqa: E402
@@ -42,6 +43,7 @@ except ModuleNotFoundError:
         exit_policy_pair_pnl,
         exit_policy_pnl,
         select_candidate,
+        taker_fee,
     )
 
 SCHEMA = "degree_transition_prospective_shadow_v1"
@@ -948,7 +950,18 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             )
             if pair.expected_pnl_usd > single_expected_pnl:
                 payload = pair_payload(pair)
-                payload["entry_fee_usd"] = args.stake_usd * args.fee_rate
+                payload["entry_fee_usd"] = (
+                    taker_fee(
+                        pair.contracts,
+                        pair.current_no.quote.ask or 0.0,
+                        args.fee_rate,
+                    )
+                    + taker_fee(
+                        pair.contracts,
+                        pair.next_yes.quote.ask or 0.0,
+                        args.fee_rate,
+                    )
+                )
                 state["active"][city_key] = payload
                 append_event(args.journal, {
                     "schema_version": SCHEMA,
@@ -973,7 +986,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 replacement.exit_value_usd
                 - float(active_payload["stake_usd"])
                 - float(active_payload.get("entry_fee_usd") or 0.0)
-                - replacement.exit_value_usd * args.fee_rate
+                - taker_fee(
+                    active.shares,
+                    float(active.candidate.quote.bid or 0.0),
+                    args.fee_rate,
+                )
             )
             replacement_key = (
                 f"{city_key}|{active_payload['market_date']}|replacement|"
@@ -998,7 +1015,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 "result": replaced_result, "safety": SAFETY,
             })
         entry_price = float(candidate.quote.ask)
-        entry_fee = args.stake_usd * args.fee_rate
+        assert candidate.quote.ask is not None
+        entry_fee = taker_fee(
+            args.stake_usd / candidate.quote.ask,
+            candidate.quote.ask,
+            args.fee_rate,
+        )
         state["active"][city_key] = {
             **candidate_payload(candidate),
             "stake_usd": args.stake_usd,

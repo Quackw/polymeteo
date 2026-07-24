@@ -10,6 +10,17 @@ VALID_UNITS = {"C", "F"}
 VALID_SIDES = {"YES", "NO"}
 
 
+def taker_fee(shares: float, price: float, fee_rate: float) -> float:
+    """Polymarket taker fee for a matched trade, rounded to USDC precision."""
+
+    if shares <= 0.0 or fee_rate <= 0.0:
+        return 0.0
+    if not 0.0 < price < 1.0:
+        return 0.0
+    raw = shares * fee_rate * price * (1.0 - price)
+    return max(round(raw, 5), 0.00001)
+
+
 @dataclass(frozen=True)
 class Quote:
     bid: Optional[float]
@@ -224,7 +235,9 @@ def evaluate_transition_pair(
     expected_payout = contracts * (
         (1.0 - current_probability) + next_probability
     )
-    fees = budget_usd * fee_rate
+    fees = taker_fee(contracts, current_no.quote.ask, fee_rate) + taker_fee(
+        contracts, next_yes.quote.ask, fee_rate
+    )
     expected_pnl = expected_payout - budget_usd - fees
     if expected_pnl <= 0.0:
         return PairDecision(False, "non_positive_pair_edge_after_fee")
@@ -266,8 +279,16 @@ def select_candidate(
             rejection_reasons.append("ask_above_economic_entry_cap")
             continue
         edge = candidate.market_edge
+        assert candidate.quote.ask is not None
+        shares = budget_usd / candidate.quote.ask
+        expected_profit = (
+            edge * shares if edge is not None else None
+        )
+        entry_fee = taker_fee(
+            shares, candidate.quote.ask, fee_rate
+        )
         if not candidate.physical_winner and (
-            edge is None or edge * budget_usd <= budget_usd * fee_rate
+            expected_profit is None or expected_profit <= entry_fee
         ):
             rejection_reasons.append("non_positive_edge_after_fee")
             continue
@@ -317,7 +338,15 @@ def evaluate_replacement(
     )
     if sell_rejection:
         return Decision(False, f"active_exit_{sell_rejection}")
-    fees = (exit_value + budget_usd) * fee_rate
+    exit_fee = taker_fee(
+        active.shares, float(active.candidate.quote.bid), fee_rate
+    )
+    assert challenger.quote.ask is not None
+    challenger_shares = budget_usd / challenger.quote.ask
+    entry_fee = taker_fee(
+        challenger_shares, challenger.quote.ask, fee_rate
+    )
+    fees = exit_fee + entry_fee
     spread_loss = max(0.0, active.stake_usd - exit_value)
     switch_cost = spread_loss + fees
     if challenger.physical_winner:
@@ -365,7 +394,6 @@ def exit_policy_pnl(
         hold_value
         - position.stake_usd
         - position.entry_fee_usd
-        - hold_value * fee_rate
     )
     if tp_price is None or tp_price < position.entry_price * 1.25:
         return {
@@ -375,18 +403,20 @@ def exit_policy_pnl(
         }
     full_value = shares * tp_price
     partial_value = shares * 0.25 * tp_price + shares * 0.75 * final_value_per_share
+    full_exit_fee = taker_fee(shares, tp_price, fee_rate)
+    partial_exit_fee = taker_fee(shares * 0.25, tp_price, fee_rate)
     return {
         "fast_tp25": (
             full_value
             - position.stake_usd
             - position.entry_fee_usd
-            - full_value * fee_rate
+            - full_exit_fee
         ),
         "partial_25_75": (
             partial_value
             - position.stake_usd
             - position.entry_fee_usd
-            - partial_value * fee_rate
+            - partial_exit_fee
         ),
         "hold": hold_pnl,
     }
@@ -401,30 +431,48 @@ def exit_policy_pair_pnl(
 ) -> dict[str, float]:
     """Compare the three exits on the same paired entry."""
 
-    entry_fee = pair.budget_usd * fee_rate
-    hold_value = pair.contracts * final_value_per_contract
-    hold_pnl = (
-        hold_value - pair.budget_usd - entry_fee - hold_value * fee_rate
+    assert pair.current_no.quote.ask is not None
+    assert pair.next_yes.quote.ask is not None
+    entry_fee = taker_fee(
+        pair.contracts, pair.current_no.quote.ask, fee_rate
+    ) + taker_fee(
+        pair.contracts, pair.next_yes.quote.ask, fee_rate
     )
+    hold_value = pair.contracts * final_value_per_contract
+    hold_pnl = hold_value - pair.budget_usd - entry_fee
     if tp_value_usd is None or tp_value_usd < pair.budget_usd * 1.25:
         return {
             "fast_tp25": hold_pnl,
             "partial_25_75": hold_pnl,
             "hold": hold_pnl,
         }
-    fast_pnl = (
-        tp_value_usd
-        - pair.budget_usd
-        - entry_fee
-        - tp_value_usd * fee_rate
+    if (
+        pair.current_no.quote.bid is not None
+        and pair.next_yes.quote.bid is not None
+    ):
+        current_tp_price = pair.current_no.quote.bid
+        next_tp_price = pair.next_yes.quote.bid
+    else:
+        # Compatibility fallback for replay fixtures that predate per-leg TP
+        # books. Runtime TP evidence carries both executable leg bids.
+        current_weight = pair.current_no.quote.ask / pair.pair_cost
+        current_tp_value = tp_value_usd * current_weight
+        next_tp_value = tp_value_usd - current_tp_value
+        current_tp_price = current_tp_value / pair.contracts
+        next_tp_price = next_tp_value / pair.contracts
+    full_exit_fee = taker_fee(
+        pair.contracts, current_tp_price, fee_rate
+    ) + taker_fee(
+        pair.contracts, next_tp_price, fee_rate
     )
+    fast_pnl = tp_value_usd - pair.budget_usd - entry_fee - full_exit_fee
     partial_value = tp_value_usd * 0.25 + hold_value * 0.75
-    partial_pnl = (
-        partial_value
-        - pair.budget_usd
-        - entry_fee
-        - partial_value * fee_rate
+    partial_exit_fee = taker_fee(
+        pair.contracts * 0.25, current_tp_price, fee_rate
+    ) + taker_fee(
+        pair.contracts * 0.25, next_tp_price, fee_rate
     )
+    partial_pnl = partial_value - pair.budget_usd - entry_fee - partial_exit_fee
     return {
         "fast_tp25": fast_pnl,
         "partial_25_75": partial_pnl,

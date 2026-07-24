@@ -13,6 +13,7 @@ from core.degree_transition_shadow_contract import (
     exit_policy_pnl,
     classify_buy_quote_update,
     select_candidate,
+    taker_fee,
 )
 
 
@@ -154,14 +155,19 @@ def test_missing_bid_or_depth_blocks_replacement():
     assert evaluate_replacement(active, challenger).reason == "active_exit_missing_bid"
 
 
-def test_all_exit_policies_include_entry_and_exit_fees():
+def test_all_exit_policies_use_trade_fee_formula_and_no_settlement_fee():
     position = Position(candidate("Tokyo", 34), 1.0, 0.20, 0.01)
     pnl = exit_policy_pnl(
         position, final_value_per_share=1.0, tp_price=0.25, fee_rate=0.01
     )
-    assert pnl["fast_tp25"] == pytest.approx(0.2275)
-    assert pnl["partial_25_75"] == pytest.approx(3.011875)
-    assert pnl["hold"] == pytest.approx(3.94)
+    assert pnl["fast_tp25"] == pytest.approx(0.23062)
+    assert pnl["partial_25_75"] == pytest.approx(3.05016)
+    assert pnl["hold"] == pytest.approx(3.99)
+
+
+def test_weather_taker_fee_matches_price_dependent_formula():
+    assert taker_fee(5, 0.20, 0.05) == pytest.approx(0.04)
+    assert taker_fee(5, 1.0, 0.05) == 0.0
 
 
 def test_moscow_pair_no_21_plus_yes_22_is_one_positive_edge_position():
