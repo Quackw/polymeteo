@@ -4,9 +4,12 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,9 +30,24 @@ except ModuleNotFoundError:
     )
 
 
-def official_token_settlements(cache: dict[str, Any]) -> dict[str, float]:
-    settlements: dict[str, float] = {}
-    for record in cache.values():
+_SLUG_DATE_RE = re.compile(r"-on-([a-z]+)-(\d{1,2})-(\d{4})$")
+
+
+def market_date_from_slug(slug: str) -> str | None:
+    match = _SLUG_DATE_RE.search(str(slug).lower())
+    if not match:
+        return None
+    try:
+        return datetime.strptime(
+            "-".join(match.groups()), "%B-%d-%Y"
+        ).date().isoformat()
+    except ValueError:
+        return None
+
+
+def official_token_records(cache: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    settlements: dict[str, dict[str, Any]] = {}
+    for market_id, record in cache.items():
         if not isinstance(record, dict) or record.get("resolution_status") != "resolved":
             continue
         explicit_final = (
@@ -42,8 +60,38 @@ def official_token_settlements(cache: dict[str, Any]) -> dict[str, float]:
             payout = float(value)
             if payout not in (0.0, 1.0):
                 continue
-            settlements[str(token_id)] = payout
+            settlements[str(token_id)] = {
+                "payout": payout,
+                "market_id": str(market_id),
+                "market_date": market_date_from_slug(str(market_id)),
+                "closed_time": record.get("closed_time"),
+            }
     return settlements
+
+
+def official_token_settlements(cache: dict[str, Any]) -> dict[str, float]:
+    """Compatibility view used by existing callers and tests."""
+
+    return {
+        token_id: float(record["payout"])
+        for token_id, record in official_token_records(cache).items()
+    }
+
+
+def settlement_match_reasons(
+    census: dict[str, Any],
+    settlement: dict[str, Any],
+) -> list[str]:
+    reasons: list[str] = []
+    census_market = str(census.get("market_id") or "")
+    settled_market = str(settlement.get("market_id") or "")
+    if census_market and settled_market and census_market != settled_market:
+        reasons.append("token_market_id_mismatch")
+    census_date = str(census.get("local_date") or census.get("market_date") or "")
+    settled_date = str(settlement.get("market_date") or "")
+    if census_date and settled_date and census_date != settled_date:
+        reasons.append("token_market_date_mismatch")
+    return reasons
 
 
 def reconcile(
@@ -54,14 +102,40 @@ def reconcile(
 ) -> dict[str, Any]:
     ledger = PaperSignalLedger(ledger_path)
     cache = json.loads(settlement_cache_path.read_text(encoding="utf-8"))
-    settlements = official_token_settlements(cache)
+    settlement_records = official_token_records(cache)
+    settlements = {
+        token_id: float(record["payout"])
+        for token_id, record in settlement_records.items()
+    }
     census_by_signal: dict[str, dict[str, Any]] = {}
+    census_tokens: set[str] = set()
+    census_market_ids: set[str] = set()
+    census_dates: set[str] = set()
+    cohort_counts: Counter[str] = Counter()
+    match_rejections: Counter[str] = Counter()
+    exact_token_match_signals = 0
     for row in ledger.iter_events():
         signal_id = str(row.get("signal_id") or "")
-        if (
-            row.get("event_type") == "census"
-            and str(row.get("token_id") or "") in settlements
-        ):
+        if row.get("event_type") != "census":
+            continue
+        token_id = str(row.get("token_id") or "")
+        if token_id:
+            census_tokens.add(token_id)
+        market_id = str(row.get("market_id") or "")
+        if market_id:
+            census_market_ids.add(market_id)
+        local_date = str(row.get("local_date") or row.get("market_date") or "")
+        if local_date:
+            census_dates.add(local_date)
+        cohort_counts[str(row.get("cohort_id") or "unclassified")] += 1
+        settlement = settlement_records.get(token_id)
+        if settlement is None:
+            continue
+        exact_token_match_signals += 1
+        reasons = settlement_match_reasons(row, settlement)
+        if reasons:
+            match_rejections.update(reasons)
+        else:
             census_by_signal[signal_id] = row
     candidate_signal_ids = set(census_by_signal)
     execution_by_signal: dict[str, dict[str, Any]] = {}
@@ -110,6 +184,37 @@ def reconcile(
         {
             "settlement_cache": str(settlement_cache_path),
             "official_token_settlements": len(settlements),
+            "official_settlement_markets": len(
+                {
+                    str(record.get("market_id") or "")
+                    for record in settlement_records.values()
+                }
+            ),
+            "official_settlement_market_dates": sorted(
+                {
+                    str(record["market_date"])
+                    for record in settlement_records.values()
+                    if record.get("market_date")
+                }
+            ),
+            "census_unique_tokens": len(census_tokens),
+            "census_market_ids": len(census_market_ids),
+            "census_market_dates": sorted(census_dates),
+            "census_cohort_counts": dict(sorted(cohort_counts.items())),
+            "exact_token_match_signals": exact_token_match_signals,
+            "exact_token_overlap_unique": len(census_tokens & settlements.keys()),
+            "eligible_settlement_signals": len(candidate_signal_ids),
+            "settlement_match_rejections": dict(sorted(match_rejections.items())),
+            "settlement_match_status": (
+                "eligible_exact_token_market_date_matches"
+                if candidate_signal_ids
+                else (
+                    "exact_token_matches_rejected_by_market_or_date"
+                    if exact_token_match_signals
+                    else "no_exact_token_overlap"
+                )
+            ),
+            "historical_fallback_used": False,
             "settlement_updates_appended": append_result.appended,
             "settlement_update_duplicates": append_result.duplicates,
             "financial_claims_ready": False,

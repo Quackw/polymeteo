@@ -130,27 +130,46 @@ def _fee_for_fill(shares: float, price: float, rate: float) -> float:
     return max(round(raw, 5), 0.00001)
 
 
-def walk_one_usd_ask(
+def _normalized_book_levels(
     levels: Any,
     *,
-    fee_rate: float = 0.0,
-) -> tuple[float | None, float, float, list[str]]:
+    side: str,
+) -> tuple[list[tuple[float, float]], list[str]]:
     if not isinstance(levels, list) or not levels:
-        return None, 0.0, 0.0, ["full_ask_book_missing"]
-    remaining = 1.0
-    shares = 0.0
-    fees = 0.0
+        return [], [f"full_{side}_book_missing"]
+    normalized: list[tuple[float, float]] = []
     for level in levels:
         if not isinstance(level, dict):
-            return None, 0.0, 0.0, ["invalid_ask_level"]
+            return [], [f"invalid_{side}_level"]
         price = _float(level, "price")
         available_shares = _float(level, "shares", "size")
         if (
             price is None
             or available_shares is None
-            or not 0.0 < price < 1.0
+            or not 0.0 < price <= 1.0
             or available_shares <= 0.0
         ):
+            return [], [f"invalid_{side}_level"]
+        normalized.append((price, available_shares))
+    # Order-book APIs do not all guarantee the same wire ordering. Execution
+    # must always consume the economically best level first.
+    normalized.sort(key=lambda item: item[0], reverse=side == "bid")
+    return normalized, []
+
+
+def walk_one_usd_ask(
+    levels: Any,
+    *,
+    fee_rate: float = 0.0,
+) -> tuple[float | None, float, float, list[str]]:
+    normalized, level_reasons = _normalized_book_levels(levels, side="ask")
+    if level_reasons:
+        return None, 0.0, 0.0, level_reasons
+    remaining = 1.0
+    shares = 0.0
+    fees = 0.0
+    for price, available_shares in normalized:
+        if price >= 1.0:
             return None, 0.0, 0.0, ["invalid_ask_level"]
         spend = min(remaining, price * available_shares)
         filled = spend / price
@@ -170,23 +189,13 @@ def walk_full_bid(
     shares: float,
     fee_rate: float = 0.0,
 ) -> tuple[float | None, float, list[str]]:
-    if not isinstance(levels, list) or not levels:
-        return None, 0.0, ["full_bid_book_missing"]
+    normalized, level_reasons = _normalized_book_levels(levels, side="bid")
+    if level_reasons:
+        return None, 0.0, level_reasons
     remaining = shares
     proceeds = 0.0
     fees = 0.0
-    for level in levels:
-        if not isinstance(level, dict):
-            return None, 0.0, ["invalid_bid_level"]
-        price = _float(level, "price")
-        available_shares = _float(level, "shares", "size")
-        if (
-            price is None
-            or available_shares is None
-            or not 0.0 < price <= 1.0
-            or available_shares <= 0.0
-        ):
-            return None, 0.0, ["invalid_bid_level"]
+    for price, available_shares in normalized:
         filled = min(remaining, available_shares)
         proceeds += filled * price
         fees += _fee_for_fill(filled, price, fee_rate)

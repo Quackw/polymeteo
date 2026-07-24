@@ -5,7 +5,12 @@ import hashlib
 
 import pytest
 
-from scripts.paper_signal_accountant import build_events, run
+from scripts.paper_signal_accountant import (
+    build_events,
+    run,
+    walk_full_bid,
+    walk_one_usd_ask,
+)
 
 
 def signal(*, icao, token, ask, depth, settlement=None, fetch="ok"):
@@ -226,6 +231,28 @@ def test_full_multilevel_book_walk_and_weather_fees_are_used():
     assert execution["execution_status"] == "closed"
     assert execution["entry_price"] > .20
     assert execution["fee_usd"] > 0
+
+
+def test_full_book_walk_uses_best_prices_even_when_wire_levels_are_unsorted():
+    average_entry, shares, _, ask_reasons = walk_one_usd_ask(
+        [
+            {"price": .40, "shares": 10},
+            {"price": .20, "shares": 5},
+        ]
+    )
+    assert ask_reasons == []
+    assert average_entry == pytest.approx(.20)
+    assert shares == pytest.approx(5)
+
+    average_exit, _, bid_reasons = walk_full_bid(
+        [
+            {"price": .20, "shares": 5},
+            {"price": .40, "shares": 5},
+        ],
+        shares=5,
+    )
+    assert bid_reasons == []
+    assert average_exit == pytest.approx(.40)
 
 
 def test_early_exit_without_complete_bid_walk_is_not_closed():
