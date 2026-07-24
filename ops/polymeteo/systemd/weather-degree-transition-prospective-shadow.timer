@@ -2,11 +2,10 @@
 Description=Run unified prospective degree-transition paper shadow every 15 minutes
 
 [Timer]
-OnBootSec=10min
-OnUnitActiveSec=15min
-RandomizedDelaySec=90
+OnCalendar=*:07,22,37,52
+RandomizedDelaySec=20
 AccuracySec=30s
-Persistent=false
+Persistent=true
 Unit=weather-degree-transition-prospective-shadow.service
 
 [Install]

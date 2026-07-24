@@ -2,9 +2,9 @@
 Description=Run fifth-layer aviation weather physics shadow every 20 minutes
 
 [Timer]
-OnCalendar=*:09,29,49
+OnCalendar=*:14,34,54
 Persistent=true
-RandomizedDelaySec=45
+RandomizedDelaySec=10
 Unit=weather-aviation-physics-shadow.service
 
 [Install]

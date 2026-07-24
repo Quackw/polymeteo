@@ -1,0 +1,11 @@
+[Unit]
+Description=Run EdgeLab paper research every fifteen minutes
+
+[Timer]
+OnCalendar=*:03,18,33,48
+AccuracySec=20s
+RandomizedDelaySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

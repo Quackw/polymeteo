@@ -1,0 +1,11 @@
+[Unit]
+Description=Run WeatherBuck paper research every fifteen minutes
+
+[Timer]
+OnCalendar=*:00,15,30,45
+AccuracySec=20s
+RandomizedDelaySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
