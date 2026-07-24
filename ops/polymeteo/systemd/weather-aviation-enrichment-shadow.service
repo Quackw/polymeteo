@@ -7,7 +7,7 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/aviation_weather_enrichment.py --station-source /opt/polymeteo_executor/polymeteo_unified.py --day-state /opt/weather-hunt/new-chat/outputs/weather_day_state_full_shadow.json --output /opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment/latest.json --journal /opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment/journal.jsonl --timeout 30
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/aviation_weather_enrichment.py --station-source /opt/polymeteo_executor/polymeteo_unified.py --day-state /opt/weather-hunt/new-chat/outputs/weather_day_state_full_shadow.json --output /opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment/latest.json --journal /opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment/journal.jsonl --timeout 30 --shared-cache-dir /var/cache/polymeteo-open-meteo --cache-ttl-seconds 900 --stale-if-error-seconds 2700 --min-request-interval-seconds 3
 Nice=19
 IOSchedulingClass=idle
 CPUQuota=3%
@@ -16,5 +16,5 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/weather_day_state_full_shadow.json /opt/polymeteo_executor/polymeteo_unified.py
-ReadWritePaths=/opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/aviation_weather_enrichment /var/cache/polymeteo-open-meteo
 InaccessiblePaths=/root/.ssh /root/.config

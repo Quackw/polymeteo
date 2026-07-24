@@ -15,6 +15,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+try:
+    from core.open_meteo_shared_cache import fetch_json as fetch_shared_json
+except ModuleNotFoundError:  # pragma: no cover - server-safe flat deployment
+    from open_meteo_shared_cache import fetch_json as fetch_shared_json
+
 
 SAFETY = {
     "shadow_only": True, "paper_only": True, "orders_sent": False,
@@ -123,6 +128,11 @@ def fetch_open_meteo(
     timeout: float = 30.0,
     opener: Callable[..., Any] = urllib.request.urlopen,
     retries: int = 2,
+    shared_cache_dir: Path | None = None,
+    cache_ttl_seconds: float = 900.0,
+    stale_if_error_seconds: float = 2700.0,
+    min_request_interval_seconds: float = 3.0,
+    cache_status: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     keys = list(stations)
     params = urllib.parse.urlencode({
@@ -134,21 +144,40 @@ def fetch_open_meteo(
         "timezone": "UTC",
     })
     url = f"https://api.open-meteo.com/v1/forecast?{params}"
-    for attempt in range(retries + 1):
+    if shared_cache_dir is not None:
         try:
-            with opener(url, timeout=timeout) as response:
-                payload = json.load(response)
-            break
-        except urllib.error.HTTPError as exc:
-            retryable = exc.code == 429 or 500 <= exc.code < 600
-            if not retryable or attempt >= retries:
-                raise
-            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            payload, metadata = fetch_shared_json(
+                url,
+                cache_dir=shared_cache_dir,
+                timeout=timeout,
+                ttl_seconds=cache_ttl_seconds,
+                stale_if_error_seconds=stale_if_error_seconds,
+                min_interval_seconds=min_request_interval_seconds,
+                opener=opener,
+            )
+        except Exception as exc:
+            metadata = getattr(exc, "open_meteo_metadata", None)
+            if cache_status is not None and isinstance(metadata, dict):
+                cache_status.update(metadata)
+            raise
+        if cache_status is not None:
+            cache_status.update(metadata)
+    else:
+        for attempt in range(retries + 1):
             try:
-                delay = float(retry_after)
-            except (TypeError, ValueError):
-                delay = 2.0 * (attempt + 1)
-            time.sleep(max(1.0, min(delay, 20.0)))
+                with opener(url, timeout=timeout) as response:
+                    payload = json.load(response)
+                break
+            except urllib.error.HTTPError as exc:
+                retryable = exc.code == 429 or 500 <= exc.code < 600
+                if not retryable or attempt >= retries:
+                    raise
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    delay = float(retry_after)
+                except (TypeError, ValueError):
+                    delay = 2.0 * (attempt + 1)
+                time.sleep(max(1.0, min(delay, 20.0)))
     responses = payload if isinstance(payload, list) else [payload]
     if len(responses) != len(keys):
         raise ValueError("Open-Meteo batch response count mismatch")
@@ -256,8 +285,25 @@ def run(args: argparse.Namespace, *, fetcher=fetch_open_meteo) -> dict[str, Any]
     generated = utc_now()
     stations = load_stations(args.station_source)
     day_state = json.loads(args.day_state.read_text(encoding="utf-8"))
+    cache_status: dict[str, Any] = {}
     try:
-        forecast = fetcher(stations, timeout=args.timeout)
+        shared_cache_dir = getattr(args, "shared_cache_dir", None)
+        if shared_cache_dir is None:
+            forecast = fetcher(stations, timeout=args.timeout)
+        else:
+            forecast = fetcher(
+                stations,
+                timeout=args.timeout,
+                shared_cache_dir=shared_cache_dir,
+                cache_ttl_seconds=getattr(args, "cache_ttl_seconds", 900.0),
+                stale_if_error_seconds=getattr(
+                    args, "stale_if_error_seconds", 2700.0
+                ),
+                min_request_interval_seconds=getattr(
+                    args, "min_request_interval_seconds", 3.0
+                ),
+                cache_status=cache_status,
+            )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         if not args.output.exists():
             raise
@@ -268,6 +314,8 @@ def run(args: argparse.Namespace, *, fetcher=fetch_open_meteo) -> dict[str, Any]
             error=exc,
         )
         payload["safety"] = SAFETY
+        if cache_status:
+            payload["source_cache"] = cache_status
         temporary = args.output.with_suffix(args.output.suffix + ".tmp")
         temporary.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
@@ -288,6 +336,7 @@ def run(args: argparse.Namespace, *, fetcher=fetch_open_meteo) -> dict[str, Any]
                 for grade in "ABCD"
             },
         },
+        "source_cache": cache_status,
         "safety": SAFETY,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -310,6 +359,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--journal", type=Path, required=True)
     parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument("--shared-cache-dir", type=Path)
+    parser.add_argument("--cache-ttl-seconds", type=float, default=900.0)
+    parser.add_argument("--stale-if-error-seconds", type=float, default=2700.0)
+    parser.add_argument(
+        "--min-request-interval-seconds",
+        type=float,
+        default=3.0,
+    )
     return parser.parse_args()
 
 

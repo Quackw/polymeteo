@@ -22,6 +22,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+try:
+    from core.open_meteo_shared_cache import fetch_json as fetch_shared_json
+except ModuleNotFoundError:  # pragma: no cover - server-safe flat deployment
+    from open_meteo_shared_cache import fetch_json as fetch_shared_json
+
 
 SAFETY = {
     "mode": "research_only",
@@ -167,6 +172,12 @@ def fetch_batch(
     cities: list[dict[str, Any]],
     timeout: float,
     retries: int = 2,
+    *,
+    shared_cache_dir: Path | None = None,
+    cache_ttl_seconds: float = 9000.0,
+    stale_if_error_seconds: float = 21600.0,
+    min_request_interval_seconds: float = 3.0,
+    cache_events: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     parameters = {
         "latitude": ",".join(str(row["lat"]) for row in cities),
@@ -179,22 +190,44 @@ def fetch_batch(
     if spec.get("models"):
         parameters["models"] = str(spec["models"])
     query = urllib.parse.urlencode(parameters)
-    request = urllib.request.Request(f"{spec['endpoint']}?{query}", headers={"User-Agent": "regional-model-lab/1.0"})
-    for attempt in range(retries + 1):
+    url = f"{spec['endpoint']}?{query}"
+    if shared_cache_dir is not None:
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                payload = json.load(response)
-            break
-        except urllib.error.HTTPError as exc:
-            retryable = exc.code == 429 or 500 <= exc.code < 600
-            if not retryable or attempt >= retries:
-                raise
-            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            payload, metadata = fetch_shared_json(
+                url,
+                cache_dir=shared_cache_dir,
+                timeout=timeout,
+                headers={"User-Agent": "regional-model-lab/1.0"},
+                ttl_seconds=cache_ttl_seconds,
+                stale_if_error_seconds=stale_if_error_seconds,
+                min_interval_seconds=min_request_interval_seconds,
+            )
+        except Exception as exc:
+            metadata = getattr(exc, "open_meteo_metadata", None)
+            if cache_events is not None and isinstance(metadata, dict):
+                cache_events.append(metadata)
+            raise
+        if cache_events is not None:
+            cache_events.append(metadata)
+    else:
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "regional-model-lab/1.0"}
+        )
+        for attempt in range(retries + 1):
             try:
-                delay = float(retry_after)
-            except (TypeError, ValueError):
-                delay = 2.0 * (attempt + 1)
-            time.sleep(max(1.0, min(delay, 20.0)))
+                with urllib.request.urlopen(request, timeout=timeout) as response:
+                    payload = json.load(response)
+                break
+            except urllib.error.HTTPError as exc:
+                retryable = exc.code == 429 or 500 <= exc.code < 600
+                if not retryable or attempt >= retries:
+                    raise
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                try:
+                    delay = float(retry_after)
+                except (TypeError, ValueError):
+                    delay = 2.0 * (attempt + 1)
+                time.sleep(max(1.0, min(delay, 20.0)))
     values = payload if isinstance(payload, list) else [payload]
     if len(values) != len(cities):
         raise ValueError(f"provider returned {len(values)} locations for {len(cities)} requests")
@@ -279,10 +312,16 @@ def collect_regional(
     timeout: float,
     batch_size: int = 48,
     request_delay: float = 0.75,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    *,
+    shared_cache_dir: Path | None = None,
+    cache_ttl_seconds: float = 9000.0,
+    stale_if_error_seconds: float = 21600.0,
+    min_request_interval_seconds: float = 3.0,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     generated = iso(utc_now())
     rows: list[dict[str, Any]] = []
     statuses: list[dict[str, Any]] = []
+    cache_events: list[dict[str, Any]] = []
     for provider, spec in PROVIDERS.items():
         selected = [row for row in cities if provider_accepts_city(spec, row)]
         provider_count = 0
@@ -290,7 +329,33 @@ def collect_regional(
         for offset in range(0, len(selected), batch_size):
             batch = selected[offset:offset + batch_size]
             try:
-                responses = fetch_batch(spec, batch, timeout)
+                event_index = len(cache_events)
+                responses = fetch_batch(
+                    spec,
+                    batch,
+                    timeout,
+                    shared_cache_dir=shared_cache_dir,
+                    cache_ttl_seconds=cache_ttl_seconds,
+                    stale_if_error_seconds=stale_if_error_seconds,
+                    min_request_interval_seconds=min_request_interval_seconds,
+                    cache_events=cache_events,
+                )
+                request_event = (
+                    cache_events[event_index]
+                    if len(cache_events) > event_index
+                    else {}
+                )
+                if request_event.get("stale"):
+                    errors.append(
+                        {
+                            "stations": [row["icao"] for row in batch],
+                            "error": (
+                                "SharedCacheStale: "
+                                f"{request_event.get('cache_status')} "
+                                f"age={request_event.get('age_seconds')}s"
+                            ),
+                        }
+                    )
                 for city, payload in zip(batch, responses):
                     try:
                         produced = summarize_provider(provider, city, payload, generated)
@@ -314,7 +379,7 @@ def collect_regional(
             "coverage_scope": spec["region"],
             "errors": errors,
         })
-    return rows, statuses
+    return rows, statuses, cache_events
 
 
 def existing_us_rows(project_root: Path, generated: str) -> list[dict[str, Any]]:
@@ -457,14 +522,31 @@ def last_good_history(path: Path) -> dict[str, Any]:
     return latest
 
 
-def run(city_plan: Path, project_root: Path, output_root: Path, timeout: float) -> dict[str, Any]:
+def run(
+    city_plan: Path,
+    project_root: Path,
+    output_root: Path,
+    timeout: float,
+    *,
+    shared_cache_dir: Path | None = None,
+    cache_ttl_seconds: float = 9000.0,
+    stale_if_error_seconds: float = 21600.0,
+    min_request_interval_seconds: float = 3.0,
+) -> dict[str, Any]:
     generated = iso(utc_now())
     cities = load_cities(city_plan)
     canonical_city_plan = project_root / "inputs" / "models" / "ifs_shadow_plan.json"
     city_plan_hash = sha256_file(city_plan)
     canonical_city_plan_hash = sha256_file(canonical_city_plan)
     city_plan_matches_canonical = bool(city_plan_hash and city_plan_hash == canonical_city_plan_hash)
-    rows, statuses = collect_regional(cities, timeout)
+    rows, statuses, cache_events = collect_regional(
+        cities,
+        timeout,
+        shared_cache_dir=shared_cache_dir,
+        cache_ttl_seconds=cache_ttl_seconds,
+        stale_if_error_seconds=stale_if_error_seconds,
+        min_request_interval_seconds=min_request_interval_seconds,
+    )
     upstream_controls = existing_us_rows(project_root, generated)
     comparisons = build_comparison(rows)
     covered_stations = sorted({str(row["station"]) for row in rows if row.get("station")})
@@ -493,6 +575,22 @@ def run(city_plan: Path, project_root: Path, output_root: Path, timeout: float) 
             "providers_with_issues": sum(not status["coverage_ok"] or bool(status["errors"]) for status in statuses),
         },
         "provider_status": statuses,
+        "source_cache": {
+            "enabled": shared_cache_dir is not None,
+            "directory": str(shared_cache_dir) if shared_cache_dir else None,
+            "requests": len(cache_events),
+            "network_requests": sum(
+                bool(event.get("network_requested")) for event in cache_events
+            ),
+            "fresh_cache_hits": sum(
+                event.get("cache_status") == "fresh_hit"
+                for event in cache_events
+            ),
+            "stale_cache_hits": sum(
+                bool(event.get("stale")) for event in cache_events
+            ),
+            "events": cache_events,
+        },
         "city_plan_integrity": {
             "lab_plan_sha256": city_plan_hash,
             "canonical_plan_sha256": canonical_city_plan_hash,
@@ -550,8 +648,25 @@ def main() -> int:
     parser.add_argument("--project-root", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--shared-cache-dir", type=Path)
+    parser.add_argument("--cache-ttl-seconds", type=float, default=9000.0)
+    parser.add_argument("--stale-if-error-seconds", type=float, default=21600.0)
+    parser.add_argument(
+        "--min-request-interval-seconds",
+        type=float,
+        default=3.0,
+    )
     args = parser.parse_args()
-    payload = run(args.city_plan, args.project_root, args.output_root, args.timeout)
+    payload = run(
+        args.city_plan,
+        args.project_root,
+        args.output_root,
+        args.timeout,
+        shared_cache_dir=args.shared_cache_dir,
+        cache_ttl_seconds=args.cache_ttl_seconds,
+        stale_if_error_seconds=args.stale_if_error_seconds,
+        min_request_interval_seconds=args.min_request_interval_seconds,
+    )
     print(json.dumps({"run_id": payload["run_id"], **payload["summary"], **SAFETY}, sort_keys=True))
     return 0
 
