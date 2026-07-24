@@ -364,7 +364,176 @@ class PaperSignalLedger:
             os.close(lock_descriptor)
 
 
-def conservation_report(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+def _price_band(price: float | None) -> str:
+    if price is None:
+        return "missing"
+    if price < 0.005:
+        return "under_0_5c"
+    if price < 0.02:
+        return "0_5c_to_2c"
+    if price < 0.10:
+        return "2c_to_10c"
+    return "10c_or_higher"
+
+
+def _lane_summary(values: list[float], total: int) -> dict[str, Any]:
+    winners = [value for value in values if value > 0.0]
+    return {
+        "unique_trades": total,
+        "closed_scored": len(values),
+        "pending": total - len(values),
+        "wins": sum(value > 0.0 for value in values),
+        "losses": sum(value < 0.0 for value in values),
+        "flat": sum(value == 0.0 for value in values),
+        "pnl_after_costs_usd": round(sum(values), 8),
+        "pnl_without_largest_winner_usd": round(
+            sum(values) - (max(winners) if winners else 0.0),
+            8,
+        ),
+    }
+
+
+def _unique_trade_report(
+    census_by_signal: Mapping[str, Mapping[str, Any]],
+    execution_by_signal: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    grouped: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    for signal_key, census in census_by_signal.items():
+        opportunity = str(census.get("opportunity_id") or "").strip()
+        if opportunity:
+            grouped.setdefault(opportunity, []).append((signal_key, census))
+
+    rows: list[dict[str, Any]] = []
+    research_values: list[float] = []
+    executable_values: list[float] = []
+    band_values: dict[str, list[float]] = {}
+    band_totals: dict[str, int] = {}
+    for opportunity in sorted(grouped):
+        snapshots = sorted(
+            grouped[opportunity],
+            key=lambda item: (
+                str(item[1].get("emitted_at_utc") or ""),
+                item[0],
+            ),
+        )
+        first_observed = None
+        first_executable = None
+        for signal_key, census in snapshots:
+            execution = execution_by_signal.get(signal_key) or {}
+            observed_price = execution.get("all_signals_entry_price")
+            if observed_price is None:
+                observed_price = census.get("best_ask")
+            try:
+                observed_price = float(observed_price)
+            except (TypeError, ValueError):
+                observed_price = None
+            if (
+                first_observed is None
+                and observed_price is not None
+                and 0.0 < observed_price < 1.0
+            ):
+                first_observed = (signal_key, census, execution, observed_price)
+            if (
+                first_executable is None
+                and execution.get("execution_status") in {"executable", "closed"}
+                and execution.get("entry_price") is not None
+            ):
+                first_executable = (signal_key, census, execution)
+
+        reference = (
+            first_observed[1]
+            if first_observed is not None
+            else snapshots[0][1]
+        )
+        research_pnl = (
+            first_observed[2].get("all_signals_normalized_pnl_usd")
+            if first_observed is not None
+            else None
+        )
+        executable_pnl = (
+            first_executable[2].get("normalized_pnl_usd")
+            if first_executable is not None
+            else None
+        )
+        research_pnl = (
+            float(research_pnl) if research_pnl is not None else None
+        )
+        executable_pnl = (
+            float(executable_pnl) if executable_pnl is not None else None
+        )
+        observed_price = (
+            float(first_observed[3]) if first_observed is not None else None
+        )
+        band = _price_band(observed_price)
+        band_totals[band] = band_totals.get(band, 0) + 1
+        if research_pnl is not None:
+            research_values.append(research_pnl)
+            band_values.setdefault(band, []).append(research_pnl)
+        if executable_pnl is not None:
+            executable_values.append(executable_pnl)
+        rows.append(
+            {
+                "opportunity_id": opportunity,
+                "city": reference.get("city") or reference.get("icao"),
+                "icao": reference.get("icao"),
+                "local_date": reference.get("local_date"),
+                "market_id": reference.get("market_id"),
+                "token_id": reference.get("token_id"),
+                "side": reference.get("side"),
+                "bucket_low": reference.get("bucket_low"),
+                "bucket_high": reference.get("bucket_high"),
+                "unit": reference.get("unit"),
+                "snapshot_count": len(snapshots),
+                "first_observed_at_utc": (
+                    first_observed[1].get("emitted_at_utc")
+                    if first_observed is not None
+                    else None
+                ),
+                "first_observed_price": observed_price,
+                "price_band": band,
+                "research_pnl_after_costs_usd": research_pnl,
+                "first_book_executable_at_utc": (
+                    first_executable[1].get("emitted_at_utc")
+                    if first_executable is not None
+                    else None
+                ),
+                "first_book_executable_price": (
+                    first_executable[2].get("entry_price")
+                    if first_executable is not None
+                    else None
+                ),
+                "book_executable_pnl_after_costs_usd": executable_pnl,
+            }
+        )
+
+    total = len(rows)
+    snapshot_count = sum(int(row["snapshot_count"]) for row in rows)
+    return {
+        "schema_version": "paper_unique_trade_report_v1",
+        "grouping_key": (
+            "opportunity_id(city,date,market,token,bucket,side,unit,strategy)"
+        ),
+        "snapshot_rows": snapshot_count,
+        "unique_trades": total,
+        "duplicate_snapshots_collapsed": snapshot_count - total,
+        "compression_ratio": round(snapshot_count / total, 4) if total else 0.0,
+        "research_first_observed": _lane_summary(research_values, total),
+        "book_executable_first": _lane_summary(executable_values, total),
+        "research_by_entry_price": {
+            band: _lane_summary(band_values.get(band, []), count)
+            for band, count in sorted(band_totals.items())
+        },
+        "actual_portfolio_claim": False,
+        "actual_selection_available": False,
+        "trades": rows,
+    }
+
+
+def conservation_report(
+    events: Iterable[Mapping[str, Any]],
+    *,
+    include_unique_trades: bool = False,
+) -> dict[str, Any]:
     """Reconcile contours and classify zero allocations after closeout."""
 
     # Keep only the fields used below. Production ledgers contain repeated
@@ -373,6 +542,7 @@ def conservation_report(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     census_ids: set[str] = set()
     census_event_count = 0
     census_payloads: dict[str, set[str]] = {}
+    census_by_signal: dict[str, dict[str, Any]] = {}
     execution_by_signal: dict[str, dict[str, Any]] = {}
     allocation_by_signal: dict[str, dict[str, Any]] = {}
     for source_row in events:
@@ -385,12 +555,25 @@ def conservation_report(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             census_payloads.setdefault(key, set()).add(
                 hashlib.sha256(_canonical(row).encode("utf-8")).hexdigest()
             )
+            if include_unique_trades:
+                census_by_signal[key] = {
+                    field: row.get(field)
+                    for field in (
+                        "opportunity_id", "city", "icao", "local_date",
+                        "market_id", "token_id", "side", "bucket_low",
+                        "bucket_high", "unit", "emitted_at_utc", "best_ask",
+                    )
+                }
         elif event_type == "execution":
             execution_by_signal[key] = {
                 "execution_status": row.get("execution_status"),
                 "normalized_pnl_usd": row.get("normalized_pnl_usd"),
                 "all_signals_normalized_pnl_usd": row.get(
                     "all_signals_normalized_pnl_usd"
+                ),
+                "entry_price": row.get("entry_price"),
+                "all_signals_entry_price": row.get(
+                    "all_signals_entry_price"
                 ),
             }
         elif event_type == "allocation":
@@ -472,7 +655,7 @@ def conservation_report(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         status = str(row.get("execution_status") or "unknown")
         execution_status_counts[status] = execution_status_counts.get(status, 0) + 1
 
-    return {
+    report = {
         "schema_version": SCHEMA,
         "census": len(census_ids),
         "census_event_count": census_event_count,
@@ -535,3 +718,9 @@ def conservation_report(events: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             prevented_loss_usd, 8
         ),
     }
+    if include_unique_trades:
+        report["unique_trade_report"] = _unique_trade_report(
+            census_by_signal,
+            execution_by_signal,
+        )
+    return report

@@ -207,7 +207,10 @@ def reconcile(
     # Release the first ledger index before building the complete report. The
     # runtime unit is intentionally capped at 384 MiB.
     del census_by_signal, execution_by_signal, updates
-    report = conservation_report(ledger.iter_events())
+    report = conservation_report(
+        ledger.iter_events(),
+        include_unique_trades=True,
+    )
     accounting_report: dict[str, Any] = {}
     if accounting_report_path is not None and accounting_report_path.exists():
         loaded = json.loads(accounting_report_path.read_text(encoding="utf-8"))

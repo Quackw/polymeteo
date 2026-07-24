@@ -231,3 +231,78 @@ def test_conflicting_census_payloads_with_same_id_block_event_coverage():
     assert report["census"] == 1
     assert report["signal_id_collision_ids"] == [first["signal_id"]]
     assert report["event_coverage_ok"] is False
+
+
+def test_unique_trade_report_collapses_repeated_snapshots_once():
+    def snapshot(source_event_id, emitted_at, ask):
+        return census_event(
+            {
+                "layer": 4,
+                "generator": "degree_transition",
+                "source_event_id": source_event_id,
+                "emitted_at_utc": emitted_at,
+                "source_cutoff_utc": emitted_at,
+                "icao": "KSEA",
+                "city": "Seattle",
+                "local_date": "2026-07-24",
+                "market_id": "seattle-july-24",
+                "token_id": "yes76",
+                "strategy": "degree_transition_candidate",
+                "side": "YES",
+                "bucket_low": 75,
+                "bucket_high": 77,
+                "unit": "F",
+                "best_ask": ask,
+            }
+        )
+
+    first = snapshot("book:1", "2026-07-24T10:00:00Z", 0.01)
+    second = snapshot("book:2", "2026-07-24T10:05:00Z", 0.02)
+    first_execution = execution_event(
+        first["signal_id"],
+        status="rejected",
+        reasons=("full_ask_book_missing",),
+        settlement_value=1,
+        all_signals_entry_price=0.01,
+        all_signals_fee_usd=0.01,
+    )
+    second_execution = execution_event(
+        second["signal_id"],
+        status="closed",
+        entry_price=0.02,
+        settlement_value=1,
+        fee_usd=0.01,
+        all_signals_entry_price=0.02,
+        all_signals_fee_usd=0.01,
+    )
+    events = [
+        first,
+        first_execution,
+        allocation_event(
+            first["signal_id"],
+            allocation_usd=0,
+            reasons=("not_executable",),
+            portfolio_snapshot_id="p1",
+        ),
+        second,
+        second_execution,
+        allocation_event(
+            second["signal_id"],
+            allocation_usd=0,
+            reasons=("observation_only",),
+            portfolio_snapshot_id="p1",
+        ),
+    ]
+    grouped = conservation_report(
+        events,
+        include_unique_trades=True,
+    )["unique_trade_report"]
+    assert grouped["snapshot_rows"] == 2
+    assert grouped["unique_trades"] == 1
+    assert grouped["duplicate_snapshots_collapsed"] == 1
+    assert grouped["research_first_observed"]["closed_scored"] == 1
+    assert grouped["research_first_observed"]["pnl_after_costs_usd"] == 98.99
+    assert grouped["book_executable_first"]["closed_scored"] == 1
+    assert grouped["book_executable_first"]["pnl_after_costs_usd"] == 48.99
+    assert grouped["trades"][0]["snapshot_count"] == 2
+    assert grouped["trades"][0]["first_observed_price"] == 0.01
