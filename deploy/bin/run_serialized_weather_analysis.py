@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +17,7 @@ from pathlib import Path
 ROOT = Path("/opt/weather-hunt/new-chat")
 LOCK = Path("/run/lock/weather-hunt-heavy-replay.lock")
 STATUS = ROOT / "outputs" / "weather_analysis_scheduler_status.json"
+STATUS_DIR = ROOT / "outputs" / "weather_analysis_scheduler"
 TASKS = {
     "three_layers_audit": (
         ("work/build_active_market_coverage_reconciliation.py",),
@@ -73,15 +75,23 @@ def now_utc() -> str:
 
 def atomic_json(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    incoming = path.with_name(path.name + ".incoming")
-    incoming.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    with tempfile.NamedTemporaryFile(
+        "w",
         encoding="utf-8",
-    )
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        suffix=".incoming",
+        delete=False,
+    ) as handle:
+        handle.write(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
+            + "\n"
+        )
+        incoming = Path(handle.name)
     os.replace(incoming, path)
 
 
-def acquire(handle, timeout: int) -> float:
+def acquire(handle, timeout: int) -> float | None:
     started = time.monotonic()
     while True:
         try:
@@ -89,10 +99,13 @@ def acquire(handle, timeout: int) -> float:
             return time.monotonic() - started
         except BlockingIOError:
             if time.monotonic() - started >= timeout:
-                raise TimeoutError(
-                    f"analysis lock remained busy for {timeout}s"
-                )
+                return None
             time.sleep(5)
+
+
+def write_status(task: str, payload: dict) -> None:
+    atomic_json(STATUS_DIR / f"{task}.json", payload)
+    atomic_json(STATUS, payload)
 
 
 def run_script(relative: str, arguments: tuple[str, ...]) -> str:
@@ -116,13 +129,30 @@ def run_script(relative: str, arguments: tuple[str, ...]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--task", choices=sorted(TASKS), required=True)
-    parser.add_argument("--lock-timeout-sec", type=int, default=1800)
+    parser.add_argument("--lock-timeout-sec", type=int, default=60)
     args = parser.parse_args()
     started_at = now_utc()
     started = time.monotonic()
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     with LOCK.open("a+", encoding="utf-8") as lock:
         waited = acquire(lock, args.lock_timeout_sec)
+        if waited is None:
+            payload = {
+                "schema_version": 2,
+                "generated_at_utc": now_utc(),
+                "status": "deferred",
+                "task": args.task,
+                "started_at_utc": started_at,
+                "lock_wait_seconds": round(time.monotonic() - started, 3),
+                "runtime_seconds": round(time.monotonic() - started, 3),
+                "reason": "shared_analysis_queue_busy",
+                "will_retry_on_next_timer": True,
+                "shadow_only": True,
+                "live_trading_allowed": False,
+            }
+            write_status(args.task, payload)
+            print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+            return 0
         runs = []
         try:
             for command in TASKS[args.task]:
@@ -131,7 +161,7 @@ def main() -> int:
                     {"command": command[0], "stdout": stdout[-2000:]}
                 )
             payload = {
-                "schema_version": 1,
+                "schema_version": 2,
                 "generated_at_utc": now_utc(),
                 "status": "ok",
                 "task": args.task,
@@ -142,12 +172,12 @@ def main() -> int:
                 "live_trading_allowed": False,
                 "runs": runs,
             }
-            atomic_json(STATUS, payload)
+            write_status(args.task, payload)
             print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
             return 0
         except Exception as exc:
             payload = {
-                "schema_version": 1,
+                "schema_version": 2,
                 "generated_at_utc": now_utc(),
                 "status": "error",
                 "task": args.task,
@@ -158,7 +188,7 @@ def main() -> int:
                 "live_trading_allowed": False,
                 "error": f"{type(exc).__name__}: {exc}",
             }
-            atomic_json(STATUS, payload)
+            write_status(args.task, payload)
             raise
 
 
