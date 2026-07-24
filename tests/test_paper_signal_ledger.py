@@ -169,6 +169,17 @@ def test_partial_final_jsonl_event_is_discarded_and_recovered(tmp_path):
     assert ledger.read() == [census]
 
 
+def test_shared_event_id_index_avoids_duplicate_across_chunk_appends(tmp_path):
+    ledger = PaperSignalLedger(tmp_path / "ledger.jsonl")
+    first = census_event(signal(token="first"))
+    second = census_event(signal(token="second"))
+    known: set[str] = set()
+    assert ledger.append([first], known_event_ids=known).appended == 1
+    repeated = ledger.append([first, second], known_event_ids=known)
+    assert (repeated.appended, repeated.duplicates) == (1, 1)
+    assert known == {first["event_id"], second["event_id"]}
+
+
 def test_raw_payload_cannot_override_protected_event_envelope():
     poisoned = signal()
     poisoned.update(

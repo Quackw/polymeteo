@@ -273,7 +273,12 @@ class PaperSignalLedger:
                     raise ValueError(f"invalid ledger event at line {line_number}")
                 yield row
 
-    def append(self, events: Iterable[Mapping[str, Any]]) -> AppendResult:
+    def append(
+        self,
+        events: Iterable[Mapping[str, Any]],
+        *,
+        known_event_ids: set[str] | None = None,
+    ) -> AppendResult:
         incoming = [dict(event) for event in events]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = self.path.with_suffix(self.path.suffix + ".lock")
@@ -304,14 +309,19 @@ class PaperSignalLedger:
                         stream.truncate(keep)
                         stream.flush()
                         os.fsync(stream.fileno())
-            incoming_ids = {str(event.get("event_id") or "") for event in incoming}
-            known: set[str] = set()
-            for row in self.iter_events():
-                event_id = str(row["event_id"])
-                if event_id in incoming_ids:
-                    known.add(event_id)
-                    if len(known) == len(incoming_ids):
-                        break
+            if known_event_ids is None:
+                incoming_ids = {
+                    str(event.get("event_id") or "") for event in incoming
+                }
+                known: set[str] = set()
+                for row in self.iter_events():
+                    event_id = str(row["event_id"])
+                    if event_id in incoming_ids:
+                        known.add(event_id)
+                        if len(known) == len(incoming_ids):
+                            break
+            else:
+                known = known_event_ids
             new_rows: list[dict[str, Any]] = []
             duplicates = 0
             for event in incoming:

@@ -622,6 +622,11 @@ def run(
         cohort_id = str(state["cohort_id"])
         state["schema_version"] = "paper_signal_accountant_state_v1"
     ledger = PaperSignalLedger(ledger_path)
+    # Scan the append-only ledger once per run. Passing this mutable index to
+    # each chunk avoids an O(chunks × ledger_size) rescan.
+    known_event_ids = {
+        str(event["event_id"]) for event in ledger.iter_events()
+    }
     appended_total = 0
     duplicates_total = 0
     pending: list[dict[str, Any]] = []
@@ -653,7 +658,9 @@ def run(
                 min_shares=min_shares, cohort_id=cohort_id,
                 start_row_number=row_number,
             )
-            append_result = ledger.append(events)
+            append_result = ledger.append(
+                events, known_event_ids=known_event_ids
+            )
             appended_total += append_result.appended
             duplicates_total += append_result.duplicates
             _merge_batch(state["accumulator"], conservation_report(events))
@@ -669,7 +676,9 @@ def run(
                 min_shares=min_shares, cohort_id=cohort_id,
                 start_row_number=row_number,
             )
-            append_result = ledger.append(events)
+            append_result = ledger.append(
+                events, known_event_ids=known_event_ids
+            )
             appended_total += append_result.appended
             duplicates_total += append_result.duplicates
             _merge_batch(state["accumulator"], conservation_report(events))
