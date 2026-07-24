@@ -99,6 +99,7 @@ def reconcile(
     ledger_path: Path,
     settlement_cache_path: Path,
     report_path: Path,
+    accounting_report_path: Path | None = None,
 ) -> dict[str, Any]:
     ledger = PaperSignalLedger(ledger_path)
     cache = json.loads(settlement_cache_path.read_text(encoding="utf-8"))
@@ -180,6 +181,18 @@ def reconcile(
     # runtime unit is intentionally capped at 384 MiB.
     del census_by_signal, execution_by_signal, updates
     report = conservation_report(ledger.iter_events())
+    accounting_report: dict[str, Any] = {}
+    if accounting_report_path is not None and accounting_report_path.exists():
+        loaded = json.loads(accounting_report_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            accounting_report = loaded
+    source_completeness = accounting_report.get("source_completeness") or {}
+    if source_completeness.get("verified") is True:
+        report["financial_claims_blockers"] = [
+            blocker
+            for blocker in report.get("financial_claims_blockers", [])
+            if blocker != "source_completeness_manifest_not_verified"
+        ]
     report.update(
         {
             "settlement_cache": str(settlement_cache_path),
@@ -215,6 +228,14 @@ def reconcile(
                 )
             ),
             "historical_fallback_used": False,
+            "accounting_report": (
+                str(accounting_report_path)
+                if accounting_report_path is not None
+                else None
+            ),
+            "source_completeness_manifest_verified": (
+                source_completeness.get("verified") is True
+            ),
             "settlement_updates_appended": append_result.appended,
             "settlement_update_duplicates": append_result.duplicates,
             "financial_claims_ready": False,
@@ -232,11 +253,13 @@ def main() -> int:
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--settlement-cache", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--accounting-report", type=Path)
     args = parser.parse_args()
     report = reconcile(
         ledger_path=args.ledger,
         settlement_cache_path=args.settlement_cache,
         report_path=args.report,
+        accounting_report_path=args.accounting_report,
     )
     print(
         "paper_signal_settlement_reconciler "

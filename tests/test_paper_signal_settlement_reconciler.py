@@ -235,3 +235,27 @@ def test_future_prospective_cohort_stays_open_without_token_overlap(tmp_path):
         "degree_transition_prefilter:v2:2026-07-25": 1
     }
     assert report["all_signals_unscored_or_open"] == 1
+
+
+def test_verified_accounting_manifest_is_preserved_in_settlement_report(tmp_path):
+    ledger_path = tmp_path / "ledger.jsonl"
+    ledger_path.write_text("", encoding="utf-8")
+    cache_path = tmp_path / "settlements.json"
+    cache_path.write_text("{}", encoding="utf-8")
+    accounting_report = tmp_path / "accounting.json"
+    accounting_report.write_text(
+        json.dumps({"source_completeness": {"verified": True}}),
+        encoding="utf-8",
+    )
+
+    report = reconcile(
+        ledger_path=ledger_path,
+        settlement_cache_path=cache_path,
+        report_path=tmp_path / "report.json",
+        accounting_report_path=accounting_report,
+    )
+
+    assert report["source_completeness_manifest_verified"] is True
+    assert "source_completeness_manifest_not_verified" not in (
+        report["financial_claims_blockers"]
+    )
