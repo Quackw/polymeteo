@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh P15 causal candidates every 30 minutes
+
+[Timer]
+OnCalendar=*-*-* *:20,50:00
+Persistent=true
+RandomizedDelaySec=20
+Unit=weather-causal-candidates.service
+
+[Install]
+WantedBy=timers.target
