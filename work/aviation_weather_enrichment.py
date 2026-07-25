@@ -66,11 +66,15 @@ def quality_grade(fields: dict[str, Any], present: int) -> str:
         return "D"
     if observation_age is None or physics_age is None:
         return "C" if base in {"A", "B"} else base
+    if observation_age <= 20.0 and physics_age <= 20.0:
+        return base
+    if observation_age <= 35.0 and physics_age <= 35.0:
+        return "B" if base == "A" else base
+    if observation_age <= 60.0 and physics_age <= 60.0:
+        return "C" if base in {"A", "B"} else base
     if observation_age > 60.0 or physics_age > 60.0:
         return "D"
-    if observation_age > 20.0 or physics_age > 30.0:
-        return "C" if base in {"A", "B"} else base
-    return base
+    return "D"
 
 
 def annotate_preserved_staleness(
