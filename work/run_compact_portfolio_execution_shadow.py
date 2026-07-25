@@ -33,7 +33,7 @@ BOOK_DIR_NAME = "temperature_ladder_books"
 MAX_CANDIDATE_AGE_SECONDS = 10 * 60
 SETTLEMENT_CACHE_NAME = "polymarket_event_resolution_cache.json"
 NEIGHBOR_CAPTURE_WINDOW_SECONDS = 12
-NEIGHBOR_CAPTURE_TAIL_BYTES = 8 * 1024 * 1024
+NEIGHBOR_CAPTURE_TAIL_BYTES = 512 * 1024
 
 
 def utc_now() -> datetime:
@@ -67,7 +67,7 @@ def active_candidates(payload: dict[str, Any], generated: datetime) -> list[dict
 
 def hybrid_order(
     candidate: dict[str, Any], book: dict[str, Any], generated: datetime, outputs: Path,
-    neighbor_buckets: list[dict[str, Any]] | None = None,
+    book_paths: list[Path] | None = None,
 ) -> dict[str, Any] | None:
     policies = place_orders(candidate, book, generated)
     hybrid = next((row for row in policies if row.get("policy") == "hybrid_limit_then_market"), None)
@@ -88,7 +88,8 @@ def hybrid_order(
         },
         # Evidence only.  It has no effect on candidate selection or execution.
         "decision_weather_passport": build_passport(
-            outputs, candidate, book, generated.isoformat(), neighbor_buckets
+            outputs, candidate, book, generated.isoformat(),
+            neighbor_ladder(book_paths or [], book),
         ),
     })
     return hybrid
@@ -301,7 +302,7 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
         book = state.get("latest_books", {}).get(candidate["token_id"])
         if not isinstance(book, dict):
             continue
-        order = hybrid_order(candidate, book, generated, outputs, neighbor_ladder(paths, book))
+        order = hybrid_order(candidate, book, generated, outputs, paths)
         if order is not None:
             orders.append(order)
             existing.add(candidate["candidate_key"])
