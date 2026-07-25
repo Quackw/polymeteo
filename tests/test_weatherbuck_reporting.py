@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+WORK = Path(__file__).resolve().parents[1] / "work"
+sys.path.insert(0, str(WORK))
+
+import build_weatherbuck as weatherbuck  # noqa: E402
+from settlement_guard import settlement_time_gate  # noqa: E402
+
+
+def test_duplicate_passport_prefers_closed_official_row(tmp_path: Path) -> None:
+    passports = {
+        "rows": [
+            {
+                "station": "LTFM",
+                "audit_status": "closed",
+                "official_source_status": "confirmed",
+                "source_lag_official_max_c": 31.0,
+                "official_provider": "Wunderground",
+            },
+            {
+                "station": "LTFM",
+                "audit_status": "yellow",
+                "official_source_status": "confirmed",
+                "source_lag_official_max_c": 17.0,
+                "official_provider": "Wunderground",
+            },
+        ]
+    }
+    (tmp_path / "weather_city_passports_2026-07-24.json").write_text(
+        json.dumps(passports),
+        encoding="utf-8",
+    )
+    state = {
+        "cases": {
+            "LTFM|2026-07-24": {
+                "station": "LTFM",
+                "date": "2026-07-24",
+                "entry_total_cost_usd": 1.05,
+                "legs": [
+                    {
+                        "shares": 4.0,
+                        "interval_low_c": 30.5,
+                        "interval_high_c": 31.5,
+                        "status": "OPEN",
+                    }
+                ],
+            }
+        }
+    }
+
+    weatherbuck.apply_settlements(
+        state,
+        tmp_path,
+        now=datetime(2026, 7, 25, 12, tzinfo=timezone.utc),
+    )
+
+    case = state["cases"]["LTFM|2026-07-24"]
+    assert case["settlement_status"] == "SETTLED"
+    assert case["settlement_truth_c"] == 31.0
+    assert case["dynamic_settlement_pnl_usd"] == 2.95
+
+
+def test_cumulative_summary_includes_cases_outside_current_window() -> None:
+    state = {
+        "research_started_at_utc": "2026-07-23T00:00:00+00:00",
+        "cases": {
+            "old": {
+                "date": "2026-07-23",
+                "city": "Old",
+                "entry_cash_usd": 1.0,
+                "legs": [{}],
+                "settlement_status": "SETTLED",
+                "dynamic_settlement_pnl_usd": 2.0,
+                "hold_settlement_pnl_usd": 3.0,
+            },
+            "current": {
+                "date": "2026-07-25",
+                "city": "Current",
+                "entry_cash_usd": 1.0,
+                "legs": [{}],
+            },
+        },
+    }
+
+    summary = weatherbuck.cumulative_summary(state)
+
+    assert summary["cases"] == 2
+    assert summary["settled_cases"] == 1
+    assert summary["wins"] == 1
+    assert summary["dynamic_pnl_usd"] == 2.0
+    assert summary["by_date"]["2026-07-23"]["settled_cases"] == 1
+
+
+def test_settlement_timezones_cover_istanbul_and_moscow() -> None:
+    now = datetime(2026, 7, 25, 12, tzinfo=timezone.utc)
+
+    for station in ("LTFM", "UUWW"):
+        gate = settlement_time_gate(station, "2026-07-24", now=now)
+        assert gate["allowed"] is True
+        assert gate["reason"] == "local_day_complete"
