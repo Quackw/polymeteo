@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from work.run_compact_portfolio_execution_shadow import city_has_active_exposure, close_officially_settled_orders
+from work.run_compact_portfolio_execution_shadow import city_has_active_exposure, close_officially_settled_orders, official_closeout_report
 from work.run_next_degree_limit_entry_shadow import place_orders, update_order
 
 
@@ -41,3 +41,15 @@ def test_official_settlement_closes_loss_with_entry_cost() -> None:
     close_officially_settled_orders(orders, {"loser": (0.0, "2026-07-25T15:00:00+00:00")})
     assert orders[0]["status"] == "closed_official"
     assert orders[0]["realized_pnl_usd"] == -1.047
+
+
+def test_official_closeout_report_excludes_non_official_and_keeps_missing_evidence() -> None:
+    closed = {
+        "status": "closed_official", "official_settlement_confirmed": True, "order_key": "loss",
+        "city": "Test city", "market_date": "2026-07-25", "entry_cash_usd": 1.0,
+        "requested_shares": 4.0, "official_settlement_value": 0.0, "realized_pnl_usd": -1.0,
+        "decision_weather_passport": {"weather_evidence_status": "partial"},
+    }
+    report = official_closeout_report([closed, {"status": "closed_tp25", "realized_pnl_usd": 1.0}], datetime(2026, 7, 25, tzinfo=timezone.utc))
+    assert report["summary"] == {"officially_closed": 1, "wins": 0, "losses": 1, "net_pnl_usd": -1.0, "with_adjacent_ladder": 0}
+    assert report["closeouts"][0]["adjacent_ladder_status"] == "not_recorded"

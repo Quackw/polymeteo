@@ -29,6 +29,7 @@ OUT = ROOT / "outputs"
 SOURCE_NAME = "COMPACT_STRATEGY_PORTFOLIO_SHADOW.json"
 STATE_NAME = "compact_portfolio_execution_shadow_state.json"
 REPORT_NAME = "COMPACT_PORTFOLIO_EXECUTION_SHADOW.json"
+CLOSEOUT_REPORT_NAME = "COMPACT_PORTFOLIO_CLOSEOUT_REPORT.json"
 BOOK_DIR_NAME = "temperature_ladder_books"
 MAX_CANDIDATE_AGE_SECONDS = 10 * 60
 SETTLEMENT_CACHE_NAME = "polymarket_event_resolution_cache.json"
@@ -111,6 +112,50 @@ def execution_metrics(orders: list[dict[str, Any]]) -> dict[str, Any]:
         "fallback_waiting": sum(row.get("status") == "fallback_waiting_fresh_book" for row in orders),
         "fallback_rejected_slippage": sum(row.get("status") == "fallback_rejected_slippage" for row in orders),
         "realized_pnl_usd": round(sum(float(row.get("realized_pnl_usd") or 0.0) for row in closed), 6),
+    }
+
+
+def official_closeout_report(orders: list[dict[str, Any]], generated: datetime) -> dict[str, Any]:
+    """Render only officially settled compact-paper results.
+
+    This is deliberately separate from the live order state: a market graph,
+    a provisional temperature, or a TP exit never masquerades as an official
+    result.  Missing entry evidence stays visible instead of being inferred.
+    """
+    rows: list[dict[str, Any]] = []
+    for order in orders:
+        if order.get("status") != "closed_official" or order.get("official_settlement_confirmed") is not True:
+            continue
+        passport = order.get("decision_weather_passport") if isinstance(order.get("decision_weather_passport"), dict) else {}
+        ladder = passport.get("adjacent_ladder") if isinstance(passport.get("adjacent_ladder"), dict) else {}
+        pnl = float(order.get("realized_pnl_usd") or 0.0)
+        rows.append({
+            "order_key": order.get("order_key"), "city": order.get("city"), "station": order.get("station"),
+            "market_date": order.get("market_date") or order.get("date"), "bucket": order.get("target_bucket"),
+            "side": order.get("side"), "token_id": order.get("token_id"),
+            "filled_at_utc": order.get("filled_at_utc"), "closed_at_utc": order.get("closed_at_utc"),
+            "entry_cash_usd": order.get("entry_cash_usd"), "requested_shares": order.get("requested_shares"),
+            "official_settlement_value": order.get("official_settlement_value"), "realized_pnl_usd": round(pnl, 8),
+            "result": "win" if pnl > 0 else "loss" if pnl < 0 else "flat",
+            "weather_evidence_status": passport.get("weather_evidence_status"),
+            "adjacent_ladder_status": ladder.get("status", "not_recorded"),
+            "adjacent_ladder_rows": len(ladder.get("buckets") or []) if isinstance(ladder.get("buckets"), list) else 0,
+        })
+    rows.sort(key=lambda row: (str(row.get("closed_at_utc") or ""), str(row.get("order_key") or "")))
+    return {
+        "schema_version": "compact_portfolio_official_closeout_report_v1",
+        "generated_at_utc": generated.isoformat(),
+        "paper_only": True,
+        "official_results_only": True,
+        "note_ru": "В отчёте только исходы, подтверждённые официальным закрытием рынка; быстрые выходы учитываются отдельно.",
+        "summary": {
+            "officially_closed": len(rows),
+            "wins": sum(row["result"] == "win" for row in rows),
+            "losses": sum(row["result"] == "loss" for row in rows),
+            "net_pnl_usd": round(sum(float(row["realized_pnl_usd"]) for row in rows), 8),
+            "with_adjacent_ladder": sum(row["adjacent_ladder_status"] == "captured" for row in rows),
+        },
+        "closeouts": rows,
     }
 
 
@@ -319,6 +364,7 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
     }
     atomic_json(state_path, state)
     atomic_json(outputs / REPORT_NAME, report)
+    atomic_json(outputs / CLOSEOUT_REPORT_NAME, official_closeout_report(orders, generated))
     return report
 
 
