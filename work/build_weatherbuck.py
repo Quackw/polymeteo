@@ -14,6 +14,7 @@ from typing import Any, Iterable
 
 from build_trajectory_edge_radar import fnum, read_json, read_jsonl, sell
 from build_three_bucket_ladder import taker_fee
+from pair_settlement import event_slug, read_cache
 from settlement_guard import settlement_time_gate
 from temperature_units import dimensional_integrity_reason, market_unit_for_station
 
@@ -498,6 +499,7 @@ def apply_settlements(
     now: datetime | None = None,
 ) -> None:
     passports: dict[str, dict[str, dict[str, Any]]] = {}
+    market_cache = read_cache(out)
     for case in state.get("cases", {}).values():
         date, station = str(case.get("date") or ""), str(case.get("station") or "")
         if date not in passports:
@@ -506,6 +508,9 @@ def apply_settlements(
         passport = passports[date].get(station, {})
         gate = settlement_time_gate(station, date, now=now)
         case["settlement_gate"] = gate
+        market_record = market_cache.get(event_slug(case.get("event_url")))
+        if apply_resolved_market_settlement(case, market_record):
+            continue
         if not gate["allowed"]:
             clear_unconfirmed_settlement(case)
             continue
@@ -528,6 +533,51 @@ def apply_settlements(
         case["hold_settlement_pnl_usd"] = round(hold_payout - float(case["entry_total_cost_usd"]), 6)
         case["dynamic_settlement_pnl_usd"] = round(dynamic_payout - float(case["entry_total_cost_usd"]), 6)
         case["status"] = "SETTLED"
+
+
+def apply_resolved_market_settlement(case: dict[str, Any], record: Any) -> bool:
+    """Settle from final Polymarket token payouts when the full event is resolved."""
+    if not isinstance(record, dict) or record.get("resolution_status") != "resolved":
+        return False
+    token_prices = record.get("token_settlements")
+    legs = case.get("legs")
+    if not isinstance(token_prices, dict) or not isinstance(legs, list) or not legs:
+        return False
+    selected_prices: dict[str, float] = {}
+    for leg in legs:
+        if not isinstance(leg, dict):
+            return False
+        token = str(leg.get("token_id") or "")
+        if token not in token_prices:
+            return False
+        try:
+            selected_prices[token] = float(token_prices[token])
+        except (TypeError, ValueError):
+            return False
+
+    hold_payout = sum(
+        float(leg.get("shares") or 0.0) * selected_prices[str(leg.get("token_id") or "")]
+        for leg in legs
+    )
+    dynamic_payout = 0.0
+    for leg in legs:
+        if leg.get("status") == "EXITED":
+            dynamic_payout += fnum(leg.get("exit_net_proceeds_usd")) or 0.0
+        else:
+            dynamic_payout += (
+                float(leg.get("shares") or 0.0)
+                * selected_prices[str(leg.get("token_id") or "")]
+            )
+    entry_cost = float(case.get("entry_total_cost_usd") or 0.0)
+    case["settlement_status"] = "SETTLED"
+    case["settlement_source"] = "Polymarket resolved token outcomes"
+    case["settlement_evidence"] = "polymarket_resolved_token_outcomes"
+    case["settled_at_utc"] = record.get("closed_time") or record.get("checked_at_utc")
+    case["settlement_token_prices"] = selected_prices
+    case["hold_settlement_pnl_usd"] = round(hold_payout - entry_cost, 6)
+    case["dynamic_settlement_pnl_usd"] = round(dynamic_payout - entry_cost, 6)
+    case["status"] = "SETTLED"
+    return True
 
 
 def passport_quality(row: dict[str, Any]) -> tuple[int, int, int]:

@@ -10,6 +10,7 @@ WORK = Path(__file__).resolve().parents[1] / "work"
 sys.path.insert(0, str(WORK))
 
 import build_weatherbuck as weatherbuck  # noqa: E402
+import refresh_pair_market_settlements as settlement_refresh  # noqa: E402
 from settlement_guard import settlement_time_gate  # noqa: E402
 
 
@@ -95,6 +96,68 @@ def test_cumulative_summary_includes_cases_outside_current_window() -> None:
     assert summary["wins"] == 1
     assert summary["dynamic_pnl_usd"] == 2.0
     assert summary["by_date"]["2026-07-23"]["settled_cases"] == 1
+
+
+def test_resolved_market_tokens_settle_without_weather_passport(tmp_path: Path) -> None:
+    event_url = "https://polymarket.com/event/test-weather-market"
+    token_id = "123"
+    (tmp_path / "pair_market_settlement_cache.json").write_text(
+        json.dumps(
+            {
+                "test-weather-market": {
+                    "resolution_status": "resolved",
+                    "closed_time": "2026-07-24T23:00:00+00:00",
+                    "token_settlements": {token_id: 1.0},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = {
+        "cases": {
+            "UNKNOWN|2026-07-24": {
+                "station": "UNKNOWN",
+                "date": "2026-07-24",
+                "event_url": event_url,
+                "entry_total_cost_usd": 1.05,
+                "legs": [{"token_id": token_id, "shares": 4.0, "status": "OPEN"}],
+            }
+        }
+    }
+
+    weatherbuck.apply_settlements(
+        state,
+        tmp_path,
+        now=datetime(2026, 7, 25, 12, tzinfo=timezone.utc),
+    )
+
+    case = state["cases"]["UNKNOWN|2026-07-24"]
+    assert case["settlement_status"] == "SETTLED"
+    assert case["settlement_evidence"] == "polymarket_resolved_token_outcomes"
+    assert case["dynamic_settlement_pnl_usd"] == 2.95
+
+
+def test_settlement_refresh_includes_weatherbuck_events(tmp_path: Path) -> None:
+    (tmp_path / "weatherbuck_state.json").write_text(
+        json.dumps(
+            {
+                "cases": {
+                    "case": {
+                        "date": "2026-07-24",
+                        "event_url": "https://polymarket.com/event/weatherbuck-case",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 25, tzinfo=timezone.utc).date(),
+    )
+
+    assert "weatherbuck-case" in slugs
 
 
 def test_settlement_timezones_cover_istanbul_and_moscow() -> None:
