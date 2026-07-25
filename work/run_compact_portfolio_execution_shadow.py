@@ -112,17 +112,40 @@ def official_settlements(outputs: Path) -> dict[str, tuple[float, str | None]]:
     except (OSError, json.JSONDecodeError):
         return {}
     result: dict[str, tuple[float, str | None]] = {}
-    for event in payload.values() if isinstance(payload, dict) else []:
-        if not isinstance(event, dict) or event.get("resolution_status") != "resolved":
+    for cached in payload.values() if isinstance(payload, dict) else []:
+        if not isinstance(cached, dict):
             continue
-        closed_at = event.get("closed_time")
-        if not closed_at:
+        if cached.get("resolution_status") == "resolved":
+            closed_at = cached.get("closed_time")
+            if closed_at:
+                for token, value in (cached.get("token_settlements") or {}).items():
+                    try:
+                        result[str(token)] = (float(value), str(closed_at))
+                    except (TypeError, ValueError):
+                        continue
+        event = cached.get("event")
+        if not isinstance(event, dict):
             continue
-        for token, value in (event.get("token_settlements") or {}).items():
-            try:
-                result[str(token)] = (float(value), str(closed_at))
-            except (TypeError, ValueError):
+        for market in event.get("markets") or []:
+            if not isinstance(market, dict):
                 continue
+            if not market.get("closed") or market.get("umaResolutionStatus") != "resolved":
+                continue
+            closed_at = market.get("closedTime") or event.get("closedTime")
+            try:
+                tokens = json.loads(str(market.get("clobTokenIds") or "[]"))
+                prices = json.loads(str(market.get("outcomePrices") or "[]"))
+            except json.JSONDecodeError:
+                continue
+            if not closed_at or len(tokens) != len(prices):
+                continue
+            for token, value in zip(tokens, prices):
+                try:
+                    payout = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if payout in {0.0, 1.0}:
+                    result[str(token)] = (payout, str(closed_at))
     return result
 
 
