@@ -8,15 +8,77 @@ from typing import Any
 
 
 CACHE_NAME = "pair_market_settlement_cache.json"
+LEGACY_CACHE_NAMES = ("polymarket_event_resolution_cache.json",)
 
 
 def read_cache(out: Path) -> dict[str, Any]:
-    path = out / CACHE_NAME
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
+    """Read one settlement view while retaining legacy runtime compatibility.
+
+    The pair refresher writes ``pair_market_settlement_cache.json``.  Older
+    paper executors wrote/read ``polymarket_event_resolution_cache.json``.
+    Load the legacy file first, then let the canonical pair cache override it.
+    """
+    merged: dict[str, Any] = {}
+    for name in (*LEGACY_CACHE_NAMES, CACHE_NAME):
+        path = out / name
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict):
+            for slug, record in payload.items():
+                previous = merged.get(slug)
+                if (
+                    isinstance(previous, dict)
+                    and previous.get("resolution_status") == "resolved"
+                    and isinstance(record, dict)
+                    and record.get("resolution_status") != "resolved"
+                ):
+                    continue
+                merged[str(slug)] = record
+    return merged
+
+
+def token_settlements(out: Path) -> dict[str, tuple[float, str | None]]:
+    """Return proven token payouts from canonical and legacy cache schemas."""
+    result: dict[str, tuple[float, str | None]] = {}
+    for cached in read_cache(out).values():
+        if not isinstance(cached, dict):
+            continue
+        if cached.get("resolution_status") == "resolved":
+            closed_at = cached.get("closed_time")
+            if closed_at:
+                for token, value in (cached.get("token_settlements") or {}).items():
+                    try:
+                        payout = float(value)
+                    except (TypeError, ValueError):
+                        continue
+                    if payout in {0.0, 1.0}:
+                        result[str(token)] = (payout, str(closed_at))
+        event = cached.get("event")
+        if not isinstance(event, dict):
+            continue
+        for market in event.get("markets") or []:
+            if not isinstance(market, dict):
+                continue
+            if not market.get("closed") or str(market.get("umaResolutionStatus") or "").lower() != "resolved":
+                continue
+            closed_at = market.get("closedTime") or event.get("closedTime")
+            try:
+                tokens = json.loads(str(market.get("clobTokenIds") or "[]"))
+                prices = json.loads(str(market.get("outcomePrices") or "[]"))
+            except json.JSONDecodeError:
+                continue
+            if not closed_at or len(tokens) != len(prices):
+                continue
+            for token, value in zip(tokens, prices):
+                try:
+                    payout = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if payout in {0.0, 1.0}:
+                    result[str(token)] = (payout, str(closed_at))
+    return result
 
 
 def event_slug(url: Any) -> str:

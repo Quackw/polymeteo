@@ -26,6 +26,16 @@ def _number(data: Mapping[str, Any], *names: str) -> float | None:
     return None
 
 
+def _prefer_number(
+    primary: Mapping[str, Any],
+    secondary: Mapping[str, Any],
+    *names: str,
+) -> float | None:
+    """Prefer an observation over forecast enrichment for the same fact."""
+    value = _number(primary, *names)
+    return value if value is not None else _number(secondary, *names)
+
+
 def _text(data: Mapping[str, Any], *names: str) -> str:
     for name in names:
         value = data.get(name)
@@ -87,7 +97,7 @@ class AviationWeatherSnapshot:
         facts = row.get("weather_facts") if isinstance(row.get("weather_facts"), Mapping) else row
         model = row.get("model_features") if isinstance(row.get("model_features"), Mapping) else {}
         physics = model.get("aviation_weather") if isinstance(model.get("aviation_weather"), Mapping) else {}
-        combined = {**facts, **physics}
+        combined = {**physics, **facts}
         phenomena = combined.get("phenomena") or ()
         if isinstance(phenomena, str):
             phenomena = tuple(part for part in phenomena.upper().split() if part)
@@ -109,8 +119,14 @@ class AviationWeatherSnapshot:
             else "informational" if conflicts
             else "none"
         )
-        current_temp = _number(combined, "current_temp_c", "temperature_c")
-        reported_max = _number(combined, "observed_max_c", "day_max_c")
+        # Forecast enrichment is context, never a replacement for an observed
+        # temperature or the running observed maximum.
+        current_temp = _prefer_number(
+            facts, physics, "current_temp_c", "temperature_c"
+        )
+        reported_max = _prefer_number(
+            facts, physics, "observed_max_c", "day_max_c"
+        )
         adjusted = (
             current_temp is not None
             and reported_max is not None
@@ -140,7 +156,9 @@ class AviationWeatherSnapshot:
             closeout_mode=bool(combined.get("closeout_mode")),
             current_temp_c=current_temp,
             observed_max_c=effective_max,
-            remaining_gain_c=_number(combined, "remaining_gain_c", "day_state_remaining_gain_c"),
+            remaining_gain_c=_prefer_number(
+                facts, physics, "remaining_gain_c", "day_state_remaining_gain_c"
+            ),
             trend_15m_c=_number(combined, "trend_15m_c", "temperature_trend_15m_c"),
             trend_30m_c=_number(combined, "trend_30m_c", "temperature_trend_30m_c"),
             trend_60m_c=_number(combined, "trend_60m_c", "temperature_trend_60m_c"),

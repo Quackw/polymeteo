@@ -1,7 +1,11 @@
 import argparse
 import json
 
-from scripts.aviation_weather_enrichment import build_enrichment, run
+from scripts.aviation_weather_enrichment import (
+    build_enrichment,
+    load_stations,
+    run,
+)
 
 
 def test_build_enrichment_combines_metar_and_physics_without_trade_flags():
@@ -88,3 +92,16 @@ def test_run_preserves_last_good_output_on_transient_fetch_failure(tmp_path):
         is not None
     )
     assert not args.journal.exists()
+
+
+def test_panama_airports_are_distinct_shadow_stations(tmp_path):
+    station_source = tmp_path / "stations.py"
+    station_source.write_text(
+        'STATIONS = {"UUWW": {"name": "Moscow", "lat": 55.5, "lon": 37.2}}\n',
+        encoding="utf-8",
+    )
+    stations = load_stations(station_source)
+    assert stations["MPTO"]["station_role"] == "tocumen_airport"
+    assert stations["MPMG"]["station_role"] == "albrook_city_airport"
+    assert stations["MPTO"]["not_interchangeable_with"] == "MPMG"
+    assert stations["MPTO"]["lat"] != stations["MPMG"]["lat"]

@@ -1,0 +1,481 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from work.flip_paper_contract import (
+    empty_state,
+    observe_snapshot,
+    report,
+    settle_position,
+    settle_position_token,
+    update_exit_comparisons,
+)
+from work.run_flip_paper_shadow import (
+    apply_official_settlements,
+    group_book_rows,
+    run,
+)
+
+
+def snap(
+    timestamp: str,
+    first: int,
+    first_probability: float,
+    second: int,
+    second_probability: float,
+    *,
+    city: str = "Hong Kong",
+    date: str = "2026-07-25",
+    late: bool = False,
+) -> dict:
+    return {
+        "captured_at_utc": timestamp,
+        "city": city,
+        "station": "HKO",
+        "market_date": date,
+        "weather_reason": "new observed maximum with continued heating",
+        "physical_confirmed": late,
+        "timing_late": late,
+        "ladder": [
+            {
+                "bucket": first,
+                "probability": first_probability,
+                "best_bid": max(0.01, first_probability - 0.02),
+                "best_ask": min(0.99, first_probability + 0.02),
+                "bid_depth": 100,
+                "ask_depth": 100,
+            },
+            {
+                "bucket": second,
+                "probability": second_probability,
+                "best_bid": max(0.01, second_probability - 0.02),
+                "best_ask": min(0.99, second_probability + 0.02),
+                "bid_depth": 100,
+                "ask_depth": 100,
+            },
+        ],
+    }
+
+
+def real_snapshot(
+    city: str,
+    station: str,
+    timestamp: str,
+    probabilities: dict[int, float],
+) -> dict:
+    rows = []
+    for bucket, probability in probabilities.items():
+        rows.append({
+            "captured_at_utc": timestamp,
+            "city": city,
+            "icao": station,
+            "local_date": "2026-07-25",
+            "event_slug": f"highest-temperature-in-{city.lower()}-on-july-25-2026",
+            "condition_id": f"condition-{city}",
+            "market_unit": "C",
+            "side": "YES",
+            "bucket_c": bucket,
+            "bucket_label": str(bucket),
+            "best_bid": round(probability - 0.01, 4),
+            "best_ask": round(probability + 0.01, 4),
+            "bids_top": [{"price": round(probability - 0.01, 4), "size": 100}],
+            "asks_top": [{"price": round(probability + 0.01, 4), "size": 100}],
+            "token_id": f"{city}-{bucket}-yes",
+            "weather_facts": {
+                "day_state": "HEATING_CONTINUES",
+                "temperature_phase": "rising",
+                "current_temp_market_unit": max(probabilities),
+                "observed_max_market_unit": max(probabilities),
+                "remaining_gain_c": 0.8,
+                "cloud_cover_category": "FEW",
+                "wind_speed_knots": 4,
+                "source_quality_grade": "B",
+                "source_conflict_flags": [],
+            },
+        })
+    snapshots = group_book_rows(rows)
+    assert len(snapshots) == 1
+    return snapshots[0]
+
+
+def test_upward_flip_needs_two_distinct_confirmations_and_opens_one_position() -> None:
+    state = empty_state()
+    assert observe_snapshot(state, snap("2026-07-25T05:00:00Z", 33, 0.60, 34, 0.40)) == []
+    first = observe_snapshot(state, snap("2026-07-25T05:01:00Z", 33, 0.45, 34, 0.55))
+    assert [row["stage"] for row in first] == ["possible"]
+    assert first[0]["direction"] == "up"
+    assert first[0]["execution"]["sell_old_bid"] == 0.43
+    assert first[0]["execution"]["buy_new_ask"] == 0.57
+
+    # Duplicate capture is not a second confirmation.
+    assert observe_snapshot(state, snap("2026-07-25T05:01:00Z", 33, 0.44, 34, 0.56)) == []
+    second = observe_snapshot(state, snap("2026-07-25T05:02:00Z", 33, 0.42, 34, 0.58))
+    assert [row["stage"] for row in second] == ["confirmed"]
+    assert second[0]["consecutive_confirmations"] == 2
+    assert len(state["positions"]) == 1
+    assert state["positions"][0]["bucket"] == 34
+
+
+def test_downward_flip_and_false_reversion_are_both_recorded() -> None:
+    state = empty_state()
+    observe_snapshot(state, snap("2026-07-25T10:00:00Z", 18, 0.40, 19, 0.60, city="Ankara"))
+    possible = observe_snapshot(
+        state, snap("2026-07-25T10:01:00Z", 18, 0.55, 19, 0.45, city="Ankara"),
+    )
+    assert possible[0]["direction"] == "down"
+    assert possible[0]["stage"] == "possible"
+    reverted = observe_snapshot(
+        state, snap("2026-07-25T10:02:00Z", 18, 0.45, 19, 0.55, city="Ankara"),
+    )
+    assert reverted[0]["stage"] == "false"
+    assert reverted[0]["diagnostic_reason"] == "leader_reverted_before_second_confirmation"
+
+
+def test_late_flip_is_not_hidden_and_is_still_a_zero_or_money_observation() -> None:
+    state = empty_state()
+    observe_snapshot(state, snap("2026-07-25T05:00:00Z", 33, 0.6, 34, 0.4))
+    rows = observe_snapshot(state, snap("2026-07-25T05:01:00Z", 33, 0.05, 34, 0.95, late=True))
+    assert rows[0]["stage"] == "late"
+    rows = observe_snapshot(state, snap("2026-07-25T05:02:00Z", 33, 0.04, 34, 0.96, late=True))
+    assert rows[0]["stage"] == "late"
+    assert len(state["positions"]) == 1
+
+
+def test_only_one_active_exposure_and_extra_confirmed_idea_is_zero_dollar() -> None:
+    state = empty_state()
+    observe_snapshot(state, snap("2026-07-25T05:00:00Z", 33, 0.6, 34, 0.4))
+    observe_snapshot(state, snap("2026-07-25T05:01:00Z", 33, 0.4, 34, 0.6))
+    observe_snapshot(state, snap("2026-07-25T05:02:00Z", 33, 0.3, 34, 0.7))
+    # A subsequent downward flip is recorded, but does not create a second exposure.
+    observe_snapshot(state, snap("2026-07-25T05:03:00Z", 33, 0.6, 34, 0.4))
+    observe_snapshot(state, snap("2026-07-25T05:04:00Z", 33, 0.7, 34, 0.3))
+    assert len(state["positions"]) == 1
+    assert len(state["observations"]) == 1
+    assert state["observations"][0]["paper_size_usd"] == 0.0
+    assert state["observations"][0]["reason"] == "city_date_exposure_already_active"
+
+
+def test_parallel_exits_do_not_close_common_position_before_official_result() -> None:
+    state = empty_state()
+    observe_snapshot(state, snap("2026-07-25T05:00:00Z", 33, 0.6, 34, 0.4))
+    observe_snapshot(state, snap("2026-07-25T05:01:00Z", 33, 0.49, 34, 0.51))
+    observe_snapshot(state, snap("2026-07-25T05:02:00Z", 33, 0.48, 34, 0.52))
+    position = state["positions"][0]
+    update_exit_comparisons(
+        position,
+        {"best_bid": 0.99, "bid_depth": 100},
+        "2026-07-25T06:00:00Z",
+        fee_rate=0.01,
+    )
+    assert all(lane["status"] == "closed_simulated" for lane in position["exit_lanes"].values())
+    assert position["status"] == "open"
+    assert position["hold"]["status"] == "official_pending"
+    assert len(state["active_exposures"]) == 1
+
+    settle_position(state, position, 34, "2026-07-25T20:00:00Z")
+    assert position["status"] == "closed_official"
+    assert position["hold"]["pnl_usd"] > 0
+    assert state["active_exposures"] == {}
+
+
+def test_report_counts_both_directions_and_all_stages() -> None:
+    state = empty_state()
+    observe_snapshot(state, snap("2026-07-25T05:00:00Z", 33, 0.6, 34, 0.4))
+    observe_snapshot(state, snap("2026-07-25T05:01:00Z", 33, 0.4, 34, 0.6))
+    observe_snapshot(state, snap("2026-07-25T05:02:00Z", 33, 0.3, 34, 0.7))
+    payload = report(state)
+    assert payload["summary"]["up"] == 2
+    assert payload["summary"]["possible"] == 1
+    assert payload["summary"]["confirmed"] == 1
+    assert payload["live_permission"] is False
+
+
+def test_runner_cursor_is_idempotent_and_reads_first_new_appended_line(tmp_path) -> None:
+    source = tmp_path / "snapshots.jsonl"
+    outputs = tmp_path / "outputs"
+    baseline = snap("2026-07-25T05:00:00Z", 33, 0.6, 34, 0.4)
+    source.write_text(json.dumps(baseline) + "\n", encoding="utf-8")
+    assert run(outputs, source)["summary"]["journal_rows"] == 0
+    assert run(outputs, source)["summary"]["journal_rows"] == 0
+
+    possible = snap("2026-07-25T05:01:00Z", 33, 0.4, 34, 0.6)
+    with source.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(possible) + "\n")
+    payload = run(outputs, source)
+    assert payload["summary"]["journal_rows"] == 1
+    assert payload["events"][0]["stage"] == "possible"
+    journal = (outputs / "flip_paper_journal.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(journal) == 1
+
+
+def test_live_book_bootstrap_seeds_leader_without_historical_positions(tmp_path) -> None:
+    outputs = tmp_path / "outputs"
+    books = tmp_path / "books"
+    books.mkdir()
+    path = books / "books_2026-07-25.jsonl"
+    rows = []
+    for timestamp, probabilities in (
+        ("2026-07-25T05:00:00Z", {32: 0.60, 33: 0.40}),
+        ("2026-07-25T05:05:00Z", {32: 0.45, 33: 0.55}),
+        ("2026-07-25T05:10:00Z", {32: 0.40, 33: 0.60}),
+    ):
+        snapshot = real_snapshot("Panama", "MPTO", timestamp, probabilities)
+        for row in snapshot["ladder"]:
+            rows.append({
+                "captured_at_utc": snapshot["captured_at_utc"],
+                "city": snapshot["city"],
+                "icao": snapshot["station"],
+                "local_date": snapshot["market_date"],
+                "event_slug": snapshot["event_slug"],
+                "market_unit": "C",
+                "side": "YES",
+                "bucket_c": row["bucket"],
+                "best_bid": row["best_bid"],
+                "best_ask": row["best_ask"],
+                "bids_top": row["bids"],
+                "asks_top": row["asks"],
+                "token_id": row["token_id"],
+                "weather_facts": snapshot["weather_facts"],
+            })
+    path.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    payload = run(outputs, book_dirs=[books], bootstrap_bytes=1024 * 1024)
+    state = json.loads(
+        (outputs / "flip_paper_contract_state.json").read_text(encoding="utf-8")
+    )
+    assert payload["summary"]["journal_rows"] == 0
+    assert payload["summary"]["money_positions"] == 0
+    assert state["leaders"]["Panama|2026-07-25"] == 33
+    assert state["bootstrap_contract"]["historical_positions_created"] is False
+    assert not (outputs / "flip_paper_journal.jsonl").exists()
+
+
+def test_real_ladder_book_rows_form_yes_snapshot_with_share_depth_and_weather() -> None:
+    common = {
+        "captured_at_utc": "2026-07-25T05:02:09+00:00",
+        "city": "Hong Kong 🇭🇰",
+        "icao": "HKO",
+        "local_date": "2026-07-25",
+        "event_slug": "highest-temperature-in-hong-kong-on-july-25-2026",
+        "condition_id": "0xabc",
+        "market_unit": "C",
+        "side": "YES",
+        "weather_facts": {
+            "day_state": "HEATING_CONTINUES",
+            "temperature_phase": "rising",
+            "current_temp_market_unit": 34.0,
+            "observed_max_market_unit": 34.0,
+            "remaining_gain_c": 0.8,
+            "cloud_cover_category": "FEW",
+            "wind_speed_knots": 3,
+            "source_quality_grade": "B",
+            "source_conflict_flags": [],
+        },
+    }
+    rows = [
+        {
+            **common,
+            "bucket_c": 33,
+            "bucket_label": "33",
+            "best_bid": 0.42,
+            "best_ask": 0.46,
+            "bids_top": [{"price": 0.42, "size": 8}, {"price": 0.41, "size": 2.5}],
+            "asks_top": [{"price": 0.46, "size": 7}],
+            "bid_depth_usd": 9999,
+            "ask_depth_usd": 9999,
+            "token_id": "yes-33",
+        },
+        {
+            **common,
+            "bucket_c": 34,
+            "bucket_label": "34",
+            "best_bid": 0.52,
+            "best_ask": 0.56,
+            "bids_top": [{"price": 0.52, "size": 12}],
+            "asks_top": [{"price": 0.56, "size": 5}, {"price": 0.57, "size": 6}],
+            "bid_depth_usd": 8888,
+            "ask_depth_usd": 8888,
+            "token_id": "yes-34",
+        },
+        # The paired NO row is present in real files and must not enter the
+        # probability ladder.
+        {
+            **common,
+            "side": "NO",
+            "bucket_c": 34,
+            "best_bid": 0.44,
+            "best_ask": 0.48,
+        },
+    ]
+    snapshots = group_book_rows(rows)
+    assert len(snapshots) == 1
+    snapshot = snapshots[0]
+    by_bucket = {row["bucket"]: row for row in snapshot["ladder"]}
+    assert by_bucket[33]["probability"] == 0.44
+    assert by_bucket[33]["probability_method"] == "midpoint_of_executable_bid_ask"
+    assert by_bucket[33]["bid_depth"] == 10.5
+    assert by_bucket[34]["ask_depth"] == 11
+    assert by_bucket[34]["depth_unit"] == "shares"
+    assert snapshot["physical_confirmed"] is True
+    assert "state=HEATING_CONTINUES" in snapshot["weather_reason"]
+    assert "remaining_gain_c=0.8" in snapshot["weather_reason"]
+
+
+def test_bootstrap_tail_drops_first_possibly_partial_capture_group() -> None:
+    first = real_snapshot("Panama", "MPTO", "2026-07-25T05:00:00Z", {32: 0.6, 33: 0.4})
+    second = real_snapshot("Panama", "MPTO", "2026-07-25T05:05:00Z", {32: 0.4, 33: 0.6})
+    rows = []
+    for snapshot in (first, second):
+        for row in snapshot["ladder"]:
+            rows.append({
+                "captured_at_utc": snapshot["captured_at_utc"],
+                "city": snapshot["city"],
+                "icao": snapshot["station"],
+                "local_date": snapshot["market_date"],
+                "event_slug": snapshot["event_slug"],
+                "side": "YES",
+                "bucket_c": row["bucket"],
+                "best_bid": row["best_bid"],
+                "best_ask": row["best_ask"],
+                "bids_top": row["bids"],
+                "asks_top": row["asks"],
+            })
+    kept = group_book_rows(rows, drop_first_group=True)
+    assert len(kept) == 1
+    assert kept[0]["captured_at_utc"] == "2026-07-25T05:05:00Z"
+
+
+@pytest.mark.parametrize(
+    ("city", "station", "old_bucket", "new_bucket", "direction"),
+    [
+        ("Panama", "MPTO", 32, 33, "up"),
+        ("Madrid", "LEMD", 30, 29, "down"),
+        ("Hong-Kong", "HKO", 33, 34, "up"),
+    ],
+)
+def test_screen_cases_confirm_expected_adjacent_flip_from_real_book_snapshots(
+    city: str,
+    station: str,
+    old_bucket: int,
+    new_bucket: int,
+    direction: str,
+) -> None:
+    state = empty_state()
+    for timestamp, old_probability, new_probability in (
+        ("2026-07-25T05:00:00Z", 0.60, 0.40),
+        ("2026-07-25T05:05:00Z", 0.45, 0.55),
+        ("2026-07-25T05:10:00Z", 0.40, 0.60),
+    ):
+        observe_snapshot(
+            state,
+            real_snapshot(
+                city, station, timestamp,
+                {old_bucket: old_probability, new_bucket: new_probability},
+            ),
+        )
+    confirmed = [row for row in state["events"] if row["stage"] == "confirmed"]
+    assert len(confirmed) == 1
+    assert confirmed[0]["old_leader_bucket"] == old_bucket
+    assert confirmed[0]["new_neighbor_bucket"] == new_bucket
+    assert confirmed[0]["direction"] == direction
+
+
+def test_ankara_real_book_replay_confirms_19_to_18_then_18_to_17() -> None:
+    state = empty_state()
+    sequence = [
+        ("2026-07-25T10:00:00Z", {19: 0.60, 18: 0.40}),
+        ("2026-07-25T10:05:00Z", {19: 0.45, 18: 0.55}),
+        ("2026-07-25T10:10:00Z", {19: 0.40, 18: 0.60}),
+        ("2026-07-25T10:15:00Z", {18: 0.45, 17: 0.55}),
+        ("2026-07-25T10:20:00Z", {18: 0.40, 17: 0.60}),
+    ]
+    for timestamp, probabilities in sequence:
+        observe_snapshot(state, real_snapshot("Ankara", "LTAC", timestamp, probabilities))
+    confirmed = [row for row in state["events"] if row["stage"] == "confirmed"]
+    assert [(row["old_leader_bucket"], row["new_neighbor_bucket"]) for row in confirmed] == [
+        (19, 18),
+        (18, 17),
+    ]
+    assert all(row["direction"] == "down" for row in confirmed)
+
+
+def test_sequential_depth_and_fees_are_included_in_entry_exit_and_hold() -> None:
+    state = empty_state()
+    snapshots = [
+        snap("2026-07-25T05:00:00Z", 33, 0.60, 34, 0.40),
+        snap("2026-07-25T05:05:00Z", 33, 0.45, 34, 0.55),
+        snap("2026-07-25T05:10:00Z", 33, 0.40, 34, 0.60),
+    ]
+    for snapshot in snapshots:
+        snapshot["fee_rate"] = 0.05
+        snapshot["ladder"][1]["token_id"] = "winner-token"
+        snapshot["ladder"][1]["asks"] = [
+            {"price": 0.61, "size": 1.0},
+            {"price": 0.65, "size": 1.0},
+        ]
+        snapshot["ladder"][1]["ask_depth"] = 2.0
+        observe_snapshot(state, snapshot)
+    position = state["positions"][0]
+    assert position["entry"]["fill_method"] == "sequential_visible_ask_levels"
+    assert position["entry"]["entry_price"] > 0.61
+    assert position["entry"]["entry_fee_usd"] == pytest.approx(0.05)
+    assert position["entry"]["total_cost_usd"] == pytest.approx(1.05)
+
+    update_exit_comparisons(
+        position,
+        {
+            "best_bid": 0.80,
+            "bid_depth": 2.0,
+            "bids": [{"price": 0.80, "size": 1.0}, {"price": 0.75, "size": 1.0}],
+        },
+        "2026-07-25T06:00:00Z",
+        fee_rate=0.05,
+    )
+    quote = position["latest_executable_quote"]
+    assert quote["fill_method"] == "sequential_visible_bid_levels"
+    assert quote["average_exit_price"] < 0.80
+    assert quote["pnl_usd"] == pytest.approx(quote["proceeds_usd"] - 1.05)
+
+    settle_position_token(state, position, 1.0, "2026-07-25T20:00:00Z")
+    assert position["hold"]["pnl_usd"] == pytest.approx(
+        position["entry"]["shares"] - position["entry"]["total_cost_usd"]
+    )
+
+
+@pytest.mark.parametrize(("token_payout", "expected_sign"), [(1.0, 1), (0.0, -1)])
+def test_runner_officially_settles_exact_yes_token(
+    tmp_path,
+    token_payout: float,
+    expected_sign: int,
+) -> None:
+    state = empty_state()
+    for timestamp, old_probability, new_probability in (
+        ("2026-07-25T05:00:00Z", 0.60, 0.40),
+        ("2026-07-25T05:05:00Z", 0.45, 0.55),
+        ("2026-07-25T05:10:00Z", 0.40, 0.60),
+    ):
+        observe_snapshot(
+            state,
+            real_snapshot(
+                "Panama", "MPTO", timestamp,
+                {32: old_probability, 33: new_probability},
+            ),
+        )
+    position = state["positions"][0]
+    cache = tmp_path / "pair_market_settlement_cache.json"
+    cache.write_text(json.dumps({
+        "panama-event": {
+            "resolution_status": "resolved",
+            "closed_time": "2026-07-25T20:00:00Z",
+            "token_settlements": {position["token_id"]: token_payout},
+        },
+    }), encoding="utf-8")
+    assert apply_official_settlements(state, cache) == 1
+    assert position["hold"]["settlement_evidence"] == "official_exact_token_payout"
+    assert position["hold"]["official_token_payout"] == token_payout
+    assert position["hold"]["pnl_usd"] * expected_sign > 0

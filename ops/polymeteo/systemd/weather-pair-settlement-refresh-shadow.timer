@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh official paper-market outcomes without blocking weather calculations
+
+[Timer]
+OnCalendar=*-*-* *:41:00
+RandomizedDelaySec=30s
+AccuracySec=15s
+Persistent=true
+Unit=weather-pair-settlement-refresh-shadow.service
+
+[Install]
+WantedBy=timers.target

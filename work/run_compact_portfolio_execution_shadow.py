@@ -23,6 +23,8 @@ from work.run_next_degree_limit_entry_shadow import (
     update_order,
 )
 from work.decision_weather_passport import build_passport
+from work.pair_settlement import CACHE_NAME as SETTLEMENT_CACHE_NAME
+from work.pair_settlement import token_settlements
 
 
 OUT = ROOT / "outputs"
@@ -32,7 +34,6 @@ REPORT_NAME = "COMPACT_PORTFOLIO_EXECUTION_SHADOW.json"
 CLOSEOUT_REPORT_NAME = "COMPACT_PORTFOLIO_CLOSEOUT_REPORT.json"
 BOOK_DIR_NAME = "temperature_ladder_books"
 MAX_CANDIDATE_AGE_SECONDS = 10 * 60
-SETTLEMENT_CACHE_NAME = "polymarket_event_resolution_cache.json"
 NEIGHBOR_CAPTURE_WINDOW_SECONDS = 12
 NEIGHBOR_CAPTURE_TAIL_BYTES = 512 * 1024
 
@@ -62,6 +63,8 @@ def active_candidates(payload: dict[str, Any], generated: datetime) -> list[dict
             "side": source.get("side"), "token_id": token,
             "selector_score": source.get("selector_score"),
             "source_role_contract": source.get("source_role_contract"),
+            "event_url": source.get("event_url"),
+            "event_slug": source.get("event_slug"),
         })
     return result
 
@@ -79,6 +82,8 @@ def hybrid_order(
         "trace_id": candidate.get("trace_id"),
         "strategy_id": candidate.get("strategy_id"),
         "source_role_contract": candidate.get("source_role_contract"),
+        "event_url": candidate.get("event_url"),
+        "event_slug": candidate.get("event_slug"),
         "decision_to_order_chain_complete": True,
         "telegram_sent": False,
         "real_order_sent": False,
@@ -160,49 +165,7 @@ def official_closeout_report(orders: list[dict[str, Any]], generated: datetime) 
 
 
 def official_settlements(outputs: Path) -> dict[str, tuple[float, str | None]]:
-    path = outputs / SETTLEMENT_CACHE_NAME
-    if not path.exists():
-        return {}
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    result: dict[str, tuple[float, str | None]] = {}
-    for cached in payload.values() if isinstance(payload, dict) else []:
-        if not isinstance(cached, dict):
-            continue
-        if cached.get("resolution_status") == "resolved":
-            closed_at = cached.get("closed_time")
-            if closed_at:
-                for token, value in (cached.get("token_settlements") or {}).items():
-                    try:
-                        result[str(token)] = (float(value), str(closed_at))
-                    except (TypeError, ValueError):
-                        continue
-        event = cached.get("event")
-        if not isinstance(event, dict):
-            continue
-        for market in event.get("markets") or []:
-            if not isinstance(market, dict):
-                continue
-            if not market.get("closed") or market.get("umaResolutionStatus") != "resolved":
-                continue
-            closed_at = market.get("closedTime") or event.get("closedTime")
-            try:
-                tokens = json.loads(str(market.get("clobTokenIds") or "[]"))
-                prices = json.loads(str(market.get("outcomePrices") or "[]"))
-            except json.JSONDecodeError:
-                continue
-            if not closed_at or len(tokens) != len(prices):
-                continue
-            for token, value in zip(tokens, prices):
-                try:
-                    payout = float(value)
-                except (TypeError, ValueError):
-                    continue
-                if payout in {0.0, 1.0}:
-                    result[str(token)] = (payout, str(closed_at))
-    return result
+    return token_settlements(outputs)
 
 
 def close_officially_settled_orders(

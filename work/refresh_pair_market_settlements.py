@@ -24,6 +24,14 @@ WEATHERBUCK_STATE_FILES = (
     "weatherbuck_market_hybrid_state.json",
     "weatherbuck_market_first_state.json",
 )
+COMPACT_SOURCE_FILES = (
+    ("COMPACT_STRATEGY_PORTFOLIO_SHADOW.json", "selected"),
+    ("compact_portfolio_execution_shadow_state.json", "orders"),
+)
+
+
+def row_event_slug(row: dict[str, Any]) -> str:
+    return event_slug(row.get("event_url")) or str(row.get("event_slug") or "").strip("/")
 
 
 def now_utc() -> str:
@@ -105,7 +113,7 @@ def candidate_slugs(out: Path, today: date) -> set[str]:
                 market_day = date.fromisoformat(str(row.get("date")))
             except ValueError:
                 continue
-            slug = event_slug(row.get("event_url"))
+            slug = row_event_slug(row)
             if slug and market_day < today:
                 slugs.add(slug)
     for filename in WEATHERBUCK_STATE_FILES:
@@ -118,7 +126,18 @@ def candidate_slugs(out: Path, today: date) -> set[str]:
                 market_day = date.fromisoformat(str(row.get("date")))
             except ValueError:
                 continue
-            slug = event_slug(row.get("event_url"))
+            slug = row_event_slug(row)
+            if slug and market_day < today:
+                slugs.add(slug)
+    for filename, rows_key in COMPACT_SOURCE_FILES:
+        for row in read(out / filename).get(rows_key, []):
+            if not isinstance(row, dict):
+                continue
+            try:
+                market_day = date.fromisoformat(str(row.get("date") or row.get("market_date")))
+            except ValueError:
+                continue
+            slug = row_event_slug(row)
             if slug and market_day < today:
                 slugs.add(slug)
     return slugs

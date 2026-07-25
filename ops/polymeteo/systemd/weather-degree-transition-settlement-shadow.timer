@@ -1,0 +1,12 @@
+[Unit]
+Description=Apply official outcomes in a separate low-priority six-hour window
+
+[Timer]
+OnCalendar=*-*-* 03/6:19:00
+RandomizedDelaySec=3min
+AccuracySec=30s
+Persistent=true
+Unit=weather-degree-transition-settlement-shadow.service
+
+[Install]
+WantedBy=timers.target

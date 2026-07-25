@@ -68,7 +68,21 @@ def _with_observed_trend(
     current_time = _parse_time(snapshot.observed_at_utc)
     previous_time = _parse_time(str(previous.get("observed_at_utc") or ""))
     previous_temp = previous.get("current_temp_c")
+    previous_max = previous.get("observed_max_c")
     updates: dict[str, float] = {}
+    maximum_candidates = [
+        value
+        for value in (
+            snapshot.observed_max_c,
+            snapshot.current_temp_c,
+            float(previous_max) if previous_max is not None else None,
+        )
+        if value is not None
+    ]
+    if maximum_candidates:
+        preserved_max = max(maximum_candidates)
+        if snapshot.observed_max_c != preserved_max:
+            updates["observed_max_c"] = preserved_max
     if (
         current_time is not None
         and previous_time is not None
@@ -101,6 +115,8 @@ def _with_observed_trend(
             history[key] = {
                 "observed_at_utc": snapshot.observed_at_utc,
                 "current_temp_c": snapshot.current_temp_c,
+                "observed_max_c": max(maximum_candidates)
+                if maximum_candidates else snapshot.observed_max_c,
                 "cloud_cover_pct": snapshot.cloud_cover_pct,
                 "shortwave_wm2": snapshot.shortwave_wm2,
             }
@@ -137,8 +153,27 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     })
     seen = set(state.get("seen") or ())
     verdict_counts = Counter(state.get("verdict_counts") or {})
+    prior_decisions = sum(verdict_counts.values())
+    has_historical_coverage = (
+        "variable_coverage_counts" in state
+        and "variable_coverage_known_decisions" in state
+    )
+    variable_coverage_counts = Counter(
+        state.get("variable_coverage_counts") or {}
+    )
+    variable_coverage_known_decisions = int(
+        state.get("variable_coverage_known_decisions") or 0
+    )
+    variable_coverage_unknown_decisions = int(
+        state.get("variable_coverage_unknown_decisions") or 0
+    )
+    if prior_decisions and not has_historical_coverage:
+        variable_coverage_unknown_decisions += prior_decisions
     history = dict(state.get("observation_history") or {})
     journal_rows: list[dict[str, Any]] = []
+    health_counts = Counter()
+    existing_books = 0
+    cursor_advanced_bytes = 0
     enrichment_payload = _load(getattr(args, "enrichment", Path("")), {})
     enrichment_rows = enrichment_payload.get("rows") or {}
 
@@ -146,7 +181,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         book = Path(book)
         offset = int((state.get("cursors") or {}).get(str(book), 0))
         if not book.exists():
+            health_counts["missing_books"] += 1
             continue
+        existing_books += 1
         if args.initialize_at_eof and not state.get("initialized_at_eof"):
             offset = book.stat().st_size
         if offset > book.stat().st_size:
@@ -159,15 +196,20 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 if not raw_line:
                     break
                 if not raw_line.endswith(b"\n"):
+                    health_counts["partial_rows"] += 1
                     break
                 committed_offset = stream.tell()
+                health_counts["complete_rows"] += 1
                 try:
                     row = json.loads(raw_line.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError):
+                    health_counts["invalid_rows"] += 1
                     continue
                 facts = row.get("weather_facts") or {}
                 if row.get("side") != "YES" or not facts.get("date_aligned"):
+                    health_counts["ineligible_rows"] += 1
                     continue
+                health_counts["eligible_rows"] += 1
                 observation_key = (
                     facts.get("observation_utc")
                     or facts.get("weather_snapshot_utc")
@@ -177,6 +219,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     row.get("icao"), row.get("local_date"), observation_key,
                 ))
                 if key in seen:
+                    health_counts["duplicate_observations"] += 1
                     continue
                 seen.add(key)
                 enrichment = enrichment_rows.get(str(row.get("icao") or "")) or {}
@@ -185,6 +228,9 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 snapshot = _with_observed_trend(snapshot, history)
                 decision = evaluate_aviation_weather(snapshot, max_source_age_minutes=args.max_source_age_minutes)
                 verdict_counts[decision.verdict] += 1
+                for group in set(decision.available_variable_groups):
+                    variable_coverage_counts[group] += 1
+                variable_coverage_known_decisions += 1
                 journal_rows.append({
                     "schema_version": SCHEMA,
                     "recorded_at_utc": now,
@@ -196,6 +242,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     "decision": decision.to_dict(),
                     "safety": SAFETY,
                 })
+                health_counts["decisions"] += 1
+            cursor_advanced_bytes += max(0, committed_offset - offset)
             state.setdefault("cursors", {})[str(book)] = committed_offset
 
     if args.initialize_at_eof and not state.get("initialized_at_eof"):
@@ -207,23 +255,91 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 stream.write(json.dumps(row, ensure_ascii=False, default=list) + "\n")
     state["seen"] = list(seen)[-50000:]
     state["verdict_counts"] = dict(verdict_counts)
+    state["variable_coverage_counts"] = dict(variable_coverage_counts)
+    state["variable_coverage_known_decisions"] = (
+        variable_coverage_known_decisions
+    )
+    state["variable_coverage_unknown_decisions"] = (
+        variable_coverage_unknown_decisions
+    )
     state["observation_history"] = history
     state["updated_at_utc"] = now
+    state["last_decision_at_utc"] = (
+        now if journal_rows else state.get("last_decision_at_utc")
+    )
+    state["consecutive_cycles_without_decisions"] = (
+        0
+        if journal_rows
+        else int(state.get("consecutive_cycles_without_decisions") or 0) + 1
+    )
+    input_without_decisions = bool(
+        health_counts["complete_rows"] and not journal_rows
+    )
+    state["consecutive_input_cycles_without_decisions"] = (
+        int(state.get("consecutive_input_cycles_without_decisions") or 0) + 1
+        if input_without_decisions
+        else 0
+    )
     state["safety"] = SAFETY
     _write_json(args.state, state)
+    if existing_books == 0:
+        health_status = "degraded"
+        health_reason = "no_input_books"
+    elif health_counts["eligible_rows"] > (
+        health_counts["duplicate_observations"] + len(journal_rows)
+    ):
+        health_status = "degraded"
+        health_reason = "eligible_rows_lost_before_decision"
+    elif input_without_decisions:
+        health_status = "warning"
+        health_reason = (
+            "only_duplicate_observations"
+            if health_counts["duplicate_observations"]
+            else "input_advancing_without_eligible_rows"
+        )
+    elif journal_rows:
+        health_status = "healthy"
+        health_reason = "decisions_recorded"
+    else:
+        health_status = "healthy_idle"
+        health_reason = "no_new_complete_rows"
     report = {
         "schema_version": SCHEMA,
         "generated_at_utc": now,
         "prospective_started_at_utc": state.get("initialized_at_eof"),
         "new_decisions": len(journal_rows),
         "total_decisions": sum(verdict_counts.values()),
+        "health": {
+            "status": health_status,
+            "reason": health_reason,
+            "existing_books": existing_books,
+            "cursor_advanced_bytes": cursor_advanced_bytes,
+            "last_decision_at_utc": state.get("last_decision_at_utc"),
+            "consecutive_cycles_without_decisions": state[
+                "consecutive_cycles_without_decisions"
+            ],
+            "consecutive_input_cycles_without_decisions": state[
+                "consecutive_input_cycles_without_decisions"
+            ],
+            "counts": dict(health_counts),
+        },
         "verdict_counts": dict(verdict_counts),
         "variable_coverage": {
-            group: sum(group in row["decision"]["available_variable_groups"] for row in journal_rows)
+            group: variable_coverage_counts[group]
             for group in (
                 "temperature_trajectory", "temperature_trend", "surface_energy",
                 "moisture", "convection_precipitation", "mixing_advection", "remaining_gain",
             )
+        },
+        "variable_coverage_meta": {
+            "scope": "cumulative",
+            "known_decisions": variable_coverage_known_decisions,
+            "historical_unknown_decisions": (
+                variable_coverage_unknown_decisions
+            ),
+            "historical_coverage_complete": (
+                variable_coverage_unknown_decisions == 0
+            ),
         },
         "decision": "collect_prospective_evidence",
         "safety": SAFETY,

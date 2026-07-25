@@ -93,10 +93,9 @@ def hash_and_count_committed_jsonl(path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     emitted_rows = 0
     with path.open("rb") as stream:
-        for raw_line in stream:
-            digest.update(raw_line)
-            if raw_line.strip():
-                emitted_rows += 1
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+            emitted_rows += chunk.count(b"\n")
     return digest.hexdigest(), emitted_rows
 
 
@@ -261,7 +260,11 @@ def load_state(path: Path) -> dict[str, Any]:
     return payload
 
 
-def read_incremental(path: Path, offset: int) -> tuple[list[dict[str, Any]], int]:
+def read_incremental(
+    path: Path,
+    offset: int,
+    max_bytes: int | None = None,
+) -> tuple[list[dict[str, Any]], int]:
     if not path.exists():
         return [], offset
     size = path.stat().st_size
@@ -269,9 +272,11 @@ def read_incremental(path: Path, offset: int) -> tuple[list[dict[str, Any]], int
         offset = 0
     rows: list[dict[str, Any]] = []
     committed_offset = offset
+    last_capture: str | None = None
     with path.open("rb") as stream:
         stream.seek(offset)
         while True:
+            line_start = stream.tell()
             raw_line = stream.readline()
             if not raw_line:
                 break
@@ -283,7 +288,18 @@ def read_incremental(path: Path, offset: int) -> tuple[list[dict[str, Any]], int
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
             if isinstance(row, dict):
+                capture = str(row.get("captured_at_utc") or "")
+                if (
+                    max_bytes is not None
+                    and max_bytes > 0
+                    and line_start - offset >= max_bytes
+                    and last_capture is not None
+                    and capture != last_capture
+                ):
+                    committed_offset = line_start
+                    break
                 rows.append(row)
+                last_capture = capture
     return rows, committed_offset
 
 
@@ -953,7 +969,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         atomic_json(args.state, state)
         return build_report(state, args.report)
     for book in books:
-        rows, offset = read_incremental(book, int(state["cursors"].get(str(book), 0)))
+        rows, offset = read_incremental(
+            book,
+            int(state["cursors"].get(str(book), 0)),
+            max_bytes=getattr(args, "max_incremental_bytes", None),
+        )
         state["cursors"][str(book)] = offset
         all_rows.extend(rows)
     census_signals = getattr(args, "census_signals", None)
@@ -1141,6 +1161,12 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--max-age-seconds", type=float, default=300.0)
     result.add_argument("--min-entry-ask", type=float, default=0.005)
     result.add_argument("--max-entry-ask", type=float, default=0.85)
+    result.add_argument(
+        "--max-incremental-bytes",
+        type=int,
+        default=None,
+        help="bound each source read while preserving complete capture groups",
+    )
     result.add_argument("--census-signals", type=Path)
     result.add_argument("--census-manifest", type=Path)
     return result

@@ -36,6 +36,28 @@ HOURLY_FIELDS = (
     "temperature_850hPa", "cape", "lifted_index", "cloud_cover_low",
 )
 
+# Panama has two different airports. They are deliberately separate records:
+# MPTO (Tocumen, east of the city) and MPMG (Albrook, city side). Never alias
+# one to the other because their daily maximum can differ.
+SHADOW_STATION_SUPPLEMENTS = {
+    "MPTO": {
+        "name": "Panama City — Tocumen",
+        "city": "Panama City",
+        "lat": 9.0714,
+        "lon": -79.3835,
+        "station_role": "tocumen_airport",
+        "not_interchangeable_with": "MPMG",
+    },
+    "MPMG": {
+        "name": "Panama City — Albrook",
+        "city": "Panama City",
+        "lat": 8.9733,
+        "lon": -79.5556,
+        "station_role": "albrook_city_airport",
+        "not_interchangeable_with": "MPTO",
+    },
+}
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -110,7 +132,10 @@ def load_stations(source: Path) -> dict[str, dict[str, Any]]:
                             field = str(ast.literal_eval(field_node))
                         except (ValueError, TypeError):
                             continue
-                        if field not in {"lat", "lon", "name", "city"}:
+                        if field not in {
+                            "lat", "lon", "name", "city", "station_role",
+                            "not_interchangeable_with",
+                        }:
                             continue
                         try:
                             row[field] = ast.literal_eval(item_node)
@@ -118,6 +143,8 @@ def load_stations(source: Path) -> dict[str, dict[str, Any]]:
                             continue
                     if row.get("lat") is not None and row.get("lon") is not None:
                         output[icao] = row
+                for icao, supplement in SHADOW_STATION_SUPPLEMENTS.items():
+                    output.setdefault(icao, dict(supplement))
                 return output
     raise ValueError("STATIONS literal not found")
 
@@ -271,6 +298,13 @@ def build_enrichment(
             "forecast_observed_at_utc": observed_at,
             "quality_grade": grade,
             "present_fields": present,
+            "station_identity": {
+                "icao": icao,
+                "role": config.get("station_role") or "configured_station",
+                "not_interchangeable_with": config.get(
+                    "not_interchangeable_with"
+                ),
+            },
             "fields": fields,
             "sources": {
                 "observation": state.get("last_good_metar_source"),

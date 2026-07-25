@@ -70,6 +70,155 @@ def test_same_observation_is_deduplicated_and_next_observation_gets_trend(tmp_pa
     assert last["weather_snapshot"]["trend_30m_c"] == .5
 
 
+def test_running_observed_max_never_moves_backwards(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    args = argparse.Namespace(
+        books=[book], state=tmp_path / "state.json",
+        journal=tmp_path / "journal.jsonl", report=tmp_path / "report.json",
+        initialize_at_eof=True, max_source_age_minutes=20,
+    )
+    run(args)
+    args.initialize_at_eof = False
+    for minute, current, reported_max in ((0, 34, 34), (30, 33, 32)):
+        row = {
+            "side": "YES", "icao": "VHHH", "city": "Hong Kong",
+            "local_date": "2026-07-25",
+            "captured_at_utc": f"2026-07-25T04:{minute:02d}:30Z",
+            "weather_facts": {
+                "date_aligned": True,
+                "observation_utc": f"2026-07-25T04:{minute:02d}:00Z",
+                "current_temp_c": current, "observed_max_c": reported_max,
+                "remaining_gain_c": .3, "cloud_cover_category": "FEW",
+                "wind_speed_knots": 5, "dewpoint_c": 24,
+                "precip_now_mm_h": 0, "observation_age_minutes": 1,
+            },
+        }
+        with book.open("a") as stream:
+            stream.write(json.dumps(row) + "\n")
+        run(args)
+    last = json.loads((tmp_path / "journal.jsonl").read_text().splitlines()[-1])
+    assert last["weather_snapshot"]["observed_max_c"] == 34
+
+
+def test_health_explains_input_that_produces_no_decisions(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.write_text(json.dumps({
+        "side": "NO", "icao": "UUWW", "local_date": "2026-07-25",
+        "captured_at_utc": "2026-07-25T10:00:00Z",
+        "weather_facts": {"date_aligned": True},
+    }) + "\n")
+    args = argparse.Namespace(
+        books=[book], state=tmp_path / "state.json",
+        journal=tmp_path / "journal.jsonl", report=tmp_path / "report.json",
+        initialize_at_eof=False, max_source_age_minutes=20,
+    )
+    report = run(args)
+    assert report["new_decisions"] == 0
+    assert report["health"]["status"] == "warning"
+    assert report["health"]["reason"] == "input_advancing_without_eligible_rows"
+    assert report["health"]["counts"]["ineligible_rows"] == 1
+
+
+def test_panama_airports_keep_separate_observation_histories(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rows = []
+    for icao, temperature in (("MPTO", 32), ("MPMG", 31)):
+        rows.append({
+            "side": "YES", "icao": icao, "city": "Panama City",
+            "local_date": "2026-07-25",
+            "captured_at_utc": "2026-07-25T18:01:00Z",
+            "weather_facts": {
+                "date_aligned": True,
+                "observation_utc": "2026-07-25T18:00:00Z",
+                "current_temp_c": temperature,
+                "observed_max_c": temperature,
+                "remaining_gain_c": .8,
+                "temperature_trend_30m_c": .4,
+                "cloud_cover_category": "FEW",
+                "wind_speed_knots": 5,
+                "dewpoint_c": 24,
+                "precip_now_mm_h": 0,
+                "observation_age_minutes": 1,
+            },
+        })
+    book.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    args = argparse.Namespace(
+        books=[book], state=tmp_path / "state.json",
+        journal=tmp_path / "journal.jsonl", report=tmp_path / "report.json",
+        initialize_at_eof=False, max_source_age_minutes=20,
+    )
+    report = run(args)
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert report["new_decisions"] == 2
+    assert state["observation_history"]["MPTO|2026-07-25"]["observed_max_c"] == 32
+    assert state["observation_history"]["MPMG|2026-07-25"]["observed_max_c"] == 31
+
+
+def test_idle_cycle_preserves_cumulative_variable_coverage(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.write_text(json.dumps({
+        "side": "YES", "icao": "UUWW", "city": "Moscow",
+        "local_date": "2026-07-25",
+        "captured_at_utc": "2026-07-25T10:01:00Z",
+        "weather_facts": {
+            "date_aligned": True,
+            "observation_utc": "2026-07-25T10:00:00Z",
+            "current_temp_c": 22, "observed_max_c": 22,
+            "remaining_gain_c": .8, "temperature_trend_30m_c": .4,
+            "cloud_cover_category": "FEW", "wind_speed_knots": 5,
+            "dewpoint_c": 10, "precip_now_mm_h": 0,
+            "observation_age_minutes": 1,
+        },
+    }) + "\n")
+    args = argparse.Namespace(
+        books=[book], state=tmp_path / "state.json",
+        journal=tmp_path / "journal.jsonl", report=tmp_path / "report.json",
+        initialize_at_eof=False, max_source_age_minutes=20,
+    )
+    first = run(args)
+    second = run(args)
+    assert first["new_decisions"] == 1
+    assert second["new_decisions"] == 0
+    assert second["variable_coverage"] == first["variable_coverage"]
+    assert second["variable_coverage"]["temperature_trajectory"] == 1
+    assert second["variable_coverage_meta"] == {
+        "scope": "cumulative",
+        "known_decisions": 1,
+        "historical_unknown_decisions": 0,
+        "historical_coverage_complete": True,
+    }
+
+
+def test_old_state_marks_historical_variable_coverage_unknown(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({
+        "schema_version": "aviation_weather_shadow_v1",
+        "cursors": {}, "seen": [],
+        "verdict_counts": {"HEATING_LIMITED": 2144},
+        "observation_history": {},
+    }))
+    args = argparse.Namespace(
+        books=[book], state=state, journal=tmp_path / "journal.jsonl",
+        report=tmp_path / "report.json", initialize_at_eof=False,
+        max_source_age_minutes=20,
+    )
+    report = run(args)
+    assert report["variable_coverage_meta"]["known_decisions"] == 0
+    assert report["variable_coverage_meta"][
+        "historical_unknown_decisions"
+    ] == 2144
+    assert report["variable_coverage_meta"][
+        "historical_coverage_complete"
+    ] is False
+    assert all(value == 0 for value in report["variable_coverage"].values())
+
+
 def test_enrichment_never_crosses_book_cutoff():
     row = {
         "captured_at_utc": "2026-07-24T10:00:00+00:00",

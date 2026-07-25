@@ -110,6 +110,25 @@ def test_sparse_consensus_is_informational_not_a_hard_conflict():
     assert result.verdict == "HEATING_CONTINUES"
 
 
+def test_forecast_enrichment_cannot_lower_observed_temperature_or_maximum():
+    row = {
+        "city": "Hong Kong", "icao": "VHHH", "local_date": "2026-07-25",
+        "captured_at_utc": "2026-07-25T04:20:00Z",
+        "weather_facts": {
+            "current_temp_c": 34, "observed_max_c": 34,
+            "remaining_gain_c": .8,
+        },
+        "model_features": {"aviation_weather": {
+            "current_temp_c": 29, "observed_max_c": 30,
+            "remaining_gain_c": 0,
+        }},
+    }
+    snapshot = AviationWeatherSnapshot.from_mapping(row)
+    assert snapshot.current_temp_c == 34
+    assert snapshot.observed_max_c == 34
+    assert snapshot.remaining_gain_c == .8
+
+
 def test_nowcast_conflict_reduces_confidence_without_forcing_uncertain():
     row = {
         "city": "Tokyo", "icao": "RJTT", "local_date": "2026-07-24",

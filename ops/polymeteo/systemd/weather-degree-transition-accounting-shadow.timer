@@ -1,12 +1,11 @@
 [Unit]
-Description=Reconcile degree-transition paper census every two hours
+Description=Reconcile degree-transition paper census every four hours
 
 [Timer]
-OnBootSec=30min
-OnUnitInactiveSec=2h
-RandomizedDelaySec=5min
-AccuracySec=1min
-Persistent=false
+OnCalendar=*-*-* 01/4:49:00
+RandomizedDelaySec=2min
+AccuracySec=30s
+Persistent=true
 Unit=weather-degree-transition-accounting-shadow.service
 
 [Install]

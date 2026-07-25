@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+"""Paper-only contract for adjacent temperature-bucket flips.
+
+The module deliberately does not decide whether a weather idea is good enough.
+It records every market-leader transition, proves it with two distinct
+consecutive snapshots, and keeps execution evidence separate from the signal.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import datetime, timezone
+from typing import Any
+
+
+STAGES = {"possible", "confirmed", "late", "false"}
+ACTIVE_STATUSES = {"open", "official_pending"}
+EXIT_LANES = {
+    "quick": 0.0,
+    "profit_25": 0.25,
+    "profit_75": 0.75,
+}
+
+
+def number(value: Any) -> float | None:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_time(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def empty_state() -> dict[str, Any]:
+    return {
+        "schema_version": "flip_paper_contract_state_v1",
+        "leaders": {},
+        "pending": {},
+        "events": [],
+        "active_exposures": {},
+        "positions": [],
+        "observations": [],
+    }
+
+
+def market_key(snapshot: dict[str, Any]) -> str:
+    city = str(snapshot.get("city") or "").strip()
+    market_date = str(snapshot.get("market_date") or snapshot.get("date") or "").strip()
+    if not city or not market_date:
+        raise ValueError("city and market_date are required")
+    return f"{city}|{market_date}"
+
+
+def normalized_ladder(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    def levels(value: Any) -> list[dict[str, float]]:
+        result = []
+        for level in value if isinstance(value, list) else []:
+            if not isinstance(level, dict):
+                continue
+            price, size = number(level.get("price")), number(level.get("size"))
+            if price is not None and size is not None and 0 < price <= 1 and size > 0:
+                result.append({"price": price, "size": size})
+        return result
+
+    clean: list[dict[str, Any]] = []
+    for source in snapshot.get("ladder") or []:
+        if not isinstance(source, dict):
+            continue
+        bucket = number(source.get("bucket"))
+        probability = number(source.get("probability"))
+        if bucket is None or probability is None:
+            continue
+        clean.append({
+            "bucket": bucket,
+            "probability": probability,
+            "best_bid": (
+                round(number(source.get("best_bid")), 8)
+                if number(source.get("best_bid")) is not None else None
+            ),
+            "best_ask": (
+                round(number(source.get("best_ask")), 8)
+                if number(source.get("best_ask")) is not None else None
+            ),
+            "bid_depth": number(source.get("bid_depth")),
+            "ask_depth": number(source.get("ask_depth")),
+            "bids": levels(source.get("bids")),
+            "asks": levels(source.get("asks")),
+            "token_id": source.get("token_id"),
+        })
+    return clean
+
+
+def leader(ladder: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if not ladder:
+        return None
+    return max(ladder, key=lambda row: (row["probability"], -row["bucket"]))
+
+
+def bucket_row(ladder: list[dict[str, Any]], bucket: float) -> dict[str, Any] | None:
+    return next((row for row in ladder if row["bucket"] == bucket), None)
+
+
+def is_late(snapshot: dict[str, Any], new_row: dict[str, Any]) -> bool:
+    explicit = snapshot.get("timing_late")
+    if isinstance(explicit, bool):
+        return explicit
+    probability = number(new_row.get("probability")) or 0.0
+    return bool(snapshot.get("physical_confirmed")) and probability >= 0.90
+
+
+def execution_evidence(
+    old_row: dict[str, Any] | None,
+    new_row: dict[str, Any] | None,
+) -> dict[str, Any]:
+    old_bid = number((old_row or {}).get("best_bid"))
+    old_depth = number((old_row or {}).get("bid_depth"))
+    new_ask = number((new_row or {}).get("best_ask"))
+    new_depth = number((new_row or {}).get("ask_depth"))
+    return {
+        "sell_old_bid": old_bid,
+        "sell_old_depth_shares": old_depth,
+        "buy_new_ask": new_ask,
+        "buy_new_depth_shares": new_depth,
+        "replacement_executable": bool(
+            old_bid is not None and old_bid > 0
+            and old_depth is not None and old_depth > 0
+            and new_ask is not None and 0 < new_ask < 1
+            and new_depth is not None and new_depth > 0
+        ),
+    }
+
+
+def event_row(
+    snapshot: dict[str, Any],
+    old_bucket: float,
+    new_bucket: float,
+    stage: str,
+    confirmations: int,
+    old_row: dict[str, Any] | None,
+    new_row: dict[str, Any] | None,
+    reason: str | None = None,
+) -> dict[str, Any]:
+    if stage not in STAGES:
+        raise ValueError(f"unknown stage: {stage}")
+    captured = str(snapshot.get("captured_at_utc") or "")
+    direction = "up" if new_bucket > old_bucket else "down"
+    return {
+        "event_key": (
+            f"{market_key(snapshot)}|{old_bucket:g}>{new_bucket:g}|"
+            f"{captured}|{stage}"
+        ),
+        "captured_at_utc": captured,
+        "city": snapshot.get("city"),
+        "station": snapshot.get("station"),
+        "market_date": snapshot.get("market_date") or snapshot.get("date"),
+        "old_leader_bucket": old_bucket,
+        "new_neighbor_bucket": new_bucket,
+        "direction": direction,
+        "stage": stage,
+        "consecutive_confirmations": confirmations,
+        "weather_reason": snapshot.get("weather_reason"),
+        "physical_confirmed": bool(snapshot.get("physical_confirmed")),
+        "diagnostic_reason": reason,
+        "old_probability": number((old_row or {}).get("probability")),
+        "new_probability": number((new_row or {}).get("probability")),
+        "new_token_id": (new_row or {}).get("token_id"),
+        "fee_rate": max(0.0, number(snapshot.get("fee_rate")) or 0.0),
+        "fee_rate_source": snapshot.get("fee_rate_source"),
+        "execution": execution_evidence(old_row, new_row),
+        "paper_only": True,
+        "telegram_permission": False,
+        "order_permission": False,
+        "live_permission": False,
+    }
+
+
+def _append_false_for_pending(
+    state: dict[str, Any],
+    snapshot: dict[str, Any],
+    pending: dict[str, Any],
+    ladder: list[dict[str, Any]],
+    reason: str,
+) -> None:
+    state["events"].append(event_row(
+        snapshot,
+        pending["old_bucket"],
+        pending["new_bucket"],
+        "false",
+        int(pending.get("confirmations") or 1),
+        bucket_row(ladder, pending["old_bucket"]),
+        bucket_row(ladder, pending["new_bucket"]),
+        reason,
+    ))
+
+
+def observe_snapshot(state: dict[str, Any], snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """Record leader changes and return journal rows created by this snapshot."""
+    key = market_key(snapshot)
+    captured = parse_time(snapshot.get("captured_at_utc"))
+    if captured is None:
+        raise ValueError("valid captured_at_utc is required")
+    ladder = normalized_ladder(snapshot)
+    current = leader(ladder)
+    if current is None:
+        raise ValueError("ladder with probability values is required")
+
+    before = len(state.setdefault("events", []))
+    established = number(state.setdefault("leaders", {}).get(key))
+    pending = state.setdefault("pending", {}).get(key)
+    current_bucket = current["bucket"]
+    if established is None:
+        state["leaders"][key] = current_bucket
+        return []
+
+    if current_bucket == established:
+        if pending:
+            _append_false_for_pending(
+                state, snapshot, pending, ladder, "leader_reverted_before_second_confirmation",
+            )
+            state["pending"].pop(key, None)
+        return state["events"][before:]
+
+    if abs(current_bucket - established) != 1:
+        if pending:
+            _append_false_for_pending(
+                state, snapshot, pending, ladder, "different_transition_replaced_pending_transition",
+            )
+            state["pending"].pop(key, None)
+        state["events"].append(event_row(
+            snapshot, established, current_bucket, "false", 1,
+            bucket_row(ladder, established), current,
+            "non_adjacent_leader_jump_recorded_but_not_confirmed",
+        ))
+        return state["events"][before:]
+
+    signature = f"{established:g}>{current_bucket:g}"
+    captured_iso = captured.isoformat()
+    if not pending or pending.get("signature") != signature:
+        if pending:
+            _append_false_for_pending(
+                state, snapshot, pending, ladder, "different_transition_replaced_pending_transition",
+            )
+        stage = "late" if is_late(snapshot, current) else "possible"
+        state["pending"][key] = {
+            "signature": signature,
+            "old_bucket": established,
+            "new_bucket": current_bucket,
+            "confirmations": 1,
+            "last_confirmation_at_utc": captured_iso,
+        }
+        state["events"].append(event_row(
+            snapshot, established, current_bucket, stage, 1,
+            bucket_row(ladder, established), current,
+        ))
+        return state["events"][before:]
+
+    last_time = parse_time(pending.get("last_confirmation_at_utc"))
+    if last_time is not None and captured <= last_time:
+        return []
+
+    pending["confirmations"] = int(pending.get("confirmations") or 1) + 1
+    pending["last_confirmation_at_utc"] = captured_iso
+    if pending["confirmations"] >= 2:
+        stage = "late" if is_late(snapshot, current) else "confirmed"
+        confirmed = event_row(
+            snapshot, established, current_bucket, stage, pending["confirmations"],
+            bucket_row(ladder, established), current,
+        )
+        # Kept only in state for sequential paper fill calculation. Reports
+        # remain JSON-compatible and the internal key is removed afterwards.
+        confirmed["_new_bucket_book"] = deepcopy(current)
+        state["events"].append(confirmed)
+        state["leaders"][key] = current_bucket
+        state["pending"].pop(key, None)
+        register_confirmed_flip(state, confirmed)
+        confirmed.pop("_new_bucket_book", None)
+    return state["events"][before:]
+
+
+def _entry_fill(event: dict[str, Any], stake_usd: float) -> dict[str, Any]:
+    evidence = event.get("execution") or {}
+    ask = number(evidence.get("buy_new_ask"))
+    depth = number(evidence.get("buy_new_depth_shares"))
+    if ask is None or not 0 < ask < 1 or depth is None or depth <= 0:
+        return {"executable": False, "reason": "missing_executable_new_ask_or_depth"}
+    new_bucket = event.get("_new_bucket_book")
+    asks = (new_bucket or {}).get("asks") if isinstance(new_bucket, dict) else []
+    if asks:
+        remaining_cash = stake_usd
+        shares = 0.0
+        for level in sorted(asks, key=lambda item: number(item.get("price")) or 2.0):
+            price, available = number(level.get("price")), number(level.get("size"))
+            if price is None or available is None or price <= 0 or available <= 0:
+                continue
+            bought = min(available, remaining_cash / price)
+            shares += bought
+            remaining_cash -= bought * price
+            if remaining_cash <= 1e-9:
+                break
+        if remaining_cash > 1e-9:
+            return {
+                "executable": False,
+                "reason": "visible_ask_depth_too_small",
+                "unfilled_cash_usd": round(remaining_cash, 8),
+            }
+        entry_cash = stake_usd - remaining_cash
+        average_price = entry_cash / shares
+        fee_rate = max(0.0, number(event.get("fee_rate")) or 0.0)
+        entry_fee = entry_cash * fee_rate
+        return {
+            "executable": True,
+            "entry_price": round(average_price, 8),
+            "best_ask": ask,
+            "shares": round(shares, 8),
+            "entry_cash_usd": round(entry_cash, 8),
+            "entry_fee_usd": round(entry_fee, 8),
+            "total_cost_usd": round(entry_cash + entry_fee, 8),
+            "fee_rate": fee_rate,
+            "visible_shares": depth,
+            "fill_method": "sequential_visible_ask_levels",
+        }
+
+    shares = stake_usd / ask
+    if depth + 1e-9 < shares:
+        return {
+            "executable": False,
+            "reason": "visible_ask_depth_too_small",
+            "required_shares": round(shares, 8),
+            "visible_shares": depth,
+        }
+    entry_cash = shares * ask
+    fee_rate = max(0.0, number(event.get("fee_rate")) or 0.0)
+    entry_fee = entry_cash * fee_rate
+    return {
+        "executable": True,
+        "entry_price": ask,
+        "shares": round(shares, 8),
+        "entry_cash_usd": round(entry_cash, 8),
+        "entry_fee_usd": round(entry_fee, 8),
+        "total_cost_usd": round(entry_cash + entry_fee, 8),
+        "fee_rate": fee_rate,
+        "visible_shares": depth,
+        "fill_method": "top_ask_with_aggregate_share_depth_fallback",
+    }
+
+
+def register_confirmed_flip(
+    state: dict[str, Any],
+    event: dict[str, Any],
+    stake_usd: float = 1.0,
+) -> dict[str, Any]:
+    """Create one exposure, or retain the idea as a zero-dollar observation."""
+    key = f"{event.get('city')}|{event.get('market_date')}"
+    fill = _entry_fill(event, stake_usd)
+    active_id = state.setdefault("active_exposures", {}).get(key)
+    allocation = {
+        "event_key": event.get("event_key"),
+        "city": event.get("city"),
+        "market_date": event.get("market_date"),
+        "bucket": event.get("new_neighbor_bucket"),
+        "token_id": event.get("new_token_id"),
+        "direction": event.get("direction"),
+        "captured_at_utc": event.get("captured_at_utc"),
+        "requested_stake_usd": stake_usd,
+        "paper_only": True,
+    }
+    if active_id:
+        allocation.update({
+            "paper_size_usd": 0.0,
+            "allocation": "observation_only",
+            "reason": "city_date_exposure_already_active",
+            "blocked_by_position_id": active_id,
+        })
+        state.setdefault("observations", []).append(allocation)
+        return allocation
+    if not fill.get("executable"):
+        allocation.update({
+            "paper_size_usd": 0.0,
+            "allocation": "observation_only",
+            "reason": fill.get("reason"),
+            "execution": fill,
+        })
+        state.setdefault("observations", []).append(allocation)
+        return allocation
+
+    position_id = f"{event.get('event_key')}|paper"
+    position = {
+        **allocation,
+        "position_id": position_id,
+        "paper_size_usd": stake_usd,
+        "allocation": "active_exposure",
+        "status": "open",
+        "entry": fill,
+        "exit_lanes": {
+            name: {
+                "name": name,
+                "target_return": target,
+                "status": "open" if name != "hold" else "official_pending",
+            }
+            for name, target in EXIT_LANES.items()
+        },
+        "hold": {
+            "name": "hold",
+            "status": "official_pending",
+            "official_settlement_only": True,
+        },
+    }
+    state.setdefault("positions", []).append(position)
+    state["active_exposures"][key] = position_id
+    return position
+
+
+def executable_exit(position: dict[str, Any], book: dict[str, Any], fee_rate: float) -> dict[str, Any]:
+    bid = number(book.get("best_bid"))
+    depth = number(book.get("bid_depth"))
+    shares = number((position.get("entry") or {}).get("shares")) or 0.0
+    total_cost = (
+        number((position.get("entry") or {}).get("total_cost_usd"))
+        or number((position.get("entry") or {}).get("entry_cash_usd"))
+        or 0.0
+    )
+    bids = book.get("bids") if isinstance(book.get("bids"), list) else []
+    if bids:
+        remaining = shares
+        gross = 0.0
+        for level in sorted(bids, key=lambda item: number(item.get("price")) or 0.0, reverse=True):
+            price, available = number(level.get("price")), number(level.get("size"))
+            if price is None or available is None or price <= 0 or available <= 0:
+                continue
+            sold = min(available, remaining)
+            gross += sold * price
+            remaining -= sold
+            if remaining <= 1e-9:
+                break
+        if remaining > 1e-9:
+            return {"executable": False, "reason": "visible_bid_depth_too_small"}
+        proceeds = gross * (1.0 - max(0.0, fee_rate))
+        pnl = proceeds - total_cost
+        return {
+            "executable": True,
+            "bid": bid,
+            "average_exit_price": round(gross / shares, 8) if shares else None,
+            "depth_shares": depth,
+            "proceeds_usd": round(proceeds, 8),
+            "pnl_usd": round(pnl, 8),
+            "return": round(pnl / total_cost, 8) if total_cost else None,
+            "fill_method": "sequential_visible_bid_levels",
+        }
+
+    if bid is None or bid <= 0 or depth is None or depth + 1e-9 < shares:
+        return {"executable": False}
+    proceeds = shares * bid * (1.0 - max(0.0, fee_rate))
+    pnl = proceeds - total_cost
+    return {
+        "executable": True,
+        "bid": bid,
+        "depth_shares": depth,
+        "proceeds_usd": round(proceeds, 8),
+        "pnl_usd": round(pnl, 8),
+        "return": round(pnl / total_cost, 8) if total_cost else None,
+        "fill_method": "top_bid_with_aggregate_share_depth_fallback",
+    }
+
+
+def update_exit_comparisons(
+    position: dict[str, Any],
+    book: dict[str, Any],
+    captured_at_utc: str,
+    fee_rate: float = 0.0,
+) -> None:
+    """Update independent exit lanes without closing the common position."""
+    quote = executable_exit(position, book, fee_rate)
+    for lane in (position.get("exit_lanes") or {}).values():
+        if lane.get("status") != "open" or not quote.get("executable"):
+            continue
+        lane["latest_executable_quote"] = deepcopy(quote)
+        result = number(quote.get("return"))
+        target = number(lane.get("target_return"))
+        if result is not None and target is not None and result > target - 1e-12:
+            lane.update({
+                "status": "closed_simulated",
+                "closed_at_utc": captured_at_utc,
+                "exit": deepcopy(quote),
+            })
+    # The shared position remains open for the hold comparison and for the
+    # one-exposure invariant. Market exits above are counterfactual lanes.
+    position["last_mark_at_utc"] = captured_at_utc
+    position["latest_executable_quote"] = quote
+
+
+def settle_position(
+    state: dict[str, Any],
+    position: dict[str, Any],
+    winner_bucket: float,
+    settled_at_utc: str,
+) -> None:
+    shares = number((position.get("entry") or {}).get("shares")) or 0.0
+    total_cost = (
+        number((position.get("entry") or {}).get("total_cost_usd"))
+        or number((position.get("entry") or {}).get("entry_cash_usd"))
+        or 0.0
+    )
+    payout = shares if number(position.get("bucket")) == number(winner_bucket) else 0.0
+    position["hold"].update({
+        "status": "closed_official",
+        "closed_at_utc": settled_at_utc,
+        "winner_bucket": winner_bucket,
+        "payout_usd": round(payout, 8),
+        "pnl_usd": round(payout - total_cost, 8),
+    })
+    position["status"] = "closed_official"
+    position["closed_at_utc"] = settled_at_utc
+    key = f"{position.get('city')}|{position.get('market_date')}"
+    if state.setdefault("active_exposures", {}).get(key) == position.get("position_id"):
+        state["active_exposures"].pop(key, None)
+
+
+def settle_position_token(
+    state: dict[str, Any],
+    position: dict[str, Any],
+    token_payout: float,
+    settled_at_utc: str,
+    settlement_fee_rate: float = 0.0,
+) -> None:
+    """Settle the exact YES token without inferring a range/tail winner."""
+    if token_payout not in {0.0, 1.0}:
+        raise ValueError("official token payout must be 0 or 1")
+    shares = number((position.get("entry") or {}).get("shares")) or 0.0
+    total_cost = (
+        number((position.get("entry") or {}).get("total_cost_usd"))
+        or number((position.get("entry") or {}).get("entry_cash_usd"))
+        or 0.0
+    )
+    gross_payout = shares * token_payout
+    settlement_fee = gross_payout * max(0.0, settlement_fee_rate)
+    net_payout = gross_payout - settlement_fee
+    position["hold"].update({
+        "status": "closed_official",
+        "closed_at_utc": settled_at_utc,
+        "token_id": position.get("token_id"),
+        "official_token_payout": token_payout,
+        "gross_payout_usd": round(gross_payout, 8),
+        "settlement_fee_usd": round(settlement_fee, 8),
+        "settlement_fee_rate": max(0.0, settlement_fee_rate),
+        "payout_usd": round(net_payout, 8),
+        "pnl_usd": round(net_payout - total_cost, 8),
+        "settlement_evidence": "official_exact_token_payout",
+    })
+    position["status"] = "closed_official"
+    position["closed_at_utc"] = settled_at_utc
+    key = f"{position.get('city')}|{position.get('market_date')}"
+    if state.setdefault("active_exposures", {}).get(key) == position.get("position_id"):
+        state["active_exposures"].pop(key, None)
+
+
+def report(state: dict[str, Any]) -> dict[str, Any]:
+    events = state.get("events") or []
+    positions = state.get("positions") or []
+    observations = state.get("observations") or []
+    return {
+        "schema_version": "flip_paper_contract_report_v1",
+        "paper_only": True,
+        "summary": {
+            "journal_rows": len(events),
+            "possible": sum(row.get("stage") == "possible" for row in events),
+            "confirmed": sum(row.get("stage") == "confirmed" for row in events),
+            "late": sum(row.get("stage") == "late" for row in events),
+            "false": sum(row.get("stage") == "false" for row in events),
+            "up": sum(row.get("direction") == "up" for row in events),
+            "down": sum(row.get("direction") == "down" for row in events),
+            "money_positions": len(positions),
+            "zero_dollar_observations": len(observations),
+            "active_exposures": len(state.get("active_exposures") or {}),
+        },
+        "events": events,
+        "positions": positions,
+        "observations": observations,
+        "telegram_permission": False,
+        "order_permission": False,
+        "live_permission": False,
+    }

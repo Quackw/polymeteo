@@ -294,6 +294,40 @@ class TradingLogicTests(unittest.TestCase):
         self.assertEqual(state["state"], "PEAK_LOCKED")
         self.assertEqual(state["trading_bias"], "avoid_upper_tail")
 
+    def test_peak_lock_is_suppressed_while_meaningful_gain_remains(self):
+        state = compute_day_state(
+            current_temp=28.1,
+            predicted_max=29.0,
+            day_max=28.1,
+            hours_to_peak=1.0,
+            past_peak=False,
+            local_hour=19.0,
+            sunset_hour=18.0,
+            factors={"peak_locked": True},
+            trajectory_info={"status": "already_near_target", "risk": "low"},
+            consensus_info={"status": "confirmed"},
+            nowcast_info={"status": "low"},
+        )
+        self.assertNotEqual(state["state"], "PEAK_LOCKED")
+        self.assertFalse(state["closeout_mode"])
+
+    def test_peak_lock_is_suppressed_on_fresh_observed_max(self):
+        state = compute_day_state(
+            current_temp=29.0,
+            predicted_max=29.2,
+            day_max=28.7,
+            hours_to_peak=0.5,
+            past_peak=False,
+            local_hour=19.0,
+            sunset_hour=18.0,
+            factors={"peak_locked": True},
+            trajectory_info={"status": "already_near_target", "risk": "low"},
+            consensus_info={"status": "confirmed"},
+            nowcast_info={"status": "low"},
+        )
+        self.assertNotEqual(state["state"], "PEAK_LOCKED")
+        self.assertFalse(state["closeout_mode"])
+
     def test_compute_day_state_keeps_morning_near_target_open(self):
         state = compute_day_state(
             current_temp=19.0,

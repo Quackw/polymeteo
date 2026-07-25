@@ -164,7 +164,20 @@ def compute_day_state(
 
     current_temp = float(current_temp)
     predicted_max = float(predicted_max)
-    observed_max = max(current_temp, float(day_max)) if day_max is not None else current_temp
+    prior_observed_max = float(day_max) if day_max is not None else None
+    fresh_observed_max = bool(
+        factors.get("fresh_observed_max")
+        or factors.get("new_observed_max")
+        or (
+            prior_observed_max is not None
+            and current_temp > prior_observed_max + 0.05
+        )
+    )
+    observed_max = (
+        max(current_temp, prior_observed_max)
+        if prior_observed_max is not None
+        else current_temp
+    )
     remaining_gain = max(0.0, predicted_max - observed_max)
     hours_left = None if hours_to_peak is None else max(0.0, float(hours_to_peak))
     local_hour = None if local_hour is None else float(local_hour)
@@ -244,6 +257,12 @@ def compute_day_state(
         or trajectory_status in {"closed_on_track", "already_near_target", "missed_low"}
         or (remaining_gain <= 0.3 and hours_left is not None and hours_left <= 1.5)
     )
+    closeout_contradiction = bool(
+        not past_peak
+        and (fresh_observed_max or remaining_gain >= 0.7)
+    )
+    if closeout_contradiction:
+        closeout_signal = False
     closeout_mode = bool(closeout_signal and peak_lock_time_allowed)
     if past_peak:
         temperature_phase = "past_peak"

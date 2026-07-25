@@ -1,0 +1,44 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+UNITS = ROOT / "ops" / "polymeteo" / "systemd"
+
+
+def unit(name: str) -> str:
+    return (UNITS / name).read_text(encoding="utf-8")
+
+
+def test_heavy_accounting_does_not_hold_prospective_census_lock() -> None:
+    accounting = unit("weather-degree-transition-accounting-shadow.service")
+    prospective = unit("weather-degree-transition-prospective-shadow.service")
+
+    assert "/run/weather-degree-transition/accounting.lock" in accounting
+    assert "/run/weather-degree-transition/census.lock" not in accounting
+    assert "/run/weather-degree-transition/census.lock" in prospective
+    assert "paper_signal_settlement_reconciler.py" not in accounting
+    assert "degree_transition_fee_v4" in accounting
+    assert "degree_transition_accounting_shadow_v2" in accounting
+    assert "degree_transition_price_guard_v3" not in accounting
+    assert "degree_transition_accounting_shadow_v1" not in accounting
+    assert "degree_transition_fee_v4" in prospective
+    assert "--fee-rate 0.05" in prospective
+
+
+def test_duplicate_path_trigger_is_removed_and_accounting_is_spaced_out() -> None:
+    assert not (UNITS / "weather-degree-transition-accounting-shadow.path").exists()
+    timer = unit("weather-degree-transition-accounting-shadow.timer")
+    assert "OnCalendar=*-*-* 01/4:49:00" in timer
+    assert "OnUnitInactiveSec" not in timer
+
+
+def test_official_outcomes_refresh_is_separate_from_heavy_reconciliation() -> None:
+    refresh = unit("weather-pair-settlement-refresh-shadow.timer")
+    settlement = unit("weather-degree-transition-settlement-shadow.timer")
+    service = unit("weather-degree-transition-settlement-shadow.service")
+
+    assert "OnCalendar=*-*-* *:41:00" in refresh
+    assert "OnCalendar=*-*-* 03/6:19:00" in settlement
+    assert "pair_market_settlement_cache.json" in service
+    assert "/run/weather-degree-transition/settlement.lock" in service
+    assert "MemoryMax=512M" in service

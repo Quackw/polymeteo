@@ -1,0 +1,13 @@
+[Unit]
+Description=Run paper flip observer after the five-minute ladder capture
+
+[Timer]
+# Main ladder capture starts at minutes 00/05. Four minutes leaves room for
+# both the main and two-minute US capture to complete without lock contention.
+OnCalendar=*-*-* *:04/5:30
+RandomizedDelaySec=10
+Persistent=true
+Unit=weather-flip-paper-shadow.service
+
+[Install]
+WantedBy=timers.target

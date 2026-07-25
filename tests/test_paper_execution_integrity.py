@@ -1,6 +1,15 @@
 from datetime import datetime, timedelta, timezone
 
-from work.run_compact_portfolio_execution_shadow import city_has_active_exposure, close_officially_settled_orders, official_closeout_report
+import json
+from pathlib import Path
+
+from work.run_compact_portfolio_execution_shadow import (
+    SETTLEMENT_CACHE_NAME,
+    city_has_active_exposure,
+    close_officially_settled_orders,
+    official_closeout_report,
+    official_settlements,
+)
 from work.run_next_degree_limit_entry_shadow import place_orders, update_order
 
 
@@ -41,6 +50,84 @@ def test_official_settlement_closes_loss_with_entry_cost() -> None:
     close_officially_settled_orders(orders, {"loser": (0.0, "2026-07-25T15:00:00+00:00")})
     assert orders[0]["status"] == "closed_official"
     assert orders[0]["realized_pnl_usd"] == -1.047
+
+
+def test_compact_executor_reads_canonical_pair_settlement_cache(tmp_path: Path) -> None:
+    (tmp_path / SETTLEMENT_CACHE_NAME).write_text(
+        json.dumps(
+            {
+                "weather-in-ankara": {
+                    "resolution_status": "resolved",
+                    "closed_time": "2026-07-25T23:00:00+00:00",
+                    "token_settlements": {"ankara-winner": 1.0, "ankara-loser": 0.0},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert official_settlements(tmp_path) == {
+        "ankara-winner": (1.0, "2026-07-25T23:00:00+00:00"),
+        "ankara-loser": (0.0, "2026-07-25T23:00:00+00:00"),
+    }
+
+
+def test_compact_executor_retains_legacy_resolution_cache_support(tmp_path: Path) -> None:
+    (tmp_path / "polymarket_event_resolution_cache.json").write_text(
+        json.dumps(
+            {
+                "legacy-event": {
+                    "event": {
+                        "markets": [
+                            {
+                                "closed": True,
+                                "umaResolutionStatus": "resolved",
+                                "closedTime": "2026-07-24T23:00:00Z",
+                                "clobTokenIds": json.dumps(["legacy-token"]),
+                                "outcomePrices": json.dumps(["1"]),
+                            }
+                        ]
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert official_settlements(tmp_path) == {
+        "legacy-token": (1.0, "2026-07-24T23:00:00Z"),
+    }
+
+
+def test_unresolved_canonical_row_cannot_hide_proven_legacy_outcome(tmp_path: Path) -> None:
+    (tmp_path / "polymarket_event_resolution_cache.json").write_text(
+        json.dumps(
+            {
+                "same-event": {
+                    "resolution_status": "resolved",
+                    "closed_time": "2026-07-24T23:00:00Z",
+                    "token_settlements": {"proven-token": 1.0},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / SETTLEMENT_CACHE_NAME).write_text(
+        json.dumps(
+            {
+                "same-event": {
+                    "resolution_status": "open_or_unconfirmed",
+                    "checked_at_utc": "2026-07-25T00:00:00Z",
+                    "token_settlements": {},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert official_settlements(tmp_path) == {
+        "proven-token": (1.0, "2026-07-24T23:00:00Z"),
+    }
 
 
 def test_official_closeout_report_excludes_non_official_and_keeps_missing_evidence() -> None:

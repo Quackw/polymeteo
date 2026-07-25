@@ -160,6 +160,29 @@ def test_settlement_refresh_includes_weatherbuck_events(tmp_path: Path) -> None:
     assert "weatherbuck-case" in slugs
 
 
+def test_settlement_refresh_includes_compact_executor_events(tmp_path: Path) -> None:
+    (tmp_path / "compact_portfolio_execution_shadow_state.json").write_text(
+        json.dumps(
+            {
+                "orders": [
+                    {
+                        "market_date": "2026-07-24",
+                        "event_slug": "temperature-in-ankara-on-july-24",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 25, tzinfo=timezone.utc).date(),
+    )
+
+    assert "temperature-in-ankara-on-july-24" in slugs
+
+
 def test_settlement_timezones_cover_istanbul_and_moscow() -> None:
     now = datetime(2026, 7, 25, 12, tzinfo=timezone.utc)
 
