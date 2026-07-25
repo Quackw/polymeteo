@@ -101,6 +101,25 @@ def annotate_preserved_staleness(
             str(row.get("forecast_observed_at_utc") or ""),
             attempted_at_utc,
         )
+        present = sum(
+            value not in (None, "", [])
+            for value in fields.values()
+        )
+        observation_source = (row.get("sources") or {}).get("observation")
+        preserved_metar = {
+            "temp_c": fields.get("current_temp_c")
+        } if observation_source else {}
+        grade, observation_status, quality_reasons = assess_quality(
+            present_fields=present,
+            metar=preserved_metar,
+            metar_at=str(row.get("metar_observed_at_utc") or ""),
+            observation_age_minutes=fields["observation_age_minutes"],
+        )
+        quality_reasons.append("refresh_failed_last_good_preserved")
+        row["quality_grade"] = grade
+        row["observation_status"] = observation_status
+        row["quality_reasons"] = quality_reasons
+        row["present_fields"] = present
         row["fields"] = fields
         rows[icao] = row
     payload["rows"] = rows
@@ -226,6 +245,67 @@ def nearest_hour(row: dict[str, Any], observed_at: str) -> dict[str, Any]:
     }
 
 
+def assess_quality(
+    *,
+    present_fields: int,
+    metar: dict[str, Any],
+    metar_at: str,
+    observation_age_minutes: float | None,
+) -> tuple[str, str, list[str]]:
+    """Grade completeness without mistaking forecast fields for an observation."""
+    grade = (
+        "A" if present_fields >= 13
+        else "B" if present_fields >= 10
+        else "C" if present_fields >= 7
+        else "D"
+    )
+    reasons: list[str] = []
+    observed_values = (
+        metar.get("temp_c"),
+        metar.get("dewpoint_c"),
+        metar.get("wind_kt"),
+        metar.get("cloud_cover_category"),
+        metar.get("qnh_hpa"),
+    )
+    has_observation = bool(
+        metar_at
+        and any(value not in (None, "", []) for value in observed_values)
+    )
+    grade_rank = {"A": 0, "B": 1, "C": 2, "D": 3}
+
+    def cap(maximum_grade: str) -> None:
+        nonlocal grade
+        if grade_rank[grade] < grade_rank[maximum_grade]:
+            grade = maximum_grade
+
+    if not has_observation:
+        cap("D")
+        status = "missing"
+        reasons.append("missing_metar_observation")
+    elif observation_age_minutes is None:
+        cap("C")
+        status = "age_unknown"
+        reasons.append("unknown_metar_observation_age")
+    elif observation_age_minutes > 60:
+        cap("D")
+        status = "stale"
+        reasons.append("stale_metar_observation_over_60m")
+    elif observation_age_minutes > 35:
+        cap("C")
+        status = "delayed"
+        reasons.append("delayed_metar_observation_over_35m")
+    elif observation_age_minutes > 20:
+        cap("B")
+        status = "aging"
+        reasons.append("aging_metar_observation_over_20m")
+    else:
+        status = "fresh"
+
+    if present_fields < 13:
+        reasons.append(f"incomplete_variable_set_{present_fields}_fields")
+    return grade, status, reasons
+
+
 def build_enrichment(
     stations: dict[str, dict[str, Any]],
     day_state: dict[str, Any],
@@ -259,6 +339,7 @@ def build_enrichment(
         wind_gust_kt = metar.get("wind_gust")
         if wind_gust_kt is None and current.get("wind_gusts_10m") is not None:
             wind_gust_kt = float(current["wind_gusts_10m"]) / 1.852
+        observation_age = age_minutes(metar_at, generated_at_utc)
         fields = {
             "current_temp_c": metar.get("temp_c")
             if metar.get("temp_c") is not None else current.get("temperature_2m"),
@@ -283,11 +364,16 @@ def build_enrichment(
             "lifted_index": hourly.get("lifted_index"),
             "observation_observed_at_utc": metar_at,
             "physics_observed_at_utc": observed_at,
-            "observation_age_minutes": age_minutes(metar_at, generated_at_utc),
+            "observation_age_minutes": observation_age,
             "physics_age_minutes": age_minutes(observed_at, generated_at_utc),
         }
         present = sum(value not in (None, "", []) for value in fields.values())
-        grade = "A" if present >= 13 else "B" if present >= 10 else "C" if present >= 7 else "D"
+        grade, observation_status, quality_reasons = assess_quality(
+            present_fields=present,
+            metar=metar,
+            metar_at=metar_at,
+            observation_age_minutes=observation_age,
+        )
         output[icao] = {
             "schema_version": "aviation_weather_enrichment_v1",
             "icao": icao,
@@ -297,6 +383,8 @@ def build_enrichment(
             "metar_observed_at_utc": metar_at,
             "forecast_observed_at_utc": observed_at,
             "quality_grade": grade,
+            "observation_status": observation_status,
+            "quality_reasons": quality_reasons,
             "present_fields": present,
             "station_identity": {
                 "icao": icao,

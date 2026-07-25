@@ -81,7 +81,11 @@ def test_run_preserves_last_good_output_on_transient_fetch_failure(tmp_path):
 
     payload = run(args, fetcher=failed_fetcher)
     assert payload["refresh_status"] == "last_good_preserved"
-    assert payload["rows"]["UUWW"]["quality_grade"] == "B"
+    assert payload["rows"]["UUWW"]["quality_grade"] == "D"
+    assert payload["rows"]["UUWW"]["observation_status"] == "missing"
+    assert "refresh_failed_last_good_preserved" in (
+        payload["rows"]["UUWW"]["quality_reasons"]
+    )
     assert json.loads(output.read_text(encoding="utf-8"))["generated_at_utc"] == (
         "2026-07-24T10:00:00+00:00"
     )
@@ -105,3 +109,94 @@ def test_panama_airports_are_distinct_shadow_stations(tmp_path):
     assert stations["MPMG"]["station_role"] == "albrook_city_airport"
     assert stations["MPTO"]["not_interchangeable_with"] == "MPMG"
     assert stations["MPTO"]["lat"] != stations["MPMG"]["lat"]
+
+
+def test_forecast_completeness_cannot_hide_missing_panama_metar():
+    stations = {
+        "MPTO": {
+            "name": "Panama City — Tocumen",
+            "lat": 9.0714,
+            "lon": -79.3835,
+        }
+    }
+    forecast = {
+        "MPTO": {
+            "current": {
+                "time": "2026-07-25T18:00:00Z",
+                "temperature_2m": 32,
+                "relative_humidity_2m": 70,
+                "dew_point_2m": 25,
+                "precipitation": 0,
+                "cloud_cover": 20,
+                "surface_pressure": 1008,
+                "wind_speed_10m": 12,
+                "wind_direction_10m": 220,
+                "wind_gusts_10m": 18,
+            },
+            "hourly": {
+                "time": ["2026-07-25T18:00:00Z"],
+                "shortwave_radiation_instant": [700],
+                "cloud_cover_low": [5],
+                "temperature_850hPa": [18],
+                "cape": [500],
+                "lifted_index": [-1],
+            },
+        }
+    }
+    row = build_enrichment(
+        stations,
+        {},
+        forecast,
+        generated_at_utc="2026-07-25T18:01:00+00:00",
+    )["MPTO"]
+    assert row["present_fields"] >= 13
+    assert row["quality_grade"] == "D"
+    assert row["observation_status"] == "missing"
+    assert "missing_metar_observation" in row["quality_reasons"]
+
+
+def test_stale_metar_is_not_graded_a_despite_complete_fields():
+    stations = {"MPMG": {"name": "Panama City — Albrook", "lat": 8.97, "lon": -79.56}}
+    day_state = {
+        "MPMG": {
+            "last_good_metar_source": "metar_noaa",
+            "last_good_metar": {
+                "obs_dt": "2026-07-25T16:30:00Z",
+                "temp_c": 31,
+                "dewpoint_c": 24,
+                "wind_kt": 6,
+                "wind_gust": 10,
+                "wind_dir": 210,
+                "cloud_cover_category": "FEW",
+                "phenomena": [],
+                "qnh_hpa": 1009,
+            },
+        }
+    }
+    forecast = {
+        "MPMG": {
+            "current": {
+                "time": "2026-07-25T18:00:00Z",
+                "relative_humidity_2m": 65,
+                "precipitation": 0,
+                "cloud_cover": 20,
+            },
+            "hourly": {
+                "time": ["2026-07-25T18:00:00Z"],
+                "shortwave_radiation_instant": [650],
+                "cloud_cover_low": [5],
+                "temperature_850hPa": [18],
+                "cape": [400],
+                "lifted_index": [0],
+            },
+        }
+    }
+    row = build_enrichment(
+        stations,
+        day_state,
+        forecast,
+        generated_at_utc="2026-07-25T18:01:00+00:00",
+    )["MPMG"]
+    assert row["quality_grade"] == "D"
+    assert row["observation_status"] == "stale"
+    assert "stale_metar_observation_over_60m" in row["quality_reasons"]
