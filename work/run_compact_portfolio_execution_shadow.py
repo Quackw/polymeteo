@@ -32,6 +32,8 @@ REPORT_NAME = "COMPACT_PORTFOLIO_EXECUTION_SHADOW.json"
 BOOK_DIR_NAME = "temperature_ladder_books"
 MAX_CANDIDATE_AGE_SECONDS = 10 * 60
 SETTLEMENT_CACHE_NAME = "polymarket_event_resolution_cache.json"
+NEIGHBOR_CAPTURE_WINDOW_SECONDS = 12
+NEIGHBOR_CAPTURE_TAIL_BYTES = 8 * 1024 * 1024
 
 
 def utc_now() -> datetime:
@@ -64,7 +66,8 @@ def active_candidates(payload: dict[str, Any], generated: datetime) -> list[dict
 
 
 def hybrid_order(
-    candidate: dict[str, Any], book: dict[str, Any], generated: datetime, outputs: Path
+    candidate: dict[str, Any], book: dict[str, Any], generated: datetime, outputs: Path,
+    neighbor_buckets: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     policies = place_orders(candidate, book, generated)
     hybrid = next((row for row in policies if row.get("policy") == "hybrid_limit_then_market"), None)
@@ -85,7 +88,7 @@ def hybrid_order(
         },
         # Evidence only.  It has no effect on candidate selection or execution.
         "decision_weather_passport": build_passport(
-            outputs, candidate, book, generated.isoformat()
+            outputs, candidate, book, generated.isoformat(), neighbor_buckets
         ),
     })
     return hybrid
@@ -186,6 +189,48 @@ def city_has_active_exposure(orders: list[dict[str, Any]], city: object) -> bool
     )
 
 
+def neighbor_ladder(paths: list[Path], anchor: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read only the recent tail and retain peers from the same book cycle.
+
+    The resulting rows are audit evidence only. Missing peers remain explicit
+    rather than being reconstructed from later prices.
+    """
+    captured = parse_time(anchor.get("captured_at_utc"))
+    station = str(anchor.get("icao") or "").upper()
+    local_date = str(anchor.get("local_date") or "")
+    condition_id = str(anchor.get("condition_id") or "")
+    event_slug = str(anchor.get("event_slug") or "")
+    if captured is None or not station or not local_date or not (condition_id or event_slug):
+        return []
+    rows: list[dict[str, Any]] = []
+    for path in paths:
+        if not path.exists():
+            continue
+        start = max(0, path.stat().st_size - NEIGHBOR_CAPTURE_TAIL_BYTES)
+        batch, _ = read_appended(path, start)
+        for raw in batch:
+            row_time = parse_time(raw.get("captured_at_utc"))
+            if row_time is None or abs((row_time - captured).total_seconds()) > NEIGHBOR_CAPTURE_WINDOW_SECONDS:
+                continue
+            if str(raw.get("icao") or "").upper() != station or str(raw.get("local_date") or "") != local_date:
+                continue
+            same_event = (
+                condition_id and str(raw.get("condition_id") or "") == condition_id
+            ) or (event_slug and str(raw.get("event_slug") or "") == event_slug)
+            if not same_event:
+                continue
+            clean = normalized_book(raw)
+            rows.append({
+                "bucket_label": clean.get("bucket_label"), "bucket_c": clean.get("bucket_c"),
+                "side": clean.get("side"), "native_unit": clean.get("market_unit"),
+                "bid": clean.get("best_bid"), "ask": clean.get("best_ask"),
+                "bid_depth": sum(float(level.get("size") or 0) for level in clean.get("bids_top") or []),
+                "ask_depth": sum(float(level.get("size") or 0) for level in clean.get("asks_top") or []),
+                "captured_at_utc": clean.get("captured_at_utc"), "token_id": clean.get("token_id"),
+            })
+    return sorted(rows, key=lambda row: (str(row.get("bucket_label") or ""), str(row.get("side") or ""), str(row.get("token_id") or "")))
+
+
 def run(outputs: Path, generated: datetime) -> dict[str, Any]:
     source_path = outputs / SOURCE_NAME
     if not source_path.exists():
@@ -256,7 +301,7 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
         book = state.get("latest_books", {}).get(candidate["token_id"])
         if not isinstance(book, dict):
             continue
-        order = hybrid_order(candidate, book, generated, outputs)
+        order = hybrid_order(candidate, book, generated, outputs, neighbor_ladder(paths, book))
         if order is not None:
             orders.append(order)
             existing.add(candidate["candidate_key"])

@@ -81,6 +81,13 @@ def normalized_book(row: dict[str, Any]) -> dict[str, Any]:
         "min_tick": number(row.get("min_tick")) or 0.001,
         "order_min_size": number(row.get("order_min_size")) or 5.0,
         "book_hash": row.get("book_hash"),
+        # Identity fields are evidence only; they allow the executor to retain
+        # the adjacent ladder from the same immutable capture cycle.
+        "icao": row.get("icao"), "city": row.get("city"),
+        "local_date": row.get("local_date"), "event_slug": row.get("event_slug"),
+        "condition_id": row.get("condition_id"), "bucket_label": row.get("bucket_label"),
+        "bucket_c": row.get("bucket_c"), "side": row.get("side"),
+        "market_unit": row.get("market_unit"),
     }
 
 

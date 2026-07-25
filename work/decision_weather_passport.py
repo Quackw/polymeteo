@@ -26,6 +26,7 @@ def build_passport(
     candidate: dict[str, Any],
     book: dict[str, Any],
     decision_at_utc: str,
+    neighbor_buckets: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Return a compact, decision-time-only learning record.
 
@@ -70,7 +71,10 @@ def build_passport(
             "wind_speed_kt": fields.get("wind_speed_kt"),
             "quality_grade": aviation.get("quality_grade") if isinstance(aviation, dict) else None,
         },
-        "neighbor_buckets": {"status": "pending_from_selector", "values": []},
+        "neighbor_buckets": {
+            "status": "captured_from_same_book_cycle" if neighbor_buckets else "pending_from_same_book_cycle",
+            "values": neighbor_buckets or [],
+        },
         "outcome": {"official_status": "awaiting_official_resolution"},
         "safety": {"paper_only": True, "orders_sent": False, "telegram_sent": False},
     }
