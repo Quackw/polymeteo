@@ -22,6 +22,7 @@ from work.run_next_degree_limit_entry_shadow import (
     read_appended,
     update_order,
 )
+from work.decision_weather_passport import build_passport
 
 
 OUT = ROOT / "outputs"
@@ -62,7 +63,9 @@ def active_candidates(payload: dict[str, Any], generated: datetime) -> list[dict
     return result
 
 
-def hybrid_order(candidate: dict[str, Any], book: dict[str, Any], generated: datetime) -> dict[str, Any] | None:
+def hybrid_order(
+    candidate: dict[str, Any], book: dict[str, Any], generated: datetime, outputs: Path
+) -> dict[str, Any] | None:
     policies = place_orders(candidate, book, generated)
     hybrid = next((row for row in policies if row.get("policy") == "hybrid_limit_then_market"), None)
     if hybrid is None:
@@ -80,6 +83,10 @@ def hybrid_order(candidate: dict[str, Any], book: dict[str, Any], generated: dat
             "avg_price": baseline.get("fill_price") if baseline else None,
             "entry_cash_usd": baseline.get("entry_cash_usd") if baseline else None,
         },
+        # Evidence only.  It has no effect on candidate selection or execution.
+        "decision_weather_passport": build_passport(
+            outputs, candidate, book, generated.isoformat()
+        ),
     })
     return hybrid
 
@@ -249,7 +256,7 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
         book = state.get("latest_books", {}).get(candidate["token_id"])
         if not isinstance(book, dict):
             continue
-        order = hybrid_order(candidate, book, generated)
+        order = hybrid_order(candidate, book, generated, outputs)
         if order is not None:
             orders.append(order)
             existing.add(candidate["candidate_key"])
