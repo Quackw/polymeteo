@@ -316,6 +316,19 @@ def _entry_fill(event: dict[str, Any], stake_usd: float) -> dict[str, Any]:
         average_price = entry_cash / shares
         fee_rate = max(0.0, number(event.get("fee_rate")) or 0.0)
         entry_fee = entry_cash * fee_rate
+        total_cost = entry_cash + entry_fee
+        if shares <= total_cost + 1e-9:
+            return {
+                "executable": False,
+                "reason": "negative_maximum_hold_pnl_after_entry_costs",
+                "entry_price": round(average_price, 8),
+                "shares": round(shares, 8),
+                "entry_cash_usd": round(entry_cash, 8),
+                "entry_fee_usd": round(entry_fee, 8),
+                "total_cost_usd": round(total_cost, 8),
+                "maximum_payout_usd": round(shares, 8),
+                "fee_rate": fee_rate,
+            }
         return {
             "executable": True,
             "entry_price": round(average_price, 8),
@@ -323,7 +336,7 @@ def _entry_fill(event: dict[str, Any], stake_usd: float) -> dict[str, Any]:
             "shares": round(shares, 8),
             "entry_cash_usd": round(entry_cash, 8),
             "entry_fee_usd": round(entry_fee, 8),
-            "total_cost_usd": round(entry_cash + entry_fee, 8),
+            "total_cost_usd": round(total_cost, 8),
             "fee_rate": fee_rate,
             "visible_shares": depth,
             "fill_method": "sequential_visible_ask_levels",
@@ -340,13 +353,26 @@ def _entry_fill(event: dict[str, Any], stake_usd: float) -> dict[str, Any]:
     entry_cash = shares * ask
     fee_rate = max(0.0, number(event.get("fee_rate")) or 0.0)
     entry_fee = entry_cash * fee_rate
+    total_cost = entry_cash + entry_fee
+    if shares <= total_cost + 1e-9:
+        return {
+            "executable": False,
+            "reason": "negative_maximum_hold_pnl_after_entry_costs",
+            "entry_price": ask,
+            "shares": round(shares, 8),
+            "entry_cash_usd": round(entry_cash, 8),
+            "entry_fee_usd": round(entry_fee, 8),
+            "total_cost_usd": round(total_cost, 8),
+            "maximum_payout_usd": round(shares, 8),
+            "fee_rate": fee_rate,
+        }
     return {
         "executable": True,
         "entry_price": ask,
         "shares": round(shares, 8),
         "entry_cash_usd": round(entry_cash, 8),
         "entry_fee_usd": round(entry_fee, 8),
-        "total_cost_usd": round(entry_cash + entry_fee, 8),
+        "total_cost_usd": round(total_cost, 8),
         "fee_rate": fee_rate,
         "visible_shares": depth,
         "fill_method": "top_ask_with_aggregate_share_depth_fallback",
@@ -417,6 +443,42 @@ def register_confirmed_flip(
     state.setdefault("positions", []).append(position)
     state["active_exposures"][key] = position_id
     return position
+
+
+def demote_unprofitable_open_positions(state: dict[str, Any]) -> int:
+    """Keep impossible entries visible as $0 observations, not money trades."""
+    retained = []
+    demoted = 0
+    for position in state.get("positions") or []:
+        entry = position.get("entry") or {}
+        shares = number(entry.get("shares"))
+        total_cost = number(entry.get("total_cost_usd"))
+        if (
+            position.get("status") == "open"
+            and shares is not None
+            and total_cost is not None
+            and shares <= total_cost + 1e-9
+        ):
+            observation = deepcopy(position)
+            observation.update({
+                "paper_size_usd": 0.0,
+                "allocation": "observation_only",
+                "status": "not_opened",
+                "reason": "negative_maximum_hold_pnl_after_entry_costs",
+                "maximum_payout_usd": round(shares, 8),
+            })
+            state.setdefault("observations", []).append(observation)
+            key = f"{position.get('city')}|{position.get('market_date')}"
+            if (
+                state.setdefault("active_exposures", {}).get(key)
+                == position.get("position_id")
+            ):
+                state["active_exposures"].pop(key, None)
+            demoted += 1
+        else:
+            retained.append(position)
+    state["positions"] = retained
+    return demoted
 
 
 def executable_exit(position: dict[str, Any], book: dict[str, Any], fee_rate: float) -> dict[str, Any]:

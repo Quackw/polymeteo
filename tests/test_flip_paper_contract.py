@@ -5,6 +5,7 @@ import json
 import pytest
 
 from work.flip_paper_contract import (
+    demote_unprofitable_open_positions,
     empty_state,
     observe_snapshot,
     report,
@@ -178,6 +179,50 @@ def test_parallel_exits_do_not_close_common_position_before_official_result() ->
     assert position["status"] == "closed_official"
     assert position["hold"]["pnl_usd"] > 0
     assert state["active_exposures"] == {}
+
+
+def test_entry_that_cannot_profit_even_on_win_becomes_zero_dollar_observation() -> None:
+    state = empty_state()
+    for timestamp, first_probability, second_probability in (
+        ("2026-07-25T21:25:00Z", 0.60, 0.40),
+        ("2026-07-25T21:30:00Z", 0.004, 0.996),
+        ("2026-07-25T21:35:00Z", 0.003, 0.997),
+    ):
+        snapshot = snap(
+            timestamp,
+            30,
+            first_probability,
+            29,
+            second_probability,
+            city="Madrid",
+        )
+        snapshot["fee_rate"] = 0.05
+        observe_snapshot(state, snapshot)
+    assert state["positions"] == []
+    assert len(state["observations"]) == 1
+    assert state["observations"][0]["paper_size_usd"] == 0.0
+    assert (
+        state["observations"][0]["reason"]
+        == "negative_maximum_hold_pnl_after_entry_costs"
+    )
+
+
+def test_existing_unprofitable_open_position_is_demoted_recoverably() -> None:
+    state = empty_state()
+    state["positions"] = [{
+        "position_id": "madrid-paper",
+        "city": "Madrid",
+        "market_date": "2026-07-25",
+        "paper_size_usd": 1.0,
+        "allocation": "active_exposure",
+        "status": "open",
+        "entry": {"shares": 1.005, "total_cost_usd": 1.05},
+    }]
+    state["active_exposures"] = {"Madrid|2026-07-25": "madrid-paper"}
+    assert demote_unprofitable_open_positions(state) == 1
+    assert state["positions"] == []
+    assert state["active_exposures"] == {}
+    assert state["observations"][0]["status"] == "not_opened"
 
 
 def test_report_counts_both_directions_and_all_stages() -> None:

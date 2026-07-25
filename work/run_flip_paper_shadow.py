@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from work.flip_paper_contract import (
+    demote_unprofitable_open_positions,
     empty_state,
     number,
     observe_snapshot,
@@ -366,6 +367,7 @@ def run(
         snapshot["fee_rate_source"] = "configured_fallback_unverified"
         new_events.extend(observe_snapshot(state, snapshot))
         update_open_positions(state, snapshot)
+    demoted_unprofitable = demote_unprofitable_open_positions(state)
     official_closed = apply_official_settlements(state, settlement_cache)
     payload = report(state)
     payload["input_contract"] = {
@@ -380,6 +382,7 @@ def run(
         "fee_rate_status": "configured fallback; verify against the exact market fee schedule",
         "settlement_cache": str(settlement_cache) if settlement_cache else None,
         "officially_closed_this_run": official_closed,
+        "unprofitable_positions_demoted_this_run": demoted_unprofitable,
     }
     atomic_json(state_path, state)
     atomic_json(outputs / "FLIP_PAPER_CONTRACT_REPORT.json", payload)
