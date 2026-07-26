@@ -258,6 +258,12 @@ def test_without_largest_winner_does_not_remove_a_loss(tmp_path):
                         "status": "closed_official",
                         "stake_usd": 1,
                         "hold": {"status": "closed_official", "pnl_usd": -1.05},
+                        "exit_lanes": {
+                            "quick": {
+                                "status": "closed_simulated",
+                                "exit": {"pnl_usd": 0.5},
+                            }
+                        },
                     },
                     {
                         "position_id": "loss-2",
@@ -282,6 +288,10 @@ def test_without_largest_winner_does_not_remove_a_loss(tmp_path):
     summary = report["portfolios"]["real_flips"]["summary"]
     assert summary["pnl_after_costs"]["hold"] == -2.1
     assert summary["pnl_without_largest_winner"]["hold"] == -2.1
+    quick = report["portfolios"]["real_flips"]["simulated_exit_lanes"]["quick"]
+    assert quick["simulated_closes"] == 1
+    assert quick["pnl_after_costs"] == 0.5
+    assert quick["pnl_without_largest_winner"] == 0.0
 
 
 def test_corrected_portfolio_does_not_use_future_entry(tmp_path):

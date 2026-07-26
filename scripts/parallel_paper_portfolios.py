@@ -654,6 +654,31 @@ def flip_rows(state: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def flip_exit_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for lane in ("quick", "profit_25", "profit_75"):
+        values: list[float] = []
+        for row in rows:
+            source = (row.get("exit_lanes") or {}).get(lane) or {}
+            if source.get("status") != "closed_simulated":
+                continue
+            value = number((source.get("exit") or {}).get("pnl_usd"))
+            if value is not None:
+                values.append(value)
+        largest_winner = max((value for value in values if value > 0.0), default=0.0)
+        result[lane] = {
+            "simulated_closes": len(values),
+            "wins": sum(value > 0.0 for value in values),
+            "losses": sum(value < 0.0 for value in values),
+            "pnl_after_costs": round(sum(values), 6),
+            "pnl_without_largest_winner": round(
+                sum(values) - largest_winner, 6
+            ),
+            "official_settlement_result": False,
+        }
+    return result
+
+
 def summarize(rows: list[dict[str, Any]], *, closed_only: bool = False) -> dict[str, Any]:
     visible = rows
     if closed_only:
@@ -811,6 +836,7 @@ def build_report(
                     "переворотов; окончательный PnL — лишь по официальным закрытиям."
                 ),
                 "summary": flip_summary,
+                "simulated_exit_lanes": flip_exit_summary(flips),
                 "open_positions": len(flips) - len(flip_closed),
                 "cases": flips,
             },
