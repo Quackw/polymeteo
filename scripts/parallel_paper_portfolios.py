@@ -28,13 +28,24 @@ except ModuleNotFoundError:
     import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from core.degree_transition_shadow_contract import (
-        Candidate,
-        Position,
-        Quote,
-        exit_policy_pnl,
-        taker_fee,
-    )
+    try:
+        from core.degree_transition_shadow_contract import (
+            Candidate,
+            Position,
+            Quote,
+            exit_policy_pnl,
+            taker_fee,
+        )
+    except ModuleNotFoundError:
+        # The 68 collector keeps the same paper contract under ``work/``.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "work"))
+        from degree_transition_shadow_contract import (
+            Candidate,
+            Position,
+            Quote,
+            exit_policy_pnl,
+            taker_fee,
+        )
 
 
 SCHEMA = "parallel_paper_portfolios_v1"
