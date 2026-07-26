@@ -666,9 +666,14 @@ def summarize(rows: list[dict[str, Any]], *, closed_only: bool = False) -> dict[
     without_largest: dict[str, float] = {}
     for lane in PNL_LANES:
         values = [pnl_dict(row.get("pnl"))[lane] for row in allocated]
+        largest_winner = max((value for value in values if value > 0.0), default=0.0)
         without_largest[lane] = round(
-            sum(values) - (max(values) if values else 0.0), 6
+            sum(values) - largest_winner, 6
         )
+    hold_values = [pnl_dict(row.get("pnl"))["hold"] for row in allocated]
+    capital = sum(
+        float(number(row.get("allocation_usd")) or 0.0) for row in allocated
+    )
     reasons: dict[str, int] = defaultdict(int)
     for row in visible:
         reasons[str(row.get("reason") or "unknown")] += 1
@@ -676,12 +681,49 @@ def summarize(rows: list[dict[str, Any]], *, closed_only: bool = False) -> dict[
         "observed_cases": len(visible),
         "allocated_cases": len(allocated),
         "zero_dollar_observations": len(visible) - len(allocated),
-        "paper_capital_usd": round(
-            sum(float(number(row.get("allocation_usd")) or 0.0) for row in allocated), 6
+        "paper_capital_usd": round(capital, 6),
+        "official_hold_outcomes": {
+            "wins": sum(value > 0.0 for value in hold_values),
+            "losses": sum(value < 0.0 for value in hold_values),
+            "flat": sum(value == 0.0 for value in hold_values),
+        },
+        "hold_return_on_allocated_capital": (
+            round(totals["hold"] / capital, 6) if capital else None
         ),
         "pnl_after_costs": totals,
         "pnl_without_largest_winner": without_largest,
         "reasons": dict(sorted(reasons.items())),
+    }
+
+
+def add_baseline_comparison(
+    summary: dict[str, Any],
+    rows: list[dict[str, Any]],
+    baseline: list[dict[str, Any]],
+) -> None:
+    baseline_by_id = {row["case_id"]: row for row in baseline}
+    allocated_ids = {
+        row["case_id"]
+        for row in rows
+        if row.get("allocated")
+    }
+    matched = [
+        baseline_by_id[case_id]
+        for case_id in sorted(allocated_ids)
+        if case_id in baseline_by_id
+    ]
+    matched_pnl = {
+        lane: round(
+            sum(pnl_dict(row.get("pnl"))[lane] for row in matched),
+            6,
+        )
+        for lane in PNL_LANES
+    }
+    summary["matched_baseline_cases"] = len(matched)
+    summary["matched_baseline_pnl_after_costs"] = matched_pnl
+    summary["pnl_change_vs_matched_baseline"] = {
+        lane: round(summary["pnl_after_costs"][lane] - matched_pnl[lane], 6)
+        for lane in PNL_LANES
     }
 
 
@@ -709,6 +751,12 @@ def build_report(
     bias = bias_rows(cases, scanned)
     flips = flip_rows(read_json(flip_state, {}))
     flip_closed = [row for row in flips if row.get("officially_closed")]
+    baseline_summary = summarize(baseline)
+    bias_summary = summarize(bias)
+    fifth_summary = summarize(fifth)
+    flip_summary = summarize(flips, closed_only=True)
+    add_baseline_comparison(bias_summary, bias, baseline)
+    add_baseline_comparison(fifth_summary, fifth, baseline)
     return {
         "schema_version": SCHEMA,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -738,7 +786,7 @@ def build_report(
         "portfolios": {
             "baseline": {
                 "description": "Фактические бумажные входы действующего контура.",
-                "summary": summarize(baseline),
+                "summary": baseline_summary,
                 "cases": baseline,
             },
             "temperature_bias_corrected": {
@@ -746,7 +794,7 @@ def build_report(
                     "Для YES проверяется соседняя корзина ниже на 1°C/2°F; "
                     "NO и единственная парная позиция оставлены без изменения."
                 ),
-                "summary": summarize(bias),
+                "summary": bias_summary,
                 "cases": bias,
             },
             "fifth_layer_confirmed": {
@@ -754,7 +802,7 @@ def build_report(
                     "Фактический вход получает $1 только при совместимом и "
                     "свежем погодном решении, но все остальные случаи видны как $0."
                 ),
-                "summary": summarize(fifth),
+                "summary": fifth_summary,
                 "cases": fifth,
             },
             "real_flips": {
@@ -762,7 +810,7 @@ def build_report(
                     "Только отдельные prospective-позиции подтверждённых "
                     "переворотов; окончательный PnL — лишь по официальным закрытиям."
                 ),
-                "summary": summarize(flips, closed_only=True),
+                "summary": flip_summary,
                 "open_positions": len(flips) - len(flip_closed),
                 "cases": flips,
             },

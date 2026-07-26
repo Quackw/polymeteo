@@ -234,9 +234,54 @@ def test_full_report_uses_real_corrected_ask_and_official_payout(tmp_path):
     assert corrected["corrected_entry_price"] == 0.20
     assert corrected["tp_price"] == 0.30
     assert corrected["pnl"]["hold"] > 3.9
+    corrected_summary = report["portfolios"]["temperature_bias_corrected"]["summary"]
+    assert corrected_summary["matched_baseline_cases"] == 1
+    assert corrected_summary["pnl_change_vs_matched_baseline"]["hold"] > 4.9
     fifth_case = report["portfolios"]["fifth_layer_confirmed"]["cases"][0]
     assert fifth_case["allocated"]
     assert report["portfolios"]["real_flips"]["summary"]["pnl_after_costs"]["hold"] == 2.5
+
+
+def test_without_largest_winner_does_not_remove_a_loss(tmp_path):
+    journal = tmp_path / "journal.jsonl"
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("", encoding="utf-8")
+    settlement = tmp_path / "settlement.json"
+    settlement.write_text("{}", encoding="utf-8")
+    flips = tmp_path / "flips.json"
+    flips.write_text(
+        json.dumps(
+            {
+                "positions": [
+                    {
+                        "position_id": "loss-1",
+                        "status": "closed_official",
+                        "stake_usd": 1,
+                        "hold": {"status": "closed_official", "pnl_usd": -1.05},
+                    },
+                    {
+                        "position_id": "loss-2",
+                        "status": "closed_official",
+                        "stake_usd": 1,
+                        "hold": {"status": "closed_official", "pnl_usd": -1.05},
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    report = build_report(
+        journal=journal,
+        settlement_cache=settlement,
+        fifth_journal=empty,
+        flip_state=flips,
+        book_paths=[],
+        fee_rate=0.05,
+        max_entry_lag_seconds=300,
+    )
+    summary = report["portfolios"]["real_flips"]["summary"]
+    assert summary["pnl_after_costs"]["hold"] == -2.1
+    assert summary["pnl_without_largest_winner"]["hold"] == -2.1
 
 
 def test_corrected_portfolio_does_not_use_future_entry(tmp_path):
