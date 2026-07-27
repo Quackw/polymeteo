@@ -248,6 +248,66 @@ def load_cloud_rows(paths: list[Path] | Path | None) -> dict[str, dict[str, Any]
     return rows
 
 
+def merge_cutoff_safe_weather_event(
+    row: dict[str, Any],
+    event_observation: dict[str, Any],
+    *,
+    max_age_minutes: float = 40.0,
+) -> dict[str, Any]:
+    """Attach fast station facts as diagnostics without changing trade gates."""
+    if not event_observation:
+        return row
+    observed = _parse_time(
+        str(event_observation.get("observed_at_utc") or "")
+    )
+    received = _parse_time(
+        str(
+            event_observation.get("first_received_at_utc")
+            or event_observation.get("source_cutoff_utc")
+            or ""
+        )
+    )
+    book_cutoff = _parse_time(str(row.get("captured_at_utc") or ""))
+    if (
+        observed is None
+        or received is None
+        or book_cutoff is None
+        or observed > book_cutoff
+        or received > book_cutoff
+    ):
+        return row
+    age_minutes = (book_cutoff - observed).total_seconds() / 60.0
+    if age_minutes < 0.0 or age_minutes > max_age_minutes:
+        return row
+    merged = dict(row)
+    model = dict(merged.get("model_features") or {})
+    physics = dict(model.get("aviation_weather") or {})
+    deltas = event_observation.get("deltas") or {}
+    physics.update({
+        "fast_observation_observed_at_utc": event_observation.get(
+            "observed_at_utc"
+        ),
+        "fast_observation_first_received_at_utc": event_observation.get(
+            "first_received_at_utc"
+        ),
+        "fast_observation_age_minutes": round(age_minutes, 3),
+        "visibility_sm": event_observation.get("visibility_sm"),
+        "observed_precip_1h_mm": event_observation.get("precip_1h_mm"),
+        "observed_snow_depth_mm": event_observation.get("snow_depth_mm"),
+        "weather_event_flags": list(
+            event_observation.get("event_flags") or []
+        ),
+        "weather_event_deltas_10m": dict(deltas.get("10m") or {}),
+        "weather_event_deltas_20m": dict(deltas.get("20m") or {}),
+        "weather_event_deltas_30m": dict(deltas.get("30m") or {}),
+        "weather_event_deltas_60m": dict(deltas.get("60m") or {}),
+        "weather_event_source": event_observation.get("source"),
+    })
+    model["aviation_weather"] = physics
+    merged["model_features"] = model
+    return merged
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     state = _load(args.state, {
@@ -285,6 +345,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     enrichment_payload = _load(getattr(args, "enrichment", Path("")), {})
     enrichment_rows = enrichment_payload.get("rows") or {}
     cloud_rows = load_cloud_rows(getattr(args, "cloud_observation", None))
+    event_payload = _load(getattr(args, "weather_events", Path("")), {})
+    event_rows = event_payload.get("rows") or {}
 
     for book in args.books:
         book = Path(book)
@@ -343,6 +405,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         args,
                         "max_satellite_age_minutes",
                         20.0,
+                    ),
+                )
+                row = merge_cutoff_safe_weather_event(
+                    row,
+                    event_rows.get(str(row.get("icao") or "")) or {},
+                    max_age_minutes=getattr(
+                        args,
+                        "max_weather_event_age_minutes",
+                        40.0,
                     ),
                 )
                 snapshot = AviationWeatherSnapshot.from_mapping(row)
@@ -484,10 +555,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-source-age-minutes", type=float, default=20.0)
     parser.add_argument("--enrichment", type=Path)
     parser.add_argument("--cloud-observation", type=Path, action="append")
+    parser.add_argument("--weather-events", type=Path)
     parser.add_argument(
         "--max-satellite-age-minutes",
         type=float,
         default=20.0,
+    )
+    parser.add_argument(
+        "--max-weather-event-age-minutes",
+        type=float,
+        default=40.0,
     )
     parsed = parser.parse_args()
     parsed.books = []

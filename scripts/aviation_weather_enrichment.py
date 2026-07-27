@@ -33,7 +33,9 @@ CURRENT_FIELDS = (
 )
 HOURLY_FIELDS = (
     "shortwave_radiation", "shortwave_radiation_instant",
-    "temperature_850hPa", "cape", "lifted_index", "cloud_cover_low",
+    "temperature_925hPa", "temperature_850hPa", "cape", "lifted_index",
+    "cloud_cover_low", "visibility", "precipitation_probability",
+    "soil_moisture_0_to_1cm", "snow_depth", "boundary_layer_height",
 )
 
 # Panama has two different airports. They are deliberately separate records:
@@ -359,6 +361,18 @@ def build_enrichment(
             if hourly.get("shortwave_radiation_instant") is not None
             else hourly.get("shortwave_radiation"),
             "low_cloud_pct": hourly.get("cloud_cover_low"),
+            "forecast_visibility_m": hourly.get("visibility"),
+            "precip_probability_pct": hourly.get(
+                "precipitation_probability"
+            ),
+            "surface_soil_moisture_m3m3": hourly.get(
+                "soil_moisture_0_to_1cm"
+            ),
+            "forecast_snow_depth_m": hourly.get("snow_depth"),
+            "boundary_layer_height_m": hourly.get(
+                "boundary_layer_height"
+            ),
+            "t925_c": hourly.get("temperature_925hPa"),
             "t850_c": hourly.get("temperature_850hPa"),
             "cape_jkg": hourly.get("cape"),
             "lifted_index": hourly.get("lifted_index"),

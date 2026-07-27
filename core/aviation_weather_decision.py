@@ -93,7 +93,20 @@ class AviationWeatherSnapshot:
     cape_jkg: float | None = None
     lifted_index: float | None = None
     t850_c: float | None = None
+    t925_c: float | None = None
+    boundary_layer_height_m: float | None = None
+    surface_soil_moisture_m3m3: float | None = None
+    forecast_snow_depth_m: float | None = None
+    forecast_visibility_m: float | None = None
     pressure_hpa: float | None = None
+    visibility_sm: float | None = None
+    observed_precip_1h_mm: float | None = None
+    observed_snow_depth_mm: float | None = None
+    weather_event_flags: tuple[str, ...] = ()
+    weather_event_deltas_10m: Mapping[str, Any] = field(default_factory=dict)
+    weather_event_deltas_20m: Mapping[str, Any] = field(default_factory=dict)
+    weather_event_deltas_30m: Mapping[str, Any] = field(default_factory=dict)
+    weather_event_deltas_60m: Mapping[str, Any] = field(default_factory=dict)
     phenomena: tuple[str, ...] = ()
     sea_breeze_arrived: bool = False
     cold_advection: bool = False
@@ -116,6 +129,8 @@ class AviationWeatherSnapshot:
             phenomena = tuple(str(part).upper() for part in phenomena)
         conflicts = combined.get("source_conflict_flags") or ()
         conflicts = tuple(str(flag).lower() for flag in conflicts)
+        weather_events = combined.get("weather_event_flags") or ()
+        weather_events = tuple(str(flag).lower() for flag in weather_events)
         critical_markers = {
             "date_mismatch", "station_mismatch", "unit_mismatch",
             "observation_time_reversal", "official_source_conflict",
@@ -221,7 +236,40 @@ class AviationWeatherSnapshot:
             cape_jkg=_number(combined, "cape_jkg", "cape"),
             lifted_index=_number(combined, "lifted_index"),
             t850_c=_number(combined, "t850_c", "temperature_850hpa_c", "t850"),
+            t925_c=_number(combined, "t925_c", "temperature_925hpa_c", "t925"),
+            boundary_layer_height_m=_number(
+                combined, "boundary_layer_height_m"
+            ),
+            surface_soil_moisture_m3m3=_number(
+                combined, "surface_soil_moisture_m3m3"
+            ),
+            forecast_snow_depth_m=_number(
+                combined, "forecast_snow_depth_m"
+            ),
+            forecast_visibility_m=_number(
+                combined, "forecast_visibility_m"
+            ),
             pressure_hpa=_number(combined, "pressure_hpa", "surface_pressure_hpa"),
+            visibility_sm=_number(combined, "visibility_sm"),
+            observed_precip_1h_mm=_number(
+                combined, "observed_precip_1h_mm"
+            ),
+            observed_snow_depth_mm=_number(
+                combined, "observed_snow_depth_mm"
+            ),
+            weather_event_flags=weather_events,
+            weather_event_deltas_10m=dict(
+                combined.get("weather_event_deltas_10m") or {}
+            ),
+            weather_event_deltas_20m=dict(
+                combined.get("weather_event_deltas_20m") or {}
+            ),
+            weather_event_deltas_30m=dict(
+                combined.get("weather_event_deltas_30m") or {}
+            ),
+            weather_event_deltas_60m=dict(
+                combined.get("weather_event_deltas_60m") or {}
+            ),
             phenomena=phenomena,
             sea_breeze_arrived=bool(combined.get("sea_breeze_arrived")),
             cold_advection=bool(combined.get("cold_advection")),
