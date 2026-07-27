@@ -67,6 +67,63 @@ def test_duplicate_passport_prefers_closed_official_row(tmp_path: Path) -> None:
     assert case["dynamic_settlement_pnl_usd"] == 2.95
 
 
+def test_hong_kong_legacy_vhhh_case_settles_only_from_hko_final_max(tmp_path: Path) -> None:
+    passports = {
+        "rows": [
+            {
+                "station": "VHHH",
+                "audit_status": "closed",
+                "official_source_status": "confirmed",
+                "source_lag_official_max_c": 33.0,
+                "official_provider": "VHHH nearby aviation reference",
+            },
+            {
+                "station": "HKO",
+                "audit_status": "closed",
+                "official_source_status": "confirmed",
+                "source_lag_official_max_c": 34.0,
+                "official_provider": "HKO Daily Extract",
+            },
+        ]
+    }
+    (tmp_path / "weather_city_passports_2026-07-25.json").write_text(
+        json.dumps(passports),
+        encoding="utf-8",
+    )
+    state = {
+        "cases": {
+            "VHHH|2026-07-25": {
+                "station": "VHHH",
+                "city": "Hong Kong",
+                "date": "2026-07-25",
+                "entry_total_cost_usd": 1.0,
+                "latest_physical_pass_source_check": {
+                    "observation_source_station": "VHHH",
+                    "snapshot_observed_max_c": 33.0,
+                },
+                "legs": [{
+                    "shares": 5.0,
+                    "interval_low_c": 33.5,
+                    "interval_high_c": 34.5,
+                    "status": "OPEN",
+                }],
+            }
+        }
+    }
+
+    weatherbuck.apply_settlements(
+        state,
+        tmp_path,
+        now=datetime(2026, 7, 26, 12, tzinfo=timezone.utc),
+    )
+
+    case = state["cases"]["VHHH|2026-07-25"]
+    assert case["settlement_source_station"] == "HKO"
+    assert case["settlement_truth_c"] == 34.0
+    assert case["settlement_source"] == "HKO Daily Extract"
+    assert case["latest_physical_pass_source_check"]["snapshot_observed_max_c"] == 33.0
+
+
 def test_cumulative_summary_includes_cases_outside_current_window() -> None:
     state = {
         "research_started_at_utc": "2026-07-23T00:00:00+00:00",

@@ -218,6 +218,8 @@ class AviationWeatherDecision:
     recommended_gate: str = "observe_only"
     thermal_phase: str = "INTRADAY"
     data_quality_flags: list[str] = field(default_factory=list)
+    diagnostic_flags: list[str] = field(default_factory=list)
+    paper_management_advisory: str = "no_hold_override"
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -236,6 +238,7 @@ def evaluate_aviation_weather(
     groups: list[str] = []
     missing: list[str] = []
     data_quality_flags: list[str] = []
+    diagnostic_flags: list[str] = []
     score = 0.0
     physics_stale = (
         snapshot.physics_age_minutes is not None
@@ -276,6 +279,21 @@ def evaluate_aviation_weather(
         missing.append("temperature_trajectory")
 
     trends = [v for v in (snapshot.trend_15m_c, snapshot.trend_30m_c, snapshot.trend_60m_c) if v is not None]
+    energy_recovery_visible = bool(
+        (snapshot.shortwave_wm2 is not None and snapshot.shortwave_wm2 >= 500)
+        or (
+            snapshot.shortwave_change_30m_wm2 is not None
+            and snapshot.shortwave_change_30m_wm2 >= 120
+        )
+        or snapshot.cloud_category.upper() in {"CLR", "CAVOK", "FEW", "SCT"}
+    )
+    brief_temperature_dip = bool(
+        snapshot.trend_30m_c is not None
+        and snapshot.trend_30m_c <= -0.3
+        and snapshot.trend_60m_c is not None
+        and snapshot.trend_60m_c >= 0.0
+        and energy_recovery_visible
+    )
     if trends:
         groups.append("temperature_trend")
         trend = snapshot.trend_30m_c if snapshot.trend_30m_c is not None else trends[0]
@@ -283,9 +301,22 @@ def evaluate_aviation_weather(
             support.append(f"temperature trend remains positive ({trend:+.1f}C)")
             score += 1.5
         elif trend <= -0.3:
-            oppose.append(f"temperature trend has reversed ({trend:+.1f}C)")
-            score -= 2.0
-            if snapshot.current_temp_c is not None and snapshot.observed_max_c is not None and snapshot.current_temp_c < snapshot.observed_max_c:
+            if brief_temperature_dip:
+                oppose.append(
+                    f"brief temperature dip ({trend:+.1f}C) inside a "
+                    "non-negative hourly path"
+                )
+                score -= 0.5
+                diagnostic_flags.append("brief_temperature_dip_not_sustained_cooling")
+            else:
+                oppose.append(f"temperature trend has reversed ({trend:+.1f}C)")
+                score -= 2.0
+            if (
+                not brief_temperature_dip
+                and snapshot.current_temp_c is not None
+                and snapshot.observed_max_c is not None
+                and snapshot.current_temp_c < snapshot.observed_max_c
+            ):
                 blocks.append("sustained cooling after the observed maximum")
     else:
         missing.append("temperature_trend")
@@ -373,11 +404,32 @@ def evaluate_aviation_weather(
     else:
         missing.append("moisture")
 
-    convective_codes = {"TS", "TSRA", "SHRA", "RA", "+RA", "SQ"}
+    convective_codes = {
+        "TS", "TSRA", "-TSRA", "+TSRA", "VCTS",
+        "SH", "SHRA", "RA", "-RA", "+RA", "SQ",
+    }
     active_weather = bool(convective_codes.intersection(snapshot.phenomena))
+    recovering_from_convection = bool(
+        ((snapshot.precip_mm_h or 0) >= 0.2 or active_weather)
+        and snapshot.current_temp_c is not None
+        and snapshot.observed_max_c is not None
+        and snapshot.current_temp_c >= snapshot.observed_max_c - 0.5
+        and any(
+            trend is not None and trend >= 0.3
+            for trend in (snapshot.trend_15m_c, snapshot.trend_30m_c)
+        )
+        and energy_recovery_visible
+    )
     if snapshot.precip_mm_h is not None or snapshot.cape_jkg is not None or snapshot.phenomena:
         groups.append("convection_precipitation")
-        if (not physics_stale and (snapshot.precip_mm_h or 0) >= 0.2) or active_weather:
+        if recovering_from_convection:
+            support.append(
+                "temperature and solar energy are recovering after a "
+                "convective shower"
+            )
+            score += 1.0
+            diagnostic_flags.append("transient_convective_dip_recovering")
+        elif (not physics_stale and (snapshot.precip_mm_h or 0) >= 0.2) or active_weather:
             blocks.append("active precipitation or convective outflow")
         elif (
             not physics_stale
@@ -506,6 +558,14 @@ def evaluate_aviation_weather(
     low = max(0.0, median - uncertainty) if median is not None else None
     high = max(0.0, median + uncertainty) if median is not None else None
     confidence = min(0.95, max(0.1, 0.35 + 0.5 * coverage - 0.08 * len(blocks)))
+    if verdict == "HEATING_CONTINUES":
+        paper_management_advisory = "protect_hold_lane"
+    elif "transient_convective_dip_recovering" in diagnostic_flags:
+        paper_management_advisory = "keep_hold_lane_open_for_next_observation"
+    elif "brief_temperature_dip_not_sustained_cooling" in diagnostic_flags:
+        paper_management_advisory = "keep_hold_lane_open_for_next_observation"
+    else:
+        paper_management_advisory = "no_hold_override"
     decision = AviationWeatherDecision(
         verdict=verdict,
         confidence=round(confidence, 3),
@@ -520,6 +580,8 @@ def evaluate_aviation_weather(
         recommended_gate=gate,
         thermal_phase=thermal_phase,
         data_quality_flags=sorted(set(data_quality_flags)),
+        diagnostic_flags=sorted(set(diagnostic_flags)),
+        paper_management_advisory=paper_management_advisory,
     )
     assert decision.verdict in VERDICTS
     return decision

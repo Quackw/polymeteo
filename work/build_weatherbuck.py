@@ -7,19 +7,28 @@ import csv
 import json
 import math
 import os
+import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from build_trajectory_edge_radar import fnum, read_json, read_jsonl, sell
 from build_three_bucket_ladder import taker_fee
 from pair_settlement import event_slug, read_cache
 from settlement_guard import settlement_time_gate
 from temperature_units import dimensional_integrity_reason, market_unit_for_station
+from core.market_source_passports import (
+    market_source_passport,
+    physical_pass_source_check,
+)
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT
 OUT = ROOT / "outputs"
 TAIL_BYTES = 160 * 1024 * 1024
 STAKE_PER_LEG_USD = 1.0
@@ -216,7 +225,13 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
         observed = fnum(weather.get("observed_max_c")) if weather.get("date_aligned") is True else None
         closeout = bool(weather.get("closeout_mode")) or str(weather.get("day_state") or "") == "PEAK_LOCKED"
         low, high = band(row) or (None, None)
-        if observed is not None and high is not None and observed >= high:
+        physical_source = physical_pass_source_check(row)
+        if (
+            physical_source["physical_pass_allowed"]
+            and observed is not None
+            and high is not None
+            and observed >= high
+        ):
             reasons = [*reasons, "physically_passed_before_entry"]
             ok = False
         elif closeout and observed is not None and low is not None and observed < low:
@@ -281,6 +296,11 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
         })
     station = str(reference.get("icao") or "")
     date = str(reference.get("local_date") or "")
+    source_passport = market_source_passport(
+        station,
+        city=reference.get("city"),
+        event_url=reference.get("event_url"),
+    )
     for leg in legs:
         leg["exposure_key"] = f"{date}|{station}|{leg['token_id']}|YES"
         leg["trace_id"] = f"weatherbuck|{date}|{station}|{leg['token_id']}"
@@ -296,6 +316,7 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
         "zone_overlap": overlap, "zone_alignment": alignment,
         "research_cohort": "MARKET_CONFIRMED" if alignment in {"STRONG", "PARTIAL"} else "MODEL_ONLY",
         "flip_prone_cohort": station in FLIP_PRONE_STATIONS,
+        "market_source_passport": source_passport.to_dict(),
         "source_role_contract": {
             "forecast": "Herbie/IFS/AIFS estimate future Tmax and bucket probability only",
             "operational_observation": "live weather facts may invalidate a physically passed bucket only",
@@ -323,6 +344,13 @@ def update_case(case: dict[str, Any], snapshot: list[dict[str, Any]]) -> None:
     weather = reference.get("weather_facts") if isinstance(reference.get("weather_facts"), dict) else {}
     observed = fnum(weather.get("observed_max_c")) if weather.get("date_aligned") is True else None
     closeout = bool(weather.get("closeout_mode")) or str(weather.get("day_state") or "") == "PEAK_LOCKED"
+    physical_source = physical_pass_source_check(
+        reference,
+        market_station=case.get("station"),
+        city=case.get("city"),
+        event_url=case.get("event_url"),
+    )
+    case["latest_physical_pass_source_check"] = physical_source
     changed = False
     for leg in case.get("legs", []):
         if leg.get("status") != "OPEN" or str(leg.get("token_id")) not in by_token:
@@ -366,7 +394,12 @@ def update_case(case: dict[str, Any], snapshot: list[dict[str, Any]]) -> None:
             changed = True
         low, high = fnum(leg.get("interval_low_c")), fnum(leg.get("interval_high_c"))
         reason = None
-        if observed is not None and high is not None and observed >= high:
+        if (
+            physical_source["physical_pass_allowed"]
+            and observed is not None
+            and high is not None
+            and observed >= high
+        ):
             reason = "PHYSICALLY_PASSED"
         elif closeout and observed is not None and low is not None and observed < low:
             reason = "PEAK_LOCKED_BELOW_BUCKET"
@@ -527,11 +560,19 @@ def apply_settlements(
     market_cache = read_cache(out)
     for case in state.get("cases", {}).values():
         date, station = str(case.get("date") or ""), str(case.get("station") or "")
+        source_passport = market_source_passport(
+            station,
+            city=case.get("city"),
+            event_url=case.get("event_url"),
+        )
+        settlement_station = source_passport.settlement_station or station
+        case["market_source_passport"] = source_passport.to_dict()
+        case["settlement_source_station"] = settlement_station
         if date not in passports:
             payload = read_json(out / f"weather_city_passports_{date}.json")
             passports[date] = best_passports_by_station(payload.get("rows", []))
-        passport = passports[date].get(station, {})
-        gate = settlement_time_gate(station, date, now=now)
+        passport = passports[date].get(settlement_station, {})
+        gate = settlement_time_gate(settlement_station, date, now=now)
         case["settlement_gate"] = gate
         market_record = market_cache.get(event_slug(case.get("event_url")))
         if apply_resolved_market_settlement(case, market_record):

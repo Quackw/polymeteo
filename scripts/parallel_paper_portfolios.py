@@ -355,6 +355,58 @@ def late_heating_continuation_diagnostic(
     }
 
 
+def fifth_management_updates(
+    rows: list[dict[str, Any]],
+    opened_at: datetime,
+) -> list[dict[str, Any]]:
+    """Expose cutoff-safe post-entry decisions to the independent hold lane."""
+    updates: list[dict[str, Any]] = []
+    for row in rows:
+        recorded = parse_time(row.get("recorded_at_utc"))
+        if recorded is None or recorded < opened_at:
+            continue
+        snapshot = row.get("weather_snapshot") or {}
+        decision = row.get("decision") or {}
+        verdict = str(decision.get("verdict") or "")
+        advisory = str(decision.get("paper_management_advisory") or "")
+        if not advisory:
+            advisory = (
+                "protect_hold_lane"
+                if verdict == "HEATING_CONTINUES"
+                else "no_hold_override"
+            )
+        updates.append({
+            "decision_recorded_at_utc": row.get("recorded_at_utc"),
+            "source_cutoff_utc": row.get("source_cutoff_utc")
+            or snapshot.get("source_cutoff_utc"),
+            "verdict": verdict,
+            "recommended_gate": decision.get("recommended_gate"),
+            "diagnostic_flags": list(
+                decision.get("diagnostic_flags") or []
+            ),
+            "paper_management_advisory": advisory,
+            "advisory_only": True,
+            "close_permission": False,
+            "weather_facts_used": {
+                key: snapshot.get(key)
+                for key in (
+                    "current_temp_c",
+                    "observed_max_c",
+                    "remaining_gain_c",
+                    "trend_15m_c",
+                    "trend_30m_c",
+                    "trend_60m_c",
+                    "shortwave_wm2",
+                    "shortwave_change_30m_wm2",
+                    "cloud_category",
+                    "precip_mm_h",
+                    "phenomena",
+                )
+            },
+        })
+    return updates
+
+
 def fifth_compatibility(
     position: dict[str, Any],
     weather: dict[str, Any] | None,
@@ -367,9 +419,19 @@ def fifth_compatibility(
     verdict = str(decision.get("verdict") or "")
     gate = str(decision.get("recommended_gate") or "")
     hard_blocks = list(decision.get("hard_blocks") or [])
+    decision_diagnostics = list(decision.get("diagnostic_flags") or [])
     source_age = number(snapshot.get("source_age_minutes"))
     conflict = bool(snapshot.get("source_conflict"))
     severity = str(snapshot.get("source_conflict_severity") or "")
+    management_advisory = str(
+        decision.get("paper_management_advisory") or ""
+    )
+    if not management_advisory:
+        management_advisory = (
+            "protect_hold_lane"
+            if verdict == "HEATING_CONTINUES"
+            else "no_hold_override"
+        )
     diagnostics = {
         "recorded_at_utc": weather.get("recorded_at_utc"),
         "record_age_minutes": record_age_minutes,
@@ -379,6 +441,29 @@ def fifth_compatibility(
         "hard_blocks": hard_blocks,
         "source_conflict": conflict,
         "source_conflict_severity": severity,
+        "decision_diagnostic_flags": decision_diagnostics,
+        "paper_management": {
+            "advisory_only": True,
+            "advisory": management_advisory,
+            "close_permission": False,
+            "decision_recorded_at_utc": weather.get("recorded_at_utc"),
+            "weather_facts_used": {
+                key: snapshot.get(key)
+                for key in (
+                    "current_temp_c",
+                    "observed_max_c",
+                    "remaining_gain_c",
+                    "trend_15m_c",
+                    "trend_30m_c",
+                    "trend_60m_c",
+                    "shortwave_wm2",
+                    "shortwave_change_30m_wm2",
+                    "cloud_category",
+                    "precip_mm_h",
+                    "phenomena",
+                )
+            },
+        },
         "late_heating_continuation": (
             late_heating_continuation_diagnostic(snapshot)
         ),
@@ -452,6 +537,19 @@ def fifth_rows(
                 opened_at,
             )
         allocated, reason, diagnostics = fifth_compatibility(result, weather, age)
+        diagnostics["paper_management_updates"] = (
+            fifth_management_updates(
+                index.get(
+                    (
+                        case["station"],
+                        str(result.get("market_date") or ""),
+                    ),
+                    [],
+                ),
+                opened_at,
+            )
+            if opened_at is not None else []
+        )
         rows.append(
             {
                 "case_id": case["case_id"],

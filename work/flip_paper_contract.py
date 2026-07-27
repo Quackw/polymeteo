@@ -19,6 +19,7 @@ EXIT_LANES = {
     "profit_25": 0.25,
     "profit_75": 0.75,
 }
+POSITION_TIMELINE_LIMIT = 256
 
 
 def number(value: Any) -> float | None:
@@ -26,6 +27,24 @@ def number(value: Any) -> float | None:
         return float(value) if value is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def append_bounded_unique(
+    container: dict[str, Any],
+    key: str,
+    item: dict[str, Any],
+    limit: int = POSITION_TIMELINE_LIMIT,
+) -> list[dict[str, Any]]:
+    """Append one auditable record without allowing position state to grow forever."""
+    timeline = container.get(key)
+    if not isinstance(timeline, list):
+        timeline = []
+        container[key] = timeline
+    if item not in timeline:
+        timeline.append(item)
+    if len(timeline) > limit:
+        del timeline[:-limit]
+    return timeline
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -343,6 +362,7 @@ def _entry_fill(event: dict[str, Any], stake_usd: float) -> dict[str, Any]:
             "fee_rate": fee_rate,
             "visible_shares": depth,
             "fill_method": "sequential_visible_ask_levels",
+            "book_evidence": deepcopy(new_bucket),
         }
 
     shares = stake_usd / ask
@@ -379,6 +399,7 @@ def _entry_fill(event: dict[str, Any], stake_usd: float) -> dict[str, Any]:
         "fee_rate": fee_rate,
         "visible_shares": depth,
         "fill_method": "top_ask_with_aggregate_share_depth_fallback",
+        "book_evidence": deepcopy(new_bucket) if isinstance(new_bucket, dict) else {},
     }
 
 
@@ -394,6 +415,7 @@ def register_confirmed_flip(
     allocation = {
         "event_key": event.get("event_key"),
         "city": event.get("city"),
+        "settlement_station": event.get("station"),
         "market_date": event.get("market_date"),
         "bucket": event.get("new_neighbor_bucket"),
         "token_id": event.get("new_token_id"),
@@ -475,6 +497,15 @@ def register_confirmed_flip(
             "status": "official_pending",
             "official_settlement_only": True,
         },
+        "management_timeline": [],
+        "execution_timeline": [],
+    }
+    position["exit_lanes"]["physical_confirmation"] = {
+        "name": "physical_confirmation",
+        "status": "open",
+        "requires_physical_confirmation": True,
+        "settlement_station": event.get("station"),
+        "requires_real_executable_bid": True,
     }
     if active_position is not None and replacement_exit is not None:
         closed_at = event.get("captured_at_utc")
@@ -562,13 +593,17 @@ def executable_exit(position: dict[str, Any], book: dict[str, Any], fee_rate: fl
                 break
         if remaining > 1e-9:
             return {"executable": False, "reason": "visible_bid_depth_too_small"}
-        proceeds = gross * (1.0 - max(0.0, fee_rate))
+        exit_fee = gross * max(0.0, fee_rate)
+        proceeds = gross - exit_fee
         pnl = proceeds - total_cost
         return {
             "executable": True,
             "bid": bid,
             "average_exit_price": round(gross / shares, 8) if shares else None,
             "depth_shares": depth,
+            "gross_proceeds_usd": round(gross, 8),
+            "exit_fee_usd": round(exit_fee, 8),
+            "fee_rate": max(0.0, fee_rate),
             "proceeds_usd": round(proceeds, 8),
             "pnl_usd": round(pnl, 8),
             "return": round(pnl / total_cost, 8) if total_cost else None,
@@ -577,12 +612,17 @@ def executable_exit(position: dict[str, Any], book: dict[str, Any], fee_rate: fl
 
     if bid is None or bid <= 0 or depth is None or depth + 1e-9 < shares:
         return {"executable": False}
-    proceeds = shares * bid * (1.0 - max(0.0, fee_rate))
+    gross = shares * bid
+    exit_fee = gross * max(0.0, fee_rate)
+    proceeds = gross - exit_fee
     pnl = proceeds - total_cost
     return {
         "executable": True,
         "bid": bid,
         "depth_shares": depth,
+        "gross_proceeds_usd": round(gross, 8),
+        "exit_fee_usd": round(exit_fee, 8),
+        "fee_rate": max(0.0, fee_rate),
         "proceeds_usd": round(proceeds, 8),
         "pnl_usd": round(pnl, 8),
         "return": round(pnl / total_cost, 8) if total_cost else None,
@@ -595,9 +635,56 @@ def update_exit_comparisons(
     book: dict[str, Any],
     captured_at_utc: str,
     fee_rate: float = 0.0,
+    *,
+    physical_confirmation: dict[str, Any] | None = None,
+    management_signal: dict[str, Any] | None = None,
+    weather_facts: dict[str, Any] | None = None,
 ) -> None:
     """Update independent exit lanes without closing the common position."""
     quote = executable_exit(position, book, fee_rate)
+    execution_snapshot = {
+        "captured_at_utc": captured_at_utc,
+        "best_bid": number(book.get("best_bid")),
+        "best_ask": number(book.get("best_ask")),
+        "bid_depth_shares": number(book.get("bid_depth")),
+        "ask_depth_shares": number(book.get("ask_depth")),
+        "bids": deepcopy(book.get("bids") or []),
+        "asks": deepcopy(book.get("asks") or []),
+        "fee_rate": max(0.0, fee_rate),
+        "executable_exit": deepcopy(quote),
+    }
+    append_bounded_unique(position, "execution_timeline", execution_snapshot)
+
+    if isinstance(management_signal, dict):
+        signal = {
+            "captured_at_utc": captured_at_utc,
+            **deepcopy(management_signal),
+            "weather_facts": deepcopy(weather_facts or {}),
+        }
+        append_bounded_unique(position, "management_timeline", signal)
+        source = str(signal.get("source") or "").lower()
+        reason = str(signal.get("reason") or signal.get("signal") or "").upper()
+        if source == "forecast" or "MODEL_ZONE_INVALIDATED" in reason:
+            hold = position.get("hold")
+            if isinstance(hold, dict) and hold.get("status") == "official_pending":
+                append_bounded_unique(hold, "forecast_warnings_ignored", signal)
+                hold["policy"] = "forecast_warning_cannot_close_hold"
+
+    if isinstance(physical_confirmation, dict):
+        confirmation = {
+            "captured_at_utc": captured_at_utc,
+            **deepcopy(physical_confirmation),
+            "weather_facts": deepcopy(weather_facts or {}),
+        }
+        if confirmation.get("settlement_station_match") is False:
+            append_bounded_unique(
+                position,
+                "physical_reference_rejections",
+                confirmation,
+            )
+        elif confirmation.get("confirmed") is True:
+            position["physical_confirmation"] = confirmation
+
     for lane in (position.get("exit_lanes") or {}).values():
         if lane.get("status") != "open" or not quote.get("executable"):
             continue
@@ -610,6 +697,22 @@ def update_exit_comparisons(
                 "closed_at_utc": captured_at_utc,
                 "exit": deepcopy(quote),
             })
+    physical_lane = (position.get("exit_lanes") or {}).get("physical_confirmation")
+    confirmation = position.get("physical_confirmation")
+    if (
+        isinstance(physical_lane, dict)
+        and physical_lane.get("status") == "open"
+        and isinstance(confirmation, dict)
+        and confirmation.get("confirmed") is True
+        and quote.get("executable")
+    ):
+        physical_lane.update({
+            "status": "closed_simulated",
+            "closed_at_utc": captured_at_utc,
+            "exit_reason": "settlement_station_physical_confirmation",
+            "physical_confirmation": deepcopy(confirmation),
+            "exit": deepcopy(quote),
+        })
     # The shared position remains open for the hold comparison and for the
     # one-exposure invariant. Market exits above are counterfactual lanes.
     position["last_mark_at_utc"] = captured_at_utc

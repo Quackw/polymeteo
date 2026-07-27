@@ -5,6 +5,7 @@ import json
 import pytest
 
 from work.flip_paper_contract import (
+    POSITION_TIMELINE_LIMIT,
     demote_unprofitable_open_positions,
     empty_state,
     observe_snapshot,
@@ -17,6 +18,7 @@ from work.run_flip_paper_shadow import (
     apply_official_settlements,
     group_book_rows,
     run,
+    update_open_positions,
 )
 
 
@@ -101,6 +103,38 @@ def real_snapshot(
     return snapshots[0]
 
 
+def open_training_position(
+    city: str,
+    station: str,
+    old_bucket: int,
+    new_bucket: int,
+) -> tuple[dict, dict]:
+    state = empty_state()
+    for timestamp, old_probability, new_probability in (
+        ("2026-07-27T05:00:00Z", 0.52, 0.48),
+        ("2026-07-27T05:05:00Z", 0.47, 0.48),
+        ("2026-07-27T05:10:00Z", 0.46, 0.49),
+    ):
+        snapshot = snap(
+            timestamp,
+            old_bucket,
+            old_probability,
+            new_bucket,
+            new_probability,
+            city=city,
+            date="2026-07-27",
+        )
+        snapshot["station"] = station
+        snapshot["fee_rate"] = 0.01
+        for row in snapshot["ladder"]:
+            row["token_id"] = f"{city}-{row['bucket']}-yes"
+            row["bids"] = [{"price": row["best_bid"], "size": 100.0}]
+            row["asks"] = [{"price": row["best_ask"], "size": 100.0}]
+        observe_snapshot(state, snapshot)
+    assert len(state["positions"]) == 1
+    return state, state["positions"][0]
+
+
 def test_upward_flip_needs_two_distinct_confirmations_and_opens_one_position() -> None:
     state = empty_state()
     assert observe_snapshot(state, snap("2026-07-25T05:00:00Z", 33, 0.60, 34, 0.40)) == []
@@ -181,7 +215,11 @@ def test_parallel_exits_do_not_close_common_position_before_official_result() ->
         "2026-07-25T06:00:00Z",
         fee_rate=0.01,
     )
-    assert all(lane["status"] == "closed_simulated" for lane in position["exit_lanes"].values())
+    assert all(
+        position["exit_lanes"][name]["status"] == "closed_simulated"
+        for name in ("quick", "profit_25", "profit_75")
+    )
+    assert position["exit_lanes"]["physical_confirmation"]["status"] == "open"
     assert position["status"] == "open"
     assert position["hold"]["status"] == "official_pending"
     assert len(state["active_exposures"]) == 1
@@ -572,6 +610,10 @@ def test_sequential_depth_and_fees_are_included_in_entry_exit_and_hold() -> None
     assert position["entry"]["entry_price"] > 0.61
     assert position["entry"]["entry_fee_usd"] == pytest.approx(0.05)
     assert position["entry"]["total_cost_usd"] == pytest.approx(1.05)
+    assert position["entry"]["book_evidence"]["asks"][0] == {
+        "price": 0.61,
+        "size": 1.0,
+    }
 
     update_exit_comparisons(
         position,
@@ -586,12 +628,249 @@ def test_sequential_depth_and_fees_are_included_in_entry_exit_and_hold() -> None
     quote = position["latest_executable_quote"]
     assert quote["fill_method"] == "sequential_visible_bid_levels"
     assert quote["average_exit_price"] < 0.80
+    assert quote["gross_proceeds_usd"] > quote["proceeds_usd"]
+    assert quote["exit_fee_usd"] > 0
     assert quote["pnl_usd"] == pytest.approx(quote["proceeds_usd"] - 1.05)
+    assert position["execution_timeline"][-1]["bids"][0] == {
+        "price": 0.80,
+        "size": 1.0,
+    }
 
     settle_position_token(state, position, 1.0, "2026-07-25T20:00:00Z")
     assert position["hold"]["pnl_usd"] == pytest.approx(
         position["entry"]["shares"] - position["entry"]["total_cost_usd"]
     )
+
+
+@pytest.mark.parametrize(
+    ("city", "station", "old_bucket", "new_bucket"),
+    [
+        ("Munich", "EDDM", 28, 27),
+        ("Guangzhou", "ZGGG", 31, 32),
+        ("Shenzhen", "ZGSZ", 30, 31),
+    ],
+)
+def test_forecast_warning_preserves_hold_and_all_exit_results_are_independent(
+    city: str,
+    station: str,
+    old_bucket: int,
+    new_bucket: int,
+) -> None:
+    state, position = open_training_position(
+        city,
+        station,
+        old_bucket,
+        new_bucket,
+    )
+    assert position["settlement_station"] == station
+    assert position["entry"]["book_evidence"]["best_ask"] == pytest.approx(0.51)
+    assert position["entry"]["book_evidence"]["ask_depth"] == 100
+
+    update_exit_comparisons(
+        position,
+        {
+            "best_bid": 0.99,
+            "best_ask": 1.0,
+            "bid_depth": 100,
+            "ask_depth": 100,
+            "bids": [{"price": 0.99, "size": 100}],
+            "asks": [{"price": 1.0, "size": 100}],
+        },
+        "2026-07-27T06:00:00Z",
+        fee_rate=0.01,
+        management_signal={
+            "source": "forecast",
+            "reason": "MODEL_ZONE_INVALIDATED_TWICE",
+        },
+        weather_facts={
+            "day_state": "HEATING_CONTINUES",
+            "temperature_phase": "rising",
+        },
+    )
+
+    for name in ("quick", "profit_25", "profit_75"):
+        lane = position["exit_lanes"][name]
+        assert lane["status"] == "closed_simulated"
+        assert lane["exit"]["exit_fee_usd"] > 0
+        assert lane["exit"]["pnl_usd"] == pytest.approx(
+            lane["exit"]["proceeds_usd"]
+            - position["entry"]["total_cost_usd"]
+        )
+    assert position["exit_lanes"]["physical_confirmation"]["status"] == "open"
+    assert position["hold"]["status"] == "official_pending"
+    assert position["hold"]["policy"] == "forecast_warning_cannot_close_hold"
+    assert len(position["hold"]["forecast_warnings_ignored"]) == 1
+
+    update_exit_comparisons(
+        position,
+        {
+            "best_bid": 0.95,
+            "best_ask": 0.97,
+            "bid_depth": 100,
+            "ask_depth": 100,
+            "bids": [{"price": 0.95, "size": 100}],
+            "asks": [{"price": 0.97, "size": 100}],
+        },
+        "2026-07-27T06:30:00Z",
+        fee_rate=0.01,
+        physical_confirmation={
+            "confirmed": True,
+            "settlement_station": station,
+            "observation_station": station,
+            "settlement_station_match": True,
+        },
+        weather_facts={
+            "day_state": "HEATING_CONTINUES",
+            "observed_max_market_unit": new_bucket,
+        },
+    )
+    physical = position["exit_lanes"]["physical_confirmation"]
+    assert physical["status"] == "closed_simulated"
+    assert physical["exit_reason"] == "settlement_station_physical_confirmation"
+    assert physical["physical_confirmation"]["observation_station"] == station
+    assert position["hold"]["status"] == "official_pending"
+    assert position["status"] == "open"
+    assert state["active_exposures"] == {
+        f"{city}|2026-07-27": position["position_id"],
+    }
+
+    # A rain/cloud dip may be recorded after confirmation, but it must not
+    # destroy either the completed physical lane or the official hold lane.
+    update_exit_comparisons(
+        position,
+        {
+            "best_bid": 0.40,
+            "best_ask": 0.45,
+            "bid_depth": 100,
+            "ask_depth": 100,
+        },
+        "2026-07-27T07:00:00Z",
+        fee_rate=0.01,
+        management_signal={
+            "source": "forecast",
+            "reason": "SHORT_CONVECTIVE_DIP",
+        },
+        weather_facts={
+            "day_state": "HEATING_LIMITED",
+            "temperature_phase": "temporary_dip",
+        },
+    )
+    assert physical["status"] == "closed_simulated"
+    assert position["hold"]["status"] == "official_pending"
+
+
+def test_hong_kong_nearby_vhhh_cannot_trigger_hko_physical_exit() -> None:
+    state, position = open_training_position("Hong Kong", "HKO", 29, 28)
+
+    update_open_positions(
+        state,
+        {
+            "captured_at_utc": "2026-07-27T06:00:00Z",
+            "city": "Hong Kong",
+            "station": "VHHH",
+            "market_date": "2026-07-27",
+            "fee_rate": 0.01,
+            "physical_confirmed": True,
+            "weather_facts": {
+                "observed_max_market_unit": 30,
+                "day_state": "HEATING_CONTINUES",
+            },
+            "ladder": [{
+                "bucket": 28,
+                "best_bid": 0.70,
+                "best_ask": 0.73,
+                "bid_depth": 100,
+                "ask_depth": 100,
+                "bids": [{"price": 0.70, "size": 100}],
+                "asks": [{"price": 0.73, "size": 100}],
+            }],
+        },
+    )
+    physical = position["exit_lanes"]["physical_confirmation"]
+    assert physical["status"] == "open"
+    assert position["physical_reference_rejections"][-1]["observation_station"] == "VHHH"
+    assert position["physical_reference_rejections"][-1]["settlement_station"] == "HKO"
+    assert position["hold"]["status"] == "official_pending"
+
+    update_open_positions(
+        state,
+        {
+            "captured_at_utc": "2026-07-27T06:30:00Z",
+            "city": "Hong Kong",
+            "station": "HKO",
+            "market_date": "2026-07-27",
+            "fee_rate": 0.01,
+            "physical_confirmed": True,
+            "weather_facts": {
+                "observed_max_market_unit": 28,
+                "day_state": "HEATING_LIMITED",
+            },
+            "ladder": [{
+                "bucket": 28,
+                "best_bid": 0.80,
+                "best_ask": 0.82,
+                "bid_depth": 100,
+                "ask_depth": 100,
+                "bids": [{"price": 0.80, "size": 100}],
+                "asks": [{"price": 0.82, "size": 100}],
+            }],
+        },
+    )
+    assert physical["status"] == "closed_simulated"
+    assert physical["physical_confirmation"]["observation_station"] == "HKO"
+    assert position["hold"]["status"] == "official_pending"
+
+
+def test_position_audit_timelines_are_deduplicated_and_bounded() -> None:
+    _, position = open_training_position("Guangzhou", "ZGGG", 31, 32)
+    book = {
+        "best_bid": 0.40,
+        "best_ask": 0.45,
+        "bid_depth": 100,
+        "ask_depth": 100,
+        "bids": [{"price": 0.40, "size": 100}],
+        "asks": [{"price": 0.45, "size": 100}],
+    }
+    total_updates = POSITION_TIMELINE_LIMIT + 44
+    for index in range(total_updates):
+        update_exit_comparisons(
+            position,
+            book,
+            f"2026-07-27T{index // 60:02d}:{index % 60:02d}:00Z",
+            fee_rate=0.01,
+            management_signal={
+                "source": "forecast",
+                "reason": "MODEL_ZONE_INVALIDATED_TWICE",
+                "sequence": index,
+            },
+        )
+
+    assert len(position["execution_timeline"]) == POSITION_TIMELINE_LIMIT
+    assert len(position["management_timeline"]) == POSITION_TIMELINE_LIMIT
+    assert (
+        len(position["hold"]["forecast_warnings_ignored"])
+        == POSITION_TIMELINE_LIMIT
+    )
+    assert position["management_timeline"][0]["sequence"] == 44
+    assert position["management_timeline"][-1]["sequence"] == total_updates - 1
+
+    # Replaying the exact same captured record is idempotent.
+    last_management = len(position["management_timeline"])
+    last_execution = len(position["execution_timeline"])
+    update_exit_comparisons(
+        position,
+        book,
+        f"2026-07-27T{(total_updates - 1) // 60:02d}:"
+        f"{(total_updates - 1) % 60:02d}:00Z",
+        fee_rate=0.01,
+        management_signal={
+            "source": "forecast",
+            "reason": "MODEL_ZONE_INVALIDATED_TWICE",
+            "sequence": total_updates - 1,
+        },
+    )
+    assert len(position["management_timeline"]) == last_management
+    assert len(position["execution_timeline"]) == last_execution
 
 
 @pytest.mark.parametrize(("token_payout", "expected_sign"), [(1.0, 1), (0.0, -1)])

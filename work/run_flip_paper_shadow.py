@@ -187,6 +187,11 @@ def ladder_snapshot(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
         "market_unit": anchor.get("market_unit"),
         "weather_reason": weather_reason(facts),
         "weather_facts": facts,
+        "management_signal": (
+            anchor.get("management_signal")
+            if isinstance(anchor.get("management_signal"), dict)
+            else None
+        ),
         "physical_confirmed": bool(
             observed_max is not None and observed_max >= market_leader["bucket"]
         ),
@@ -254,11 +259,34 @@ def update_open_positions(state: dict[str, Any], snapshot: dict[str, Any]) -> No
             position,
             {
                 "best_bid": row.get("best_bid"),
+                "best_ask": row.get("best_ask"),
                 "bid_depth": row.get("bid_depth"),
+                "ask_depth": row.get("ask_depth"),
                 "bids": row.get("bids"),
+                "asks": row.get("asks"),
             },
             str(snapshot.get("captured_at_utc") or ""),
             fee_rate=number(snapshot.get("fee_rate")) or 0.0,
+            physical_confirmation={
+                "confirmed": bool(snapshot.get("physical_confirmed")),
+                "settlement_station": position.get("settlement_station"),
+                "observation_station": snapshot.get("station"),
+                "settlement_station_match": bool(
+                    position.get("settlement_station")
+                    and snapshot.get("station") == position.get("settlement_station")
+                ),
+                "source": "weather_facts_captured_with_book",
+            },
+            management_signal=(
+                snapshot.get("management_signal")
+                if isinstance(snapshot.get("management_signal"), dict)
+                else None
+            ),
+            weather_facts=(
+                snapshot.get("weather_facts")
+                if isinstance(snapshot.get("weather_facts"), dict)
+                else {}
+            ),
         )
 
 

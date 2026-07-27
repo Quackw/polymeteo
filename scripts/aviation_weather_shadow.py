@@ -59,6 +59,34 @@ def _parse_time(value: str) -> datetime | None:
         return None
 
 
+def observation_delivery(snapshot: AviationWeatherSnapshot) -> dict[str, Any]:
+    """Measure observation-to-book latency without claiming publication time."""
+    observed = _parse_time(snapshot.observed_at_utc)
+    cutoff = _parse_time(snapshot.source_cutoff_utc)
+    if observed is None or cutoff is None:
+        return {
+            "status": "unknown",
+            "observation_to_source_cutoff_minutes": None,
+            "target_minutes": 5.0,
+            "within_target": False,
+            "measurement": "observation_time_to_book_source_cutoff",
+        }
+    delay = (cutoff - observed).total_seconds() / 60.0
+    if delay < 0:
+        status = "invalid_time_order"
+        within_target = False
+    else:
+        status = "within_5m" if delay <= 5.0 else "over_5m"
+        within_target = delay <= 5.0
+    return {
+        "status": status,
+        "observation_to_source_cutoff_minutes": round(delay, 3),
+        "target_minutes": 5.0,
+        "within_target": within_target,
+        "measurement": "observation_time_to_book_source_cutoff",
+    }
+
+
 def _with_observed_trend(
     snapshot: AviationWeatherSnapshot,
     history: dict[str, dict[str, Any]],
@@ -227,6 +255,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 snapshot = AviationWeatherSnapshot.from_mapping(row)
                 snapshot = _with_observed_trend(snapshot, history)
                 decision = evaluate_aviation_weather(snapshot, max_source_age_minutes=args.max_source_age_minutes)
+                delivery = observation_delivery(snapshot)
                 verdict_counts[decision.verdict] += 1
                 for group in set(decision.available_variable_groups):
                     variable_coverage_counts[group] += 1
@@ -240,9 +269,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     "source_cutoff_utc": snapshot.source_cutoff_utc,
                     "weather_snapshot": snapshot.__dict__,
                     "decision": decision.to_dict(),
+                    "observation_delivery": delivery,
                     "safety": SAFETY,
                 })
                 health_counts["decisions"] += 1
+                health_counts[
+                    "observation_delivery_" + delivery["status"]
+                ] += 1
             cursor_advanced_bytes += max(0, committed_offset - offset)
             state.setdefault("cursors", {})[str(book)] = committed_offset
 

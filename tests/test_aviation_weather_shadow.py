@@ -1,7 +1,12 @@
 import argparse
 import json
 
-from scripts.aviation_weather_shadow import merge_cutoff_safe_enrichment, run
+from scripts.aviation_weather_shadow import (
+    merge_cutoff_safe_enrichment,
+    observation_delivery,
+    run,
+)
+from core.aviation_weather_decision import AviationWeatherSnapshot
 
 
 def test_observer_initializes_at_eof_and_only_reads_new_rows(tmp_path):
@@ -68,6 +73,8 @@ def test_same_observation_is_deduplicated_and_next_observation_gets_trend(tmp_pa
     assert run(args)["new_decisions"] == 1
     last = json.loads((tmp_path / "journal.jsonl").read_text().splitlines()[-1])
     assert last["weather_snapshot"]["trend_30m_c"] == .5
+    assert last["observation_delivery"]["within_target"] is True
+    assert last["observation_delivery"]["status"] == "within_5m"
 
 
 def test_running_observed_max_never_moves_backwards(tmp_path):
@@ -234,3 +241,17 @@ def test_enrichment_never_crosses_book_cutoff():
     }
     assert "aviation_weather" not in merge_cutoff_safe_enrichment(row, future)["model_features"]
     assert merge_cutoff_safe_enrichment(row, past)["model_features"]["aviation_weather"]["shortwave_wm2"] == 650
+
+
+def test_observation_delivery_records_five_minute_target_honestly():
+    snapshot = AviationWeatherSnapshot(
+        city="Guangzhou", icao="ZGGG", local_date="2026-07-27",
+        observed_at_utc="2026-07-27T05:00:00+00:00",
+        source_cutoff_utc="2026-07-27T05:04:30+00:00",
+    )
+    delivery = observation_delivery(snapshot)
+    assert delivery["within_target"] is True
+    assert delivery["observation_to_source_cutoff_minutes"] == 4.5
+    assert delivery["measurement"] == (
+        "observation_time_to_book_source_cutoff"
+    )
