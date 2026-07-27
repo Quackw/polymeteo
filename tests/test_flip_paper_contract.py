@@ -962,6 +962,78 @@ def test_singapore_early_entry_keeps_independent_hold_result() -> None:
     assert position["hold"]["pnl_usd"] == pytest.approx(4.83235294)
 
 
+def test_legacy_position_station_is_backfilled_from_same_city_date_snapshot() -> None:
+    state, position = open_training_position("Singapore", "WSSS", 31, 32)
+    position["settlement_station"] = None
+    position["exit_lanes"].pop("physical_confirmation")
+
+    update_open_positions(
+        state,
+        {
+            "captured_at_utc": "2026-07-27T06:30:00Z",
+            "city": "Singapore",
+            "station": "WSSS",
+            "market_date": "2026-07-27",
+            "weather_facts": {
+                "observed_max_market_unit": 32,
+                "day_state": "HEATING_CONTINUES",
+            },
+            "ladder": [{
+                "bucket": 32,
+                "best_bid": 0.90,
+                "best_ask": 0.92,
+                "bid_depth": 100,
+                "ask_depth": 100,
+                "bids": [{"price": 0.90, "size": 100}],
+                "asks": [{"price": 0.92, "size": 100}],
+            }],
+        },
+    )
+
+    assert position["settlement_station"] == "WSSS"
+    assert (
+        position["settlement_station_provenance"]
+        == "same_city_date_ladder_snapshot_backfill"
+    )
+    assert position["exit_lanes"]["physical_confirmation"]["legacy_lane_backfilled"] is True
+    assert position["exit_lanes"]["physical_confirmation"]["status"] == "closed_simulated"
+    assert position["physical_confirmation"]["settlement_station_match"] is True
+
+
+def test_legacy_physical_lane_is_backfilled_on_later_cycle_too() -> None:
+    state, position = open_training_position("Manila", "RPLL", 31, 32)
+    position["exit_lanes"].pop("physical_confirmation")
+    assert position["settlement_station"] == "RPLL"
+
+    update_open_positions(
+        state,
+        {
+            "captured_at_utc": "2026-07-27T06:35:00Z",
+            "city": "Manila",
+            "station": "RPLL",
+            "market_date": "2026-07-27",
+            "weather_facts": {
+                "observed_max_market_unit": 32,
+                "day_state": "HEATING_CONTINUES",
+            },
+            "ladder": [{
+                "bucket": 32,
+                "best_bid": 0.90,
+                "best_ask": 0.92,
+                "bid_depth": 100,
+                "ask_depth": 100,
+                "bids": [{"price": 0.90, "size": 100}],
+                "asks": [{"price": 0.92, "size": 100}],
+            }],
+        },
+    )
+
+    physical = position["exit_lanes"]["physical_confirmation"]
+    assert physical["legacy_lane_backfilled"] is True
+    assert physical["settlement_station"] == "RPLL"
+    assert physical["status"] == "closed_simulated"
+
+
 @pytest.mark.parametrize(("token_payout", "expected_sign"), [(1.0, 1), (0.0, -1)])
 def test_runner_officially_settles_exact_yes_token(
     tmp_path,

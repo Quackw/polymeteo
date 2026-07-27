@@ -259,6 +259,33 @@ def update_open_positions(state: dict[str, Any], snapshot: dict[str, Any]) -> No
         row = rows.get(number(position.get("bucket")))
         if row is None:
             continue
+        # Early prospective positions were created before settlement_station
+        # was persisted.  Backfill it only from a later ladder capture for the
+        # exact same city and market date (the two checks above), never from a
+        # neighbouring airport or a forecast source.
+        observation_station = str(snapshot.get("station") or "").strip()
+        if not position.get("settlement_station") and observation_station:
+            position["settlement_station"] = observation_station
+            position["settlement_station_provenance"] = (
+                "same_city_date_ladder_snapshot_backfill"
+            )
+            position["settlement_station_backfilled_at_utc"] = str(
+                snapshot.get("captured_at_utc") or ""
+            )
+        settlement_station = str(position.get("settlement_station") or "").strip()
+        if settlement_station:
+            exit_lanes = position.setdefault("exit_lanes", {})
+            physical_lane = exit_lanes.get("physical_confirmation")
+            if not isinstance(physical_lane, dict):
+                physical_lane = {
+                    "name": "physical_confirmation",
+                    "status": "open",
+                    "requires_physical_confirmation": True,
+                    "requires_real_executable_bid": True,
+                    "legacy_lane_backfilled": True,
+                }
+                exit_lanes["physical_confirmation"] = physical_lane
+            physical_lane["settlement_station"] = settlement_station
         weather_facts = (
             snapshot.get("weather_facts")
             if isinstance(snapshot.get("weather_facts"), dict)
