@@ -208,6 +208,38 @@ def test_rapid_clearing_and_radiation_jump_support_continued_heating():
     assert any("rapid clearing" in item for item in result.supporting_factors)
 
 
+def test_fresh_satellite_clearing_is_support_not_a_trade_block():
+    result = evaluate_aviation_weather(snap(
+        trend_30m_c=0.0,
+        cloud_category="BKN",
+        shortwave_wm2=None,
+        satellite_cloud_proxy_pct=28,
+        satellite_cloud_change_20m_pct=-27,
+        satellite_age_minutes=5,
+        satellite_observed_at_utc="2026-07-23T13:15:00Z",
+        satellite_cloud_change_signal="RAPID_CLEARING",
+        solar_elevation_deg=62,
+    ))
+    assert "satellite_cloud_clearing" in result.diagnostic_flags
+    assert any(
+        "satellite cloud field is clearing" in item
+        for item in result.supporting_factors
+    )
+    assert not any("satellite" in item for item in result.hard_blocks)
+
+
+def test_stale_satellite_proxy_cannot_support_heating():
+    result = evaluate_aviation_weather(snap(
+        satellite_cloud_proxy_pct=20,
+        satellite_cloud_change_20m_pct=-40,
+        satellite_age_minutes=24,
+        satellite_cloud_change_signal="RAPID_CLEARING",
+        solar_elevation_deg=62,
+    ))
+    assert "stale_satellite_cloud_context" in result.data_quality_flags
+    assert "satellite_cloud_clearing" not in result.diagnostic_flags
+
+
 def test_stale_physics_is_reported_and_not_used_as_confident_cooling_evidence():
     result = evaluate_aviation_weather(snap(
         physics_age_minutes=95,

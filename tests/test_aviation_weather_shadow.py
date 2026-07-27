@@ -2,6 +2,7 @@ import argparse
 import json
 
 from scripts.aviation_weather_shadow import (
+    merge_cutoff_safe_cloud_observation,
     merge_cutoff_safe_enrichment,
     observation_delivery,
     run,
@@ -241,6 +242,35 @@ def test_enrichment_never_crosses_book_cutoff():
     }
     assert "aviation_weather" not in merge_cutoff_safe_enrichment(row, future)["model_features"]
     assert merge_cutoff_safe_enrichment(row, past)["model_features"]["aviation_weather"]["shortwave_wm2"] == 650
+
+
+def test_satellite_cloud_observation_is_cutoff_safe_and_does_not_replace_truth():
+    row = {
+        "captured_at_utc": "2026-07-27T04:05:00+00:00",
+        "weather_facts": {
+            "cloud_cover_category": "BKN",
+            "current_temp_c": 31,
+        },
+        "model_features": {"aviation_weather": {"shortwave_wm2": 500}},
+    }
+    cloud = {
+        "observed_at_utc": "2026-07-27T04:00:00+00:00",
+        "bright_cloud_proxy_pct": 28,
+        "cloud_proxy_change_20m_pct": -27,
+        "cloud_change_signal": "RAPID_CLEARING",
+        "solar_elevation_deg": 72,
+        "source": "JMA Himawari-9 Band 3 regional image",
+        "source_url": "https://example.invalid/observation.jpg",
+    }
+    merged = merge_cutoff_safe_cloud_observation(row, cloud)
+    physics = merged["model_features"]["aviation_weather"]
+    assert physics["satellite_age_minutes"] == 5
+    assert physics["satellite_cloud_change_signal"] == "RAPID_CLEARING"
+    assert merged["weather_facts"]["cloud_cover_category"] == "BKN"
+    assert merge_cutoff_safe_cloud_observation(
+        row,
+        {**cloud, "observed_at_utc": "2026-07-27T04:06:00+00:00"},
+    ) == row
 
 
 def test_observation_delivery_records_five_minute_target_honestly():

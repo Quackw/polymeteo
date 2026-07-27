@@ -168,6 +168,52 @@ def merge_cutoff_safe_enrichment(
     return merged
 
 
+def merge_cutoff_safe_cloud_observation(
+    row: dict[str, Any],
+    cloud_observation: dict[str, Any],
+    *,
+    max_age_minutes: float = 20.0,
+) -> dict[str, Any]:
+    """Attach a past, fresh satellite proxy without replacing station truth."""
+    if not cloud_observation:
+        return row
+    observed = _parse_time(
+        str(cloud_observation.get("observed_at_utc") or "")
+    )
+    book_cutoff = _parse_time(str(row.get("captured_at_utc") or ""))
+    if observed is None or book_cutoff is None or observed > book_cutoff:
+        return row
+    age_minutes = (book_cutoff - observed).total_seconds() / 60.0
+    if age_minutes < 0.0 or age_minutes > max_age_minutes:
+        return row
+    merged = dict(row)
+    model = dict(merged.get("model_features") or {})
+    physics = dict(model.get("aviation_weather") or {})
+    physics.update({
+        "satellite_observed_at_utc": cloud_observation.get(
+            "observed_at_utc"
+        ),
+        "satellite_age_minutes": round(age_minutes, 3),
+        "satellite_cloud_proxy_pct": cloud_observation.get(
+            "bright_cloud_proxy_pct"
+        ),
+        "satellite_cloud_change_20m_pct": cloud_observation.get(
+            "cloud_proxy_change_20m_pct"
+        ),
+        "satellite_cloud_change_signal": cloud_observation.get(
+            "cloud_change_signal"
+        ),
+        "satellite_source": cloud_observation.get("source"),
+        "satellite_source_url": cloud_observation.get("source_url"),
+        "solar_elevation_deg": cloud_observation.get(
+            "solar_elevation_deg"
+        ),
+    })
+    model["aviation_weather"] = physics
+    merged["model_features"] = model
+    return merged
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     state = _load(args.state, {
@@ -204,6 +250,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     cursor_advanced_bytes = 0
     enrichment_payload = _load(getattr(args, "enrichment", Path("")), {})
     enrichment_rows = enrichment_payload.get("rows") or {}
+    cloud_payload = _load(
+        getattr(args, "cloud_observation", Path("")),
+        {},
+    )
+    cloud_rows = cloud_payload.get("rows") or {}
 
     for book in args.books:
         book = Path(book)
@@ -252,6 +303,18 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 seen.add(key)
                 enrichment = enrichment_rows.get(str(row.get("icao") or "")) or {}
                 row = merge_cutoff_safe_enrichment(row, enrichment)
+                cloud_observation = cloud_rows.get(
+                    str(row.get("icao") or "")
+                ) or {}
+                row = merge_cutoff_safe_cloud_observation(
+                    row,
+                    cloud_observation,
+                    max_age_minutes=getattr(
+                        args,
+                        "max_satellite_age_minutes",
+                        20.0,
+                    ),
+                )
                 snapshot = AviationWeatherSnapshot.from_mapping(row)
                 snapshot = _with_observed_trend(snapshot, history)
                 decision = evaluate_aviation_weather(snapshot, max_source_age_minutes=args.max_source_age_minutes)
@@ -390,6 +453,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--initialize-at-eof", action="store_true")
     parser.add_argument("--max-source-age-minutes", type=float, default=20.0)
     parser.add_argument("--enrichment", type=Path)
+    parser.add_argument("--cloud-observation", type=Path)
+    parser.add_argument(
+        "--max-satellite-age-minutes",
+        type=float,
+        default=20.0,
+    )
     parsed = parser.parse_args()
     parsed.books = []
     for directory in parsed.book_dir:

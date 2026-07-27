@@ -73,6 +73,12 @@ class AviationWeatherSnapshot:
     clear_sky_shortwave_wm2: float | None = None
     cloud_cover_change_30m_pct: float | None = None
     shortwave_change_30m_wm2: float | None = None
+    satellite_cloud_proxy_pct: float | None = None
+    satellite_cloud_change_20m_pct: float | None = None
+    satellite_age_minutes: float | None = None
+    satellite_observed_at_utc: str = ""
+    satellite_cloud_change_signal: str = ""
+    solar_elevation_deg: float | None = None
     humidity_pct: float | None = None
     dew_point_c: float | None = None
     wind_speed_kt: float | None = None
@@ -177,6 +183,22 @@ class AviationWeatherSnapshot:
             shortwave_change_30m_wm2=_number(
                 combined, "shortwave_change_30m_wm2"
             ),
+            satellite_cloud_proxy_pct=_number(
+                combined, "satellite_cloud_proxy_pct"
+            ),
+            satellite_cloud_change_20m_pct=_number(
+                combined, "satellite_cloud_change_20m_pct"
+            ),
+            satellite_age_minutes=_number(
+                combined, "satellite_age_minutes"
+            ),
+            satellite_observed_at_utc=_text(
+                combined, "satellite_observed_at_utc"
+            ),
+            satellite_cloud_change_signal=_text(
+                combined, "satellite_cloud_change_signal"
+            ).upper(),
+            solar_elevation_deg=_number(combined, "solar_elevation_deg"),
             humidity_pct=_number(combined, "humidity_pct", "relative_humidity_pct", "humidity"),
             dew_point_c=_number(combined, "dew_point_c", "dewpoint_c"),
             wind_speed_kt=_number(combined, "wind_speed_knots", "wind_speed_kt"),
@@ -322,7 +344,21 @@ def evaluate_aviation_weather(
         missing.append("temperature_trend")
 
     cloud = snapshot.cloud_category.upper()
-    if cloud or snapshot.cloud_cover_pct is not None or snapshot.shortwave_wm2 is not None:
+    satellite_fresh = (
+        snapshot.satellite_age_minutes is not None
+        and 0.0 <= snapshot.satellite_age_minutes <= 15.0
+    )
+    satellite_daylight = (
+        snapshot.solar_elevation_deg is not None
+        and snapshot.solar_elevation_deg >= 10.0
+    )
+    satellite_signal = snapshot.satellite_cloud_change_signal.upper()
+    if (
+        cloud
+        or snapshot.cloud_cover_pct is not None
+        or snapshot.shortwave_wm2 is not None
+        or snapshot.satellite_cloud_proxy_pct is not None
+    ):
         groups.append("surface_energy")
         ratio = None
         if (
@@ -338,6 +374,31 @@ def evaluate_aviation_weather(
         ):
             support.append("strong surface solar energy")
             score += 1.5
+        if (
+            satellite_fresh
+            and satellite_daylight
+            and satellite_signal in {"CLEARING", "RAPID_CLEARING"}
+        ):
+            support.append(
+                "fresh satellite cloud field is clearing around the station"
+            )
+            score += 1.25 if satellite_signal == "RAPID_CLEARING" else 0.75
+            diagnostic_flags.append("satellite_cloud_clearing")
+        elif (
+            satellite_fresh
+            and satellite_daylight
+            and satellite_signal == "CLOUD_BUILDING"
+        ):
+            oppose.append(
+                "fresh satellite cloud field is building around the station"
+            )
+            score -= 0.75
+            diagnostic_flags.append("satellite_cloud_building")
+        elif (
+            snapshot.satellite_cloud_proxy_pct is not None
+            and not satellite_fresh
+        ):
+            data_quality_flags.append("stale_satellite_cloud_context")
         if cloud in {"CLR", "CAVOK", "FEW"} and snapshot.shortwave_wm2 is None:
             support.append(f"limited cloud cover ({cloud})")
             score += 0.5
