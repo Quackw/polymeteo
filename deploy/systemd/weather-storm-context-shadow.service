@@ -1,0 +1,22 @@
+[Unit]
+Description=Shadow worldwide radar and lightning context collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/polymeteo_executor
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/polymeteo_executor/shadow/vendor
+ExecStart=/usr/bin/python3 -B /opt/polymeteo_executor/shadow/weather_storm_context_shadow.py --station-source /opt/polymeteo_executor/polymeteo_unified.py --output /opt/polymeteo_executor/outputs/storm_context_shadow/latest.json --journal /opt/polymeteo_executor/outputs/storm_context_shadow/journal.jsonl --timeout 30
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=384M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/polymeteo_executor/shadow /opt/polymeteo_executor/polymeteo_unified.py
+ReadWritePaths=/opt/polymeteo_executor/outputs/storm_context_shadow
+InaccessiblePaths=/root/.ssh /root/.config

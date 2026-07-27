@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect worldwide radar and lightning context every 10 minutes
+
+[Timer]
+OnCalendar=*:04,14,24,34,44,54
+Persistent=true
+RandomizedDelaySec=20
+Unit=weather-storm-context-shadow.service
+
+[Install]
+WantedBy=timers.target

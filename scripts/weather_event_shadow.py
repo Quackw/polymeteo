@@ -35,6 +35,12 @@ FOG_TOKENS = ("FG", "BR")
 AEROSOL_TOKENS = ("FU", "DU", "SA", "HZ", "VA")
 SNOW_TOKENS = ("SN", "SG", "PL", "FZRA")
 STATION_SUPPLEMENTS = {
+    "ZGGG": {
+        "name": "Guangzhou / Baiyun 🇨🇳",
+        "city": "Guangzhou",
+        "lat": 23.3924,
+        "lon": 113.2988,
+    },
     "MPTO": {
         "name": "Panama City — Tocumen",
         "city": "Panama City",

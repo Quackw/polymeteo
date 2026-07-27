@@ -106,6 +106,20 @@ class AviationWeatherSnapshot:
     recent_precipitation_60m: bool = False
     minutes_since_precipitation: float | None = None
     recent_thunderstorm_60m: bool = False
+    radar_observed_at_utc: str = ""
+    radar_age_minutes: float | None = None
+    radar_coverage_available: bool = False
+    radar_echo_fraction: float | None = None
+    radar_echo_present: bool = False
+    radar_source: str = ""
+    lightning_observed_at_utc: str = ""
+    lightning_age_minutes: float | None = None
+    lightning_activity_nearby: bool = False
+    lightning_flashes_nearby: float | None = None
+    lightning_pixels_nearby: float | None = None
+    lightning_coordinates_available: bool = False
+    lightning_coverage_reason: str = ""
+    lightning_source: str = ""
     weather_event_deltas_10m: Mapping[str, Any] = field(default_factory=dict)
     weather_event_deltas_20m: Mapping[str, Any] = field(default_factory=dict)
     weather_event_deltas_30m: Mapping[str, Any] = field(default_factory=dict)
@@ -284,6 +298,42 @@ class AviationWeatherSnapshot:
             recent_thunderstorm_60m=bool(
                 combined.get("recent_thunderstorm_60m")
             ),
+            radar_observed_at_utc=_text(
+                combined, "radar_observed_at_utc"
+            ),
+            radar_age_minutes=_number(combined, "radar_age_minutes"),
+            radar_coverage_available=bool(
+                combined.get("radar_coverage_available")
+            ),
+            radar_echo_fraction=_number(
+                combined, "radar_echo_fraction"
+            ),
+            radar_echo_present=bool(
+                combined.get("radar_echo_present")
+            ),
+            radar_source=_text(combined, "radar_source"),
+            lightning_observed_at_utc=_text(
+                combined, "lightning_observed_at_utc"
+            ),
+            lightning_age_minutes=_number(
+                combined, "lightning_age_minutes"
+            ),
+            lightning_activity_nearby=bool(
+                combined.get("lightning_activity_nearby")
+            ),
+            lightning_flashes_nearby=_number(
+                combined, "lightning_flashes_nearby"
+            ),
+            lightning_pixels_nearby=_number(
+                combined, "lightning_pixels_nearby"
+            ),
+            lightning_coordinates_available=bool(
+                combined.get("lightning_coordinates_available")
+            ),
+            lightning_coverage_reason=_text(
+                combined, "lightning_coverage_reason"
+            ),
+            lightning_source=_text(combined, "lightning_source"),
             weather_event_deltas_10m=dict(
                 combined.get("weather_event_deltas_10m") or {}
             ),

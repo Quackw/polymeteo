@@ -430,6 +430,87 @@ def merge_cutoff_safe_aerosol_context(
     return merged
 
 
+def merge_cutoff_safe_storm_context(
+    row: dict[str, Any],
+    storm_context: dict[str, Any],
+    *,
+    max_age_minutes: float = 30.0,
+) -> dict[str, Any]:
+    """Attach radar/lightning observations without changing entry gates."""
+    if not storm_context:
+        return row
+    book_cutoff = _parse_time(str(row.get("captured_at_utc") or ""))
+    received = _parse_time(
+        str(storm_context.get("source_cutoff_utc") or "")
+    )
+    if book_cutoff is None or received is None or received > book_cutoff:
+        return row
+
+    accepted: dict[str, Any] = {
+        "lightning_coordinates_available": bool(
+            storm_context.get("lightning_coordinates_available")
+        ),
+        "lightning_coverage_reason": storm_context.get(
+            "lightning_coverage_reason"
+        ),
+    }
+    radar_observed = _parse_time(
+        str(storm_context.get("radar_observed_at_utc") or "")
+    )
+    if radar_observed is not None and radar_observed <= book_cutoff:
+        radar_age = (book_cutoff - radar_observed).total_seconds() / 60.0
+        if 0.0 <= radar_age <= max_age_minutes:
+            accepted.update({
+                "radar_observed_at_utc": storm_context.get(
+                    "radar_observed_at_utc"
+                ),
+                "radar_age_minutes": round(radar_age, 3),
+                "radar_coverage_available": storm_context.get(
+                    "radar_coverage_available"
+                ),
+                "radar_echo_fraction": storm_context.get(
+                    "radar_echo_fraction"
+                ),
+                "radar_echo_present": storm_context.get(
+                    "radar_echo_present"
+                ),
+                "radar_source": storm_context.get("radar_source"),
+            })
+    lightning_observed = _parse_time(
+        str(storm_context.get("lightning_observed_at_utc") or "")
+    )
+    if lightning_observed is not None and lightning_observed <= book_cutoff:
+        lightning_age = (
+            book_cutoff - lightning_observed
+        ).total_seconds() / 60.0
+        if 0.0 <= lightning_age <= max_age_minutes:
+            accepted.update({
+                "lightning_observed_at_utc": storm_context.get(
+                    "lightning_observed_at_utc"
+                ),
+                "lightning_age_minutes": round(lightning_age, 3),
+                "lightning_activity_nearby": storm_context.get(
+                    "lightning_activity_nearby"
+                ),
+                "lightning_flashes_nearby": storm_context.get(
+                    "lightning_flashes_nearby"
+                ),
+                "lightning_pixels_nearby": storm_context.get(
+                    "lightning_pixels_nearby"
+                ),
+                "lightning_source": storm_context.get(
+                    "lightning_source"
+                ),
+            })
+    merged = dict(row)
+    model = dict(merged.get("model_features") or {})
+    physics = dict(model.get("aviation_weather") or {})
+    physics.update(accepted)
+    model["aviation_weather"] = physics
+    merged["model_features"] = model
+    return merged
+
+
 def without_new_weather_context(
     snapshot: AviationWeatherSnapshot,
 ) -> AviationWeatherSnapshot:
@@ -443,6 +524,20 @@ def without_new_weather_context(
         recent_precipitation_60m=False,
         minutes_since_precipitation=None,
         recent_thunderstorm_60m=False,
+        radar_observed_at_utc="",
+        radar_age_minutes=None,
+        radar_coverage_available=False,
+        radar_echo_fraction=None,
+        radar_echo_present=False,
+        radar_source="",
+        lightning_observed_at_utc="",
+        lightning_age_minutes=None,
+        lightning_activity_nearby=False,
+        lightning_flashes_nearby=None,
+        lightning_pixels_nearby=None,
+        lightning_coordinates_available=False,
+        lightning_coverage_reason="",
+        lightning_source="",
         weather_event_deltas_10m={},
         weather_event_deltas_20m={},
         weather_event_deltas_30m={},
@@ -512,6 +607,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     marine_rows = marine_payload.get("rows") or {}
     aerosol_payload = _load(getattr(args, "aerosol_context", Path("")), {})
     aerosol_rows = aerosol_payload.get("rows") or {}
+    storm_payload = _load(getattr(args, "storm_context", Path("")), {})
+    storm_rows = storm_payload.get("rows") or {}
 
     for book in args.books:
         book = Path(book)
@@ -599,6 +696,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         240.0,
                     ),
                 )
+                row = merge_cutoff_safe_storm_context(
+                    row,
+                    storm_rows.get(str(row.get("icao") or "")) or {},
+                    max_age_minutes=getattr(
+                        args,
+                        "max_storm_context_age_minutes",
+                        30.0,
+                    ),
+                )
                 snapshot = AviationWeatherSnapshot.from_mapping(row)
                 snapshot = _with_observed_trend(snapshot, history)
                 decision = evaluate_aviation_weather(snapshot, max_source_age_minutes=args.max_source_age_minutes)
@@ -624,7 +730,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     "baseline_weather_snapshot": baseline_snapshot.__dict__,
                     "baseline_decision": baseline_decision.to_dict(),
                     "context_comparison": {
-                        "baseline": "fifth_layer_before_weather_event_marine_aerosol_extension",
+                        "baseline": "fifth_layer_before_weather_context_extension",
                         "enhanced": "fifth_layer_with_observation_context",
                         "verdict_changed": (
                             baseline_decision.verdict != decision.verdict
@@ -645,6 +751,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         ),
                         "solar_attenuation_candidate": (
                             snapshot.solar_attenuation_candidate
+                        ),
+                        "radar_echo_present": (
+                            snapshot.radar_echo_present
+                        ),
+                        "lightning_activity_nearby": (
+                            snapshot.lightning_activity_nearby
+                        ),
+                        "lightning_coordinates_available": (
+                            snapshot.lightning_coordinates_available
                         ),
                         "official_outcome_comparison": (
                             "awaiting_official_outcome"
@@ -775,6 +890,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--weather-events", type=Path)
     parser.add_argument("--marine-context", type=Path)
     parser.add_argument("--aerosol-context", type=Path)
+    parser.add_argument("--storm-context", type=Path)
     parser.add_argument(
         "--max-satellite-age-minutes",
         type=float,
@@ -794,6 +910,11 @@ def parse_args() -> argparse.Namespace:
         "--max-aerosol-context-age-minutes",
         type=float,
         default=240.0,
+    )
+    parser.add_argument(
+        "--max-storm-context-age-minutes",
+        type=float,
+        default=30.0,
     )
     parsed = parser.parse_args()
     parsed.books = []
