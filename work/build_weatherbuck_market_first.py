@@ -31,10 +31,29 @@ MIN_CORRIDOR_SIZE = 3
 MAX_CORRIDOR_SIZE = 4
 NARROW_CORRIDOR_COVERAGE = 0.75
 EXTREME_MODEL_PROBABILITY = 0.01
+FAST_TAIL_BYTES = 32 * 1024 * 1024
 
 
 def _json_copy(value: Any) -> Any:
     return json.loads(json.dumps(value))
+
+
+def recent_complete_rows(path: Path, max_bytes: int) -> list[dict[str, Any]]:
+    """Read a small recent window and discard a possibly truncated first capture.
+
+    The ladder journal is appended in capture groups.  A byte-tail can begin in
+    the middle of a group, so the first minute/station/date group must not be
+    allowed to create an apparently complete market corridor.
+    """
+    rows = list(base.read_jsonl(path, max_bytes) or [])
+    try:
+        truncated = path.stat().st_size > max_bytes
+    except FileNotFoundError:
+        return []
+    if not truncated or not rows:
+        return rows
+    first_key = base.minute_key(rows[0])
+    return [row for row in rows if base.minute_key(row) != first_key]
 
 
 def _visible_depth_shares(levels: Any) -> float | None:
@@ -79,6 +98,47 @@ def entry_execution_passport(row: dict[str, Any], entry: float, shares: float) -
         "min_tick": base.fnum(row.get("min_tick")),
         "order_min_size": base.fnum(row.get("order_min_size")),
         "proof": "captured_order_book_and_sequential_1usd_fill",
+    }
+
+
+def companion_outcome_row(
+    snapshot: list[dict[str, Any]],
+    reference: dict[str, Any],
+    side: str,
+) -> dict[str, Any] | None:
+    condition_id = str(reference.get("condition_id") or "")
+    for row in snapshot:
+        if (
+            str(row.get("condition_id") or "") == condition_id
+            and str(row.get("side") or row.get("outcome") or "").upper() == side.upper()
+        ):
+            return row
+    return None
+
+
+def control_leg_from_row(row: dict[str, Any] | None, *, rank: int) -> dict[str, Any] | None:
+    if not isinstance(row, dict):
+        return None
+    fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
+    entry = base.fnum(fill.get("avg_price"))
+    shares = base.fnum(fill.get("shares_filled") or fill.get("shares"))
+    if entry is None or shares is None or fill.get("fully_filled") is not True:
+        return None
+    low, high = base.band(row) or (None, None)
+    return {
+        "rank": rank,
+        "side": str(row.get("side") or row.get("outcome") or "").upper(),
+        "bucket": row.get("bucket_label"),
+        "condition_id": row.get("condition_id"),
+        "token_id": str(row.get("token_id") or ""),
+        "interval_low_c": low,
+        "interval_high_c": high,
+        "entry_avg_ask": entry,
+        "entry_bid": base.fnum(row.get("best_bid")),
+        "shares": shares,
+        "entry_taker_fee_usd": base.taker_fee(shares, entry),
+        "entry_execution_passport": entry_execution_passport(row, entry, shares),
+        "status": "PAPER_CONTROL_ONLY",
     }
 
 
@@ -188,7 +248,9 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
         quote_at = base.parse_time(row.get("captured_at_utc"))
         legs.append({
             "rank": rank,
+            "side": "YES",
             "bucket": row.get("bucket_label"),
+            "condition_id": row.get("condition_id"),
             "token_id": str(row.get("token_id")),
             "interval_low_c": low,
             "interval_high_c": high,
@@ -223,6 +285,12 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
         leg["exposure_key"] = f"{date}|{station}|{leg['token_id']}|YES"
         leg["trace_id"] = f"weatherbuck-market-first|{date}|{station}|{leg['token_id']}"
     entry_fees = sum(float(leg["entry_taker_fee_usd"]) for leg in legs)
+    leader_no_control_leg = None
+    if selected:
+        leader_no_control_leg = control_leg_from_row(
+            companion_outcome_row(snapshot, selected[0]["row"], "NO"),
+            rank=1,
+        )
     return {
         "schema_version": "weatherbuck_market_first_case_v1",
         "case_key": f"{station}|{date}",
@@ -247,6 +315,7 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
             "roles_must_not_override_each_other": True,
         },
         "legs": legs,
+        "leader_no_control_leg": leader_no_control_leg,
         "entry_cash_usd": len(legs) * STAKE_PER_LEG_USD,
         "entry_taker_fees_usd": entry_fees,
         "entry_total_cost_usd": len(legs) * STAKE_PER_LEG_USD + entry_fees,
@@ -411,18 +480,25 @@ def main() -> int:
     args = parser.parse_args()
     today = datetime.now(timezone.utc).date()
     dates = set(args.dates or [(today + timedelta(days=offset)).isoformat() for offset in (0, 1, 2)])
-    journal_days = sorted({today - timedelta(days=1), today, today + timedelta(days=1)})
-    max_bytes = None if args.full_history else base.TAIL_BYTES
-    rows = (
-        row
-        for day in journal_days
-        for row in (
-            base.read_jsonl(
-                args.outputs / "temperature_ladder_books" / f"books_{day.isoformat()}.jsonl",
-                max_bytes,
-            ) or []
+    if args.full_history:
+        journal_days = sorted({today - timedelta(days=1), today, today + timedelta(days=1)})
+        rows = (
+            row
+            for day in journal_days
+            for row in (
+                base.read_jsonl(
+                    args.outputs / "temperature_ladder_books" / f"books_{day.isoformat()}.jsonl",
+                    None,
+                ) or []
+            )
         )
-    )
+    else:
+        rows = iter(
+            recent_complete_rows(
+                args.outputs / "temperature_ladder_books" / f"books_{today.isoformat()}.jsonl",
+                FAST_TAIL_BYTES,
+            )
+        )
     prior = base.read_json(args.outputs / STATE_FILENAME)
     state, opened, screen = build(
         rows,

@@ -17,6 +17,7 @@ import os
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 
@@ -164,6 +165,213 @@ def control_baskets(source_case: dict[str, Any], selected_token: str) -> list[di
     return controls
 
 
+def scaled_portfolio_leg(
+    leg: dict[str, Any],
+    stake_usd: float,
+    *,
+    role: str,
+    complement_of_token_id: str | None = None,
+) -> dict[str, Any]:
+    scale = stake_usd / PAPER_STAKE_USD
+    passport = copy.deepcopy(leg.get("entry_execution_passport") or {})
+    shares = float(fnum(leg.get("shares")) or 0.0) * scale
+    fee = float(fnum(leg.get("entry_taker_fee_usd")) or 0.0) * scale
+    passport["requested_shares"] = shares
+    passport["portfolio_stake_usd"] = stake_usd
+    return {
+        "role": role,
+        "side": str(leg.get("side") or "YES").upper(),
+        "rank": int(fnum(leg.get("rank")) or 0),
+        "bucket": leg.get("bucket"),
+        "condition_id": leg.get("condition_id"),
+        "token_id": str(leg.get("token_id") or ""),
+        "complement_of_token_id": complement_of_token_id,
+        "temperature_center_c": leg_center(leg),
+        "stake_usd": round(stake_usd, 8),
+        "shares": round(shares, 8),
+        "entry_avg_ask": fnum(leg.get("entry_avg_ask")),
+        "entry_taker_fee_usd": round(fee, 8),
+        "entry_total_cost_usd": round(stake_usd + fee, 8),
+        "entry_execution_passport": passport,
+        "entry_execution_proven": passport.get("fully_filled") is True,
+    }
+
+
+def make_portfolio(name: str, policy_ru: str, legs: list[dict[str, Any]]) -> dict[str, Any]:
+    if not legs or any(not leg.get("entry_execution_proven") for leg in legs):
+        return {
+            "name": name,
+            "policy_ru": policy_ru,
+            "status": "ENTRY_UNAVAILABLE",
+            "legs": legs,
+            "paper_only": True,
+        }
+    return {
+        "name": name,
+        "policy_ru": policy_ru,
+        "status": "OFFICIAL_PENDING",
+        "paper_cash_usd": round(sum(float(leg["stake_usd"]) for leg in legs), 8),
+        "entry_total_cost_usd": round(
+            sum(float(leg["entry_total_cost_usd"]) for leg in legs),
+            8,
+        ),
+        "legs": legs,
+        "paper_only": True,
+    }
+
+
+def station_bias_context(
+    source_cases: dict[str, Any],
+    source_case: dict[str, Any],
+) -> dict[str, Any]:
+    station = str(source_case.get("station") or "")
+    date = str(source_case.get("date") or "")
+    errors: list[float] = []
+    for candidate in source_cases.values():
+        if str(candidate.get("station") or "") != station:
+            continue
+        if str(candidate.get("date") or "") >= date:
+            continue
+        if candidate.get("settlement_status") != "SETTLED":
+            continue
+        truth = fnum(candidate.get("settlement_truth_c"))
+        center = fnum(candidate.get("model_center_c"))
+        if truth is not None and center is not None:
+            errors.append(truth - center)
+    bias = float(median(errors)) if errors else 0.0
+    return {
+        "station": station,
+        "strictly_prior_official_cases": len(errors),
+        "median_model_error_c": round(bias, 6),
+        "fallback_without_history": not errors,
+        "cutoff_rule": "only official cases with market date before this case",
+    }
+
+
+def entry_portfolios(
+    source_case: dict[str, Any],
+    selected: dict[str, Any],
+    bias: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    legs = [leg for leg in source_case.get("legs", []) if isinstance(leg, dict)]
+    selected_center = leg_center(selected)
+    neighbours = [
+        leg
+        for leg in legs
+        if str(leg.get("token_id") or "") != str(selected.get("token_id") or "")
+        and leg_center(leg) is not None
+    ]
+    neighbour = (
+        min(neighbours, key=lambda leg: abs(float(leg_center(leg)) - float(selected_center)))
+        if neighbours and selected_center is not None
+        else None
+    )
+    leader = ranked_leg(source_case, 1)
+    leader_no = (
+        source_case.get("leader_no_control_leg")
+        if isinstance(source_case.get("leader_no_control_leg"), dict)
+        else None
+    )
+    corrected_center = (
+        float(fnum(source_case.get("model_center_c")) or 0.0)
+        + float(fnum(bias.get("median_model_error_c")) or 0.0)
+    )
+    bias_leg = (
+        min(
+            (leg for leg in legs if leg_center(leg) is not None),
+            key=lambda leg: abs(float(leg_center(leg)) - corrected_center),
+        )
+        if any(leg_center(leg) is not None for leg in legs)
+        else None
+    )
+
+    exact = make_portfolio(
+        "exact_hotter_rank_3",
+        "Одна точная более горячая корзина на $1.",
+        [scaled_portfolio_leg(selected, 1.0, role="hotter_exact")],
+    )
+    adjacent = make_portfolio(
+        "adjacent_split",
+        "Две ближайшие соседние корзины по $0.50 для защиты от ошибки на один градус.",
+        (
+            [
+                scaled_portfolio_leg(selected, 0.5, role="hotter_half"),
+                scaled_portfolio_leg(neighbour, 0.5, role="adjacent_half"),
+            ]
+            if neighbour is not None
+            else []
+        ),
+    )
+    paired_legs = [scaled_portfolio_leg(selected, 0.5, role="hotter_yes_half")]
+    if leader_no is not None and leader is not None:
+        paired_legs.append(
+            scaled_portfolio_leg(
+                leader_no,
+                0.5,
+                role="leader_no_half",
+                complement_of_token_id=str(leader.get("token_id") or ""),
+            )
+        )
+    paired = make_portfolio(
+        "leader_no_plus_hotter_yes",
+        "Половина против текущего лидера и половина за более горячую корзину.",
+        paired_legs if len(paired_legs) == 2 else [],
+    )
+    corrected = make_portfolio(
+        "prior_bias_corrected_exact",
+        "Одна точная корзина после поправки модели только по более ранним официальным исходам.",
+        (
+            [scaled_portfolio_leg(bias_leg, 1.0, role="prior_bias_corrected")]
+            if bias_leg is not None
+            else []
+        ),
+    )
+    corrected["bias_context"] = copy.deepcopy(bias)
+    corrected["corrected_model_center_c"] = round(corrected_center, 6)
+    return {
+        exact["name"]: exact,
+        adjacent["name"]: adjacent,
+        paired["name"]: paired,
+        corrected["name"]: corrected,
+    }
+
+
+def settle_entry_portfolios(target: dict[str, Any]) -> None:
+    settlements = (
+        target.get("settlement_token_prices")
+        if isinstance(target.get("settlement_token_prices"), dict)
+        else {}
+    )
+    for portfolio in (target.get("entry_portfolios") or {}).values():
+        if portfolio.get("status") == "ENTRY_UNAVAILABLE":
+            continue
+        payout = 0.0
+        complete = True
+        for leg in portfolio.get("legs", []):
+            complement = str(leg.get("complement_of_token_id") or "")
+            if complement:
+                yes_settlement = fnum(settlements.get(complement))
+                settlement = None if yes_settlement is None else 1.0 - yes_settlement
+            else:
+                settlement = fnum(settlements.get(str(leg.get("token_id") or "")))
+            shares = fnum(leg.get("shares"))
+            if settlement is None or shares is None:
+                complete = False
+                break
+            leg["settlement_price"] = settlement
+            payout += shares * settlement
+        if not complete:
+            portfolio["status"] = "SETTLEMENT_MISSING"
+            continue
+        pnl = payout - float(portfolio.get("entry_total_cost_usd") or 0.0)
+        portfolio.update({
+            "status": "SETTLED",
+            "official_payout_usd": round(payout, 8),
+            "hold_pnl_after_costs_usd": round(pnl, 8),
+            "settled_at_utc": target.get("settled_at_utc"),
+        })
+
+
 def weather_label(snapshot: dict[str, Any]) -> str:
     if not snapshot or snapshot.get("date_aligned") is not True:
         return "not_date_aligned"
@@ -293,6 +501,7 @@ def prospective_case(
     source_case: dict[str, Any],
     leg: dict[str, Any],
     weather: dict[str, Any],
+    bias: dict[str, Any],
 ) -> dict[str, Any]:
     selected = copy.deepcopy(leg)
     selected["source_rank"] = 3
@@ -323,6 +532,7 @@ def prospective_case(
         "entry_weather_snapshot": entry_weather,
         "entry_weather_diagnostic": entry_weather.get("heating_diagnostic"),
         "control_baskets": control_baskets(source_case, str(selected.get("token_id") or "")),
+        "entry_portfolios": entry_portfolios(source_case, selected, bias),
         "selected_leg": selected,
         "exit_lanes": exit_lanes(),
         "primary_exit_policy": "HOLD_TO_OFFICIAL_SETTLEMENT",
@@ -434,6 +644,7 @@ def update_case(
         target["hold_settlement_pnl_usd"] = round(result, 8)
         target["latest_mark_pnl_usd"] = round(result, 8)
         target["latest_mark_reason"] = "official_settlement"
+        settle_entry_portfolios(target)
         lanes = target.get("exit_lanes") if isinstance(target.get("exit_lanes"), dict) else {}
         hold = lanes.get("hold")
         if isinstance(hold, dict):
@@ -546,7 +757,14 @@ def build(
             observations[reason] += 1
             if leg is None:
                 continue
-            cases[source_key] = prospective_case(source_key, source_case, leg, weather)
+            bias = station_bias_context(source_cases, source_case)
+            cases[source_key] = prospective_case(
+                source_key,
+                source_case,
+                leg,
+                weather,
+                bias,
+            )
             opened.append(copy.deepcopy(cases[source_key]))
         update_case(cases[source_key], source_case, weather)
 
@@ -606,6 +824,31 @@ def control_results(closed: list[dict[str, Any]]) -> dict[str, Any]:
                 shares * settlement - cost
             )
     return {key: pnl_stats(values) for key, values in sorted(by_rank.items())}
+
+
+def portfolio_results(closed: list[dict[str, Any]]) -> dict[str, Any]:
+    by_portfolio: dict[str, list[float]] = defaultdict(list)
+    unavailable = Counter()
+    for case in closed:
+        for name, portfolio in (case.get("entry_portfolios") or {}).items():
+            value = fnum(portfolio.get("hold_pnl_after_costs_usd"))
+            if value is None:
+                unavailable[name] += 1
+            else:
+                by_portfolio[name].append(value)
+    names = (
+        "exact_hotter_rank_3",
+        "adjacent_split",
+        "leader_no_plus_hotter_yes",
+        "prior_bias_corrected_exact",
+    )
+    return {
+        name: {
+            **pnl_stats(by_portfolio.get(name, [])),
+            "unavailable_or_unsettled": unavailable.get(name, 0),
+        }
+        for name in names
+    }
 
 
 def report(
@@ -679,6 +922,7 @@ def report(
         "exit_lanes_realized_so_far": lane_results_realized,
         "hold_result_breakdown": grouped_hold_results(closed),
         "control_basket_comparison": control_results(closed),
+        "entry_portfolio_comparison": portfolio_results(closed),
         "historical_reference": historical_reference(
             source.get("cases") if isinstance(source.get("cases"), dict) else {}
         ),
@@ -696,6 +940,7 @@ def write(out: Path, state: dict[str, Any], payload: dict[str, Any], opened: lis
     summary = payload["summary"]
     historical = payload["historical_reference"]["groups"].get("hotter_rank_3_all", {})
     exits = payload["exit_comparison_officially_closed_cases"]
+    portfolios = payload["entry_portfolio_comparison"]
     lines = [
         "# WeatherBuck 2: верхний край",
         "",
@@ -709,6 +954,18 @@ def write(out: Path, state: dict[str, Any], payload: dict[str, Any], opened: lis
         f"- результат после расходов: `${summary['pnl_after_costs_usd']}`",
         f"- без крупнейшего победителя: `${summary['pnl_without_largest_winner_usd']}`",
         f"- вход подтверждён стаканом: `{summary['entry_execution_proven']}`",
+        "",
+        "## Четыре параллельных способа входа",
+        "",
+        "| Способ | Закрыто | Результат | Без крупнейшего победителя |",
+        "|---|---:|---:|---:|",
+        *[
+            (
+                f"| {name} | {values['cases']} | ${values['pnl_after_costs_usd']} | "
+                f"${values['pnl_without_largest_winner_usd']} |"
+            )
+            for name, values in portfolios.items()
+        ],
         "",
         "## Сравнение выходов на официально закрытых случаях",
         "",

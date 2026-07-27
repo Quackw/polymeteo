@@ -45,6 +45,7 @@ def source_case(opened_at: str, *, third_center: float = 31.0, settled: bool = F
         "city": "Test City",
         "station": "TEST",
         "date": "2026-07-27",
+        "model_center_c": 30.7,
         "opened_at_utc": opened_at,
         "market_corridor": ["29", "30", "31"],
         "legs": [
@@ -52,6 +53,11 @@ def source_case(opened_at: str, *, third_center: float = 31.0, settled: bool = F
             leg(2, 29.0, "second", price=0.3),
             leg(3, third_center, "third", price=0.2),
         ],
+        "leader_no_control_leg": {
+            **leg(1, 30.0, "leader-no", price=0.6),
+            "side": "NO",
+            "condition_id": "leader-condition",
+        },
     }
     if settled:
         case.update(
@@ -118,6 +124,10 @@ def test_official_settlement_uses_hold_policy_after_costs() -> None:
 
     assert case["status"] == "SETTLED"
     assert case["hold_settlement_pnl_usd"] == 3.96
+    portfolios = case["entry_portfolios"]
+    assert portfolios["exact_hotter_rank_3"]["hold_pnl_after_costs_usd"] == 3.96
+    assert portfolios["adjacent_split"]["hold_pnl_after_costs_usd"] == 1.46
+    assert portfolios["leader_no_plus_hotter_yes"]["status"] == "SETTLED"
 
 
 def test_historical_reference_is_separate_from_prospective_summary() -> None:
@@ -239,3 +249,110 @@ def test_market_first_entry_passport_preserves_book_depth_and_fill() -> None:
     assert passport["ask_depth_shares"] == 10.0
     assert passport["bid_depth_shares"] == 12.0
     assert passport["book_hash"] == "book-1"
+
+
+def test_four_entry_portfolios_are_non_blocking_and_cost_normalized() -> None:
+    case = source_case("2026-07-27T10:05:00+00:00")
+    selected = case["legs"][2]
+    bias = {
+        "strictly_prior_official_cases": 2,
+        "median_model_error_c": 0.4,
+        "fallback_without_history": False,
+    }
+
+    portfolios = weatherbuck_v2.entry_portfolios(case, selected, bias)
+
+    assert set(portfolios) == {
+        "exact_hotter_rank_3",
+        "adjacent_split",
+        "leader_no_plus_hotter_yes",
+        "prior_bias_corrected_exact",
+    }
+    assert all(portfolio["paper_only"] is True for portfolio in portfolios.values())
+    assert all(portfolio["paper_cash_usd"] == 1.0 for portfolio in portfolios.values())
+    assert len(portfolios["adjacent_split"]["legs"]) == 2
+    assert {leg["side"] for leg in portfolios["leader_no_plus_hotter_yes"]["legs"]} == {
+        "YES",
+        "NO",
+    }
+
+
+def test_station_bias_uses_only_strictly_prior_official_cases() -> None:
+    target = source_case("2026-07-27T10:05:00+00:00")
+    prior = source_case("2026-07-26T10:05:00+00:00", settled=True)
+    prior["date"] = "2026-07-26"
+    prior["settlement_truth_c"] = 31.2
+    prior["model_center_c"] = 30.2
+    future = source_case("2026-07-28T10:05:00+00:00", settled=True)
+    future["date"] = "2026-07-28"
+    future["settlement_truth_c"] = 20.0
+    future["model_center_c"] = 40.0
+
+    context = weatherbuck_v2.station_bias_context(
+        {"prior": prior, "target": target, "future": future},
+        target,
+    )
+
+    assert context["strictly_prior_official_cases"] == 1
+    assert context["median_model_error_c"] == 1.0
+    assert context["fallback_without_history"] is False
+
+
+def test_market_first_preserves_executable_no_companion_for_pair() -> None:
+    yes = {
+        "condition_id": "condition-1",
+        "side": "YES",
+    }
+    no = {
+        "condition_id": "condition-1",
+        "side": "NO",
+        "bucket_label": "30",
+        "token_id": "leader-no",
+        "best_ask": 0.6,
+        "best_bid": 0.58,
+        "asks_top": [{"price": 0.6, "size": 10.0}],
+        "bids_top": [{"price": 0.58, "size": 12.0}],
+        "fill_1usd": {
+            "avg_price": 0.6,
+            "shares": 1.66666667,
+            "fully_filled": True,
+        },
+        "model_features": {
+            "bucket_interval_c": {"low": 29.5, "high": 30.5},
+        },
+    }
+
+    companion = market_first.companion_outcome_row([yes, no], yes, "NO")
+    control = market_first.control_leg_from_row(companion, rank=1)
+
+    assert control is not None
+    assert control["side"] == "NO"
+    assert control["entry_execution_passport"]["fully_filled"] is True
+
+
+def test_fast_tail_drops_possibly_partial_first_capture(tmp_path, monkeypatch) -> None:
+    journal = tmp_path / "books.jsonl"
+    journal.write_text("xx", encoding="utf-8")
+    rows = [
+        {"captured_at_utc": "2026-07-27T10:00:01Z", "icao": "AAA", "local_date": "2026-07-27"},
+        {"captured_at_utc": "2026-07-27T10:00:02Z", "icao": "AAA", "local_date": "2026-07-27"},
+        {"captured_at_utc": "2026-07-27T10:05:01Z", "icao": "BBB", "local_date": "2026-07-27"},
+    ]
+    monkeypatch.setattr(market_first.base, "read_jsonl", lambda _path, _limit: rows)
+
+    recent = market_first.recent_complete_rows(journal, 1)
+
+    assert recent == [rows[2]]
+
+
+def test_weatherbuck_timers_follow_each_five_minute_book_capture() -> None:
+    root = Path(__file__).resolve().parents[1]
+    market_timer = (
+        root / "ops/polymeteo/systemd/weather-weatherbuck-market-first.timer"
+    ).read_text(encoding="utf-8")
+    v2_timer = (
+        root / "ops/polymeteo/systemd/weather-weatherbuck-v2.timer"
+    ).read_text(encoding="utf-8")
+
+    assert "OnCalendar=*-*-* *:02/5:00" in market_timer
+    assert "OnCalendar=*-*-* *:04/5:00" in v2_timer
