@@ -202,7 +202,7 @@ def fetch_meteosat(
             "bbox": ",".join(str(value) for value in bbox),
             "width": str(width),
             "height": str(height),
-            "format": "image/png",
+            "format": "image/jpeg",
             "time": observed.strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
     )
@@ -358,6 +358,72 @@ def _previous_same_channel(
     return previous_sample(matching, observed_at=observed_at)
 
 
+def carry_forward_missing_rows(
+    rows: dict[str, dict[str, Any]],
+    unsupported: list[str],
+    previous_rows: dict[str, dict[str, Any]],
+    *,
+    now: datetime,
+    max_age_minutes: float = 90.0,
+) -> list[str]:
+    """Keep recent context across a transient source outage, marked stale."""
+    carried: list[str] = []
+    for icao in list(unsupported):
+        previous = previous_rows.get(icao)
+        if not previous:
+            continue
+        try:
+            observed = _parse_time(str(previous["observed_at_utc"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        age_minutes = (now - observed).total_seconds() / 60.0
+        if age_minutes < 0.0 or age_minutes > max_age_minutes:
+            continue
+        row = dict(previous)
+        row.update(
+            {
+                "generated_at_utc": iso(now),
+                "source_cutoff_utc": iso(now),
+                "source_age_minutes": round(age_minutes, 3),
+                "cloud_change_signal": (
+                    "STALE_CONTEXT_ONLY"
+                    if age_minutes > 20.0
+                    else row.get("cloud_change_signal")
+                ),
+                "carried_forward_after_source_error": True,
+                "permission": "observation_only",
+                "safety": SAFETY,
+            }
+        )
+        rows[icao] = row
+        unsupported.remove(icao)
+        carried.append(icao)
+    return carried
+
+
+def load_previous_rows(output: Path, journal: Path) -> dict[str, dict[str, Any]]:
+    """Recover the newest station rows from both latest output and journal."""
+    recovered = dict((load_json(output, {}).get("rows") or {}))
+    try:
+        with journal.open("r", encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                icao = str(row.get("icao") or "")
+                if not icao:
+                    continue
+                existing = recovered.get(icao)
+                row_time = str(row.get("observed_at_utc") or "")
+                existing_time = str((existing or {}).get("observed_at_utc") or "")
+                if existing is None or row_time > existing_time:
+                    recovered[icao] = row
+    except OSError:
+        pass
+    return recovered
+
+
 def run(
     args: argparse.Namespace,
     *,
@@ -368,6 +434,7 @@ def run(
     if Image is None:
         raise RuntimeError("Pillow is required for satellite point sampling")
     stations = load_stations(args.station_source)
+    previous_rows = load_previous_rows(args.output, args.journal)
     state = load_json(
         args.state,
         {
@@ -389,58 +456,76 @@ def run(
             timeout=args.timeout,
             opener=opener,
         )
-        for channel, layer in (
-            ("visible", "mtg_fd:vis06_hrfi"),
-            ("infrared", "mtg_fd:ir105_hrfi"),
-        ):
-            item = fetch_meteosat(
-                layer_name=layer,
-                now=now,
-                timeout=args.timeout,
-                opener=opener,
-                capabilities=capabilities,
-            )
-            item["image"] = Image.open(io.BytesIO(item["data"])).convert("RGB")
-            item["layer"] = layer
-            item["bbox"] = METEOSAT_FULL_BBOX
-            source_images[("meteosat", channel)] = item
-        source_status["meteosat"] = {"status": "ok"}
     except Exception as exc:
-        source_status["meteosat"] = {
+        source_status["eumetsat_capabilities"] = {
             "status": "error",
             "error": f"{type(exc).__name__}: {exc}",
         }
 
-    try:
-        for channel, layer in (
-            ("visible", "msg_rss:rgb_natural_nrt"),
-            ("infrared", "msg_rss:ir039_nrt"),
-        ):
-            item = fetch_meteosat(
-                layer_name=layer,
-                wms_url=EUMETSAT_RSS_WMS,
-                bbox=METEOSAT_RSS_BBOX,
-                width=1200,
-                height=700,
-                now=now,
-                timeout=args.timeout,
-                opener=opener,
-                capabilities=capabilities,
-            )
-            item["image"] = Image.open(io.BytesIO(item["data"])).convert("RGB")
-            item["layer"] = layer
-            item["bbox"] = METEOSAT_RSS_BBOX
-            source_images[("meteosat_rss", channel)] = item
-        source_status["meteosat_rss"] = {"status": "ok"}
-    except Exception as exc:
-        source_status["meteosat_rss"] = {
-            "status": "error",
-            "error": f"{type(exc).__name__}: {exc}",
+    for source_key, wms_url, bbox, size, layers in (
+        (
+            "meteosat",
+            EUMETSAT_WMS,
+            METEOSAT_FULL_BBOX,
+            (800, 800),
+            (
+                ("visible", "mtg_fd:vis06_hrfi"),
+                ("infrared", "mtg_fd:ir105_hrfi"),
+            ),
+        ),
+        (
+            "meteosat_rss",
+            EUMETSAT_RSS_WMS,
+            METEOSAT_RSS_BBOX,
+            (900, 400),
+            (
+                ("visible", "msg_rss:rgb_natural_nrt"),
+                ("infrared", "msg_rss:ir039_nrt"),
+            ),
+        ),
+    ):
+        channel_status: dict[str, Any] = {}
+        for channel, layer in layers:
+            try:
+                if capabilities is None:
+                    raise RuntimeError("EUMETSAT capabilities unavailable")
+                item = fetch_meteosat(
+                    layer_name=layer,
+                    wms_url=wms_url,
+                    bbox=bbox,
+                    width=size[0],
+                    height=size[1],
+                    now=now,
+                    timeout=args.timeout,
+                    opener=opener,
+                    capabilities=capabilities,
+                )
+                item["image"] = Image.open(io.BytesIO(item["data"])).convert("RGB")
+                item["layer"] = layer
+                item["bbox"] = bbox
+                source_images[(source_key, channel)] = item
+                channel_status[channel] = {"status": "ok"}
+            except Exception as exc:
+                channel_status[channel] = {
+                    "status": "error",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+        successful = sum(
+            row.get("status") == "ok" for row in channel_status.values()
+        )
+        source_status[source_key] = {
+            "status": (
+                "ok" if successful == len(channel_status)
+                else "partial" if successful
+                else "error"
+            ),
+            "channels": channel_status,
         }
 
     for platform in GOES_PLATFORMS:
-        try:
-            for channel, band in (("visible", "02"), ("infrared", "13")):
+        channel_status = {}
+        for channel, band in (("visible", "02"), ("infrared", "13")):
+            try:
                 item = fetch_goes(
                     platform,
                     band=band,
@@ -451,12 +536,23 @@ def run(
                 item["image"] = Image.open(io.BytesIO(item["data"])).convert("RGB")
                 item["band"] = band
                 source_images[(platform.key, channel)] = item
-            source_status[platform.key] = {"status": "ok"}
-        except Exception as exc:
-            source_status[platform.key] = {
-                "status": "error",
-                "error": f"{type(exc).__name__}: {exc}",
-            }
+                channel_status[channel] = {"status": "ok"}
+            except Exception as exc:
+                channel_status[channel] = {
+                    "status": "error",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+        successful = sum(
+            row.get("status") == "ok" for row in channel_status.values()
+        )
+        source_status[platform.key] = {
+            "status": (
+                "ok" if successful == len(channel_status)
+                else "partial" if successful
+                else "error"
+            ),
+            "channels": channel_status,
+        }
 
     rows: dict[str, dict[str, Any]] = {}
     journal_rows: list[dict[str, Any]] = []
@@ -471,24 +567,28 @@ def run(
         candidates: list[tuple[float, str, tuple[int, int, float]]] = []
         for source_key, priority in (("meteosat", 0.1), ("meteosat_rss", 2.0)):
             meteosat_visible = source_images.get((source_key, "visible"))
-            if meteosat_visible:
+            meteosat_infrared = source_images.get((source_key, "infrared"))
+            reference = meteosat_visible or meteosat_infrared
+            if reference:
                 projected = eumetsat_pixel(
-                    width=meteosat_visible["image"].width,
-                    height=meteosat_visible["image"].height,
+                    width=reference["image"].width,
+                    height=reference["image"].height,
                     lat=lat,
                     lon=lon,
-                    bbox=meteosat_visible["bbox"],
+                    bbox=reference["bbox"],
                 )
                 if projected:
                     candidates.append((projected[2] + priority, source_key, projected))
         for platform in GOES_PLATFORMS:
             visible = source_images.get((platform.key, "visible"))
-            if not visible:
+            infrared = source_images.get((platform.key, "infrared"))
+            reference = visible or infrared
+            if not reference:
                 continue
             projected = goes_pixel(
                 platform,
-                width=visible["image"].width,
-                height=visible["image"].height,
+                width=reference["image"].width,
+                height=reference["image"].height,
                 lat=lat,
                 lon=lon,
             )
@@ -504,11 +604,18 @@ def run(
             unsupported.append(icao)
             continue
         _, source_key, projected = max(candidates, key=lambda item: item[0])
-        visible = source_images[(source_key, "visible")]
-        visible_observed = _parse_time(visible["observed_at_utc"])
-        solar = solar_elevation_deg(visible_observed, lat, lon)
-        channel = "visible" if solar >= 10.0 else "infrared"
-        item = source_images.get((source_key, channel))
+        reference = (
+            source_images.get((source_key, "visible"))
+            or source_images[(source_key, "infrared")]
+        )
+        reference_observed = _parse_time(reference["observed_at_utc"])
+        solar = solar_elevation_deg(reference_observed, lat, lon)
+        desired_channel = "visible" if solar >= 10.0 else "infrared"
+        item = source_images.get((source_key, desired_channel))
+        channel = desired_channel
+        if item is None:
+            channel = "infrared" if desired_channel == "visible" else "visible"
+            item = source_images.get((source_key, channel))
         if item is None:
             unsupported.append(icao)
             continue
@@ -626,6 +733,12 @@ def run(
             histories[icao] = history[-36:]
         metrics.pop("crop", None)
 
+    carried_forward = carry_forward_missing_rows(
+        rows,
+        unsupported,
+        previous_rows,
+        now=now,
+    )
     append_jsonl(args.journal, journal_rows)
     state.update(
         {
@@ -647,6 +760,7 @@ def run(
                 float(row["source_age_minutes"]) <= 20.0 for row in rows.values()
             ),
             "new_observations": len(journal_rows),
+            "carried_forward_after_source_error": len(carried_forward),
             "unsupported_stations": unsupported,
             "by_platform": {
                 platform: sum(

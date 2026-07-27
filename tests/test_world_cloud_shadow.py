@@ -8,6 +8,7 @@ from scripts.world_cloud_shadow import (
     _eumetsat_layer_time,
     _goes_latest_url,
     classify_change,
+    carry_forward_missing_rows,
     eumetsat_pixel,
     goes_pixel,
     goes_view_score,
@@ -136,3 +137,26 @@ def test_visible_and_infrared_signals_are_not_confused() -> None:
     assert visible == "RAPID_CLEARING"
     assert infrared == "IR_PROXY_DECREASING"
     assert visible_change == infrared_change == -33.0
+
+
+def test_recent_row_is_carried_but_marked_stale_after_source_error() -> None:
+    now = datetime(2026, 7, 27, 14, 42, tzinfo=timezone.utc)
+    rows: dict[str, dict] = {}
+    unsupported = ["FACT"]
+    carried = carry_forward_missing_rows(
+        rows,
+        unsupported,
+        {
+            "FACT": {
+                "icao": "FACT",
+                "observed_at_utc": "2026-07-27T14:10:00+00:00",
+                "cloud_change_signal": "STABLE_OR_MIXED",
+            }
+        },
+        now=now,
+    )
+    assert carried == ["FACT"]
+    assert unsupported == []
+    assert rows["FACT"]["cloud_change_signal"] == "STALE_CONTEXT_ONLY"
+    assert rows["FACT"]["source_age_minutes"] == 32.0
+    assert rows["FACT"]["carried_forward_after_source_error"] is True
