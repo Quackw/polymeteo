@@ -1,5 +1,5 @@
 [Unit]
-Description=WeatherBuck hotter-edge isolated paper research layer
+Description=WeatherBuck 2 hotter-edge isolated paper research layer
 After=weather-weatherbuck-market-first.service
 
 [Service]
@@ -7,7 +7,7 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/build_weatherbuck_upper_edge.py
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/build_weatherbuck_v2.py
 Nice=15
 CPUQuota=10%
 MemoryMax=150M

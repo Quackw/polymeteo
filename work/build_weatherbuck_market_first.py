@@ -33,6 +33,55 @@ NARROW_CORRIDOR_COVERAGE = 0.75
 EXTREME_MODEL_PROBABILITY = 0.01
 
 
+def _json_copy(value: Any) -> Any:
+    return json.loads(json.dumps(value))
+
+
+def _visible_depth_shares(levels: Any) -> float | None:
+    if not isinstance(levels, list):
+        return None
+    total = 0.0
+    seen = False
+    for level in levels:
+        if not isinstance(level, dict):
+            continue
+        size = base.fnum(level.get("size"))
+        if size is None:
+            continue
+        total += size
+        seen = True
+    return round(total, 8) if seen else None
+
+
+def entry_execution_passport(row: dict[str, Any], entry: float, shares: float) -> dict[str, Any]:
+    fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
+    best_bid = base.fnum(row.get("best_bid"))
+    best_ask = base.fnum(row.get("best_ask"))
+    spread = base.fnum(row.get("spread"))
+    if spread is None and best_bid is not None and best_ask is not None:
+        spread = best_ask - best_bid
+    return {
+        "captured_at_utc": row.get("captured_at_utc"),
+        "book_hash": row.get("book_hash"),
+        "best_ask": best_ask,
+        "entry_avg_ask": entry,
+        "best_bid": best_bid,
+        "spread": spread,
+        "ask_depth_shares": _visible_depth_shares(row.get("asks_top")),
+        "bid_depth_shares": _visible_depth_shares(row.get("bids_top")),
+        "ask_depth_usd": base.fnum(row.get("ask_depth_usd")),
+        "bid_depth_usd": base.fnum(row.get("bid_depth_usd")),
+        "asks_top": _json_copy(row.get("asks_top") or []),
+        "bids_top": _json_copy(row.get("bids_top") or []),
+        "requested_shares": shares,
+        "fill_1usd": _json_copy(fill),
+        "fully_filled": fill.get("fully_filled") is True,
+        "min_tick": base.fnum(row.get("min_tick")),
+        "order_min_size": base.fnum(row.get("order_min_size")),
+        "proof": "captured_order_book_and_sequential_1usd_fill",
+    }
+
+
 def _market_items(snapshot: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return ordered YES buckets with a usable market probability."""
     items: list[dict[str, Any]] = []
@@ -154,6 +203,13 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
             "entry_model_probability": round(float(item["probability"]), 6),
             "entry_model_edge": round(float(item["probability"]) - float(item["market_probability"]), 6),
             "selection_score": round(float(item["score"]), 4),
+            "entry_execution_passport": entry_execution_passport(row, entry, shares),
+            "entry_weather_snapshot": _json_copy(
+                row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
+            ),
+            "entry_model_features": _json_copy(
+                row.get("model_features") if isinstance(row.get("model_features"), dict) else {}
+            ),
             "cheap_opportunity": entry <= base.CHEAP_PRICE,
             "selection_reason": "MARKET_CORRIDOR_WEATHER_RANKED",
             "status": "OPEN",

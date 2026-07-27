@@ -1,5 +1,5 @@
 [Unit]
-Description=Run WeatherBuck hotter-edge paper research every fifteen minutes
+Description=Run WeatherBuck 2 hotter-edge paper research every fifteen minutes
 
 [Timer]
 OnCalendar=*:13,28,43,58

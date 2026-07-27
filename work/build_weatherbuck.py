@@ -335,9 +335,34 @@ def update_case(case: dict[str, Any], snapshot: list[dict[str, Any]]) -> None:
             leg["latest_exit_avg_bid"] = round(average, 6)
             leg["latest_net_proceeds_usd"] = round(proceeds, 6)
             leg["latest_exit_at_utc"] = at
+            bids = row.get("bids_top") if isinstance(row.get("bids_top"), list) else []
+            leg["latest_exit_execution"] = {
+                "captured_at_utc": at,
+                "book_hash": row.get("book_hash"),
+                "best_bid": fnum(row.get("best_bid")),
+                "average_exit_bid": round(average, 6),
+                "visible_bid_depth_shares": round(
+                    sum(
+                        fnum(level.get("size")) or 0.0
+                        for level in bids
+                        if isinstance(level, dict)
+                    ),
+                    8,
+                ),
+                "bid_depth_usd": fnum(row.get("bid_depth_usd")),
+                "bids_top": json.loads(json.dumps(bids)),
+                "requested_shares": float(leg["shares"]),
+                "fully_filled": True,
+                "exit_fee_usd": round(fee, 8),
+                "net_proceeds_usd": round(proceeds, 6),
+                "proof": "sequential_visible_bid_levels",
+            }
             if proceeds > (fnum(leg.get("peak_net_proceeds_usd")) or 0.0):
                 leg["peak_net_proceeds_usd"] = round(proceeds, 6)
                 leg["peak_at_utc"] = at
+                leg["peak_exit_execution"] = json.loads(
+                    json.dumps(leg["latest_exit_execution"])
+                )
             changed = True
         low, high = fnum(leg.get("interval_low_c")), fnum(leg.get("interval_high_c"))
         reason = None
