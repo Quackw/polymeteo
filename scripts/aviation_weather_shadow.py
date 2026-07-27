@@ -54,9 +54,10 @@ def _write_json(path: Path, payload: Any) -> None:
 
 def _parse_time(value: str) -> datetime | None:
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def observation_delivery(snapshot: AviationWeatherSnapshot) -> dict[str, Any]:

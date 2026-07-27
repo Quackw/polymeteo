@@ -95,7 +95,8 @@ def test_marine_merge_is_cutoff_safe_and_diagnostic_only() -> None:
         "model_features": {},
     }
     context = {
-        "observed_at_utc": "2026-07-27T15:30:00Z",
+        # The marine API returns UTC without an explicit trailing zone.
+        "observed_at_utc": "2026-07-27T15:30:00",
         "source_cutoff_utc": "2026-07-27T15:31:00Z",
         "sea_surface_temperature_c": 29,
         "sea_breeze_candidate": True,

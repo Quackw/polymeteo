@@ -39,7 +39,7 @@ def args(tmp_path: Path, station_source: Path) -> argparse.Namespace:
         journal=tmp_path / "journal.jsonl",
         cache_url="test",
         timeout=1,
-        history_hours=6.0,
+        history_hours=12.0,
         max_history_rows=36,
     )
 
