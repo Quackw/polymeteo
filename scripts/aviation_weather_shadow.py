@@ -308,6 +308,71 @@ def merge_cutoff_safe_weather_event(
     return merged
 
 
+def merge_cutoff_safe_marine_context(
+    row: dict[str, Any],
+    marine_context: dict[str, Any],
+    *,
+    max_age_minutes: float = 90.0,
+) -> dict[str, Any]:
+    """Attach marine context as observation-only diagnostics."""
+    if not marine_context:
+        return row
+    observed = _parse_time(str(marine_context.get("observed_at_utc") or ""))
+    received = _parse_time(str(marine_context.get("source_cutoff_utc") or ""))
+    book_cutoff = _parse_time(str(row.get("captured_at_utc") or ""))
+    if (
+        observed is None
+        or received is None
+        or book_cutoff is None
+        or observed > book_cutoff
+        or received > book_cutoff
+    ):
+        return row
+    age_minutes = (book_cutoff - observed).total_seconds() / 60.0
+    if age_minutes < 0.0 or age_minutes > max_age_minutes:
+        return row
+    merged = dict(row)
+    model = dict(merged.get("model_features") or {})
+    physics = dict(model.get("aviation_weather") or {})
+    physics.update({
+        "marine_context_observed_at_utc": marine_context.get(
+            "observed_at_utc"
+        ),
+        "marine_context_age_minutes": round(age_minutes, 3),
+        "sea_surface_temperature_c": marine_context.get(
+            "sea_surface_temperature_c"
+        ),
+        "sea_level_height_msl_m": marine_context.get(
+            "sea_level_height_msl_m"
+        ),
+        "marine_grid_distance_km": marine_context.get(
+            "marine_grid_distance_km"
+        ),
+        "coastal_context_available": marine_context.get(
+            "coastal_context_available"
+        ),
+        "direction_to_sea_deg": marine_context.get(
+            "direction_to_sea_deg"
+        ),
+        "onshore_wind_alignment_deg": marine_context.get(
+            "onshore_wind_alignment_deg"
+        ),
+        "land_sea_temperature_contrast_c": marine_context.get(
+            "land_sea_temperature_contrast_c"
+        ),
+        "sea_breeze_candidate": marine_context.get(
+            "sea_breeze_candidate"
+        ),
+        "sea_breeze_evidence": dict(
+            marine_context.get("sea_breeze_evidence") or {}
+        ),
+        "marine_context_source": marine_context.get("source"),
+    })
+    model["aviation_weather"] = physics
+    merged["model_features"] = model
+    return merged
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     state = _load(args.state, {
@@ -347,6 +412,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     cloud_rows = load_cloud_rows(getattr(args, "cloud_observation", None))
     event_payload = _load(getattr(args, "weather_events", Path("")), {})
     event_rows = event_payload.get("rows") or {}
+    marine_payload = _load(getattr(args, "marine_context", Path("")), {})
+    marine_rows = marine_payload.get("rows") or {}
 
     for book in args.books:
         book = Path(book)
@@ -414,6 +481,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         args,
                         "max_weather_event_age_minutes",
                         40.0,
+                    ),
+                )
+                row = merge_cutoff_safe_marine_context(
+                    row,
+                    marine_rows.get(str(row.get("icao") or "")) or {},
+                    max_age_minutes=getattr(
+                        args,
+                        "max_marine_context_age_minutes",
+                        90.0,
                     ),
                 )
                 snapshot = AviationWeatherSnapshot.from_mapping(row)
@@ -556,6 +632,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--enrichment", type=Path)
     parser.add_argument("--cloud-observation", type=Path, action="append")
     parser.add_argument("--weather-events", type=Path)
+    parser.add_argument("--marine-context", type=Path)
     parser.add_argument(
         "--max-satellite-age-minutes",
         type=float,
@@ -565,6 +642,11 @@ def parse_args() -> argparse.Namespace:
         "--max-weather-event-age-minutes",
         type=float,
         default=40.0,
+    )
+    parser.add_argument(
+        "--max-marine-context-age-minutes",
+        type=float,
+        default=90.0,
     )
     parsed = parser.parse_args()
     parsed.books = []

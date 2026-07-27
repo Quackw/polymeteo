@@ -107,6 +107,15 @@ class AviationWeatherSnapshot:
     weather_event_deltas_20m: Mapping[str, Any] = field(default_factory=dict)
     weather_event_deltas_30m: Mapping[str, Any] = field(default_factory=dict)
     weather_event_deltas_60m: Mapping[str, Any] = field(default_factory=dict)
+    sea_surface_temperature_c: float | None = None
+    sea_level_height_msl_m: float | None = None
+    marine_grid_distance_km: float | None = None
+    coastal_context_available: bool = False
+    direction_to_sea_deg: float | None = None
+    onshore_wind_alignment_deg: float | None = None
+    land_sea_temperature_contrast_c: float | None = None
+    sea_breeze_candidate: bool = False
+    sea_breeze_evidence: Mapping[str, Any] = field(default_factory=dict)
     phenomena: tuple[str, ...] = ()
     sea_breeze_arrived: bool = False
     cold_advection: bool = False
@@ -269,6 +278,33 @@ class AviationWeatherSnapshot:
             ),
             weather_event_deltas_60m=dict(
                 combined.get("weather_event_deltas_60m") or {}
+            ),
+            sea_surface_temperature_c=_number(
+                combined, "sea_surface_temperature_c"
+            ),
+            sea_level_height_msl_m=_number(
+                combined, "sea_level_height_msl_m"
+            ),
+            marine_grid_distance_km=_number(
+                combined, "marine_grid_distance_km"
+            ),
+            coastal_context_available=bool(
+                combined.get("coastal_context_available")
+            ),
+            direction_to_sea_deg=_number(
+                combined, "direction_to_sea_deg"
+            ),
+            onshore_wind_alignment_deg=_number(
+                combined, "onshore_wind_alignment_deg"
+            ),
+            land_sea_temperature_contrast_c=_number(
+                combined, "land_sea_temperature_contrast_c"
+            ),
+            sea_breeze_candidate=bool(
+                combined.get("sea_breeze_candidate")
+            ),
+            sea_breeze_evidence=dict(
+                combined.get("sea_breeze_evidence") or {}
             ),
             phenomena=phenomena,
             sea_breeze_arrived=bool(combined.get("sea_breeze_arrived")),
