@@ -684,8 +684,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--goes-patch-radius-px", type=int, default=4)
     parser.add_argument("--meteosat-patch-radius-px", type=int, default=3)
     parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument(
+        "--full-output",
+        action="store_true",
+        help="Print all station rows; default output is a compact service summary",
+    )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(parse_args()), ensure_ascii=False, indent=2, sort_keys=True))
+    arguments = parse_args()
+    result = run(arguments)
+    printed = result if arguments.full_output else {
+        "schema_version": result["schema_version"],
+        "generated_at_utc": result["generated_at_utc"],
+        "coverage": result["coverage"],
+        "sources": result["sources"],
+        "decision": result["decision"],
+        "safety": result["safety"],
+    }
+    print(json.dumps(printed, ensure_ascii=False, indent=2, sort_keys=True))
