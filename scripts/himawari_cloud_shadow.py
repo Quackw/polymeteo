@@ -495,6 +495,7 @@ def run(
                 "source": "JMA Himawari-9 Band 3 regional image",
                 "source_url": image_row["url"],
                 "source_sha256": image_row["sha256"],
+                "measurement_channel": "visible",
                 "region": region_code,
                 "icao": icao,
                 "city": station.get("name") or station.get("city") or icao,
