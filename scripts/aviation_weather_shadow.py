@@ -214,6 +214,34 @@ def merge_cutoff_safe_cloud_observation(
     return merged
 
 
+def load_cloud_rows(paths: list[Path] | Path | None) -> dict[str, dict[str, Any]]:
+    """Merge satellite files and keep the newest observation per station."""
+    rows: dict[str, dict[str, Any]] = {}
+    cloud_paths: list[Path]
+    if paths is None:
+        cloud_paths = []
+    elif isinstance(paths, (str, Path)):
+        cloud_paths = [Path(paths)]
+    else:
+        cloud_paths = [Path(path) for path in paths]
+    for cloud_path in cloud_paths:
+        cloud_payload = _load(cloud_path, {})
+        for icao, candidate in (cloud_payload.get("rows") or {}).items():
+            existing = rows.get(str(icao))
+            candidate_time = _parse_time(
+                str((candidate or {}).get("observed_at_utc") or "")
+            )
+            existing_time = _parse_time(
+                str((existing or {}).get("observed_at_utc") or "")
+            )
+            if existing is None or (
+                candidate_time is not None
+                and (existing_time is None or candidate_time > existing_time)
+            ):
+                rows[str(icao)] = candidate
+    return rows
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     state = _load(args.state, {
@@ -250,11 +278,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     cursor_advanced_bytes = 0
     enrichment_payload = _load(getattr(args, "enrichment", Path("")), {})
     enrichment_rows = enrichment_payload.get("rows") or {}
-    cloud_payload = _load(
-        getattr(args, "cloud_observation", Path("")),
-        {},
-    )
-    cloud_rows = cloud_payload.get("rows") or {}
+    cloud_rows = load_cloud_rows(getattr(args, "cloud_observation", None))
 
     for book in args.books:
         book = Path(book)
@@ -453,7 +477,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--initialize-at-eof", action="store_true")
     parser.add_argument("--max-source-age-minutes", type=float, default=20.0)
     parser.add_argument("--enrichment", type=Path)
-    parser.add_argument("--cloud-observation", type=Path)
+    parser.add_argument("--cloud-observation", type=Path, action="append")
     parser.add_argument(
         "--max-satellite-age-minutes",
         type=float,
