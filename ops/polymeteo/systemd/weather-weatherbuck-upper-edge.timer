@@ -1,0 +1,11 @@
+[Unit]
+Description=Run WeatherBuck hotter-edge paper research every fifteen minutes
+
+[Timer]
+OnCalendar=*:13,28,43,58
+AccuracySec=20s
+RandomizedDelaySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
