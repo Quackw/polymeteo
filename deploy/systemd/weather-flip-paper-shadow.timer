@@ -1,10 +1,11 @@
 [Unit]
-Description=Run paper flip observer after the five-minute ladder capture
+Description=Run paper flip observer in a low-load fifteen-minute batch
 
 [Timer]
-# Main ladder capture starts at minutes 00/05. Four minutes leaves room for
-# both the main and two-minute US capture to complete without lock contention.
-OnCalendar=*-*-* *:04/5:30
+# Ladder capture remains five-minute. The observer consumes every unread
+# snapshot from its cursor, so a fifteen-minute batch preserves the full
+# sequence while leaving the VPS idle between the roughly five-minute runs.
+OnCalendar=*-*-* *:04/15:30
 RandomizedDelaySec=10
 Persistent=true
 Unit=weather-flip-paper-shadow.service
