@@ -568,7 +568,47 @@ def evaluate_aviation_weather(
         oppose.append("little time remains in the local Tmax window")
         score -= 1.0
 
-    gain = snapshot.remaining_gain_c
+    raw_gain = snapshot.remaining_gain_c
+    gain = raw_gain
+    strong_live_heating = bool(
+        snapshot.current_temp_c is not None
+        and snapshot.observed_max_c is not None
+        and snapshot.current_temp_c >= snapshot.observed_max_c - 0.1
+        and (
+            (snapshot.trend_30m_c is not None and snapshot.trend_30m_c >= 0.8)
+            or (snapshot.trend_60m_c is not None and snapshot.trend_60m_c >= 1.2)
+        )
+        and (
+            snapshot.minutes_to_window_end is None
+            or snapshot.minutes_to_window_end > 30
+        )
+        and not snapshot.sea_breeze_arrived
+        and not snapshot.cold_advection
+        and not active_weather
+        and (snapshot.precip_mm_h is None or snapshot.precip_mm_h < 0.2)
+    )
+    # Manila 2026-07-27 exposed a specific reconciliation defect: a slow
+    # remaining-gain estimate said +0.2C while the station was still at the
+    # running maximum and warming roughly +2C/hour before noon.  Keep the raw
+    # estimate visible, but do not let it overrule stronger contemporaneous
+    # observations.  This is a diagnostic adjustment, not an entry filter.
+    if raw_gain is not None and raw_gain <= 0.2 and strong_live_heating:
+        trend_floor = max(
+            value
+            for value in (
+                0.8,
+                snapshot.trend_30m_c,
+                (snapshot.trend_60m_c / 2.0)
+                if snapshot.trend_60m_c is not None else None,
+            )
+            if value is not None
+        )
+        gain = min(1.2, trend_floor)
+        support.append(
+            "live temperature rise overrides a lagging exhausted "
+            f"remaining-gain estimate ({raw_gain:.1f}C -> {gain:.1f}C)"
+        )
+        diagnostic_flags.append("remaining_gain_understates_active_heating")
     if gain is not None:
         groups.append("remaining_gain")
         if gain >= 0.8:

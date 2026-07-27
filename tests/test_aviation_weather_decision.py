@@ -267,3 +267,49 @@ def test_overnight_running_max_is_provisional_not_end_of_day_closeout():
     assert result.thermal_phase == "PROVISIONAL_OVERNIGHT_CAP"
     assert "overnight_max_not_final" in result.data_quality_flags
     assert result.recommended_gate == "observe_only"
+
+
+def test_manila_fast_live_heating_overrides_lagging_remaining_gain_estimate():
+    result = evaluate_aviation_weather(snap(
+        city="Manila",
+        icao="RPLL",
+        local_time="10:14",
+        time_of_day_phase="morning",
+        current_temp_c=31,
+        observed_max_c=31,
+        remaining_gain_c=0.2,
+        trend_30m_c=1.0,
+        trend_60m_c=2.0,
+        cloud_category="SCT",
+        shortwave_wm2=620,
+        clear_sky_shortwave_wm2=760,
+        humidity_pct=61,
+        dew_point_c=23,
+        precip_mm_h=0,
+        phenomena=(),
+        minutes_to_window_end=106,
+    ))
+
+    assert result.verdict == "HEATING_CONTINUES"
+    assert result.remaining_gain_median_c >= 0.8
+    assert "remaining_gain_understates_active_heating" in result.diagnostic_flags
+    assert any(
+        "overrides a lagging exhausted" in item
+        for item in result.supporting_factors
+    )
+
+
+def test_low_remaining_gain_still_limits_heating_without_live_rise():
+    result = evaluate_aviation_weather(snap(
+        current_temp_c=31,
+        observed_max_c=31,
+        remaining_gain_c=0.2,
+        trend_30m_c=0.1,
+        trend_60m_c=0.2,
+        cloud_category="BKN",
+        shortwave_wm2=260,
+        minutes_to_window_end=60,
+    ))
+
+    assert result.verdict == "HEATING_LIMITED"
+    assert "remaining_gain_understates_active_heating" not in result.diagnostic_flags

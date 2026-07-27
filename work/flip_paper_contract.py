@@ -67,6 +67,7 @@ def empty_state() -> dict[str, Any]:
         "events": [],
         "active_exposures": {},
         "positions": [],
+        "comparison_positions": [],
         "observations": [],
     }
 
@@ -191,6 +192,16 @@ def event_row(
         "stage": stage,
         "consecutive_confirmations": confirmations,
         "weather_reason": snapshot.get("weather_reason"),
+        "weather_facts": deepcopy(
+            snapshot.get("weather_facts")
+            if isinstance(snapshot.get("weather_facts"), dict)
+            else {}
+        ),
+        "management_signal": deepcopy(
+            snapshot.get("management_signal")
+            if isinstance(snapshot.get("management_signal"), dict)
+            else None
+        ),
         "physical_confirmed": bool(snapshot.get("physical_confirmed")),
         "diagnostic_reason": reason,
         "old_probability": number((old_row or {}).get("probability")),
@@ -422,6 +433,8 @@ def register_confirmed_flip(
         "direction": event.get("direction"),
         "captured_at_utc": event.get("captured_at_utc"),
         "requested_stake_usd": stake_usd,
+        "weather_facts": deepcopy(event.get("weather_facts") or {}),
+        "management_signal": deepcopy(event.get("management_signal")),
         "paper_only": True,
     }
     active_position = next(
@@ -463,12 +476,60 @@ def register_confirmed_flip(
             max(0.0, number(event.get("fee_rate")) or 0.0),
         )
         if not replacement_exit.get("executable"):
+            comparison_id = f"{event.get('event_key')}|one-city-rule-comparison"
+            comparison = next(
+                (
+                    row for row in state.setdefault("comparison_positions", [])
+                    if row.get("position_id") == comparison_id
+                ),
+                None,
+            )
+            if comparison is None:
+                comparison = {
+                    **allocation,
+                    "position_id": comparison_id,
+                    "paper_size_usd": 0.0,
+                    "comparison_notional_usd": stake_usd,
+                    "allocation": "one_city_rule_counterfactual",
+                    "status": "open",
+                    "entry": deepcopy(fill),
+                    "blocked_by_position_id": active_id,
+                    "non_portfolio_comparison": True,
+                    "exit_lanes": {
+                        name: {
+                            "name": name,
+                            "target_return": target,
+                            "status": "open",
+                        }
+                        for name, target in EXIT_LANES.items()
+                    },
+                    "hold": {
+                        "name": "hold",
+                        "status": "official_pending",
+                        "official_settlement_only": True,
+                    },
+                    "management_timeline": [],
+                    "execution_timeline": [],
+                }
+                comparison["exit_lanes"]["physical_confirmation"] = {
+                    "name": "physical_confirmation",
+                    "status": "open",
+                    "requires_physical_confirmation": True,
+                    "settlement_station": event.get("station"),
+                    "requires_real_executable_bid": True,
+                }
+                state["comparison_positions"].append(comparison)
             allocation.update({
                 "paper_size_usd": 0.0,
                 "allocation": "observation_only",
                 "reason": "active_position_exit_not_executable",
                 "blocked_by_position_id": active_id,
                 "replacement_exit": replacement_exit,
+                "comparison_position_id": comparison_id,
+                "comparison_contract": (
+                    "separate $1 notional; does not change the one-active-"
+                    "position portfolio"
+                ),
             })
             state.setdefault("observations", []).append(allocation)
             return allocation
@@ -787,6 +848,7 @@ def settle_position_token(
 def report(state: dict[str, Any]) -> dict[str, Any]:
     events = state.get("events") or []
     positions = state.get("positions") or []
+    comparison_positions = state.get("comparison_positions") or []
     observations = state.get("observations") or []
     replacements = [
         position
@@ -805,6 +867,16 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
             "up": sum(row.get("direction") == "up" for row in events),
             "down": sum(row.get("direction") == "down" for row in events),
             "money_positions": len(positions),
+            "one_city_rule_comparisons": len(comparison_positions),
+            "one_city_rule_comparisons_officially_closed": sum(
+                row.get("status") == "closed_official"
+                for row in comparison_positions
+            ),
+            "one_city_rule_comparison_hold_pnl_usd": round(sum(
+                number((row.get("hold") or {}).get("pnl_usd")) or 0.0
+                for row in comparison_positions
+                if row.get("status") == "closed_official"
+            ), 8),
             "zero_dollar_observations": len(observations),
             "active_exposures": len(state.get("active_exposures") or {}),
             "completed_replacements": len(replacements),
@@ -815,6 +887,7 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
         },
         "events": events,
         "positions": positions,
+        "comparison_positions": comparison_positions,
         "observations": observations,
         "telegram_permission": False,
         "order_permission": False,

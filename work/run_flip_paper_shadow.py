@@ -245,7 +245,11 @@ def update_open_positions(state: dict[str, Any], snapshot: dict[str, Any]) -> No
         for row in snapshot.get("ladder") or []
         if isinstance(row, dict) and number(row.get("bucket")) is not None
     }
-    for position in state.get("positions") or []:
+    tracked_positions = [
+        *(state.get("positions") or []),
+        *(state.get("comparison_positions") or []),
+    ]
+    for position in tracked_positions:
         if position.get("status") != "open":
             continue
         if position.get("city") != snapshot.get("city"):
@@ -255,6 +259,18 @@ def update_open_positions(state: dict[str, Any], snapshot: dict[str, Any]) -> No
         row = rows.get(number(position.get("bucket")))
         if row is None:
             continue
+        weather_facts = (
+            snapshot.get("weather_facts")
+            if isinstance(snapshot.get("weather_facts"), dict)
+            else {}
+        )
+        observed_max = number(weather_facts.get("observed_max_market_unit"))
+        position_bucket = number(position.get("bucket"))
+        position_physically_confirmed = bool(
+            observed_max is not None
+            and position_bucket is not None
+            and observed_max >= position_bucket
+        )
         update_exit_comparisons(
             position,
             {
@@ -268,7 +284,7 @@ def update_open_positions(state: dict[str, Any], snapshot: dict[str, Any]) -> No
             str(snapshot.get("captured_at_utc") or ""),
             fee_rate=number(snapshot.get("fee_rate")) or 0.0,
             physical_confirmation={
-                "confirmed": bool(snapshot.get("physical_confirmed")),
+                "confirmed": position_physically_confirmed,
                 "settlement_station": position.get("settlement_station"),
                 "observation_station": snapshot.get("station"),
                 "settlement_station_match": bool(
@@ -282,11 +298,7 @@ def update_open_positions(state: dict[str, Any], snapshot: dict[str, Any]) -> No
                 if isinstance(snapshot.get("management_signal"), dict)
                 else None
             ),
-            weather_facts=(
-                snapshot.get("weather_facts")
-                if isinstance(snapshot.get("weather_facts"), dict)
-                else {}
-            ),
+            weather_facts=weather_facts,
         )
 
 
@@ -295,7 +307,11 @@ def apply_official_settlements(state: dict[str, Any], cache_path: Path | None) -
         return 0
     payouts = token_settlements(cache_path.parent)
     closed = 0
-    for position in state.get("positions") or []:
+    tracked_positions = [
+        *(state.get("positions") or []),
+        *(state.get("comparison_positions") or []),
+    ]
+    for position in tracked_positions:
         if position.get("status") != "open":
             continue
         settlement = payouts.get(str(position.get("token_id") or ""))

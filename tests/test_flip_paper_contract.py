@@ -873,6 +873,95 @@ def test_position_audit_timelines_are_deduplicated_and_bounded() -> None:
     assert len(position["execution_timeline"]) == last_execution
 
 
+def test_manila_blocked_replacement_is_kept_as_independent_comparison() -> None:
+    state = empty_state()
+    first_snapshots = (
+        snap("2026-07-27T02:00:00Z", 31, 0.60, 32, 0.40, city="Manila", date="2026-07-27"),
+        snap("2026-07-27T02:05:00Z", 31, 0.45, 32, 0.55, city="Manila", date="2026-07-27"),
+        snap("2026-07-27T02:10:00Z", 31, 0.40, 32, 0.60, city="Manila", date="2026-07-27"),
+    )
+    for snapshot in first_snapshots:
+        snapshot["station"] = "RPLL"
+        for row in snapshot["ladder"]:
+            row["token_id"] = f"RPLL-{int(row['bucket'])}"
+        observe_snapshot(state, snapshot)
+    assert state["positions"][0]["bucket"] == 32
+
+    later_snapshots = (
+        snap("2026-07-27T03:50:00Z", 32, 0.55, 33, 0.45, city="Manila", date="2026-07-27"),
+        snap("2026-07-27T03:55:00Z", 32, 0.38, 33, 0.62, city="Manila", date="2026-07-27"),
+        snap("2026-07-27T04:00:00Z", 32, 0.35, 33, 0.65, city="Manila", date="2026-07-27"),
+    )
+    for snapshot in later_snapshots:
+        snapshot["station"] = "RPLL"
+        snapshot["weather_facts"] = {
+            "day_state": "HEATING_CONTINUES",
+            "current_temp_market_unit": 31,
+            "observed_max_market_unit": 31,
+            "remaining_gain_c": 1.0,
+        }
+        snapshot["management_signal"] = {
+            "source": "aviation_weather",
+            "signal": "protect_hold_lane",
+        }
+        for row in snapshot["ladder"]:
+            row["token_id"] = f"RPLL-{int(row['bucket'])}"
+            if row["bucket"] == 32:
+                row["best_bid"] = None
+                row["bid_depth"] = 0
+        observe_snapshot(state, snapshot)
+
+    assert len(state["positions"]) == 1
+    assert state["positions"][0]["bucket"] == 32
+    assert len(state["comparison_positions"]) == 1
+    comparison = state["comparison_positions"][0]
+    assert comparison["bucket"] == 33
+    assert comparison["paper_size_usd"] == 0
+    assert comparison["comparison_notional_usd"] == 1
+    assert comparison["non_portfolio_comparison"] is True
+    assert comparison["weather_facts"]["day_state"] == "HEATING_CONTINUES"
+    assert state["observations"][-1]["comparison_position_id"] == comparison["position_id"]
+
+    settle_position_token(
+        state,
+        comparison,
+        1.0,
+        "2026-07-27T20:00:00Z",
+    )
+    payload = report(state)
+    assert payload["summary"]["one_city_rule_comparisons_officially_closed"] == 1
+    assert payload["summary"]["one_city_rule_comparison_hold_pnl_usd"] > 0
+    assert len(state["active_exposures"]) == 1
+
+
+def test_singapore_early_entry_keeps_independent_hold_result() -> None:
+    state, position = open_training_position("Singapore", "WSSS", 31, 32)
+    position["entry"]["shares"] = 5.88235294
+    position["entry"]["entry_cash_usd"] = 1.0
+    position["entry"]["entry_fee_usd"] = 0.05
+    position["entry"]["total_cost_usd"] = 1.05
+
+    update_exit_comparisons(
+        position,
+        {
+            "best_bid": 0.19,
+            "best_ask": 0.20,
+            "bid_depth": 100,
+            "ask_depth": 100,
+            "bids": [{"price": 0.19, "size": 100}],
+            "asks": [{"price": 0.20, "size": 100}],
+        },
+        "2026-07-27T03:00:00Z",
+        fee_rate=0.05,
+    )
+    quick_pnl = position["exit_lanes"]["quick"]["exit"]["pnl_usd"]
+    settle_position_token(state, position, 1.0, "2026-07-27T20:00:00Z")
+
+    assert quick_pnl > 0
+    assert position["hold"]["pnl_usd"] > quick_pnl
+    assert position["hold"]["pnl_usd"] == pytest.approx(4.83235294)
+
+
 @pytest.mark.parametrize(("token_payout", "expected_sign"), [(1.0, 1), (0.0, -1)])
 def test_runner_officially_settles_exact_yes_token(
     tmp_path,
