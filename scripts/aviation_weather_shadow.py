@@ -435,8 +435,9 @@ def merge_cutoff_safe_storm_context(
     storm_context: dict[str, Any],
     *,
     max_age_minutes: float = 30.0,
+    max_satellite_precipitation_age_minutes: float = 45.0,
 ) -> dict[str, Any]:
-    """Attach radar/lightning observations without changing entry gates."""
+    """Attach storm observations without changing entry gates."""
     if not storm_context:
         return row
     book_cutoff = _parse_time(str(row.get("captured_at_utc") or ""))
@@ -475,6 +476,75 @@ def merge_cutoff_safe_storm_context(
                     "radar_echo_present"
                 ),
                 "radar_source": storm_context.get("radar_source"),
+            })
+    satellite_precipitation_observed = _parse_time(
+        str(
+            storm_context.get(
+                "satellite_precipitation_observed_at_utc"
+            )
+            or ""
+        )
+    )
+    if (
+        satellite_precipitation_observed is not None
+        and satellite_precipitation_observed <= book_cutoff
+    ):
+        satellite_precipitation_age = (
+            book_cutoff - satellite_precipitation_observed
+        ).total_seconds() / 60.0
+        if (
+            0.0
+            <= satellite_precipitation_age
+            <= max_satellite_precipitation_age_minutes
+        ):
+            accepted.update({
+                "satellite_precipitation_observed_at_utc": (
+                    storm_context.get(
+                        "satellite_precipitation_observed_at_utc"
+                    )
+                ),
+                "satellite_precipitation_age_minutes": round(
+                    satellite_precipitation_age,
+                    3,
+                ),
+                "satellite_precipitation_coverage_available": (
+                    storm_context.get(
+                        "satellite_precipitation_coverage_available"
+                    )
+                ),
+                "satellite_precipitation_rate_mm_h": (
+                    storm_context.get(
+                        "satellite_precipitation_rate_mm_h"
+                    )
+                ),
+                "satellite_precipitation_quality_index": (
+                    storm_context.get(
+                        "satellite_precipitation_quality_index"
+                    )
+                ),
+                "satellite_precipitation_nearby_fraction": (
+                    storm_context.get(
+                        "satellite_precipitation_nearby_fraction"
+                    )
+                ),
+                "satellite_precipitation_nearby_present": (
+                    storm_context.get(
+                        "satellite_precipitation_nearby_present"
+                    )
+                ),
+                "satellite_precipitation_change_signal": (
+                    storm_context.get(
+                        "satellite_precipitation_change_signal"
+                    )
+                ),
+                "satellite_precipitation_edge_view_warning": (
+                    storm_context.get(
+                        "satellite_precipitation_edge_view_warning"
+                    )
+                ),
+                "satellite_precipitation_source": storm_context.get(
+                    "satellite_precipitation_source"
+                ),
             })
     lightning_observed = _parse_time(
         str(storm_context.get("lightning_observed_at_utc") or "")
@@ -530,6 +600,16 @@ def without_new_weather_context(
         radar_echo_fraction=None,
         radar_echo_present=False,
         radar_source="",
+        satellite_precipitation_observed_at_utc="",
+        satellite_precipitation_age_minutes=None,
+        satellite_precipitation_coverage_available=False,
+        satellite_precipitation_rate_mm_h=None,
+        satellite_precipitation_quality_index=None,
+        satellite_precipitation_nearby_fraction=None,
+        satellite_precipitation_nearby_present=False,
+        satellite_precipitation_change_signal="",
+        satellite_precipitation_edge_view_warning=False,
+        satellite_precipitation_source="",
         lightning_observed_at_utc="",
         lightning_age_minutes=None,
         lightning_activity_nearby=False,

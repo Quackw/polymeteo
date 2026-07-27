@@ -112,6 +112,16 @@ class AviationWeatherSnapshot:
     radar_echo_fraction: float | None = None
     radar_echo_present: bool = False
     radar_source: str = ""
+    satellite_precipitation_observed_at_utc: str = ""
+    satellite_precipitation_age_minutes: float | None = None
+    satellite_precipitation_coverage_available: bool = False
+    satellite_precipitation_rate_mm_h: float | None = None
+    satellite_precipitation_quality_index: float | None = None
+    satellite_precipitation_nearby_fraction: float | None = None
+    satellite_precipitation_nearby_present: bool = False
+    satellite_precipitation_change_signal: str = ""
+    satellite_precipitation_edge_view_warning: bool = False
+    satellite_precipitation_source: str = ""
     lightning_observed_at_utc: str = ""
     lightning_age_minutes: float | None = None
     lightning_activity_nearby: bool = False
@@ -312,6 +322,40 @@ class AviationWeatherSnapshot:
                 combined.get("radar_echo_present")
             ),
             radar_source=_text(combined, "radar_source"),
+            satellite_precipitation_observed_at_utc=_text(
+                combined, "satellite_precipitation_observed_at_utc"
+            ),
+            satellite_precipitation_age_minutes=_number(
+                combined, "satellite_precipitation_age_minutes"
+            ),
+            satellite_precipitation_coverage_available=bool(
+                combined.get(
+                    "satellite_precipitation_coverage_available"
+                )
+            ),
+            satellite_precipitation_rate_mm_h=_number(
+                combined, "satellite_precipitation_rate_mm_h"
+            ),
+            satellite_precipitation_quality_index=_number(
+                combined, "satellite_precipitation_quality_index"
+            ),
+            satellite_precipitation_nearby_fraction=_number(
+                combined, "satellite_precipitation_nearby_fraction"
+            ),
+            satellite_precipitation_nearby_present=bool(
+                combined.get("satellite_precipitation_nearby_present")
+            ),
+            satellite_precipitation_change_signal=_text(
+                combined, "satellite_precipitation_change_signal"
+            ),
+            satellite_precipitation_edge_view_warning=bool(
+                combined.get(
+                    "satellite_precipitation_edge_view_warning"
+                )
+            ),
+            satellite_precipitation_source=_text(
+                combined, "satellite_precipitation_source"
+            ),
             lightning_observed_at_utc=_text(
                 combined, "lightning_observed_at_utc"
             ),

@@ -21,6 +21,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -59,6 +60,13 @@ EUMETSAT_CAPABILITIES = (
 EUMETSAT_WMS = "https://view.eumetsat.int/geoserver/ows"
 EUMETSAT_LAYER = "mtg_fd:li_afa"
 EUMETSAT_BBOX = (-70.0, -70.0, 70.0, 70.0)
+EUMETSAT_PRECIPITATION_LAYER = "mtg_fd:h40b"
+SATELLITE_PRECIPITATION_FALLBACK_STATIONS = {
+    "FACT",  # Cape Town
+    "OPKC",  # Karachi
+    "SAEZ",  # Buenos Aires
+    "UUWW",  # Moscow
+}
 GOES_BUCKETS = {
     "goes_east": "noaa-goes19",
     "goes_west": "noaa-goes18",
@@ -408,6 +416,293 @@ def fetch_eumetsat_lightning(
     }
 
 
+def _image_nearby_fraction(
+    image,
+    *,
+    latitude: float,
+    longitude: float,
+    bbox: tuple[float, float, float, float],
+    radius_km: float,
+) -> float:
+    """Return styled precipitation-pixel coverage near one station."""
+    width, height = image.size
+    min_lon, min_lat, max_lon, max_lat = bbox
+    if not (min_lon <= longitude <= max_lon and min_lat <= latitude <= max_lat):
+        return 0.0
+    x = round(
+        (longitude - min_lon) / (max_lon - min_lon) * (width - 1)
+    )
+    y = round(
+        (max_lat - latitude) / (max_lat - min_lat) * (height - 1)
+    )
+    km_per_x = max(
+        1.0,
+        111.32 * max(0.15, math.cos(math.radians(latitude)))
+        * (max_lon - min_lon) / width,
+    )
+    km_per_y = 111.32 * (max_lat - min_lat) / height
+    radius_px = max(1, round(radius_km / min(km_per_x, km_per_y)))
+    total = 0
+    precipitation = 0
+    for yy in range(max(0, y - radius_px), min(height, y + radius_px + 1)):
+        for xx in range(max(0, x - radius_px), min(width, x + radius_px + 1)):
+            if (xx - x) ** 2 + (yy - y) ** 2 > radius_px ** 2:
+                continue
+            total += 1
+            if image.getpixel((xx, yy))[3] > 0:
+                precipitation += 1
+    return round(precipitation / total, 5) if total else 0.0
+
+
+def satellite_precipitation_change_signal(
+    *,
+    rate_mm_h: float,
+    current_fraction: float,
+    previous_fraction: float,
+) -> str:
+    """Describe precipitation evolution without claiming a radar track."""
+    difference = current_fraction - previous_fraction
+    if rate_mm_h > 0.0:
+        if difference >= 0.08:
+            return "precipitation_at_station_intensifying"
+        if difference <= -0.08:
+            return "precipitation_at_station_weakening"
+        return "precipitation_at_station_stable"
+    if current_fraction >= 0.02 and difference >= 0.04:
+        return "nearby_precipitation_growing_or_approaching"
+    if previous_fraction >= 0.02 and difference <= -0.04:
+        return "nearby_precipitation_weakening_or_departing"
+    if current_fraction >= 0.02:
+        return "nearby_precipitation_stable"
+    return "dry_near_station"
+
+
+def _eumetsat_map_url(
+    *,
+    layer: str,
+    observed: datetime,
+    width: int,
+    height: int,
+) -> str:
+    query = urllib.parse.urlencode(
+        {
+            "service": "WMS",
+            "version": "1.3.0",
+            "request": "GetMap",
+            "layers": layer,
+            "styles": "",
+            "crs": "CRS:84",
+            "bbox": ",".join(str(value) for value in EUMETSAT_BBOX),
+            "width": width,
+            "height": height,
+            "format": "image/png",
+            "transparent": "true",
+            "time": observed.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    )
+    return f"{EUMETSAT_WMS}?{query}"
+
+
+def _eumetsat_precipitation_feature(
+    *,
+    latitude: float,
+    longitude: float,
+    observed: datetime,
+    timeout: float,
+    opener: Callable[..., Any],
+) -> tuple[float | None, float | None, str]:
+    query = urllib.parse.urlencode(
+        {
+            "service": "WMS",
+            "version": "1.3.0",
+            "request": "GetFeatureInfo",
+            "layers": EUMETSAT_PRECIPITATION_LAYER,
+            "query_layers": EUMETSAT_PRECIPITATION_LAYER,
+            "styles": "",
+            "crs": "CRS:84",
+            "bbox": (
+                f"{longitude - 1.0},{latitude - 1.0},"
+                f"{longitude + 1.0},{latitude + 1.0}"
+            ),
+            "width": 101,
+            "height": 101,
+            "i": 50,
+            "j": 50,
+            "info_format": "text/plain",
+            "time": observed.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    )
+    url = f"{EUMETSAT_WMS}?{query}"
+    text = fetch_bytes(url, timeout=timeout, opener=opener).decode(
+        "utf-8",
+        errors="replace",
+    )
+    rate_match = re.search(
+        r"Instantaneous_rain_rate\s*=\s*([-+]?\d+(?:\.\d+)?)",
+        text,
+    )
+    quality_match = re.search(
+        r"Quality_index\s*=\s*([-+]?\d+(?:\.\d+)?)",
+        text,
+    )
+    rate = number(rate_match.group(1)) if rate_match else None
+    quality = number(quality_match.group(1)) if quality_match else None
+    return rate, quality, url
+
+
+def fetch_eumetsat_satellite_precipitation(
+    stations: dict[str, dict[str, Any]],
+    *,
+    now: datetime,
+    timeout: float,
+    width: int,
+    height: int,
+    radius_km: float,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Fill the four known open-radar gaps with satellite precipitation."""
+    capabilities = fetch_bytes(
+        EUMETSAT_CAPABILITIES,
+        timeout=timeout,
+        opener=opener,
+    )
+    observed = eumetsat_default_time(
+        capabilities,
+        layer_name=EUMETSAT_PRECIPITATION_LAYER,
+    )
+    if observed > now + timedelta(minutes=2):
+        raise RuntimeError("future EUMETSAT precipitation image rejected")
+    previous_observed = observed - timedelta(minutes=10)
+    current_url = _eumetsat_map_url(
+        layer=EUMETSAT_PRECIPITATION_LAYER,
+        observed=observed,
+        width=width,
+        height=height,
+    )
+    previous_url = _eumetsat_map_url(
+        layer=EUMETSAT_PRECIPITATION_LAYER,
+        observed=previous_observed,
+        width=width,
+        height=height,
+    )
+    current_image = image_from_bytes(
+        fetch_bytes(current_url, timeout=timeout, opener=opener)
+    )
+    previous_image = image_from_bytes(
+        fetch_bytes(previous_url, timeout=timeout, opener=opener)
+    )
+
+    rows: dict[str, dict[str, Any]] = {}
+    errors: dict[str, str] = {}
+    for icao in sorted(SATELLITE_PRECIPITATION_FALLBACK_STATIONS):
+        station = stations.get(icao)
+        if not station:
+            errors[icao] = "station_not_configured"
+            continue
+        latitude = float(station["lat"])
+        longitude = float(station["lon"])
+        try:
+            rate, quality, feature_url = _eumetsat_precipitation_feature(
+                latitude=latitude,
+                longitude=longitude,
+                observed=observed,
+                timeout=timeout,
+                opener=opener,
+            )
+            coverage = (
+                rate is not None
+                and quality is not None
+                and rate >= 0.0
+                and quality >= 0.0
+            )
+            current_fraction = _image_nearby_fraction(
+                current_image,
+                latitude=latitude,
+                longitude=longitude,
+                bbox=EUMETSAT_BBOX,
+                radius_km=radius_km,
+            )
+            previous_fraction = _image_nearby_fraction(
+                previous_image,
+                latitude=latitude,
+                longitude=longitude,
+                bbox=EUMETSAT_BBOX,
+                radius_km=radius_km,
+            )
+            rows[icao] = {
+                "satellite_precipitation_source": (
+                    "EUMETSAT MTG blended satellite precipitation"
+                ),
+                "satellite_precipitation_source_url": feature_url,
+                "satellite_precipitation_observed_at_utc": iso(observed),
+                "satellite_precipitation_previous_observed_at_utc": iso(
+                    previous_observed
+                ),
+                "satellite_precipitation_age_minutes": round(
+                    (now - observed).total_seconds() / 60.0,
+                    3,
+                ),
+                "satellite_precipitation_radius_km": radius_km,
+                "satellite_precipitation_coverage_available": coverage,
+                "satellite_precipitation_rate_mm_h": (
+                    rate if coverage else None
+                ),
+                "satellite_precipitation_quality_index": (
+                    quality if coverage else None
+                ),
+                "satellite_precipitation_nearby_fraction": (
+                    current_fraction
+                ),
+                "satellite_precipitation_previous_nearby_fraction": (
+                    previous_fraction
+                ),
+                "satellite_precipitation_nearby_present": (
+                    current_fraction >= 0.02
+                ),
+                "satellite_precipitation_change_signal": (
+                    satellite_precipitation_change_signal(
+                        rate_mm_h=rate if coverage and rate is not None else 0.0,
+                        current_fraction=current_fraction,
+                        previous_fraction=previous_fraction,
+                    )
+                    if coverage
+                    else "coverage_unavailable"
+                ),
+                "satellite_precipitation_edge_view_warning": bool(
+                    coverage and quality is not None and quality < 50.0
+                ),
+                "satellite_precipitation_measurement": (
+                    "instantaneous_satellite_rain_rate_not_radar"
+                ),
+            }
+        except Exception as error:
+            errors[icao] = f"{type(error).__name__}: {error}"
+    return rows, {
+        "status": "ok" if rows else "failed",
+        "observed_at_utc": iso(observed),
+        "previous_observed_at_utc": iso(previous_observed),
+        "source_age_minutes": round(
+            (now - observed).total_seconds() / 60.0,
+            3,
+        ),
+        "rows": len(rows),
+        "coverage_available": sum(
+            bool(row.get("satellite_precipitation_coverage_available"))
+            for row in rows.values()
+        ),
+        "edge_view_warnings": sorted(
+            icao
+            for icao, row in rows.items()
+            if row.get("satellite_precipitation_edge_view_warning")
+        ),
+        "errors": errors,
+        "source": "EUMETSAT MTG H40B",
+        "measurement": (
+            "instantaneous_satellite_precipitation_and_10m_image_change"
+        ),
+    }
+
+
 def _s3_listing(
     bucket: str,
     prefix: str,
@@ -631,7 +926,7 @@ def carry_forward(
         if current is None:
             continue
         copied: list[str] = []
-        for prefix in ("radar", "lightning"):
+        for prefix in ("radar", "lightning", "satellite_precipitation"):
             observed_key = f"{prefix}_observed_at_utc"
             if current.get(observed_key) or not old.get(observed_key):
                 continue
@@ -685,6 +980,25 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             rows[icao].update(values)
     except Exception as error:
         sources["radar"] = {
+            "status": "failed",
+            "error": f"{type(error).__name__}: {error}",
+        }
+
+    try:
+        precipitation_rows, sources["satellite_precipitation"] = (
+            fetch_eumetsat_satellite_precipitation(
+                stations,
+                now=now,
+                timeout=args.timeout,
+                width=args.eumetsat_width,
+                height=args.eumetsat_height,
+                radius_km=args.satellite_precipitation_radius_km,
+            )
+        )
+        for icao, values in precipitation_rows.items():
+            rows[icao].update(values)
+    except Exception as error:
+        sources["satellite_precipitation"] = {
             "status": "failed",
             "error": f"{type(error).__name__}: {error}",
         }
@@ -750,6 +1064,18 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 bool(row.get("radar_echo_present"))
                 for row in rows.values()
             ),
+            "satellite_precipitation_rows": sum(
+                bool(
+                    row.get(
+                        "satellite_precipitation_coverage_available"
+                    )
+                )
+                for row in rows.values()
+            ),
+            "satellite_precipitation_nearby": sum(
+                bool(row.get("satellite_precipitation_nearby_present"))
+                for row in rows.values()
+            ),
             "lightning_coordinate_rows": sum(
                 bool(row.get("lightning_coordinates_available"))
                 for row in rows.values()
@@ -792,6 +1118,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--journal", type=Path, required=True)
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--radar-radius-km", type=float, default=30.0)
+    parser.add_argument(
+        "--satellite-precipitation-radius-km",
+        type=float,
+        default=75.0,
+    )
     parser.add_argument("--lightning-radius-km", type=float, default=50.0)
     parser.add_argument("--radar-zoom", type=int, default=7)
     parser.add_argument("--eumetsat-width", type=int, default=1200)

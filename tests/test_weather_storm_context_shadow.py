@@ -14,6 +14,7 @@ from scripts.weather_storm_context_shadow import (
     _center_opaque_fraction,
     haversine_km,
     radar_radius_px,
+    satellite_precipitation_change_signal,
 )
 from core.aviation_weather_decision import AviationWeatherSnapshot
 
@@ -46,6 +47,24 @@ def test_geographic_helpers_are_bounded():
     assert 2 <= radar_radius_px(50, zoom=7, radius_km=30) <= 100
 
 
+def test_satellite_precipitation_change_is_descriptive_only():
+    assert satellite_precipitation_change_signal(
+        rate_mm_h=3.0,
+        current_fraction=0.40,
+        previous_fraction=0.20,
+    ) == "precipitation_at_station_intensifying"
+    assert satellite_precipitation_change_signal(
+        rate_mm_h=0.0,
+        current_fraction=0.15,
+        previous_fraction=0.03,
+    ) == "nearby_precipitation_growing_or_approaching"
+    assert satellite_precipitation_change_signal(
+        rate_mm_h=0.0,
+        current_fraction=0.0,
+        previous_fraction=0.0,
+    ) == "dry_near_station"
+
+
 def test_storm_context_is_attached_only_before_book_cutoff():
     row = {
         "captured_at_utc": "2026-07-27T16:20:00+00:00",
@@ -58,6 +77,18 @@ def test_storm_context_is_attached_only_before_book_cutoff():
         "radar_echo_fraction": 0.2,
         "radar_echo_present": True,
         "radar_source": "radar",
+        "satellite_precipitation_observed_at_utc": (
+            "2026-07-27T16:10:00+00:00"
+        ),
+        "satellite_precipitation_coverage_available": True,
+        "satellite_precipitation_rate_mm_h": 1.5,
+        "satellite_precipitation_quality_index": 91,
+        "satellite_precipitation_nearby_fraction": 0.3,
+        "satellite_precipitation_nearby_present": True,
+        "satellite_precipitation_change_signal": (
+            "precipitation_at_station_intensifying"
+        ),
+        "satellite_precipitation_source": "satellite",
         "lightning_observed_at_utc": "2026-07-27T16:15:00+00:00",
         "lightning_activity_nearby": True,
         "lightning_flashes_nearby": 3,
@@ -68,6 +99,8 @@ def test_storm_context_is_attached_only_before_book_cutoff():
     merged = merge_cutoff_safe_storm_context(row, context)
     physics = merged["model_features"]["aviation_weather"]
     assert physics["radar_echo_present"] is True
+    assert physics["satellite_precipitation_rate_mm_h"] == 1.5
+    assert physics["satellite_precipitation_age_minutes"] == 10
     assert physics["lightning_flashes_nearby"] == 3
     assert physics["lightning_age_minutes"] == 5
 
@@ -85,12 +118,17 @@ def test_baseline_removes_storm_diagnostics():
         radar_coverage_available=True,
         radar_echo_present=True,
         radar_echo_fraction=0.4,
+        satellite_precipitation_coverage_available=True,
+        satellite_precipitation_rate_mm_h=2.0,
+        satellite_precipitation_nearby_present=True,
         lightning_coordinates_available=True,
         lightning_activity_nearby=True,
         lightning_flashes_nearby=8,
     )
     baseline = without_new_weather_context(snapshot)
     assert baseline.radar_echo_present is False
+    assert baseline.satellite_precipitation_rate_mm_h is None
+    assert baseline.satellite_precipitation_nearby_present is False
     assert baseline.lightning_activity_nearby is False
     assert baseline.lightning_flashes_nearby is None
 
