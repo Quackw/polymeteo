@@ -205,6 +205,12 @@ def merge_cutoff_safe_cloud_observation(
         ),
         "satellite_source": cloud_observation.get("source"),
         "satellite_source_url": cloud_observation.get("source_url"),
+        "satellite_measurement_channel": cloud_observation.get(
+            "measurement_channel"
+        ),
+        "satellite_calibration_status": cloud_observation.get(
+            "calibration_status"
+        ),
         "solar_elevation_deg": cloud_observation.get(
             "solar_elevation_deg"
         ),

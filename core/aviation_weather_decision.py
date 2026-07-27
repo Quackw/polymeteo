@@ -78,6 +78,10 @@ class AviationWeatherSnapshot:
     satellite_age_minutes: float | None = None
     satellite_observed_at_utc: str = ""
     satellite_cloud_change_signal: str = ""
+    satellite_source: str = ""
+    satellite_source_url: str = ""
+    satellite_measurement_channel: str = ""
+    satellite_calibration_status: str = ""
     solar_elevation_deg: float | None = None
     humidity_pct: float | None = None
     dew_point_c: float | None = None
@@ -198,6 +202,14 @@ class AviationWeatherSnapshot:
             satellite_cloud_change_signal=_text(
                 combined, "satellite_cloud_change_signal"
             ).upper(),
+            satellite_source=_text(combined, "satellite_source"),
+            satellite_source_url=_text(combined, "satellite_source_url"),
+            satellite_measurement_channel=_text(
+                combined, "satellite_measurement_channel"
+            ),
+            satellite_calibration_status=_text(
+                combined, "satellite_calibration_status"
+            ),
             solar_elevation_deg=_number(combined, "solar_elevation_deg"),
             humidity_pct=_number(combined, "humidity_pct", "relative_humidity_pct", "humidity"),
             dew_point_c=_number(combined, "dew_point_c", "dewpoint_c"),

@@ -261,11 +261,18 @@ def test_satellite_cloud_observation_is_cutoff_safe_and_does_not_replace_truth()
         "solar_elevation_deg": 72,
         "source": "JMA Himawari-9 Band 3 regional image",
         "source_url": "https://example.invalid/observation.jpg",
+        "measurement_channel": "visible",
+        "calibration_status": "temporal_proxy_not_absolute_cloud_fraction",
     }
     merged = merge_cutoff_safe_cloud_observation(row, cloud)
     physics = merged["model_features"]["aviation_weather"]
     assert physics["satellite_age_minutes"] == 5
     assert physics["satellite_cloud_change_signal"] == "RAPID_CLEARING"
+    assert physics["satellite_source"] == "JMA Himawari-9 Band 3 regional image"
+    assert physics["satellite_measurement_channel"] == "visible"
+    snapshot = AviationWeatherSnapshot.from_mapping(merged)
+    assert snapshot.satellite_source == "JMA Himawari-9 Band 3 regional image"
+    assert snapshot.satellite_calibration_status.startswith("temporal_proxy")
     assert merged["weather_facts"]["cloud_cover_category"] == "BKN"
     assert merge_cutoff_safe_cloud_observation(
         row,
