@@ -382,6 +382,53 @@ def merge_cutoff_safe_marine_context(
     return merged
 
 
+def merge_cutoff_safe_aerosol_context(
+    row: dict[str, Any],
+    aerosol_context: dict[str, Any],
+    *,
+    max_age_minutes: float = 240.0,
+) -> dict[str, Any]:
+    """Attach aerosol context as a non-blocking solar diagnostic."""
+    if not aerosol_context:
+        return row
+    observed = _parse_time(str(aerosol_context.get("observed_at_utc") or ""))
+    received = _parse_time(str(aerosol_context.get("source_cutoff_utc") or ""))
+    book_cutoff = _parse_time(str(row.get("captured_at_utc") or ""))
+    if (
+        observed is None
+        or received is None
+        or book_cutoff is None
+        or observed > book_cutoff
+        or received > book_cutoff
+    ):
+        return row
+    age_minutes = (book_cutoff - observed).total_seconds() / 60.0
+    if age_minutes < 0.0 or age_minutes > max_age_minutes:
+        return row
+    merged = dict(row)
+    model = dict(merged.get("model_features") or {})
+    physics = dict(model.get("aviation_weather") or {})
+    physics.update({
+        "aerosol_context_observed_at_utc": aerosol_context.get(
+            "observed_at_utc"
+        ),
+        "aerosol_context_age_minutes": round(age_minutes, 3),
+        "pm10_ugm3": aerosol_context.get("pm10_ugm3"),
+        "pm2_5_ugm3": aerosol_context.get("pm2_5_ugm3"),
+        "dust_ugm3": aerosol_context.get("dust_ugm3"),
+        "aerosol_optical_depth_550nm": aerosol_context.get(
+            "aerosol_optical_depth_550nm"
+        ),
+        "solar_attenuation_candidate": aerosol_context.get(
+            "solar_attenuation_candidate"
+        ),
+        "aerosol_context_source": aerosol_context.get("source"),
+    })
+    model["aviation_weather"] = physics
+    merged["model_features"] = model
+    return merged
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     state = _load(args.state, {
@@ -423,6 +470,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     event_rows = event_payload.get("rows") or {}
     marine_payload = _load(getattr(args, "marine_context", Path("")), {})
     marine_rows = marine_payload.get("rows") or {}
+    aerosol_payload = _load(getattr(args, "aerosol_context", Path("")), {})
+    aerosol_rows = aerosol_payload.get("rows") or {}
 
     for book in args.books:
         book = Path(book)
@@ -499,6 +548,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                         args,
                         "max_marine_context_age_minutes",
                         90.0,
+                    ),
+                )
+                row = merge_cutoff_safe_aerosol_context(
+                    row,
+                    aerosol_rows.get(str(row.get("icao") or "")) or {},
+                    max_age_minutes=getattr(
+                        args,
+                        "max_aerosol_context_age_minutes",
+                        240.0,
                     ),
                 )
                 snapshot = AviationWeatherSnapshot.from_mapping(row)
@@ -642,6 +700,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cloud-observation", type=Path, action="append")
     parser.add_argument("--weather-events", type=Path)
     parser.add_argument("--marine-context", type=Path)
+    parser.add_argument("--aerosol-context", type=Path)
     parser.add_argument(
         "--max-satellite-age-minutes",
         type=float,
@@ -656,6 +715,11 @@ def parse_args() -> argparse.Namespace:
         "--max-marine-context-age-minutes",
         type=float,
         default=90.0,
+    )
+    parser.add_argument(
+        "--max-aerosol-context-age-minutes",
+        type=float,
+        default=240.0,
     )
     parsed = parser.parse_args()
     parsed.books = []

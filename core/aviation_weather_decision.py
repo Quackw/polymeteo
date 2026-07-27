@@ -119,6 +119,11 @@ class AviationWeatherSnapshot:
     land_sea_temperature_contrast_c: float | None = None
     sea_breeze_candidate: bool = False
     sea_breeze_evidence: Mapping[str, Any] = field(default_factory=dict)
+    pm10_ugm3: float | None = None
+    pm2_5_ugm3: float | None = None
+    dust_ugm3: float | None = None
+    aerosol_optical_depth_550nm: float | None = None
+    solar_attenuation_candidate: bool = False
     phenomena: tuple[str, ...] = ()
     sea_breeze_arrived: bool = False
     cold_advection: bool = False
@@ -317,6 +322,15 @@ class AviationWeatherSnapshot:
             ),
             sea_breeze_evidence=dict(
                 combined.get("sea_breeze_evidence") or {}
+            ),
+            pm10_ugm3=_number(combined, "pm10_ugm3"),
+            pm2_5_ugm3=_number(combined, "pm2_5_ugm3"),
+            dust_ugm3=_number(combined, "dust_ugm3"),
+            aerosol_optical_depth_550nm=_number(
+                combined, "aerosol_optical_depth_550nm"
+            ),
+            solar_attenuation_candidate=bool(
+                combined.get("solar_attenuation_candidate")
             ),
             phenomena=phenomena,
             sea_breeze_arrived=bool(combined.get("sea_breeze_arrived")),
