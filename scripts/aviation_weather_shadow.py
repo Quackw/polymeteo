@@ -429,6 +429,45 @@ def merge_cutoff_safe_aerosol_context(
     return merged
 
 
+def without_new_weather_context(
+    snapshot: AviationWeatherSnapshot,
+) -> AviationWeatherSnapshot:
+    """Build the pre-extension view for prospective A/B comparison."""
+    return replace(
+        snapshot,
+        visibility_sm=None,
+        observed_precip_1h_mm=None,
+        observed_snow_depth_mm=None,
+        weather_event_flags=(),
+        recent_precipitation_60m=False,
+        minutes_since_precipitation=None,
+        recent_thunderstorm_60m=False,
+        weather_event_deltas_10m={},
+        weather_event_deltas_20m={},
+        weather_event_deltas_30m={},
+        weather_event_deltas_60m={},
+        sea_surface_temperature_c=None,
+        sea_level_height_msl_m=None,
+        marine_grid_distance_km=None,
+        coastal_context_available=False,
+        direction_to_sea_deg=None,
+        onshore_wind_alignment_deg=None,
+        land_sea_temperature_contrast_c=None,
+        sea_breeze_candidate=False,
+        sea_breeze_evidence={},
+        pm10_ugm3=None,
+        pm2_5_ugm3=None,
+        dust_ugm3=None,
+        aerosol_optical_depth_550nm=None,
+        solar_attenuation_candidate=False,
+        t925_c=None,
+        boundary_layer_height_m=None,
+        surface_soil_moisture_m3m3=None,
+        forecast_snow_depth_m=None,
+        forecast_visibility_m=None,
+    )
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     state = _load(args.state, {
@@ -562,6 +601,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 snapshot = AviationWeatherSnapshot.from_mapping(row)
                 snapshot = _with_observed_trend(snapshot, history)
                 decision = evaluate_aviation_weather(snapshot, max_source_age_minutes=args.max_source_age_minutes)
+                baseline_snapshot = without_new_weather_context(snapshot)
+                baseline_decision = evaluate_aviation_weather(
+                    baseline_snapshot,
+                    max_source_age_minutes=args.max_source_age_minutes,
+                )
                 delivery = observation_delivery(snapshot)
                 verdict_counts[decision.verdict] += 1
                 for group in set(decision.available_variable_groups):
@@ -576,6 +620,35 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     "source_cutoff_utc": snapshot.source_cutoff_utc,
                     "weather_snapshot": snapshot.__dict__,
                     "decision": decision.to_dict(),
+                    "baseline_weather_snapshot": baseline_snapshot.__dict__,
+                    "baseline_decision": baseline_decision.to_dict(),
+                    "context_comparison": {
+                        "baseline": "fifth_layer_before_weather_event_marine_aerosol_extension",
+                        "enhanced": "fifth_layer_with_observation_context",
+                        "verdict_changed": (
+                            baseline_decision.verdict != decision.verdict
+                        ),
+                        "confidence_change": round(
+                            decision.confidence
+                            - baseline_decision.confidence,
+                            4,
+                        ),
+                        "added_weather_event_flags": list(
+                            snapshot.weather_event_flags
+                        ),
+                        "recent_precipitation_60m": (
+                            snapshot.recent_precipitation_60m
+                        ),
+                        "sea_breeze_candidate": (
+                            snapshot.sea_breeze_candidate
+                        ),
+                        "solar_attenuation_candidate": (
+                            snapshot.solar_attenuation_candidate
+                        ),
+                        "official_outcome_comparison": (
+                            "awaiting_official_outcome"
+                        ),
+                    },
                     "observation_delivery": delivery,
                     "safety": SAFETY,
                 })

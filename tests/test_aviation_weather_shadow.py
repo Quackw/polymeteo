@@ -38,6 +38,11 @@ def test_observer_initializes_at_eof_and_only_reads_new_rows(tmp_path):
     assert report["new_decisions"] == 1
     assert report["total_decisions"] == 1
     assert report["safety"]["orders_sent"] is False
+    recorded = json.loads(args.journal.read_text().splitlines()[-1])
+    assert "baseline_decision" in recorded
+    assert recorded["context_comparison"][
+        "official_outcome_comparison"
+    ] == "awaiting_official_outcome"
 
 
 def test_same_observation_is_deduplicated_and_next_observation_gets_trend(tmp_path):
