@@ -164,6 +164,10 @@ def event_row(
         "market_date": snapshot.get("market_date") or snapshot.get("date"),
         "old_leader_bucket": old_bucket,
         "new_neighbor_bucket": new_bucket,
+        "bucket_distance": abs(new_bucket - old_bucket),
+        "transition_kind": (
+            "adjacent" if abs(new_bucket - old_bucket) == 1 else "non_adjacent"
+        ),
         "direction": direction,
         "stage": stage,
         "consecutive_confirmations": confirmations,
@@ -229,19 +233,6 @@ def observe_snapshot(state: dict[str, Any], snapshot: dict[str, Any]) -> list[di
             state["pending"].pop(key, None)
         return state["events"][before:]
 
-    if abs(current_bucket - established) != 1:
-        if pending:
-            _append_false_for_pending(
-                state, snapshot, pending, ladder, "different_transition_replaced_pending_transition",
-            )
-            state["pending"].pop(key, None)
-        state["events"].append(event_row(
-            snapshot, established, current_bucket, "false", 1,
-            bucket_row(ladder, established), current,
-            "non_adjacent_leader_jump_recorded_but_not_confirmed",
-        ))
-        return state["events"][before:]
-
     signature = f"{established:g}>{current_bucket:g}"
     captured_iso = captured.isoformat()
     if not pending or pending.get("signature") != signature:
@@ -260,6 +251,10 @@ def observe_snapshot(state: dict[str, Any], snapshot: dict[str, Any]) -> list[di
         state["events"].append(event_row(
             snapshot, established, current_bucket, stage, 1,
             bucket_row(ladder, established), current,
+            (
+                "non_adjacent_transition_pending_confirmation"
+                if abs(current_bucket - established) != 1 else None
+            ),
         ))
         return state["events"][before:]
 
@@ -274,15 +269,23 @@ def observe_snapshot(state: dict[str, Any], snapshot: dict[str, Any]) -> list[di
         confirmed = event_row(
             snapshot, established, current_bucket, stage, pending["confirmations"],
             bucket_row(ladder, established), current,
+            (
+                "non_adjacent_transition_confirmed_leader_sync"
+                if abs(current_bucket - established) != 1 else None
+            ),
         )
         # Kept only in state for sequential paper fill calculation. Reports
         # remain JSON-compatible and the internal key is removed afterwards.
         confirmed["_new_bucket_book"] = deepcopy(current)
+        confirmed["_ladder_books"] = {
+            row["bucket"]: deepcopy(row) for row in ladder
+        }
         state["events"].append(confirmed)
         state["leaders"][key] = current_bucket
         state["pending"].pop(key, None)
         register_confirmed_flip(state, confirmed)
         confirmed.pop("_new_bucket_book", None)
+        confirmed.pop("_ladder_books", None)
     return state["events"][before:]
 
 
@@ -384,7 +387,7 @@ def register_confirmed_flip(
     event: dict[str, Any],
     stake_usd: float = 1.0,
 ) -> dict[str, Any]:
-    """Create one exposure, or retain the idea as a zero-dollar observation."""
+    """Open or replace one active exposure using executable book evidence."""
     key = f"{event.get('city')}|{event.get('market_date')}"
     fill = _entry_fill(event, stake_usd)
     active_id = state.setdefault("active_exposures", {}).get(key)
@@ -399,11 +402,19 @@ def register_confirmed_flip(
         "requested_stake_usd": stake_usd,
         "paper_only": True,
     }
-    if active_id:
+    active_position = next(
+        (
+            position for position in state.get("positions") or []
+            if position.get("position_id") == active_id
+            and position.get("status") == "open"
+        ),
+        None,
+    )
+    if active_id and active_position is None:
         allocation.update({
             "paper_size_usd": 0.0,
             "allocation": "observation_only",
-            "reason": "city_date_exposure_already_active",
+            "reason": "active_exposure_state_inconsistent",
             "blocked_by_position_id": active_id,
         })
         state.setdefault("observations", []).append(allocation)
@@ -418,12 +429,37 @@ def register_confirmed_flip(
         state.setdefault("observations", []).append(allocation)
         return allocation
 
+    replacement_exit = None
+    if active_position is not None:
+        ladder_books = event.get("_ladder_books")
+        if not isinstance(ladder_books, dict):
+            ladder_books = {}
+        active_book = ladder_books.get(number(active_position.get("bucket")))
+        replacement_exit = executable_exit(
+            active_position,
+            active_book if isinstance(active_book, dict) else {},
+            max(0.0, number(event.get("fee_rate")) or 0.0),
+        )
+        if not replacement_exit.get("executable"):
+            allocation.update({
+                "paper_size_usd": 0.0,
+                "allocation": "observation_only",
+                "reason": "active_position_exit_not_executable",
+                "blocked_by_position_id": active_id,
+                "replacement_exit": replacement_exit,
+            })
+            state.setdefault("observations", []).append(allocation)
+            return allocation
+
     position_id = f"{event.get('event_key')}|paper"
     position = {
         **allocation,
         "position_id": position_id,
         "paper_size_usd": stake_usd,
-        "allocation": "active_exposure",
+        "allocation": (
+            "active_replacement" if active_position is not None
+            else "active_exposure"
+        ),
         "status": "open",
         "entry": fill,
         "exit_lanes": {
@@ -440,6 +476,27 @@ def register_confirmed_flip(
             "official_settlement_only": True,
         },
     }
+    if active_position is not None and replacement_exit is not None:
+        closed_at = event.get("captured_at_utc")
+        active_position.update({
+            "status": "closed_replaced",
+            "closed_at_utc": closed_at,
+            "close_reason": "confirmed_leader_transition",
+            "replacement_exit": replacement_exit,
+            "realized_pnl_usd": replacement_exit.get("pnl_usd"),
+            "replaced_by_position_id": position_id,
+            "replaced_by_event_key": event.get("event_key"),
+        })
+        hold = active_position.get("hold")
+        if isinstance(hold, dict) and hold.get("status") == "official_pending":
+            hold.update({
+                "status": "closed_replaced",
+                "closed_at_utc": closed_at,
+                "pnl_usd": replacement_exit.get("pnl_usd"),
+                "exit": deepcopy(replacement_exit),
+            })
+        position["replaces_position_id"] = active_position.get("position_id")
+        position["replacement_entry_after_exit"] = True
     state.setdefault("positions", []).append(position)
     state["active_exposures"][key] = position_id
     return position
@@ -628,6 +685,11 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
     events = state.get("events") or []
     positions = state.get("positions") or []
     observations = state.get("observations") or []
+    replacements = [
+        position
+        for position in positions
+        if position.get("status") == "closed_replaced"
+    ]
     return {
         "schema_version": "flip_paper_contract_report_v1",
         "paper_only": True,
@@ -642,6 +704,11 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
             "money_positions": len(positions),
             "zero_dollar_observations": len(observations),
             "active_exposures": len(state.get("active_exposures") or {}),
+            "completed_replacements": len(replacements),
+            "replacement_realized_pnl_usd": round(sum(
+                number(position.get("realized_pnl_usd")) or 0.0
+                for position in replacements
+            ), 8),
         },
         "events": events,
         "positions": positions,

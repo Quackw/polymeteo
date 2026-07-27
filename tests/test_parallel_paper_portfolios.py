@@ -111,6 +111,109 @@ def test_fifth_layer_keeps_uncertain_as_visible_zero_dollar():
     assert diagnostics["verdict"] == "UNCERTAIN"
 
 
+def late_weather(
+    *,
+    station,
+    state="STALLING",
+    phase="past_peak",
+    current=25,
+    observed=25,
+    remaining=1.0,
+    clouds="BKN",
+    wind=2,
+    minutes_left=10,
+    trend=0.0,
+    flags=(),
+    adjusted=False,
+):
+    return {
+        "icao": station,
+        "local_date": "2026-07-27",
+        "recorded_at_utc": "2026-07-27T14:00:00+00:00",
+        "weather_snapshot": {
+            "source_age_minutes": 5,
+            "source_conflict": False,
+            "source_conflict_severity": "informational",
+            "day_state": state,
+            "temperature_phase": phase,
+            "current_temp_c": current,
+            "observed_max_c": observed,
+            "remaining_gain_c": remaining,
+            "cloud_category": clouds,
+            "wind_speed_kt": wind,
+            "minutes_to_window_end": minutes_left,
+            "trend_30m_c": trend,
+            "source_conflict_flags": list(flags),
+            "max_adjusted_from_current": adjusted,
+        },
+        "decision": {
+            "verdict": "HEATING_LIMITED",
+            "recommended_gate": "limit_to_current_bucket",
+            "hard_blocks": [],
+        },
+    }
+
+
+def test_paris_rising_max_remains_visible_after_past_peak():
+    position = single_position(
+        city="Paris", bucket=26, bucket_low=25.5, bucket_high=26.5,
+    )
+    allocated, reason, diagnostics = fifth_compatibility(
+        position,
+        late_weather(
+            station="LFPB", current=27, observed=27, trend=.3,
+        ),
+        5,
+    )
+    assert not allocated
+    assert reason == "direction_or_bucket_mismatch"
+    continuation = diagnostics["late_heating_continuation"]
+    assert continuation["detected"]
+    assert continuation["non_blocking"]
+    assert "observed_max_still_rising" in continuation["evidence"]
+
+
+def test_milan_clear_daylight_and_mixing_mark_possible_late_heating():
+    position = single_position(
+        city="Milan", bucket=26, bucket_low=25.5, bucket_high=26.5,
+    )
+    allocated, reason, diagnostics = fifth_compatibility(
+        position,
+        late_weather(
+            station="LIMC", phase="near_peak", clouds="FEW",
+            wind=9, minutes_left=75, remaining=1.4,
+        ),
+        5,
+    )
+    assert not allocated
+    assert reason == "direction_or_bucket_mismatch"
+    continuation = diagnostics["late_heating_continuation"]
+    assert continuation["detected"]
+    assert continuation["potential_gain_band_c"] == [1.0, 2.0]
+    assert "daylight_window_at_least_45m" in continuation["evidence"]
+    assert "mixing_wind_5_to_25kt" in continuation["evidence"]
+
+
+def test_munich_forecast_above_daymax_is_retained_as_diagnostic_only():
+    position = single_position(
+        city="Munich", bucket=26, bucket_low=25.5, bucket_high=26.5,
+    )
+    allocated, reason, diagnostics = fifth_compatibility(
+        position,
+        late_weather(
+            station="EDDM",
+            flags=("forecast_above_daymax_after_peak",),
+        ),
+        5,
+    )
+    assert not allocated
+    assert reason == "direction_or_bucket_mismatch"
+    continuation = diagnostics["late_heating_continuation"]
+    assert continuation["detected"]
+    assert continuation["non_blocking"]
+    assert "forecast_above_daymax_after_peak" in continuation["evidence"]
+
+
 def test_full_report_uses_real_corrected_ask_and_official_payout(tmp_path):
     journal = tmp_path / "journal.jsonl"
     settlement = tmp_path / "settlement.json"

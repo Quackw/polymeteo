@@ -144,18 +144,29 @@ def test_late_flip_is_not_hidden_and_is_still_a_zero_or_money_observation() -> N
     assert len(state["positions"]) == 1
 
 
-def test_only_one_active_exposure_and_extra_confirmed_idea_is_zero_dollar() -> None:
+def test_confirmed_reverse_flip_replaces_active_exposure_without_overlap() -> None:
     state = empty_state()
     observe_snapshot(state, snap("2026-07-25T05:00:00Z", 33, 0.6, 34, 0.4))
     observe_snapshot(state, snap("2026-07-25T05:01:00Z", 33, 0.4, 34, 0.6))
     observe_snapshot(state, snap("2026-07-25T05:02:00Z", 33, 0.3, 34, 0.7))
-    # A subsequent downward flip is recorded, but does not create a second exposure.
+    # A subsequent confirmed downward flip closes the old paper position and
+    # opens the replacement through the current executable bid/ask.
     observe_snapshot(state, snap("2026-07-25T05:03:00Z", 33, 0.6, 34, 0.4))
     observe_snapshot(state, snap("2026-07-25T05:04:00Z", 33, 0.7, 34, 0.3))
-    assert len(state["positions"]) == 1
-    assert len(state["observations"]) == 1
-    assert state["observations"][0]["paper_size_usd"] == 0.0
-    assert state["observations"][0]["reason"] == "city_date_exposure_already_active"
+    assert len(state["positions"]) == 2
+    old, new = state["positions"]
+    assert old["status"] == "closed_replaced"
+    assert old["replacement_exit"]["executable"] is True
+    assert new["status"] == "open"
+    assert new["bucket"] == 33
+    assert new["replaces_position_id"] == old["position_id"]
+    assert list(state["active_exposures"].values()) == [new["position_id"]]
+    assert state["observations"] == []
+    summary = report(state)["summary"]
+    assert summary["completed_replacements"] == 1
+    assert summary["replacement_realized_pnl_usd"] == pytest.approx(
+        old["realized_pnl_usd"]
+    )
 
 
 def test_parallel_exits_do_not_close_common_position_before_official_result() -> None:
@@ -447,6 +458,97 @@ def test_ankara_real_book_replay_confirms_19_to_18_then_18_to_17() -> None:
         (18, 17),
     ]
     assert all(row["direction"] == "down" for row in confirmed)
+
+
+def test_munich_28_to_27_closes_old_position_with_fee_and_opens_replacement() -> None:
+    state = empty_state()
+    # First establish a real active 28°C paper position.
+    for timestamp, old_probability, new_probability in (
+        ("2026-07-26T10:00:00Z", 0.60, 0.40),
+        ("2026-07-26T10:05:00Z", 0.45, 0.55),
+        ("2026-07-26T10:10:00Z", 0.40, 0.60),
+    ):
+        snapshot = snap(
+            timestamp, 29, old_probability, 28, new_probability,
+            city="Munich",
+        )
+        snapshot["fee_rate"] = 0.05
+        observe_snapshot(state, snapshot)
+    old_position = state["positions"][0]
+    old_shares = old_position["entry"]["shares"]
+
+    for timestamp, old_probability, new_probability in (
+        ("2026-07-26T10:15:00Z", 0.45, 0.55),
+        ("2026-07-26T10:20:00Z", 0.40, 0.60),
+    ):
+        snapshot = snap(
+            timestamp, 28, old_probability, 27, new_probability,
+            city="Munich",
+        )
+        snapshot["fee_rate"] = 0.05
+        observe_snapshot(state, snapshot)
+
+    assert len(state["positions"]) == 2
+    old_position, replacement = state["positions"]
+    assert old_position["status"] == "closed_replaced"
+    assert old_position["replacement_exit"]["proceeds_usd"] == pytest.approx(
+        old_shares * 0.38 * 0.95
+    )
+    assert old_position["realized_pnl_usd"] == pytest.approx(
+        old_position["replacement_exit"]["pnl_usd"]
+    )
+    assert replacement["bucket"] == 27
+    assert replacement["status"] == "open"
+    assert replacement["allocation"] == "active_replacement"
+    assert replacement["replaces_position_id"] == old_position["position_id"]
+    assert state["active_exposures"] == {
+        "Munich|2026-07-25": replacement["position_id"],
+    }
+
+
+def test_paris_stale_29_to_26_confirms_after_two_snapshots_and_syncs_leader() -> None:
+    state = empty_state()
+    # Establish 29°C as both leader and active paper position.
+    for timestamp, old_probability, new_probability in (
+        ("2026-07-26T11:00:00Z", 0.60, 0.40),
+        ("2026-07-26T11:05:00Z", 0.45, 0.55),
+        ("2026-07-26T11:10:00Z", 0.40, 0.60),
+    ):
+        observe_snapshot(
+            state,
+            snap(
+                timestamp, 30, old_probability, 29, new_probability,
+                city="Paris",
+            ),
+        )
+    old_position = state["positions"][0]
+
+    first = observe_snapshot(
+        state,
+        snap("2026-07-26T11:15:00Z", 29, 0.40, 26, 0.60, city="Paris"),
+    )
+    second = observe_snapshot(
+        state,
+        snap("2026-07-26T11:20:00Z", 29, 0.35, 26, 0.65, city="Paris"),
+    )
+
+    assert first[0]["stage"] == "possible"
+    assert first[0]["transition_kind"] == "non_adjacent"
+    assert first[0]["diagnostic_reason"] == "non_adjacent_transition_pending_confirmation"
+    assert second[0]["stage"] == "confirmed"
+    assert second[0]["old_leader_bucket"] == 29
+    assert second[0]["new_neighbor_bucket"] == 26
+    assert second[0]["bucket_distance"] == 3
+    assert (
+        second[0]["diagnostic_reason"]
+        == "non_adjacent_transition_confirmed_leader_sync"
+    )
+    assert state["leaders"]["Paris|2026-07-25"] == 26
+    assert old_position["status"] == "closed_replaced"
+    replacement = state["positions"][1]
+    assert replacement["bucket"] == 26
+    assert replacement["status"] == "open"
+    assert state["active_exposures"]["Paris|2026-07-25"] == replacement["position_id"]
 
 
 def test_sequential_depth_and_fees_are_included_in_entry_exit_and_hold() -> None:

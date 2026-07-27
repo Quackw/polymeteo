@@ -129,6 +129,21 @@ def test_forecast_enrichment_cannot_lower_observed_temperature_or_maximum():
     assert snapshot.remaining_gain_c == .8
 
 
+def test_snapshot_keeps_upstream_stalling_state_for_shadow_diagnostics():
+    snapshot = AviationWeatherSnapshot.from_mapping({
+        "city": "Paris", "icao": "LFPB", "local_date": "2026-07-27",
+        "captured_at_utc": "2026-07-27T14:00:00Z",
+        "weather_facts": {
+            "day_state": "STALLING",
+            "temperature_phase": "past_peak",
+            "current_temp_c": 27,
+            "observed_max_c": 27,
+        },
+    })
+    assert snapshot.day_state == "STALLING"
+    assert snapshot.temperature_phase == "past_peak"
+
+
 def test_nowcast_conflict_reduces_confidence_without_forcing_uncertain():
     row = {
         "city": "Tokyo", "icao": "RJTT", "local_date": "2026-07-24",

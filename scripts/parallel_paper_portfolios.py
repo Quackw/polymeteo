@@ -273,6 +273,88 @@ def latest_before(
     return chosen, age
 
 
+def late_heating_continuation_diagnostic(
+    snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    """Retain late +1/+2C evidence without changing paper allocation."""
+    day_state = str(snapshot.get("day_state") or "").upper()
+    phase = str(snapshot.get("temperature_phase") or "").lower()
+    late_context = (
+        day_state in {"STALLING", "PEAK_LOCKED"}
+        or phase in {"past_peak", "closing_day"}
+    )
+    evidence: list[str] = []
+    current = number(snapshot.get("current_temp_c"))
+    observed_max = number(snapshot.get("observed_max_c"))
+    trends = [
+        number(snapshot.get(name))
+        for name in ("trend_15m_c", "trend_30m_c", "trend_60m_c")
+    ]
+    positive_trend = max(
+        (value for value in trends if value is not None),
+        default=None,
+    )
+    maximum_still_rising = bool(snapshot.get("max_adjusted_from_current")) or (
+        current is not None
+        and observed_max is not None
+        and current >= observed_max - 0.05
+        and positive_trend is not None
+        and positive_trend >= 0.2
+    )
+    if maximum_still_rising:
+        evidence.append("observed_max_still_rising")
+
+    clouds = str(snapshot.get("cloud_category") or "").upper()
+    clear_or_few = clouds in {"CLR", "CAVOK", "FEW", "SCT"}
+    if clear_or_few:
+        evidence.append("clear_or_limited_cloud")
+
+    minutes_left = number(snapshot.get("minutes_to_window_end"))
+    daylight_window = minutes_left is not None and minutes_left >= 45
+    if daylight_window:
+        evidence.append("daylight_window_at_least_45m")
+
+    wind = number(snapshot.get("wind_speed_kt"))
+    mixing_wind = wind is not None and 5 <= wind <= 25
+    if mixing_wind:
+        evidence.append("mixing_wind_5_to_25kt")
+
+    flags = {
+        str(flag).lower()
+        for flag in (snapshot.get("source_conflict_flags") or [])
+    }
+    forecast_above = "forecast_above_daymax_after_peak" in flags
+    if forecast_above:
+        evidence.append("forecast_above_daymax_after_peak")
+
+    remaining_gain = number(snapshot.get("remaining_gain_c"))
+    if remaining_gain is not None and remaining_gain >= 0.5:
+        evidence.append("remaining_gain_at_least_0_5c")
+
+    physical_path = bool(
+        clear_or_few
+        and remaining_gain is not None
+        and remaining_gain >= 0.5
+        and (daylight_window or mixing_wind)
+    )
+    detected = bool(
+        late_context
+        and (maximum_still_rising or forecast_above or physical_path)
+    )
+    return {
+        "detected": detected,
+        "status": (
+            "possible_late_heating_continuation"
+            if detected else "not_detected"
+        ),
+        "non_blocking": True,
+        "day_state": day_state,
+        "temperature_phase": phase,
+        "potential_gain_band_c": [1.0, 2.0] if detected else None,
+        "evidence": evidence,
+    }
+
+
 def fifth_compatibility(
     position: dict[str, Any],
     weather: dict[str, Any] | None,
@@ -297,6 +379,9 @@ def fifth_compatibility(
         "hard_blocks": hard_blocks,
         "source_conflict": conflict,
         "source_conflict_severity": severity,
+        "late_heating_continuation": (
+            late_heating_continuation_diagnostic(snapshot)
+        ),
     }
     if record_age_minutes is None or record_age_minutes > 30.0:
         return False, "stale_fifth_layer_record", diagnostics

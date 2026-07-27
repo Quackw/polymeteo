@@ -56,6 +56,7 @@ class AviationWeatherSnapshot:
     physics_observed_at_utc: str = ""
     observation_cadence_minutes: float | None = None
     local_time: str = ""
+    day_state: str = ""
     time_of_day_phase: str = ""
     temperature_phase: str = ""
     closeout_mode: bool = False
@@ -151,6 +152,9 @@ class AviationWeatherSnapshot:
                 combined, "observation_cadence_minutes"
             ),
             local_time=_text(combined, "local_time", "observation_time_local"),
+            day_state=_text(
+                combined, "day_state", "day_state_state"
+            ).upper(),
             time_of_day_phase=_text(combined, "time_of_day_phase").lower(),
             temperature_phase=_text(combined, "temperature_phase").lower(),
             closeout_mode=bool(combined.get("closeout_mode")),
