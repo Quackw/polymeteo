@@ -81,6 +81,10 @@ def test_event_observer_tracks_precip_end_and_deltas(tmp_path: Path) -> None:
     assert "precipitation_ended" in row["event_flags"]
     assert row["deltas"]["30m"]["temperature_c"] == 2.0
     assert row["deltas"]["30m"]["visibility_sm"] == 3.0
+    assert row["recent_precipitation_60m"] is True
+    assert row["minutes_since_precipitation"] == 30.0
+    assert row["recent_thunderstorm_60m"] is True
+    assert "post_rain_reheating_candidate" in row["event_flags"]
     assert result["safety"]["orders_sent"] is False
 
 

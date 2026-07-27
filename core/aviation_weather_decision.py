@@ -103,6 +103,9 @@ class AviationWeatherSnapshot:
     observed_precip_1h_mm: float | None = None
     observed_snow_depth_mm: float | None = None
     weather_event_flags: tuple[str, ...] = ()
+    recent_precipitation_60m: bool = False
+    minutes_since_precipitation: float | None = None
+    recent_thunderstorm_60m: bool = False
     weather_event_deltas_10m: Mapping[str, Any] = field(default_factory=dict)
     weather_event_deltas_20m: Mapping[str, Any] = field(default_factory=dict)
     weather_event_deltas_30m: Mapping[str, Any] = field(default_factory=dict)
@@ -267,6 +270,15 @@ class AviationWeatherSnapshot:
                 combined, "observed_snow_depth_mm"
             ),
             weather_event_flags=weather_events,
+            recent_precipitation_60m=bool(
+                combined.get("recent_precipitation_60m")
+            ),
+            minutes_since_precipitation=_number(
+                combined, "minutes_since_precipitation"
+            ),
+            recent_thunderstorm_60m=bool(
+                combined.get("recent_thunderstorm_60m")
+            ),
             weather_event_deltas_10m=dict(
                 combined.get("weather_event_deltas_10m") or {}
             ),

@@ -324,7 +324,52 @@ def enrich_observation(
     }
     output = dict(current)
     output["deltas"] = deltas
-    output["event_flags"] = event_flags(current, prior, deltas)
+    flags = event_flags(current, prior, deltas)
+    current_time = parse_time(current.get("observed_at_utc", ""))
+    recent_precip_rows = []
+    recent_thunder_rows = []
+    if current_time is not None:
+        for row in earlier:
+            observed = parse_time(row.get("observed_at_utc", ""))
+            if observed is None:
+                continue
+            age = (current_time - observed).total_seconds() / 60.0
+            if age < 0.0 or age > 60.0:
+                continue
+            row_weather = tokens(row.get("phenomena"))
+            if has_any(row_weather, PRECIP_TOKENS):
+                recent_precip_rows.append((age, row))
+            if has_any(row_weather, THUNDER_TOKENS):
+                recent_thunder_rows.append((age, row))
+    minutes_since_precip = (
+        round(min(age for age, _row in recent_precip_rows), 3)
+        if recent_precip_rows
+        else None
+    )
+    current_precip = has_any(tokens(current.get("phenomena")), PRECIP_TOKENS)
+    warming = any(
+        number((deltas.get(horizon) or {}).get("temperature_c")) is not None
+        and number((deltas.get(horizon) or {}).get("temperature_c")) >= 0.5
+        for horizon in ("30m", "60m")
+    )
+    if (
+        not current_precip
+        and minutes_since_precip is not None
+        and warming
+        and "post_rain_reheating_candidate" not in flags
+    ):
+        flags.append("post_rain_reheating_candidate")
+    output["recent_precipitation_60m"] = bool(
+        current_precip or recent_precip_rows
+    )
+    output["minutes_since_precipitation"] = (
+        0.0 if current_precip else minutes_since_precip
+    )
+    output["recent_thunderstorm_60m"] = bool(
+        has_any(tokens(current.get("phenomena")), THUNDER_TOKENS)
+        or recent_thunder_rows
+    )
+    output["event_flags"] = flags
     return output
 
 

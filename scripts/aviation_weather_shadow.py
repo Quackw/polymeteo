@@ -297,6 +297,15 @@ def merge_cutoff_safe_weather_event(
         "weather_event_flags": list(
             event_observation.get("event_flags") or []
         ),
+        "recent_precipitation_60m": event_observation.get(
+            "recent_precipitation_60m"
+        ),
+        "minutes_since_precipitation": event_observation.get(
+            "minutes_since_precipitation"
+        ),
+        "recent_thunderstorm_60m": event_observation.get(
+            "recent_thunderstorm_60m"
+        ),
         "weather_event_deltas_10m": dict(deltas.get("10m") or {}),
         "weather_event_deltas_20m": dict(deltas.get("20m") or {}),
         "weather_event_deltas_30m": dict(deltas.get("30m") or {}),
