@@ -25,6 +25,12 @@ STATE_JSON = OUT / "weather_ready_telegram_notifier_state.json"
 REPORT_JSON = OUT / f"weather_ready_telegram_notifier_{RUN_DATE}.json"
 REPORT_MD = OUT / f"weather_ready_telegram_notifier_{RUN_DATE}.md"
 PROOF_JOURNAL = OUT / "weather_telegram_signal_proof.jsonl"
+FIFTH_LAYER_JOURNAL = Path(
+    os.environ.get(
+        "WEATHER_FIFTH_LAYER_JOURNAL",
+        OUT / "aviation_weather_enriched_v1" / "journal.jsonl",
+    )
+)
 LOCK_PATH = OUT / "weather_ready_telegram_notifier.lock"
 SOURCE_ALIGNMENT_CSV = OUT / f"settlement_source_alignment_audit_{RUN_DATE}.csv"
 HERBIE_EXPORT = Path(
@@ -60,6 +66,7 @@ PAPER_EDGE_TELEGRAM_ENABLED = os.environ.get("WEATHER_PAPER_EDGE_TELEGRAM_ENABLE
 MAX_PAPER_EDGE_CENTS = float(os.environ.get("WEATHER_PAPER_EDGE_MAX_CENTS", "20"))
 SIGNAL_BOOK_BUDGET_USD = float(os.environ.get("WEATHER_SIGNAL_BOOK_BUDGET_USD", "5.0"))
 SIGNAL_BOOK_TIMEOUT_SEC = float(os.environ.get("WEATHER_SIGNAL_BOOK_TIMEOUT_SEC", "8.0"))
+FIFTH_LAYER_TAIL_BYTES = 4 * 1024 * 1024
 
 
 def now_utc() -> str:
@@ -98,6 +105,105 @@ def read_json(path: Path) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def latest_fifth_layer_rows(
+    targets: set[tuple[str, str]],
+    path: Path = FIFTH_LAYER_JOURNAL,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Read a bounded tail of the paper-only fifth-layer journal.
+
+    Telegram needs a brief explanation, not an extra source of authority.  The
+    bounded tail keeps the notifier light and never changes an alert decision.
+    """
+    if not targets or not path.exists():
+        return {}
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as handle:
+            handle.seek(max(0, size - FIFTH_LAYER_TAIL_BYTES))
+            data = handle.read()
+    except OSError:
+        return {}
+    if size > FIFTH_LAYER_TAIL_BYTES:
+        data = data.split(b"\n", 1)[-1]
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    for raw in data.splitlines():
+        try:
+            row = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(row, dict):
+            continue
+        key = (str(row.get("icao") or "").upper(), str(row.get("local_date") or ""))
+        if key not in targets:
+            continue
+        if str(row.get("recorded_at_utc") or "") >= str(
+            latest.get(key, {}).get("recorded_at_utc") or ""
+        ):
+            latest[key] = row
+    return latest
+
+
+def fifth_layer_summary(row: dict[str, Any]) -> str:
+    decision = row.get("decision") if isinstance(row.get("decision"), dict) else {}
+    weather = (
+        row.get("weather_snapshot")
+        if isinstance(row.get("weather_snapshot"), dict)
+        else {}
+    )
+    verdicts = {
+        "HEATING_CONTINUES": "прогрев продолжается",
+        "HEATING_LIMITED": "прогрев ограничен",
+        "COOLING_STARTED": "началось охлаждение",
+        "UNCERTAIN": "ситуация пока неясна",
+    }
+    verdict = verdicts.get(str(decision.get("verdict") or ""), "нет свежего вывода")
+    current = fnum(weather.get("current_temp_c"))
+    maximum = fnum(weather.get("observed_max_c"))
+    temperatures = []
+    if current is not None:
+        temperatures.append(f"сейчас {current:g}°C")
+    if maximum is not None:
+        temperatures.append(f"максимум {maximum:g}°C")
+    hard_blocks = decision.get("hard_blocks")
+    block = (
+        str(hard_blocks[0])
+        if isinstance(hard_blocks, list) and hard_blocks
+        else ""
+    )
+    text = verdict
+    if temperatures:
+        text += "; " + ", ".join(temperatures)
+    if block:
+        text += "; " + block
+    return text
+
+
+def enrich_fifth_layer_context(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    targets = {
+        (str(row.get("station") or "").upper(), str(row.get("date") or ""))
+        for row in rows
+        if row.get("station") and row.get("date")
+    }
+    latest = latest_fifth_layer_rows(targets)
+    enriched: list[dict[str, Any]] = []
+    for row in rows:
+        key = (str(row.get("station") or "").upper(), str(row.get("date") or ""))
+        fifth = latest.get(key)
+        enriched.append(
+            {
+                **row,
+                "fifth_layer_summary": fifth_layer_summary(fifth) if fifth else "",
+                "fifth_layer_recorded_at_utc": (
+                    fifth.get("recorded_at_utc", "") if fifth else ""
+                ),
+                "fifth_layer_verdict": (
+                    (fifth.get("decision") or {}).get("verdict", "") if fifth else ""
+                ),
+            }
+        )
+    return enriched
 
 
 def sent_key_times_from_proof(path: Path, max_lines: int = 5000) -> dict[str, float]:
@@ -620,6 +726,9 @@ def proof_record(
         "weather_core": row.get("weather_core", ""),
         "weather_alignment": row.get("weather_alignment", ""),
         "signal_reason": row.get("signal_reason", "") or row.get("suggested_action", "") or row.get("why", ""),
+        "fifth_layer_summary": row.get("fifth_layer_summary", ""),
+        "fifth_layer_verdict": row.get("fifth_layer_verdict", ""),
+        "fifth_layer_recorded_at_utc": row.get("fifth_layer_recorded_at_utc", ""),
         "paper_only": lane != "ready",
         "strategy_mode": mode,
         "strategy_mode_reason": mode_reason,
@@ -1052,6 +1161,7 @@ def build_message(row: dict[str, str], *, total_ready: int) -> str:
     book_age = row.get("book_age_min") or "?"
     url = row.get("event_url") or ""
     why = row.get("suggested_action") or "чистый READY прошёл guard"
+    fifth_layer = row.get("fifth_layer_summary") or ""
     lines = [
         "🚨 Weather READY проверен для $1",
         "",
@@ -1069,6 +1179,8 @@ def build_message(row: dict[str, str], *, total_ready: int) -> str:
         "Покупка только руками на Polymarket. Сервер ордер не отправляет.",
         "Перед кликом сверь, что цена на экране не хуже цены из этого сообщения.",
     ]
+    if fifth_layer:
+        lines.extend(["", f"Погода: {fifth_layer}"])
     if url:
         lines.extend(["", url])
     return "\n".join(lines)
@@ -1286,9 +1398,9 @@ def main() -> int:
                 payload.update({"status": "test_sent", "telegram_response": send_telegram(text), "sent": 1})
         else:
             alignment_rows = read_csv(SOURCE_ALIGNMENT_CSV)
-            all_pack_rows = enrich_ready_model_context(
+            all_pack_rows = enrich_fifth_layer_context(enrich_ready_model_context(
                 enrich_source_alignment(read_csv(Path(args.pack)), alignment_rows)
-            )
+            ))
             rows, raw_ready_rows, strict_rejected = ready_rows(all_pack_rows)
             rows, preflight_rejected = preflight_ready_rows(rows)
             all_triage_rows = enrich_source_alignment(

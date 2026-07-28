@@ -1,4 +1,6 @@
 from work.notify_weather_ready_telegram import (
+    build_message,
+    fifth_layer_summary,
     ready_execution_blockers,
     strict_ready_blockers,
 )
@@ -71,3 +73,33 @@ def test_ready_preflight_accepts_fresh_fill_and_exit_path():
             },
         },
     ) == []
+
+
+def test_ready_message_includes_fifth_layer_explanation_without_changing_order_text():
+    text = build_message(
+        ready_row(
+            city="Moscow",
+            side="BUY YES",
+            fifth_layer_summary=(
+                "прогрев продолжается; сейчас 29°C, максимум 29°C"
+            ),
+        ),
+        total_ready=1,
+    )
+    assert "Погода: прогрев продолжается" in text
+    assert "Покупка только руками" in text
+
+
+def test_fifth_layer_summary_keeps_the_warning_visible():
+    summary = fifth_layer_summary(
+        {
+            "weather_snapshot": {"current_temp_c": 28, "observed_max_c": 29},
+            "decision": {
+                "verdict": "COOLING_STARTED",
+                "hard_blocks": ["sustained cooling after the observed maximum"],
+            },
+        }
+    )
+    assert summary.startswith("началось охлаждение")
+    assert "максимум 29°C" in summary
+    assert "sustained cooling" in summary
