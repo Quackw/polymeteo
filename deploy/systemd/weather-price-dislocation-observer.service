@@ -1,0 +1,23 @@
+[Unit]
+Description=Observation-only sharp weather price dislocation notifier
+After=network-online.target weather-temperature-ladder-books.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=WEATHER_HUNT_ROOT=/opt/weather-hunt/new-chat
+Environment=WEATHER_DISLOCATION_TELEGRAM_ENABLED=true
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/notify_weather_price_dislocation.py
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=5%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/temperature_ladder_books /opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books /opt/weather-hunt/new-chat/outputs/aviation_weather_enriched_v1 /opt/polymeteo_executor/.env
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
+InaccessiblePaths=/root/.ssh /root/.config

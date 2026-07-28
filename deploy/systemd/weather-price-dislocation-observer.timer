@@ -1,0 +1,13 @@
+[Unit]
+Description=Check for executable weather price dislocations every two minutes
+
+[Timer]
+OnActiveSec=2min
+OnUnitInactiveSec=2min
+Persistent=true
+AccuracySec=10s
+RandomizedDelaySec=15
+Unit=weather-price-dislocation-observer.service
+
+[Install]
+WantedBy=timers.target
